@@ -42,6 +42,7 @@ pub mod oidc;
 pub mod openapi;
 pub mod p2p_backup;
 pub mod p2p_identity;
+pub mod p2p_listings;
 pub mod passwords;
 pub mod pings;
 pub mod pins;
@@ -1620,6 +1621,9 @@ pub struct Settings {
     /// backups can still be read and deleted.
     #[serde(default = "yes")]
     pub p2p_backup: bool,
+    /// P2P servers in server search (`PUT /api/v1/p2p/listings/{room}`). Off by default.
+    #[serde(default)]
+    pub p2p_listings: bool,
     /// Changing display names.
     #[serde(default = "yes")]
     pub display_names: bool,
@@ -1869,6 +1873,7 @@ impl Settings {
         e2ee_compliance: false,
         backup_phrase: false,
         p2p_backup: false,
+        p2p_listings: false,
         display_names: false,
         onboarding: false,
         password_login: false,
@@ -1956,6 +1961,7 @@ impl Settings {
             e2ee_compliance: feature(Feature::E2eeCompliance),
             backup_phrase: feature(Feature::BackupPhrase),
             p2p_backup: feature(Feature::P2pBackup),
+            p2p_listings: feature(Feature::P2pListings),
             display_names: feature(Feature::DisplayNames),
             onboarding: feature(Feature::Onboarding),
             password_login: feature(Feature::PasswordLogin),
@@ -2050,6 +2056,7 @@ impl Settings {
             e2ee_compliance,
             backup_phrase,
             p2p_backup,
+            p2p_listings,
             display_names,
             onboarding,
             password_login,
@@ -2093,6 +2100,7 @@ impl Settings {
             Feature::E2eeCompliance => e2ee_compliance,
             Feature::BackupPhrase => backup_phrase,
             Feature::P2pBackup => p2p_backup,
+            Feature::P2pListings => p2p_listings,
             Feature::DisplayNames => display_names,
             Feature::Onboarding => onboarding,
             Feature::PasswordLogin => password_login,
@@ -2683,6 +2691,12 @@ fn api_routes(
             get(p2p_backup::get_version),
         )
         .route("/me/p2p_identity", get(p2p_identity::list_identities))
+        .route("/p2p/listings", get(p2p_listings::list_listings))
+        .route(
+            "/p2p/listings/{room}",
+            put(p2p_listings::put_listing).delete(p2p_listings::delete_listing),
+        )
+        .route("/p2p/listing_search", get(p2p_listings::search_listings))
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route(
             "/auth/oidc/{provider}/backchannel_logout",

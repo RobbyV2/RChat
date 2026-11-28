@@ -1,7 +1,7 @@
 import type { Announcement } from './announcements'
 import type { WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
-import { decode, ops, type ApiErrorBody } from './api/gen'
+import { decode, ops, type ApiErrorBody, type PutListing } from './api/gen'
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
 import { Refused, unavailable } from './refusal'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
@@ -808,6 +808,11 @@ export const endpoints = (c: ApiClient) => ({
   revokeInvite: (name: string) => c.call(ops.delete_standing_invite, { path: { name } }),
   searchServers: (q: string, signal?: AbortSignal) =>
     c.call(ops.search_servers, { query: { q }, signal }),
+  searchP2pListings: (q: string, signal?: AbortSignal) =>
+    c.call(ops.search_listings, { query: { q }, signal }),
+  putP2pListing: (room: string, body: PutListing) =>
+    c.call(ops.put_listing, { path: { room }, body }),
+  deleteP2pListing: (room: string) => c.call(ops.delete_listing, { path: { room } }),
   guestAccess: (name: string, password?: string) =>
     c.call(ops.server_guest_access, { path: { name }, body: { password } }),
   listMembers: (
@@ -871,6 +876,7 @@ export const endpoints = (c: ApiClient) => ({
       password?: string
       protected?: boolean
       join?: JoinMode
+      listed?: boolean
       members?: PasswordMembers
       keep_guests?: boolean
       banner_color?: string | null

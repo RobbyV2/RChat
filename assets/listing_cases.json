@@ -1,0 +1,197 @@
+{
+  "signed": {
+    "seed": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+    "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+    "name": "Book club",
+    "about": "Monthly books\nand tea",
+    "by": "Ann",
+    "mode": "name",
+    "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+    "ik": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+    "ts": 1800000000,
+    "sig": "VNfE_w1Z4rIBBScvcmCjFLZ2EQ0FQTXJK9NXa_Vm6oZFpXZ7qDKzMu_LAJpIT38M50WHp2Zl-k1192R5_nkaAg"
+  },
+  "checks": [
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": true,
+      "note": "a name room"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "password",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": true,
+      "note": "a password room"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "invite",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "an invite room"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "closed",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "a closed room"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "  ",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "a blank name"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": true,
+      "note": "a name at the limit"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "a name past the limit"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book\nclub",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "a name on two lines"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": true,
+      "note": "a description at the limit"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "a description past the limit"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": true,
+      "note": "a lister at the limit"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "a lister past the limit"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": [],
+      "ok": false,
+      "note": "no devices"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": [
+        "rcp-abcdefghijklmnopqrstuvwxyz",
+        "rcp-abcdefghijklmnopqrstuvwxyz",
+        "rcp-abcdefghijklmnopqrstuvwxyz",
+        "rcp-abcdefghijklmnopqrstuvwxyz"
+      ],
+      "ok": true,
+      "note": "four devices"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": [
+        "rcp-abcdefghijklmnopqrstuvwxyz",
+        "rcp-abcdefghijklmnopqrstuvwxyz",
+        "rcp-abcdefghijklmnopqrstuvwxyz",
+        "rcp-abcdefghijklmnopqrstuvwxyz",
+        "rcp-abcdefghijklmnopqrstuvwxyz"
+      ],
+      "ok": false,
+      "note": "five devices"
+    },
+    {
+      "room": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-ABC"],
+      "ok": false,
+      "note": "a device that is no peer id"
+    },
+    {
+      "room": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "name": "Book club",
+      "about": "Monthly books\nand tea",
+      "by": "Ann",
+      "mode": "name",
+      "peers": ["rcp-abcdefghijklmnopqrstuvwxyz", "rcp-abcdefghijklmnopqrstuvwxy2-1"],
+      "ok": false,
+      "note": "a short room id"
+    }
+  ]
+}

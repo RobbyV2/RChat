@@ -1,7 +1,7 @@
 import { ask, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
 import { inviteUrl } from '../invite'
-import type { JoinMode } from '../join_modes'
+import { joinListable, type JoinMode } from '../join_modes'
 import type { P2pApp } from '../p2p/app/runtime'
 import { viewCan } from '../p2p/roles'
 import type { LetIn } from '../p2p/server'
@@ -12,7 +12,8 @@ import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
 
 // How people join a server or a room: its join mode, who may change it, the link people join
-// with, and on P2P whether this account's devices let in people who come with it.
+// with, whether server search lists it, and on P2P whether this account's devices let in people
+// who come with the link.
 
 export interface JoiningState {
   ready: boolean
@@ -27,6 +28,11 @@ export interface JoiningState {
   letIn: LetIn | null
   // What `auto` comes to here.
   letsInByDefault: boolean
+  // Listed in the instance's server search (on P2P, by this account's devices while they let
+  // people in).
+  listed: boolean
+  // Listing is on here, the mode can be listed, and we may change it.
+  canList: boolean
 }
 
 export interface Joining {
@@ -34,6 +40,7 @@ export interface Joining {
   // A refusal's text, or null once it is set.
   set: (mode: JoinMode, password?: string) => Promise<string | null>
   setLetIn: (on: LetIn) => void
+  setListed: (on: boolean) => Promise<string | null>
 }
 
 const WAITING: JoiningState = {
@@ -45,6 +52,8 @@ const WAITING: JoiningState = {
   link: null,
   letIn: null,
   letsInByDefault: false,
+  listed: false,
+  canList: false,
 }
 
 const errorOf = (e: unknown) =>
@@ -56,24 +65,27 @@ const hosted = (account: AccountSession, server: string): Joining => {
     built(
       () => {
         const s = initial ? store.getInitialState() : store.getState()
-        return [s.servers[server], myPerms(s, server)] as const
+        return [s.servers[server], myPerms(s, server), s.settings.server_search] as const
       },
-      ([detail, perms]): JoiningState =>
-        detail === undefined
-          ? WAITING
-          : {
-              ready: true,
-              mode: detail.join_mode,
-              side: 'hosted',
-              canSet: server !== 'rchat' && hasPerm(perms, Perm.ManageServer),
-              hasPassword: detail.join_mode === 'password',
-              link:
-                detail.join_mode === 'name' || detail.join_mode === 'password'
-                  ? inviteUrl(server, null, account.shareOrigin)
-                  : null,
-              letIn: null,
-              letsInByDefault: false,
-            }
+      ([detail, perms, search]): JoiningState => {
+        if (detail === undefined) return WAITING
+        const canSet = server !== 'rchat' && hasPerm(perms, Perm.ManageServer)
+        return {
+          ready: true,
+          mode: detail.join_mode,
+          side: 'hosted',
+          canSet,
+          hasPassword: detail.join_mode === 'password',
+          link:
+            detail.join_mode === 'name' || detail.join_mode === 'password'
+              ? inviteUrl(server, null, account.shareOrigin)
+              : null,
+          letIn: null,
+          letsInByDefault: false,
+          listed: detail.listed,
+          canList: canSet && search !== false && joinListable(detail.join_mode),
+        }
+      }
     )
   return {
     state: {
@@ -93,11 +105,19 @@ const hosted = (account: AccountSession, server: string): Joining => {
       }
     },
     setLetIn: () => {},
+    setListed: async on => {
+      try {
+        await sendTo(account, ask.updateServer(server, { listed: on }))
+        return null
+      } catch (e) {
+        return errorOf(e)
+      }
+    },
   }
 }
 
 const peer = (app: P2pApp, room: string): Joining => {
-  const { useP2p, p2pServer } = app
+  const { useP2p, p2pServer, owner } = app
   let link: { mode: JoinMode; text: string | null } | null = null
   const heard = new Set<() => void>()
   const tell = () => {
@@ -107,9 +127,11 @@ const peer = (app: P2pApp, room: string): Joining => {
     built(
       () => {
         const s = initial ? useP2p.getInitialState() : useP2p.getState()
-        return [s.servers[room], s.me, link, p2pServer.letIn()] as const
+        const site = (initial ? owner.store.getInitialState() : owner.store.getState()).settings
+        const listings = site.p2p && site.p2p_listings && site.server_search !== false
+        return [s.servers[room], s.me, link, p2pServer.letIn(), listings] as const
       },
-      ([v, me, made, letIn]): JoiningState => {
+      ([v, me, made, letIn, listings]): JoiningState => {
         if (!v) return WAITING
         const mode = v.join.mode
         if (made?.mode !== mode && (mode === 'name' || mode === 'password'))
@@ -117,15 +139,18 @@ const peer = (app: P2pApp, room: string): Joining => {
             link = { mode, text }
             tell()
           })
+        const canSet = viewCan(v, P.ManageServer)
         return {
           ready: true,
           mode,
           side: 'p2p',
-          canSet: viewCan(v, P.ManageServer),
+          canSet,
           hasPassword: v.join.pw !== null,
           link: made?.mode === mode ? made.text : null,
           letIn,
-          letsInByDefault: v.owners.includes(me ?? '') || viewCan(v, P.ManageServer),
+          letsInByDefault: v.owners.includes(me ?? '') || canSet,
+          listed: v.join.listed,
+          canList: canSet && listings && joinListable(mode),
         }
       }
     )
@@ -136,9 +161,11 @@ const peer = (app: P2pApp, room: string): Joining => {
       subscribe: changed => {
         heard.add(changed)
         const stop = useP2p.subscribe(changed)
+        const stopSite = owner.store.subscribe(changed)
         return () => {
           heard.delete(changed)
           stop()
+          stopSite()
         }
       },
     },
@@ -153,6 +180,16 @@ const peer = (app: P2pApp, room: string): Joining => {
     setLetIn: on => {
       p2pServer.setLetIn(on)
       tell()
+    },
+    setListed: async on => {
+      const v = useP2p.getState().servers[room]
+      if (!v) return "Couldn't change how people join."
+      try {
+        await p2pServer.setJoinMode(room, v.join.mode, undefined, on)
+        return null
+      } catch (e) {
+        return errorOf(e)
+      }
     },
   }
 }

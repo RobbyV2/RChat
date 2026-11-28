@@ -735,6 +735,12 @@ pub const BLOCKS: &[&[Line]] = &[
         n("# With P2P attachments off too, the server stops P2P signaling (/peerjs)."),
         shown(&FEATURE_P2P.setting, "on"),
         n(
+            "# Admin page: P2P servers in server search, on or off. Their members list them; this instance can't check or filter their names.",
+        ),
+        shown(&FEATURE_P2P_LISTINGS.setting, "off"),
+        n("# P2P servers one account can list in server search, 1 to 100."),
+        shown(&P2P_LISTINGS_PER_ACCOUNT.setting, "10"),
+        n(
             r##"# P2P device limits as JSON in single quotes: "local." and a name from assets/p2p_limits.json, to a number in its range, for example '{"local.gossip.perRoom": 16}'. Devices read them when P2P starts."##,
         ),
         n(

@@ -1,5 +1,7 @@
 'use client'
-import { serverName } from '../lib/names'
+import { p2pName, roomName, serverName } from '../lib/names'
+import type { P2pMatch } from '../lib/api/gen'
+import { encodeLink } from '../lib/p2p/server/types'
 import { ask, sendTo } from '../lib/asks'
 import { Name, NameInput, NameSelect } from './name'
 import { refusalOf, refusalView } from '../lib/api_errors'
@@ -67,6 +69,7 @@ function AddServerDialog({
   const [step, setStep] = useState<JoinStep>(join && locked ? 'password' : 'name')
   const [taken, setTaken] = useState<{ id: string; taken: boolean } | null>(null)
   const [suggestions, setSuggestions] = useState<ServerMatch[]>([])
+  const [rooms, setRooms] = useState<P2pMatch[]>([])
   const [unchecked, setUnchecked] = useState<string | null>(null)
   const creating = tab === 'create' && !guest
   const joining = !creating
@@ -75,6 +78,7 @@ function AddServerDialog({
 
   useEffect(() => {
     setSuggestions([])
+    setRooms([])
     setTaken(null)
     setUnchecked(null)
     if (selecting || !id || /^(?:rci1|rcp1)\./i.test(id) || (joining && id.includes('/'))) return
@@ -89,8 +93,18 @@ function AddServerDialog({
       if (!valid()) return
       try {
         if (joining) {
-          const matches = await sendTo(acting, ask.searchServers(id, controller.signal))
-          if (valid()) setSuggestions(matches)
+          const site = acting.store.getState().settings
+          const listings = !guest && site.p2p && site.p2p_listings && site.server_search !== false
+          const [matches, found] = await Promise.all([
+            sendTo(acting, ask.searchServers(id, controller.signal)),
+            listings
+              ? sendTo(acting, ask.searchP2pListings(id, controller.signal)).catch(() => [])
+              : [],
+          ])
+          if (valid()) {
+            setSuggestions(matches)
+            setRooms(found)
+          }
         } else {
           const result = await sendTo(acting, ask.serverAvailable(id, controller.signal))
           if (valid()) setTaken({ id, taken: !result.available })
@@ -104,7 +118,18 @@ function AddServerDialog({
       timer()
       controller.abort()
     }
-  }, [id, joining, selecting, selection, acting])
+  }, [id, joining, selecting, selection, acting, guest])
+
+  // A listed P2P room: joined through its link, by the members' devices it names.
+  const joinRoom = (r: P2pMatch) => {
+    const code = encodeLink({ v: 1, room: r.room, name: r.name, peers: r.peers })
+    openPeerLink(
+      acting,
+      { kind: 'invite', code },
+      acting === owner ? initiatingIdentity : null,
+      owner
+    )
+  }
 
   const rename = (value: string) => {
     setName(value)
@@ -251,6 +276,30 @@ function AddServerDialog({
                       description={<AboutLine text={aboutText(s.description)} oneLine />}
                     />
                   ))}
+              </Stack>
+            )}
+            {joining && step === 'name' && rooms.length > 0 && (
+              <Stack gap="2xs">
+                {rooms.slice(0, 5).map((r, i) => (
+                  <ListRow
+                    key={`${r.room}:${i}`}
+                    tone="muted"
+                    onClick={() => joinRoom(r)}
+                    data-p2p-match={r.room}
+                    leading={
+                      <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-container-highest text-sm font-semibold text-on-surface">
+                        <ServerGlyph name={r.room} displayName={r.name} />
+                      </span>
+                    }
+                    label={<Name of={roomName(r.name)} />}
+                    description={
+                      <span className="text-xs text-on-surface-variant">
+                        {r.mode === 'password' ? 'P2P, password · Listed by ' : 'P2P · Listed by '}
+                        <Name of={p2pName(r.listed_by)} />
+                      </span>
+                    }
+                  />
+                ))}
               </Stack>
             )}
           </Stack>

@@ -18,9 +18,13 @@ import { FieldError, fieldCls, sectionCls } from './ui'
 const LET_IN_LABEL = 'Let in people I don’t know'
 const LET_IN_LINE =
   'When someone comes with the server link, this device lets them in while you are online.'
+const LIST_LABEL = 'List in server search'
+const LIST_HOSTED = 'People signed in here find it when they join a server.'
+const LIST_P2P = 'Your devices list it in this site’s server search while they let people in.'
 
 // How people join a server or a room: the four modes, a password for `password`, the link
-// people join with, and on P2P whether this account's devices let them in.
+// people join with, whether server search lists it, and on P2P whether this account's devices
+// let them in.
 export function JoinModeField({ place }: { place: Place }) {
   const here = featureAt(joiningFeature, place)
   if (isUnsupported(here)) return null
@@ -36,6 +40,7 @@ function Field({ joining }: { joining: Joining }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [listing, setListing] = useState(false)
   if (!state.ready) return null
   const mode = picked ?? state.mode
   const asksPassword = mode === 'password' && (!state.hasPassword || state.mode !== 'password')
@@ -119,6 +124,21 @@ function Field({ joining }: { joining: Joining }) {
         </p>
       )}
       <FieldError message={error} />
+      {state.canList && mode === state.mode && (
+        <SettingSwitch
+          label={LIST_LABEL}
+          hint={state.side === 'hosted' ? LIST_HOSTED : LIST_P2P}
+          value={state.listed}
+          disabled={listing || busy}
+          onChange={async on => {
+            setListing(true)
+            setError(null)
+            const refused = await joining.setListed(on)
+            setListing(false)
+            if (refused) setError(refused)
+          }}
+        />
+      )}
       {state.link && (
         <Stack gap="2xs">
           <span className="text-xs text-on-surface-variant">Server link</span>

@@ -250,6 +250,8 @@ export interface SiteSettings {
   e2ee_compliance: boolean
   backup_phrase: boolean
   p2p_backup: boolean
+  // Members list P2P rooms in server search.
+  p2p_listings: boolean
   display_names: boolean
   onboarding: boolean
   password_login: boolean

@@ -196,6 +196,8 @@ settings! {
     FEATURE_ONBOARDING: Switch = switch(true).live("onboarding");
     FEATURE_BACKUP_PHRASE: Switch = switch(true).live("backup_phrase");
     FEATURE_P2P: Switch = switch(true).live("p2p");
+    FEATURE_P2P_LISTINGS: Switch = switch(false).live("p2p_listings");
+    P2P_LISTINGS_PER_ACCOUNT: Number<i64> = number(10, 1, 100);
     P2P_LIMITS: Item = p2p_numbers();
     FEATURE_CLIENT_OTHER_INSTANCES: Switch = switch(true).live("client_other_instances");
     FEATURE_SERVER_PROFILES: Switch = switch(true).live("server_profiles");

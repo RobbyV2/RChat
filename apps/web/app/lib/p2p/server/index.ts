@@ -1837,6 +1837,11 @@ export class Servers {
     return codes.linkText(ctx(this), room)
   }
 
+  // What this device lists of the room in server search, signed at `ts` (Unix seconds).
+  signedListing(room: string, ts: number) {
+    return codes.signedListing(ctx(this), room, ts)
+  }
+
   joinByLink(text: string, password?: string): Promise<string> {
     return codes.joinByLink(ctx(this), text, password)
   }

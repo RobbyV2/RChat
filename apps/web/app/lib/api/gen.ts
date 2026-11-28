@@ -1397,6 +1397,25 @@ export interface P2pAttachment {
   size: number
 }
 
+export interface P2pListing {
+  about: string
+  ik: string
+  mode: JoinMode
+  name: string
+  peers: string[]
+  refreshed_at: number
+  room: string
+}
+
+export interface P2pMatch {
+  about: string
+  listed_by: string
+  mode: JoinMode
+  name: string
+  peers: string[]
+  room: string
+}
+
 export interface PasswordChange {
   current?: AccountPassword | null
   keep_recovery?: boolean | null
@@ -1603,6 +1622,17 @@ export type PublicSettings = Settings & {
   encryption_ready?: string
   encryption_required?: boolean
   guest_servers?: string[]
+}
+
+export interface PutListing {
+  about?: string
+  by?: string
+  ik: string
+  mode: JoinMode
+  name: string
+  peers: string[]
+  sig: string
+  ts: number
 }
 
 export interface ReAuthBody {
@@ -2319,6 +2349,7 @@ export interface Settings {
   p2p?: boolean
   p2p_attachments?: boolean
   p2p_backup?: boolean
+  p2p_listings?: boolean
   password_change?: TempChange
   password_login?: boolean
   profanity_filter: boolean
@@ -2378,6 +2409,7 @@ export interface SettingsPatch {
   p2p?: boolean | null
   p2p_attachments?: boolean | null
   p2p_backup?: boolean | null
+  p2p_listings?: boolean | null
   password_change?: TempChange | null
   password_login?: boolean | null
   profanity_filter?: boolean | null
@@ -3314,6 +3346,8 @@ export interface Decoded {
   OutgoingWebhook: OutgoingWebhook
   OwnerKept: OwnerKept
   P2pAttachment: P2pAttachment
+  P2pListing: P2pListing
+  P2pMatch: P2pMatch
   PasswordChange: PasswordChange
   PasswordKind: PasswordKind
   PasswordMembers: PasswordMembers
@@ -3348,6 +3382,7 @@ export interface Decoded {
   ProfilesMode: ProfilesMode
   ProviderInfo: ProviderInfo
   PublicSettings: PublicSettings
+  PutListing: PutListing
   ReAuthBody: ReAuthBody
   Reaction: Reaction
   ReadBatchReq: ReadBatchReq
@@ -3712,6 +3747,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   OutgoingWebhook: ref((): Schema<OutgoingWebhook> => obj({ created_at: int(), creator: orNull(ref(() => decode.UserRef)), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), id: int(), name: str(), url: str(), url_hidden: opt(bool) }) as Schema<OutgoingWebhook>),
   OwnerKept: ref((): Schema<OwnerKept> => obj({ bytes: orNull(int()), full: bool, limit: int() }) as Schema<OwnerKept>),
   P2pAttachment: ref((): Schema<P2pAttachment> => obj({ expires_in_seconds: opt(nullable(int())), filename: str(), mime: str(), p2p_id: str(), sha256: opt(nullable(str())), size: int() }) as Schema<P2pAttachment>),
+  P2pListing: ref((): Schema<P2pListing> => obj({ about: str(), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), refreshed_at: int(), room: str() }) as Schema<P2pListing>),
+  P2pMatch: ref((): Schema<P2pMatch> => obj({ about: str(), listed_by: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), room: str() }) as Schema<P2pMatch>),
   PasswordChange: ref((): Schema<PasswordChange> => obj({ current: opt(nullable(ref(() => decode.AccountPassword))), keep_recovery: opt(nullable(bool)), new: ref(() => decode.AccountPassword), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<PasswordChange>),
   PasswordKind: ref((): Schema<PasswordKind> => choice('password', 'link', 'standing') as Schema<PasswordKind>),
   PasswordMembers: ref((): Schema<PasswordMembers> => choice('keep', 'remove') as Schema<PasswordMembers>),
@@ -3746,6 +3783,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ProfilesMode: ref((): Schema<ProfilesMode> => choice('all', 'no_names', 'off') as Schema<ProfilesMode>),
   ProviderInfo: ref((): Schema<ProviderInfo> => obj({ id: str(), name: str() }) as Schema<ProviderInfo>),
   PublicSettings: ref((): Schema<PublicSettings> => merged(ref(() => decode.Settings), obj({ encryption_ready: opt(str()), encryption_required: opt(bool), guest_servers: opt(arr(str())) })) as Schema<PublicSettings>),
+  PutListing: ref((): Schema<PutListing> => obj({ about: opt(str()), by: opt(str()), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), sig: str(), ts: int() }) as Schema<PutListing>),
   ReAuthBody: ref((): Schema<ReAuthBody> => obj({ fresh_session: opt(nullable(bool)), idp: opt(nullable(ref(() => decode.IdpCode))), password: opt(nullable(str())), phrase: opt(nullable(ref(() => decode.PhraseProof))), words: opt(nullable(arr(str()))) }) as Schema<ReAuthBody>),
   Reaction: ref((): Schema<Reaction> => obj({ count: int(), emoji: str(), first_at: int(), me: bool }) as Schema<Reaction>),
   ReadBatchReq: ref((): Schema<ReadBatchReq> => obj({ scopes: arr(str()) }) as Schema<ReadBatchReq>),
@@ -3841,8 +3879,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), listed: opt(bool), members_visible: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
   ServerUpdated: ref((): Schema<ServerUpdated> => merged(ref(() => decode.ServerSummaryLite), obj({ kept: int(), removed: int() })) as Schema<ServerUpdated>),
   Session: ref((): Schema<Session> => obj({ mode: ref(() => decode.Mode), ticket: str() }) as Schema<Session>),
-  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), asset_previews: bool, asset_uploads: bool, backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), friend_requests: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), public_reading: opt(bool), registration: opt(ref(() => decode.Registration)), scheduled_messages: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), sfu: opt(bool), temp_password_hours: opt(int()), upload_expiry_max_days: opt(int()), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
-  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), friend_requests: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), public_reading: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), scheduled_messages: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), upload_expiry_max_days: opt(nullable(int())), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
+  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), asset_previews: bool, asset_uploads: bool, backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), friend_requests: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), public_reading: opt(bool), registration: opt(ref(() => decode.Registration)), scheduled_messages: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), sfu: opt(bool), temp_password_hours: opt(int()), upload_expiry_max_days: opt(int()), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
+  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), friend_requests: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), public_reading: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), scheduled_messages: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), upload_expiry_max_days: opt(nullable(int())), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
   SharedConfig: ref((): Schema<SharedConfig> => obj({ blob: str(), expires_at: int() }) as Schema<SharedConfig>),
   ShowResults: ref((): Schema<ShowResults> => choice('always', 'after_vote', 'after_close') as Schema<ShowResults>),
   ShownSource: ref((): Schema<ShownSource> => obj({ channel: orNull(str()), server: str() }) as Schema<ShownSource>),
@@ -4066,6 +4104,7 @@ export const ops = {
   delete_embed: op<{ id: number; ord: number }, { banner?: number | null }, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/embeds/{ord}', ok: ref(() => decode.OkResp), paged: false }),
   delete_hook_message: op<{ id: string; token: string; message_id: string }, never, never, never, false>({ method: 'DELETE', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: null, paged: false }),
   delete_identity: op<{ ik: string }, never, IdentityDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.OkResp), paged: false }),
+  delete_listing: op<{ room: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/listings/{room}', ok: ref(() => decode.OkResp), paged: false }),
   delete_media: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/media', ok: ref(() => decode.OkResp), paged: false }),
   delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_my_avatar: op<never, never, never, MeUpdated, false>({ method: 'DELETE', path: '/me/avatar', ok: ref(() => decode.MeUpdated), paged: false }),
@@ -4145,6 +4184,7 @@ export const ops = {
   list_inbox: op<never, { unread?: boolean | null; kind?: InboxFilter | null; server?: string | null; dms?: boolean | null; cursor?: string | null; limit?: number | null }, never, InboxPage, false>({ method: 'GET', path: '/inbox', ok: ref(() => decode.InboxPage), paged: false }),
   list_interacted: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; channel_id?: number | null }, never, UserRef[], true>({ method: 'GET', path: '/servers/{name}/interacted', ok: arr(ref(() => decode.UserRef)), paged: true }),
   list_jobs: op<never, never, never, BulkJob[], false>({ method: 'GET', path: '/messages/bulk_delete/jobs', ok: arr(ref(() => decode.BulkJob)), paged: false }),
+  list_listings: op<never, never, never, P2pListing[], false>({ method: 'GET', path: '/p2p/listings', ok: arr(ref(() => decode.P2pListing)), paged: false }),
   list_members: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], true>({ method: 'GET', path: '/servers/{name}/members', ok: arr(ref(() => decode.Member)), paged: true }),
   list_mutes: op<{ name: string }, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/servers/{name}/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
   list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(ref(() => decode.ServerSummary)), paged: true }),
@@ -4188,6 +4228,7 @@ export const ops = {
   put_backup: op<{ ik: string }, { version: number }, Blob, BackupEntry, false>({ method: 'PUT', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.BackupEntry), paged: false }),
   put_dm_seal: op<{ id: number }, never, SealReq, OkResp, false>({ method: 'PUT', path: '/dms/{id}/seal', ok: ref(() => decode.OkResp), paged: false }),
   put_identity: op<{ ik: string }, never, IdentityPut, IdentityRecord, false>({ method: 'PUT', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.IdentityRecord), paged: false }),
+  put_listing: op<{ room: string }, never, PutListing, OkResp, false>({ method: 'PUT', path: '/p2p/listings/{room}', ok: ref(() => decode.OkResp), paged: false }),
   put_my_avatar: op<never, { x?: number | null; y?: number | null; size?: number | null }, Blob, MeUpdated, false>({ method: 'PUT', path: '/me/avatar', ok: ref(() => decode.MeUpdated), paged: false }),
   put_profile_avatar: op<{ name: string }, { x?: number | null; y?: number | null; size?: number | null }, Blob, ServerProfile, false>({ method: 'PUT', path: '/servers/{name}/profile/avatar', ok: ref(() => decode.ServerProfile), paged: false }),
   put_server_icon: op<{ name: string }, { x?: number | null; y?: number | null; size?: number | null }, Blob, ServerSummaryLite, false>({ method: 'PUT', path: '/servers/{name}/icon', ok: ref(() => decode.ServerSummaryLite), paged: false }),
@@ -4213,6 +4254,7 @@ export const ops = {
   revoke_admin: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/admins/{username}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_password: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/passwords/{id}', ok: ref(() => decode.OkResp), paged: false }),
   search_gifs: op<never, { q: string; next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/search', ok: ref(() => decode.GifPage), paged: false }),
+  search_listings: op<never, { q?: string | null }, never, P2pMatch[], false>({ method: 'GET', path: '/p2p/listing_search', ok: arr(ref(() => decode.P2pMatch)), paged: false }),
   search_members: op<{ name: string }, { q?: string | null; roles?: string | null; joined_after?: number | null; joined_before?: number | null; created_after?: number | null; created_before?: number | null; via?: number | null; sort?: MemberSort | null; limit?: number | null; cursor?: string | null }, never, MemberHit[], true>({ method: 'GET', path: '/servers/{name}/members/search', ok: arr(ref(() => decode.MemberHit)), paged: true }),
   search_messages: op<never, { q?: string | null; server?: string | null; channel_id?: number | null; from?: string | null; has?: string | null; before?: number | null; after?: number | null; before_ts?: number | null; after_ts?: number | null; offset?: number | null; cursor?: string | null; servers?: string[] | null }, never, SearchResult[], true>({ method: 'GET', path: '/search', ok: arr(ref(() => decode.SearchResult)), paged: true }),
   search_servers: op<never, { q?: string | null }, never, ServerMatch[], false>({ method: 'GET', path: '/server_search', ok: arr(ref(() => decode.ServerMatch)), paged: false }),

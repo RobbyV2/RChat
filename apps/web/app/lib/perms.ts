@@ -135,6 +135,15 @@ export interface PermsModule {
   place_join_admits(mode: string, proof: string): boolean
   place_join_switch(from: string, to: string): number
   place_join_listable(mode: string): boolean
+  place_listing_check(
+    room: string,
+    name: string,
+    about: string,
+    by: string,
+    mode: string,
+    peers: string
+  ): string | undefined
+  place_listing_by_max(): number
   reports_default_forms(): string
   reports_validate(forms: string, form: string, answers: string, nameMax: number): string
   reports_allowed(

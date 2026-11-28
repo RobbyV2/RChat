@@ -23,7 +23,16 @@ import {
   parseLink,
   codeHash,
 } from './types'
-import { ROOM_KDF, joinAdmits, keyMatches, parseRoomJoin, roomPasswordKey } from '../../join_modes'
+import {
+  ROOM_KDF,
+  joinAdmits,
+  joinListable,
+  keyMatches,
+  parseRoomJoin,
+  roomPasswordKey,
+} from '../../join_modes'
+import { p2pAbout } from '../../server_about'
+import { listingBy, listingProblem, type ListingFields, type SignedListing } from '../listing'
 import { clip } from '../rate'
 import { badSignature, malformed, unentitled, volume } from '../strike'
 import { syncPart } from './rt'
@@ -93,6 +102,13 @@ const letsIn = (cx: ServerCtx, room: string) => {
 // The room's link: its name and the peer ids of up to 4 members who may let people in (us
 // first). No identities, addresses or anything else.
 export function linkText(cx: ServerCtx, room: string) {
+  return encodeLink({ v: 1, room, name: roomName(cx, room), peers: linkPeers(cx, room) })
+}
+
+const roomName = (cx: ServerCtx, room: string) =>
+  nameOf(cx.sumOf(room), cx.local.display)?.name ?? 'P2P server'
+
+const linkPeers = (cx: ServerCtx, room: string) => {
   const s = cx.sumOf(room)
   const peers = [cx.deps.node.peerId]
   for (const ik of cx.joinedOthers(room)) {
@@ -102,12 +118,27 @@ export function linkText(cx: ServerCtx, room: string) {
     const cert = d ? liveCerts(d.certs, d.revocations)[0] : undefined
     if (cert) peers.push(peerId(cert.dk))
   }
-  return encodeLink({
-    v: 1,
-    room,
-    name: nameOf(s, cx.local.display)?.name ?? 'P2P server',
-    peers,
-  })
+  return peers
+}
+
+// What this device lists of the room in server search, signed: while the room is listed in a
+// mode that can be, we may change how people join, and this device lets people in. Null
+// otherwise, or without the identity key here.
+export function signedListing(cx: ServerCtx, room: string, ts: number): SignedListing | null {
+  if (cx.myMembership(room) !== 'join') return null
+  const s = cx.sumOf(room)
+  const join = parseRoomJoin(s.joinMode)
+  if (!join.listed || !joinListable(join.mode) || !can(s, cx.me, P.ManageServer)) return null
+  if (!letsIn(cx, room)) return null
+  const fields: ListingFields = {
+    name: roomName(cx, room),
+    about: p2pAbout(s.about).text ?? '',
+    by: listingBy(cx.deps.node.name),
+    mode: join.mode,
+    peers: linkPeers(cx, room),
+  }
+  if (listingProblem(room, fields) !== null) return null
+  return cx.deps.node.signListing(room, fields, ts)
 }
 
 // The live code with this hash (codes are named by their event id).

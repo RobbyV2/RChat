@@ -46,6 +46,39 @@ pub fn place_join_listable(mode: &str) -> bool {
     join_mode(mode).is_some_and(rchat_place::join::listable)
 }
 
+/// The first thing wrong with a P2P room's listing in server search, or nothing when it is
+/// fine. `peers` holds one peer id per line.
+#[wasm_bindgen]
+pub fn place_listing_check(
+    room: &str,
+    name: &str,
+    about: &str,
+    by: &str,
+    mode: &str,
+    peers: &str,
+) -> Option<String> {
+    let Some(mode) = join_mode(mode) else {
+        return Some("Invalid mode".to_string());
+    };
+    let peers: Vec<String> = peers.lines().map(str::to_string).collect();
+    rchat_place::listing::check(&rchat_place::listing::Listing {
+        room,
+        name,
+        about,
+        by,
+        mode,
+        peers: &peers,
+    })
+    .err()
+    .map(str::to_string)
+}
+
+/// The most characters of the lister's name a listing takes.
+#[wasm_bindgen]
+pub fn place_listing_by_max() -> u32 {
+    rchat_place::listing::BY_MAX as u32
+}
+
 /// `color` as a server keeps it, or nothing when it is not a valid color.
 #[wasm_bindgen]
 pub fn place_color(color: &str) -> Option<String> {

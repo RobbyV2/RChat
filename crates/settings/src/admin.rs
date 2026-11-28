@@ -522,6 +522,14 @@ pub const ROWS: &[Row] = &[
         },
     ),
     row(
+        &FEATURE_P2P_LISTINGS.setting,
+        features("P2P"),
+        "P2P servers in search",
+        "Lets members list P2P servers in server search. Their names and descriptions are not checked or filtered here.",
+        &["listing", "discovery"],
+        View::Switch { off: None },
+    ),
+    row(
         &FEATURE_P2P_BACKUP.setting,
         features("P2P"),
         "P2P backups",

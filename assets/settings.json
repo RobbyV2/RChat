@@ -1827,6 +1827,24 @@
         "value": "on"
       },
       {
+        "note": "# Admin page: P2P servers in server search, on or off. Their members list them; this instance can't check or filter their names."
+      },
+      {
+        "env": "FEATURE_P2P_LISTINGS",
+        "name": "FEATURE_P2P_LISTINGS",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# P2P servers one account can list in server search, 1 to 100."
+      },
+      {
+        "env": "P2P_LISTINGS_PER_ACCOUNT",
+        "name": "P2P_LISTINGS_PER_ACCOUNT",
+        "set": false,
+        "value": "10"
+      },
+      {
         "note": "# P2P device limits as JSON in single quotes: \"local.\" and a name from assets/p2p_limits.json, to a number in its range, for example '{\"local.gossip.perRoom\": 16}'. Devices read them when P2P starts."
       },
       {
@@ -2817,7 +2835,10 @@
       "env": "APP_MODE",
       "kind": "choice",
       "scope": "start",
-      "words": ["full", "api-only"]
+      "words": [
+        "full",
+        "api-only"
+      ]
     },
     {
       "default": "127.0.0.1",
@@ -3040,7 +3061,10 @@
       "env": "DATABASE_LIGHT_COMMITS",
       "kind": "choice",
       "scope": "start",
-      "words": ["async", "sync"]
+      "words": [
+        "async",
+        "sync"
+      ]
     },
     {
       "default": 256,
@@ -3105,21 +3129,30 @@
       "env": "ENCRYPTION_ALLOW_LOST",
       "kind": "choice",
       "scope": "start",
-      "words": ["off", "on"]
+      "words": [
+        "off",
+        "on"
+      ]
     },
     {
       "default": "off",
       "env": "ENCRYPTION_REQUIRED",
       "kind": "choice",
       "scope": "start",
-      "words": ["off", "on"]
+      "words": [
+        "off",
+        "on"
+      ]
     },
     {
       "default": "keyed",
       "env": "SEARCH_SEALED",
       "kind": "choice",
       "scope": "start",
-      "words": ["keyed", "scan"]
+      "words": [
+        "keyed",
+        "scan"
+      ]
     },
     {
       "env": "BACKUP_RECIPIENTS",
@@ -3831,7 +3864,10 @@
       "env": "OIDC_ID_TOKEN_AUTH",
       "kind": "choice",
       "scope": "provider",
-      "words": ["basic", "post"]
+      "words": [
+        "basic",
+        "post"
+      ]
     },
     {
       "env": "SCIM_TOKEN",
@@ -3843,7 +3879,10 @@
       "env": "SCIM_DELETE",
       "kind": "choice",
       "scope": "start",
-      "words": ["deactivate", "delete"]
+      "words": [
+        "deactivate",
+        "delete"
+      ]
     },
     {
       "env": "SCIM_PROVIDER",
@@ -3878,7 +3917,11 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": ["everyone", "nobody", "some"]
+      "words": [
+        "everyone",
+        "nobody",
+        "some"
+      ]
     },
     {
       "default": "",
@@ -3895,7 +3938,11 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": ["everyone", "invites", "nobody"]
+      "words": [
+        "everyone",
+        "invites",
+        "nobody"
+      ]
     },
     {
       "default": "on",
@@ -4000,7 +4047,11 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": ["everyone", "friends", "nobody"]
+      "words": [
+        "everyone",
+        "friends",
+        "nobody"
+      ]
     },
     {
       "default": "on",
@@ -4033,7 +4084,11 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": ["everyone", "public_servers", "shared"]
+      "words": [
+        "everyone",
+        "public_servers",
+        "shared"
+      ]
     },
     {
       "default": "any",
@@ -4042,7 +4097,11 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": ["any", "narrower", "site"]
+      "words": [
+        "any",
+        "narrower",
+        "site"
+      ]
     },
     {
       "default": "open",
@@ -4051,7 +4110,11 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": ["open", "sso", "closed"]
+      "words": [
+        "open",
+        "sso",
+        "closed"
+      ]
     },
     {
       "default": "on",
@@ -4068,7 +4131,10 @@
       "kind": "choice",
       "public": true,
       "scope": "live",
-      "words": ["required", "encouraged"]
+      "words": [
+        "required",
+        "encouraged"
+      ]
     },
     {
       "default": 72,
@@ -4135,6 +4201,22 @@
       "kind": "switch",
       "public": true,
       "scope": "live"
+    },
+    {
+      "default": "off",
+      "env": "FEATURE_P2P_LISTINGS",
+      "key": "p2p_listings",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 10,
+      "env": "P2P_LISTINGS_PER_ACCOUNT",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
     },
     {
       "default": "{}",
@@ -4219,7 +4301,10 @@
       "env": "GIF_PROVIDER",
       "kind": "choice",
       "scope": "start",
-      "words": ["klipy", "giphy"]
+      "words": [
+        "klipy",
+        "giphy"
+      ]
     },
     {
       "env": "GIF_API_KEY",
@@ -4231,7 +4316,12 @@
       "env": "GIF_RATING",
       "kind": "choice",
       "scope": "start",
-      "words": ["g", "pg", "pg-13", "r"]
+      "words": [
+        "g",
+        "pg",
+        "pg-13",
+        "r"
+      ]
     },
     {
       "default": "on",

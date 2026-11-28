@@ -18,6 +18,7 @@ pub enum Feature {
     E2eeCompliance,
     BackupPhrase,
     P2pBackup,
+    P2pListings,
     DisplayNames,
     Onboarding,
     PasswordLogin,
@@ -35,7 +36,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 26] = [
+    pub const ALL: [Feature; 27] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -48,6 +49,7 @@ impl Feature {
         Feature::E2eeCompliance,
         Feature::BackupPhrase,
         Feature::P2pBackup,
+        Feature::P2pListings,
         Feature::DisplayNames,
         Feature::Onboarding,
         Feature::PasswordLogin,
@@ -79,6 +81,7 @@ impl Feature {
             Feature::E2eeCompliance => &st::E2EE_COMPLIANCE,
             Feature::BackupPhrase => &st::FEATURE_BACKUP_PHRASE,
             Feature::P2pBackup => &st::FEATURE_P2P_BACKUP,
+            Feature::P2pListings => &st::FEATURE_P2P_LISTINGS,
             Feature::DisplayNames => &st::FEATURE_DISPLAY_NAMES,
             Feature::Onboarding => &st::FEATURE_ONBOARDING,
             Feature::PasswordLogin => &st::AUTH_PASSWORD_LOGIN,
@@ -170,6 +173,7 @@ mod tests {
                 ("e2ee_compliance", "E2EE_COMPLIANCE", false),
                 ("backup_phrase", "FEATURE_BACKUP_PHRASE", true),
                 ("p2p_backup", "FEATURE_P2P_BACKUP", true),
+                ("p2p_listings", "FEATURE_P2P_LISTINGS", false),
                 ("display_names", "FEATURE_DISPLAY_NAMES", true),
                 ("onboarding", "FEATURE_ONBOARDING", true),
                 ("password_login", "AUTH_PASSWORD_LOGIN", true),

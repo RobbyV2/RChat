@@ -10,6 +10,7 @@ import { coversInstance, parseOn, p2pKey } from '../p2p/app/store'
 import { createP2pApp, type P2pApp } from '../p2p/app/runtime'
 import { createP2pInbox, startP2pPings } from '../p2p/inbox_source'
 import { startP2pIndex } from '../p2p/palette_source'
+import { startP2pListings } from '../p2p/listing_refresh'
 import { removeP2pDb } from '../p2p/db'
 import { viewKey } from '../view'
 import type { AccountSession } from './session'
@@ -250,12 +251,14 @@ export class P2pIdentities {
     const inbox = createP2pInbox(account, app, live)
     const stopIndex = startP2pIndex(account, { app })
     const stopPings = startP2pPings(account, app)
+    const stopListings = startP2pListings(account, app)
     const detach = () => {
       attached = false
       offView()
       app.dispose()
       stopIndex()
       stopPings()
+      stopListings()
       account.inbox.removeInboxAdapter(inbox.id)
     }
     this.entries.set(localId, { app, manifest: account.keys.local('rchat_p2p_identities'), detach })

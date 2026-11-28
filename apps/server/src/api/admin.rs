@@ -315,6 +315,8 @@ pub struct SettingsPatch {
     /// Uploads of P2P backups (`PUT /api/v1/me/p2p_backup/{ik}`). Off: uploads answer 404; stored
     /// backups can still be read and deleted.
     p2p_backup: Option<bool>,
+    /// P2P servers in server search. Off by default.
+    p2p_listings: Option<bool>,
     /// Changing display names.
     display_names: Option<bool>,
     /// The tour for new accounts.
@@ -521,6 +523,7 @@ pub(crate) async fn patch_settings(
         e2ee_compliance,
         backup_phrase,
         p2p_backup,
+        p2p_listings,
         display_names,
         onboarding,
         password_login,
@@ -664,6 +667,7 @@ pub(crate) async fn patch_settings(
         Feature::E2eeCompliance => e2ee_compliance,
         Feature::BackupPhrase => backup_phrase,
         Feature::P2pBackup => p2p_backup,
+        Feature::P2pListings => p2p_listings,
         Feature::DisplayNames => display_names,
         Feature::Onboarding => onboarding,
         Feature::PasswordLogin => password_login,
@@ -1612,6 +1616,7 @@ pub(crate) async fn hide_user_in(
         "DELETE FROM tokens WHERE username = $1",
         "DELETE FROM p2p_backups WHERE username = $1",
         "DELETE FROM p2p_backup_seq WHERE username = $1",
+        "DELETE FROM p2p_listings WHERE username = $1",
         "DELETE FROM p2p_identities WHERE username = $1",
         "DELETE FROM config_shares WHERE owner = $1",
         "DELETE FROM members WHERE username = $1",
@@ -2024,6 +2029,7 @@ async fn drop_user_rows(
         "DELETE FROM privacy WHERE username = $1",
         "DELETE FROM p2p_backups WHERE username = $1",
         "DELETE FROM p2p_backup_seq WHERE username = $1",
+        "DELETE FROM p2p_listings WHERE username = $1",
         "DELETE FROM p2p_identities WHERE username = $1",
         "DELETE FROM temp_passwords WHERE username = $1",
         "UPDATE temp_passwords SET issued_by = NULL WHERE issued_by = $1",

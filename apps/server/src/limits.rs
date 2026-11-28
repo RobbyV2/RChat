@@ -245,6 +245,7 @@ pub struct Limits {
     pub catch_up_delay_ms: u64,
     pub servers_per_account: i64,
     pub member_invites_live: i64,
+    pub p2p_listings_per_account: i64,
     pub scheduled_per_account: i64,
     pub server_members_max: i64,
     pub signups_per_network_per_day: u32,
@@ -481,6 +482,7 @@ impl Limits {
             catch_up_delay_ms: e.get(&st::CATCH_UP_DELAY_MS)?,
             servers_per_account: e.get(&st::SERVERS_PER_ACCOUNT)?,
             member_invites_live: e.get(&st::MEMBER_INVITES_LIVE)?,
+            p2p_listings_per_account: e.get(&st::P2P_LISTINGS_PER_ACCOUNT)?,
             scheduled_per_account: e.get(&st::SCHEDULED_PER_ACCOUNT)?,
             server_members_max: e.get(&st::SERVER_MEMBERS_MAX)?,
             signups_per_network_per_day: e.get(&st::SIGNUPS_PER_NETWORK_PER_DAY)?,
@@ -624,6 +626,7 @@ impl Limits {
             catch_up_delay_ms,
             servers_per_account,
             member_invites_live,
+            p2p_listings_per_account,
             scheduled_per_account,
             server_members_max,
             signups_per_network_per_day,
@@ -948,6 +951,10 @@ impl Limits {
             (&st::SERVERS_PER_ACCOUNT.setting, set(servers_per_account)),
             (&st::MEMBER_INVITES_LIVE.setting, set(member_invites_live)),
             (
+                &st::P2P_LISTINGS_PER_ACCOUNT.setting,
+                set(p2p_listings_per_account),
+            ),
+            (
                 &st::SCHEDULED_PER_ACCOUNT.setting,
                 set(scheduled_per_account),
             ),
@@ -1252,7 +1259,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 130);
+        assert_eq!(ranges().len(), 131);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

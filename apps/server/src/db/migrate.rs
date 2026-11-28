@@ -365,7 +365,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 78: the Ban permission, given to everyone who holds Kick (admin masks, roles and stored
 /// @everyone permissions).
 /// 79: the Create invites permission, given to everyone who holds Manage invites.
-pub const SCHEMA_VERSION: i64 = 79;
+/// 80: P2P rooms listed in server search (`p2p_listings`).
+pub const SCHEMA_VERSION: i64 = 80;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -406,6 +407,9 @@ pub(super) const PLACEHOLDERS_VERSION: i64 = 77;
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.
 pub(super) const CREATE_INVITES_VERSION: i64 = 79;
+/// The schema version that adds P2P listings.
+#[cfg(test)]
+pub(super) const P2P_LISTINGS_VERSION: i64 = 80;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
 pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 26] {

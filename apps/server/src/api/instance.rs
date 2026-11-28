@@ -77,6 +77,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         e2ee_compliance: _,
         backup_phrase: _,
         p2p_backup: _,
+        p2p_listings: _,
         display_names: _,
         onboarding: _,
         password_login,

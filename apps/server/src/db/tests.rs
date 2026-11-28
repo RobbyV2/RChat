@@ -3467,6 +3467,7 @@ async fn stale_rows_are_swept() {
             sso_pending: 1,
             reports: 0,
             p2p_backups: 0,
+            p2p_listings: 0,
             member_counts: 0,
             avatar_images: 0,
         }
@@ -9846,6 +9847,51 @@ async fn change_server_profile_is_given_to_stored_everyone_permissions() {
                     .execute(&db)
                     .await
                     .expect(&sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn p2p_listings_are_added_to_an_old_database() {
+    on_each_database("p2p_listings_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE p2p_listings",
+            "INSERT INTO p2p_identities(username, ik, record, updated_at) VALUES('alice', 'ik1', '{}', 5)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::P2P_LISTINGS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM p2p_listings").await,
+                round,
+                "{round}: the table is there, and keeps what was written"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM p2p_identities WHERE username = 'alice' AND ik = 'ik1' AND updated_at = 5").await,
+                1,
+                "{round}"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', 'fixture', 'text', 'identicon', 1) ON CONFLICT(username) DO NOTHING")
+                    .execute(&db)
+                    .await
+                    .expect("user");
+                sqlx::query("INSERT INTO p2p_listings(room, username, ik, name, mode, peers, sig, signed_at, refreshed_at, created_at) VALUES('r', 'alice', 'ik1', 'Club', 'name', '[]', 's', 1, 1, 1)")
+                    .execute(&db)
+                    .await
+                    .expect("listing");
             }
             close(&db).await;
         }

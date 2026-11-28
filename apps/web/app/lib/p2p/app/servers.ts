@@ -840,6 +840,10 @@ export function createServersPart(
     setJoinMode: (room: string, mode: JoinMode, password?: string, listed?: boolean) =>
       withServers(s => s.setJoinMode(room, mode, password, listed)),
     linkText: (room: string) => withServers(async s => s.linkText(room)),
+    // Quiet: what this device lists of a room in server search, null for nothing, undefined
+    // while this tab runs no servers.
+    signedListing: (room: string, ts: number) =>
+      state.servers ? state.servers.signedListing(room, ts) : undefined,
     // Whether this account's devices let in people who come with a room's link.
     letIn: () => state.readLetIn(state.useP2p.getState().account),
     setLetIn: (on: LetIn) => state.writeLetIn(state.useP2p.getState().account, on),

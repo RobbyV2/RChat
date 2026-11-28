@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS recovery_challenges(nonce TEXT PRIMARY KEY, username 
 CREATE TABLE IF NOT EXISTS p2p_backups(username TEXT NOT NULL, ik TEXT NOT NULL, version INTEGER NOT NULL, size INTEGER NOT NULL, updated_at INTEGER NOT NULL, data BLOB NOT NULL, data_sealed BLOB, PRIMARY KEY(username, ik, version));
 CREATE TABLE IF NOT EXISTS p2p_backup_seq(username TEXT NOT NULL, ik TEXT NOT NULL, latest INTEGER NOT NULL, PRIMARY KEY(username, ik));
 CREATE TABLE IF NOT EXISTS p2p_identities(username TEXT NOT NULL, ik TEXT NOT NULL, record TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(username, ik));
+CREATE TABLE IF NOT EXISTS p2p_listings(room TEXT NOT NULL, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, ik TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL CHECK(mode IN ('name','password')), peers TEXT NOT NULL, sig TEXT NOT NULL, signed_at INTEGER NOT NULL, refreshed_at INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(room, username));
+CREATE INDEX IF NOT EXISTS idx_p2p_listings_refreshed ON p2p_listings(refreshed_at);
+CREATE INDEX IF NOT EXISTS idx_p2p_listings_username ON p2p_listings(username);
 CREATE TABLE IF NOT EXISTS instance_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS temp_passwords(username TEXT PRIMARY KEY, issued_at INTEGER NOT NULL, expires_at INTEGER, issued_by TEXT);
 CREATE TABLE IF NOT EXISTS brand_assets(kind TEXT PRIMARY KEY, bytes BLOB NOT NULL, etag TEXT NOT NULL, updated_at INTEGER NOT NULL);
@@ -208,6 +211,9 @@ CREATE TABLE IF NOT EXISTS recovery_challenges(nonce TEXT PRIMARY KEY, username 
 CREATE TABLE IF NOT EXISTS p2p_backups(username TEXT NOT NULL, ik TEXT NOT NULL, version BIGINT NOT NULL, size BIGINT NOT NULL, updated_at BIGINT NOT NULL, data BYTEA NOT NULL, data_sealed BYTEA, PRIMARY KEY(username, ik, version));
 CREATE TABLE IF NOT EXISTS p2p_backup_seq(username TEXT NOT NULL, ik TEXT NOT NULL, latest BIGINT NOT NULL, PRIMARY KEY(username, ik));
 CREATE TABLE IF NOT EXISTS p2p_identities(username TEXT NOT NULL, ik TEXT NOT NULL, record TEXT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY(username, ik));
+CREATE TABLE IF NOT EXISTS p2p_listings(room TEXT NOT NULL, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, ik TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL CHECK(mode IN ('name','password')), peers TEXT NOT NULL, sig TEXT NOT NULL, signed_at BIGINT NOT NULL, refreshed_at BIGINT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(room, username));
+CREATE INDEX IF NOT EXISTS idx_p2p_listings_refreshed ON p2p_listings(refreshed_at);
+CREATE INDEX IF NOT EXISTS idx_p2p_listings_username ON p2p_listings(username);
 CREATE TABLE IF NOT EXISTS instance_audit(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at BIGINT NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS temp_passwords(username TEXT PRIMARY KEY, issued_at BIGINT NOT NULL, expires_at BIGINT, issued_by TEXT);
 CREATE TABLE IF NOT EXISTS brand_assets(kind TEXT PRIMARY KEY, bytes BYTEA NOT NULL, etag TEXT NOT NULL, updated_at BIGINT NOT NULL);

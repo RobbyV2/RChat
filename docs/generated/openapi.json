@@ -12801,6 +12801,359 @@
         ]
       }
     },
+    "/api/v1/p2p/listing_search": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Search P2P listings",
+        "description": "Up to 10 listings of P2P rooms whose name holds `q`, ordered by name, then the oldest listing\nfirst. Each listing is one row with its own lister: the instance can't check that a lister is\nin the room, so one account's listing never replaces another's, and only the room's members\nlet anyone in. The text is as the listers wrote it, not filtered. Signed-in users only. Answers 404 while `p2p`, `p2p_listings` or server search is off. Each call takes\none of the caller's `search` lookups. General rate-limit bucket.",
+        "operationId": "search_listings",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text to look for in names, 1 to 100 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching listed rooms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/P2pMatch"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: listings or server search are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many lookups, or too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/listings": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Your listings",
+        "description": "The P2P rooms this account lists in server search, most recently refreshed first, at most 50.\nAnswers 404 while `p2p` or `p2p_listings` is off. General rate-limit bucket.",
+        "operationId": "list_listings",
+        "responses": {
+          "200": {
+            "description": "Your listings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/P2pListing"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: listings are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/listings/{room}": {
+      "put": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List a P2P room",
+        "description": "Lists the P2P room `room` in server search, or refreshes this account's listing of it: the\nmember's P2P identity signs it (`sig` over the canonical form of the fields and `room`). The room's\ndevices refresh it daily; a listing not refreshed for 7 days is removed. At most\n`P2P_LISTINGS_PER_ACCOUNT` rooms per account. The text is not filtered: this instance can't\nmoderate P2P rooms. Answers 404 while `p2p` or `p2p_listings` is off. General rate-limit bucket.",
+        "operationId": "put_listing",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "The room id (base64url, 32 bytes)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutListing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Listed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field out of its limits, a mode other than `name` or `password`, a signing time more than a day from now, a bad signature, or past the listings an account may keep (reason `limit`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: listings are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Remove a listing",
+        "description": "Takes the P2P room `room` out of server search for this account's listing. Removing one that is\nnot listed does nothing. Answers 404 while `p2p` or `p2p_listings` is off. General rate-limit\nbucket.",
+        "operationId": "delete_listing",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "The room id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Not listed any more",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: listings are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/polls/{id}": {
       "get": {
         "tags": [
@@ -34515,6 +34868,94 @@
           }
         }
       },
+      "P2pListing": {
+        "type": "object",
+        "description": "One of your listings.",
+        "required": [
+          "room",
+          "ik",
+          "name",
+          "about",
+          "mode",
+          "peers",
+          "refreshed_at"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "The room's description."
+          },
+          "ik": {
+            "type": "string",
+            "description": "The identity that signed it."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/JoinMode",
+            "description": "How people join: `name` or `password`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The room's name."
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Member devices that let people in."
+          },
+          "refreshed_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was last put, Unix seconds. It is removed 7 days after that."
+          },
+          "room": {
+            "type": "string",
+            "description": "The room id."
+          }
+        }
+      },
+      "P2pMatch": {
+        "type": "object",
+        "description": "A P2P room found by server search.",
+        "required": [
+          "room",
+          "name",
+          "about",
+          "mode",
+          "peers",
+          "listed_by"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "The room's description, as its members wrote it."
+          },
+          "listed_by": {
+            "type": "string",
+            "description": "The display name of the member who listed it, as they gave it."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/JoinMode",
+            "description": "How people join: `name` or `password` (which asks for the room's password)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The room's name, as its members wrote it."
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Member devices that let people in; join with `gjoin` through them."
+          },
+          "room": {
+            "type": "string",
+            "description": "The room id."
+          }
+        }
+      },
       "PasswordChange": {
         "type": "object",
         "description": "A password change.",
@@ -35477,6 +35918,56 @@
           }
         ],
         "description": "The public settings as `GET /api/v1/settings` and the `settings_changed` WebSocket event\nsend them: every switch of `Settings`, plus the lists that are public."
+      },
+      "PutListing": {
+        "type": "object",
+        "description": "A P2P room listed in server search by one of its members, signed by their identity.",
+        "required": [
+          "ik",
+          "name",
+          "mode",
+          "peers",
+          "ts",
+          "sig"
+        ],
+        "properties": {
+          "about": {
+            "type": "string",
+            "description": "The room's description, up to 300 characters."
+          },
+          "by": {
+            "type": "string",
+            "description": "The member's display name in the room, up to 64 characters. Shown as \"Listed by\"."
+          },
+          "ik": {
+            "type": "string",
+            "description": "The member's P2P identity key (base64url Ed25519)."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/JoinMode",
+            "description": "How people join: `name` or `password`."
+          },
+          "name": {
+            "type": "string",
+            "description": "The room's name, 1 to 100 characters."
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The peer ids of 1 to 4 member devices that let people in."
+          },
+          "sig": {
+            "type": "string",
+            "description": "Ed25519 signature (base64url) by `ik` over `rchat-p2p-listing1\\0` and the canonical JSON\nof `{about, by, ik, mode, name, peers, room, ts}`."
+          },
+          "ts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was signed, Unix seconds, within a day of now."
+          }
+        }
       },
       "ReAuthBody": {
         "type": "object",
@@ -38631,6 +39122,10 @@
           "p2p_backup": {
             "type": "boolean",
             "description": "Uploads of P2P backups (`PUT /api/v1/me/p2p_backup/{ik}`). Off: uploads answer 404; stored\nbackups can still be read and deleted."
+          },
+          "p2p_listings": {
+            "type": "boolean",
+            "description": "P2P servers in server search (`PUT /api/v1/p2p/listings/{room}`). Off by default."
           },
           "password_change": {
             "$ref": "#/components/schemas/TempChange",

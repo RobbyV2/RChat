@@ -168,6 +168,7 @@
     "setRoomProfile",
     "setStore",
     "setSystem",
+    "signedListing",
     "slowLeft",
     "start",
     "stop",

@@ -37,6 +37,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   e2ee_compliance: true,
   backup_phrase: true,
   p2p_backup: true,
+  p2p_listings: true,
   display_names: true,
   onboarding: true,
   password_login: true,

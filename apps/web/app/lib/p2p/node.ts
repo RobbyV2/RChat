@@ -55,6 +55,7 @@ import {
 } from './keys'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
+import { signListing, type ListingFields, type SignedListing } from './listing'
 import { RateWindow } from './rate'
 import {
   checkVerifyCode,
@@ -445,6 +446,13 @@ export class P2pNode {
   // The identity key's signature the instance wants before it binds the key to `sub`.
   bindingProof(sub: string, ts: number): string | null {
     return this.self.moved || !hasSecrets(this.self) ? null : bindingProof(this.self.ik, sub, ts)
+  }
+
+  // `room` listed in server search, signed by the identity key; null without the key.
+  signListing(room: string, fields: ListingFields, ts: number): SignedListing | null {
+    return this.self.moved || !hasSecrets(this.self)
+      ? null
+      : signListing(this.self.ik.sk, this.ik, room, fields, ts)
   }
 
   // Bindings peers send for themselves (hello, profile) or that member events carry; unchecked.
