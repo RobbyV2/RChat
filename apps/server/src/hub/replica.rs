@@ -2281,7 +2281,7 @@ impl Replica {
                         evs.push(WsEvent::VoiceState {
                             server: room.server.clone(),
                             channel_id: cid,
-                            users: Vec::new(),
+                            users: crate::bounded::Bounded::cut(Vec::new()),
                             audio: None,
                         });
                         evs.push(WsEvent::VoiceEnded {

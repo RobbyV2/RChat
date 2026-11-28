@@ -312,7 +312,7 @@ fn purged_members_get_their_own_kick() {
     let fanned = crate::fanout::Fanned::new(
         WsEvent::MembersPurged {
             server: s("club"),
-            usernames: vec![s("bob"), s("carol")],
+            usernames: crate::bounded::Bounded::cut(vec![s("bob"), s("carol")]),
         },
         1,
     );

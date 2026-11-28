@@ -69,7 +69,7 @@ pub enum CallKind {
     P2p,
 }
 
-const P2P_IDS_CAP: usize = 256;
+pub(crate) const P2P_IDS_CAP: usize = 256;
 const P2P_ID_MAX: usize = 128;
 const P2P_WHO_CAP: usize = 64;
 const P2P_WHO_EVERY: Duration = Duration::from_secs(2);

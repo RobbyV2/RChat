@@ -237,7 +237,7 @@ async fn hosting_broadcasts_reach_others_only_through_p2p_who() {
     let hosting = WsEvent::P2pAvailability {
         hoster: s("alice"),
         peer_id: Some(s("peer-a")),
-        ids,
+        ids: crate::bounded::Bounded::cut(ids),
         online: true,
         scope_servers: vec![s("rchat")],
         scope_users: vec![s("bob")],
@@ -920,7 +920,7 @@ async fn hosting_announces_are_deduped_paced_cached_and_bounded() {
                 ids, scope_servers, ..
             } = ev
             {
-                out.push((ids, scope_servers));
+                out.push((ids.into_vec(), scope_servers));
             }
         }
         out

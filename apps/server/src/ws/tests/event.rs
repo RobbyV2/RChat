@@ -8,7 +8,7 @@ fn routing_fields_stay_off_the_client_wire() {
     let availability = WsEvent::P2pAvailability {
         hoster: "alice".to_string(),
         peer_id: Some("peer".to_string()),
-        ids: vec!["f1".to_string()],
+        ids: crate::bounded::Bounded::cut(vec!["f1".to_string()]),
         online: true,
         scope_servers: vec!["rchat".to_string()],
         scope_users: vec!["bob".to_string()],

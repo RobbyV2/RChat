@@ -353,7 +353,7 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
             }
             (!gone.is_empty()).then_some(WsEvent::MembersPurged {
                 server,
-                usernames: gone,
+                usernames: crate::bounded::Bounded::cut(gone),
             })
         }
         WsEvent::ServerBanned { server, username } => {
@@ -598,7 +598,7 @@ pub fn announce_purge(hub: &Hub, server: &str, usernames: &[String]) {
     for chunk in usernames.chunks(PURGE_CHUNK) {
         hub.broadcast(WsEvent::MembersPurged {
             server: server.to_string(),
-            usernames: chunk.to_vec(),
+            usernames: crate::bounded::Bounded::cut(chunk.to_vec()),
         });
     }
 }

@@ -1181,7 +1181,7 @@ mod tests {
         let fanned = Fanned::new(
             WsEvent::MembersPurged {
                 server: s("club"),
-                usernames: vec![s("bob")],
+                usernames: crate::bounded::Bounded::cut(vec![s("bob")]),
             },
             1,
         );

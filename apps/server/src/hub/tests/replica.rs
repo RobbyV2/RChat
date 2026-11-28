@@ -837,7 +837,7 @@ fn indexes_follow_every_op() {
         Op::Broadcast {
             event: WsEvent::MembersPurged {
                 server: s("deux"),
-                usernames: vec![s("dave")],
+                usernames: crate::bounded::Bounded::cut(vec![s("dave")]),
             },
         },
         Op::EvictVoice {
@@ -1058,7 +1058,7 @@ fn purge_event_removes_members_in_one_op() {
         Op::Broadcast {
             event: WsEvent::MembersPurged {
                 server: s("club"),
-                usernames: vec![s("bob"), s("carol")],
+                usernames: crate::bounded::Bounded::cut(vec![s("bob"), s("carol")]),
             },
         },
         T0 + 1,

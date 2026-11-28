@@ -645,7 +645,7 @@ fn every_event() -> Vec<WsEvent> {
                 },
                 WsEvent::MembersPurged {
                     server: s(server),
-                    usernames: vec![s(user)],
+                    usernames: crate::bounded::Bounded::cut(vec![s(user)]),
                 },
                 WsEvent::AdminChanged {
                     server: s(server),
@@ -770,7 +770,7 @@ fn every_event() -> Vec<WsEvent> {
                 WsEvent::P2pAvailability {
                     hoster: s(user),
                     peer_id: None,
-                    ids: Vec::new(),
+                    ids: crate::bounded::Bounded::cut(Vec::new()),
                     online: false,
                     scope_servers: vec![s(server)],
                     scope_users: vec![s("carol")],
@@ -847,7 +847,7 @@ fn every_event() -> Vec<WsEvent> {
             WsEvent::VoiceState {
                 server: s(server),
                 channel_id: 1,
-                users: Vec::new(),
+                users: crate::bounded::Bounded::cut(Vec::new()),
                 audio: None,
             },
             WsEvent::VoiceAudio {
@@ -931,8 +931,8 @@ fn every_event() -> Vec<WsEvent> {
             reason: None,
         },
         WsEvent::P2pHosted {
-            live: Vec::new(),
-            checked: Vec::new(),
+            live: crate::bounded::Bounded::cut(Vec::new()),
+            checked: crate::bounded::Bounded::cut(Vec::new()),
             key: s("k"),
             peer_id: s("p"),
             now: 1,

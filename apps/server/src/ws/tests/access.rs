@@ -948,7 +948,7 @@ async fn outsiders_get_none_of_the_members(state: AppState) {
         },
         WsEvent::MembersPurged {
             server: s("vault"),
-            usernames: vec![s("bob")],
+            usernames: crate::bounded::Bounded::cut(vec![s("bob")]),
         },
         WsEvent::AdminChanged {
             server: s("vault"),

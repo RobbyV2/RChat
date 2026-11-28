@@ -451,7 +451,7 @@ fn p2p_online(
     WsEvent::P2pAvailability {
         hoster: hoster.to_string(),
         peer_id: Some(peer_id),
-        ids,
+        ids: crate::bounded::Bounded::cut(ids),
         online: true,
         scope_servers,
         scope_users,
@@ -466,7 +466,7 @@ pub(super) fn p2p_offline(
     WsEvent::P2pAvailability {
         hoster,
         peer_id: None,
-        ids: Vec::new(),
+        ids: crate::bounded::Bounded::cut(Vec::new()),
         online: false,
         scope_servers,
         scope_users,
@@ -484,7 +484,7 @@ pub(super) async fn answer_who(state: &AppState, access: &mut Access, out: &Out)
             Some(ids) => WsEvent::P2pAvailability {
                 hoster,
                 peer_id: None,
-                ids,
+                ids: crate::bounded::Bounded::cut(ids),
                 online: true,
                 scope_servers: Vec::new(),
                 scope_users: Vec::new(),

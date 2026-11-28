@@ -4,6 +4,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::{CallKind, CallPhase};
+use crate::bounded::Bounded;
 
 use crate::api::access::ViewRules;
 use crate::api::pings::{Ping, ThreadPings};
@@ -290,7 +291,7 @@ pub enum WsEvent {
         server: String,
         #[serde(default, skip_serializing_if = "routing_only")]
         #[schema(ignore)]
-        usernames: Vec<String>,
+        usernames: Bounded<String, { crate::ws::PURGE_CHUNK }>,
     },
     AdminChanged {
         server: String,
@@ -410,7 +411,8 @@ pub enum WsEvent {
     VoiceState {
         server: String,
         channel_id: i64,
-        users: Vec<String>,
+        #[schema(value_type = Vec<String>)]
+        users: Bounded<String, { rchat_settings::items::VOICE_ROOM_MAX.max() as usize }>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         audio: Option<Vec<SeatAudio>>,
     },
@@ -497,7 +499,8 @@ pub enum WsEvent {
     P2pAvailability {
         hoster: String,
         peer_id: Option<String>,
-        ids: Vec<String>,
+        #[schema(value_type = Vec<String>)]
+        ids: Bounded<String, { crate::ws::P2P_IDS_CAP }>,
         online: bool,
         #[serde(default, skip_serializing_if = "routing_only")]
         #[schema(ignore)]
@@ -663,8 +666,10 @@ pub enum WsEvent {
     /// Answer to `p2p_hosting`, to that connection only: which of the `checked` ids are still
     /// live P2P attachments of the sender, so its app stops serving removed ones.
     P2pHosted {
-        live: Vec<String>,
-        checked: Vec<String>,
+        #[schema(value_type = Vec<String>)]
+        live: Bounded<String, { crate::ws::P2P_IDS_CAP }>,
+        #[schema(value_type = Vec<String>)]
+        checked: Bounded<String, { crate::ws::P2P_IDS_CAP }>,
         /// Hex key the hoster checks download tokens with, valid for `peer_id`.
         key: String,
         peer_id: String,

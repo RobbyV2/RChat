@@ -96,7 +96,7 @@ fn voice_of(evs: &[WsEvent]) -> Vec<(i64, Vec<String>)> {
                 channel_id,
                 users,
                 audio: _,
-            } => Some((*channel_id, users.clone())),
+            } => Some((*channel_id, users.to_vec())),
             _ => None,
         })
         .collect()

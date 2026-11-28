@@ -196,7 +196,7 @@ async fn online_counts_follow_membership() {
     assert_eq!(hub.online_count("deux"), 0);
     let purged = WsEvent::MembersPurged {
         server: s("one"),
-        usernames: vec![s("alice")],
+        usernames: crate::bounded::Bounded::cut(vec![s("alice")]),
     };
     assert_eq!(step(purged), vec![(s("one"), s("alice"), false, 0)]);
     assert!(hub.online_set("one").is_empty());

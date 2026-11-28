@@ -1237,7 +1237,7 @@ mod tests {
         WsEvent::P2pAvailability {
             hoster: hoster.to_string(),
             peer_id: online.then(|| "peer".to_string()),
-            ids: Vec::new(),
+            ids: crate::bounded::Bounded::cut(Vec::new()),
             online,
             scope_servers: Vec::new(),
             scope_users: Vec::new(),
