@@ -280,6 +280,72 @@ const objectDecoder = (schema: Node): string => {
   return `obj({ ${fields.join(', ')} })`
 }
 
+const METHODS = ['get', 'post', 'put', 'patch', 'delete']
+const BASE = '/api/v1'
+
+const bodyType = (operation: Node): string => {
+  const content =
+    isNode(operation.requestBody) && isNode(operation.requestBody.content)
+      ? operation.requestBody.content
+      : {}
+  const json = isNode(content['application/json']) ? content['application/json'] : null
+  if (json) return isNode(json.schema) ? typeOf(json.schema) : 'unknown'
+  if (content['multipart/form-data']) return 'FormData'
+  if (content['application/x-www-form-urlencoded']) return 'URLSearchParams'
+  return Object.keys(content).length ? 'Blob' : 'never'
+}
+
+const paramsType = (operation: Node, where: string): string => {
+  const list = nodes(operation.parameters).filter(p => p.in === where)
+  if (!list.length) return 'never'
+  const fields = list.map(p => {
+    const t = isNode(p.schema) ? typeOf(p.schema) : 'string'
+    return `${key(String(p.name))}${p.required === true ? '' : '?'}: ${t}`
+  })
+  return `{ ${fields.join('; ')} }`
+}
+
+const okOf = (operation: Node): { type: string; decoder: string; paged: boolean } => {
+  const responses = isNode(operation.responses) ? operation.responses : {}
+  const ok = [responses['200'], responses['201']].find(isNode)
+  const content = ok && isNode(ok.content) ? ok.content : {}
+  const json = isNode(content['application/json']) ? content['application/json'] : null
+  const paged = !!ok && isNode(ok.headers) && 'x-next-cursor' in ok.headers
+  if (!json || !isNode(json.schema)) return { type: 'never', decoder: 'null', paged: false }
+  received = true
+  try {
+    return { type: typeOf(json.schema), decoder: decoderOf(json.schema), paged }
+  } finally {
+    received = false
+  }
+}
+
+// One entry per operation under the versioned base, keyed by its `operationId`.
+const operations = (doc: Json): string[] => {
+  const paths = isNode(doc) && isNode(doc.paths) ? doc.paths : {}
+  const out: [string, string][] = []
+  for (const [path, item] of Object.entries(paths)) {
+    if (!path.startsWith(`${BASE}/`) || !isNode(item)) continue
+    for (const method of METHODS) {
+      const operation = item[method]
+      if (!isNode(operation) || typeof operation.operationId !== 'string') continue
+      const { type, decoder, paged } = okOf(operation)
+      const generics = [
+        paramsType(operation, 'path'),
+        paramsType(operation, 'query'),
+        bodyType(operation),
+        type,
+        String(paged),
+      ]
+      out.push([
+        operation.operationId,
+        `  ${key(operation.operationId)}: op<${generics.join(', ')}>({ method: '${method.toUpperCase()}', path: '${path.slice(BASE.length)}', ok: ${decoder}, paged: ${paged} }),`,
+      ])
+    }
+  }
+  return out.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, line]) => line)
+}
+
 const plainObject = (schema: Node) =>
   schema.type === 'object' &&
   isNode(schema.properties) &&
@@ -404,8 +470,9 @@ export const generate = (doc: Json): string => {
       received = false
     }
   })
+  const table = operations(doc)
   const extras = EXTENDED.map(id => `${id}Extra`).join(', ')
-  return `${HEADER}\n${importsFor(decoders.join('\n'))}import type { ${extras} } from './extend'\n\n${out.join('\n\n')}\n\n// Every schema by name.\nexport interface Decoded {\n${names.map(n => `  ${typeName(n)}: ${typeName(n)}`).join('\n')}\n}\n\n${DECODE_HEAD}${decoders.join('\n')}\n}\n`
+  return `${HEADER}\n${importsFor([...decoders, ...table].join('\n'))}import type { ${extras} } from './extend'\nimport { op } from './ops'\n\n${out.join('\n\n')}\n\n// Every schema by name.\nexport interface Decoded {\n${names.map(n => `  ${typeName(n)}: ${typeName(n)}`).join('\n')}\n}\n\n${DECODE_HEAD}${decoders.join('\n')}\n}\n\n// Every operation under the versioned base, by its \`operationId\`.\nexport const ops = {\n${table.join('\n')}\n} as const\n`
 }
 
 if (import.meta.main) {

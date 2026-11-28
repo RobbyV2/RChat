@@ -2,6 +2,8 @@ import type { Announcement, AnnouncementFeed } from './announcements'
 import type { Widget, WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
 import { decode, type ApiErrorBody } from './api/gen'
+import type { ArgsOf, Op, ResultOf } from './api/ops'
+import { Refused, unavailable } from './refusal'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
 import { localUntil, type TimeoutWire } from './timeouts'
 import { DEFAULT_DM_QUERY, queryParams, type DmQuery } from './dm_list'
@@ -206,6 +208,9 @@ async function handleResponse<T>(response: Response): Promise<T> {
 }
 
 const NEXT_CURSOR = 'X-Next-Cursor'
+
+// The line of a refusal for an answer that does not fit its operation's schema.
+export const UNREADABLE = "This server's answer could not be read."
 
 // Requests the app makes on its own, so they don't keep an idle session alive.
 export const BACKGROUND: Readonly<Record<string, string>> = Object.freeze({ 'X-Background': '1' })
@@ -453,6 +458,34 @@ export class ApiClient {
     return handleResponse<T>(
       await this.send(method, path, body, { headers: extra, keepalive, timeoutMs, signal })
     )
+  }
+
+  // The one typed request: an operation of the generated table with its arguments. The answer
+  // is read against the operation's decoder; one that does not read is refused as unavailable.
+  async call<O extends Op<unknown, unknown, unknown, unknown, boolean>>(
+    o: O,
+    args: ArgsOf<O>
+  ): Promise<ResultOf<O>> {
+    const a = args as {
+      path?: Record<string, unknown>
+      query?: Record<string, unknown>
+      body?: unknown
+      signal?: AbortSignal
+    }
+    const path = o.path.replace(/\{(\w+)\}/g, (_, name: string) => seg(String(a.path?.[name])))
+    const query = new URLSearchParams()
+    for (const [name, value] of Object.entries(a.query ?? {}))
+      if (value !== undefined && value !== null) query.append(name, String(value))
+    const url = query.size ? `${path}?${query}` : path
+    const response = await this.send(o.method, url, a.body, { signal: a.signal })
+    if (!response.ok) return failed(response)
+    if (!o.ok) return response as ResultOf<O>
+    const read = o.ok.parse(await bodyOf<unknown>(response))
+    if (!read.ok) throw new Refused(unavailable('answer', UNREADABLE))
+    const value = o.paged
+      ? { items: read.value, next: response.headers.get(NEXT_CURSOR) || null }
+      : read.value
+    return value as ResultOf<O>
   }
 
   async page<T>(path: string, signal?: AbortSignal): Promise<Page<T>> {
