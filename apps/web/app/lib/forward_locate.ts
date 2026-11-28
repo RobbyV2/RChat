@@ -1,3 +1,4 @@
+import type { ShownSource } from './api/gen'
 import { ask, sendTo } from './asks'
 import { type Api } from './api'
 import type { AccountSession } from './client/session'
@@ -8,10 +9,7 @@ import { statusOf } from './api_errors'
 
 // What a forward of a message names when its sender shows where it's from, as the server
 // decides it: the server, and the channel when everyone there may see it.
-export interface ShownSource {
-  server: string
-  channel?: string
-}
+export type { ShownSource } from './api/gen'
 
 // Where a message is, as the viewer's own access answers: a channel (with what a forward that
 // shows its source would name), a direct message they are in, or nowhere they can read.

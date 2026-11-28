@@ -221,7 +221,7 @@ export interface SourceNames {
 
 // An instance channel as the server says a forward that shows its source would name it.
 export const hostedSourceNames = (
-  shown: { server: string; channel?: string } | null
+  shown: { server: string; channel?: string | null } | null
 ): SourceNames | null =>
   shown
     ? { server: shown.server, channel: shown.channel ?? null, restricted: !shown.channel }

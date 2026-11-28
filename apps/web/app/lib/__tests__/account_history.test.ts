@@ -118,7 +118,7 @@ test('a pending message link and a background config import preserve the shown a
     await requested.promise
     client.shown = () => b
     location.pathname = '/dm/42/'
-    pending.resolve({ server: null, channel_id: null, dm_id: 1, thread_root_id: null })
+    pending.resolve({ server: null, channel_id: null, dm_id: 1, thread_root_id: null, shown: null })
     await sync
     expect(location.pathname).toBe('/dm/42/')
     a.store.setState({ configLink: 'share' })
@@ -194,7 +194,7 @@ test('a later invite stays open when an older message lookup finishes on the sam
     const first = a.store.getState().syncFromUrl('none')
     await pending.promise
     a.store.getState().openInvite('club')
-    result.resolve({ server: null, channel_id: null, dm_id: 1, thread_root_id: null })
+    result.resolve({ server: null, channel_id: null, dm_id: 1, thread_root_id: null, shown: null })
     await first
     expect(location.pathname).toBe(accountPath('/invite/club/', routeOwnerFor(a)))
     expect(a.store.getState().invite?.server).toBe('club')

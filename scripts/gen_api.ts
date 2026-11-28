@@ -300,7 +300,8 @@ const paramsType = (operation: Node, where: string): string => {
   if (!list.length) return 'never'
   const fields = list.map(p => {
     const t = isNode(p.schema) ? typeOf(p.schema) : 'string'
-    return `${key(String(p.name))}${p.required === true ? '' : '?'}: ${t}`
+    if (p.required === true) return `${key(String(p.name))}: ${t}`
+    return `${key(String(p.name))}?: ${t.endsWith(' | null') ? t : `${t} | null`}`
   })
   return `{ ${fields.join('; ')} }`
 }
@@ -310,7 +311,10 @@ const okOf = (operation: Node): { type: string; decoder: string; paged: boolean 
   const ok = [responses['200'], responses['201']].find(isNode)
   const content = ok && isNode(ok.content) ? ok.content : {}
   const json = isNode(content['application/json']) ? content['application/json'] : null
-  const paged = !!ok && isNode(ok.headers) && 'x-next-cursor' in ok.headers
+  const paged =
+    !!ok &&
+    isNode(ok.headers) &&
+    Object.keys(ok.headers).some(h => h.toLowerCase() === 'x-next-cursor')
   if (!json || !isNode(json.schema)) return { type: 'never', decoder: 'null', paged: false }
   received = true
   try {

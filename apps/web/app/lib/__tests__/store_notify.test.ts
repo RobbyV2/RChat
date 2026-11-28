@@ -24,7 +24,7 @@ import { home, pinEmptyBook } from './home_instance'
 import { fakeNotifier } from './fake_notifier'
 import { alertBody, context, headline, type Piece } from '../notices'
 import type { Ping, WsEvent } from '../types'
-import { me, media, memoryStorage, msg, serverAnswer, user } from './fixtures'
+import { dmWith, me, media, memoryStorage, msg, serverAnswer, user } from './fixtures'
 
 import { keyId, newKeyPair } from '../p2p/keys'
 import { Secret } from '../secret'
@@ -1002,7 +1002,7 @@ describe('membership', () => {
               ? [srv('later')]
               : []
             : u.includes('/dms?ids=')
-              ? [{ id: 4, other: user('alice'), is_self: false }]
+              ? [dmWith(4, user('alice'))]
               : []
       return new Response(writeJson(body), { status: 200 })
     }) as unknown as typeof fetch

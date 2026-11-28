@@ -1,7 +1,9 @@
 import { activeClock, flush } from './helpers/test_clock'
 import { jest } from 'bun:test'
 import type {
+  Brand,
   Channel,
+  Invite,
   DmSummary,
   ServerSummary,
   ServerSummaryLite,
@@ -276,5 +278,33 @@ export const dmWith = (id: number, other: UserRef, over: Partial<DmSummary> = {}
   last_message_at: null,
   last_message_id: null,
   seal: NO_SEAL,
+  ...over,
+})
+
+// An invite as a server answers it.
+export const inviteAnswer = (name: string, over: Partial<Invite> = {}): Invite => ({
+  server: lite(name),
+  member_count: 1,
+  online_count: 0,
+  password_expires_at: null,
+  password_uses_left: null,
+  preview: [],
+  preview_channel: null,
+  preview_channel_id: null,
+  preview_sensitive: false,
+  status: 'joinable',
+  ...over,
+})
+
+// The brand as a server with none set answers it.
+export const brandAnswer = (over: Partial<Brand> = {}): Brand => ({
+  instance_name: '',
+  app_name: '',
+  short_name: '',
+  about: '',
+  links: [],
+  login_note: '',
+  assets: {},
+  suggestions: {},
   ...over,
 })

@@ -5,7 +5,7 @@ import { dropStashedInvite, stashInvite, takeStashedInvite } from '../invite'
 import { hasStashedConfig, takeStashedConfig } from '../config_transfer'
 import { useStore, resetSessionCaches } from '../store'
 import { keptSession, restoreStreamer, restoreTheme, startApp } from '../start'
-import { drain, me, memoryStorage } from './fixtures'
+import { brandAnswer, drain, inviteAnswer, me, memoryStorage } from './fixtures'
 import { client } from '../client/client'
 import { plain } from './helpers/secret'
 
@@ -78,6 +78,10 @@ const reply = (url: string): Response => {
   const route = url.replace(/^https?:\/\/[^/]+/, '').replace(/^\/api/, '')
   if (route === '/auth/login') return Response.json({ token: 'tok', user: me('bob') })
   if (route === '/me') return Response.json(me('bob'))
+  if (route === '/settings') return Response.json(useStore.getInitialState().settings)
+  if (route === '/brand') return Response.json(brandAnswer())
+  if (route.startsWith('/invites/') || route.startsWith('/invite_codes/'))
+    return Response.json(inviteAnswer('rchat'))
   if (route === '/instance' || route.startsWith('/.well-known'))
     return new Response('', { status: 404 })
   return Response.json([])

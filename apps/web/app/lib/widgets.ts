@@ -1,18 +1,7 @@
+import type { Mode, Widget } from './api/gen'
 import type { Message } from './types'
-export type WidgetMode = 'public_read' | 'public_chat' | 'members' | 'read_link' | 'voice'
-
-export interface WidgetConfig {
-  channel_id: number
-  mode: WidgetMode
-  composer: boolean
-  enabled: boolean
-  origins: string[]
-}
-export interface Widget extends WidgetConfig {
-  id: string
-  server: string
-  read_key?: string
-}
+export type { Widget, WidgetConfig } from './api/gen'
+export type WidgetMode = Mode
 export interface WidgetRoomMetadata {
   server: string
   channel_id: number

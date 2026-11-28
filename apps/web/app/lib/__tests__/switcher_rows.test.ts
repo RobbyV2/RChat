@@ -131,7 +131,7 @@ test('signing out a parked account revokes its own credential and retains both b
     b.mode = 'parked'
     b.api.logout = async token => {
       sent.push(plain(token)!)
-      return { ok: true }
+      return { ok: true, end_session_url: null }
     }
     client.book.setState(book, true)
     client.show(a, 'none')

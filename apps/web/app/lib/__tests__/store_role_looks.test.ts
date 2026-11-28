@@ -208,8 +208,8 @@ describe('the groups of the member list', () => {
     await st().loadGroup('s', 1, true, 20)
     await st().loadGroup('s', 'rest', true)
     expect(requests).toEqual([
-      '/api/servers/s/members?limit=20&role=1&top_hoisted=1',
-      '/api/servers/s/members?limit=50&unhoisted=1',
+      '/api/servers/s/members?limit=20&role=1&top_hoisted=true',
+      '/api/servers/s/members?limit=50&unhoisted=true',
     ])
     expect(st().hoisted.s['1'].list.map(m => m.username)).toEqual(['zed', 'amy'])
     expect(st().hoisted.s.rest.list.map(m => m.username)).toEqual(['bob', 'cat'])

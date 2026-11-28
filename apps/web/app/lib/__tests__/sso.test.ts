@@ -155,7 +155,7 @@ test('a mismatched pinned user is never entered, and a late exchange cannot reac
   const revoked: string[] = []
   acct.api.logout = async token => {
     if (token) revoked.push(plain(token)!)
-    return { ok: true }
+    return { ok: true, end_session_url: null }
   }
   acct.api.ssoExchange = async () => result
   const input = { code: 'aa', verifier: newVerifier() }
@@ -199,7 +199,7 @@ test('cancelling an issued login while book admission waits revokes only its tok
     })
     actor.api.logout = async token => {
       revoked.push(plain(token)!)
-      return { ok: true }
+      return { ok: true, end_session_url: null }
     }
     client.updateBook = async apply => {
       entered.resolve()
@@ -570,7 +570,7 @@ for (const sibling of [false, true])
         }
         owner.api.logout = async token => {
           revoked.push(plain(token)!)
-          return { ok: true }
+          return { ok: true, end_session_url: null }
         }
         const pending = owner.store
           .getState()

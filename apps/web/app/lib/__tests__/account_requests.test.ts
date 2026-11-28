@@ -255,7 +255,7 @@ for (const stage of ['discovery', 'settings'] as const) {
       })
       sibling.api.logout = async token => {
         revoked.push(plain(token)!)
-        return { ok: true }
+        return { ok: true, end_session_url: null }
       }
       sibling.api.instance = async () => {
         if (stage === 'discovery') await pause()

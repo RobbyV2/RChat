@@ -32,7 +32,7 @@ describe('cursor pages', () => {
     expect(page.next).toBe('abc')
     const qs = requests[0].searchParams
     expect(qs.get('q')).toBe('Al b')
-    expect(qs.get('admins')).toBe('1')
+    expect(qs.get('admins')).toBe('true')
     expect(qs.get('cursor')).toBe('c1')
     expect(qs.get('offset')).toBeNull()
   })

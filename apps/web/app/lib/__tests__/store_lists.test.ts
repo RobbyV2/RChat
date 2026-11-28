@@ -361,7 +361,7 @@ describe('removed or renamed list items stay gone', () => {
     serve([srv('foo, bar'), srv('a&b')])
     await st().ensureServers(['Foo, Bar', 'a&b'])
     expect(requests).toHaveLength(1)
-    expect(requests[0]).toEndWith('/me/servers?names=foo%2C%20bar&names=a%26b')
+    expect(requests[0]).toEndWith('/me/servers?names=foo%2C+bar&names=a%26b')
     expect(serverNames()).toEqual(['foo, bar', 'a&b'])
   })
 

@@ -1,7 +1,7 @@
 import { Ended } from '../slices/ctx'
 import { testAccount } from './test_account'
 import { createPeerFixture } from './peer_fixture'
-import { dmWith, user } from './fixtures'
+import { dmWith, inviteAnswer, user } from './fixtures'
 import { peerLinkRequest } from '../client/peer_links'
 import { linkChoice, routeInstanceLink } from '../client/instance_links'
 import { attachShare, shareRooms } from '../client/share_target'
@@ -238,7 +238,7 @@ test('a locked remote invite preview uses anonymous discovery and metadata, inde
               api_version: '1.0',
               features: {},
             }
-          : { server: { name: 'club' } }
+          : inviteAnswer('club')
       )
     }) as typeof fetch
     const audience = source.invites.watch(beta).snapshot()

@@ -27,11 +27,19 @@ type Part<K extends string, T> = [T] extends [never]
     ? { [k in K]?: T }
     : { [k in K]: T }
 
+// How a call is sent, besides what the operation takes.
+export interface CallOptions {
+  signal?: AbortSignal
+  headers?: Record<string, string>
+  keepalive?: boolean
+  timeoutMs?: number
+}
+
 // The arguments of a call to `o`: its path parameters, query and body, each only when it has
 // them (and optional when every field of it is).
 export type ArgsOf<O> =
   O extends Op<infer P, infer Q, infer B, unknown, boolean>
-    ? Part<'path', P> & Part<'query', Q> & Part<'body', B> & { signal?: AbortSignal }
+    ? Part<'path', P> & Part<'query', Q> & Part<'body', B> & CallOptions
     : never
 
 // What a call to `o` gives: the decoded answer, a page of it, or the response itself for an

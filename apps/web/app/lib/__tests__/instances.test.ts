@@ -722,7 +722,7 @@ describe('instance registry', () => {
       return json({})
     }) as typeof fetch
     try {
-      await conn.api.getSettings()
+      await conn.api.getSettings().catch(() => null)
     } finally {
       globalThis.fetch = real
     }

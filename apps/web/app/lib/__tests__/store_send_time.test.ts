@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { useStore, resetSessionCaches } from '../store'
 import { messagePlaces } from '../message_groups'
 import { clockSample } from '../send_clock'
-import { me, memoryStorage, msg, serverDetail, user } from './fixtures'
+import { me, media, memoryStorage, msg, serverDetail, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -121,7 +121,7 @@ beforeEach(() => {
     if (init?.method === 'POST' && url === '/api/media?place=c%3A77') {
       const wait = uploadGate
       if (wait) await wait
-      return new Response(writeJson({ id: 'up1' }), { status: 200 })
+      return new Response(writeJson(media({ id: 'up1' })), { status: 200 })
     }
     return new Response(writeJson([]), { status: 200 })
   }) as typeof fetch

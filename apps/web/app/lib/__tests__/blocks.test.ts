@@ -175,7 +175,7 @@ describe('blocking in the store', () => {
     routes = [[/\/api\/blocks\?/, [blockedUser('bob')]]]
     await st().loadBlockList('b o', true)
     await tick()
-    expect(calls[0].url).toBe('/api/blocks?limit=50&q=b%20o')
+    expect(calls[0].url).toBe('/api/blocks?limit=50&q=b+o')
     expect(st().blockList.list.map(b => b.user.username)).toEqual(['bob'])
     expect(st().blockList.hasMore).toBe(false)
   })

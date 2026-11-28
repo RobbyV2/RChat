@@ -143,12 +143,12 @@ test('a refused pins read asks too', async () => {
 })
 
 test('the view closes when the confirmation runs out', async () => {
-  remaining = 0.05
+  remaining = 1
   await st().jumpToPresent('c7')
   await st().confirmStaffView({ password: 'pw' }, '')
   useStore.setState({ panel: { kind: 'thread', root: msg(1, { channel_id: 7 }) } as never })
   expect(st().staffShut).toBeNull()
-  await clock.pass(120)
+  await clock.pass(1200)
   expect(st().staffShut).toBe(view)
   expect(st().staffOpen).toEqual([])
   expect(st().panel).toBeNull()
@@ -156,12 +156,12 @@ test('the view closes when the confirmation runs out', async () => {
 })
 
 test('a confirmation that runs out elsewhere leaves the view as it is', async () => {
-  remaining = 0.05
+  remaining = 1
   await st().jumpToPresent('c7')
   await st().confirmStaffView({ password: 'pw' }, '')
   const other = { kind: 'channel', server: 's', channelId: 1 } as const
   useStore.setState({ view: other })
-  await clock.pass(120)
+  await clock.pass(1200)
   expect(st().staffShut).toBeNull()
   expect(st().staffOpen).toEqual([])
 })

@@ -32,7 +32,7 @@ test('the last slot is checked at commit and signed-out rows retain their identi
     sent.resolve()
     return reply.promise
   }
-  conn.api.logout = async () => ({ ok: true })
+  conn.api.logout = async () => ({ ok: true, end_session_url: null })
   try {
     install()
     conn.store.setState({ me: null })

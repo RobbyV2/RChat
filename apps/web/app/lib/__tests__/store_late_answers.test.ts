@@ -655,8 +655,7 @@ describe('the session slice', () => {
         resync()
       },
       timers: true,
-      reply: (who, method, p) =>
-        p === '/dms?ids=5' ? [{ id: 5, other: user('carol'), is_self: false }] : undefined,
+      reply: (who, method, p) => (p === '/dms?ids=5' ? [dmWith(5, user('carol'))] : undefined),
       keys: ['view', 'messages', 'linkCards'],
     })
 
@@ -825,7 +824,7 @@ describe('the session slice', () => {
         st().openLastDm()
       },
       reply: (who, method, path) =>
-        path === '/dms?ids=5' ? [{ id: 5, other: user('carol'), is_self: false }] : undefined,
+        path === '/dms?ids=5' ? [dmWith(5, user('carol'))] : undefined,
       keys: ['view', 'dms'],
     }))
 
@@ -836,9 +835,9 @@ describe('the session slice', () => {
       start: () => st().openDm(5),
       reply: (who, method, path) =>
         path === '/dms?ids=5'
-          ? [{ id: 5, other: user('carol'), is_self: false, closed: true }]
+          ? [dmWith(5, user('carol'), { closed: true })]
           : method === 'POST' && path === '/dms'
-            ? { id: 5, other: user('carol'), is_self: false }
+            ? dmWith(5, user('carol'))
             : undefined,
       keys: ['dms'],
     }))
@@ -881,9 +880,7 @@ describe('the messages slice', () => {
       hold: 'POST /dms',
       start: () => st().startDm('carol'),
       reply: (who, method, path) =>
-        method === 'POST' && path === '/dms'
-          ? { id: 5, other: user('carol'), is_self: false }
-          : undefined,
+        method === 'POST' && path === '/dms' ? dmWith(5, user('carol')) : undefined,
       keys: ['dms', 'view'],
     }))
 
@@ -893,9 +890,7 @@ describe('the messages slice', () => {
       next: 'alice',
       start: () => st().messageUser('carol', 'hi'),
       reply: (who, method, path) =>
-        method === 'POST' && path === '/dms'
-          ? { id: 5, other: user('carol'), is_self: false }
-          : undefined,
+        method === 'POST' && path === '/dms' ? dmWith(5, user('carol')) : undefined,
       keys: ['dms', 'view', 'outbox'],
     }))
 
@@ -915,7 +910,7 @@ describe('the messages slice', () => {
       next: 'alice',
       start: () => st().ensureDms([5]),
       reply: (who, method, path) =>
-        path === '/dms?ids=5' ? [{ id: 5, other: user('carol'), is_self: false }] : undefined,
+        path === '/dms?ids=5' ? [dmWith(5, user('carol'))] : undefined,
       keys: ['dms'],
     }))
 
@@ -1980,7 +1975,7 @@ describe('flows that wait on a step that drops a late answer', () => {
       hold: 'GET /dms?ids=5',
       start: () => st().applyWsEvent({ type: 'dm_created', dm_id: 5, dm_users: ['alice', 'bob'] }),
       reply: (who, method, path) =>
-        path === '/dms?ids=5' ? [{ id: 5, other: user('carol'), is_self: false }] : undefined,
+        path === '/dms?ids=5' ? [dmWith(5, user('carol'))] : undefined,
       then: () =>
         useStore.setState({
           dms: [

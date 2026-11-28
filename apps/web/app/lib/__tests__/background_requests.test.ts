@@ -33,8 +33,8 @@ describe('background requests', () => {
     expect(BACKGROUND).toEqual({ 'X-Background': '1' })
     await api.me(true).catch(() => {})
     await api.getSettings(true).catch(() => {})
-    await api.postRead('c1', 5)
-    await api.postReadBatch(['c1'])
+    await api.postRead('c1', 5).catch(() => {})
+    await api.postReadBatch(['c1']).catch(() => {})
     expect(sent.map(s => s.background)).toEqual(['1', '1', '1', '1'])
   })
 
