@@ -14,6 +14,7 @@ use crate::api::{
     ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, UserRef, now_ms, ok,
     placeholders, require_guest_ok, user_from, user_refs,
 };
+use crate::db::messages as store;
 use crate::db::{Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -101,51 +102,17 @@ struct Target {
 }
 
 /// The message `user` reacts to. Reading it is enough to take a reaction back; adding one also
-/// needs `react_gate` (the Add reactions permission, live DM).
+/// needs its `react_right` (the Add reactions permission, live DM).
 async fn react_target(
     state: &AppState,
     id: i64,
     user: &User,
-    adding: bool,
-) -> Result<Target, ApiError> {
+) -> Result<(ResolvedMessage, Message), ApiError> {
     let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
-    let dm = match adding {
-        true => resolved.react_right(&state.db).await?.into_dm(),
-        false => None,
-    };
     let message = load_message(&state.db, id, Quotes::Skip)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
-    Ok(Target {
-        resolved,
-        message,
-        dm,
-    })
-}
-
-/// Serializes reaction writes on one message (Postgres row lock; SQLite has a single writer),
-/// so the emoji cap and the counts sent with events hold under concurrent requests.
-async fn lock_message(db: &Db, conn: &mut sqlx::AnyConnection, id: i64) -> sqlx::Result<()> {
-    if !crate::db::is_sqlite(db) {
-        sqlx::query("SELECT id FROM messages WHERE id = $1 FOR NO KEY UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *conn)
-            .await?;
-    }
-    Ok(())
-}
-
-async fn emoji_count(
-    conn: &mut sqlx::AnyConnection,
-    message_id: i64,
-    emoji: &str,
-) -> sqlx::Result<i64> {
-    sqlx::query("SELECT COUNT(*) FROM reactions WHERE message_id = $1 AND emoji = $2")
-        .bind(message_id)
-        .bind(emoji)
-        .fetch_one(&mut *conn)
-        .await?
-        .try_get(0)
+    Ok((resolved, message))
 }
 
 fn reaction_event(
@@ -288,26 +255,30 @@ pub(crate) async fn add_reaction(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let emoji = check_emoji(&emoji)?;
-    let target = react_target(&state, id, &user, true).await?;
-    if !matches!(target.message.kind.as_str(), "user" | "poll") {
+    let (resolved, message) = react_target(&state, id, &user).await?;
+    let right = resolved.react_right(&state.db).await?;
+    if !matches!(message.kind.as_str(), "user" | "poll") {
         return Err(ApiError::invalid("Cannot react to this message", "id"));
     }
     let mut tx = state.db.begin().await?;
-    lock_message(&state.db, &mut tx, id).await?;
-    let added = sqlx::query(
-        "INSERT INTO reactions(message_id, username, emoji, created_at) SELECT $1, $2, $3, $4 WHERE (SELECT COUNT(DISTINCT r.emoji) FROM reactions r WHERE r.message_id = $1) < $5 OR EXISTS(SELECT 1 FROM reactions r WHERE r.message_id = $1 AND r.emoji = $3) ON CONFLICT DO NOTHING",
+    store::lock(&state.db, &mut tx, resolved.key()).await?;
+    let added = store::react(
+        &mut tx,
+        &right,
+        &user.username,
+        emoji,
+        now_ms(),
+        REACTIONS_MAX,
     )
-    .bind(id)
-    .bind(&user.username)
-    .bind(emoji)
-    .bind(now_ms())
-    .bind(REACTIONS_MAX)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        > 0;
-    let count = emoji_count(&mut tx, id, emoji).await?;
+    .await?;
+    let count = store::emoji_count(&mut tx, resolved.key(), emoji).await?;
     tx.commit().await?;
+    let dm = right.into_dm();
+    let target = Target {
+        resolved,
+        message,
+        dm,
+    };
     if !added {
         return match reaction_exists(&state.db, id, &user.username, emoji).await? {
             true => Ok(ok()),
@@ -341,20 +312,17 @@ pub(crate) async fn remove_reaction(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let emoji = check_emoji(&emoji)?;
-    let target = react_target(&state, id, &user, false).await?;
+    let (resolved, message) = react_target(&state, id, &user).await?;
     let mut tx = state.db.begin().await?;
-    lock_message(&state.db, &mut tx, id).await?;
-    let removed =
-        sqlx::query("DELETE FROM reactions WHERE message_id = $1 AND username = $2 AND emoji = $3")
-            .bind(id)
-            .bind(&user.username)
-            .bind(emoji)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
-            > 0;
-    let count = emoji_count(&mut tx, id, emoji).await?;
+    store::lock(&state.db, &mut tx, resolved.key()).await?;
+    let removed = store::unreact(&mut tx, resolved.key(), &user.username, emoji).await?;
+    let count = store::emoji_count(&mut tx, resolved.key(), emoji).await?;
     tx.commit().await?;
+    let target = Target {
+        resolved,
+        message,
+        dm: None,
+    };
     if removed {
         state
             .hub

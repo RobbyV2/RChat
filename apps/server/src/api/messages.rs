@@ -2833,15 +2833,12 @@ pub(crate) async fn delete_message(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    message.delete_right(&state.db).await?;
+    let right = message.delete_right(&state.db).await?;
     let audit = moderated(&state.db, id, &message, &user, true).await?;
     let scope = message.scope();
     let pinged = pinged_by(&state.db, id).await?;
     let mut tx = state.db.begin().await?;
-    sqlx::query("DELETE FROM messages WHERE id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    crate::db::messages::delete(&mut tx, right).await?;
     if let Some((server, actor, channel)) = audit {
         audit::record(
             &mut tx,
@@ -2962,10 +2959,8 @@ pub(crate) async fn edit_message(
         embeds: new_cards,
     } = req;
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    message.edit_right(&state.db).await?;
-    let row = sqlx::query("SELECT kind, media_removed, fwd_source_id FROM messages WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.db)
+    let right = message.edit_right(&state.db).await?;
+    let row = crate::db::messages::edit_facts(&state.db, &right)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
     let (kind, media_removed): (String, i64) = (row.try_get(0)?, row.try_get(1)?);

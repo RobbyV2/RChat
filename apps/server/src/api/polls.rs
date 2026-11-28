@@ -21,6 +21,7 @@ use crate::api::{
     user_from, user_refs,
 };
 use crate::crypt::body::{OPTIONS, Opener, POLLS, SNAPSHOTS, Scope, Writer};
+use crate::db::messages as store;
 use crate::db::{Db, User, is_sqlite, now, pool_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -1567,7 +1568,7 @@ pub(crate) async fn vote(
     Json(req): Json<VoteReq>,
 ) -> Result<Json<Poll>, ApiError> {
     let resolved = poll_target(&state, id, &user).await?;
-    can_vote(&state.db, &resolved).await?;
+    let right = can_vote(&state.db, &resolved).await?;
     let db = &state.db;
     crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
@@ -1578,16 +1579,7 @@ pub(crate) async fn vote(
     let ids = option_ids(&mut tx, id).await?;
     let rows = ballot_rows(&def, &ids, req)?;
     let key = voter_key(db, def.anonymous, id, &user.username, user.created_at).await?;
-    let before: Ballot = sqlx::query(
-        "SELECT option_id, value FROM poll_votes WHERE message_id = $1 AND voter = $2 ORDER BY value, option_id",
-    )
-    .bind(id)
-    .bind(&key)
-    .fetch_all(&mut *tx)
-    .await?
-    .iter()
-    .map(|r| Ok((r.try_get(0)?, r.try_get(1)?)))
-    .collect::<sqlx::Result<_>>()?;
+    let before: Ballot = store::ballot(&mut tx, &right, &key).await?;
     let mut sorted = rows.clone();
     sorted.sort_by_key(|(o, v)| (*v, *o));
     if before == sorted {
@@ -1600,25 +1592,11 @@ pub(crate) async fn vote(
             "You already voted",
         ));
     }
-    sqlx::query("DELETE FROM poll_votes WHERE message_id = $1 AND voter = $2")
-        .bind(id)
-        .bind(&key)
-        .execute(&mut *tx)
-        .await?;
     let t = match def.anonymous {
         true => state.clock.unix().div_euclid(86400) * 86400,
         false => state.clock.unix(),
     };
-    for (option, value) in &rows {
-        sqlx::query("INSERT INTO poll_votes(message_id, voter, option_id, value, created_at) VALUES($1, $2, $3, $4, $5)")
-            .bind(id)
-            .bind(&key)
-            .bind(*option)
-            .bind(*value)
-            .bind(t)
-            .execute(&mut *tx)
-            .await?;
-    }
+    store::cast(&mut tx, &right, &key, &rows, t).await?;
     bump(&mut tx, id).await?;
     tx.commit().await?;
     schedule_vote(&state, id, def.anonymous);
@@ -1645,7 +1623,7 @@ pub(crate) async fn retract_vote(
     Authed(user): Authed,
 ) -> Result<Json<Poll>, ApiError> {
     let resolved = poll_target(&state, id, &user).await?;
-    can_vote(&state.db, &resolved).await?;
+    let right = can_vote(&state.db, &resolved).await?;
     let db = &state.db;
     crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
@@ -1660,13 +1638,7 @@ pub(crate) async fn retract_vote(
         ));
     }
     let key = voter_key(db, def.anonymous, id, &user.username, user.created_at).await?;
-    let removed = sqlx::query("DELETE FROM poll_votes WHERE message_id = $1 AND voter = $2")
-        .bind(id)
-        .bind(&key)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-        > 0;
+    let removed = store::retract(&mut tx, &right, &key).await?;
     if removed {
         bump(&mut tx, id).await?;
     }
@@ -1693,7 +1665,7 @@ pub(crate) async fn add_option(
 ) -> Result<Json<Poll>, ApiError> {
     let AddOptionReq { text, emoji } = req;
     let resolved = poll_target(&state, id, &user).await?;
-    can_vote(&state.db, &resolved).await?;
+    let right = can_vote(&state.db, &resolved).await?;
     let text = option_text(&text)?;
     let emoji = option_emoji(emoji)?;
     if resolved.channel().is_some() {
@@ -1760,10 +1732,7 @@ pub(crate) async fn add_option(
     )
     .await?;
     if def.kind == PollKind::Multiple && def.max_choices == existing.len() as i64 {
-        sqlx::query("UPDATE polls SET max_choices = max_choices + 1 WHERE message_id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        store::widen(&mut tx, &right).await?;
     }
     bump(&mut tx, id).await?;
     tx.commit().await?;

@@ -4,6 +4,7 @@
 use sqlx::any::AnyRow;
 
 use crate::api::access::keys::{ChannelKey, DmKey, MessageKey};
+use crate::api::access::{DeleteRight, EditRight, PinRight, ReactRight, VoteRight};
 use crate::db::{Db, LIVE_AUTHOR};
 
 pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body";
@@ -119,4 +120,270 @@ pub(crate) async fn pinned(
         .bind(limit)
         .fetch_all(db)
         .await
+}
+
+/// Serializes reaction writes on one message (Postgres row lock; SQLite has a single writer),
+/// so the emoji cap and the counts sent with events hold under concurrent requests.
+pub(crate) async fn lock(
+    db: &Db,
+    conn: &mut sqlx::AnyConnection,
+    message: MessageKey<'_>,
+) -> sqlx::Result<()> {
+    if !crate::db::is_sqlite(db) {
+        sqlx::query("SELECT id FROM messages WHERE id = $1 FOR NO KEY UPDATE")
+            .bind(message)
+            .fetch_optional(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Adds `username`'s reaction with `emoji` unless the message already has `max` other emojis.
+/// `false` when nothing was added.
+pub(crate) async fn react(
+    conn: &mut sqlx::AnyConnection,
+    right: &ReactRight<'_>,
+    username: &str,
+    emoji: &str,
+    at: i64,
+    max: i64,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query(
+        "INSERT INTO reactions(message_id, username, emoji, created_at) SELECT $1, $2, $3, $4 WHERE (SELECT COUNT(DISTINCT r.emoji) FROM reactions r WHERE r.message_id = $1) < $5 OR EXISTS(SELECT 1 FROM reactions r WHERE r.message_id = $1 AND r.emoji = $3) ON CONFLICT DO NOTHING",
+    )
+    .bind(right.message().key())
+    .bind(username)
+    .bind(emoji)
+    .bind(at)
+    .bind(max)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected()
+        > 0)
+}
+
+/// Takes back `username`'s reaction with `emoji`. `false` when there was none.
+pub(crate) async fn unreact(
+    conn: &mut sqlx::AnyConnection,
+    message: MessageKey<'_>,
+    username: &str,
+    emoji: &str,
+) -> sqlx::Result<bool> {
+    Ok(
+        sqlx::query("DELETE FROM reactions WHERE message_id = $1 AND username = $2 AND emoji = $3")
+            .bind(message)
+            .bind(username)
+            .bind(emoji)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected()
+            > 0,
+    )
+}
+
+/// How many people reacted to the message with `emoji`.
+pub(crate) async fn emoji_count(
+    conn: &mut sqlx::AnyConnection,
+    message: MessageKey<'_>,
+    emoji: &str,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM reactions WHERE message_id = $1 AND emoji = $2")
+        .bind(message)
+        .bind(emoji)
+        .fetch_one(&mut *conn)
+        .await
+}
+
+/// What a pin did.
+pub(crate) enum Pinning {
+    Pinned,
+    Already,
+    Full,
+}
+
+/// Pins the message unless its channel or DM already holds `max` pins. Locks the place first
+/// on Postgres, so the cap holds under concurrent pins.
+pub(crate) async fn pin(
+    db: &Db,
+    conn: &mut sqlx::AnyConnection,
+    right: &PinRight<'_>,
+    by: &str,
+    at: i64,
+    max: i64,
+) -> sqlx::Result<Pinning> {
+    let message = right.message();
+    let scope = message.scope();
+    let (column, lock, key) = match (scope.channel_id(), scope.dm_id()) {
+        (Some(key), _) => (
+            "channel_id",
+            "SELECT id FROM channels WHERE id = $1 FOR NO KEY UPDATE",
+            key,
+        ),
+        (None, Some(key)) => (
+            "dm_id",
+            "SELECT id FROM dms WHERE id = $1 FOR NO KEY UPDATE",
+            key,
+        ),
+        (None, None) => return Ok(Pinning::Full),
+    };
+    if !crate::db::is_sqlite(db) {
+        sqlx::query(lock)
+            .bind(key)
+            .fetch_optional(&mut *conn)
+            .await?;
+    }
+    let sql = format!(
+        "UPDATE messages SET pinned_at = $2, pinned_by = $3 WHERE id = $1 AND pinned_at IS NULL AND (SELECT COUNT(*) FROM messages p WHERE p.{column} = $4 AND p.pinned_at IS NOT NULL) < $5"
+    );
+    let pinned = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(message.key())
+        .bind(at)
+        .bind(by)
+        .bind(key)
+        .bind(max)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+        > 0;
+    if pinned {
+        return Ok(Pinning::Pinned);
+    }
+    let already = sqlx::query("SELECT 1 FROM messages WHERE id = $1 AND pinned_at IS NOT NULL")
+        .bind(message.key())
+        .fetch_optional(&mut *conn)
+        .await?
+        .is_some();
+    Ok(match already {
+        true => Pinning::Already,
+        false => Pinning::Full,
+    })
+}
+
+/// Adds the pin notice for a pinned message unless it got one after `since`; its id when added.
+pub(crate) async fn pin_notice(
+    conn: &mut sqlx::AnyConnection,
+    right: &PinRight<'_>,
+    by: &str,
+    at: i64,
+    since: i64,
+) -> sqlx::Result<Option<i64>> {
+    let message = right.message();
+    let scope = message.scope();
+    sqlx::query_scalar(
+        "INSERT INTO messages(channel_id, dm_id, author, content, kind, pin_message_id, created_at) SELECT $1, $2, $3, '', 'pin', $4, $5 WHERE NOT EXISTS(SELECT 1 FROM messages n WHERE n.pin_message_id = $4 AND n.kind = 'pin' AND n.created_at > $6) RETURNING id",
+    )
+    .bind(scope.channel_id())
+    .bind(scope.dm_id())
+    .bind(by)
+    .bind(message.key())
+    .bind(at)
+    .bind(since)
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// Unpins the message. `false` when it was not pinned.
+pub(crate) async fn unpin(
+    conn: &mut sqlx::AnyConnection,
+    right: &PinRight<'_>,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query(
+        "UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = $1 AND pinned_at IS NOT NULL",
+    )
+    .bind(right.message().key())
+    .execute(&mut *conn)
+    .await?
+    .rows_affected()
+        > 0)
+}
+
+/// Deletes the message.
+pub(crate) async fn delete(
+    conn: &mut sqlx::AnyConnection,
+    right: DeleteRight<'_>,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM messages WHERE id = $1")
+        .bind(right.message().key())
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// The kind, removed-file flag and forward source of a message about to be edited.
+pub(crate) async fn edit_facts(db: &Db, right: &EditRight<'_>) -> sqlx::Result<Option<AnyRow>> {
+    sqlx::query("SELECT kind, media_removed, fwd_source_id FROM messages WHERE id = $1")
+        .bind(right.message().key())
+        .fetch_optional(db)
+        .await
+}
+
+/// The options and values `voter` chose in the poll, by value then option.
+pub(crate) async fn ballot(
+    conn: &mut sqlx::AnyConnection,
+    right: &VoteRight<'_>,
+    voter: &str,
+) -> sqlx::Result<Vec<(i64, i64)>> {
+    sqlx::query_as(
+        "SELECT option_id, value FROM poll_votes WHERE message_id = $1 AND voter = $2 ORDER BY value, option_id",
+    )
+    .bind(right.message().key())
+    .bind(voter)
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// Replaces `voter`'s votes in the poll with `choices` (option and value), stamped `at`.
+pub(crate) async fn cast(
+    conn: &mut sqlx::AnyConnection,
+    right: &VoteRight<'_>,
+    voter: &str,
+    choices: &[(i64, i64)],
+    at: i64,
+) -> sqlx::Result<()> {
+    let message = right.message().key();
+    sqlx::query("DELETE FROM poll_votes WHERE message_id = $1 AND voter = $2")
+        .bind(message)
+        .bind(voter)
+        .execute(&mut *conn)
+        .await?;
+    for (option, value) in choices {
+        sqlx::query("INSERT INTO poll_votes(message_id, voter, option_id, value, created_at) VALUES($1, $2, $3, $4, $5)")
+            .bind(message)
+            .bind(voter)
+            .bind(*option)
+            .bind(*value)
+            .bind(at)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Takes back `voter`'s votes in the poll. `false` when there were none.
+pub(crate) async fn retract(
+    conn: &mut sqlx::AnyConnection,
+    right: &VoteRight<'_>,
+    voter: &str,
+) -> sqlx::Result<bool> {
+    Ok(
+        sqlx::query("DELETE FROM poll_votes WHERE message_id = $1 AND voter = $2")
+            .bind(right.message().key())
+            .bind(voter)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected()
+            > 0,
+    )
+}
+
+/// Lets a multiple-choice poll take one more choice, for the option just added.
+pub(crate) async fn widen(
+    conn: &mut sqlx::AnyConnection,
+    right: &VoteRight<'_>,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE polls SET max_choices = max_choices + 1 WHERE message_id = $1")
+        .bind(right.message().key())
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }

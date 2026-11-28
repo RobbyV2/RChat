@@ -11,8 +11,8 @@ use crate::api::messages::{Quotes, load_broadcast, load_message, moderated, pinn
 use crate::api::{
     ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, now_ms, ok, require_guest_ok,
 };
-use crate::db::messages::Pinned;
-use crate::db::{Db, is_sqlite};
+use crate::db::Db;
+use crate::db::messages::{self as store, Pinned, Pinning};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -37,28 +37,11 @@ pub(crate) async fn pinned_at(db: &Db, id: i64) -> Result<Option<i64>, ApiError>
     }
 }
 
-struct Place {
-    column: &'static str,
-    lock: &'static str,
-    key: i64,
-    full: &'static str,
-}
-
-fn place_of(right: &PinRight<'_>) -> Result<Place, ApiError> {
+fn full_text(right: &PinRight<'_>) -> Result<&'static str, ApiError> {
     let scope = right.message().scope();
     match (scope.channel_id(), scope.dm_id()) {
-        (Some(key), _) => Ok(Place {
-            column: "channel_id",
-            lock: "SELECT id FROM channels WHERE id = $1 FOR NO KEY UPDATE",
-            key,
-            full: "This channel has reached the pin limit",
-        }),
-        (None, Some(key)) => Ok(Place {
-            column: "dm_id",
-            lock: "SELECT id FROM dms WHERE id = $1 FOR NO KEY UPDATE",
-            key,
-            full: "This conversation has reached the pin limit",
-        }),
+        (Some(_), _) => Ok("This channel has reached the pin limit"),
+        (None, Some(_)) => Ok("This conversation has reached the pin limit"),
         (None, None) => Err(not_found()),
     }
 }
@@ -97,60 +80,35 @@ pub(crate) async fn pin_message(
     }
     let audit = moderated(&state.db, id, &resolved, &user, false).await?;
     let scope = resolved.scope();
-    let Place {
-        column,
-        lock,
-        key,
-        full,
-    } = place_of(&right)?;
+    let full = full_text(&right)?;
     let at = now_ms();
     let mut tx = state.db.begin().await?;
-    if !is_sqlite(&state.db) {
-        sqlx::query(lock).bind(key).fetch_optional(&mut *tx).await?;
-    }
-    let sql = format!(
-        "UPDATE messages SET pinned_at = $2, pinned_by = $3 WHERE id = $1 AND pinned_at IS NULL AND (SELECT COUNT(*) FROM messages p WHERE p.{column} = $4 AND p.pinned_at IS NOT NULL) < $5"
-    );
-    let pinned = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .bind(at)
-        .bind(&user.username)
-        .bind(key)
-        .bind(state.limits.channel_pins_max)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-        > 0;
-    if !pinned {
-        let already = sqlx::query("SELECT 1 FROM messages WHERE id = $1 AND pinned_at IS NOT NULL")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .is_some();
-        tx.rollback().await?;
-        return match already {
-            true => Ok(ok()),
-            false => Err(ApiError::limit(
+    let pinned = store::pin(
+        &state.db,
+        &mut tx,
+        &right,
+        &user.username,
+        at,
+        state.limits.channel_pins_max,
+    )
+    .await?;
+    match pinned {
+        Pinning::Pinned => {}
+        Pinning::Already => {
+            tx.rollback().await?;
+            return Ok(ok());
+        }
+        Pinning::Full => {
+            tx.rollback().await?;
+            return Err(ApiError::limit(
                 StatusCode::CONFLICT,
                 full,
                 &rchat_settings::items::CHANNEL_PINS_MAX,
-            )),
-        };
+            ));
+        }
     }
     let t = state.clock.unix();
-    let notice: Option<i64> = sqlx::query(
-        "INSERT INTO messages(channel_id, dm_id, author, content, kind, pin_message_id, created_at) SELECT $1, $2, $3, '', 'pin', $4, $5 WHERE NOT EXISTS(SELECT 1 FROM messages n WHERE n.pin_message_id = $4 AND n.kind = 'pin' AND n.created_at > $6) RETURNING id",
-    )
-    .bind(scope.channel_id())
-    .bind(scope.dm_id())
-    .bind(&user.username)
-    .bind(id)
-    .bind(t)
-    .bind(t - PIN_NOTICE_SECS)
-    .fetch_optional(&mut *tx)
-    .await?
-    .map(|r| r.try_get(0))
-    .transpose()?;
+    let notice = store::pin_notice(&mut tx, &right, &user.username, t, t - PIN_NOTICE_SECS).await?;
     if let Some((server, actor, channel)) = &audit {
         audit::record(
             &mut tx,
@@ -222,14 +180,7 @@ pub(crate) async fn unpin_message(
     let right = resolved.pin_right(&state.db).await?;
     let audit = moderated(&state.db, id, right.message(), &user, false).await?;
     let mut tx = state.db.begin().await?;
-    let unpinned = sqlx::query(
-        "UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = $1 AND pinned_at IS NOT NULL",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        > 0;
+    let unpinned = store::unpin(&mut tx, &right).await?;
     if unpinned && let Some((server, actor, channel)) = &audit {
         audit::record(
             &mut tx,
