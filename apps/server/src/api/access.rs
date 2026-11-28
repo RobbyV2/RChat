@@ -1404,24 +1404,47 @@ impl ServerAccess {
         ))
     }
 
-    /// Whether the viewer may lift the ban of `username`: once the role order is confirmed, their
-    /// rank must be at least that of whoever set the ban, as that member ranks now.
-    pub(crate) async fn lifts(&self, db: &Db, username: &str) -> Result<bool, ApiError> {
-        let banner: Option<String> =
-            sqlx::query("SELECT banned_by FROM server_bans WHERE server = $1 AND username = $2")
-                .bind(self.name())
-                .bind(username)
-                .fetch_optional(db)
-                .await?
-                .map(|r| r.try_get::<Option<String>, _>(0))
-                .transpose()?
-                .flatten();
+    /// The ranks of `banners`, who set bans here: their rank as a member, staff for a site
+    /// admin who is not one, else outside.
+    pub(crate) async fn banner_ranks(
+        &self,
+        db: &Db,
+        banners: &[String],
+    ) -> Result<HashMap<String, Rank<'static>>, ApiError> {
+        let mut out = ranks::ranks_in(&mut *db.acquire().await?, self.name(), banners).await?;
+        let outside: Vec<String> = banners
+            .iter()
+            .filter(|b| out.get(*b).is_none_or(|r| r.tier == Tier::Outside))
+            .cloned()
+            .collect();
+        for chunk in outside.chunks(500) {
+            let list = crate::api::placeholders(1, chunk.len());
+            let mut staff = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT username FROM users WHERE is_site_admin <> 0 AND username IN ({list})"
+            )));
+            for name in chunk {
+                staff = staff.bind(name);
+            }
+            for row in staff.fetch_all(db).await? {
+                out.insert(row.try_get(0)?, Rank::of(Tier::Staff));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether the viewer may lift or change a ban that `banner` set (`None`: nobody named).
+    /// Once the role order is confirmed, their rank must be at least the banner's as it is now.
+    pub(crate) async fn lifts_from(&self, db: &Db, banner: Option<&str>) -> Result<bool, ApiError> {
         let guard = self.order_guard(db).await?;
-        let banner = match (&banner, guard) {
-            (Some(name), false) => Some(self.member_rank(db, name).await?),
+        let rank = match (banner, guard) {
+            (Some(name), false) => self
+                .banner_ranks(db, &[name.to_string()])
+                .await?
+                .remove(name)
+                .or(Some(Rank::of(Tier::Outside))),
             (None, _) | (Some(_), true) => None,
         };
-        Ok(lifts_ban(guard, &self.rank(db).await?, banner.as_ref()))
+        Ok(lifts_ban(guard, &self.rank(db).await?, rank.as_ref()))
     }
 
     /// Whether the viewer ranks above `username`, whatever the order guard says.

@@ -4951,18 +4951,37 @@ pub(crate) async fn ban_member(
     };
     let ban = granted.moderate(&state.db, &target).await?;
     let (key, target, actor) = (ban.server().to_string(), ban.target(), ban.actor());
+    let standing = standing_banner(&state.db, &key, target, t).await?;
+    if let Some(Some(banner)) = &standing
+        && *banner != user.username
+        && !access.lifts_from(&state.db, Some(banner)).await?
+    {
+        return Err(ApiError::perm("You can't change this ban", "rank"));
+    }
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
     let before = sqlx::query(
-        "SELECT expires_at, reason FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)",
+        "SELECT expires_at, reason, banned_by FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)",
     )
     .bind(&key)
     .bind(target)
     .bind(t)
     .fetch_optional(&mut *tx)
     .await?
-    .map(|r| Ok::<_, sqlx::Error>((r.try_get::<Option<i64>, _>(0)?, r.try_get::<Option<String>, _>(1)?)))
+    .map(|r| {
+        Ok::<_, sqlx::Error>((
+            (r.try_get::<Option<i64>, _>(0)?, r.try_get::<Option<String>, _>(1)?),
+            r.try_get::<Option<String>, _>(2)?,
+        ))
+    })
     .transpose()?;
+    let (before, banner) = before.unzip();
+    if banner != standing {
+        return Err(ApiError::conflict(
+            StatusCode::CONFLICT,
+            "The ban changed. Try again.",
+        ));
+    }
     let changed = before.as_ref() != Some(&(expires_at, reason.clone()));
     if changed {
         sqlx::query(
@@ -5069,14 +5088,22 @@ pub(crate) async fn unban_member(
     let actor = lifted.actor().clone();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, lifted.server()).await?;
-    let removed = sqlx::query("DELETE FROM server_bans WHERE server = $1 AND username = $2")
-        .bind(lifted.server())
-        .bind(lifted.target())
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let removed = sqlx::query(
+        "DELETE FROM server_bans WHERE server = $1 AND username = $2 AND COALESCE(banned_by, '') = $3",
+    )
+    .bind(lifted.server())
+    .bind(lifted.target())
+    .bind(lifted.banner())
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     if removed == 0 {
-        return Err(not_found("Not banned"));
+        return Err(
+            match bans::banned(&mut *tx, lifted.server(), lifted.target()).await? {
+                true => ApiError::conflict(StatusCode::CONFLICT, "The ban changed. Try again."),
+                false => not_found("Not banned"),
+            },
+        );
     }
     audit::record(
         &mut tx,
@@ -5085,6 +5112,27 @@ pub(crate) async fn unban_member(
     .await?;
     tx.commit().await?;
     Ok(ok())
+}
+
+/// Who set the ban of `username` in force at `t`: `None` without one, `Some(None)` for a ban
+/// that names nobody.
+async fn standing_banner<'e, E>(
+    ex: E,
+    server: &str,
+    username: &str,
+    t: i64,
+) -> Result<Option<Option<String>>, ApiError>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Any>,
+{
+    Ok(sqlx::query("SELECT banned_by FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)")
+        .bind(server)
+        .bind(username)
+        .bind(t)
+        .fetch_optional(ex)
+        .await?
+        .map(|r| r.try_get::<Option<String>, _>(0))
+        .transpose()?)
 }
 
 /// The rank of someone who set a ban and is no longer a member.
@@ -5170,7 +5218,7 @@ pub(crate) async fn list_bans(
     let banners: Vec<String> = bans.iter().filter_map(|b| b.4.clone()).collect();
     let ranks = match guard {
         true => HashMap::new(),
-        false => ranks::ranks_in(&mut *db.acquire().await?, key, &banners).await?,
+        false => access.banner_ranks(db, &banners).await?,
     };
     Ok(Paged(
         bans.into_iter()
@@ -9598,6 +9646,15 @@ mod tests {
         ban(&state, moderator(), "club", "bob")
             .await
             .expect("a role with Ban bans");
+        match ban(&state, banner(), "club", "bob").await {
+            Err(ApiError(StatusCode::FORBIDDEN, msg, _)) => {
+                assert_eq!(
+                    msg, "You can't change this ban",
+                    "a lower rank can't take a ban over"
+                )
+            }
+            other => panic!("{:?}", other.err().map(|ApiError(c, m, _)| (c, m))),
+        }
         assert_eq!(
             status(unban(&state, plain(), "club", "bob").await),
             Some(StatusCode::FORBIDDEN)
@@ -9701,6 +9758,22 @@ mod tests {
             .await
             .expect("site admin unbans");
         join(&state, "erin", "club").await.expect("erin joins");
+        add_user(db, "root", "root").await;
+        sqlx::query("UPDATE users SET is_site_admin = 1 WHERE username = 'root'")
+            .execute(db)
+            .await
+            .expect("site admin");
+        ban(&state, root(), "club", "erin")
+            .await
+            .expect("staff bans");
+        assert_eq!(
+            status(unban(&state, moderator(), "club", "erin").await),
+            Some(StatusCode::FORBIDDEN),
+            "a ban set by a site admin from outside stays until staff lift it"
+        );
+        unban(&state, root(), "club", "erin")
+            .await
+            .expect("staff lift it");
         done(state, path).await;
     }
 

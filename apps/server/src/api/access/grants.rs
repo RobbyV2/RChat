@@ -1,5 +1,7 @@
 use std::marker::PhantomData;
 
+use sqlx::Row;
+
 use super::ServerAccess;
 use super::perms::Perm;
 use crate::api::ApiError;
@@ -64,11 +66,12 @@ pub struct Moderated<'a, B: Bit> {
     actor: Actor,
 }
 
-/// The decision that the viewer may lift the ban of `target`: Ban, and a rank that lets them
-/// (`ServerAccess::lifts`). Only `Granted::lift` makes one.
+/// The decision that the viewer may lift the ban of `target` that `banner` set: Ban, and a rank
+/// that lets them (`ServerAccess::lifts_from`). Only `Granted::lift` makes one.
 pub struct Lifted<'a> {
     granted: &'a Granted<'a, BanMembers>,
     target: String,
+    banner: Option<String>,
 }
 
 impl ServerAccess {
@@ -118,12 +121,23 @@ impl<'a, B: Bit> Granted<'a, B> {
 }
 
 impl<'a> Granted<'a, BanMembers> {
-    /// Lifting the ban of `target`.
+    /// Lifting the ban of `target`, as it stands now. The delete must still find the ban set by
+    /// the same banner (`Lifted::banner`).
     pub async fn lift(&self, db: &Db, target: &str) -> Result<Lifted<'_>, ApiError> {
-        match self.access.lifts(db, target).await? {
+        let banner: Option<String> =
+            sqlx::query("SELECT banned_by FROM server_bans WHERE server = $1 AND username = $2")
+                .bind(self.server())
+                .bind(target)
+                .fetch_optional(db)
+                .await?
+                .map(|r| r.try_get::<Option<String>, _>(0))
+                .transpose()?
+                .flatten();
+        match self.access.lifts_from(db, banner.as_deref()).await? {
             true => Ok(Lifted {
                 granted: self,
                 target: target.to_string(),
+                banner,
             }),
             false => Err(ApiError::perm("You can't lift this ban", "rank")),
         }
@@ -137,6 +151,11 @@ impl Lifted<'_> {
 
     pub fn target(&self) -> &str {
         &self.target
+    }
+
+    /// Who set the ban that was checked; empty for nobody named.
+    pub fn banner(&self) -> &str {
+        self.banner.as_deref().unwrap_or_default()
     }
 
     pub fn actor(&self) -> &Actor {
