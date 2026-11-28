@@ -303,7 +303,8 @@ async fn listed(
         let plain: String = r.try_get(10)?;
         let sealed: Option<Vec<u8>> = r.try_get(11)?;
         if p.kind == PasswordKind::Link && (!plain.is_empty() || sealed.is_some()) {
-            let code = crate::crypt::secrets::open_or(
+            // A code that no longer opens (its key is gone) is listed without it.
+            let opened = crate::crypt::secrets::open_or(
                 db,
                 crate::crypt::secrets::LINK_TABLE,
                 crate::crypt::secrets::LINK_COLUMN,
@@ -311,11 +312,12 @@ async fn listed(
                 sealed,
                 plain,
             )
-            .await
-            .map_err(ApiError::internal)?;
-            match shown(p.created_by.as_deref(), caller, code.to_string()) {
-                Shown::Own(link) => p.link = Some(link),
-                Shown::Tail(tail) => p.tail = Some(tail),
+            .await;
+            if let Ok(code) = opened {
+                match shown(p.created_by.as_deref(), caller, code.to_string()) {
+                    Shown::Own(link) => p.link = Some(link),
+                    Shown::Tail(tail) => p.tail = Some(tail),
+                }
             }
         }
         out.push(p);

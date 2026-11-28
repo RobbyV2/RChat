@@ -463,7 +463,10 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("member_profiles", "bio_sealed"),
             ("p2p_backups", "data_sealed"),
         ],
-        Purpose::Secrets => &[("outgoing_webhooks", "secret_sealed")],
+        Purpose::Secrets => &[
+            ("outgoing_webhooks", "secret_sealed"),
+            ("server_passwords", "link_code_sealed"),
+        ],
         Purpose::Media => {
             let files: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM media WHERE seal_key = $1")
                 .bind(i64::from(id))
