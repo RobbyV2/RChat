@@ -73,7 +73,12 @@ afterEach(() => {
 
 const T0 = 1_700_000_000
 const MOD =
-  Perm.Kick | Perm.TimeoutMembers | Perm.DeleteMessages | Perm.ManageAdmins | Perm.AssignRoles
+  Perm.Kick |
+  Perm.BanMembers |
+  Perm.TimeoutMembers |
+  Perm.DeleteMessages |
+  Perm.ManageAdmins |
+  Perm.AssignRoles
 
 const poll = (over: Partial<Poll> = {}): Poll => ({
   kind: 'single',
@@ -386,7 +391,7 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     ['Assign Role', false],
   ])
   state({
-    perms: Perm.ManageAdmins | Perm.AssignRoles | Perm.Kick,
+    perms: Perm.ManageAdmins | Perm.AssignRoles | Perm.Kick | Perm.BanMembers,
     bob: { is_admin: true, perms: Perm.Kick },
   })
   expect(labels(at(bobs))).toEqual([

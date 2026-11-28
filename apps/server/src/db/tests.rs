@@ -9865,8 +9865,8 @@ async fn ban_is_given_to_every_holder_of_kick() {
             format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'bob', 1, {}, 5)", kick | server),
             format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'carol', 1, {server}, 5)"),
             "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'dave', 0, 0, 6)".to_string(),
-            format!("INSERT INTO roles(id, server, name, color, perms, position) VALUES(41, 'club', 'mods', '#ffffff', {kick}, 2)"),
-            format!("INSERT INTO roles(id, server, name, color, perms, position) VALUES(42, 'club', 'hosts', '#ffffff', {server}, 1)"),
+            format!("INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'mods', '#ffffff', {kick}, 2)"),
+            format!("INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'hosts', '#ffffff', {server}, 1)"),
         ] {
             sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
                 .execute(&db)
@@ -9907,12 +9907,12 @@ async fn ban_is_given_to_every_holder_of_kick() {
                 "{round}"
             );
             assert_eq!(
-                count(&db, "SELECT perms FROM roles WHERE id = 41").await,
+                count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'mods'").await,
                 kick | ban,
                 "{round}: a role with Kick gets Ban"
             );
             assert_eq!(
-                count(&db, "SELECT perms FROM roles WHERE id = 42").await,
+                count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'hosts'").await,
                 server,
                 "{round}"
             );
