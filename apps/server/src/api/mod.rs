@@ -66,6 +66,7 @@ pub mod servers;
 pub mod staff_audit;
 pub mod system_messages;
 pub mod temp_passwords;
+pub mod text;
 pub mod threads;
 pub mod timeouts;
 pub mod upload_expiry;

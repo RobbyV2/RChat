@@ -2165,6 +2165,7 @@ mod tests {
             None,
             None,
             &mem_user("@webhook:1", false),
+            crate::api::text::Text::fixture(""),
             req("", Some(file.clone())).0,
             None,
             Vec::new(),

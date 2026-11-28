@@ -1226,7 +1226,7 @@ async fn post(
     let db = &state.db;
     let settings = Settings::cached(db).await;
     check_len(&content, state.limits.message_max_chars, "Message")?;
-    settings.check_profanity(ProfanityTarget::Messages, &content)?;
+    let text = crate::api::text::Text::screened(&settings, content.clone())?;
     let cards = Cards::hook(cards, &settings)?;
     let name = match username.as_deref() {
         Some(n) if n.trim() != hook.name => check_name(db, &hook.server, n).await?,
@@ -1387,6 +1387,7 @@ async fn post(
         None,
         thread_root_id,
         &user,
+        text,
         send,
         quote.as_ref(),
         groups,

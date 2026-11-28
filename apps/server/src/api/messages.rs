@@ -25,6 +25,7 @@ use crate::api::pings::{
 };
 use crate::api::reactions::attach_reactions;
 use crate::api::rich_embeds::{Cards, RichEmbed};
+use crate::api::text::Text;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, CallLog, Embed, ForwardRef, LIST_MAX, LIST_PAGE, MaybeAuthed,
     MediaRef, Message, OkResp, Origin, Paged, ProfanityTarget, ReplyRef, Settings, UserRef,
@@ -1466,6 +1467,7 @@ pub(crate) async fn insert_message(
     dm_id: Option<i64>,
     thread_root_id: Option<i64>,
     user: &User,
+    text: crate::api::text::Text,
     req: SendReq,
     quote: Option<&Quoted>,
     groups: Vec<GroupMention>,
@@ -1475,7 +1477,7 @@ pub(crate) async fn insert_message(
     claim: Option<&crate::api::scheduled::Claim>,
 ) -> Result<Message, ApiError> {
     let SendReq {
-        content,
+        content: _,
         media_id,
         media_spoiler,
         media_alt,
@@ -1504,7 +1506,7 @@ pub(crate) async fn insert_message(
     };
     let content = match &poll {
         Some(spec) => spec.question().to_string(),
-        None => content,
+        None => text.into_string(),
     };
     check_len(&content, state.limits.message_max_chars, "Message")?;
     let spoiler = media_spoiler.unwrap_or(false);
@@ -2211,12 +2213,18 @@ async fn deliver(
             };
             let settings = Settings::cached(db).await;
             let cards = Cards::member(std::mem::take(&mut req.embeds), rights.as_ref(), &settings)?;
+            let content = std::mem::take(&mut req.content);
+            let text = match &dest {
+                Dest::Channel(_) | Dest::Thread(_) => Text::screened(&settings, content)?,
+                Dest::Dm(write) | Dest::DmThread(write, _) => Text::exempt(write, content),
+            };
             let message = insert_message(
                 state,
                 channel_id,
                 dm_id,
                 thread_root_id,
                 user,
+                text,
                 req,
                 quote.as_ref(),
                 groups,
@@ -2286,21 +2294,13 @@ pub(crate) async fn send_to(
     let root;
     let dest = match to {
         SendTo::Channel(id) => {
-            if req.forward_of.is_none() {
-                check_profanity(db, ProfanityTarget::Messages, &req.content).await?;
-            }
             channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
             Dest::Channel(channel.send_right(db).await?)
         }
         SendTo::Thread(id) => {
             root = resolve_message(db, id, Some(user), &Proof::none()).await?;
             match root.thread_home()? {
-                ThreadHome::Channel(_) => {
-                    if req.forward_of.is_none() {
-                        check_profanity(db, ProfanityTarget::Messages, &req.content).await?;
-                    }
-                    Dest::Thread(root.thread_right(db, id).await?)
-                }
+                ThreadHome::Channel(_) => Dest::Thread(root.thread_right(db, id).await?),
                 ThreadHome::Dm { id: dm, users: _ } => {
                     Dest::DmThread(resolve_dm(db, dm, user).await?.writable(db).await?, id)
                 }
@@ -9935,6 +9935,50 @@ mod tests {
             .collect();
         assert_eq!(through, want, "the channel index holds every message");
         crate::db::close(&state.db).await;
+    }
+
+    #[tokio::test]
+    async fn the_instance_filter_screens_channels_and_never_dms() {
+        let (state, path) = temp_state("dest_screen").await;
+        let db = &state.db;
+        crate::db::NewUser::plain("bob").add(db).await;
+        add_member(db, "rchat", "alice", 0, 0, 0).await;
+        sqlx::query("INSERT INTO settings(key, value) VALUES('profanity_filter', '1') ON CONFLICT(key) DO UPDATE SET value = '1'")
+            .execute(db)
+            .await
+            .expect("filter on");
+        Settings::forget(db);
+        let general: i64 =
+            sqlx::query("SELECT id FROM channels WHERE server = 'rchat' AND name = 'general'")
+                .fetch_one(db)
+                .await
+                .expect("general")
+                .try_get(0)
+                .expect("id");
+        let dm: i64 =
+            sqlx::query("INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob') RETURNING id")
+                .fetch_one(db)
+                .await
+                .expect("dm")
+                .try_get(0)
+                .expect("id");
+        let refused = send_with(&state, general, "alice", "what the fuck".to_string(), None).await;
+        assert_eq!(
+            refused.err().map(|e| e.1),
+            Some("Content blocked by profanity filter".to_string())
+        );
+        let req: SendReq =
+            serde_json::from_value(serde_json::json!({"content": "what the fuck"})).expect("req");
+        let sent = send_dm_message(
+            State(state.clone()),
+            Path(dm),
+            Authed(mem_user("alice", false)),
+            Json(req),
+        )
+        .await
+        .expect("a DM is never screened");
+        assert_eq!(sent.0.content, "what the fuck");
+        done(state, path).await;
     }
 
     #[tokio::test]
