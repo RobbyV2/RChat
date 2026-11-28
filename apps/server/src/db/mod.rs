@@ -3,6 +3,7 @@ mod channel_index;
 pub mod cli;
 pub(crate) mod content;
 mod indexes;
+pub(crate) mod messages;
 mod migrate;
 mod pool;
 pub(crate) mod purge;

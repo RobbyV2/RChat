@@ -2901,7 +2901,7 @@ async fn invite_preview(
     };
     if contents && revision.is_none_or(|r| r == channel.viewing_revision()) {
         let floor = channel.read_since(db).await?;
-        preview.messages = recent_channel_messages(db, id, INVITE_PREVIEW).await?;
+        preview.messages = recent_channel_messages(db, channel.key(), INVITE_PREVIEW).await?;
         if let Some(floor) = floor {
             preview.messages.retain(|m| m.created_at >= floor);
         }

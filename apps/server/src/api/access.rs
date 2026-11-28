@@ -24,6 +24,7 @@ use crate::ws::UserScope;
 #[cfg(test)]
 mod bit_gates_tests;
 pub mod grants;
+pub mod keys;
 pub mod members;
 #[cfg(test)]
 mod members_tests;
@@ -2189,6 +2190,7 @@ pub(crate) fn is_membership_notice(kind: &str) -> bool {
 }
 
 pub struct MsgScope {
+    id: i64,
     channel_id: Option<i64>,
     dm_id: Option<i64>,
     thread_root_id: Option<i64>,
@@ -2201,6 +2203,10 @@ pub struct MsgScope {
 }
 
 impl MsgScope {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
     pub fn channel_id(&self) -> Option<i64> {
         self.channel_id
     }
@@ -2479,6 +2485,7 @@ async fn message_row(db: &Db, id: i64) -> Result<(MsgScope, i64), ApiError> {
         .ok_or_else(not_found)?;
     Ok((
         MsgScope {
+            id,
             channel_id: r.try_get(0)?,
             dm_id: r.try_get(1)?,
             thread_root_id: r.try_get(2)?,
@@ -2836,20 +2843,28 @@ impl ResolvedMessage {
     /// Your own message, or one in a channel where you hold Manage messages whose author you
     /// rank above.
     async fn require_can_delete(&self, db: &Db) -> Result<(), ApiError> {
-        let own = self.own();
-        let allowed = own
-            || match &self.channel {
-                Some(channel) => {
-                    channel.moderates_messages(db).await?
-                        && channel.server.outranks(db, &self.scope.author).await?
-                }
-                None => false,
-            };
-        match allowed {
+        match deletes(db, self.own(), self.channel.as_ref(), &self.scope.author).await? {
             true => Ok(()),
             false => Err(ApiError::perm("Not allowed", "author")),
         }
     }
+}
+
+/// The rule for deleting a message of `author`: one's own (`own`), or in `channel` with Manage
+/// messages there and a rank above the author.
+async fn deletes(
+    db: &Db,
+    own: bool,
+    channel: Option<&ResolvedChannel>,
+    author: &str,
+) -> Result<bool, ApiError> {
+    Ok(own
+        || match channel {
+            Some(channel) => {
+                channel.moderates_messages(db).await? && channel.server.outranks(db, author).await?
+            }
+            None => false,
+        })
 }
 
 /// Whether `actor` may delete `author`'s messages in channel `channel_id`: the channel through
@@ -2875,23 +2890,8 @@ pub(crate) async fn may_delete_in(
         Err(e) if e.failed() => return Err(e),
         Err(_) => return Ok(None),
     };
-    let message = ResolvedMessage {
-        scope: MsgScope {
-            channel_id: Some(channel_id),
-            dm_id: None,
-            thread_root_id: None,
-            kind: "user".to_string(),
-            author: author.to_string(),
-            media_id: None,
-            media_kind: MediaKind::Server,
-            server: Some(channel.server().name().to_string()),
-            dm_users: None,
-        },
-        channel: Some(channel),
-        user: Some(actor.clone()),
-    };
-    match message.delete_right(db).await.map(|_| ()) {
-        Ok(()) => Ok(Some(true)),
+    match deletes(db, actor.username == author, Some(&channel), author).await {
+        Ok(allowed) => Ok(Some(allowed)),
         Err(e) if e.failed() => Err(e),
         Err(_) => Ok(Some(false)),
     }

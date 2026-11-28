@@ -9,6 +9,7 @@ use sqlx::Row;
 use sqlx::any::AnyRow;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api::access::keys::ChannelKey;
 use crate::api::access::overwrite_sql::overwrite_sql;
 use crate::api::access::perms::held;
 use crate::api::access::{
@@ -33,6 +34,7 @@ use crate::api::{
     placeholders, require_guest_ok, unique_capped, user_from, user_refs, yes,
 };
 use crate::crypt::body::{Opened, Opener, Parts, Scope as SealScope, Writer};
+use crate::db::messages::{Pinned, Run, Span, slice};
 use crate::db::{
     Db, LIVE_AUTHOR, MediaKind, Tokenizer, User, has_channel_index, has_fts, is_sqlite, now,
     pool_key, touch_interaction,
@@ -43,7 +45,7 @@ use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
 use rchat_perms::masks;
 
-pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body";
+pub(crate) use crate::db::messages::COLS;
 /// Top-level messages of a DM.
 const DM_TOP: &str = "m.dm_id = $1 AND m.thread_root_id IS NULL";
 
@@ -64,13 +66,6 @@ pub struct PageQuery {
     /// Page size. Default 50, clamped to 1..=100.
     #[param(example = 50)]
     limit: Option<i64>,
-}
-
-#[derive(Clone, Copy)]
-enum Span {
-    Before,
-    From,
-    After,
 }
 
 /// A new message. It needs non-blank `content` or an attachment; `media_id` and `p2p` are
@@ -928,11 +923,7 @@ pub(crate) async fn load_message(
     id: i64,
     quotes: Quotes,
 ) -> Result<Option<Message>, ApiError> {
-    let sql = format!("SELECT {COLS} FROM messages m WHERE m.id = $1 AND {LIVE_AUTHOR}");
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .fetch_all(db)
-        .await?;
+    let rows = crate::db::messages::one(db, id).await?;
     Ok(rows_messages(db, &rows, quotes).await?.pop())
 }
 
@@ -1065,41 +1056,10 @@ pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), A
     Ok(())
 }
 
-async fn slice(
-    db: &Db,
-    cond: &str,
-    key: i64,
-    span: Span,
-    edge: i64,
-    min_ts: Option<i64>,
-    limit: i64,
-) -> Result<Vec<AnyRow>, ApiError> {
-    let (bound, order) = match span {
-        Span::Before => ("m.id < $2", "DESC"),
-        Span::From => ("m.id >= $2", "ASC"),
-        Span::After => ("m.id > $2", "ASC"),
-    };
-    let sql = format!(
-        "SELECT {COLS} FROM messages m WHERE {cond} AND {bound} AND m.created_at >= $3 AND {LIVE_AUTHOR} ORDER BY m.id {order} LIMIT $4"
-    );
-    let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(key)
-        .bind(edge)
-        .bind(min_ts.unwrap_or(i64::MIN))
-        .bind(limit)
-        .fetch_all(db)
-        .await?;
-    if let Span::Before = span {
-        rows.reverse();
-    }
-    Ok(rows)
-}
-
 async fn page(
     db: &Db,
     current: &Db,
-    cond: &str,
-    key: i64,
+    stream: Run<'_>,
     q: &PageQuery,
     min_ts: Option<i64>,
 ) -> Result<Vec<Message>, ApiError> {
@@ -1115,15 +1075,15 @@ async fn page(
             let older = limit / 2;
             let mut out = match older {
                 0 => Vec::new(),
-                n => slice(db, cond, key, Span::Before, id, min_ts, n).await?,
+                n => slice(db, stream, Span::Before, id, min_ts, n).await?,
             };
-            out.extend(slice(db, cond, key, Span::From, id, min_ts, limit - older).await?);
+            out.extend(slice(db, stream, Span::From, id, min_ts, limit - older).await?);
             out
         }
-        (None, Some(id)) => slice(db, cond, key, Span::After, id, min_ts, limit).await?,
+        (None, Some(id)) => slice(db, stream, Span::After, id, min_ts, limit).await?,
         (None, None) => {
             let edge = before.unwrap_or(i64::MAX);
-            slice(db, cond, key, Span::Before, edge, min_ts, limit).await?
+            slice(db, stream, Span::Before, edge, min_ts, limit).await?
         }
     };
     let mut msgs = rows_messages(current, &rows, Quotes::Since(min_ts)).await?;
@@ -1131,29 +1091,15 @@ async fn page(
     Ok(msgs)
 }
 
-/// Pinned messages of a channel (`m.channel_id`) or DM (`m.dm_id`), newest pin first, sent at or
-/// after `floor`, with link previews and quotes the viewer may read.
+/// Pinned top-level messages of a channel or DM, newest pin first, sent at or after `floor`,
+/// with link previews and quotes the viewer may read.
 pub(crate) async fn pinned_messages(
     db: &Db,
-    channel_id: Option<i64>,
-    dm_id: Option<i64>,
+    place: Pinned<'_>,
     floor: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Message>, ApiError> {
-    let (col, key) = match (channel_id, dm_id) {
-        (Some(id), _) => ("m.channel_id", id),
-        (None, Some(id)) => ("m.dm_id", id),
-        (None, None) => return Ok(Vec::new()),
-    };
-    let sql = format!(
-        "SELECT {COLS} FROM messages m WHERE {col} = $1 AND m.pinned_at IS NOT NULL AND m.thread_root_id IS NULL AND m.created_at >= $2 AND {LIVE_AUTHOR} ORDER BY m.pinned_at DESC, m.id DESC LIMIT $3"
-    );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(key)
-        .bind(floor.unwrap_or(i64::MIN))
-        .bind(limit)
-        .fetch_all(db)
-        .await?;
+    let rows = crate::db::messages::pinned(db, place, floor, limit).await?;
     let mut msgs = rows_messages(db, &rows, Quotes::Since(floor)).await?;
     attach_embeds(db, &mut msgs).await?;
     Ok(msgs)
@@ -1163,14 +1109,13 @@ pub(crate) async fn pinned_messages(
 /// applies to the viewer).
 pub(crate) async fn recent_channel_messages(
     db: &Db,
-    channel_id: i64,
+    channel: ChannelKey<'_>,
     limit: i64,
 ) -> Result<Vec<Message>, ApiError> {
     page(
         db,
         db,
-        "m.channel_id = $1 AND m.thread_root_id IS NULL AND m.kind = 'user'",
-        channel_id,
+        Run::Said(channel),
         &PageQuery {
             before: None,
             after: None,
@@ -2718,13 +2663,11 @@ async fn read_channel_page(
     q: &PageQuery,
     min_ts: Option<i64>,
 ) -> Result<Vec<Message>, ApiError> {
-    let cond = match channel.shows_membership_notices() {
-        true => "m.channel_id = $1 AND m.thread_root_id IS NULL",
-        false => {
-            "m.channel_id = $1 AND m.thread_root_id IS NULL AND m.kind NOT IN ('join', 'leave')"
-        }
+    let stream = Run::Channel {
+        key: channel.key(),
+        notices: channel.shows_membership_notices(),
     };
-    let mut msgs = page(db, current, cond, channel.id(), q, min_ts).await?;
+    let mut msgs = page(db, current, stream, q, min_ts).await?;
     attach_reactions(current, &mut msgs, user).await?;
     crate::api::polls::personalize(current, &mut msgs, user).await?;
     Ok(msgs)
@@ -2789,7 +2732,7 @@ pub(crate) async fn thread_messages(
             None
         }
     };
-    let mut msgs = page(db, db, "m.thread_root_id = $1", id, &q, min_ts).await?;
+    let mut msgs = page(db, db, Run::Thread(root.key()), &q, min_ts).await?;
     attach_reactions(db, &mut msgs, user.as_ref()).await?;
     crate::api::polls::personalize(db, &mut msgs, user.as_ref()).await?;
     Ok(Json(msgs))
@@ -2838,9 +2781,9 @@ pub(crate) async fn dm_messages(
     Query(q): Query<PageQuery>,
 ) -> Result<Json<Vec<Message>>, ApiError> {
     let db = &state.read();
-    resolve_dm(db, id, &user).await?;
+    let dm = resolve_dm(db, id, &user).await?;
     let read = async |reader: &Db| {
-        let mut msgs = page(reader, db, DM_TOP, id, &q, None).await?;
+        let mut msgs = page(reader, db, Run::Dm(dm.key()), &q, None).await?;
         attach_reactions(db, &mut msgs, Some(&user)).await?;
         crate::api::polls::personalize(db, &mut msgs, Some(&user)).await?;
         Ok(Json(msgs))
@@ -6527,8 +6470,10 @@ mod tests {
         let messages = page(
             &replica.db,
             &current.db,
-            "m.channel_id = $1",
-            cid,
+            Run::Channel {
+                key: ChannelKey::fixture(cid),
+                notices: true,
+            },
             &PageQuery {
                 before: Some(id + 1),
                 after: None,

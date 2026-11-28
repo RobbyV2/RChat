@@ -3185,7 +3185,10 @@ mod tests {
             .find(|u| u.scope == format!("c{cid}"))
             .expect("general unread");
         assert_eq!(general.latest, alice_msg);
-        let history = recent_channel_messages(db, cid, 50).await.expect("history");
+        let history =
+            recent_channel_messages(db, crate::api::access::keys::ChannelKey::fixture(cid), 50)
+                .await
+                .expect("history");
         assert!(history.iter().all(|m| m.author.username != "bob"));
         assert!(history.iter().any(|m| m.author.username == "alice"));
         let Paged(found, _) = search(

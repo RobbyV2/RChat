@@ -11,6 +11,7 @@ use crate::api::messages::{Quotes, load_broadcast, load_message, moderated, pinn
 use crate::api::{
     ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, now_ms, ok, require_guest_ok,
 };
+use crate::db::messages::Pinned;
 use crate::db::{Db, is_sqlite};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -288,7 +289,7 @@ pub(crate) async fn channel_pins(
     .await?;
     let floor = channel.read_since(db).await?;
     Ok(Json(
-        pinned_messages(db, Some(id), None, floor, pins_listed()).await?,
+        pinned_messages(db, Pinned::Channel(channel.key()), floor, pins_listed()).await?,
     ))
 }
 
@@ -304,9 +305,9 @@ pub(crate) async fn dm_pins(
     Authed(user): Authed,
 ) -> Result<Json<Vec<Message>>, ApiError> {
     let db = &state.read();
-    resolve_dm(db, id, &user).await?;
+    let dm = resolve_dm(db, id, &user).await?;
     Ok(Json(
-        pinned_messages(db, None, Some(id), None, pins_listed()).await?,
+        pinned_messages(db, Pinned::Dm(dm.key()), None, pins_listed()).await?,
     ))
 }
 
