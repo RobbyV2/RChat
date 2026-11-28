@@ -151,7 +151,7 @@ pub const BITS: &[Bit] = &[
         Server,
         false,
         Live,
-        None,
+        wire(1 << 28, Live, 2),
     ),
     bit(
         "MoveMembers",

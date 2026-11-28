@@ -2220,6 +2220,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         ...scheduledInitial(),
         ...ownLoadsInitial(),
         sealJobs: {},
+        reportsRev: {},
         dms: [],
         dmsMore: false,
         dmsEdge: NO_DM_EDGE,

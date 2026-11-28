@@ -36,6 +36,7 @@ import {
 } from '../perms'
 import { ALL_PERMS, ChannelPermBit, Perm } from '../types'
 import { authCore, channelPerms, P, type ChanFacts } from '../p2p/acl/rules'
+import { REPORTS } from '../p2p/state'
 import { jsBuild, loadPerms, wasmBuild } from './helpers/perms'
 import { authCase, worldLines, type AuthWorlds } from './helpers/perm_auth_cases'
 
@@ -503,7 +504,7 @@ for (const [name, build] of builds)
           { value, state: 'live', since: since(name) },
         ])
       expect(toWire(known(4), 4)).toBe(
-        Object.entries(P).reduce((m, [name, b]) => (since(name) <= 4 ? m | b : m), 0)
+        Object.entries(P).reduce((m, [name, b]) => (since(name) <= 4 ? m | b : m), REPORTS)
       )
       expect(toWire(0n, 4, 1 << 20)).toBe(1 << 20)
     })

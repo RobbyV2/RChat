@@ -70,6 +70,8 @@ import * as search from './search'
 import * as messages from './messages'
 import * as transfer from './transfer'
 import * as codes from './codes'
+import * as reports from './reports'
+import type { ReportStatus } from '../../reports'
 import * as devices from './devices'
 import * as loader from './load'
 import * as storage from './storage'
@@ -313,12 +315,15 @@ export class Servers {
         s.on('gxfered', m => this.onRedeemed(m, s))
         s.on('gcosign', m => this.onTransfer(m, s, 'cosign'))
         s.on('gcosigned', m => this.onRedeemed(m, s))
+        s.on('greport', m => void reports.onReport(ctx(this), m, s))
+        s.on('greported', m => this.onRedeemed(m, s))
       },
       ready: s => {
         this.gossip.ready(s)
         this.voice.ready(s)
         this.offerInvites(s)
         this.farewell(s)
+        void reports.retryReports(ctx(this), s).catch(() => {})
       },
       targets: () => this.gossip.targets(),
       urgent: () => this.voice.targets(),
@@ -1835,6 +1840,38 @@ export class Servers {
   // The room's link, for name and password rooms.
   linkText(room: string) {
     return codes.linkText(ctx(this), room)
+  }
+
+  // ----- Reports -----
+
+  private reportsRevs = 0
+
+  // Counts up whenever the reports this device keeps or sends change.
+  get reportsRev() {
+    return this.reportsRevs
+  }
+
+  private reportsChanged(room: string) {
+    this.reportsRevs += 1
+    this.changed(room)
+  }
+
+  // Reports something in `room`; how many members who handle reports took it now (0: it is kept
+  // and tried again when one comes online).
+  report(room: string, about: reports.ReportAbout, reason: string, note: string) {
+    return reports.report(ctx(this), room, about, reason, note)
+  }
+
+  reports(room: string) {
+    return reports.reportsOf(ctx(this), room)
+  }
+
+  queuedReports(room: string) {
+    return reports.queued(ctx(this), room)
+  }
+
+  setReportStatus(id: string, status: ReportStatus) {
+    return reports.setReportStatus(ctx(this), id, status)
   }
 
   // What this device lists of the room in server search, signed at `ts` (Unix seconds).

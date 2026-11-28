@@ -315,6 +315,22 @@ export interface IdentRecord {
 }
 
 // An invite code we issued: the secret stays on this device (the room only holds its hash).
+// A report a member of a P2P room sent this device (server/reports.ts): what it is about, the
+// reported message as its author signed it, and where this device's moderator left it.
+export interface ReportRecord {
+  id: string
+  room: string
+  // The reporter.
+  from: string
+  at: number
+  form: string
+  reason: string
+  note: string
+  about: import('./server/reports').ReportAbout
+  ev?: import('./event_v2').WireV2
+  status: import('../reports').ReportStatus
+}
+
 export interface CodeRecord {
   hash: string
   room: string
@@ -401,6 +417,7 @@ export interface P2pSchema extends DBSchema {
   dropped: { key: string; value: DroppedRecord; indexes: { room: string } }
   search: { key: SearchKey; value: string }
   scheduled: { key: string; value: StoredScheduled; indexes: { key: string; next: number } }
+  reports: { key: string; value: ReportRecord; indexes: { room: string; from: string } }
 }
 
 export type P2pDatabase = IDBPDatabase<P2pSchema>
@@ -421,6 +438,7 @@ export type StoreName =
   | 'dropped'
   | 'search'
   | 'scheduled'
+  | 'reports'
 
 // Where the search index rebuild stands (search.ts): `at` is the last event id indexed; the index
 // is complete once `done`.
@@ -495,6 +513,11 @@ export const UPGRADES: Upgrade[] = [
     const s = db.createObjectStore('scheduled', { keyPath: 'id' })
     s.createIndex('key', 'key')
     s.createIndex('next', 'next')
+  },
+  db => {
+    const r = db.createObjectStore('reports', { keyPath: 'id' })
+    r.createIndex('room', 'room')
+    r.createIndex('from', 'from')
   },
 ]
 

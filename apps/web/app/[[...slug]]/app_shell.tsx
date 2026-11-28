@@ -49,6 +49,8 @@ import TimeoutDialog from '../components/timeout_dialog'
 import ServerProfileDialog from '../components/server_profile_dialog'
 import { HostedInviteDialog } from '../components/invite_dialog'
 import BanDialog from '../components/ban_dialog'
+import ReportDialog from '../components/report_dialog'
+import ReportsPanel from '../components/reports_panel'
 import ExternalLinkDialog from '../components/external_link_dialog'
 import { AppPreview } from '../components/app_preview'
 import { ViewingPrompt } from '../components/viewing_prompt'
@@ -339,6 +341,8 @@ function OverlayLayer() {
       <ServerProfileDialog />
       <HostedInviteDialog />
       <BanDialog />
+      <ReportDialog />
+      <ReportsPanel />
       <ExternalLinkDialog />
       <SettingsMenu />
       <MediaLightbox />

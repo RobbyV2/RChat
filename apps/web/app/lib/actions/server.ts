@@ -2,7 +2,7 @@
 // Marking read, muting and leaving a server are the server's palette commands (place.ts).
 
 import { ask, sendTo } from '../asks'
-import { Bell, BellOff, CheckCheck, UserPlus } from 'lucide-react'
+import { Bell, BellOff, CheckCheck, Flag, Inbox, UserPlus } from 'lucide-react'
 import { inviteUrl, sharedByCode, shareLink } from '../invite'
 import { muteEnd, mutedText } from '../notify'
 import { sharing } from '../platform'
@@ -12,6 +12,8 @@ import { Perm, hasPerm } from '../types'
 import { signedIn } from './global'
 import { mayCreateInvite } from '../perms'
 import { invitePerms } from '../place/invites'
+import { openReport, openReports } from '../place/moderation'
+import { HostedServer } from '../place/place'
 import { muteStep, muteUntil, notifySettings } from './notify'
 import type { Action, ActionCtx } from './types'
 import { time } from '../platform/time'
@@ -127,6 +129,47 @@ export const serverActions: Action[] = [
           ctx.acct.store.getState().setError("Couldn't get the invite link. Try again.")
         )
       )
+    },
+  },
+  {
+    id: 'reports_open',
+    title: 'Reports',
+    icon: Inbox,
+    ...onServer,
+    order: 215,
+    available: ctx => {
+      const server = railServer(ctx)
+      return (
+        server !== null &&
+        signedIn(ctx.s) &&
+        ctx.s.settings.server_reports &&
+        hasPerm(myPerms(ctx.s, server), Perm.ManageReports)
+      )
+    },
+    run: ctx => {
+      const server = railServer(ctx)
+      if (server) openReports(HostedServer.open(ctx.acct, server))
+    },
+  },
+  {
+    id: 'server_report',
+    title: 'Report Server',
+    icon: Flag,
+    ...onServer,
+    order: 890,
+    available: ctx => {
+      const server = railServer(ctx)
+      return (
+        server !== null &&
+        signedIn(ctx.s) &&
+        !ctx.s.guest &&
+        ctx.s.settings.instance_reports &&
+        ctx.s.servers[server]?.creator !== ctx.s.me?.username
+      )
+    },
+    run: ctx => {
+      const server = railServer(ctx)
+      if (server) openReport(HostedServer.open(ctx.acct, server), { kind: 'server' })
     },
   },
   {

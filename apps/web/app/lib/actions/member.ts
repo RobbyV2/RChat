@@ -2,12 +2,13 @@ import { client } from '../client/client'
 // A person's menu: a member row, someone who interacted, a friend or request row, a sidebar DM's
 // other person, and a message's author.
 
-import { askKick, openBan, openTimeout } from '../place/moderation'
+import { askKick, openBan, openReport, openTimeout } from '../place/moderation'
 import { HostedServer } from '../place/place'
 import {
   AtSign,
   Check,
   Eraser,
+  Flag,
   IdCard,
   LockOpen,
   MessageCircle,
@@ -277,6 +278,20 @@ export const memberActions: Action[] = [
     available: moderates(Perm.Kick),
     run: onSeat(({ server, user }, ctx) =>
       askKick(HostedServer.open(ctx.acct, server), user.username)
+    ),
+  },
+  {
+    id: 'member_report',
+    title: 'Report Member',
+    icon: Flag,
+    ...onMemberOrAuthor,
+    order: 405,
+    available: ctx => {
+      const seat = seatOf(ctx)
+      return !!seat && !seat.self && !ctx.s.guest && ctx.s.settings.server_reports
+    },
+    run: onSeat(({ server, user }, ctx) =>
+      openReport(HostedServer.open(ctx.acct, server), { kind: 'member', who: user.username })
     ),
   },
   {

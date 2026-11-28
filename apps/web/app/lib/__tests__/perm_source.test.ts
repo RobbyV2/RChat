@@ -33,6 +33,7 @@ import {
   type ChanFacts,
 } from '../p2p/acl/rules'
 import type { FactsQ } from '../p2p/acl/facts'
+import { REPORTS } from '../p2p/state'
 import { ChannelPermBit, Perm } from '../types'
 import { loadPerms } from './helpers/perms'
 
@@ -71,6 +72,7 @@ describe('the permissions each side offers', () => {
       ['DeleteMessages', BigInt(P.ManageMessages)],
       ['Kick', BigInt(P.Kick)],
       ['MentionEveryone', BigInt(P.MentionEveryone)],
+      ['ManageReports', BigInt(REPORTS)],
       ['ManageServer', BigInt(P.ManageServer)],
       ['ManageRoles', BigInt(P.ManageRoles)],
       ['ViewChannels', BigInt(P.ViewChannel)],

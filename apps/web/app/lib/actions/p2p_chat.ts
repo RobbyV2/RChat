@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Flag,
   Forward,
   Hash,
   MessageSquareText,
@@ -21,6 +22,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { openReport } from '../place/moderation'
+import { P2pRoom } from '../place/place'
 import { fmtSize } from '../bytes'
 import { P2P_IP_HINT, ROUTE_LABEL } from '../call_choice'
 import type { AccountSession } from '../client/session'
@@ -251,6 +254,15 @@ export const peerChat = identityActions(identity => {
   const pinLineOf = ({ target }: ActionCtx) => (target.kind === 'p2p_pin_line' ? target : null)
 
   const onMessage = { scope: 'p2p', targets: ['p2p_message'] } as const
+
+  // A server message by someone else, which a member may report to the room's moderators.
+  const reportsIn = (ctx: ActionCtx) => {
+    const t = rowOf(ctx)
+    const st = identity().useP2p.getState()
+    const chat = st.chat
+    if (!t || !chat?.ch || st.servers[chat.room]?.me !== 'join' || t.p.sender === st.me) return null
+    return { room: chat.room, ch: chat.ch, id: t.p.id }
+  }
   const onShown = { scope: 'p2p', targets: ['p2p_message', 'p2p_pin_line'] } as const
   const onPinLine = { scope: 'p2p', targets: ['p2p_pin_line'] } as const
 
@@ -376,6 +388,23 @@ export const peerChat = identityActions(identity => {
       run: ctx => {
         const t = rowOf(ctx)
         if (t) confirmDelete(t.p.id, undefined, ctx.acct)
+      },
+    },
+    {
+      id: 'p2p_message_report',
+      title: 'Report Message',
+      icon: Flag,
+      ...onMessage,
+      order: 520,
+      available: ctx => reportsIn(ctx) !== null,
+      run: ctx => {
+        const at = reportsIn(ctx)
+        if (at)
+          openReport(P2pRoom.open(identity(), at.room), {
+            kind: 'message',
+            id: at.id,
+            channel: at.ch,
+          })
       },
     },
     {

@@ -124,6 +124,7 @@ export interface ServerCtx {
   release: Servers['release']
   reload: Servers['reload']
   removed: Servers['removed']
+  reportsChanged: Servers['reportsChanged']
   request: Servers['request']
   resign: Servers['resign']
   resignable: Servers['resignable']

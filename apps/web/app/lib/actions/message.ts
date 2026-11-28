@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Flag,
   Forward,
   Hash,
   Link,
@@ -39,6 +40,8 @@ import { messageStampToken } from '../timestamps'
 import { Perm, hasPerm, type Message } from '../types'
 import { isWebhookMessage, webhookIdOf } from '../webhooks'
 import { messageFlags } from '../place/rows'
+import { openReport } from '../place/moderation'
+import { HostedServer } from '../place/place'
 import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
 import { unnamed } from '../names'
@@ -97,6 +100,21 @@ const withMessage = (f: (m: Message, list: string, ctx: ActionCtx) => void) => (
 }
 
 const message = { scope: 'message', targets: ['message'] } as const
+
+// The server a message may be reported to: a signed-in member's, about someone else's message.
+const reportServer = (ctx: ActionCtx, m: Message) => {
+  const { s } = ctx
+  const server = messageServer(s, m)
+  return server &&
+    s.me &&
+    !s.guest &&
+    s.settings.server_reports &&
+    !isNotice(m) &&
+    !isWebhookMessage(m) &&
+    m.author.username !== s.me.username
+    ? server
+    : null
+}
 
 export const messageActions: Action[] = [
   {
@@ -270,6 +288,26 @@ export const messageActions: Action[] = [
     orderFor: ctx => (ctx.message && isNotice(ctx.message) ? 495 : 510),
     available: ctx => !!flags(ctx)?.canDelete,
     run: withMessage((m, _list, ctx) => ctx.acct.store.menu.confirmDeleteMessage(m.id)),
+  },
+  {
+    id: 'message_report',
+    title: 'Report Message',
+    icon: Flag,
+    ...message,
+    order: 520,
+    available: ctx => {
+      const at = onMessage(ctx)
+      return !!at && reportServer(ctx, at.m) !== null
+    },
+    run: withMessage((m, _list, ctx) => {
+      const server = reportServer(ctx, m)
+      if (server && m.channel_id !== null)
+        openReport(HostedServer.open(ctx.acct, server), {
+          kind: 'message',
+          id: String(m.id),
+          channel: String(m.channel_id),
+        })
+    }),
   },
   {
     id: 'message_copy_text',

@@ -105,7 +105,11 @@
     "hosted": "live",
     "label": "Manage reports",
     "name": "ManageReports",
-    "p2p": null,
+    "p2p": {
+      "since": 2,
+      "state": "live",
+      "value": 268435456
+    },
     "scope": "server",
     "value": 512
   },

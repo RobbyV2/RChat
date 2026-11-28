@@ -1,7 +1,14 @@
 import type { Announcement } from './announcements'
 import type { WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
-import { decode, ops, type ApiErrorBody, type PutListing } from './api/gen'
+import {
+  decode,
+  ops,
+  type ApiErrorBody,
+  type CreateReport,
+  type PutListing,
+  type Status as ReportStatus,
+} from './api/gen'
 import type { ArgsOf, CallOptions, Op, ResultOf } from './api/ops'
 import { Refused, unavailable } from './refusal'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
@@ -808,6 +815,16 @@ export const endpoints = (c: ApiClient) => ({
   revokeInvite: (name: string) => c.call(ops.delete_standing_invite, { path: { name } }),
   searchServers: (q: string, signal?: AbortSignal) =>
     c.call(ops.search_servers, { query: { q }, signal }),
+  reportForms: () => c.call(ops.get_forms, {}),
+  sendReport: (body: CreateReport) => c.call(ops.create_report, { body }),
+  serverReports: (name: string, status?: ReportStatus) =>
+    c.call(ops.list_reports, {
+      path: { name },
+      query: { ...(status ? { status } : {}), limit: 50 },
+    }),
+  serverOpenReports: (name: string) => c.call(ops.server_open, { path: { name } }),
+  setReportStatus: (id: number, status: ReportStatus) =>
+    c.call(ops.patch_report, { path: { id }, body: { status } }),
   searchP2pListings: (q: string, signal?: AbortSignal) =>
     c.call(ops.search_listings, { query: { q }, signal }),
   putP2pListing: (room: string, body: PutListing) =>

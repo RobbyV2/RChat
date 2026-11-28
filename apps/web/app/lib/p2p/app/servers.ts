@@ -17,6 +17,8 @@ import { displayName } from '../contacts'
 import type { WireV2 } from '../event_v2'
 import { slowChanged } from '../roles'
 import type { RoleMetaPatch } from '../server/roles'
+import type { ReportAbout } from '../server/reports'
+import type { ReportStatus } from '../../reports'
 import {
   parseCode,
   parseLink,
@@ -840,6 +842,15 @@ export function createServersPart(
     setJoinMode: (room: string, mode: JoinMode, password?: string, listed?: boolean) =>
       withServers(s => s.setJoinMode(room, mode, password, listed)),
     linkText: (room: string) => withServers(async s => s.linkText(room)),
+    // Reports: sent to the members who handle them (how many took it; 0 when it waits for one to
+    // come online), and the ones this device keeps.
+    report: (room: string, about: ReportAbout, reason: string, note: string) =>
+      withServers(s => s.report(room, about, reason, note)),
+    reports: (room: string) => state.servers?.reports(room) ?? Promise.resolve([]),
+    queuedReports: (room: string) => state.servers?.queuedReports(room) ?? Promise.resolve(0),
+    reportsRev: () => state.servers?.reportsRev ?? 0,
+    setReportStatus: (id: string, status: ReportStatus) =>
+      withServers(s => s.setReportStatus(id, status)),
     // Quiet: what this device lists of a room in server search, null for nothing, undefined
     // while this tab runs no servers.
     signedListing: (room: string, ts: number) =>

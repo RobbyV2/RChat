@@ -208,6 +208,13 @@ export const systemOf = (s: Summary, lim: DisplayNames): SystemContent => {
 // Members who can moderate (gossip weighs them up).
 export const MOD_BITS = P.Kick | P.Ban | P.ManageMessages
 
+// Manage reports on the wire: a display bit, held by owners.
+export const REPORTS = 268435456
+
+// Whether `ik` gets the room's reports: an owner, a moderator or a holder of Manage reports.
+export const managesReports = (s: Summary, ik: string) =>
+  membershipOf(s, ik) === 'join' && can(s, ik, MOD_BITS | REPORTS)
+
 // The summary as channel permissions read it (acl/rules.ts channelPerms).
 // Built once per summary (summaries are replaced, never changed): search and every page load ask.
 const facts = new WeakMap<Summary, ChanFacts>()

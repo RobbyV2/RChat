@@ -92,7 +92,7 @@ export { type Kdf, type P2pSection } from './section'
 // The search index is rebuilt; meta holds counters and flags of this browser only. Files never
 // go into the dump: when the user asks for them, they follow it in the `.rchat` file, streamed
 // (see `writeFiles`). Scheduled messages stay on the device that sends them, so no two devices
-// send one.
+// send one. Reports stay in the inbox of the device that took them.
 export const EXCLUDED: ReadonlySet<string> = new Set([
   'blobs',
   'blob_parts',
@@ -100,6 +100,7 @@ export const EXCLUDED: ReadonlySet<string> = new Set([
   'search',
   'meta',
   'scheduled',
+  'reports',
 ])
 
 // Bytes of the complete files stored here (sent and downloaded).

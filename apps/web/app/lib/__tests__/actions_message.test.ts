@@ -1312,7 +1312,7 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
     .map(a => a.id)
     .filter(id => /^(message|poll|embed|timestamp|inbox)_/.test(id))
   expect(added).toContain('message_pause_guest')
-  expect(added.length).toBe(25)
+  expect(added.length).toBe(26)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

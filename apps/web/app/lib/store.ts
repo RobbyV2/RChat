@@ -416,6 +416,7 @@ export function createChatStore(acct: AccountSession) {
       ...scheduledInitial(),
       ...ownLoadsInitial(),
       sealJobs: {},
+      reportsRev: {},
       dms: [],
       dmsMore: false,
       dmsEdge: NO_DM_EDGE,
@@ -556,6 +557,11 @@ export function createChatStore(acct: AccountSession) {
         if (pollsHub.onEvent(ev)) return
         if (scheduledHub.onEvent(ev)) return
         if (selectionHub.onEvent(ev)) return
+        if (ev.type === 'reports_changed') {
+          const key = ev.server ?? ''
+          set(s => ({ reportsRev: { ...s.reportsRev, [key]: (s.reportsRev[key] ?? 0) + 1 } }))
+          return
+        }
         if (ev.type === 'seal_job_progress') {
           if (ev.username === get().me?.username)
             set(s => ({ sealJobs: { ...s.sealJobs, [ev.job.place]: ev.job } }))

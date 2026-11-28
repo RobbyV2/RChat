@@ -14,6 +14,7 @@ import {
   Crown,
   Download,
   Eraser,
+  Flag,
   ExternalLink,
   Forward,
   Hash,
@@ -367,6 +368,7 @@ describe("a P2P server's menu (rail tile and header)", () => {
       'Notification settings',
       'Invite People',
       'Server Settings',
+      'Reports',
       'Edit Server Profile',
       'Create Category',
       'Create Separator',
@@ -564,9 +566,14 @@ describe("a P2P member's menu", () => {
     expect(labels(onMember(v, MEMBERS.bob))).toEqual([
       'Message',
       'Contact details',
+      'Report Member',
       'Copy Identity Key',
     ])
-    expect(labels(onMember(v, MEMBERS.carol))).toEqual(['Contact details', 'Copy Identity Key'])
+    expect(labels(onMember(v, MEMBERS.carol))).toEqual([
+      'Contact details',
+      'Report Member',
+      'Copy Identity Key',
+    ])
     expect(await run(row(onMember(v, MEMBERS.bob), 'Message'))).toEqual([
       ['p2p.openHome'],
       ['dm.openDm', BOB],
@@ -603,6 +610,7 @@ describe("a P2P member's menu", () => {
       ['Contact details', false, null],
       ['Kick Carol', true, null],
       ['Reset Server Profile', true, Eraser],
+      ['Report Member', false, Flag],
       ['Copy Identity Key', false, null],
     ])
     expect(await run(row(plain, 'Reset Server Profile'))).toEqual([
@@ -614,6 +622,7 @@ describe("a P2P member's menu", () => {
       'Kick Carol',
       'Reset Server Profile',
       'Unlock Server Profile',
+      'Report Member',
       'Copy Identity Key',
     ])
     expect(row(locked, 'Unlock Server Profile')?.icon).toBe(LockOpen)
@@ -622,13 +631,23 @@ describe("a P2P member's menu", () => {
     ])
     // A lock we may not lift, and a server that shows no profiles, offer neither.
     const theirs = onMember(v, { ...MEMBERS.carol, profileLocked: true })
-    expect(labels(theirs)).toEqual(['Contact details', 'Kick Carol', 'Copy Identity Key'])
+    expect(labels(theirs)).toEqual([
+      'Contact details',
+      'Kick Carol',
+      'Report Member',
+      'Copy Identity Key',
+    ])
     const off = onMember(server({ perms: P.Kick, profiles: 'off' }), {
       ...MEMBERS.carol,
       resetProfile: true,
       profileLocked: true,
     })
-    expect(labels(off)).toEqual(['Contact details', 'Kick Carol', 'Copy Identity Key'])
+    expect(labels(off)).toEqual([
+      'Contact details',
+      'Kick Carol',
+      'Report Member',
+      'Copy Identity Key',
+    ])
   })
 
   test('as a moderator owner: roles, kick, transfer and ban; transfer is danger', () => {
@@ -640,6 +659,7 @@ describe("a P2P member's menu", () => {
       ['Roles', false],
       ['Kick Carol', true],
       ['Transfer Ownership', true],
+      ['Report Member', false],
       ['Ban Carol', true],
       ['Copy Identity Key', false],
     ])
@@ -651,6 +671,7 @@ describe("a P2P member's menu", () => {
     ])
     expect(labels(onMember(v, MEMBERS.dave))).toEqual([
       'Withdraw invite of Dave',
+      'Report Member',
       'Ban Dave',
       'Copy Identity Key',
     ])
@@ -723,12 +744,14 @@ describe("a P2P member's menu", () => {
     const v = server({ perms: P.TimeoutMembers, timeouts: true })
     expect(labels(onMember(v, MEMBERS.carol))).toEqual([
       'Contact details',
+      'Report Member',
       'Time Out',
       'Copy Identity Key',
     ])
     const running = { ...MEMBERS.carol, timeoutUntil: Date.now() + 60_000 }
     expect(items(onMember(v, running)).map(i => [i.label, !!i.danger])).toEqual([
       ['Contact details', false],
+      ['Report Member', false],
       ['Change Timeout', false],
       ['Remove Timeout', false],
       ['Copy Identity Key', false],
@@ -935,7 +958,7 @@ test('the member list menu opens at the pointer with its header', () => {
   state()
   openActionMenu(7, 8, onMember(server(), MEMBERS.bob), { header: 'card' })
   const open = useStore.getState().contextMenu
-  expect([open?.x, open?.y, open?.header, open?.items.length]).toEqual([7, 8, 'card', 3])
+  expect([open?.x, open?.y, open?.header, open?.items.length]).toEqual([7, 8, 'card', 4])
 })
 
 // ----- Chats: messages, pin lines, calls, account badges -----
@@ -1332,7 +1355,7 @@ test('P2P chat rows stay out of the palette', () => {
   const added = allActions()
     .map(a => a.id)
     .filter(id => /^p2p_(message|pin|call|badge)_/.test(id))
-  expect(added.length).toBe(20)
+  expect(added.length).toBe(21)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

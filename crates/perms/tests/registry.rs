@@ -33,7 +33,7 @@ fn bits_are_distinct_single_bits_below_2_pow_53() {
         names.push(b.name);
         if let Some(w) = b.p2p {
             assert_eq!(w.value.count_ones(), 1, "{}", b.name);
-            assert!(w.value < 1 << 28, "{}", b.name);
+            assert!(w.value < 1 << 31, "{}", b.name);
             assert_eq!(wire & w.value, 0, "{}", b.name);
             wire |= w.value;
         }
@@ -64,8 +64,8 @@ fn rulesets_follow_the_rules_version() {
     assert_eq!((P2P_V2.text_only, P2P_V4.text_only), (false, true));
     assert_eq!(P2P_V2.known, P2P_V4.known);
     assert_eq!(HOSTED.known, masks::ALL);
-    assert_eq!(p2p_known(2), 1023);
-    assert_eq!(p2p_known(4), 1023);
+    assert_eq!(p2p_known(2), 1023 | 1 << 28);
+    assert_eq!(p2p_known(4), 1023 | 1 << 28);
 }
 
 #[test]

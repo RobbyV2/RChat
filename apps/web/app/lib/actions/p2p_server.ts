@@ -1,7 +1,7 @@
 // The menus of a P2P server: its rail tile and header, a P2P rail folder, its channels, its
 // members and its roles.
 
-import { askKick, openBan, openTimeout } from '../place/moderation'
+import { askKick, openBan, openReport, openReports, openTimeout } from '../place/moderation'
 import { P2pRoom } from '../place/place'
 import { viewingActions } from './viewing'
 
@@ -11,7 +11,9 @@ import {
   CheckCheck,
   Crown,
   Eraser,
+  Flag,
   IdCard,
+  Inbox,
   LockOpen,
   LogOut,
   Settings,
@@ -34,7 +36,7 @@ import {
 } from '../p2p/roles'
 import { stepRole } from '../hierarchy'
 import { ownsP2pServer, type MemberView, type RoleView, type ServerView } from '../p2p/server/types'
-import { P } from '../p2p/state'
+import { MOD_BITS, P, REPORTS } from '../p2p/state'
 import { editsRoomProfile } from '../server_profile_editor'
 import { peerTimeout } from '../timeouts'
 import {
@@ -315,6 +317,21 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = serverOf(ctx)
         if (t) identity().p2p.openDialog({ kind: 'server_invite', room: t.v.id })
+      },
+    },
+    {
+      id: 'p2p_reports_open',
+      title: 'Reports',
+      icon: Inbox,
+      ...onServer,
+      order: 215,
+      available: ctx => {
+        const t = serverOf(ctx)
+        return !!t && can(t.v, MOD_BITS | REPORTS)
+      },
+      run: ctx => {
+        const t = serverOf(ctx)
+        if (t) openReports(P2pRoom.open(identity(), t.v.id))
       },
     },
     {
@@ -734,6 +751,21 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = memberOf(ctx)
         if (t) ctx.acct.store.getState().askConfirm(transferRequest(t.v, t.m, ctx.acct))
+      },
+    },
+    {
+      id: 'p2p_member_report',
+      title: 'Report Member',
+      icon: Flag,
+      ...onMember,
+      order: 425,
+      available: ctx => {
+        const t = memberOf(ctx)
+        return !!t && t.v.me === 'join' && t.m.ik !== me()
+      },
+      run: ctx => {
+        const t = memberOf(ctx)
+        if (t) openReport(P2pRoom.open(identity(), t.v.id), { kind: 'member', who: t.m.ik })
       },
     },
     {

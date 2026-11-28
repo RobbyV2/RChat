@@ -176,6 +176,13 @@ export type ActiveDialog =
   | { kind: 'server_invite'; server: string }
   | { kind: 'profile_reset'; server: string; user: UserRef }
   | ({ kind: 'ban' } & ModerationTarget)
+  // A report about a message, member or server of a hosted server or P2P room, and their list.
+  | {
+      kind: 'report'
+      place: import('./place/moderation').ModerationPlace
+      about: import('./reports').ReportAbout
+    }
+  | { kind: 'reports'; place: import('./place/moderation').ModerationPlace }
   // The warning before a message's link opens another site; `label`: the link's own text.
   | { kind: 'external_link'; href: string; label: string | null }
   | { kind: 'ban_confirm'; username: string }
@@ -342,6 +349,8 @@ export interface RChatState {
   // The newest job over the stored messages of each place this person started, as its progress
   // arrives.
   sealJobs: Record<string, SealJob>
+  // Counts up for a server (`''`: the instance) whenever its reports change.
+  reportsRev: Record<string, number>
   dms: DmSummary[]
   dmsMore: boolean
   // While `dmsMore`, the list shows rows up to here (see `arrangeDms`).
