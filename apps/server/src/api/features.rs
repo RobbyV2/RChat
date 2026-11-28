@@ -1,4 +1,4 @@
-use rchat_settings::items as st;
+use rchat_settings::features::{self as fs, FeatureSwitch};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -66,37 +66,42 @@ impl Feature {
         Feature::Gifs,
     ];
 
-    /// Its registry item: the env name, the key and the value when nothing sets it.
-    pub fn item(self) -> &'static rchat_settings::Switch {
+    /// Its feature switch in the registry.
+    pub fn switch(self) -> &'static FeatureSwitch {
         match self {
-            Feature::ServerReports => &st::FEATURE_SERVER_REPORTS,
-            Feature::InstanceReports => &st::FEATURE_INSTANCE_REPORTS,
-            Feature::Widgets => &st::WIDGETS,
-            Feature::WidgetChat => &st::FEATURE_WIDGET_CHAT,
-            Feature::GuestChat => &st::GUEST_CHAT_ENABLED,
-            Feature::GuestVoice => &st::GUEST_VOICE_ENABLED,
-            Feature::WidgetReadLinks => &st::FEATURE_WIDGET_READ_LINKS,
-            Feature::WidgetBridge => &st::WIDGET_BRIDGE,
-            Feature::E2ee => &st::E2EE,
-            Feature::E2eeCompliance => &st::E2EE_COMPLIANCE,
-            Feature::BackupPhrase => &st::FEATURE_BACKUP_PHRASE,
-            Feature::P2pBackup => &st::FEATURE_P2P_BACKUP,
-            Feature::P2pListings => &st::FEATURE_P2P_LISTINGS,
-            Feature::DisplayNames => &st::FEATURE_DISPLAY_NAMES,
-            Feature::Onboarding => &st::FEATURE_ONBOARDING,
-            Feature::PasswordLogin => &st::AUTH_PASSWORD_LOGIN,
-            Feature::Sfu => &st::FEATURE_SFU,
-            Feature::P2p => &st::FEATURE_P2P,
-            Feature::ClientOtherInstances => &st::FEATURE_CLIENT_OTHER_INSTANCES,
-            Feature::ServerProfiles => &st::FEATURE_SERVER_PROFILES,
-            Feature::Docs => &st::FEATURE_DOCS,
-            Feature::ScheduledMessages => &st::FEATURE_SCHEDULED_MESSAGES,
-            Feature::InteractiveDocs => &st::FEATURE_INTERACTIVE_DOCS,
-            Feature::MemberLists => &st::FEATURE_MEMBER_LISTS,
-            Feature::ProfilePictures => &st::FEATURE_PROFILE_PICTURES,
-            Feature::AnimatedProfilePictures => &st::FEATURE_ANIMATED_PROFILE_PICTURES,
-            Feature::Gifs => &st::FEATURE_GIFS,
+            Feature::ServerReports => &fs::SERVER_REPORTS,
+            Feature::InstanceReports => &fs::INSTANCE_REPORTS,
+            Feature::Widgets => &fs::WIDGETS,
+            Feature::WidgetChat => &fs::WIDGET_CHAT,
+            Feature::GuestChat => &fs::GUEST_CHAT,
+            Feature::GuestVoice => &fs::GUEST_VOICE,
+            Feature::WidgetReadLinks => &fs::WIDGET_READ_LINKS,
+            Feature::WidgetBridge => &fs::WIDGET_BRIDGE,
+            Feature::E2ee => &fs::E2EE,
+            Feature::E2eeCompliance => &fs::E2EE_COMPLIANCE,
+            Feature::BackupPhrase => &fs::BACKUP_PHRASE,
+            Feature::P2pBackup => &fs::P2P_BACKUP,
+            Feature::P2pListings => &fs::P2P_LISTINGS,
+            Feature::DisplayNames => &fs::DISPLAY_NAMES,
+            Feature::Onboarding => &fs::ONBOARDING,
+            Feature::PasswordLogin => &fs::PASSWORD_LOGIN,
+            Feature::Sfu => &fs::SFU,
+            Feature::P2p => &fs::P2P,
+            Feature::ClientOtherInstances => &fs::CLIENT_OTHER_INSTANCES,
+            Feature::ServerProfiles => &fs::SERVER_PROFILES,
+            Feature::Docs => &fs::DOCS,
+            Feature::ScheduledMessages => &fs::SCHEDULED_MESSAGES,
+            Feature::InteractiveDocs => &fs::INTERACTIVE_DOCS,
+            Feature::MemberLists => &fs::MEMBER_LISTS,
+            Feature::ProfilePictures => &fs::PROFILE_PICTURES,
+            Feature::AnimatedProfilePictures => &fs::ANIMATED_PROFILE_PICTURES,
+            Feature::Gifs => &fs::GIFS,
         }
+    }
+
+    /// Its site switch: the env name, the key and the value when nothing sets it.
+    pub fn item(self) -> &'static rchat_settings::Switch {
+        self.switch().site.expect("a site feature switch")
     }
 
     /// The `Settings` field and the key in the `settings` table.
@@ -153,51 +158,19 @@ mod tests {
     use super::{Feature, Registration};
 
     #[test]
-    fn every_switch_has_its_key_seed_and_default() {
-        let table: Vec<(&str, &str, bool)> = Feature::ALL
-            .into_iter()
-            .map(|f| (f.key(), f.env(), f.default_on()))
-            .collect();
-        assert_eq!(
-            table,
-            [
-                ("server_reports", "FEATURE_SERVER_REPORTS", true),
-                ("instance_reports", "FEATURE_INSTANCE_REPORTS", true),
-                ("widgets", "WIDGETS", true),
-                ("widget_chat", "FEATURE_WIDGET_CHAT", true),
-                ("guest_chat_enabled", "GUEST_CHAT_ENABLED", false),
-                ("guest_voice_enabled", "GUEST_VOICE_ENABLED", false),
-                ("widget_read_links", "FEATURE_WIDGET_READ_LINKS", true),
-                ("widget_bridge", "WIDGET_BRIDGE", false),
-                ("e2ee", "E2EE", false),
-                ("e2ee_compliance", "E2EE_COMPLIANCE", false),
-                ("backup_phrase", "FEATURE_BACKUP_PHRASE", true),
-                ("p2p_backup", "FEATURE_P2P_BACKUP", true),
-                ("p2p_listings", "FEATURE_P2P_LISTINGS", false),
-                ("display_names", "FEATURE_DISPLAY_NAMES", true),
-                ("onboarding", "FEATURE_ONBOARDING", true),
-                ("password_login", "AUTH_PASSWORD_LOGIN", true),
-                ("sfu", "FEATURE_SFU", false),
-                ("p2p", "FEATURE_P2P", true),
-                (
-                    "client_other_instances",
-                    "FEATURE_CLIENT_OTHER_INSTANCES",
-                    true
-                ),
-                ("server_profiles", "FEATURE_SERVER_PROFILES", true),
-                ("docs", "FEATURE_DOCS", true),
-                ("scheduled_messages", "FEATURE_SCHEDULED_MESSAGES", true),
-                ("interactive_docs", "FEATURE_INTERACTIVE_DOCS", true),
-                ("member_lists", "FEATURE_MEMBER_LISTS", true),
-                ("profile_pictures", "FEATURE_PROFILE_PICTURES", true),
-                (
-                    "animated_profile_pictures",
-                    "FEATURE_ANIMATED_PROFILE_PICTURES",
-                    true
-                ),
-                ("gifs", "FEATURE_GIFS", false),
-            ]
-        );
+    fn every_switch_is_a_site_feature_of_the_registry() {
+        let mut keys: Vec<&str> = Feature::ALL.into_iter().map(Feature::key).collect();
+        for f in Feature::ALL {
+            assert_eq!(f.switch().site.map(|s| s.env()), Some(f.env()));
+            assert_eq!(f.switch().key, f.key());
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), Feature::ALL.len());
+    }
+
+    #[test]
+    fn registration_words() {
         assert_eq!(
             (Registration::KEY, Registration::ENV),
             ("registration", "AUTH_REGISTRATION")

@@ -2,6 +2,7 @@
 //! Its kind, range and env name come from its item. `rows_ts` writes the web app's rows.
 
 use crate::Setting;
+use crate::features::{self, FeatureSwitch};
 use crate::items::*;
 
 /// A choice's option.
@@ -94,6 +95,28 @@ const fn row(
     }
 }
 
+/// A feature switch's row: its texts, group and parent come from its registry item.
+const fn feature(f: &'static FeatureSwitch) -> Row {
+    let setting = match f.site {
+        Some(s) => &s.setting,
+        None => panic!("a feature row needs a site switch"),
+    };
+    Row {
+        setting,
+        place: Place::Features {
+            group: f.site_group,
+            under: match f.parent {
+                Some(p) => Some(p.key),
+                None => None,
+            },
+        },
+        label: f.label,
+        line: f.line,
+        keywords: f.keywords,
+        view: View::Switch { off: f.off_line },
+    }
+}
+
 const fn features(group: &'static str) -> Place {
     Place::Features { group, under: None }
 }
@@ -135,16 +158,7 @@ pub const ROWS: &[Row] = &[
             note: None,
         },
     ),
-    row(
-        &AUTH_PASSWORD_LOGIN.setting,
-        features("Accounts"),
-        "Password sign-in",
-        "Lets people sign in and sign up with a password.",
-        &["login", "log in"],
-        View::Switch {
-            off: Some("No new passwords. Existing ones still work."),
-        },
-    ),
+    feature(&features::PASSWORD_LOGIN),
     row(
         &TEMP_PASSWORD_CHANGE.setting,
         features("Accounts"),
@@ -176,66 +190,12 @@ pub const ROWS: &[Row] = &[
         &["temp", "expiry", "lifetime"],
         View::Number { unit: "hours" },
     ),
-    row(
-        &GUESTS_ENABLED.setting,
-        features("Accounts"),
-        "Guests",
-        "Lets people open servers without an account.",
-        &[],
-        View::Switch {
-            off: Some("Guests can't read anything. Their pages show sign-in."),
-        },
-    ),
-    row(
-        &GUEST_CHAT_ENABLED.setting,
-        under("Accounts", "guests_enabled"),
-        "Guest text chat",
-        "Lets servers allow messages from guests.",
-        &[],
-        View::Switch {
-            off: Some("No server takes guest messages. Each keeps its choice for later."),
-        },
-    ),
-    row(
-        &GUEST_VOICE_ENABLED.setting,
-        under("Accounts", "guests_enabled"),
-        "Guest voice",
-        "Lets servers allow guests in voice channels.",
-        &[],
-        View::Switch {
-            off: Some(
-                "No server takes guests in voice, and guests in calls leave. Each keeps its choice for later.",
-            ),
-        },
-    ),
-    row(
-        &FEATURE_DISPLAY_NAMES.setting,
-        features("Accounts"),
-        "Display names",
-        "Lets people change their display name.",
-        &[],
-        View::Switch {
-            off: Some("Display names stay as they are."),
-        },
-    ),
-    row(
-        &FEATURE_ONBOARDING.setting,
-        features("Accounts"),
-        "Onboarding",
-        "Shows new accounts a short tour.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_BACKUP_PHRASE.setting,
-        features("Accounts"),
-        "Backup phrase",
-        "Lets people set or reset a backup phrase.",
-        &["recovery"],
-        View::Switch {
-            off: Some("Existing phrases still work."),
-        },
-    ),
+    feature(&features::GUESTS),
+    feature(&features::GUEST_CHAT),
+    feature(&features::GUEST_VOICE),
+    feature(&features::DISPLAY_NAMES),
+    feature(&features::ONBOARDING),
+    feature(&features::BACKUP_PHRASE),
     row(
         &SERVER_CREATION.setting,
         features("Servers"),
@@ -302,28 +262,8 @@ pub const ROWS: &[Row] = &[
             note: None,
         },
     ),
-    row(
-        &PUBLIC_READING.setting,
-        features("Servers"),
-        "Public reading",
-        "Lets a server's owner let people who aren't members read it.",
-        &[],
-        View::Switch {
-            off: Some("Only members read servers."),
-        },
-    ),
-    row(
-        &SERVER_SEARCH.setting,
-        features("Servers"),
-        "Server search",
-        "Lets people find servers by name.",
-        &["discovery", "browse"],
-        View::Switch {
-            off: Some(
-                "Browsing and join suggestions are hidden. Servers stay reachable by name or invite.",
-            ),
-        },
-    ),
+    feature(&features::PUBLIC_READING),
+    feature(&features::SERVER_SEARCH),
     row(
         &DEFAULT_SERVERS.setting,
         features("Servers"),
@@ -427,28 +367,8 @@ pub const ROWS: &[Row] = &[
             note: None,
         },
     ),
-    row(
-        &FEATURE_FRIEND_REQUESTS.setting,
-        features("Messages and files"),
-        "Friend requests",
-        "Lets people send friend requests.",
-        &[],
-        View::Switch {
-            off: Some(
-                "New requests are refused. Pending ones can still be answered, and friends stay.",
-            ),
-        },
-    ),
-    row(
-        &FEATURE_FILE_UPLOADS.setting,
-        features("Messages and files"),
-        "File uploads",
-        "Lets people upload files to this instance.",
-        &["attachments"],
-        View::Switch {
-            off: Some("Files already uploaded stay."),
-        },
-    ),
+    feature(&features::FRIEND_REQUESTS),
+    feature(&features::ASSET_UPLOADS),
     row(
         &UPLOAD_EXPIRY_MAX_DAYS.setting,
         under("Messages and files", "asset_uploads"),
@@ -457,88 +377,15 @@ pub const ROWS: &[Row] = &[
         &[],
         View::Number { unit: "days" },
     ),
-    row(
-        &P2P_ATTACHMENTS.setting,
-        features("Messages and files"),
-        "P2P attachments",
-        "Files stay in the sender's browser, with no size limit.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_LINK_PREVIEWS.setting,
-        features("Messages and files"),
-        "Link previews",
-        "Shows a preview of links in messages.",
-        &["embeds"],
-        View::Switch { off: None },
-    ),
-    row(
-        &OUTGOING_WEBHOOKS.setting,
-        features("Messages and files"),
-        "Outgoing webhooks",
-        "Lets server managers send events to URLs they choose.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_INCOMING_WEBHOOKS.setting,
-        features("Messages and files"),
-        "Incoming webhooks",
-        "Lets server managers post messages from other services.",
-        &[],
-        View::Switch {
-            off: Some("None can be created and none post. Existing ones are kept."),
-        },
-    ),
-    row(
-        &FEATURE_CALLS.setting,
-        features("Calls"),
-        "Calls",
-        "Voice channels and calls through this instance.",
-        &["voice"],
-        View::Switch {
-            off: Some(
-                "Running calls end and nobody can start one. Voice channels stay. P2P calls follow Peer-to-peer.",
-            ),
-        },
-    ),
-    row(
-        &FEATURE_SFU.setting,
-        features("Calls"),
-        "Media server",
-        "Sends calls through the media server when it runs.",
-        &["sfu"],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_P2P.setting,
-        features("P2P"),
-        "Peer-to-peer",
-        "Shows P2P servers and conversations in the app.",
-        &[],
-        View::Switch {
-            off: Some("The app hides P2P. Data stays on devices."),
-        },
-    ),
-    row(
-        &FEATURE_P2P_LISTINGS.setting,
-        features("P2P"),
-        "P2P servers in search",
-        "Lets members list P2P servers in server search. Their names and descriptions are not checked or filtered here.",
-        &["listing", "discovery"],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_P2P_BACKUP.setting,
-        features("P2P"),
-        "P2P backups",
-        "Lets people store P2P backups here.",
-        &[],
-        View::Switch {
-            off: Some("No new backups. Restores always work."),
-        },
-    ),
+    feature(&features::P2P_ATTACHMENTS),
+    feature(&features::ASSET_PREVIEWS),
+    feature(&features::OUTGOING_WEBHOOKS),
+    feature(&features::INCOMING_WEBHOOKS),
+    feature(&features::CALLS),
+    feature(&features::SFU),
+    feature(&features::P2P),
+    feature(&features::P2P_LISTINGS),
+    feature(&features::P2P_BACKUP),
     row(
         &PROFANITY_FILTER.setting,
         features("Safety"),
@@ -563,22 +410,8 @@ pub const ROWS: &[Row] = &[
         &[],
         View::Switch { off: None },
     ),
-    row(
-        &FEATURE_SERVER_REPORTS.setting,
-        features("Safety"),
-        "Server reports",
-        "Lets people report to a server's moderators.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_INSTANCE_REPORTS.setting,
-        features("Safety"),
-        "Instance reports",
-        "Lets people report to this instance.",
-        &[],
-        View::Switch { off: None },
-    ),
+    feature(&features::SERVER_REPORTS),
+    feature(&features::INSTANCE_REPORTS),
     row(
         &REPORT_FORMS_FILE.setting,
         features("Safety"),
@@ -587,126 +420,21 @@ pub const ROWS: &[Row] = &[
         &[],
         View::Info,
     ),
-    row(
-        &WIDGETS.setting,
-        features("Widgets"),
-        "Widgets",
-        "Lets servers embed their chat on other sites.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_WIDGET_CHAT.setting,
-        features("Widgets"),
-        "Widget chat",
-        "Lets widget visitors send messages and quick join.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_WIDGET_READ_LINKS.setting,
-        features("Widgets"),
-        "Widget read links",
-        "Lets read-only widget links work.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &WIDGET_BRIDGE.setting,
-        features("Widgets"),
-        "Widget bridge",
-        "Serves widgets for P2P servers through a bridge.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &E2EE.setting,
-        features("Encryption"),
-        "Encryption",
-        "Lets servers and DMs turn on end-to-end encryption.",
-        &["e2ee"],
-        View::Switch { off: None },
-    ),
-    row(
-        &E2EE_COMPLIANCE.setting,
-        features("Encryption"),
-        "Encryption archive",
-        "Adds a compliance archive to new encrypted spaces.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_CLIENT_OTHER_INSTANCES.setting,
-        features("This site's app"),
-        "Other instances in this site's app",
-        "Lets people add other instances in this site's web app. Other apps ignore it.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_SERVER_PROFILES.setting,
-        features("Servers"),
-        "Server profiles",
-        "Lets members set a name, avatar, banner and description per server.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_DOCS.setting,
-        features("This site's app"),
-        "Documentation",
-        "Serves the documentation at /docs.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_SCHEDULED_MESSAGES.setting,
-        features("Messages and files"),
-        "Scheduled messages",
-        "Lets people schedule messages that this site sends for them later. Turning it off stops new ones; scheduled ones still send.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_INTERACTIVE_DOCS.setting,
-        features("This site's app"),
-        "Interactive docs",
-        "Lets the docs run requests as the accounts people hold on this site.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_MEMBER_LISTS.setting,
-        features("Servers"),
-        "Member lists",
-        "Allow users to view server member lists. Turning this off hides member lists across all servers.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_PROFILE_PICTURES.setting,
-        features("Accounts"),
-        "Profile pictures",
-        "Lets people upload a profile picture. Turning it off stops uploads and shows the built-in avatars.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_ANIMATED_PROFILE_PICTURES.setting,
-        under("Accounts", "profile_pictures"),
-        "Animated pictures",
-        "Keeps the animation of an animated upload. Turning it off keeps and shows only the first frame.",
-        &[],
-        View::Switch { off: None },
-    ),
-    row(
-        &FEATURE_GIFS.setting,
-        features("Messages and files"),
-        "GIF picker",
-        "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.",
-        &["gif", "giphy", "klipy"],
-        View::Switch { off: None },
-    ),
+    feature(&features::WIDGETS),
+    feature(&features::WIDGET_CHAT),
+    feature(&features::WIDGET_READ_LINKS),
+    feature(&features::WIDGET_BRIDGE),
+    feature(&features::E2EE),
+    feature(&features::E2EE_COMPLIANCE),
+    feature(&features::CLIENT_OTHER_INSTANCES),
+    feature(&features::SERVER_PROFILES),
+    feature(&features::DOCS),
+    feature(&features::SCHEDULED_MESSAGES),
+    feature(&features::INTERACTIVE_DOCS),
+    feature(&features::MEMBER_LISTS),
+    feature(&features::PROFILE_PICTURES),
+    feature(&features::ANIMATED_PROFILE_PICTURES),
+    feature(&features::GIFS),
     row(
         &INSTANCE_NAME.setting,
         Place::Branding,

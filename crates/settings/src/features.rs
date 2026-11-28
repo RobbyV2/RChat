@@ -1,0 +1,1065 @@
+//! The feature switches: each feature people use that the site, a server or a channel can turn
+//! off, with its texts, the levels that can turn it off and its P2P parts. `state` is the one rule
+//! that says whether a feature is on in a place; the server uses it natively and the client
+//! through `crates/wasm`.
+
+use crate::Switch as SiteSwitch;
+use crate::items as st;
+
+/// How a sentence names the feature: "Threads are", "Forwarding is".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    One(&'static str),
+    Many(&'static str),
+}
+
+/// Storage of a place's own that is read as the feature's level there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// A server's profiles mode: `off` turns server profiles off.
+    ProfilesModeOff,
+    /// A server's opt-in to guest messages.
+    GuestChatOptIn,
+    /// A server's opt-in to guests in voice.
+    GuestVoiceOptIn,
+}
+
+impl Link {
+    /// The level's choice when the storage says nothing.
+    pub const fn default_on(self) -> bool {
+        match self {
+            Link::ProfilesModeOff => true,
+            Link::GuestChatOptIn | Link::GuestVoiceOptIn => false,
+        }
+    }
+}
+
+/// Whether servers or channels can turn the feature off, and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    No,
+    /// Choices stored per place; a place without one has `default_on`.
+    Rows {
+        default_on: bool,
+    },
+    /// The place's own storage.
+    Linked(Link),
+}
+
+impl Level {
+    pub const fn exists(self) -> bool {
+        !matches!(self, Level::No)
+    }
+
+    const fn default_on(self) -> bool {
+        match self {
+            Level::No => true,
+            Level::Rows { default_on } => default_on,
+            Level::Linked(link) => link.default_on(),
+        }
+    }
+}
+
+/// Whether the site level also applies in direct messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dms {
+    Site,
+    No,
+}
+
+/// Where the feature sits on the server and channel pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceGroup {
+    Messages,
+    FilesAndMedia,
+    Voice,
+    Members,
+    Channels,
+}
+
+impl PlaceGroup {
+    pub const ALL: [PlaceGroup; 5] = [
+        PlaceGroup::Messages,
+        PlaceGroup::FilesAndMedia,
+        PlaceGroup::Voice,
+        PlaceGroup::Members,
+        PlaceGroup::Channels,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            PlaceGroup::Messages => "Messages",
+            PlaceGroup::FilesAndMedia => "Files and media",
+            PlaceGroup::Voice => "Voice",
+            PlaceGroup::Members => "Members",
+            PlaceGroup::Channels => "Channels",
+        }
+    }
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            PlaceGroup::Messages => "messages",
+            PlaceGroup::FilesAndMedia => "files",
+            PlaceGroup::Voice => "voice",
+            PlaceGroup::Members => "members",
+            PlaceGroup::Channels => "channels",
+        }
+    }
+}
+
+/// A part of a P2P event that a display decision reads per feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Thread,
+    Reply,
+    Forward,
+    ReactOn,
+    PinOn,
+    Files,
+    Poll,
+    Embeds,
+    EditBody,
+    Everyone,
+}
+
+impl Part {
+    pub const fn key(self) -> &'static str {
+        match self {
+            Part::Thread => "thread",
+            Part::Reply => "reply",
+            Part::Forward => "fwd",
+            Part::ReactOn => "react_on",
+            Part::PinOn => "pin_on",
+            Part::Files => "att",
+            Part::Poll => "poll",
+            Part::Embeds => "emb",
+            Part::EditBody => "edit_body",
+            Part::Everyone => "everyone",
+        }
+    }
+}
+
+/// What the feature means in P2P rooms and conversations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum P2p {
+    /// Not a P2P feature.
+    No,
+    /// The device's own app follows it; others' content carries nothing to decide.
+    OwnApp,
+    /// Parts of others' events hidden or not read while it is off.
+    Parts(&'static [Part]),
+    /// The feature is not built for P2P yet.
+    NotBuilt,
+}
+
+pub struct FeatureSwitch {
+    /// The wire name: settings key, server and channel rows, P2P registers, a refusal's
+    /// `control`.
+    pub key: &'static str,
+    pub label: &'static str,
+    pub subject: Subject,
+    /// What it is.
+    pub line: &'static str,
+    /// What off means, shown while it is off.
+    pub off_line: Option<&'static str>,
+    /// The site switch; none for a feature whose site level is other switches.
+    pub site: Option<&'static SiteSwitch>,
+    pub server: Level,
+    pub channel: Level,
+    pub parent: Option<&'static FeatureSwitch>,
+    pub dms: Dms,
+    /// A text-only channel turns it off.
+    pub text_only: bool,
+    /// The site admin page's group.
+    pub site_group: &'static str,
+    /// The server and channel pages' group, for a feature with a level there.
+    pub place_group: Option<PlaceGroup>,
+    pub keywords: &'static [&'static str],
+    pub p2p: P2p,
+    /// How a client reads an instance that sends no value for it: on for features that existed
+    /// before their switch.
+    pub before: bool,
+}
+
+impl FeatureSwitch {
+    /// Its place in `ALL`, the index of its byte in packed levels and states.
+    pub fn ordinal(&self) -> usize {
+        ALL.iter()
+            .position(|f| f.key == self.key)
+            .expect("a registered feature")
+    }
+
+    const fn site_default(&self) -> bool {
+        match self.site {
+            Some(s) => s.default(),
+            None => true,
+        }
+    }
+}
+
+/// A feature's marker type. Only the registry makes them, one per item.
+pub trait Switch: sealed::Sealed {
+    const ITEM: &'static FeatureSwitch;
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+const fn site(sw: &'static SiteSwitch, group: &'static str) -> FeatureSwitch {
+    FeatureSwitch {
+        key: sw.key(),
+        label: "",
+        subject: Subject::One(""),
+        line: "",
+        off_line: None,
+        site: Some(sw),
+        server: Level::No,
+        channel: Level::No,
+        parent: None,
+        dms: Dms::No,
+        text_only: false,
+        site_group: group,
+        place_group: None,
+        keywords: &[],
+        p2p: P2p::No,
+        before: false,
+    }
+}
+
+macro_rules! features {
+    ($($marker:ident $name:ident = $item:expr;)*) => {
+        $(
+            pub static $name: FeatureSwitch = $item;
+            pub enum $marker {}
+            impl sealed::Sealed for $marker {}
+            impl Switch for $marker {
+                const ITEM: &'static FeatureSwitch = &$name;
+            }
+        )*
+
+        /// Every feature switch.
+        pub static ALL: &[&FeatureSwitch] = &[$(&$name),*];
+    };
+}
+
+features! {
+    PasswordLogin PASSWORD_LOGIN = FeatureSwitch {
+        label: "Password sign-in",
+        subject: Subject::One("Password sign-in"),
+        line: "Lets people sign in and sign up with a password.",
+        off_line: Some("No new passwords. Existing ones still work."),
+        keywords: &["login", "log in"],
+        before: true,
+        ..site(&st::AUTH_PASSWORD_LOGIN, "Accounts")
+    };
+    GuestsEnabled GUESTS = FeatureSwitch {
+        label: "Guests",
+        subject: Subject::Many("Guests"),
+        line: "Lets people open servers without an account.",
+        off_line: Some("Guests can't read anything. Their pages show sign-in."),
+        before: true,
+        ..site(&st::GUESTS_ENABLED, "Accounts")
+    };
+    GuestChat GUEST_CHAT = FeatureSwitch {
+        label: "Guest text chat",
+        subject: Subject::One("Guest text chat"),
+        line: "Lets servers allow messages from guests.",
+        off_line: Some("No server takes guest messages. Each keeps its choice for later."),
+        parent: Some(&GUESTS),
+        ..site(&st::GUEST_CHAT_ENABLED, "Accounts")
+    };
+    GuestVoice GUEST_VOICE = FeatureSwitch {
+        label: "Guest voice",
+        subject: Subject::One("Guest voice"),
+        line: "Lets servers allow guests in voice channels.",
+        off_line: Some(
+            "No server takes guests in voice, and guests in calls leave. Each keeps its choice for later.",
+        ),
+        parent: Some(&GUESTS),
+        ..site(&st::GUEST_VOICE_ENABLED, "Accounts")
+    };
+    DisplayNames DISPLAY_NAMES = FeatureSwitch {
+        label: "Display names",
+        subject: Subject::Many("Display names"),
+        line: "Lets people change their display name.",
+        off_line: Some("Display names stay as they are."),
+        ..site(&st::FEATURE_DISPLAY_NAMES, "Accounts")
+    };
+    Onboarding ONBOARDING = FeatureSwitch {
+        label: "Onboarding",
+        subject: Subject::One("Onboarding"),
+        line: "Shows new accounts a short tour.",
+        ..site(&st::FEATURE_ONBOARDING, "Accounts")
+    };
+    BackupPhrase BACKUP_PHRASE = FeatureSwitch {
+        label: "Backup phrase",
+        subject: Subject::Many("Backup phrases"),
+        line: "Lets people set or reset a backup phrase.",
+        off_line: Some("Existing phrases still work."),
+        keywords: &["recovery"],
+        ..site(&st::FEATURE_BACKUP_PHRASE, "Accounts")
+    };
+    PublicReading PUBLIC_READING = FeatureSwitch {
+        label: "Public reading",
+        subject: Subject::One("Public reading"),
+        line: "Lets a server's owner let people who aren't members read it.",
+        off_line: Some("Only members read servers."),
+        before: true,
+        ..site(&st::PUBLIC_READING, "Servers")
+    };
+    ServerSearch SERVER_SEARCH = FeatureSwitch {
+        label: "Server search",
+        subject: Subject::One("Server search"),
+        line: "Lets people find servers by name.",
+        off_line: Some(
+            "Browsing and join suggestions are hidden. Servers stay reachable by name or invite.",
+        ),
+        keywords: &["discovery", "browse"],
+        before: true,
+        ..site(&st::SERVER_SEARCH, "Servers")
+    };
+    FriendRequests FRIEND_REQUESTS = FeatureSwitch {
+        label: "Friend requests",
+        subject: Subject::Many("Friend requests"),
+        line: "Lets people send friend requests.",
+        off_line: Some(
+            "New requests are refused. Pending ones can still be answered, and friends stay.",
+        ),
+        before: true,
+        ..site(&st::FEATURE_FRIEND_REQUESTS, "Messages and files")
+    };
+    AssetUploads ASSET_UPLOADS = FeatureSwitch {
+        label: "File uploads",
+        subject: Subject::Many("File uploads"),
+        line: "Lets people upload files to this instance.",
+        off_line: Some("Files already uploaded stay."),
+        keywords: &["attachments"],
+        before: true,
+        ..site(&st::FEATURE_FILE_UPLOADS, "Messages and files")
+    };
+    P2pAttachments P2P_ATTACHMENTS = FeatureSwitch {
+        label: "P2P attachments",
+        subject: Subject::Many("P2P attachments"),
+        line: "Files stay in the sender's browser, with no size limit.",
+        before: true,
+        ..site(&st::P2P_ATTACHMENTS, "Messages and files")
+    };
+    AssetPreviews ASSET_PREVIEWS = FeatureSwitch {
+        label: "Link previews",
+        subject: Subject::Many("Link previews"),
+        line: "Shows a preview of links in messages.",
+        keywords: &["embeds"],
+        before: true,
+        ..site(&st::FEATURE_LINK_PREVIEWS, "Messages and files")
+    };
+    OutgoingWebhooks OUTGOING_WEBHOOKS = FeatureSwitch {
+        label: "Outgoing webhooks",
+        subject: Subject::Many("Outgoing webhooks"),
+        line: "Lets server managers send events to URLs they choose.",
+        ..site(&st::OUTGOING_WEBHOOKS, "Messages and files")
+    };
+    IncomingWebhooks INCOMING_WEBHOOKS = FeatureSwitch {
+        label: "Incoming webhooks",
+        subject: Subject::Many("Incoming webhooks"),
+        line: "Lets server managers post messages from other services.",
+        off_line: Some("None can be created and none post. Existing ones are kept."),
+        before: true,
+        ..site(&st::FEATURE_INCOMING_WEBHOOKS, "Messages and files")
+    };
+    Calls CALLS = FeatureSwitch {
+        label: "Calls",
+        subject: Subject::Many("Calls"),
+        line: "Voice channels and calls through this instance.",
+        off_line: Some(
+            "Running calls end and nobody can start one. Voice channels stay. P2P calls follow Peer-to-peer.",
+        ),
+        keywords: &["voice"],
+        before: true,
+        ..site(&st::FEATURE_CALLS, "Calls")
+    };
+    Sfu SFU = FeatureSwitch {
+        label: "Media server",
+        subject: Subject::One("The media server"),
+        line: "Sends calls through the media server when it runs.",
+        keywords: &["sfu"],
+        ..site(&st::FEATURE_SFU, "Calls")
+    };
+    P2pFeature P2P = FeatureSwitch {
+        label: "Peer-to-peer",
+        subject: Subject::One("Peer-to-peer"),
+        line: "Shows P2P servers and conversations in the app.",
+        off_line: Some("The app hides P2P. Data stays on devices."),
+        before: true,
+        ..site(&st::FEATURE_P2P, "P2P")
+    };
+    P2pListings P2P_LISTINGS = FeatureSwitch {
+        label: "P2P servers in search",
+        subject: Subject::Many("P2P servers in search"),
+        line: "Lets members list P2P servers in server search. Their names and descriptions are not checked or filtered here.",
+        keywords: &["listing", "discovery"],
+        ..site(&st::FEATURE_P2P_LISTINGS, "P2P")
+    };
+    P2pBackup P2P_BACKUP = FeatureSwitch {
+        label: "P2P backups",
+        subject: Subject::Many("P2P backups"),
+        line: "Lets people store P2P backups here.",
+        off_line: Some("No new backups. Restores always work."),
+        ..site(&st::FEATURE_P2P_BACKUP, "P2P")
+    };
+    ServerReports SERVER_REPORTS = FeatureSwitch {
+        label: "Server reports",
+        subject: Subject::Many("Server reports"),
+        line: "Lets people report to a server's moderators.",
+        ..site(&st::FEATURE_SERVER_REPORTS, "Safety")
+    };
+    InstanceReports INSTANCE_REPORTS = FeatureSwitch {
+        label: "Instance reports",
+        subject: Subject::Many("Instance reports"),
+        line: "Lets people report to this instance.",
+        ..site(&st::FEATURE_INSTANCE_REPORTS, "Safety")
+    };
+    Widgets WIDGETS = FeatureSwitch {
+        label: "Widgets",
+        subject: Subject::Many("Widgets"),
+        line: "Lets servers embed their chat on other sites.",
+        ..site(&st::WIDGETS, "Widgets")
+    };
+    WidgetChat WIDGET_CHAT = FeatureSwitch {
+        label: "Widget chat",
+        subject: Subject::One("Widget chat"),
+        line: "Lets widget visitors send messages and quick join.",
+        ..site(&st::FEATURE_WIDGET_CHAT, "Widgets")
+    };
+    WidgetReadLinks WIDGET_READ_LINKS = FeatureSwitch {
+        label: "Widget read links",
+        subject: Subject::Many("Widget read links"),
+        line: "Lets read-only widget links work.",
+        ..site(&st::FEATURE_WIDGET_READ_LINKS, "Widgets")
+    };
+    WidgetBridge WIDGET_BRIDGE = FeatureSwitch {
+        label: "Widget bridge",
+        subject: Subject::One("The widget bridge"),
+        line: "Serves widgets for P2P servers through a bridge.",
+        ..site(&st::WIDGET_BRIDGE, "Widgets")
+    };
+    E2ee E2EE = FeatureSwitch {
+        label: "Encryption",
+        subject: Subject::One("Encryption"),
+        line: "Lets servers and DMs turn on end-to-end encryption.",
+        keywords: &["e2ee"],
+        ..site(&st::E2EE, "Encryption")
+    };
+    E2eeCompliance E2EE_COMPLIANCE = FeatureSwitch {
+        label: "Encryption archive",
+        subject: Subject::One("The encryption archive"),
+        line: "Adds a compliance archive to new encrypted spaces.",
+        ..site(&st::E2EE_COMPLIANCE, "Encryption")
+    };
+    ClientOtherInstances CLIENT_OTHER_INSTANCES = FeatureSwitch {
+        label: "Other instances in this site's app",
+        subject: Subject::Many("Other instances in this site's app"),
+        line: "Lets people add other instances in this site's web app. Other apps ignore it.",
+        before: true,
+        ..site(&st::FEATURE_CLIENT_OTHER_INSTANCES, "This site's app")
+    };
+    ServerProfiles SERVER_PROFILES = FeatureSwitch {
+        label: "Server profiles",
+        subject: Subject::Many("Server profiles"),
+        line: "Lets members set a name, avatar, banner and description per server.",
+        ..site(&st::FEATURE_SERVER_PROFILES, "Servers")
+    };
+    Docs DOCS = FeatureSwitch {
+        label: "Documentation",
+        subject: Subject::One("The documentation"),
+        line: "Serves the documentation at /docs.",
+        ..site(&st::FEATURE_DOCS, "This site's app")
+    };
+    ScheduledMessages SCHEDULED_MESSAGES = FeatureSwitch {
+        label: "Scheduled messages",
+        subject: Subject::Many("Scheduled messages"),
+        line: "Lets people schedule messages that this site sends for them later. Turning it off stops new ones; scheduled ones still send.",
+        ..site(&st::FEATURE_SCHEDULED_MESSAGES, "Messages and files")
+    };
+    InteractiveDocs INTERACTIVE_DOCS = FeatureSwitch {
+        label: "Interactive docs",
+        subject: Subject::Many("Interactive docs"),
+        line: "Lets the docs run requests as the accounts people hold on this site.",
+        before: true,
+        ..site(&st::FEATURE_INTERACTIVE_DOCS, "This site's app")
+    };
+    MemberLists MEMBER_LISTS = FeatureSwitch {
+        label: "Member lists",
+        subject: Subject::Many("Member lists"),
+        line: "Allow users to view server member lists. Turning this off hides member lists across all servers.",
+        before: true,
+        ..site(&st::FEATURE_MEMBER_LISTS, "Servers")
+    };
+    ProfilePictures PROFILE_PICTURES = FeatureSwitch {
+        label: "Profile pictures",
+        subject: Subject::Many("Profile pictures"),
+        line: "Lets people upload a profile picture. Turning it off stops uploads and shows the built-in avatars.",
+        ..site(&st::FEATURE_PROFILE_PICTURES, "Accounts")
+    };
+    AnimatedProfilePictures ANIMATED_PROFILE_PICTURES = FeatureSwitch {
+        label: "Animated pictures",
+        subject: Subject::Many("Animated pictures"),
+        line: "Keeps the animation of an animated upload. Turning it off keeps and shows only the first frame.",
+        parent: Some(&PROFILE_PICTURES),
+        ..site(&st::FEATURE_ANIMATED_PROFILE_PICTURES, "Accounts")
+    };
+    Gifs GIFS = FeatureSwitch {
+        label: "GIF picker",
+        subject: Subject::One("The GIF picker"),
+        line: "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.",
+        keywords: &["gif", "giphy", "klipy"],
+        ..site(&st::FEATURE_GIFS, "Messages and files")
+    };
+}
+
+/// The feature with this key.
+pub fn by_key(key: &str) -> Option<&'static FeatureSwitch> {
+    ALL.iter().copied().find(|f| f.key == key)
+}
+
+/// A level's stored choice for one feature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Unset,
+    On,
+    Off,
+}
+
+impl Choice {
+    pub const fn of(on: bool) -> Choice {
+        match on {
+            true => Choice::On,
+            false => Choice::Off,
+        }
+    }
+
+    /// Packed: 1 on, 2 off, anything else unset.
+    pub const fn from_byte(b: u8) -> Choice {
+        match b {
+            1 => Choice::On,
+            2 => Choice::Off,
+            _ => Choice::Unset,
+        }
+    }
+
+    pub const fn byte(self) -> u8 {
+        match self {
+            Choice::Unset => 0,
+            Choice::On => 1,
+            Choice::Off => 2,
+        }
+    }
+}
+
+/// A place's choices, by ordinal in `ALL`; a missing ordinal is unset.
+#[derive(Clone, Copy, Debug)]
+pub struct Levels<'a> {
+    pub site: &'a [Choice],
+    /// None outside a server (DMs, site pages).
+    pub server: Option<&'a [Choice]>,
+    /// None outside a channel.
+    pub channel: Option<&'a [Choice]>,
+    pub text_only: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OffAt {
+    Site,
+    Server,
+    Channel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    Switch,
+    Parent(&'static FeatureSwitch),
+    TextOnly,
+}
+
+impl PartialEq for FeatureSwitch {
+    fn eq(&self, other: &FeatureSwitch) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for FeatureSwitch {}
+
+impl std::fmt::Debug for FeatureSwitch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.key)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    On,
+    Off { at: OffAt, why: Why },
+}
+
+impl State {
+    pub const fn is_on(self) -> bool {
+        matches!(self, State::On)
+    }
+
+    /// Packed: 0 on; else the level in bits 0-1 (1 site, 2 server, 3 channel) and the reason in
+    /// bits 2-3 (0 its own switch, 1 its parent, 2 a text-only channel).
+    pub const fn byte(self) -> u8 {
+        match self {
+            State::On => 0,
+            State::Off { at, why } => {
+                let at = match at {
+                    OffAt::Site => 1,
+                    OffAt::Server => 2,
+                    OffAt::Channel => 3,
+                };
+                let why = match why {
+                    Why::Switch => 0,
+                    Why::Parent(_) => 1,
+                    Why::TextOnly => 2,
+                };
+                at | (why << 2)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum At {
+    Site,
+    Server,
+    Channel,
+}
+
+fn choice_at(all: &[&FeatureSwitch], f: &FeatureSwitch, choices: &[Choice]) -> Choice {
+    all.iter()
+        .position(|g| g.key == f.key)
+        .and_then(|i| choices.get(i).copied())
+        .unwrap_or(Choice::Unset)
+}
+
+/// Whether `f` is off at one level, and why, ignoring the levels above.
+fn off_at(all: &[&FeatureSwitch], f: &FeatureSwitch, at: At, l: &Levels) -> Option<Why> {
+    let own = match at {
+        At::Site => f.site.map(|_| (l.site, f.site_default())),
+        At::Server => match (f.server.exists(), l.server) {
+            (true, Some(choices)) => Some((choices, f.server.default_on())),
+            (true, None) | (false, _) => None,
+        },
+        At::Channel => match (f.channel.exists(), l.channel) {
+            (true, Some(choices)) => Some((choices, f.channel.default_on())),
+            (true, None) | (false, _) => None,
+        },
+    };
+    if let Some((choices, default_on)) = own {
+        let on = match choice_at(all, f, choices) {
+            Choice::Unset => default_on,
+            Choice::On => true,
+            Choice::Off => false,
+        };
+        if !on {
+            return Some(Why::Switch);
+        }
+    }
+    if let Some(parent) = f.parent
+        && off_at(all, parent, at, l).is_some()
+    {
+        return Some(Why::Parent(parent));
+    }
+    match at {
+        At::Channel if f.text_only && l.text_only && l.channel.is_some() => Some(Why::TextOnly),
+        At::Site | At::Server | At::Channel => None,
+    }
+}
+
+/// `f`'s state in a place of `all`: the site's choice, then the server's, then the channel's,
+/// each also off while its parent is off there; the first level that turns it off says so.
+pub fn state_in(all: &[&FeatureSwitch], f: &FeatureSwitch, l: &Levels) -> State {
+    for (at, off) in [
+        (At::Site, OffAt::Site),
+        (At::Server, OffAt::Server),
+        (At::Channel, OffAt::Channel),
+    ] {
+        if let Some(why) = off_at(all, f, at, l) {
+            return State::Off { at: off, why };
+        }
+    }
+    State::On
+}
+
+pub fn state(f: &FeatureSwitch, l: &Levels) -> State {
+    state_in(ALL, f, l)
+}
+
+/// Every feature's state, by ordinal.
+pub fn states(l: &Levels) -> Vec<State> {
+    ALL.iter().map(|f| state(f, l)).collect()
+}
+
+/// `states` over packed bytes: one choice byte per feature for each level (`Choice::from_byte`),
+/// `flags` bit 0 for a server, bit 1 for a channel, bit 2 for a text-only channel; one state
+/// byte per feature out (`State::byte`).
+pub fn packed_states(site: &[u8], server: &[u8], channel: &[u8], flags: u8) -> Vec<u8> {
+    let read =
+        |bytes: &[u8]| -> Vec<Choice> { bytes.iter().map(|b| Choice::from_byte(*b)).collect() };
+    let (site, server, channel) = (read(site), read(server), read(channel));
+    let levels = Levels {
+        site: &site,
+        server: (flags & 1 != 0).then_some(&server[..]),
+        channel: (flags & 2 != 0).then_some(&channel[..]),
+        text_only: flags & 4 != 0,
+    };
+    states(&levels).into_iter().map(State::byte).collect()
+}
+
+fn level_json(level: Level) -> serde_json::Value {
+    use serde_json::json;
+    match level {
+        Level::No => json!("no"),
+        Level::Rows { default_on } => json!({ "rows": default_on }),
+        Level::Linked(link) => json!({ "linked": link_key(link) }),
+    }
+}
+
+const fn link_key(link: Link) -> &'static str {
+    match link {
+        Link::ProfilesModeOff => "profiles_mode",
+        Link::GuestChatOptIn => "guest_chat_opt_in",
+        Link::GuestVoiceOptIn => "guest_voice_opt_in",
+    }
+}
+
+fn p2p_json(p2p: P2p) -> serde_json::Value {
+    use serde_json::json;
+    match p2p {
+        P2p::No => json!("no"),
+        P2p::OwnApp => json!("own_app"),
+        P2p::NotBuilt => json!("not_built"),
+        P2p::Parts(parts) => {
+            json!({ "parts": parts.iter().map(|p| p.key()).collect::<Vec<_>>() })
+        }
+    }
+}
+
+/// The registry as data, for `assets/settings.json`.
+pub fn json() -> serde_json::Value {
+    use serde_json::json;
+    let items: Vec<serde_json::Value> = ALL
+        .iter()
+        .map(|f| {
+            let FeatureSwitch {
+                key,
+                label,
+                subject,
+                line,
+                off_line,
+                site,
+                server,
+                channel,
+                parent,
+                dms,
+                text_only,
+                site_group,
+                place_group,
+                keywords,
+                p2p,
+                before,
+            } = **f;
+            let mut row = json!({ "key": key, "label": label });
+            row["subject"] = match subject {
+                Subject::One(text) => json!({ "one": text }),
+                Subject::Many(text) => json!({ "many": text }),
+            };
+            row["line"] = json!(line);
+            if let Some(off) = off_line {
+                row["off"] = json!(off);
+            }
+            if let Some(site) = site {
+                row["site"] = json!(site.env());
+            }
+            row["server"] = level_json(server);
+            row["channel"] = level_json(channel);
+            if let Some(parent) = parent {
+                row["parent"] = json!(parent.key);
+            }
+            row["dms"] = json!(matches!(dms, Dms::Site));
+            row["text_only"] = json!(text_only);
+            row["group"] = json!(site_group);
+            if let Some(group) = place_group {
+                row["place"] = json!(group.key());
+            }
+            row["keywords"] = json!(keywords);
+            row["p2p"] = p2p_json(p2p);
+            row["before"] = json!(before);
+            row
+        })
+        .collect();
+    json!(items)
+}
+
+fn js(text: &str) -> String {
+    serde_json::to_string(text).expect("json")
+}
+
+fn level_ts(level: Level) -> String {
+    match level {
+        Level::No => "null".to_string(),
+        Level::Rows { default_on } => format!("{{ rows: {default_on} }}"),
+        Level::Linked(link) => format!("{{ linked: {} }}", js(link_key(link))),
+    }
+}
+
+/// `apps/web/app/lib/features/registry.gen.ts`: the feature switches as the client reads them.
+pub fn registry_ts() -> String {
+    let keys: Vec<String> = ALL.iter().map(|f| format!("  {},\n", js(f.key))).collect();
+    let before: Vec<String> = ALL
+        .iter()
+        .map(|f| format!("  {}: {},\n", f.key, f.before))
+        .collect();
+    let groups: Vec<String> = PlaceGroup::ALL
+        .iter()
+        .map(|g| format!("  {{ key: {}, label: {} }},\n", js(g.key()), js(g.label())))
+        .collect();
+    let items: Vec<String> = ALL
+        .iter()
+        .map(|f| {
+            let FeatureSwitch {
+                key,
+                label,
+                subject,
+                line,
+                off_line,
+                site,
+                server,
+                channel,
+                parent,
+                dms,
+                text_only,
+                site_group,
+                place_group,
+                keywords,
+                p2p,
+                before: _,
+            } = **f;
+            let (many, noun) = match subject {
+                Subject::One(text) => (false, text),
+                Subject::Many(text) => (true, text),
+            };
+            let opt = |v: Option<&str>| v.map_or("null".to_string(), js);
+            let words: Vec<String> = keywords.iter().map(|k| js(k)).collect();
+            let p2p = match p2p {
+                P2p::No => js("no"),
+                P2p::OwnApp => js("own_app"),
+                P2p::NotBuilt => js("not_built"),
+                P2p::Parts(parts) => {
+                    let parts: Vec<String> = parts.iter().map(|p| js(p.key())).collect();
+                    format!("[{}]", parts.join(", "))
+                }
+            };
+            format!(
+                "  {{\n    key: {},\n    label: {},\n    subject: {},\n    many: {many},\n    line: {},\n    off: {},\n    site: {},\n    server: {},\n    channel: {},\n    parent: {},\n    dms: {},\n    textOnly: {text_only},\n    group: {},\n    place: {},\n    keywords: [{}],\n    p2p: {p2p},\n  }},\n",
+                js(key),
+                js(label),
+                js(noun),
+                js(line),
+                opt(off_line),
+                opt(site.map(|s| s.env())),
+                level_ts(server),
+                level_ts(channel),
+                opt(parent.map(|p| p.key)),
+                matches!(dms, Dms::Site),
+                js(site_group),
+                opt(place_group.map(PlaceGroup::key)),
+                words.join(", "),
+            )
+        })
+        .collect();
+    format!(
+        "// Written by `UPDATE_FIXTURES=1 cargo test -p rchat-settings` from crates/settings: the\n\
+         // feature switches, in the order the shared rules number them.\n\n\
+         import type {{ FeatureItem }} from './item'\n\n\
+         export const FEATURE_KEYS = [\n{}] as const\n\n\
+         export type FeatureKey = (typeof FEATURE_KEYS)[number]\n\n\
+         // How each reads on an instance that sends no value for it.\n\
+         export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {{\n{}}}\n\n\
+         export const PLACE_GROUPS = [\n{}] as const\n\n\
+         export const FEATURES: readonly FeatureItem<FeatureKey>[] = [\n{}]\n",
+        keys.concat(),
+        before.concat(),
+        groups.concat(),
+        items.concat()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static SITE_ONLY: FeatureSwitch = FeatureSwitch {
+        key: "site_only",
+        ..site(&st::FEATURE_CALLS, "Calls")
+    };
+    static ROWS: FeatureSwitch = FeatureSwitch {
+        key: "rows",
+        site: None,
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        text_only: true,
+        ..site(&st::FEATURE_CALLS, "Calls")
+    };
+    static CHILD: FeatureSwitch = FeatureSwitch {
+        key: "child",
+        site: None,
+        server: Level::Rows { default_on: true },
+        channel: Level::No,
+        parent: Some(&ROWS),
+        ..site(&st::FEATURE_CALLS, "Calls")
+    };
+    static SHUT: FeatureSwitch = FeatureSwitch {
+        key: "shut",
+        site: None,
+        server: Level::Rows { default_on: false },
+        channel: Level::Rows { default_on: true },
+        ..site(&st::FEATURE_CALLS, "Calls")
+    };
+    static ALL_T: &[&FeatureSwitch] = &[&SITE_ONLY, &ROWS, &CHILD, &SHUT];
+
+    use Choice::{Off as X, On as O, Unset as U};
+
+    fn at(f: &FeatureSwitch, l: &Levels) -> State {
+        state_in(ALL_T, f, l)
+    }
+
+    const fn off(at: OffAt, why: Why) -> State {
+        State::Off { at, why }
+    }
+
+    #[test]
+    fn the_first_level_that_turns_it_off_says_so() {
+        let site = [U, U, U, U];
+        let none = Levels {
+            site: &site,
+            server: None,
+            channel: None,
+            text_only: false,
+        };
+        assert_eq!(at(&SITE_ONLY, &none), State::On);
+        assert_eq!(at(&ROWS, &none), State::On);
+        assert_eq!(
+            at(&SHUT, &none),
+            State::On,
+            "no server level outside a server"
+        );
+        let site_off = [X, X, U, U];
+        let l = Levels {
+            site: &site_off,
+            ..none
+        };
+        assert_eq!(at(&SITE_ONLY, &l), off(OffAt::Site, Why::Switch));
+        assert_eq!(at(&ROWS, &l), State::On, "a feature without a site switch");
+        let server = [U, X, U, U];
+        let l = Levels {
+            server: Some(&server),
+            ..none
+        };
+        assert_eq!(at(&ROWS, &l), off(OffAt::Server, Why::Switch));
+        assert_eq!(at(&CHILD, &l), off(OffAt::Server, Why::Parent(&ROWS)));
+        assert_eq!(
+            at(&SHUT, &l),
+            off(OffAt::Server, Why::Switch),
+            "its default"
+        );
+        let server_on = [U, O, O, O];
+        let channel = [U, X, U, U];
+        let l = Levels {
+            server: Some(&server_on),
+            channel: Some(&channel),
+            ..none
+        };
+        assert_eq!(at(&ROWS, &l), off(OffAt::Channel, Why::Switch));
+        assert_eq!(
+            at(&CHILD, &l),
+            off(OffAt::Channel, Why::Parent(&ROWS)),
+            "a parent off in the channel"
+        );
+        assert_eq!(at(&SHUT, &l), State::On);
+    }
+
+    #[test]
+    fn a_text_only_channel_turns_off_what_it_takes_out() {
+        let site = [U, U, U, U];
+        let server = [U, U, U, U];
+        let channel = [U, U, U, U];
+        let l = Levels {
+            site: &site,
+            server: Some(&server),
+            channel: Some(&channel),
+            text_only: true,
+        };
+        assert_eq!(at(&ROWS, &l), off(OffAt::Channel, Why::TextOnly));
+        assert_eq!(
+            at(&SHUT, &l),
+            off(OffAt::Server, Why::Switch),
+            "its default"
+        );
+        let l = Levels { channel: None, ..l };
+        assert_eq!(at(&ROWS, &l), State::On, "outside a channel");
+    }
+
+    #[test]
+    fn a_lower_choice_waits_while_a_level_above_is_off() {
+        let site = [U, U, U, U];
+        let server = [U, X, U, U];
+        let channel = [U, O, U, U];
+        let l = Levels {
+            site: &site,
+            server: Some(&server),
+            channel: Some(&channel),
+            text_only: false,
+        };
+        assert_eq!(at(&ROWS, &l), off(OffAt::Server, Why::Switch));
+        let server = [U, O, U, U];
+        let l = Levels {
+            server: Some(&server),
+            ..l
+        };
+        assert_eq!(at(&ROWS, &l), State::On);
+    }
+
+    #[test]
+    fn missing_and_extra_ordinals_read_as_unset() {
+        let site = [];
+        let server = [U, U, U, U, X, X, X];
+        let l = Levels {
+            site: &site,
+            server: Some(&server),
+            channel: None,
+            text_only: false,
+        };
+        assert_eq!(at(&SITE_ONLY, &l), State::On);
+        assert_eq!(at(&ROWS, &l), State::On);
+    }
+
+    #[test]
+    fn packed_states_read_and_write_bytes() {
+        assert_eq!(State::On.byte(), 0);
+        assert_eq!(off(OffAt::Site, Why::Switch).byte(), 1);
+        assert_eq!(off(OffAt::Server, Why::Parent(&ROWS)).byte(), 2 | 4);
+        assert_eq!(off(OffAt::Channel, Why::TextOnly).byte(), 3 | 8);
+        for b in [0u8, 1, 2, 3, 255] {
+            let c = Choice::from_byte(b);
+            assert_eq!(Choice::from_byte(c.byte()), c);
+        }
+        let n = ALL.len();
+        let mut site = vec![0u8; n];
+        site[CALLS.ordinal()] = 2;
+        let out = packed_states(&site, &[], &[], 0);
+        assert_eq!(out.len(), n);
+        assert_eq!(out[CALLS.ordinal()], 1);
+        assert_eq!(out[PASSWORD_LOGIN.ordinal()], 0);
+    }
+}

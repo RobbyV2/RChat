@@ -257,10 +257,6 @@ describe('attachment settings', () => {
       channel_topics: true,
       category_names: true,
     },
-    asset_previews: true,
-    asset_uploads: true,
-    p2p_attachments: true,
-    guests_enabled: true,
     ...DEFAULT_FEATURES,
   }
   const max = 25 * 1024 * 1024

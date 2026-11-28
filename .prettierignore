@@ -45,3 +45,4 @@ apps/web/app/lib/api/gen.ts
 
 # Written by cargo test -p rchat-settings
 apps/web/app/lib/admin/rows.gen.ts
+apps/web/app/lib/features/registry.gen.ts

@@ -163,6 +163,13 @@ export interface PermsModule {
     t: number
   ): boolean
   reports_context(held: Float64Array, reported: number, count: number): Float64Array
+  features_states(
+    site: Uint8Array,
+    server: Uint8Array,
+    channel: Uint8Array,
+    flags: number
+  ): Uint8Array
+  features_count(): number
 }
 
 type RankArgs = [number, number, number, Tie, number]

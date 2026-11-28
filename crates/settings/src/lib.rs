@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 
 pub mod admin;
 pub mod env;
+pub mod features;
 pub mod items;
 mod read;
 
@@ -569,7 +570,7 @@ pub fn json() -> String {
             Value::Array(lines)
         })
         .collect();
-    json!({ "v": 1, "settings": settings, "file": file }).to_string()
+    json!({ "v": 1, "settings": settings, "file": file, "features": features::json() }).to_string()
 }
 
 /// `.env.local.example`, written from `env::BLOCKS`.

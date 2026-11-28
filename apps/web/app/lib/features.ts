@@ -1,71 +1,11 @@
 import { parseProfileChoices, parseProfileLevel } from './profile_choice'
 import type { PublicSettings } from './api/gen'
+import { BEFORE_SWITCHES, FEATURE_KEYS, type FeatureKey } from './features/registry.gen'
 import type { DmCreation, Registration, ServerCreation, ServerJoining, SiteSettings } from './types'
 
-// The site-wide feature switches (`GET /api/settings`), each a plain on or off.
-export const FEATURE_KEYS = [
-  'server_reports',
-  'instance_reports',
-  'widgets',
-  'widget_chat',
-  'guest_chat_enabled',
-  'guest_voice_enabled',
-  'widget_read_links',
-  'widget_bridge',
-  'e2ee',
-  'e2ee_compliance',
-  'backup_phrase',
-  'p2p_backup',
-  'p2p_listings',
-  'display_names',
-  'onboarding',
-  'password_login',
-  'sfu',
-  'p2p',
-  'client_other_instances',
-  'server_profiles',
-  'docs',
-  'scheduled_messages',
-  'interactive_docs',
-  'member_lists',
-  'profile_pictures',
-  'animated_profile_pictures',
-  'gifs',
-] as const
-
-export type FeatureKey = (typeof FEATURE_KEYS)[number]
-
-// An instance from before the switches has P2P, password sign-up and member lists, lets its app
-// add other instances, and has none of the rest.
-const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
-  server_reports: false,
-  instance_reports: false,
-  widgets: false,
-  widget_chat: false,
-  guest_chat_enabled: false,
-  guest_voice_enabled: false,
-  widget_read_links: false,
-  widget_bridge: false,
-  e2ee: false,
-  e2ee_compliance: false,
-  backup_phrase: false,
-  p2p_backup: false,
-  p2p_listings: false,
-  display_names: false,
-  onboarding: false,
-  password_login: true,
-  sfu: false,
-  p2p: true,
-  client_other_instances: true,
-  server_profiles: false,
-  docs: false,
-  scheduled_messages: false,
-  interactive_docs: true,
-  member_lists: true,
-  profile_pictures: false,
-  animated_profile_pictures: false,
-  gifs: false,
-}
+// The site-wide feature switches (`GET /api/settings`), each a plain on or off, and how each
+// reads on an older instance that sends none, come from the registry.
+export { FEATURE_KEYS, type FeatureKey } from './features/registry.gen'
 
 const registrationOf = (value: unknown): Registration => {
   if (typeof value !== 'string') return 'open'
@@ -100,7 +40,6 @@ const profileSettings = (sent: Record<string, unknown>) => {
 }
 
 // The settings as clients use them: missing or malformed switches read as an older instance's.
-// A server that sends no p2p_attachments has P2P attachments on.
 export const siteSettings = (wire: PublicSettings | SiteSettings): SiteSettings => {
   const s = wire as SiteSettings
   const sent = s as unknown as Record<string, unknown>
@@ -112,17 +51,11 @@ export const siteSettings = (wire: PublicSettings | SiteSettings): SiteSettings 
   ) as Record<FeatureKey, boolean>
   return {
     ...s,
-    p2p_attachments: s.p2p_attachments !== false,
     ...switches,
     registration: registrationOf(sent.registration),
     server_joining: joiningOf(sent.server_joining),
-    public_reading: sent.public_reading !== false,
     server_creation: creationOf(sent.server_creation),
-    server_search: sent.server_search !== false,
     dm_creation: dmCreationOf(sent.dm_creation),
-    friend_requests: sent.friend_requests !== false,
-    calls: sent.calls !== false,
-    incoming_webhooks: sent.incoming_webhooks !== false,
     ...profileSettings(sent),
     upload_expiry_max_days:
       Number.isInteger(sent.upload_expiry_max_days) && (sent.upload_expiry_max_days as number) >= 0

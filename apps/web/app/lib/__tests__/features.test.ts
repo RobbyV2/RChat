@@ -55,6 +55,16 @@ const SWITCHES = [
   'profile_pictures',
   'animated_profile_pictures',
   'gifs',
+  'guests_enabled',
+  'public_reading',
+  'server_search',
+  'friend_requests',
+  'asset_uploads',
+  'p2p_attachments',
+  'asset_previews',
+  'outgoing_webhooks',
+  'incoming_webhooks',
+  'calls',
 ]
 
 describe('feature switches', () => {
@@ -73,6 +83,15 @@ describe('feature switches', () => {
       'client_other_instances',
       'interactive_docs',
       'member_lists',
+      'guests_enabled',
+      'public_reading',
+      'server_search',
+      'friend_requests',
+      'asset_uploads',
+      'p2p_attachments',
+      'asset_previews',
+      'incoming_webhooks',
+      'calls',
     ]
     for (const key of SWITCHES.filter(k => !kept.includes(k)))
       expect([key, s[key as keyof SiteSettings]]).toEqual([key, false])

@@ -264,3 +264,21 @@ fn every_live_setting_has_one_row_that_fits_its_kind() {
         .collect();
     assert_eq!(seen, live);
 }
+
+const FEATURES_FILE: &str = "../../apps/web/app/lib/features/registry.gen.ts";
+
+// `UPDATE_FIXTURES=1 cargo test -p rchat-settings` rewrites the web app's feature registry too.
+#[test]
+fn the_feature_registry_file_is_the_registry() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FEATURES_FILE);
+    let want = rchat_settings::features::registry_ts();
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+        std::fs::write(&path, &want).expect("write the registry");
+    }
+    let got = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        got == want,
+        "run UPDATE_FIXTURES=1 cargo test -p rchat-settings"
+    );
+}

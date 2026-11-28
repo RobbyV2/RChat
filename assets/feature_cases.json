@@ -1,0 +1,55 @@
+[
+  {
+    "name": "nothing set reads each default",
+    "site": {},
+    "server": null,
+    "channel": null,
+    "want": {
+      "calls": "on",
+      "password_login": "on",
+      "gifs": "off site switch",
+      "sfu": "off site switch",
+      "guest_chat_enabled": "off site switch"
+    }
+  },
+  {
+    "name": "the site turns a feature off",
+    "site": { "calls": false, "gifs": true },
+    "server": null,
+    "channel": null,
+    "want": { "calls": "off site switch", "gifs": "on" }
+  },
+  {
+    "name": "a child is off while its parent is",
+    "site": { "guests_enabled": false, "guest_chat_enabled": true, "guest_voice_enabled": false },
+    "server": null,
+    "channel": null,
+    "want": {
+      "guests_enabled": "off site switch",
+      "guest_chat_enabled": "off site parent",
+      "guest_voice_enabled": "off site switch"
+    }
+  },
+  {
+    "name": "a child follows its own switch while its parent is on",
+    "site": { "profile_pictures": true, "animated_profile_pictures": false },
+    "server": null,
+    "channel": null,
+    "want": { "profile_pictures": "on", "animated_profile_pictures": "off site switch" }
+  },
+  {
+    "name": "a key this build does not know is skipped",
+    "site": { "no_such_feature": false, "calls": true },
+    "server": null,
+    "channel": null,
+    "want": { "calls": "on" }
+  },
+  {
+    "name": "a level a feature lacks is not read",
+    "site": {},
+    "server": { "calls": false, "onboarding": false },
+    "channel": { "calls": false },
+    "text_only": true,
+    "want": { "calls": "on", "onboarding": "on" }
+  }
+]

@@ -5841,6 +5841,7 @@ dependencies = [
  "rchat-place",
  "rchat-profanity",
  "rchat-reports",
+ "rchat-settings",
  "serde_json",
  "wasm-bindgen",
 ]
