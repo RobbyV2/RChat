@@ -147,18 +147,52 @@ const hosted = (account: AccountSession, server: string): MemberSearch => {
     },
     search: filters => {
       const query = hostedQuery(allowedFilters(filters, { created: true, via: invites() }))
-      return fromPages(
+      const hits = new Map<string, MemberHit>()
+      const source = fromPages(
         time(),
         async (cursor, signal) => {
           const page = await sendTo(account, ask.searchMembers(server, query, cursor, signal))
           const s = store.getState()
-          for (const m of page.items) s.rememberMember(server, m.username, m)
+          for (const m of page.items) {
+            hits.set(m.username, m)
+            s.rememberMember(server, m.username, m)
+          }
           store.menu.noteMemberTimeouts(server, page.items)
           return { items: page.items.map(rowOf), next: page.next }
         },
         row => row.who,
         { delayMs: DEBOUNCE }
       )
+      // Rows follow the members as the server tells of them: one who left or was removed goes,
+      // the others take their roles and looks as they are now.
+      const kept = () => {
+        const s = store.getState()
+        return [s.members[server], s.memberInfo[server], s.servers[server]?.roles] as const
+      }
+      return {
+        ...source,
+        subscribe: changed => {
+          let seen = kept()
+          const off = source.subscribe(changed)
+          const stop = store.subscribe(() => {
+            const now = kept()
+            if (now.every((x, i) => x === seen[i])) return
+            seen = now
+            const s = store.getState()
+            source.change(rows =>
+              rows.flatMap(r => {
+                if (memberState(s, server, r.who) === null) return []
+                const hit = hits.get(r.who)
+                return hit ? [rowOf(hit)] : [r]
+              })
+            )
+          })
+          return () => {
+            off()
+            stop()
+          }
+        },
+      }
     },
     menu: (who, x, y) => {
       const s = store.getState()

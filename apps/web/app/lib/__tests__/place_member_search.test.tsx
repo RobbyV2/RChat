@@ -10,7 +10,7 @@ import { featureAt, isUnsupported } from '../place/feature'
 import { memberSearch, type SearchRow } from '../place/member_search'
 import type { RChatState } from '../store_types'
 import { serverDetail, user } from './fixtures'
-import { placeContract, type ContractWorld } from './helpers/place_contract'
+import { contractWorld, placeContract, type ContractWorld } from './helpers/place_contract'
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
@@ -123,4 +123,28 @@ placeContract(memberSearch, (kind, world) => {
     )
     expect(html).toContain('data-member-search')
   })
+})
+
+test('a hosted member removed while the list shows leaves it', async () => {
+  const world = contractWorld('hostedServer')
+  const here = seat(world, [])
+  if (isUnsupported(here)) throw new Error(here.line)
+  const found = here.search(NO_FILTERS)
+  const stop = found.subscribe(() => {})
+  const rowsOf = () => {
+    let rows: SearchRow[] = []
+    found.get().map(v => (rows = v.items))
+    return rows.map(r => r.who)
+  }
+  for (let i = 0; i < 40 && found.get().status !== 'ready'; i++) {
+    await new Promise(r => setTimeout(r, 20))
+    await flush()
+  }
+  expect(rowsOf()).toEqual(['m000', 'm001', 'm002'])
+  const { store } = world.ann.account
+  store.setState(
+    s => ({ memberInfo: { ...s.memberInfo, [world.server]: { m001: null } } }) as never
+  )
+  expect(rowsOf()).toEqual(['m000', 'm002'])
+  stop()
 })
