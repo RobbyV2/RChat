@@ -6,8 +6,10 @@ import { asAccount } from '../../lib/people'
 import { askKick } from '../../lib/place/moderation'
 import { HostedServer } from '../../lib/place/place'
 import { useAccount } from '../../lib/client/react'
+import { hostedRoles } from '../../lib/place/roles'
+import { RolesEditorOf } from '../roles_section'
 import { BanList } from '../ban_list'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { ServerDetail } from '../../lib/types'
 import { errorText, useStore } from '../../lib/store'
@@ -17,7 +19,6 @@ import { UserAvatar } from '../user_avatar'
 import {
   AdminPermsEditor,
   ChannelControls,
-  RolesEditor,
   ServerAppearance,
   ServerPasswordField,
 } from '../server_settings'
@@ -148,12 +149,7 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
       <ServerAppearance server={name} detail={detail} refresh={() => void refresh()} />
       <ServerEncryption server={name} seal={detail.seal} refresh={() => void refresh()} />
       <SectionHeading as="p">Roles</SectionHeading>
-      <RolesEditor
-        server={name}
-        roles={detail.roles}
-        version={detail.roles_version}
-        refresh={refresh}
-      />
+      <AdminRoles server={name} detail={detail} refresh={() => void refresh()} />
       <SectionHeading as="p">Channels</SectionHeading>
       {detail.channels.map(c => {
         const deletable = canDeleteChannel(detail.channels, c)
@@ -290,4 +286,22 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
           )}
     </Surface>
   )
+}
+
+// The roles of a server as this page's copy of its details has them.
+function AdminRoles({
+  server,
+  detail,
+  refresh,
+}: {
+  server: string
+  detail: ServerDetail
+  refresh: () => void
+}) {
+  const account = useAccount()
+  const roles = useMemo(
+    () => hostedRoles(account, server, () => detail, refresh),
+    [account, server, detail, refresh]
+  )
+  return <RolesEditorOf roles={roles} />
 }

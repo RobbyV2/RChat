@@ -4,40 +4,19 @@ import { ask, sendTo } from '../lib/asks'
 import { sharedSection } from './settings_sections'
 import { OverviewSection } from './overview_section'
 import { MemberSearchSection } from './member_search_section'
-import { personName, notAName } from '../lib/names'
+import { personName } from '../lib/names'
 import { Name } from './name'
 import { ViewActorTag } from './view_actor'
 import { ServerStorage } from './server_storage'
 import { useAccount } from '../lib/client/react'
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-  type SyntheticEvent,
-} from 'react'
-import { GripVertical, Hash, Lock, Trash2, Volume2 } from 'lucide-react'
-import { registerAppActions } from '../lib/actions'
-import { itemFor, openActionMenu, openChoiceMenu } from '../lib/actions/menu'
-import { ctxFor } from '../lib/actions/ctx'
-import type { Target } from '../lib/actions/types'
-import { baseBits } from '../lib/perms'
-import { droppedOrder } from '../lib/hierarchy'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Hash, Lock, Volume2 } from 'lucide-react'
+import { openChoiceMenu } from '../lib/actions/menu'
 import { REASON_MAX } from '../lib/reasons'
-import { HOSTED } from '../lib/perms'
-import { NO_GRANT, bitsBlock, everyoneItems, permItems } from '../lib/perm_source'
-import { PermGroups } from './perm_groups'
-import { FollowButton, RoleTabs, ShownRow, keyMoves, type RolesTab } from './role_order_tools'
-import { dragScope } from './drag'
-import { usePermissionRules } from './use_permission_rules'
 import {
   changeableRoles,
   errorText,
-  memberState,
-  myRank,
   serverAdminPerms,
   useStore,
   type ConfirmRequest,
@@ -49,14 +28,10 @@ import {
   canGrant,
   canPromote,
   canSetAdminPerms,
-  canSetRoleBits,
   REVOKE_RAISES,
   canRevoke,
   passwordDone,
   passwordPrompt,
-  movableRoles,
-  roleDeleteBlock,
-  roleEditBlock,
   rolePerms,
 } from '../lib/rules'
 import { goingPublic, protectedDetail, publicDetail } from '../lib/joining'
@@ -64,24 +39,9 @@ import { readableNow, type PublicRead } from '../lib/public_reading'
 import { enterKey } from '../lib/keys'
 import { hasBit } from '../lib/perms'
 import { ALL_PERMS, Perm, hasPerm } from '../lib/types'
-import type {
-  Category,
-  Channel,
-  ConfirmChoice,
-  Member,
-  Role,
-  RoleLimits,
-  ServerDetail,
-} from '../lib/types'
+import type { Category, Channel, ConfirmChoice, Member, ServerDetail } from '../lib/types'
 import { UserAvatar } from './user_avatar'
-import { longPress } from './context_menu'
-import {
-  ColorSwatch,
-  PermChecks,
-  RoleCreateForm,
-  RoleNameForm,
-  SlowmodeField,
-} from './settings_fields'
+import { PermChecks, SlowmodeField } from './settings_fields'
 import { passwordName } from './server_access'
 import { MEMBER_SEARCH_PERMS } from '../lib/member_filters'
 import { WidgetSettings } from './widget_settings'
@@ -92,8 +52,6 @@ import { PlaceProvider } from '../lib/place/react'
 import { ProfilesModeField } from './server_profile_dialog'
 import { useShownMembers } from './shown_user'
 import { ServerUploadExpiry } from './upload_expiry'
-import { RoleLooksFields } from './role_looks_fields'
-import { hostedShown } from '../lib/role_looks'
 import { TopicEditor } from './channel_topic'
 import { Row, Stack, Surface, Inset } from './layout'
 import { serverCalled } from '../lib/names'
@@ -102,7 +60,7 @@ import { LabelText } from './instance_badge'
 import { ServerSettingsPage } from './server_settings_page'
 import { HostedServer } from '../lib/place/place'
 import { type ServerSettingsSection } from '../lib/server_settings_sections'
-import { Button, IconButton } from './controls'
+import { Button } from './controls'
 
 function LockedNote() {
   return (
@@ -110,389 +68,6 @@ function LockedNote() {
       This admin has permissions you don&apos;t have. You can take permissions away, but you can
       only give permissions you have.
     </p>
-  )
-}
-
-// Keeps a press on a field of a role row from opening the row's menu.
-const stop = (e: SyntheticEvent) => e.stopPropagation()
-const keepPress = { onPointerDown: stop, onTouchStart: stop, onContextMenu: stop }
-
-// A role row's menu target: its place in the role order and in the display order, and the
-// roles you may move.
-const roleTarget = (
-  acct: ReturnType<typeof useAccount>,
-  server: string,
-  role: Role,
-  roles: Role[],
-  version: number,
-  limit: bigint | undefined,
-  limits: RoleLimits | undefined,
-  after: () => void
-): Target => {
-  const s = acct.store.getState()
-  const confirmed = s.servers[server]?.roles_order_confirmed === true
-  const movable = movableRoles(roles, limit, limits, myRank(s, server), confirmed)
-  return {
-    kind: 'role',
-    server,
-    role,
-    order: roles.map(r => r.id),
-    display: hostedShown(roles).map(r => r.id),
-    follows: roles.every(r => r.display_position === null || r.display_position === undefined),
-    movable,
-    version,
-    after,
-  }
-}
-
-const roleRun = (acct: ReturnType<typeof useAccount>, id: string, target: Target | null) => {
-  if (!target) return undefined
-  registerAppActions()
-  return itemFor(id, ctxFor(acct.store.getState(), target, 'menu', acct))?.action
-}
-
-function RoleRow({
-  server,
-  role,
-  roles,
-  version,
-  refresh,
-  limit,
-  limits,
-}: {
-  server: string
-  role: Role
-  roles: Role[]
-  version?: number
-  refresh?: () => void
-  limit?: bigint
-  limits?: RoleLimits
-}) {
-  const acct = useAccount()
-  const {
-    lifetime: { inSession },
-  } = acct
-  const updateRole = useStore(s => s.updateRole)
-  const deleteRole = useStore(s => s.deleteRole)
-  const setRoleOrder = useStore(s => s.setRoleOrder)
-  const [open, setOpen] = useState(false)
-  const after = () => refresh?.()
-  const confirmed = useStore(s => s.servers[server]?.roles_order_confirmed === true)
-  const target = () =>
-    version === undefined
-      ? null
-      : roleTarget(acct, server, role, roles, version, limit, limits, after)
-  const menu = (x: number, y: number) => {
-    const t = target()
-    if (!t) return
-    registerAppActions()
-    openActionMenu(x, y, t, undefined, acct)
-  }
-  const locked = useStore(s =>
-    limit === undefined
-      ? null
-      : roleEditBlock(limit, false, role, limits, myRank(s, server), confirmed)
-  )
-  const noDelete = useStore(s =>
-    limit === undefined
-      ? null
-      : roleDeleteBlock(limit, false, role, limits, myRank(s, server), confirmed)
-  )
-  const movable = useStore(
-    s =>
-      version !== undefined &&
-      movableRoles(roles, limit, limits, myRank(s, server), confirmed).includes(role.id)
-  )
-  const noMention =
-    !role.mentionable && limit !== undefined && !hasPerm(limit, Perm.MentionEveryone)
-  const press = movable
-    ? longPress(menu, {
-        group: 'roles',
-        key: String(role.id),
-        zones: z => z === 'roles',
-        onDrop: ({ index }) => {
-          const t = target()
-          if (!t || t.kind !== 'role') return
-          const next = droppedOrder(t.order, t.movable, role.id, index)
-          if (next) void setRoleOrder(server, next, t.version).then(inSession(after))
-        },
-      })
-    : longPress(menu)
-  return (
-    <div
-      {...press}
-      data-drag-box
-      data-role={role.name}
-      aria-label={role.name}
-      {...keyMoves(
-        () => roleRun(acct, 'role_up', target()),
-        () => roleRun(acct, 'role_down', target())
-      )}
-      className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary"
-    >
-      <Surface pad="sm" gap="xs" tone="base" radius="lg">
-        <Row gap="sm">
-          {movable && (
-            <span
-              title="Drag to reorder"
-              aria-hidden
-              className="flex shrink-0 cursor-grab text-on-surface-variant"
-            >
-              <GripVertical size={16} />
-            </span>
-          )}
-          <Row as="span" {...keepPress} gap="sm" place="flex-1">
-            <ColorSwatch
-              initial={role.color}
-              locked={locked}
-              onCommit={color => void updateRole(server, role.id, { color }).then(inSession(after))}
-            />
-            <RoleNameForm
-              initial={role.name}
-              locked={locked}
-              onRename={name => void updateRole(server, role.id, { name }).then(inSession(after))}
-            />
-          </Row>
-          <span title={noDelete ?? `Delete ${role.name}`} className="shrink-0">
-            <IconButton
-              icon={Trash2}
-              label={notAName(`Delete ${role.name}`)}
-              tooltip={notAName(noDelete ?? `Delete ${role.name}`)}
-              tone="danger"
-              size="sm"
-              onClick={() => void deleteRole(server, role.id).then(inSession(after))}
-              disabled={!!noDelete}
-            />
-          </span>
-        </Row>
-        <Row {...keepPress} gap="sm" wrap>
-          <label
-            title={
-              locked ??
-              (noMention
-                ? 'Needs the Mention everyone and roles permission'
-                : 'Members without Mention everyone and roles can mention it too')
-            }
-            className={`flex min-w-0 flex-1 text-sm ${locked || noMention ? 'opacity-60' : ''}`}
-          >
-            <Row as="span" gap="xs" place="flex-1">
-              <input
-                type="checkbox"
-                checked={!!role.mentionable}
-                disabled={!!locked || noMention}
-                onChange={() =>
-                  void updateRole(server, role.id, { mentionable: !role.mentionable }).then(
-                    inSession(after)
-                  )
-                }
-                className="accent-primary"
-              />
-              Allow anyone to mention this role
-            </Row>
-          </label>
-          <Button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
-            {open ? 'Hide permissions' : 'Permissions'}
-          </Button>
-        </Row>
-        {open && (
-          <span {...keepPress} className="block">
-            <PermGroups
-              items={permItems(HOSTED)}
-              value={role.perms}
-              locked={locked}
-              blockOf={
-                limit === undefined
-                  ? undefined
-                  : v => (canSetRoleBits(limit, role.perms, v, confirmed) ? null : NO_GRANT)
-              }
-              onChange={v => void updateRole(server, role.id, { perms: v }).then(inSession(after))}
-            />
-          </span>
-        )}
-        <Stack gap="md">
-          <span {...keepPress} className="block">
-            <RoleLooksFields
-              name={role.name}
-              icon={role.icon ?? null}
-              hoist={role.hoist === true}
-              tint={role.color_names !== false}
-              locked={locked}
-              onChange={({ icon, hoist, tint }) =>
-                void updateRole(server, role.id, {
-                  ...(icon !== undefined ? { icon } : {}),
-                  ...(hoist !== undefined ? { hoist } : {}),
-                  ...(tint !== undefined ? { color_names: tint } : {}),
-                }).then(inSession(after))
-              }
-            />
-          </span>
-          {(locked ?? noDelete) && (
-            <p className="text-xs text-on-surface-variant">{locked ?? noDelete}</p>
-          )}
-        </Stack>
-      </Surface>
-    </div>
-  )
-}
-
-// What every member holds, last on the Roles page.
-function EveryoneRow({ server, limit }: { server: string; limit?: bigint }) {
-  const {
-    lifetime: { inSession },
-  } = useAccount()
-  const everyone = useStore(s => s.servers[server]?.everyone_perms)
-  const mine = useStore(s => s.servers[server]?.my_perms)
-  const exempt = useStore(s => {
-    const me = s.me
-    const m = me ? memberState(s, server, me.username) : null
-    return limit === undefined || (m?.is_admin === true && m.perms === 0n)
-  })
-  const setEveryonePerms = useStore(s => s.setEveryonePerms)
-  const [open, setOpen] = useState(false)
-  const value = everyone ?? baseBits()
-  return (
-    <Surface data-role="@everyone" pad="sm" gap="xs" tone="base" radius="lg">
-      <div className="flex min-h-9 items-center">
-        <Row gap="sm" place="flex-1">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">@everyone</span>
-          <span className="shrink-0 text-xs text-on-surface-variant">Every member</span>
-          <Button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
-            {open ? 'Hide permissions' : 'Permissions'}
-          </Button>
-        </Row>
-      </div>
-      {open && (
-        <PermGroups
-          items={everyoneItems(HOSTED)}
-          value={value}
-          blockOf={next => bitsBlock(mine ?? limit ?? 0n, exempt, value, next)}
-          onChange={next =>
-            void setEveryonePerms(server, next, value ^ next).then(inSession(() => {}))
-          }
-        />
-      )}
-    </Surface>
-  )
-}
-
-export function RolesEditor({
-  server,
-  roles,
-  version,
-  refresh,
-  limit,
-  limits,
-}: {
-  server: string
-  roles: Role[]
-  version?: number
-  refresh?: () => void
-  limit?: bigint
-  limits?: RoleLimits
-}) {
-  const acct = useAccount()
-  const ready = usePermissionRules()
-  const [tab, setTab] = useState<RolesTab>('rank')
-  const confirmed = useStore(s => s.servers[server]?.roles_order_confirmed === true)
-  const confirmRoleOrder = useStore(s => s.confirmRoleOrder)
-  const after = () => refresh?.()
-  if (!ready) return null
-  const guarded = version !== undefined && !confirmed
-  const first = roles[0]
-  const target = (r: Role) =>
-    version === undefined ? null : roleTarget(acct, server, r, roles, version, limit, limits, after)
-  return (
-    <Stack gap="sm">
-      {guarded && (
-        <Surface data-order-notice pad="md" inset="bar" tone="secondary" radius="lg">
-          <Row gap="sm" wrap>
-            <span className="min-w-0 flex-1 text-sm">
-              Role order now decides who can moderate whom. Check the order, then confirm it.
-            </span>
-            <Button
-              type="button"
-              onClick={() =>
-                void confirmRoleOrder(server, version).then(acct.lifetime.inSession(after))
-              }
-            >
-              Confirm
-            </Button>
-          </Row>
-        </Surface>
-      )}
-      {version !== undefined && <RoleTabs tab={tab} onTab={setTab} />}
-      {tab === 'rank' ? (
-        <>
-          <div ref={dragScope}>
-            <Stack data-drop-zone="roles" gap="sm">
-              {roles.map(r => (
-                <RoleRow
-                  key={r.id}
-                  server={server}
-                  role={r}
-                  roles={roles}
-                  version={version}
-                  refresh={refresh}
-                  limit={limit}
-                  limits={limits}
-                />
-              ))}
-            </Stack>
-          </div>
-          {version !== undefined && <EveryoneRow server={server} limit={limit} />}
-          <RoleCreate server={server} refresh={refresh} />
-          {version !== undefined && (
-            <p className="text-xs text-on-surface-variant">
-              Drag a role, or press Alt+Up and Alt+Down on it, to move it.
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          {first && <FollowButton run={roleRun(acct, 'role_show_ranked', target(first))} />}
-          {hostedShown(roles)
-            .flatMap(x => roles.find(r => r.id === x.id) ?? [])
-            .map(r => (
-              <ShownRow
-                key={r.id}
-                name={r.name}
-                swatch={r.color || undefined}
-                up={{
-                  text: notAName(`Show ${r.name} higher`),
-                  run: roleRun(acct, 'role_show_up', target(r)),
-                }}
-                down={{
-                  text: notAName(`Show ${r.name} lower`),
-                  run: roleRun(acct, 'role_show_down', target(r)),
-                }}
-                menu={longPress((x, y) => {
-                  const t = target(r)
-                  if (!t) return
-                  registerAppActions()
-                  openActionMenu(x, y, t, undefined, acct)
-                })}
-              />
-            ))}
-          <p className="text-xs text-on-surface-variant">
-            The member list shows roles in this order. Role order still decides rank.
-          </p>
-        </>
-      )}
-    </Stack>
-  )
-}
-
-function RoleCreate({ server, refresh }: { server: string; refresh?: () => void }) {
-  const {
-    lifetime: { inSession },
-  } = useAccount()
-  const createRole = useStore(s => s.createRole)
-  return (
-    <RoleCreateForm
-      onCreate={(name, color) =>
-        createRole(server, { name, color, perms: 0n }).then(inSession(() => refresh?.()))
-      }
-    />
   )
 }
 
@@ -1139,15 +714,6 @@ function Settings({ server, section }: { server: string; section: ServerSettings
     widgets: () => <WidgetSettings server={server} channels={detail.channels} />,
     uploads: () => <ServerUploadExpiry server={server} />,
     profiles: () => <ServerProfilesSetting server={server} />,
-    roles: () => (
-      <RolesEditor
-        server={server}
-        roles={detail.roles}
-        version={detail.roles_version}
-        limit={limit}
-        limits={detail.role_limits}
-      />
-    ),
     channels: () => (
       <>
         <CategoryCreator server={server} />

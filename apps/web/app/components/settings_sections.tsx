@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { isHosted, type HostedServer, type P2pRoom } from '../lib/place/place'
 import { BanList } from './ban_list'
+import { RolesSection } from './roles_section'
 import { DepartureSection } from './departure_section'
 import { InviteList } from './invite_dialog'
 import { JoinModeField } from './join_mode_field'
@@ -39,6 +40,7 @@ function InvitesSection({ place }: { place: SettingsPlace }) {
 const SHARED: Record<string, (place: SettingsPlace) => ReactNode> = {
   invites: place => <InvitesSection place={place} />,
   access: place => <AccessSection place={place} />,
+  roles: place => <RolesSection place={place} />,
   bans: place => <BanList place={place} />,
   messages: place => <SystemMessagesSection place={place} />,
   system: place => <SystemMessagesSection place={place} />,

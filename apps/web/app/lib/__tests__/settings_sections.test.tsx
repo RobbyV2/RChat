@@ -67,6 +67,6 @@ placeContract(settings, (kind, world) => {
 
   test('a section each side draws itself has no shared body', () => {
     seat(world())
-    expect(sharedSection(world().ann.place as SettingsPlace, 'roles')).toBeUndefined()
+    expect(sharedSection(world().ann.place as SettingsPlace, 'channels')).toBeUndefined()
   })
 })

@@ -31,7 +31,7 @@ import { SettingSwitch } from '../settings_fields'
 import { PlaceProvider } from '../../lib/place/react'
 import { P2pRoom } from '../../lib/place/place'
 import { ServerProfilesMode } from './p2p_server_profile'
-import { ChannelAccess, RolesTab } from './p2p_server_roles'
+import { ChannelAccess } from './p2p_server_roles'
 import { slowTitle } from '../../lib/slowmode'
 import {
   UPGRADE_CO_OWNERS,
@@ -556,7 +556,6 @@ function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string })
       {sharedSection(place, tab) ?? (
         <>
           {tab === 'overview' && <Overview key={v.name} v={v} />}
-          {tab === 'roles' && <RolesTab v={v} />}
           {tab === 'channels' && <Channels v={v} />}
           {tab === 'members' && <MemberSearchSection place={place} />}
           {tab === 'modlog' && <ModerationLog v={v} />}

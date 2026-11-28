@@ -11,48 +11,30 @@ import type { P2pApp } from '../../lib/p2p/app/runtime'
 import { useAccount } from '../../lib/client/react'
 import { client } from '../../lib/client/client'
 
-import { useState, type ReactNode, type SyntheticEvent } from 'react'
-import { Crown, GripVertical, Trash2, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Crown, X } from 'lucide-react'
 import { useMask } from '../../lib/store'
 
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { registerAppActions } from '../../lib/actions'
 import { ctxFor } from '../../lib/actions/ctx'
-import { itemFor, menuItems, openActionMenu } from '../../lib/actions/menu'
+import { itemFor, menuItems } from '../../lib/actions/menu'
 import { peerServer } from '../../lib/actions/p2p_server'
 import type { Target } from '../../lib/actions/types'
 import {
   ROLE_LOCKED,
-  fromHex,
   hex,
   mayTakeRole,
   mayWriteRow,
   nameColor,
-  placeRole,
-  shownOrder,
   subjectName,
 } from '../../lib/p2p/roles'
 import { RULES_NEXT } from '../../lib/p2p/acl/rules'
 import { fromWire } from '../../lib/perms'
-import {
-  NO_GRANT,
-  bitsBlock,
-  everyoneItems,
-  p2pMaskIn,
-  permItems,
-  type RuleSource,
-} from '../../lib/perm_source'
+import { p2pMaskIn, type RuleSource } from '../../lib/perm_source'
 import { subjectNames, syncConfirmText } from '../../lib/categories'
 import { usePermissionRules } from '../use_permission_rules'
 import { RuleEditor } from '../rule_editor'
-import { PermGroups } from '../perm_groups'
-import {
-  FollowButton,
-  RoleTabs,
-  ShownRow,
-  keyMoves,
-  type RolesTab as RolesTabKind,
-} from '../role_order_tools'
 import { PeerActorTag } from '../view_actor'
 import { EVERYONE, P } from '../../lib/p2p/state'
 import { shownBanner, shownBio } from '../../lib/server_profile'
@@ -65,21 +47,11 @@ import type {
 } from '../../lib/p2p/server'
 import { allowListTitle, emptyAllowText, type RestrictKey } from '../../lib/channel_access'
 import { matching, nextPage, page, PAGE } from '../../lib/paging'
-import { longPress } from '../context_menu'
 import { Row, Stack, Surface } from '../layout'
-import { dragScope } from '../drag'
-import {
-  ColorSwatch,
-  RestrictionToggles,
-  RoleCreateForm,
-  RoleNameForm,
-  SlowmodeField,
-} from '../settings_fields'
+import { RestrictionToggles, SlowmodeField } from '../settings_fields'
 import { Dialog, fieldCls, Masked } from '../ui'
 import { PeerTimeoutBadge } from '../timeout_dialog'
 import { MemberAvatar } from './p2p_badge'
-import { RoleLooksFields } from '../role_looks_fields'
-import { roleIcon } from '../../lib/role_looks'
 
 // Roles and channel permissions of a P2P server: the role editor (drag order,
 // names, colors, permission toggles), a member's roles (menu and card), and a channel's
@@ -90,41 +62,12 @@ const can = (v: ServerView, bit: number) => v.me === 'join' && (v.perms & bit) !
 
 // Who can still see or send in a restricted channel nobody is let into.
 const NOBODY = 'owners and members with Manage channels'
-const NO_COLOR = '#99aab5'
 
 const Note = ({ children }: { children: ReactNode }) => (
   <p className="text-xs text-on-surface-variant">{children}</p>
 )
 
 const swatch = (c: number | null) => ({ backgroundColor: hex(c) ?? 'var(--color-outline)' })
-
-// Keeps a press on a field inside a draggable row from starting a drag or the row's menu.
-const stop = (e: SyntheticEvent) => e.stopPropagation()
-const keepPress = { onPointerDown: stop, onTouchStart: stop, onContextMenu: stop }
-
-// A role's or @everyone's permission switches: a turned-on bit needs it ourselves (role_bits),
-// from rules 5 as the shared rules check it.
-const bitSwitches = (identity: P2pApp) => (v: ServerView, role: string, value: number) => {
-  const { p2pServer } = identity
-  const rules = v.rules
-  const own = ownsP2pServer(v, identity.useP2p.getState().me)
-  return {
-    value: BigInt(value),
-    blockOf: (to: bigint) => {
-      const next = Number(to)
-      return rules >= RULES_NEXT
-        ? bitsBlock(fromWire(v.perms, rules), own, fromWire(value, rules), fromWire(next, rules))
-        : (next & ~value & ~v.perms) === 0
-          ? null
-          : NO_GRANT
-    },
-    onChange: (to: bigint) => {
-      const next = Number(to)
-      const bit = next ^ value
-      void p2pServer.setRoleBit(v.id, role, bit, (next & bit) !== 0)
-    },
-  }
-}
 
 const rows = (
   target: Target,
@@ -135,21 +78,6 @@ const rows = (
   return menuItems(ctxFor(acct.store.getState(), target, 'menu', acct, identity))
 }
 
-// What a row of a role's menu does, when the row is there.
-const roleAction = (
-  id: string,
-  v: ServerView,
-  r: RoleView,
-  acct = client.shown(),
-  identity = acct.identities.viewed() ?? null
-) => {
-  registerAppActions()
-  return itemFor(
-    id,
-    ctxFor(acct.store.getState(), { kind: 'p2p_role', v, r }, 'menu', acct, identity)
-  )?.action
-}
-
 // A role's menu (right-click, long-press): move it a step, or delete it.
 export const roleItems = (
   v: ServerView,
@@ -157,240 +85,6 @@ export const roleItems = (
   acct = client.shown(),
   identity = acct.identities.viewed() ?? null
 ) => rows({ kind: 'p2p_role', v, r }, acct, identity)
-
-function RoleRow({ v, r }: { v: ServerView; r: RoleView }) {
-  const identity = useP2pApp()!
-  const { p2p, p2pServer } = identity
-
-  const acct = useAccount()
-
-  const own = useP2p(s => ownsP2pServer(v, s.me))
-  const mask = useMask(own)
-  const say = useNameLabels()
-  const [open, setOpen] = useState(false)
-  const edit = can(v, P.ManageRoles) && r.below
-  const locked = !can(v, P.ManageRoles) ? 'Needs Manage roles' : r.below ? null : ROLE_LOCKED
-  const fixed = v.roles.filter(x => !x.below).length
-  const menu = (x: number, y: number) =>
-    openActionMenu(x, y, { kind: 'p2p_role', v, r }, undefined, acct, identity)
-  const handle = edit
-    ? longPress(menu, {
-        group: 'p2p-roles',
-        key: r.id,
-        zones: z => z === 'p2p-roles',
-        onDrop: ({ index }) =>
-          peerServer
-            .forIdentity(identity)
-            .moveRoles(
-              v,
-              placeRole(v.roles, r.id, fixed + index, v.rank, p2p.limits().server),
-              acct
-            ),
-      })
-    : longPress(menu)
-  const items = permItems(v.rules)
-  return (
-    <div
-      data-drag-box
-      data-p2p-role={r.name}
-      aria-label={mask(r.name)}
-      {...keyMoves(
-        () => roleAction('p2p_role_up', v, r, acct, identity),
-        () => roleAction('p2p_role_down', v, r, acct, identity)
-      )}
-      className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary"
-    >
-      <Surface pad="sm" gap="xs" tone="base" radius="lg">
-        <div {...handle} className="flex min-h-9">
-          <Row gap="sm" place="flex-1">
-            {edit && (
-              <span
-                title="Drag to reorder"
-                aria-hidden
-                className="flex shrink-0 cursor-grab text-on-surface-variant"
-              >
-                <GripVertical size={16} />
-              </span>
-            )}
-            {edit ? (
-              <Row as="span" {...keepPress} gap="sm" place="flex-1">
-                <ColorSwatch
-                  initial={hex(r.color) ?? NO_COLOR}
-                  onCommit={c =>
-                    void p2pServer.editRole(v.id, r.id, { name: r.name, color: fromHex(c) })
-                  }
-                />
-                <RoleNameForm
-                  initial={r.name}
-                  maxLength={p2p.limits().server.roleNameMax}
-                  onRename={name => void p2pServer.editRole(v.id, r.id, { name, color: r.color })}
-                />
-              </Row>
-            ) : (
-              <>
-                <span
-                  aria-hidden
-                  className="h-5 w-5 shrink-0 rounded-full"
-                  style={swatch(r.color)}
-                />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                  <Masked text={r.name} own={own} />
-                </span>
-              </>
-            )}
-            {edit && (!r.held || can(v, P.ManageChannels)) && (
-              <IconButton
-                icon={Trash2}
-                label={labelWith`Delete ${say.covered(r.name, 'this role', own)}`}
-                tone="danger"
-                size="sm"
-                onClick={() => peerServer.forIdentity(identity).deleteRole(v, r, acct)}
-              />
-            )}
-          </Row>
-        </div>
-        <Row gap="sm">
-          <p className="min-w-0 flex-1 text-xs text-on-surface-variant">
-            {r.holders} {r.holders === 1 ? 'member' : 'members'}
-          </p>
-          <Button
-            type="button"
-            {...keepPress}
-            onClick={() => setOpen(o => !o)}
-            aria-expanded={open}
-          >
-            {open ? 'Hide permissions' : 'Permissions'}
-          </Button>
-        </Row>
-        {open && (
-          <span {...keepPress} className="block">
-            <PermGroups items={items} locked={locked} {...bitSwitches(identity)(v, r.id, r.bits)} />
-          </span>
-        )}
-        <span {...keepPress} className="block">
-          <RoleLooksFields
-            name={mask(r.name)}
-            icon={roleIcon(r.icon)}
-            hoist={r.hoist}
-            tint={r.tint}
-            locked={locked}
-            onChange={patch => void p2pServer.editRole(v.id, r.id, patch)}
-          />
-        </span>
-        {locked && can(v, P.ManageRoles) && <Note>{locked}</Note>}
-      </Surface>
-    </div>
-  )
-}
-
-function RolesTabBody({ v }: { v: ServerView }) {
-  const identity = useP2pApp()!
-  const { p2p, p2pServer, memberName } = identity
-  const acct = useAccount()
-  const ready = usePermissionRules()
-  const own = useP2p(s => ownsP2pServer(v, s.me))
-  const say = useNameLabels()
-  const [tab, setTab] = useState<RolesTabKind>('rank')
-  const edit = can(v, P.ManageRoles)
-  const fixed = v.roles.filter(r => !edit || !r.below)
-  const movable = edit ? v.roles.filter(r => r.below) : []
-  // @everyone ranks lowest: anyone ranked with Manage roles may change it.
-  const everyoneLocked = !edit ? 'Needs Manage roles' : v.rank[0] > -1 ? null : ROLE_LOCKED
-  if (!ready) return null
-  const rules = v.rules
-  const owners = v.owners.length ? v.owners : v.owner ? [v.owner] : []
-  const shown = shownOrder(v.roles).flatMap(id => v.roles.find(r => r.id === id) ?? [])
-  const anyRole = v.roles[0]
-  return (
-    <Stack gap="sm">
-      <RoleTabs tab={tab} onTab={setTab} />
-      {owners.length > 0 && (
-        <Surface data-p2p-owners pad="sm" tone="base" radius="lg">
-          <Row gap="sm">
-            <span title="Owners" aria-hidden className="flex shrink-0 text-tertiary">
-              <Crown size={16} />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-sm font-medium">Owners</span>
-              <Name
-                of={p2pName(owners.map(ik => memberName(v.id, ik)).join(', '))}
-                look="truncate text-xs text-on-surface-variant"
-              />
-            </span>
-            <span className="shrink-0 text-xs text-on-surface-variant">Every permission</span>
-          </Row>
-        </Surface>
-      )}
-      {tab === 'rank' ? (
-        <>
-          {fixed.map(r => (
-            <RoleRow key={r.id} v={v} r={r} />
-          ))}
-          <div ref={dragScope}>
-            <Stack data-drop-zone="p2p-roles" gap="sm">
-              {movable.map(r => (
-                <RoleRow key={r.id} v={v} r={r} />
-              ))}
-            </Stack>
-          </div>
-          <Surface data-p2p-role="@everyone" pad="sm" gap="xs" tone="base" radius="lg">
-            <div className="flex min-h-9">
-              <Row gap="sm" place="flex-1">
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">@everyone</span>
-                <span className="shrink-0 text-xs text-on-surface-variant">Every member</span>
-              </Row>
-            </div>
-            <PermGroups
-              items={everyoneItems(rules)}
-              locked={everyoneLocked}
-              {...bitSwitches(identity)(v, EVERYONE, v.everyone)}
-            />
-          </Surface>
-          {edit && (
-            <>
-              <RoleCreateForm
-                maxLength={p2p.limits().server.roleNameMax}
-                onCreate={(name, color) =>
-                  p2pServer.createRole(v.id, { name, color: fromHex(color), bits: 0 })
-                }
-              />
-              <Note>
-                Members get the permissions of all their roles; their highest role decides who they
-                can act on. You can only change roles below your highest one. Drag a role, or press
-                Alt+Up and Alt+Down on it, to move it.
-              </Note>
-            </>
-          )}
-        </>
-      ) : (
-        <>
-          {anyRole && (
-            <FollowButton run={roleAction('p2p_role_show_ranked', v, anyRole, acct, identity)} />
-          )}
-          {shown.map(r => (
-            <ShownRow
-              key={r.id}
-              name={<Masked text={r.name} own={own} />}
-              swatch={hex(r.color)}
-              up={{
-                text: labelWith`Show ${say.covered(r.name, 'this role', own)} higher`,
-                run: roleAction('p2p_role_show_up', v, r, acct, identity),
-              }}
-              down={{
-                text: labelWith`Show ${say.covered(r.name, 'this role', own)} lower`,
-                run: roleAction('p2p_role_show_down', v, r, acct, identity),
-              }}
-              menu={longPress((x, y) =>
-                openActionMenu(x, y, { kind: 'p2p_role', v, r }, undefined, acct, identity)
-              )}
-            />
-          ))}
-          <Note>The member list shows roles in this order. Role order still decides rank.</Note>
-        </>
-      )}
-    </Stack>
-  )
-}
 
 // ----- A member's roles -----
 
@@ -819,7 +513,6 @@ function PermsDialogBody({ room, ch, cat }: { room: string; ch?: string; cat?: s
   )
 }
 
-export const RolesTab = withP2pIdentity(RolesTabBody)
 export const MemberCard = withP2pIdentity(MemberCardBody)
 export const MemberPicker = withP2pIdentity(MemberPickerBody)
 export const ChannelAccess = withP2pIdentity(ChannelAccessBody)
