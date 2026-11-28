@@ -1,5 +1,8 @@
 use std::marker::PhantomData;
 
+use rchat_perms::hier::{self, Rank, Tier};
+use rchat_perms::invites::{Kind, may_create, may_revoke};
+use rchat_perms::rules::HOSTED;
 use sqlx::Row;
 
 use super::ServerAccess;
@@ -48,6 +51,7 @@ bits!(
     PinMessages,
     BypassSlowmode,
     BanMembers,
+    CreateInvites,
 );
 
 /// The decision that the viewer holds `B` in a server now, with who the audit log names for it.
@@ -72,6 +76,97 @@ pub struct Lifted<'a> {
     granted: &'a Granted<'a, BanMembers>,
     target: String,
     banner: Option<String>,
+}
+
+/// The decision that the viewer may make invites here: of every kind with Manage invites, or
+/// links of their own with Create invites, which @everyone may hold. Only
+/// `ServerAccess::invite_right` makes one.
+pub enum InviteRight<'a> {
+    Manage(Granted<'a, ManageInvites>),
+    Links(Granted<'a, CreateInvites>),
+}
+
+impl InviteRight<'_> {
+    pub fn actor(&self) -> &Actor {
+        match self {
+            InviteRight::Manage(g) => g.actor(),
+            InviteRight::Links(g) => g.actor(),
+        }
+    }
+
+    /// Whether the viewer makes and sees only links of their own.
+    pub fn own_only(&self) -> bool {
+        matches!(self, InviteRight::Links(_))
+    }
+}
+
+impl ServerAccess {
+    /// Making invites of `kind` here (`rchat_perms::invites::may_create`).
+    pub async fn invite_right(&self, db: &Db, kind: Kind) -> Result<InviteRight<'_>, ApiError> {
+        match self.grant::<ManageInvites>(db).await {
+            Ok(granted) => return Ok(InviteRight::Manage(granted)),
+            Err(e) if kind == Kind::Password || !self.is_member() => return Err(e),
+            Err(_) => {}
+        }
+        match may_create(self.acting_server_bits(db).await?, kind) {
+            true => Ok(InviteRight::Links(Granted {
+                access: self,
+                actor: self.audit_actor(db, Perm::CreateInvites).await?,
+                _bit: PhantomData,
+            })),
+            false => Err(ApiError::perm("Missing permission", "CreateInvites")),
+        }
+    }
+}
+
+/// The decision that the viewer may revoke an invite: their own, or another member's with Manage
+/// invites and a rank above the one who made it (`rchat_perms::invites::may_revoke`). Only
+/// `ServerAccess::revoke_right` makes one.
+pub struct RevokeRight {
+    actor: Actor,
+}
+
+impl RevokeRight {
+    pub fn actor(&self) -> &Actor {
+        &self.actor
+    }
+}
+
+impl ServerAccess {
+    /// Revoking an invite `issuer` made (`None`: nobody named, as for staff).
+    pub async fn revoke_right(
+        &self,
+        db: &Db,
+        issuer: Option<&str>,
+    ) -> Result<RevokeRight, ApiError> {
+        let me = self.user.as_ref().map(|u| u.username.as_str());
+        if issuer.is_some() && issuer == me {
+            let right = self.invite_right(db, Kind::Link).await?;
+            return Ok(RevokeRight {
+                actor: right.actor().clone(),
+            });
+        }
+        let granted = self.grant::<ManageInvites>(db).await?;
+        let made_by = match issuer {
+            Some(name) => self.member_actor(db, name).await?,
+            None => hier::Actor {
+                rank: Rank::of(Tier::Outside),
+                bits: 0,
+            },
+        };
+        match may_revoke(
+            &self.actor(db).await?,
+            &made_by,
+            false,
+            self.order_guard(db).await?,
+            &HOSTED,
+        ) {
+            true => Ok(RevokeRight {
+                actor: granted.actor().clone(),
+            }),
+            false => Err(ApiError::perm("You can't revoke this invite", "rank")),
+        }
+    }
 }
 
 impl ServerAccess {

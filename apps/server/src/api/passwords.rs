@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
+use rchat_perms::invites;
+
 use crate::api::access::perms::Perm;
 use crate::api::access::{
     Proof, ServerAccess, code_lookup, grants, password_lookup, resolve_server,
@@ -245,6 +247,20 @@ const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, 
 
 const LIVE: &str = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)";
 
+/// The working invite links `username` made in `server`.
+async fn own_live(db: &Db, server: &str, username: &str, t: i64) -> Result<i64, ApiError> {
+    let sql = format!(
+        "SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $3 AND code_lookup IS NOT NULL AND {LIVE}"
+    );
+    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(server)
+        .bind(t)
+        .bind(username)
+        .fetch_one(db)
+        .await?
+        .try_get(0)?)
+}
+
 async fn live_count(db: &Db, server: &str, t: i64) -> Result<i64, ApiError> {
     let sql = format!("SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND {LIVE}");
     Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -260,7 +276,7 @@ async fn live_count(db: &Db, server: &str, t: i64) -> Result<i64, ApiError> {
 /// Returns the access settings of the server: whether it is protected, whether it has a
 /// permanent password, whether it is closed, and its extra passwords (temporary passwords and
 /// tickets) with their status. Hashes and the passwords themselves are never returned.
-/// Requires Manage invites or Manage server settings. Only Manage invites includes the extra password rows. Not available on the rchat server. General rate-limit
+/// Requires Manage invites, Create invites (17179869184) or Manage server settings. Manage invites lists every extra password; Create invites alone lists the invite links you made; Manage server settings alone lists none. Not available on the rchat server. General rate-limit
 /// bucket.
 #[utoipa::path(
     get,
@@ -270,7 +286,7 @@ async fn live_count(db: &Db, server: &str, t: i64) -> Result<i64, ApiError> {
     responses(
         (status = 200, description = "The access settings and extra passwords", body = ServerPasswords),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing Manage invites and Manage server settings, or the rchat server", body = ApiErrorBody),
+        (status = 403, description = "Missing Manage invites, Create invites and Manage server settings, or the rchat server", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
         (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)
     ),
@@ -287,6 +303,35 @@ pub(crate) async fn list_passwords(
     let db = &state.db;
     let t = state.clock.unix();
     let protected = access.lite().has_password;
+    let own = match invites {
+        true => false,
+        false => access
+            .invite_right(db, invites::Kind::Link)
+            .await
+            .is_ok_and(|r| r.own_only()),
+    };
+    if own {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM server_passwords WHERE server = $1 AND created_by = $4 AND code_lookup IS NOT NULL ORDER BY CASE WHEN {LIVE} THEN 0 ELSE 1 END, id DESC LIMIT $3"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(access.name())
+            .bind(t)
+            .bind(LIST_MAX)
+            .bind(&user.username)
+            .fetch_all(db)
+            .await?;
+        let permanent = access.has_permanent_password(db).await?;
+        return Ok(Json(ServerPasswords {
+            protected,
+            permanent,
+            closed: protected && !permanent && live_count(db, access.name(), t).await? == 0,
+            passwords: rows
+                .iter()
+                .map(|r| password_row(r, t))
+                .collect::<sqlx::Result<Vec<_>>>()?,
+        }));
+    }
     if !invites {
         let _may_manage_server = access.grant::<grants::ManageServer>(db).await?;
         let permanent = access.has_permanent_password(db).await?;
@@ -357,8 +402,11 @@ fn expiry(
 /// invite previews do not. A blank `password` generates four random words. The response is the
 /// only time the password is returned. A chosen password needs at least 8 characters. A server
 /// has at most 50 live extra passwords and keeps at most 500 in all (dead ones are purged 30
-/// days after they stop working). Requires the Manage invites permission. Not available on the
-/// rchat server. Strict and general rate-limit buckets.
+/// days after they stop working). Requires the Manage invites permission, or for a link (`kind`
+/// `link`) Create invites (17179869184, which @everyone may hold). A link made with Create invites
+/// alone needs an expiry, can't open a closed server, and counts against the
+/// `MEMBER_INVITES_LIVE` working links one member has in a server. Not available on the rchat
+/// server. Strict and general rate-limit buckets.
 /// New server passwords (also a new permanent one through `PATCH /api/v1/servers/{name}`) are rare
 /// requests of one kind: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY`
 /// (100) a day per account by default. A password refused by its checks, or while the server is
@@ -373,7 +421,7 @@ fn expiry(
         (status = 200, description = "The new password, with the password itself", body = CreatedPassword),
         (status = 400, description = "The server is public, already has 50 live extra passwords or 500 stored ones, an invalid label, password (shorter than 8 characters or longer than 200), expiry or use limit, or a password the server already uses or used. Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing the Manage invites permission, or the rchat server", body = ApiErrorBody),
+        (status = 403, description = "Missing the Manage invites permission (Create invites for a link), or the rchat server", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict or the general bucket, or `Too many attempts. Try again later` (JSON) while the server is busy checking passwords", body = ApiErrorBody)
@@ -394,7 +442,13 @@ pub(crate) async fn create_password(
         max_uses,
         kind,
     } = req;
-    let access = manage(&state, &user, &name).await?;
+    guard_rchat(&state.db, &name.to_lowercase()).await?;
+    let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
+    let wanted = match kind {
+        Some(PasswordKind::Link) => invites::Kind::Link,
+        Some(PasswordKind::Password | PasswordKind::Standing) | None => invites::Kind::Password,
+    };
+    let right = access.invite_right(&state.db, wanted).await?;
     rare::check(&state, Rare::ServerPassword, Some(&user))?;
     let db = &state.db;
     if !access.lite().has_password {
@@ -435,6 +489,25 @@ pub(crate) async fn create_password(
     };
     let t = state.clock.unix();
     let expires_at = expiry(t, expires_in, expires_at)?;
+    if right.own_only() {
+        if expires_at.is_none() {
+            return Err(ApiError::invalid("Pick when the invite ends", "expires_in"));
+        }
+        if access.lite().join_mode == JoinMode::Closed {
+            return Err(ApiError::conflict(
+                StatusCode::BAD_REQUEST,
+                "Nobody new can join this server",
+            ));
+        }
+        if own_live(db, access.name(), &user.username, t).await? >= state.limits.member_invites_live
+        {
+            return Err(ApiError::limit(
+                StatusCode::BAD_REQUEST,
+                "You have as many working invites here as you can. Revoke one first",
+                &rchat_settings::items::MEMBER_INVITES_LIVE,
+            ));
+        }
+    }
     if let Some(max) = max_uses
         && !(1..=USES_MAX).contains(&max)
     {
@@ -474,11 +547,7 @@ pub(crate) async fn create_password(
         false => None,
     };
     rare::take(&state, Rare::ServerPassword, Some(&user))?;
-    let actor = access
-        .grant::<grants::ManageInvites>(db)
-        .await?
-        .actor()
-        .clone();
+    let actor = right.actor().clone();
     let created_by = match &actor {
         Actor::Staff => None,
         Actor::User(name) => Some(name.clone()),
@@ -854,8 +923,9 @@ async fn open_closed(conn: &mut sqlx::AnyConnection, server: &str) -> sqlx::Resu
 ///
 /// Stops an extra password from letting anyone new join. Members who joined with it stay;
 /// guest grants issued through it end now. The password stays listed as `revoked` until it is
-/// purged 30 days later. Revoking a revoked password does nothing. Requires the Manage invites
-/// permission. Not available on the rchat server. Emits `server_updated` to the server, so
+/// purged 30 days later. Revoking a revoked password does nothing. Your own invite links take
+/// Create invites; anyone else's take Manage invites and, once the role order is confirmed, a rank
+/// above whoever made it. Not available on the rchat server. Emits `server_updated` to the server, so
 /// guests whose grant ended lose the server. General rate-limit bucket.
 #[utoipa::path(
     delete,
@@ -868,7 +938,7 @@ async fn open_closed(conn: &mut sqlx::AnyConnection, server: &str) -> sqlx::Resu
     responses(
         (status = 200, description = "Revoked", body = OkResp),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing the Manage invites permission, or the rchat server", body = ApiErrorBody),
+        (status = 403, description = "Missing the permission, `You can't revoke this invite` (reason `rank`) for an invite of someone who ranks at or above you, or the rchat server", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses); or `Password not found`", body = ApiErrorBody),
         (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)
     ),
@@ -879,12 +949,20 @@ pub(crate) async fn revoke_password(
     Authed(user): Authed,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Json<OkResp>, ApiError> {
-    let access = manage(&state, &user, &name).await?;
-    let actor = access
-        .grant::<grants::ManageInvites>(&state.db)
-        .await?
-        .actor()
-        .clone();
+    guard_rchat(&state.db, &name.to_lowercase()).await?;
+    let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
+    let made_by =
+        sqlx::query("SELECT created_by FROM server_passwords WHERE id = $1 AND server = $2")
+            .bind(id)
+            .bind(access.name())
+            .fetch_optional(&state.db)
+            .await?
+            .map(|r| r.try_get::<Option<String>, _>(0))
+            .transpose()?;
+    let right = access
+        .revoke_right(&state.db, made_by.flatten().as_deref())
+        .await?;
+    let actor = right.actor().clone();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
     let found = sqlx::query("SELECT label FROM server_passwords WHERE id = $1 AND server = $2")

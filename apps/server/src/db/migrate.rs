@@ -405,8 +405,9 @@ pub(super) const PLACEHOLDERS_VERSION: i64 = 77;
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 25] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 26] {
     [
+        "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_users_avatar_image ON users(avatar_image) WHERE avatar_image IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_member_profiles_avatar_image ON member_profiles(avatar_image) WHERE avatar_image IS NOT NULL",

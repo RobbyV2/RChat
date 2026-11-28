@@ -20467,7 +20467,7 @@
           "Servers"
         ],
         "summary": "List server passwords",
-        "description": "Returns the access settings of the server: whether it is protected, whether it has a\npermanent password, whether it is closed, and its extra passwords (temporary passwords and\ntickets) with their status. Hashes and the passwords themselves are never returned.\nRequires Manage invites or Manage server settings. Only Manage invites includes the extra password rows. Not available on the rchat server. General rate-limit\nbucket.",
+        "description": "Returns the access settings of the server: whether it is protected, whether it has a\npermanent password, whether it is closed, and its extra passwords (temporary passwords and\ntickets) with their status. Hashes and the passwords themselves are never returned.\nRequires Manage invites, Create invites (17179869184) or Manage server settings. Manage invites lists every extra password; Create invites alone lists the invite links you made; Manage server settings alone lists none. Not available on the rchat server. General rate-limit\nbucket.",
         "operationId": "list_passwords",
         "parameters": [
           {
@@ -20502,7 +20502,7 @@
             }
           },
           "403": {
-            "description": "Missing Manage invites and Manage server settings, or the rchat server",
+            "description": "Missing Manage invites, Create invites and Manage server settings, or the rchat server",
             "content": {
               "application/json": {
                 "schema": {
@@ -20553,7 +20553,7 @@
           "Servers"
         ],
         "summary": "Create a server password",
-        "description": "Adds an extra password to a password-protected server, next to its permanent password.\nIt can expire (`expires_in` or `expires_at`, a temporary password) and can be limited to a\nnumber of uses (`max_uses`, a ticket): every join and every guest grant through it uses one,\ninvite previews do not. A blank `password` generates four random words. The response is the\nonly time the password is returned. A chosen password needs at least 8 characters. A server\nhas at most 50 live extra passwords and keeps at most 500 in all (dead ones are purged 30\ndays after they stop working). Requires the Manage invites permission. Not available on the\nrchat server. Strict and general rate-limit buckets.\nNew server passwords (also a new permanent one through `PATCH /api/v1/servers/{name}`) are rare\nrequests of one kind: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY`\n(100) a day per account by default. A password refused by its checks, or while the server is\nbusy, does not count.",
+        "description": "Adds an extra password to a password-protected server, next to its permanent password.\nIt can expire (`expires_in` or `expires_at`, a temporary password) and can be limited to a\nnumber of uses (`max_uses`, a ticket): every join and every guest grant through it uses one,\ninvite previews do not. A blank `password` generates four random words. The response is the\nonly time the password is returned. A chosen password needs at least 8 characters. A server\nhas at most 50 live extra passwords and keeps at most 500 in all (dead ones are purged 30\ndays after they stop working). Requires the Manage invites permission, or for a link (`kind`\n`link`) Create invites (17179869184, which @everyone may hold). A link made with Create invites\nalone needs an expiry, can't open a closed server, and counts against the\n`MEMBER_INVITES_LIVE` working links one member has in a server. Not available on the rchat\nserver. Strict and general rate-limit buckets.\nNew server passwords (also a new permanent one through `PATCH /api/v1/servers/{name}`) are rare\nrequests of one kind: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY`\n(100) a day per account by default. A password refused by its checks, or while the server is\nbusy, does not count.",
         "operationId": "create_password",
         "parameters": [
           {
@@ -20617,7 +20617,7 @@
             }
           },
           "403": {
-            "description": "Missing the Manage invites permission, or the rchat server",
+            "description": "Missing the Manage invites permission (Create invites for a link), or the rchat server",
             "content": {
               "application/json": {
                 "schema": {
@@ -20680,7 +20680,7 @@
           "Servers"
         ],
         "summary": "Revoke a server password",
-        "description": "Stops an extra password from letting anyone new join. Members who joined with it stay;\nguest grants issued through it end now. The password stays listed as `revoked` until it is\npurged 30 days later. Revoking a revoked password does nothing. Requires the Manage invites\npermission. Not available on the rchat server. Emits `server_updated` to the server, so\nguests whose grant ended lose the server. General rate-limit bucket.",
+        "description": "Stops an extra password from letting anyone new join. Members who joined with it stay;\nguest grants issued through it end now. The password stays listed as `revoked` until it is\npurged 30 days later. Revoking a revoked password does nothing. Your own invite links take\nCreate invites; anyone else's take Manage invites and, once the role order is confirmed, a rank\nabove whoever made it. Not available on the rchat server. Emits `server_updated` to the server, so\nguests whose grant ended lose the server. General rate-limit bucket.",
         "operationId": "revoke_password",
         "parameters": [
           {
@@ -20744,7 +20744,7 @@
             }
           },
           "403": {
-            "description": "Missing the Manage invites permission, or the rchat server",
+            "description": "Missing the permission, `You can't revoke this invite` (reason `rank`) for an invite of someone who ranks at or above you, or the rchat server",
             "content": {
               "application/json": {
                 "schema": {

@@ -47,6 +47,7 @@ import WebhooksDialog from '../components/webhooks_dialog'
 import PermsDialog from '../components/perm_dialog'
 import TimeoutDialog from '../components/timeout_dialog'
 import ServerProfileDialog from '../components/server_profile_dialog'
+import { HostedInviteDialog } from '../components/invite_dialog'
 import BanDialog from '../components/ban_dialog'
 import ExternalLinkDialog from '../components/external_link_dialog'
 import { AppPreview } from '../components/app_preview'
@@ -336,6 +337,7 @@ function OverlayLayer() {
       <PermsDialog />
       <TimeoutDialog />
       <ServerProfileDialog />
+      <HostedInviteDialog />
       <BanDialog />
       <ExternalLinkDialog />
       <SettingsMenu />

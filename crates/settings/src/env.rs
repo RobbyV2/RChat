@@ -634,6 +634,10 @@ pub const BLOCKS: &[&[Line]] = &[
         ),
         shown(&SERVER_MEMBERS_MAX.setting, "0"),
         n(
+            "# Working invite links one member without Manage invites can have in one server, 1 to 100.",
+        ),
+        shown(&MEMBER_INVITES_LIVE.setting, "20"),
+        n(
             "# New servers one network (an IPv4 address or an IPv6 /48) creates a day, 0 to 1000000. 0 means no limit. All copies count together when REDIS_URL is set.",
         ),
         shown(&SERVERS_PER_NETWORK_PER_DAY.setting, "0"),

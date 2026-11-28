@@ -244,6 +244,7 @@ pub struct Limits {
     pub resync_jitter_ms: u64,
     pub catch_up_delay_ms: u64,
     pub servers_per_account: i64,
+    pub member_invites_live: i64,
     pub scheduled_per_account: i64,
     pub server_members_max: i64,
     pub signups_per_network_per_day: u32,
@@ -479,6 +480,7 @@ impl Limits {
             resync_jitter_ms: e.get(&st::RESYNC_JITTER_MS)?,
             catch_up_delay_ms: e.get(&st::CATCH_UP_DELAY_MS)?,
             servers_per_account: e.get(&st::SERVERS_PER_ACCOUNT)?,
+            member_invites_live: e.get(&st::MEMBER_INVITES_LIVE)?,
             scheduled_per_account: e.get(&st::SCHEDULED_PER_ACCOUNT)?,
             server_members_max: e.get(&st::SERVER_MEMBERS_MAX)?,
             signups_per_network_per_day: e.get(&st::SIGNUPS_PER_NETWORK_PER_DAY)?,
@@ -621,6 +623,7 @@ impl Limits {
             resync_jitter_ms,
             catch_up_delay_ms,
             servers_per_account,
+            member_invites_live,
             scheduled_per_account,
             server_members_max,
             signups_per_network_per_day,
@@ -943,6 +946,7 @@ impl Limits {
             (&st::RESYNC_JITTER_MS.setting, set(resync_jitter_ms)),
             (&st::CATCH_UP_DELAY_MS.setting, set(catch_up_delay_ms)),
             (&st::SERVERS_PER_ACCOUNT.setting, set(servers_per_account)),
+            (&st::MEMBER_INVITES_LIVE.setting, set(member_invites_live)),
             (
                 &st::SCHEDULED_PER_ACCOUNT.setting,
                 set(scheduled_per_account),
@@ -1248,7 +1252,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 129);
+        assert_eq!(ranges().len(), 130);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

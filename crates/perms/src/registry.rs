@@ -375,7 +375,7 @@ pub const BITS: &[Bit] = &[
         1 << 34,
         Server,
         false,
-        Reserved,
+        Live,
         wire(64, Live, 2),
     ),
     bit(

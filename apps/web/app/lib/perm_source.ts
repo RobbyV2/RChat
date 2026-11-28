@@ -68,6 +68,7 @@ const HOSTED_TEXT: Record<string, { label?: string; hint?: string }> = {
   TimeoutMembers: { hint: 'Stop members from chatting for a while' },
   ManageWebhooks: { hint: 'Create and change webhooks that post into channels' },
   ManageReports: { hint: 'See and act on reports in this server' },
+  CreateInvites: { hint: 'Make invite links of their own' },
   ManageProfiles: { hint: "Clear and lock other members' server profiles" },
   ChangeProfile: { hint: 'Set their own name, avatar, banner and description for this server' },
 }

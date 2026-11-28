@@ -2,7 +2,7 @@
 // Marking read, muting and leaving a server are the server's palette commands (place.ts).
 
 import { ask, sendTo } from '../asks'
-import { Bell, BellOff, CheckCheck } from 'lucide-react'
+import { Bell, BellOff, CheckCheck, UserPlus } from 'lucide-react'
 import { inviteUrl, sharedByCode, shareLink } from '../invite'
 import { muteEnd, mutedText } from '../notify'
 import { sharing } from '../platform'
@@ -10,6 +10,8 @@ import { myPerms, previewServer, serverNames, serversMarkTargets } from '../stor
 import type { RChatState } from '../store_types'
 import { Perm, hasPerm } from '../types'
 import { signedIn } from './global'
+import { mayCreateInvite } from '../perms'
+import { invitePerms } from '../place/invites'
 import { muteStep, muteUntil, notifySettings } from './notify'
 import type { Action, ActionCtx } from './types'
 import { time } from '../platform/time'
@@ -76,6 +78,23 @@ export const serverActions: Action[] = [
     run: ctx => {
       const server = railServer(ctx)
       if (server) ctx.acct.store.getState().openDialog({ kind: 'category', server })
+    },
+  },
+  {
+    id: 'server_create_invite',
+    title: 'Invite People',
+    icon: UserPlus,
+    ...onServer,
+    order: 205,
+    available: ctx => {
+      const server = railServer(ctx)
+      if (server === null || !signedIn(ctx.s)) return false
+      const detail = ctx.s.servers[server]
+      return !!detail?.has_password && mayCreateInvite(invitePerms(ctx.s, server), 'link')
+    },
+    run: ctx => {
+      const server = railServer(ctx)
+      if (server) ctx.acct.store.getState().openDialog({ kind: 'server_invite', server })
     },
   },
   {

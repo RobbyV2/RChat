@@ -5,6 +5,7 @@ use rchat_perms::Mask;
 use rchat_perms::delta::{self, Refusal};
 use rchat_perms::eval::{self, Channel, Mode, Ow, Who};
 use rchat_perms::hier::{self, Actor, Rank, Tie, Tier};
+use rchat_perms::invites;
 use rchat_perms::rules::{self, HOSTED, Ruleset};
 use wasm_bindgen::prelude::*;
 
@@ -322,6 +323,52 @@ pub fn perms_may_moderate(
         mask(need),
         guard,
     )
+}
+
+/// `kind` 0 is a link (or a P2P code), 1 a password.
+#[wasm_bindgen]
+pub fn perms_may_create_invite(bits: f64, kind: u8) -> bool {
+    let kind = match kind {
+        0 => invites::Kind::Link,
+        _ => invites::Kind::Password,
+    };
+    invites::may_create(mask(bits), kind)
+}
+
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn perms_may_revoke_invite(
+    a_tier: u8,
+    a_pos: f64,
+    a_tie_int: f64,
+    a_tie_str: Option<String>,
+    a_mask: f64,
+    a_bits: f64,
+    i_tier: u8,
+    i_pos: f64,
+    i_tie_int: f64,
+    i_tie_str: Option<String>,
+    i_mask: f64,
+    i_bits: f64,
+    own: bool,
+    guard: bool,
+    rules: i32,
+) -> bool {
+    ruleset(rules).is_some_and(|r| {
+        invites::may_revoke(
+            &Actor {
+                rank: rank(a_tier, a_pos, a_tie_int, &a_tie_str, a_mask),
+                bits: mask(a_bits),
+            },
+            &Actor {
+                rank: rank(i_tier, i_pos, i_tie_int, &i_tie_str, i_mask),
+                bits: mask(i_bits),
+            },
+            own,
+            guard,
+            r,
+        )
+    })
 }
 
 /// The role is a rank of its own. `held_above` is 0 without the order guard, 1 when its test

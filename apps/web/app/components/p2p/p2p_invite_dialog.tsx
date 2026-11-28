@@ -10,27 +10,18 @@ import { withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
-import { useEffect, useMemo, useState } from 'react'
-import { Eye, Waypoints } from 'lucide-react'
-import { useStore } from '../../lib/store'
-import { codeTtls, NEEDS_INVITER } from '../../lib/p2p/app'
+import { useMemo, useState } from 'react'
+import { Waypoints } from 'lucide-react'
+import { NEEDS_INVITER } from '../../lib/p2p/app'
 import { displayName } from '../../lib/p2p/contacts'
-import { P } from '../../lib/p2p/state'
-import { fieldMax } from '../../lib/p2p/event_v2'
-import { CopyButton, QrCode } from '../share_code'
 import { Dialog, FieldError, fieldCls } from '../ui'
 import { FolderColorField } from '../folder_dialog'
 import { KeyAvatar, P2pBadge } from './p2p_badge'
+import { InviteSection } from '../invite_dialog'
+import { P2pRoom } from '../../lib/place/place'
 import { QrScan } from './qr_scan'
 import { CoOwnerAsks, CoOwnerPicker } from './p2p_server_flows'
-import {
-  CODE_DEATH_TEXT,
-  CODE_PAUSED_TEXT,
-  CODE_RETRY_TEXT,
-  CODE_REVOKE_TEXT,
-  OWNER_TEXT,
-} from '../../lib/p2p/flows'
-import { time } from '../../lib/platform/time'
+import { CODE_RETRY_TEXT, OWNER_TEXT } from '../../lib/p2p/flows'
 
 const IP_NOTE =
   'Members you connect with can see your IP address unless you use relay only (Settings, Voice and P2P).'
@@ -41,161 +32,12 @@ const IP_NOTE =
 
 const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
 
-export interface CodeRow {
-  hash: string
-  exp: number
-  revoked: boolean
-  label: string
-  by: string
-  text: string | null
-  paused?: true
-}
-
-const expiryText = (exp: number, now: number) => {
-  if (exp <= now) return 'Expired'
-  const left = exp - now
-  const h = Math.round(left / 3_600_000)
-  if (h < 1) return 'Expires within an hour'
-  if (h < 48) return `Expires in ${h} ${h === 1 ? 'hour' : 'hours'}`
-  return `Expires in ${Math.round(h / 24)} days`
-}
-
-// A code as a QR and a string; in streamer mode both stay hidden until asked for.
-export function CodeBox({ text }: { text: string }) {
-  const streamer = useStore(s => s.streamer)
-  const [shown, setShown] = useState(false)
-  if (streamer && !shown)
-    return (
-      <Button onClick={() => setShown(true)}>
-        <Eye size={16} />
-        Show code
-      </Button>
-    )
-  return (
-    <Stack gap="md" align="start">
-      <div className="w-64 max-w-full">
-        <QrCode text={text} label="P2P server invite code" size="lg" />
-      </div>
-      <Row gap="2xs" align="start" place="w-full">
-        <textarea
-          readOnly
-          value={text}
-          rows={4}
-          aria-label="Invite code"
-          data-p2p-code
-          onFocus={e => e.currentTarget.select()}
-          className={areaCls}
-        />
-        <CopyButton text={text} label="Copy invite code" />
-      </Row>
-      <p className="text-xs text-on-surface-variant">
-        Anyone with this code can join while it is valid. Share it privately, not in an instance
-        channel or DM: the instance would see it. A revoked code may still work until every member
-        who can let people in has synced.
-      </p>
-    </Stack>
-  )
-}
-
-// The server's codes: active ones with their string (when made here) and revoke.
-function CodeListBody({ room, version }: { room: string; version: number }) {
-  const ownerAccount = useAccount()
-
-  const identity = useP2pApp()!
-  const { p2pServer } = identity
-
-  const v = useP2p(s => s.servers[room])
-  const me = useP2p(s => s.me)
-  const [list, setList] = useState<CodeRow[] | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
-  const state = v ? `${v.members.length}:${version}` : ''
-  useEffect(() => {
-    let live = true
-    void p2pServer.codes(room).then(rows => live && setList(rows ?? []))
-    return () => {
-      live = false
-    }
-  }, [room, state])
-  if (!list) return <p className="text-sm text-on-surface-variant">Loading invites…</p>
-  if (!list.length) return <p className="text-sm text-on-surface-variant">No invites yet.</p>
-  const now = time().now()
-  const manage = !!v && (v.perms & P.ManageServer) !== 0
-  return (
-    <Stack as="ul" gap="sm">
-      {list.map(c => {
-        const live = !c.revoked && c.exp > now
-        const mine = c.by === me
-        return (
-          <Surface
-            as="li"
-            key={c.hash}
-            data-p2p-code-row={c.label || c.hash.slice(0, 6)}
-            pad="md"
-            gap="sm"
-            tone="base"
-            radius="lg"
-          >
-            <Row gap="sm">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{c.label || 'Invite'}</p>
-                <p className="text-xs text-on-surface-variant">
-                  {c.revoked ? 'Revoked' : expiryText(c.exp, now)}
-                  {mine ? ' · made by you' : ''}
-                </p>
-              </div>
-              {live && c.text && (
-                <Button onClick={() => setOpen(open === c.hash ? null : c.hash)}>
-                  {open === c.hash ? 'Hide' : 'Show'}
-                </Button>
-              )}
-              {live && (mine || manage) && (
-                <Button
-                  variant="danger"
-                  onClick={() =>
-                    ownerAccount.store.getState().askConfirm({
-                      title: 'Revoke Invite',
-                      body: `Revoke this invite? ${CODE_REVOKE_TEXT}`,
-                      confirm: 'Revoke',
-                      action: () =>
-                        void p2pServer
-                          .revokeCode(room, c.hash)
-                          .then(() =>
-                            setList(
-                              cur =>
-                                cur?.map(x => (x.hash === c.hash ? { ...x, revoked: true } : x)) ??
-                                cur
-                            )
-                          ),
-                    })
-                  }
-                >
-                  Revoke
-                </Button>
-              )}
-            </Row>
-            {live && c.paused && (
-              <p className="text-xs text-on-surface-variant">{CODE_PAUSED_TEXT}</p>
-            )}
-            {open === c.hash && c.text && <CodeBox text={c.text} />}
-          </Surface>
-        )
-      })}
-    </Stack>
-  )
-}
-
 function ServerInviteDialogBody({ room }: { room: string }) {
   const identity = useP2pApp()!
   const { p2p, p2pServer } = identity
 
   const v = useP2p(s => s.servers[room])
   const contacts = useP2p(s => s.contacts)
-  const ttls = codeTtls(p2p.limits().server)
-  const [ttl, setTtl] = useState(ttls[1].ms)
-  const [label, setLabel] = useState('')
-  const [code, setCode] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [version, setVersion] = useState(0)
   const [invited, setInvited] = useState<Set<string>>(new Set())
   const candidates = useMemo(
     () =>
@@ -207,58 +49,12 @@ function ServerInviteDialogBody({ room }: { room: string }) {
     [contacts, v]
   )
   if (!v) return null
-  const make = async () => {
-    setBusy(true)
-    const text = await p2pServer.issueCode(room, ttl, label)
-    setBusy(false)
-    if (text) {
-      setCode(text)
-      setVersion(n => n + 1)
-    }
-  }
   return (
     <Dialog title="Invite people" onClose={p2p.closeDialog} full>
-      <Stack gap="xl">
-        <Stack as="section" gap="md">
-          <p className="text-sm text-on-surface-variant">
-            To <Name of={roomName(v.name)} look="font-medium text-on-surface" />. Make a code and
-            share it. {NEEDS_INVITER} when someone uses it.
-          </p>
-          <Row gap="sm" align="end" wrap>
-            <Stack as="label" gap="2xs">
-              <span className="text-xs text-on-surface-variant">Expires after</span>
-              <select
-                value={ttl}
-                onChange={e => setTtl(Number(e.target.value))}
-                aria-label="Expires after"
-                className={fieldCls}
-              >
-                {ttls.map(t => (
-                  <option key={t.ms} value={t.ms}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </Stack>
-            <Stack as="label" gap="2xs" place="flex-1">
-              <span className="text-xs text-on-surface-variant">
-                Label (only for you and the server)
-              </span>
-              <input
-                value={label}
-                maxLength={fieldMax(p2p.limits().display.label)}
-                onChange={e => setLabel(e.target.value)}
-                placeholder="For the book club"
-                className={fieldCls}
-              />
-            </Stack>
-            <Button variant="filled" size="md" onClick={() => void make()} disabled={busy}>
-              Create invite
-            </Button>
-          </Row>
-          <p className="text-xs text-on-surface-variant">{CODE_DEATH_TEXT}</p>
-          {code && <CodeBox text={code} />}
-        </Stack>
+      <InviteSection
+        place={P2pRoom.open(identity, room)}
+        name={<Name of={roomName(v.name)} look="font-medium text-on-surface" />}
+      >
         <Stack as="section" gap="sm">
           <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
             Invite a contact
@@ -294,13 +90,7 @@ function ServerInviteDialogBody({ room }: { room: string }) {
             </Stack>
           )}
         </Stack>
-        <Stack as="section" gap="sm">
-          <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
-            Invites
-          </p>
-          <CodeList room={room} version={version} />
-        </Stack>
-      </Stack>
+      </InviteSection>
     </Dialog>
   )
 }
@@ -561,7 +351,6 @@ function P2pFolderDialogBody({ id, colorFirst = false }: { id: string; colorFirs
   )
 }
 
-export const CodeList = withP2pIdentity(CodeListBody)
 export const ServerInviteDialog = withP2pIdentity(ServerInviteDialogBody)
 export const ServerNewDialog = withP2pIdentity(ServerNewDialogBody)
 export const P2pFolderDialog = withP2pIdentity(P2pFolderDialogBody)

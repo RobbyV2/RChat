@@ -415,7 +415,7 @@
   },
   {
     "everyone": false,
-    "hosted": "reserved",
+    "hosted": "live",
     "label": "Create invites",
     "name": "CreateInvites",
     "p2p": {

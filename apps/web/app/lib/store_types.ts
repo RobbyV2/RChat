@@ -173,6 +173,7 @@ export type ActiveDialog =
   | { kind: 'webhooks'; server: string }
   | ({ kind: 'timeout' } & ModerationTarget)
   | { kind: 'server_profile'; server: string }
+  | { kind: 'server_invite'; server: string }
   | { kind: 'profile_reset'; server: string; user: UserRef }
   | ({ kind: 'ban' } & ModerationTarget)
   // The warning before a message's link opens another site; `label`: the link's own text.

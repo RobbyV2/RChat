@@ -13,6 +13,8 @@ import { channelScope, serverScope } from '../p2p/app'
 import { scopePings } from '../pings'
 import { p2pRowTypers, rowTypers } from '../typing_rows'
 import { Perm, hasPerm, type CategoryStyle, type SeparatorStyle } from '../types'
+import { mayCreateInvite } from '../perms'
+import { invitePerms } from './invites'
 import { defineFeature, notInDms } from './feature'
 import { built, constant, type Live } from './live'
 
@@ -375,7 +377,9 @@ const hosted = (account: AccountSession, server: string): Channels => {
     openSettings: () => store.getState().openDialog({ kind: 'server_settings', server }),
     invite: () => {
       const s = store.getState()
-      if (serverAdminPerms(s, server) !== 0n)
+      if (s.servers[server]?.has_password && mayCreateInvite(invitePerms(s, server), 'link'))
+        s.openDialog({ kind: 'server_invite', server })
+      else if (serverAdminPerms(s, server) !== 0n)
         s.openDialog({ kind: 'server_settings', server, section: 'invites' })
       else
         actionPress(

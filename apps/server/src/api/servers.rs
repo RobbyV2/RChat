@@ -2402,7 +2402,7 @@ async fn found_server(
     lock_account(&mut tx, member).await?;
     room_for_account(&mut tx, &state.limits, member).await?;
     sqlx::query(
-        "INSERT INTO servers(name, display_name, creator, password_hash, member_count, created_at, join_mode, listed, public_read, join_messages, leave_messages, upload_expiry, upload_expiry_by, roles_order_confirmed) VALUES($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $9, $10, $11, 1)",
+        "INSERT INTO servers(name, display_name, creator, password_hash, member_count, created_at, join_mode, listed, public_read, join_messages, leave_messages, upload_expiry, upload_expiry_by, roles_order_confirmed, everyone_perms) VALUES($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $9, $10, $11, 1, $12)",
     )
     .bind(&key)
     .bind(&display)
@@ -2415,6 +2415,7 @@ async fn found_server(
     .bind(i64::from(notices))
     .bind(upload_expiry.and_then(|choice| choice.stored()))
     .bind(expiry_by)
+    .bind(everyone_at_start(mode))
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -5137,6 +5138,15 @@ where
 
 /// The rank of someone who set a ban and is no longer a member.
 const OUTSIDE: Rank<'static> = Rank::of(Tier::Outside);
+
+/// What @everyone holds in a new server of `mode`: in an invite-only server everyone may also
+/// make invite links (`None`: the defaults).
+fn everyone_at_start(mode: JoinMode) -> Option<i64> {
+    match mode {
+        JoinMode::Invite => Some((masks::BASE | rchat_perms::invites::CREATE) as i64),
+        JoinMode::Name | JoinMode::Password | JoinMode::Closed => None,
+    }
+}
 
 /// List bans
 ///
@@ -9566,6 +9576,167 @@ mod tests {
         );
         join(&state, "bob", "club").await.expect("bob rejoins");
         assert_eq!(count(db, &bob_rows("members")).await, 1);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn members_make_and_revoke_links_of_their_own() {
+        use crate::api::passwords::{create_password, list_passwords, revoke_password};
+        let (state, path) = temp_state("member_invites").await;
+        let state = state.with_limits(std::sync::Arc::new(crate::limits::Limits {
+            member_invites_live: 2,
+            ..crate::limits::Limits::default()
+        }));
+        let db = &state.db;
+        for name in ["bob", "carol", "dave"] {
+            add_user(db, name, name).await;
+        }
+        let create = Perm::CreateInvites as i64;
+        let made = |body: serde_json::Value| {
+            create_server(
+                State(state.clone()),
+                Authed(mem_user("alice", false)),
+                Json(serde_json::from_value(body).expect("request")),
+            )
+        };
+        let den = made(serde_json::json!({"name": "Den", "join": "invite"}))
+            .await
+            .expect("den")
+            .0
+            .server
+            .name;
+        let vault = made(
+            serde_json::json!({"name": "Vault", "join": "password", "password": "vault-password"}),
+        )
+        .await
+        .expect("vault")
+        .0
+        .server
+        .name;
+        let everyone = |server: String| async move {
+            sqlx::query("SELECT everyone_perms FROM servers WHERE name = $1")
+                .bind(server)
+                .fetch_one(db)
+                .await
+                .expect("server")
+                .try_get::<Option<i64>, _>(0)
+                .expect("perms")
+        };
+        assert_eq!(
+            everyone(den.clone()).await.map(|p| p & create),
+            Some(create),
+            "everyone may invite into a new invite-only server"
+        );
+        assert_eq!(
+            everyone(vault).await,
+            None,
+            "a password server keeps the defaults"
+        );
+        for name in ["bob", "carol", "dave"] {
+            add_member(db, &den, name, 0, 0, 1).await;
+        }
+        let link = |who: &'static str, body: serde_json::Value| {
+            create_password(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path(den.clone()),
+                Json(serde_json::from_value(body).expect("body")),
+            )
+        };
+        let hour = serde_json::json!({"kind": "link", "expires_in": 3600});
+        assert_eq!(
+            status(link("bob", serde_json::json!({"password": "tickets-please"})).await),
+            Some(StatusCode::FORBIDDEN),
+            "a password needs Manage invites"
+        );
+        assert_eq!(
+            status(link("bob", serde_json::json!({"kind": "link"})).await),
+            Some(StatusCode::BAD_REQUEST),
+            "a member's link ends"
+        );
+        let first = link("bob", hour.clone()).await.expect("bob's link").0;
+        assert!(first.link.is_some());
+        let _ = link("bob", hour.clone()).await.expect("a second");
+        assert_eq!(
+            status(link("bob", hour.clone()).await),
+            Some(StatusCode::BAD_REQUEST),
+            "past the working links one member has"
+        );
+        let carols = link("carol", hour.clone()).await.expect("carol's link").0;
+        let listed = |who: &'static str| {
+            list_passwords(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path(den.clone()),
+            )
+        };
+        let mine = listed("bob").await.expect("bob lists").0.passwords;
+        assert_eq!(mine.len(), 2);
+        assert!(mine.iter().all(|p| p.created_by.as_deref() == Some("bob")));
+        assert_eq!(
+            listed("alice")
+                .await
+                .expect("owner lists")
+                .0
+                .passwords
+                .len(),
+            4,
+            "the owner sees every invite, the server's own link too"
+        );
+        let revoke = |who: &'static str, id: i64| {
+            revoke_password(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path((den.clone(), id)),
+            )
+        };
+        assert_eq!(
+            status(revoke("carol", first.info.id).await),
+            Some(StatusCode::FORBIDDEN),
+            "another member's link needs Manage invites"
+        );
+        let role = |name: &'static str, perms: i64, position: i64| {
+            let den = den.clone();
+            async move {
+                let id: i64 = sqlx::query("INSERT INTO roles(server, name, color, perms, position) VALUES($1, $2, '#ffffff', $3, $4) RETURNING id")
+                    .bind(&den)
+                    .bind(name)
+                    .bind(perms)
+                    .bind(position)
+                    .fetch_one(db)
+                    .await
+                    .expect("role")
+                    .try_get(0)
+                    .expect("id");
+                id
+            }
+        };
+        let hold = |who: &'static str, id: i64| {
+            let den = den.clone();
+            async move {
+                sqlx::query("INSERT INTO user_roles(server, username, role_id) VALUES($1, $2, $3)")
+                    .bind(&den)
+                    .bind(who)
+                    .bind(id)
+                    .execute(db)
+                    .await
+                    .expect("hold");
+            }
+        };
+        hold("dave", role("keepers", Perm::ManageInvites as i64, 1).await).await;
+        hold("carol", role("seniors", 0, 2).await).await;
+        match revoke("dave", carols.info.id).await {
+            Err(ApiError(StatusCode::FORBIDDEN, msg, _)) => {
+                assert_eq!(msg, "You can't revoke this invite")
+            }
+            other => panic!("{:?}", other.err().map(|ApiError(c, m, _)| (c, m))),
+        }
+        let _ = revoke("dave", first.info.id)
+            .await
+            .expect("a manager above the maker revokes");
+        let _ = revoke("carol", carols.info.id)
+            .await
+            .expect("the maker revokes their own");
         done(state, path).await;
     }
 

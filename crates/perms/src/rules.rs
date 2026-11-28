@@ -17,6 +17,8 @@ pub struct Ruleset {
     pub delta_checks: bool,
     pub grant_check: bool,
     pub text_only: bool,
+    /// The bit that revokes invites other members made.
+    pub invite_manager: Mask,
 }
 
 pub const HOSTED: Ruleset = Ruleset {
@@ -30,6 +32,7 @@ pub const HOSTED: Ruleset = Ruleset {
     delta_checks: true,
     grant_check: true,
     text_only: true,
+    invite_manager: value("ManageInvites"),
 };
 
 const V2_KNOWN: Mask = from_wire(p2p_known(2), 2);
@@ -45,6 +48,7 @@ pub const P2P_V2: Ruleset = Ruleset {
     delta_checks: false,
     grant_check: false,
     text_only: false,
+    invite_manager: value("ManageServer"),
 };
 
 pub const P2P_V4: Ruleset = Ruleset {
@@ -65,6 +69,7 @@ pub const P2P_V5: Ruleset = Ruleset {
     delta_checks: true,
     grant_check: true,
     text_only: true,
+    invite_manager: value("ManageServer"),
 };
 
 pub fn p2p(rules: i64) -> Option<&'static Ruleset> {

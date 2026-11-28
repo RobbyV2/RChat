@@ -25,7 +25,7 @@ import { StorageSettings } from '../storage_settings'
 import { deviceKeyNote, p2pSeal, storeRegister } from '../../lib/sealing'
 import { inShell } from '../../lib/platform'
 import { MemberAvatar } from './p2p_badge'
-import { CodeList } from './p2p_invite_dialog'
+import { InviteList } from '../invite_dialog'
 import { ServerNotices } from './p2p_server_flows'
 import { SettingSwitch } from '../settings_fields'
 import { SystemMessagesSection } from '../system_messages'
@@ -572,7 +572,7 @@ function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string })
       {tab === 'overview' && <Overview key={v.name} v={v} />}
       {tab === 'roles' && <RolesTab v={v} />}
       {tab === 'channels' && <Channels v={v} />}
-      {tab === 'invites' && <CodeList room={room} version={0} />}
+      {tab === 'invites' && <InviteList place={P2pRoom.open(identity, room)} />}
       {tab === 'system' && <System room={room} />}
       {tab === 'history' && <History v={v} />}
       {tab === 'members' && <MemberSearchSection place={P2pRoom.open(identity, room)} />}

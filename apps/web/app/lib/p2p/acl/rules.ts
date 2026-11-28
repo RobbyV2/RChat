@@ -11,7 +11,9 @@ import {
   hasBit,
   managesRole,
   mayAssign,
+  mayCreateInvite,
   mayModerate,
+  mayRevokeInvite,
   mayUnassign,
   mayUnban,
   outranks as above,
@@ -477,10 +479,14 @@ export function authCore(e: AclEv, x: AuthCtx, rules = rulesOf(x.rules)): boolea
         mayUnassign(actor(), tiered(x.rankOf(c.role)), c.to === a ? undefined : at(x.rankT(c.to)))
       )
     case 'code':
-      return isMem && has(INVITE)
+      return isMem && mayCreateInvite(held().mask, 'link')
     case 'code_revoke': {
       const iss = c.code === undefined ? undefined : Fr.codeIssuer.get(c.code)
-      return isMem && iss !== undefined && (iss === a || (has(SERVER) && outranks(x.rankT(iss))))
+      return (
+        isMem &&
+        iss !== undefined &&
+        mayRevokeInvite(actor(), at(x.rankT(iss)), iss === a, false, rules)
+      )
     }
     case 'settings':
       return isMem && has(SERVER)

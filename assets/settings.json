@@ -1576,6 +1576,15 @@
         "value": "0"
       },
       {
+        "note": "# Working invite links one member without Manage invites can have in one server, 1 to 100."
+      },
+      {
+        "env": "MEMBER_INVITES_LIVE",
+        "name": "MEMBER_INVITES_LIVE",
+        "set": false,
+        "value": "20"
+      },
+      {
         "note": "# New servers one network (an IPv4 address or an IPv6 /48) creates a day, 0 to 1000000. 0 means no limit. All copies count together when REDIS_URL is set."
       },
       {
@@ -3926,6 +3935,14 @@
       "kind": "number",
       "max": 100000000,
       "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 20,
+      "env": "MEMBER_INVITES_LIVE",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
       "scope": "start"
     },
     {

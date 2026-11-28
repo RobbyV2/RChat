@@ -48,10 +48,10 @@ fn masks_have_their_values() {
     assert_eq!(masks::SEND_GROUP, 32768000);
     assert_eq!(masks::MANAGER_PASS, 35701784576);
     assert_eq!(masks::TIMED_OUT_KEEP, 34360393792);
-    assert_eq!(masks::ALL, 45097153535);
+    assert_eq!(masks::ALL, 62277022719);
     assert_eq!(ALL_HOSTED, masks::BASE | masks::MGMT);
     assert_eq!(masks::BASE & masks::MGMT, 0);
-    assert_eq!(masks::MGMT, 127999 | 1 << 29 | 1 << 30 | 1 << 33);
+    assert_eq!(masks::MGMT, 127999 | 1 << 29 | 1 << 30 | 1 << 33 | 1 << 34);
 }
 
 #[test]

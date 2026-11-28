@@ -1463,6 +1463,23 @@ impl ServerAccess {
         ))
     }
 
+    /// `server_bits` for acting: a member who is timed out keeps only the read rights.
+    pub(in crate::api::access) async fn acting_server_bits(
+        &self,
+        db: &Db,
+    ) -> Result<Mask, ApiError> {
+        let bits = self.server_bits(db).await?;
+        match &self.user {
+            Some(user)
+                if self.via != Via::Staff
+                    && timed_out(db, self.name(), &user.username).await?.is_some() =>
+            {
+                Ok(bits & TIMED_OUT_KEEP as Mask)
+            }
+            Some(_) | None => Ok(bits),
+        }
+    }
+
     pub async fn require_grant(&self, db: &Db, perms: i64) -> Result<(), ApiError> {
         let mine = self.perms(db).await?;
         let base = (perms & perms::EVERYONE_BITS) as Mask;
