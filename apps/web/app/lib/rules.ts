@@ -31,6 +31,7 @@ export const PERM_ITEMS: { label: string; bit: bigint; hint?: string }[] = [
     hint: 'Send without waiting in slow mode channels',
   },
   { label: 'Kick', bit: Perm.Kick },
+  { label: 'Ban', bit: Perm.BanMembers },
   { label: 'Delete server', bit: Perm.DeleteServer },
   { label: 'Manage server settings', bit: Perm.ManageServer },
   { label: 'Manage invites', bit: Perm.ManageInvites },

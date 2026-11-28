@@ -45,6 +45,7 @@ bits!(
     ManageProfiles,
     PinMessages,
     BypassSlowmode,
+    BanMembers,
 );
 
 /// The decision that the viewer holds `B` in a server now, with who the audit log names for it.
@@ -61,6 +62,13 @@ pub struct Moderated<'a, B: Bit> {
     granted: &'a Granted<'a, B>,
     target: String,
     actor: Actor,
+}
+
+/// The decision that the viewer may lift the ban of `target`: Ban, and a rank that lets them
+/// (`ServerAccess::lifts`). Only `Granted::lift` makes one.
+pub struct Lifted<'a> {
+    granted: &'a Granted<'a, BanMembers>,
+    target: String,
 }
 
 impl ServerAccess {
@@ -106,6 +114,33 @@ impl<'a, B: Bit> Granted<'a, B> {
             target: target.to_string(),
             actor: self.actor.clone().staff_if(bypassed),
         })
+    }
+}
+
+impl<'a> Granted<'a, BanMembers> {
+    /// Lifting the ban of `target`.
+    pub async fn lift(&self, db: &Db, target: &str) -> Result<Lifted<'_>, ApiError> {
+        match self.access.lifts(db, target).await? {
+            true => Ok(Lifted {
+                granted: self,
+                target: target.to_string(),
+            }),
+            false => Err(ApiError::perm("You can't lift this ban", "rank")),
+        }
+    }
+}
+
+impl Lifted<'_> {
+    pub fn server(&self) -> &str {
+        self.granted.server()
+    }
+
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    pub fn actor(&self) -> &Actor {
+        self.granted.actor()
     }
 }
 

@@ -139,6 +139,7 @@ describe('roles and actions', () => {
     targetPerms: 0n,
   }
   const admin = (perms: bigint) => ({ is_admin: true, perms })
+  const KB = Perm.Kick | Perm.BanMembers
 
   test('plain members and guests get no controls', () => {
     expect(profileActions(base)).toEqual([])
@@ -148,18 +149,20 @@ describe('roles and actions', () => {
     expect(canEditRoles({ ...base, signedIn: false, perms: ALL_PERMS })).toBe(false)
   })
 
-  test('kick perm allows kick and server ban, never on yourself', () => {
-    expect(profileActions({ ...base, perms: Perm.Kick })).toEqual(['kick', 'server_ban'])
-    expect(profileActions({ ...base, perms: Perm.Kick, member: null })).toEqual(['server_ban'])
-    expect(profileActions({ ...base, perms: Perm.Kick, self: true })).toEqual([])
+  test('Kick allows kick and Ban allows server ban, never on yourself', () => {
+    expect(profileActions({ ...base, perms: KB })).toEqual(['kick', 'server_ban'])
+    expect(profileActions({ ...base, perms: Perm.Kick })).toEqual(['kick'])
+    expect(profileActions({ ...base, perms: Perm.BanMembers })).toEqual(['server_ban'])
+    expect(profileActions({ ...base, perms: KB, member: null })).toEqual(['server_ban'])
+    expect(profileActions({ ...base, perms: KB, self: true })).toEqual([])
   })
 
   test('kick and server ban need strictly more perms than the target', () => {
-    const kick = { ...base, perms: Perm.Kick }
-    expect(profileActions({ ...kick, targetPerms: Perm.Kick })).toEqual([])
+    const kick = { ...base, perms: KB }
+    expect(profileActions({ ...kick, targetPerms: KB })).toEqual([])
     expect(profileActions({ ...kick, member: admin(0n), targetPerms: ALL_PERMS })).toEqual([])
     expect(profileActions({ ...kick, targetPerms: Perm.ManageChannels })).toEqual([])
-    const mod = { ...base, perms: Perm.Kick | Perm.ManageAdmins, targetPerms: Perm.Kick }
+    const mod = { ...base, perms: KB | Perm.ManageAdmins, targetPerms: KB }
     expect(profileActions(mod)).toEqual(['kick', 'server_ban'])
     const full = { ...base, perms: ALL_PERMS, member: admin(0n), targetPerms: ALL_PERMS }
     expect(profileActions(full)).toEqual(['revoke', 'transfer'])
@@ -184,7 +187,7 @@ describe('roles and actions', () => {
     expect(profileActions({ ...mod, self: true })).toEqual([])
     expect(profileActions({ ...mod, member: null })).toEqual([])
     expect(profileActions({ ...mod, targetPerms: Perm.ManageProfiles })).toEqual([])
-    expect(profileActions({ ...mod, perms: Perm.Kick })).toEqual(['kick', 'server_ban'])
+    expect(profileActions({ ...mod, perms: KB })).toEqual(['kick', 'server_ban'])
   })
 
   test('timeouts need the permission, strictly more perms, and a member who is not you', () => {
@@ -195,10 +198,7 @@ describe('roles and actions', () => {
     expect(profileActions({ ...mod, member: null })).toEqual([])
     expect(profileActions({ ...mod, targetPerms: Perm.TimeoutMembers })).toEqual([])
     expect(profileActions({ ...mod, targetPerms: Perm.Kick })).toEqual([])
-    expect(profileActions({ ...base, perms: Perm.Kick, targetPerms: 0n })).toEqual([
-      'kick',
-      'server_ban',
-    ])
+    expect(profileActions({ ...base, perms: KB, targetPerms: 0n })).toEqual(['kick', 'server_ban'])
   })
 
   test('promote and transfer never hand out perms you lack, revoke unless it raises', () => {
@@ -217,7 +217,7 @@ describe('roles and actions', () => {
       'revoke',
       'transfer',
     ])
-    const narrow = Perm.ManageAdmins | Perm.Kick
+    const narrow = Perm.ManageAdmins | KB
     expect(profileActions({ ...base, perms: narrow, member: admin(Perm.Kick) })).toEqual([
       'kick',
       'server_ban',

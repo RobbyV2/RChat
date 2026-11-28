@@ -107,6 +107,12 @@ pub fn may_moderate(a: &Actor, t: &Actor, need: Mask, guard: bool) -> bool {
         }
 }
 
+/// Whether `a` may lift a ban that `banner` set: a rank at least the banner's as it is now.
+/// Staff always may.
+pub fn may_unban(a: &Rank, banner: &Rank) -> bool {
+    a.tier == Tier::Staff || at_least(a, banner)
+}
+
 /// Whether `a` manages a role: staff always, anyone else with Manage roles and a rank above the
 /// role. `held_above_ok` is the extra test of the order guard, which owners skip.
 pub fn manages_role(a: &Actor, role: &Rank, held_above_ok: Option<bool>) -> bool {
@@ -146,4 +152,25 @@ pub fn may_assign(
 /// Whether `a` may take a role from `target` (`None` is `a` itself, who may always drop it).
 pub fn may_unassign(a: &Actor, role: &Rank, guard: bool, target: Option<&Actor>) -> bool {
     target.is_none_or(|t| hands_out(a, role) && may_moderate(a, t, 0, guard))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Rank, Tie, Tier, may_unban};
+
+    #[test]
+    fn a_ban_is_lifted_by_a_rank_at_least_the_banners() {
+        let role = |pos| Rank {
+            tier: Tier::Role,
+            pos,
+            tie: Tie::Int(1),
+            admin_mask: 0,
+        };
+        assert!(may_unban(&role(2), &role(2)));
+        assert!(may_unban(&role(3), &role(2)));
+        assert!(!may_unban(&role(1), &role(2)));
+        assert!(may_unban(&Rank::of(Tier::Plain), &Rank::of(Tier::Outside)));
+        assert!(may_unban(&Rank::of(Tier::Staff), &Rank::of(Tier::Owner)));
+        assert!(!may_unban(&role(9), &Rank::of(Tier::Owner)));
+    }
 }

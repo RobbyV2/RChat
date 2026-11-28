@@ -26,6 +26,8 @@ const DELEGATED_RIGHTS: i64 = Perm::ManageServer as i64
 // Roles holding Manage channels and Manage messages before Pin messages and Bypass slow mode
 // existed gain both in v54.
 const SPLIT_RIGHTS: i64 = Perm::PinMessages as i64 | Perm::BypassSlowmode as i64;
+/// What every holder of Kick gets on upgrade: Ban.
+const BAN_RIGHTS: i64 = Perm::BanMembers as i64;
 
 /// A server start with nothing set in the env, which is what these tests mean by opening a
 /// database. `super::open` is the tool's way in.
@@ -1270,14 +1272,14 @@ async fn the_reset_profiles_permission_reaches_kick_holders_once() {
             assert_eq!(count(&db, &member("every")).await, 0);
             assert_eq!(count(&db, &member("explicit")).await, ALL_PERMS);
             let bypass = Perm::BypassSlowmode as i64;
-            assert_eq!(count(&db, &member("kicker")).await, kick | 1 | bit | bypass);
+            assert_eq!(count(&db, &member("kicker")).await, kick | 1 | bit | bypass | BAN_RIGHTS);
             assert_eq!(count(&db, &member("channels")).await, 1 | bypass);
             assert_eq!(count(&db, &member("plain")).await, kick);
             assert_eq!(count(&db, &role("helpers")).await, 2 | SPLIT_RIGHTS);
             assert_eq!(count(&db, &role("all")).await, ALL_PERMS);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM members WHERE server = 'old' AND joined_at = 8").await, 5);
             let mods = match round {
-                0 => kick | 128 | bit,
+                0 => kick | 128 | bit | BAN_RIGHTS,
                 _ => kick | 128,
             };
             assert_eq!(count(&db, &role("mods")).await, mods);
@@ -1928,7 +1930,7 @@ async fn group_mentions_are_added_to_an_old_database() {
         assert_eq!(
             count(
                 &db,
-                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS)
+                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS)
             )
             .await,
             1
@@ -1939,7 +1941,7 @@ async fn group_mentions_are_added_to_an_old_database() {
         );
         assert_eq!(
             count(&db, "SELECT perms FROM members WHERE username = 'kick'").await,
-            516 | RESET_PROFILES
+            516 | RESET_PROFILES | BAN_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT perms FROM members WHERE username = 'plain'").await,
@@ -2081,7 +2083,7 @@ async fn audit_log_is_added_to_an_old_database() {
         for (name, perms) in [
             ("all", ALL_PERMS),
             ("zero", 0),
-            ("kick", 516 | RESET_PROFILES),
+            ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
             ("plain", 63),
         ] {
             assert_eq!(
@@ -2096,7 +2098,7 @@ async fn audit_log_is_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            575 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS
+            575 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_audit_log_%'").await,
@@ -2179,7 +2181,7 @@ async fn timeouts_are_added_to_an_old_database() {
         for (name, perms) in [
             ("all", ALL_PERMS),
             ("zero", 0),
-            ("kick", 516 | RESET_PROFILES),
+            ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
             ("plain", 127),
         ] {
             assert_eq!(
@@ -2194,7 +2196,7 @@ async fn timeouts_are_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            639 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS
+            639 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_member_timeouts_until'").await,
@@ -2270,7 +2272,7 @@ async fn webhooks_are_added_to_an_old_database() {
         for (name, perms) in [
             ("all", ALL_PERMS),
             ("zero", 0),
-            ("kick", 516 | RESET_PROFILES),
+            ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
             ("plain", 255),
         ] {
             assert_eq!(
@@ -2285,7 +2287,7 @@ async fn webhooks_are_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            767 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS
+            767 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%webhook%'").await,
@@ -3690,7 +3692,7 @@ async fn upgraded_report_perms(db: &Db, mod_perms: i64) {
     for (name, perms) in [
         ("all", ALL_PERMS),
         ("zero", 0),
-        ("kick", 516 | RESET_PROFILES),
+        ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
         ("chan", 1 | Perm::BypassSlowmode as i64),
         ("plain", 511),
     ] {
@@ -3737,7 +3739,7 @@ async fn report_perms_upgrade(url: &str) {
     close(&db).await;
     for _ in 0..2 {
         let db = open(Some(url)).await.expect("upgrade");
-        upgraded_report_perms(&db, 516 | RESET_PROFILES).await;
+        upgraded_report_perms(&db, 516 | RESET_PROFILES | BAN_RIGHTS).await;
         close(&db).await;
     }
     let db = open(Some(url)).await.expect("open");
@@ -8116,8 +8118,8 @@ async fn pin_and_slow_mode_bits_are_granted_to_an_old_database() {
             ("full", old_full, ALL_PERMS),
             ("zero", 0, 0),
             ("chan", channels, channels | bypass),
-            ("msgs", messages | kick, messages | kick | pin | bypass),
-            ("kick", kick, kick),
+            ("msgs", messages | kick, messages | kick | pin | bypass | BAN_RIGHTS),
+            ("kick", kick, kick | BAN_RIGHTS),
         ];
         for (name, perms, _) in sets {
             for sql in [
@@ -8268,7 +8270,7 @@ async fn roles_of_an_old_database_are_ranked_once() {
                 "{round}"
             );
             assert_eq!(
-                count(&db, "SELECT COUNT(*) FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE r.name = 'pair' AND ur.username = 'mod' AND r.perms = 6 AND r.color = '#ffffff'").await,
+                count(&db, "SELECT COUNT(*) FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE r.name = 'pair' AND ur.username = 'mod' AND r.perms = 8589934598 AND r.color = '#ffffff'").await,
                 1,
                 "{round}: roles keep their holders and fields"
             );
@@ -8331,7 +8333,7 @@ async fn role_looks_are_added_to_an_old_database() {
                 "{round}: old roles show in no group, and a group set after the upgrade stays"
             );
             assert_eq!(
-                count(&db, "SELECT COUNT(*) FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE (r.name = 'mods' AND ur.username = 'mod' AND r.perms = 6 AND r.mentionable = 1 AND r.position = 2 AND r.color = '#112233') OR (r.name = 'fans' AND ur.username = 'fan' AND r.position = 1)").await,
+                count(&db, "SELECT COUNT(*) FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE (r.name = 'mods' AND ur.username = 'mod' AND r.perms = 8589934598 AND r.mentionable = 1 AND r.position = 2 AND r.color = '#112233') OR (r.name = 'fans' AND ur.username = 'fan' AND r.position = 1)").await,
                 2,
                 "{round}: roles keep their fields and holders"
             );
@@ -9838,6 +9840,94 @@ async fn change_server_profile_is_given_to_stored_everyone_permissions() {
             );
             if round == 0 {
                 let sql = format!("UPDATE servers SET everyone_perms = {old_base} WHERE name = 'club'");
+                sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                    .execute(&db)
+                    .await
+                    .expect(&sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn ban_is_given_to_every_holder_of_kick() {
+    use crate::api::access::perms::Perm;
+    on_each_database("ban_members_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let (kick, ban) = (Perm::Kick as i64, Perm::BanMembers as i64);
+        let server = Perm::ManageServer as i64;
+        for sql in [
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)".to_string(),
+            format!("INSERT INTO servers(name, display_name, creator, created_at, everyone_perms) VALUES('open', 'Open', 'alice', 8, {})", kick | 131072),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'alice', 1, 0, 5)".to_string(),
+            format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'bob', 1, {}, 5)", kick | server),
+            format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'carol', 1, {server}, 5)"),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'dave', 0, 0, 6)".to_string(),
+            format!("INSERT INTO roles(id, server, name, color, perms, position) VALUES(41, 'club', 'mods', '#ffffff', {kick}, 2)"),
+            format!("INSERT INTO roles(id, server, name, color, perms, position) VALUES(42, 'club', 'hosts', '#ffffff', {server}, 1)"),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                .execute(&db)
+                .await
+                .expect(&sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::BAN_MEMBERS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let bob = match round {
+                0 => kick | server | ban,
+                _ => kick | server,
+            };
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'bob'").await,
+                bob,
+                "{round}: an admin with Kick gets Ban once"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'alice'").await,
+                0,
+                "{round}: an admin with every permission keeps the empty mask"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'carol'").await,
+                server,
+                "{round}: an admin without Kick gets nothing"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'dave'").await,
+                0,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM roles WHERE id = 41").await,
+                kick | ban,
+                "{round}: a role with Kick gets Ban"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM roles WHERE id = 42").await,
+                server,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT everyone_perms FROM servers WHERE name = 'open'").await,
+                kick | 131072 | ban,
+                "{round}: @everyone with Kick gets Ban"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND everyone_perms IS NULL").await,
+                1,
+                "{round}"
+            );
+            if round == 0 {
+                let sql = format!("UPDATE members SET perms = {} WHERE username = 'bob'", kick | server);
                 sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
                     .execute(&db)
                     .await

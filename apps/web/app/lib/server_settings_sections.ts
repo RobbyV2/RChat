@@ -66,7 +66,7 @@ export const serverSettingsSections = ({
     roles: can(Perm.ManageRoles),
     channels: can(Perm.ManageChannels),
     members: can(Perm.ManageAdmins) || hasBit(perms, MEMBER_SEARCH_PERMS),
-    bans: can(Perm.Kick),
+    bans: can(Perm.BanMembers),
     integrations: can(Perm.ManageWebhooks) || can(Perm.ManageChannels),
     audit: can(Perm.ViewAuditLog),
     delete: !builtin && can(Perm.DeleteServer),

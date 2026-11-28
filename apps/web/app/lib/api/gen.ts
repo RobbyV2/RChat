@@ -2109,6 +2109,7 @@ export interface ServerAvailable {
 
 export type ServerBan = UserRef & {
   banned_at: number
+  can_unban: boolean
   expires_at: number | null
   reason: string | null
 }
@@ -3822,7 +3823,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SeparatorPlace: ref((): Schema<SeparatorPlace> => obj({ after: int(), category_id: opt(nullable(int())), id: int() }) as Schema<SeparatorPlace>),
   SeparatorStyle: ref((): Schema<SeparatorStyle> => choice('dots', 'line', 'plain') as Schema<SeparatorStyle>),
   ServerAvailable: ref((): Schema<ServerAvailable> => obj({ available: bool }) as Schema<ServerAvailable>),
-  ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
+  ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
   ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),

@@ -285,7 +285,7 @@ export const memberActions: Action[] = [
     danger: true,
     ...onMemberOrAuthor,
     order: 410,
-    available: moderates(Perm.Kick),
+    available: moderates(Perm.BanMembers),
     run: onSeat(({ server, user }, ctx) =>
       openBan(HostedServer.open(ctx.acct, server), user.username)
     ),

@@ -303,7 +303,7 @@ mod tests {
     use crate::api::test_util::{add_member, each_db, mem_user};
     use crate::api::{Authed, Paged};
 
-    const KICK: i64 = 4;
+    const BAN: i64 = 1 << 33;
     const DELETE: i64 = 2;
 
     async fn exec(db: &Db, sql: &str) {
@@ -344,8 +344,8 @@ mod tests {
                 .expect("id");
             ids.push(id);
         }
-        add_member(db, "club", "alice", 1, KICK | DELETE, 1).await;
-        add_member(db, "club", "mo", 1, KICK, 1).await;
+        add_member(db, "club", "alice", 1, BAN | DELETE, 1).await;
+        add_member(db, "club", "mo", 1, BAN, 1).await;
         add_member(db, "club", "bob", 0, 0, 1).await;
         (ids[0], ids[1])
     }
@@ -647,7 +647,7 @@ mod tests {
             let db = &state.db;
             let (general, _) = club(db).await;
             crate::db::NewUser::plain("dee").add(db).await;
-            add_member(db, "club", "dee", 1, KICK | DELETE, 1).await;
+            add_member(db, "club", "dee", 1, BAN | DELETE, 1).await;
             let secret: i64 = sqlx::query("INSERT INTO channels(server, name, kind, created_at, restrict_view) VALUES('club', 'secret', 'text', 1, 1) RETURNING id")
                 .fetch_one(db)
                 .await

@@ -274,6 +274,26 @@ pub fn perms_at_least(
 
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
+pub fn perms_may_unban(
+    a_tier: u8,
+    a_pos: f64,
+    a_tie_int: f64,
+    a_tie_str: Option<String>,
+    a_mask: f64,
+    b_tier: u8,
+    b_pos: f64,
+    b_tie_int: f64,
+    b_tie_str: Option<String>,
+    b_mask: f64,
+) -> bool {
+    hier::may_unban(
+        &rank(a_tier, a_pos, a_tie_int, &a_tie_str, a_mask),
+        &rank(b_tier, b_pos, b_tie_int, &b_tie_str, b_mask),
+    )
+}
+
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
 pub fn perms_may_moderate(
     a_tier: u8,
     a_pos: f64,

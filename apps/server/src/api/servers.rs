@@ -17,8 +17,8 @@ use crate::api::access::perms::{
 };
 use crate::api::access::{
     BANNED, Caller, InviteView, Proof, ResolvedChannel, ServerAccess, Via, acting_on, grants,
-    ranks, resolve_channel, resolve_invite, resolve_join, resolve_reading, resolve_server,
-    seen_among,
+    lifts_ban, ranks, resolve_channel, resolve_invite, resolve_join, resolve_reading,
+    resolve_server, seen_among,
 };
 use crate::api::admin::{is_fuzzy, like_pattern, name_hit};
 use crate::api::audit::{self, ChannelRef, Details, Entry, Target, TargetKind};
@@ -230,7 +230,7 @@ pub struct ServerPatch {
     /// without being a member. Omit to leave it unchanged.
     members_visible: Option<bool>,
     /// "Allow members to view the member list" off (`true`): only members with Manage server,
-    /// Manage roles or Kick and ban, and instance staff, get the member list, presence and
+    /// Manage roles, Kick or Ban, and instance staff, get the member list, presence and
     /// mention suggestions; `false` (the default) leaves it to View members. Omit to leave it
     /// unchanged.
     #[serde(default)]
@@ -466,6 +466,8 @@ pub struct ServerBan {
     pub expires_at: Option<i64>,
     /// The reason given with the ban.
     pub reason: Option<String>,
+    /// Whether you may lift it: the member who set it does not rank above you.
+    pub can_unban: bool,
 }
 
 /// The viewer's relation to an invited server: `member` (already a member), `banned` (banned
@@ -1615,7 +1617,7 @@ async fn members_page(
 ///
 /// The member list itself needs the site's `member_lists` switch on, the server's
 /// `hide_members` off and View members (34359738368) held, in `channel_id` when given; members
-/// with Manage server, Manage roles or Kick and ban, and instance staff, get it regardless of the
+/// with Manage server, Manage roles, Kick or Ban, and instance staff, get it regardless of the
 /// server and its permissions. Without it the caller gets 403, `suggest` an empty list, and
 /// `usernames` only the members who wrote a message the caller can read, all shown offline.
 /// Each call takes one of the caller's `list` lookups (`LOOKUP_LIST_PER_MINUTE`, 120 a minute
@@ -4890,8 +4892,8 @@ pub(crate) async fn kick_member(
 /// hours before now, in the background: one bulk delete job of yours per channel and thread,
 /// only where you may delete that user's messages. `purge_skipped` and `purge_busy` count the
 /// places left alone.
-/// Banning someone already banned replaces the ban's end and reason. Requires the Kick server
-/// permission, and you must rank above the target as for a kick. Banning a
+/// Banning someone already banned replaces the ban's end and reason. Requires the Ban server
+/// permission (8589934592), and you must rank above the target as for a kick. Banning a
 /// member posts a `leave` system message like leaving does (no reason shown). Emits
 /// `member_kicked` (with `banned: true`) to the server and the user when they were a member,
 /// otherwise `server_banned` to the user. A name with no account is banned like an account that
@@ -4909,7 +4911,7 @@ pub(crate) async fn kick_member(
         (status = 200, description = "User banned", body = BanResp),
         (status = 400, description = "You can't ban yourself, `duration_secs` outside 60 to 63072000, `purge_hours` outside 0 to 168, a reason over 300 characters, or `Invalid username` (reason `invalid`, field `username`) for a name no account could have (blank, longer than 100 characters, or with `@`). Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing the Kick permission, or you do not rank above the user (`You can't moderate this member`)", body = ApiErrorBody),
+        (status = 403, description = "Missing the Ban permission, or you do not rank above the user (`You can't moderate this member`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "`Too many bans of people outside this server. Try again later.` with a `Retry-After` header (JSON, reason `rate`): a ban of someone who is not a member after the caller's misses for the hour (`LOOKUP_MISSES_PER_HOUR`). Or too many requests in the general bucket", body = ApiErrorBody)
@@ -4930,7 +4932,7 @@ pub(crate) async fn ban_member(
     } = req;
     let target = username.to_lowercase();
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
-    let granted = access.grant::<grants::Kick>(&state.db).await?;
+    let granted = access.grant::<grants::BanMembers>(&state.db).await?;
     if target == user.username {
         return Err(ApiError::invalid("You can't ban yourself", "username"));
     }
@@ -5036,7 +5038,9 @@ pub(crate) async fn ban_member(
 
 /// Unban a user
 ///
-/// Lifts a ban so the user may join again. Requires the Kick server permission. Emits no
+/// Lifts a ban so the user may join again. Requires the Ban server permission and, once the
+/// server's role order is confirmed, a rank at least that of the member who set the ban, as
+/// they rank now (anyone may lift a ban set by someone who is no longer a member). Emits no
 /// WebSocket event. General rate-limit bucket.
 #[utoipa::path(
     delete,
@@ -5046,7 +5050,7 @@ pub(crate) async fn ban_member(
     responses(
         (status = 200, description = "Ban lifted; the user may join again", body = OkResp),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing the Kick permission", body = ApiErrorBody),
+        (status = 403, description = "Missing the Ban permission, or the member who set the ban ranks above you (`You can't lift this ban`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses); or the user is not banned", body = ApiErrorBody),
         (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)
     ),
@@ -5060,13 +5064,14 @@ pub(crate) async fn unban_member(
     let target = target.to_lowercase();
     let user = acting_on(&user, &target);
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
-    let may_kick = access.grant::<grants::Kick>(&state.db).await?;
-    let actor = may_kick.actor().clone();
+    let may_ban = access.grant::<grants::BanMembers>(&state.db).await?;
+    let lifted = may_ban.lift(&state.db, &target).await?;
+    let actor = lifted.actor().clone();
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, access.name()).await?;
+    lock_server(&mut tx, lifted.server()).await?;
     let removed = sqlx::query("DELETE FROM server_bans WHERE server = $1 AND username = $2")
-        .bind(access.name())
-        .bind(&target)
+        .bind(lifted.server())
+        .bind(lifted.target())
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -5082,11 +5087,15 @@ pub(crate) async fn unban_member(
     Ok(ok())
 }
 
+/// The rank of someone who set a ban and is no longer a member.
+const OUTSIDE: Rank<'static> = Rank::of(Tier::Outside);
+
 /// List bans
 ///
 /// Returns the users banned from the server, most recently banned first, as pages of `limit`
 /// (default and max 50). Page with `cursor` from the `X-Next-Cursor` response header (or the
-/// legacy `offset`). Requires the Kick server permission. General rate-limit bucket.
+/// legacy `offset`). Requires the Ban server permission. `can_unban` says whether you may lift
+/// each ban. General rate-limit bucket.
 #[utoipa::path(
     get,
     path = "/api/v1/servers/{name}/bans",
@@ -5096,7 +5105,7 @@ pub(crate) async fn unban_member(
         (status = 200, description = "A page of banned users, most recently banned first", body = Vec<ServerBan>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))),
         (status = 400, description = "Invalid cursor (JSON), or a non-integer `offset` or `limit` (plain-text framework error)", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing the Kick permission", body = ApiErrorBody),
+        (status = 403, description = "Missing the Ban permission", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
         (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)
     ),
@@ -5110,7 +5119,7 @@ pub(crate) async fn list_bans(
 ) -> Result<Paged<ServerBan>, ApiError> {
     let db = &state.read();
     let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
-    let _may_kick = access.grant::<grants::Kick>(db).await?;
+    let _may_ban = access.grant::<grants::BanMembers>(db).await?;
     let key = access.name();
     let MembersQuery {
         offset,
@@ -5121,7 +5130,7 @@ pub(crate) async fn list_bans(
     let limit = limit.unwrap_or(50).clamp(1, 50);
     let rows = match pair_cursor(cursor.as_deref())? {
         Some((at, name)) => {
-            sqlx::query("SELECT username, created_at, expires_at, reason FROM server_bans WHERE server = $1 AND (expires_at IS NULL OR expires_at > $2) AND (created_at, username) < ($3, $4) ORDER BY created_at DESC, username DESC LIMIT $5")
+            sqlx::query("SELECT username, created_at, expires_at, reason, banned_by FROM server_bans WHERE server = $1 AND (expires_at IS NULL OR expires_at > $2) AND (created_at, username) < ($3, $4) ORDER BY created_at DESC, username DESC LIMIT $5")
                 .bind(key)
                 .bind(t)
                 .bind(at)
@@ -5131,7 +5140,7 @@ pub(crate) async fn list_bans(
                 .await?
         }
         None => {
-            sqlx::query("SELECT username, created_at, expires_at, reason FROM server_bans WHERE server = $1 AND (expires_at IS NULL OR expires_at > $2) ORDER BY created_at DESC, username DESC LIMIT $3 OFFSET $4")
+            sqlx::query("SELECT username, created_at, expires_at, reason, banned_by FROM server_bans WHERE server = $1 AND (expires_at IS NULL OR expires_at > $2) ORDER BY created_at DESC, username DESC LIMIT $3 OFFSET $4")
                 .bind(key)
                 .bind(t)
                 .bind(limit + 1)
@@ -5147,22 +5156,37 @@ pub(crate) async fn list_bans(
             r.try_get::<i64, _>(1)?,
             r.try_get::<Option<i64>, _>(2)?,
             r.try_get::<Option<String>, _>(3)?,
+            r.try_get::<Option<String>, _>(4)?,
         ));
     }
     let more = bans.len() as i64 > limit;
     bans.truncate(limit as usize);
-    let last = bans.last().map(|(name, at, _, _)| (name.clone(), *at));
+    let last = bans.last().map(|(name, at, ..)| (name.clone(), *at));
     let next = pair_next(more, last.as_ref());
     let names: Vec<String> = bans.iter().map(|(name, ..)| name.clone()).collect();
     let refs = user_refs(db, &names).await;
+    let guard = access.order_guard(db).await?;
+    let me = access.rank(db).await?;
+    let banners: Vec<String> = bans.iter().filter_map(|b| b.4.clone()).collect();
+    let ranks = match guard {
+        true => HashMap::new(),
+        false => ranks::ranks_in(&mut *db.acquire().await?, key, &banners).await?,
+    };
     Ok(Paged(
         bans.into_iter()
-            .map(|(username, banned_at, expires_at, reason)| ServerBan {
-                user: user_from(&refs, &username),
-                banned_at,
-                expires_at,
-                reason,
-            })
+            .map(
+                |(username, banned_at, expires_at, reason, banner)| ServerBan {
+                    user: user_from(&refs, &username),
+                    banned_at,
+                    expires_at,
+                    reason,
+                    can_unban: lifts_ban(
+                        guard,
+                        &me,
+                        banner.as_ref().map(|b| ranks.get(b).unwrap_or(&OUTSIDE)),
+                    ),
+                },
+            )
             .collect(),
         next,
     ))
@@ -9514,26 +9538,117 @@ mod tests {
             status(bans(&state, plain(), "club", None).await),
             Some(StatusCode::FORBIDDEN)
         );
-        let role: i64 = sqlx::query("INSERT INTO roles(server, name, color, perms) VALUES('club', 'mod', '#ffffff', $1) RETURNING id")
-            .bind(Perm::Kick as i64)
-            .fetch_one(db)
-            .await
-            .expect("role")
-            .try_get(0)
-            .expect("role id");
-        sqlx::query("INSERT INTO user_roles(server, username, role_id) VALUES('club', 'dave', $1)")
-            .bind(role)
-            .execute(db)
-            .await
-            .expect("assign");
+        let (kick, ban_bit) = (Perm::Kick as i64, Perm::BanMembers as i64);
+        let give = |name: &'static str, role: &'static str, perms: i64, position: i64| async move {
+            let id: i64 = sqlx::query("INSERT INTO roles(server, name, color, perms, position) VALUES('club', $1, '#ffffff', $2, $3) RETURNING id")
+                .bind(role)
+                .bind(perms)
+                .bind(position)
+                .fetch_one(db)
+                .await
+                .expect("role")
+                .try_get(0)
+                .expect("role id");
+            sqlx::query("INSERT INTO user_roles(server, username, role_id) VALUES('club', $1, $2)")
+                .bind(name)
+                .bind(id)
+                .execute(db)
+                .await
+                .expect("assign");
+        };
+        for name in ["fred", "gwen", "hank"] {
+            add_user(db, name, name).await;
+            join(&state, name, "club").await.expect("join");
+        }
+        give("dave", "mod", kick | ban_bit, 3).await;
+        give("fred", "kicker", kick, 2).await;
+        give("gwen", "banner", ban_bit, 1).await;
         let moderator = || mem_user("dave", false);
+        let (kicker, banner) = (|| mem_user("fred", false), || mem_user("gwen", false));
+        assert_eq!(
+            status(ban(&state, kicker(), "club", "hank").await),
+            Some(StatusCode::FORBIDDEN),
+            "Kick alone does not ban"
+        );
+        assert_eq!(
+            status(bans(&state, kicker(), "club", None).await),
+            Some(StatusCode::FORBIDDEN),
+            "nor list bans"
+        );
+        let kick_hank = |actor: User| {
+            kick_member(
+                State(state.clone()),
+                Authed(actor),
+                Path("club".to_string()),
+                Json(UsernameReq {
+                    username: "hank".to_string(),
+                }),
+            )
+        };
+        assert_eq!(
+            status(kick_hank(banner()).await),
+            Some(StatusCode::FORBIDDEN),
+            "Ban alone does not kick"
+        );
+        let _ = kick_hank(kicker()).await.expect("Kick kicks");
+        join(&state, "hank", "club").await.expect("rejoin");
+        ban(&state, banner(), "club", "hank")
+            .await
+            .expect("Ban alone bans");
         ban(&state, moderator(), "club", "bob")
             .await
-            .expect("kick-perm role can ban");
+            .expect("a role with Ban bans");
         assert_eq!(
             status(unban(&state, plain(), "club", "bob").await),
             Some(StatusCode::FORBIDDEN)
         );
+        let lifts = |rows: Vec<ServerBan>| -> Vec<(String, bool)> {
+            let mut out: Vec<_> = rows
+                .into_iter()
+                .map(|b| (b.user.username, b.can_unban))
+                .collect();
+            out.sort();
+            out
+        };
+        let listed = list_bans(
+            State(state.clone()),
+            Authed(banner()),
+            Path("club".to_string()),
+            Query(MembersQuery {
+                offset: None,
+                limit: None,
+                cursor: None,
+            }),
+        )
+        .await
+        .map(|Paged(list, _)| lifts(list))
+        .expect("Ban lists bans");
+        assert_eq!(
+            listed,
+            vec![("bob".to_string(), false), ("hank".to_string(), true)],
+            "a ban set by a member who ranks higher can't be lifted"
+        );
+        match unban(&state, banner(), "club", "bob").await {
+            Err(ApiError(StatusCode::FORBIDDEN, msg, _)) => {
+                assert_eq!(msg, "You can't lift this ban")
+            }
+            other => panic!("{:?}", other.err().map(|ApiError(c, m, _)| (c, m))),
+        }
+        unban(&state, moderator(), "club", "hank")
+            .await
+            .expect("a higher rank lifts a lower one's ban");
+        sqlx::query("DELETE FROM user_roles WHERE server = 'club' AND username = 'dave'")
+            .execute(db)
+            .await
+            .expect("drop role");
+        unban(&state, banner(), "club", "bob")
+            .await
+            .expect("the banner's rank is read as it is now");
+        ban(&state, moderator(), "club", "bob")
+            .await
+            .expect_err("dave holds no Ban now");
+        give("dave", "mod2", kick | ban_bit, 4).await;
+        ban(&state, moderator(), "club", "bob").await.expect("ban");
         assert_eq!(
             status(ban(&state, moderator(), "club", "ghost").await),
             None,
@@ -9646,7 +9761,7 @@ mod tests {
             .await
             .expect("site admins");
         let role: i64 = sqlx::query("INSERT INTO roles(server, name, color, perms) VALUES('club', 'mod', '#ffffff', $1) RETURNING id")
-            .bind(Perm::Kick as i64)
+            .bind(Perm::Kick as i64 | Perm::BanMembers as i64)
             .fetch_one(db)
             .await
             .expect("role")
@@ -12780,6 +12895,7 @@ mod tests {
 
     const MA: i64 = Perm::ManageAdmins as i64 | Perm::ManageRoles as i64 | Perm::AssignRoles as i64;
     const KICK: i64 = Perm::Kick as i64;
+    const BAN: i64 = Perm::BanMembers as i64;
 
     async fn grant(
         state: &AppState,
@@ -15813,8 +15929,8 @@ mod tests {
         let db = &state.db;
         club_with(&state, &["bob", "carol", "dave", "erin"]).await;
         order_guard(db, true).await;
-        let high = ranked(db, "high", KICK, 2).await;
-        let low = ranked(db, "low", Perm::DeleteMessages as i64 | KICK, 1).await;
+        let high = ranked(db, "high", KICK | BAN, 2).await;
+        let low = ranked(db, "low", Perm::DeleteMessages as i64 | KICK | BAN, 1).await;
         hold(db, "carol", high).await;
         hold(db, "erin", high).await;
         hold(db, "dave", low).await;

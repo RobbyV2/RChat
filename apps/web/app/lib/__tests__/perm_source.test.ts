@@ -58,10 +58,10 @@ describe('the permissions each side offers', () => {
       bit: Perm.MentionEveryone,
       channel: true,
     })
-    expect(by('Kick')).toMatchObject({ label: 'Kick and ban', group: 'Moderation' })
+    expect(by('Kick')).toMatchObject({ label: 'Kick', group: 'Moderation' })
+    expect(by('BanMembers')).toMatchObject({ label: 'Ban', group: 'Moderation' })
     expect(by('ManageRoles')).toMatchObject({ group: 'Management', channel: false })
     expect(by('Connect').group).toBe('Voice')
-    expect(names(items)).not.toContain('BanMembers')
   })
 
   test('P2P rooms offer the wire bits their rules know, rules-5 bits only from rules 5', () => {

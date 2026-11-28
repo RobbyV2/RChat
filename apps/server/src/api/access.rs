@@ -1404,6 +1404,26 @@ impl ServerAccess {
         ))
     }
 
+    /// Whether the viewer may lift the ban of `username`: once the role order is confirmed, their
+    /// rank must be at least that of whoever set the ban, as that member ranks now.
+    pub(crate) async fn lifts(&self, db: &Db, username: &str) -> Result<bool, ApiError> {
+        let banner: Option<String> =
+            sqlx::query("SELECT banned_by FROM server_bans WHERE server = $1 AND username = $2")
+                .bind(self.name())
+                .bind(username)
+                .fetch_optional(db)
+                .await?
+                .map(|r| r.try_get::<Option<String>, _>(0))
+                .transpose()?
+                .flatten();
+        let guard = self.order_guard(db).await?;
+        let banner = match (&banner, guard) {
+            (Some(name), false) => Some(self.member_rank(db, name).await?),
+            (None, _) | (Some(_), true) => None,
+        };
+        Ok(lifts_ban(guard, &self.rank(db).await?, banner.as_ref()))
+    }
+
     /// Whether the viewer ranks above `username`, whatever the order guard says.
     pub(crate) async fn outranks(&self, db: &Db, username: &str) -> Result<bool, ApiError> {
         Ok(hier::outranks(
@@ -4017,6 +4037,12 @@ pub async fn user_scope(db: &Db, user: &str) -> UserScope {
     scope.users.sort();
     scope.users.dedup();
     scope
+}
+
+/// Whether `me` may lift a ban set by a member who ranks `banner` now (`None`: nobody who is a
+/// member). While the role order is unconfirmed (`guard`) Ban alone is enough.
+pub(crate) fn lifts_ban(guard: bool, me: &Rank, banner: Option<&Rank>) -> bool {
+    guard || banner.is_none_or(|b| hier::may_unban(me, b))
 }
 
 #[cfg(test)]

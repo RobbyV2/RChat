@@ -392,6 +392,7 @@ describe('server bans list', () => {
     reason: null,
     ...user(`b${i}`),
     banned_at: 100 - i,
+    can_unban: true,
   })
   const names = () => st().bans.club.list.map(b => b.username)
 

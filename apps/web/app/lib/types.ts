@@ -149,9 +149,10 @@ export const Perm = {
   ManageProfiles: 65536n,
   PinMessages: 536870912n,
   BypassSlowmode: 1073741824n,
+  BanMembers: 8589934592n,
 } as const
 
-export const ALL_PERMS = 1610740735n
+export const ALL_PERMS = 10200675327n
 
 // The permissions a channel rule can allow or deny besides Manage messages and Mention everyone.
 export const ChannelPermBit = {
@@ -175,7 +176,7 @@ export const ChannelPermBit = {
 export const CHANGE_PROFILE = 268435456n
 
 // Every bit a role may hold: the management bits and the ones everyone starts with.
-export const ROLE_BITS = 36507218943n
+export const ROLE_BITS = 45097153535n
 
 export const hasPerm = (perms: bigint, perm: bigint) => hasBit(perms, perm)
 

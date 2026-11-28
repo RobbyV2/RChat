@@ -23,6 +23,7 @@ const seat = (world: ContractWorld, calls: unknown[][], count = 2) => {
       banned_at: 1_700_000_000,
       expires_at: i === 0 ? ends / 1000 : null,
       reason: i === 0 ? 'spam' : null,
+      can_unban: i === 0,
     }))
     const state = {
       bans: { [world.server]: { list, hasMore: false, loading: false } },
@@ -38,7 +39,7 @@ const seat = (world: ContractWorld, calls: unknown[][], count = 2) => {
       m: 'ban',
       owner: false,
       roles: [],
-      unban: true,
+      unban: i === 0,
       ...(i === 0 ? { banUntil: ends, banReason: 'spam' } : {}),
     }))
     const view = {
@@ -84,6 +85,7 @@ placeContract(bans, (kind, world) => {
     expect(state.entries[0].ends).not.toBeNull()
     expect(state.entries[1].ends).toBeNull()
     expect(state.timed).toBe(true)
+    expect(state.entries.map(e => e.unban)).toEqual([true, false])
     expect(state.note === null).toBe(hosted)
     const who = state.entries[0].who
     here.unban(who)
@@ -125,6 +127,6 @@ placeContract(bans, (kind, world) => {
     expect(html).toContain('ban000')
     expect(html).toContain('Ban ends')
     expect(html).toContain('spam')
-    expect(html.match(/>Unban</g)).toHaveLength(2)
+    expect(html.match(/>Unban</g)).toHaveLength(1)
   })
 })

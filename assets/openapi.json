@@ -21139,7 +21139,7 @@
           "Moderation"
         ],
         "summary": "List bans",
-        "description": "Returns the users banned from the server, most recently banned first, as pages of `limit`\n(default and max 50). Page with `cursor` from the `X-Next-Cursor` response header (or the\nlegacy `offset`). Requires the Kick server permission. General rate-limit bucket.",
+        "description": "Returns the users banned from the server, most recently banned first, as pages of `limit`\n(default and max 50). Page with `cursor` from the `X-Next-Cursor` response header (or the\nlegacy `offset`). Requires the Ban server permission. `can_unban` says whether you may lift\neach ban. General rate-limit bucket.",
         "operationId": "list_bans",
         "parameters": [
           {
@@ -21233,7 +21233,7 @@
             }
           },
           "403": {
-            "description": "Missing the Kick permission",
+            "description": "Missing the Ban permission",
             "content": {
               "application/json": {
                 "schema": {
@@ -21284,7 +21284,7 @@
           "Moderation"
         ],
         "summary": "Ban a user",
-        "description": "Bans `username` from the server: they are removed with their roles dropped, taken out of the\nserver's voice channels, and blocked from rejoining until unbanned. Works on non-members too.\n`duration_secs` (60 seconds to two years) ends the ban by itself; without it the ban holds\nuntil someone lifts it. `reason` (at most 300 characters) is kept with the ban and in the\naudit log. `purge_hours` (0 to 168) also deletes the messages the user sent in that many\nhours before now, in the background: one bulk delete job of yours per channel and thread,\nonly where you may delete that user's messages. `purge_skipped` and `purge_busy` count the\nplaces left alone.\nBanning someone already banned replaces the ban's end and reason. Requires the Kick server\npermission, and you must rank above the target as for a kick. Banning a\nmember posts a `leave` system message like leaving does (no reason shown). Emits\n`member_kicked` (with `banned: true`) to the server and the user when they were a member,\notherwise `server_banned` to the user. A name with no account is banned like an account that\nis not a member (the same answer), so it applies if the name is ever taken. A ban of someone\nwho is not a member, with or without an account, counts as a miss (`LOOKUP_MISSES_PER_HOUR`,\nas for `GET /api/v1/users/{username}/card`); past the misses such bans are refused until the\nhour ends. General rate-limit bucket.",
+        "description": "Bans `username` from the server: they are removed with their roles dropped, taken out of the\nserver's voice channels, and blocked from rejoining until unbanned. Works on non-members too.\n`duration_secs` (60 seconds to two years) ends the ban by itself; without it the ban holds\nuntil someone lifts it. `reason` (at most 300 characters) is kept with the ban and in the\naudit log. `purge_hours` (0 to 168) also deletes the messages the user sent in that many\nhours before now, in the background: one bulk delete job of yours per channel and thread,\nonly where you may delete that user's messages. `purge_skipped` and `purge_busy` count the\nplaces left alone.\nBanning someone already banned replaces the ban's end and reason. Requires the Ban server\npermission (8589934592), and you must rank above the target as for a kick. Banning a\nmember posts a `leave` system message like leaving does (no reason shown). Emits\n`member_kicked` (with `banned: true`) to the server and the user when they were a member,\notherwise `server_banned` to the user. A name with no account is banned like an account that\nis not a member (the same answer), so it applies if the name is ever taken. A ban of someone\nwho is not a member, with or without an account, counts as a miss (`LOOKUP_MISSES_PER_HOUR`,\nas for `GET /api/v1/users/{username}/card`); past the misses such bans are refused until the\nhour ends. General rate-limit bucket.",
         "operationId": "ban_member",
         "parameters": [
           {
@@ -21348,7 +21348,7 @@
             }
           },
           "403": {
-            "description": "Missing the Kick permission, or you do not rank above the user (`You can't moderate this member`)",
+            "description": "Missing the Ban permission, or you do not rank above the user (`You can't moderate this member`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -21411,7 +21411,7 @@
           "Moderation"
         ],
         "summary": "Unban a user",
-        "description": "Lifts a ban so the user may join again. Requires the Kick server permission. Emits no\nWebSocket event. General rate-limit bucket.",
+        "description": "Lifts a ban so the user may join again. Requires the Ban server permission and, once the\nserver's role order is confirmed, a rank at least that of the member who set the ban, as\nthey rank now (anyone may lift a ban set by someone who is no longer a member). Emits no\nWebSocket event. General rate-limit bucket.",
         "operationId": "unban_member",
         "parameters": [
           {
@@ -21474,7 +21474,7 @@
             }
           },
           "403": {
-            "description": "Missing the Kick permission",
+            "description": "Missing the Ban permission, or the member who set the ban ranks above you (`You can't lift this ban`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23311,7 +23311,7 @@
           "Members"
         ],
         "summary": "List server members",
-        "description": "Returns members as pages of `limit` (default and max 50): online members first, then offline\nones, each alphabetical by username. Page with `cursor` from the `X-Next-Cursor` response header\n(or the legacy `offset`). With `q` (username prefix) and/or `admins=1` it returns matching\nmembers alphabetically, paged by `cursor` only. With `role` and `top_hoisted=1`, or with\n`unhoisted=1`, it returns the members of one group of the member list (see `Role.hoist`)\nalphabetically, paged by `cursor` only. With `q` and `suggest=1` it returns the\nmembers `GET /api/v1/servers/{name}/mentions` suggests (mention autocomplete). With\n`usernames` it returns just those users that are members, alphabetical and unpaged.\n\nSigned-in users may call it, and guests when guest access is on. Banned users get 403. On a\npassword-protected server signed-in callers must be members and guests need a valid\n`X-Guest-Grant`; everyone else gets the same 404 as for a server that does not exist. A\nserver whose `members_visible` is off lists its members only to its members and instance\nstaff: everyone else gets an empty list in every mode.\n\nThe member list itself needs the site's `member_lists` switch on, the server's\n`hide_members` off and View members (34359738368) held, in `channel_id` when given; members\nwith Manage server, Manage roles or Kick and ban, and instance staff, get it regardless of the\nserver and its permissions. Without it the caller gets 403, `suggest` an empty list, and\n`usernames` only the members who wrote a message the caller can read, all shown offline.\nEach call takes one of the caller's `list` lookups (`LOOKUP_LIST_PER_MINUTE`, 120 a minute\nby default), or with `suggest` one of its `typeahead` lookups\n(`LOOKUP_TYPEAHEAD_PER_MINUTE`, 300 a minute), counted per account, or per client address\nwithout one. General rate-limit bucket.",
+        "description": "Returns members as pages of `limit` (default and max 50): online members first, then offline\nones, each alphabetical by username. Page with `cursor` from the `X-Next-Cursor` response header\n(or the legacy `offset`). With `q` (username prefix) and/or `admins=1` it returns matching\nmembers alphabetically, paged by `cursor` only. With `role` and `top_hoisted=1`, or with\n`unhoisted=1`, it returns the members of one group of the member list (see `Role.hoist`)\nalphabetically, paged by `cursor` only. With `q` and `suggest=1` it returns the\nmembers `GET /api/v1/servers/{name}/mentions` suggests (mention autocomplete). With\n`usernames` it returns just those users that are members, alphabetical and unpaged.\n\nSigned-in users may call it, and guests when guest access is on. Banned users get 403. On a\npassword-protected server signed-in callers must be members and guests need a valid\n`X-Guest-Grant`; everyone else gets the same 404 as for a server that does not exist. A\nserver whose `members_visible` is off lists its members only to its members and instance\nstaff: everyone else gets an empty list in every mode.\n\nThe member list itself needs the site's `member_lists` switch on, the server's\n`hide_members` off and View members (34359738368) held, in `channel_id` when given; members\nwith Manage server, Manage roles, Kick or Ban, and instance staff, get it regardless of the\nserver and its permissions. Without it the caller gets 403, `suggest` an empty list, and\n`usernames` only the members who wrote a message the caller can read, all shown offline.\nEach call takes one of the caller's `list` lookups (`LOOKUP_LIST_PER_MINUTE`, 120 a minute\nby default), or with `suggest` one of its `typeahead` lookups\n(`LOOKUP_TYPEAHEAD_PER_MINUTE`, 300 a minute), counted per account, or per client address\nwithout one. General rate-limit bucket.",
         "operationId": "list_members",
         "parameters": [
           {
@@ -43808,13 +43808,18 @@
           {
             "type": "object",
             "required": [
-              "banned_at"
+              "banned_at",
+              "can_unban"
             ],
             "properties": {
               "banned_at": {
                 "type": "integer",
                 "format": "int64",
                 "description": "When the ban was created, Unix seconds."
+              },
+              "can_unban": {
+                "type": "boolean",
+                "description": "Whether you may lift it: the member who set it does not rank above you."
               },
               "expires_at": {
                 "type": [
@@ -44358,7 +44363,7 @@
               "boolean",
               "null"
             ],
-            "description": "\"Allow members to view the member list\" off (`true`): only members with Manage server,\nManage roles or Kick and ban, and instance staff, get the member list, presence and\nmention suggestions; `false` (the default) leaves it to View members. Omit to leave it\nunchanged."
+            "description": "\"Allow members to view the member list\" off (`true`): only members with Manage server,\nManage roles, Kick or Ban, and instance staff, get the member list, presence and\nmention suggestions; `false` (the default) leaves it to View members. Omit to leave it\nunchanged."
           },
           "icon_kind": {
             "oneOf": [

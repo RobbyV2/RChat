@@ -54,7 +54,7 @@ describe('permission diffs', () => {
       removed: [],
     })
     expect(diffOf(Perm.Kick + Perm.PinMessages, 0n, items).removed).toEqual([
-      'Kick and ban',
+      'Kick',
       'Pin messages',
     ])
     expect(bitNames(0n, items)).toEqual([])
@@ -62,7 +62,7 @@ describe('permission diffs', () => {
 
   test('a stored diff is read defensively', () => {
     expect(permsDiffOf({ added: ['Kick'], removed: ['Unknown'] }, permItems(HOSTED))).toEqual({
-      added: ['Kick and ban'],
+      added: ['Kick'],
       removed: ['Unknown'],
     })
     expect(permsDiffOf({ added: ['A', 7, null], removed: 'B' })).toEqual({
@@ -92,7 +92,7 @@ describe('permission diffs', () => {
     } as unknown as AuditEntry
     expect(factsOf(entry)).toEqual([
       ['Reason', 'Mods moderate'],
-      ['Permissions added', 'Kick and ban, Manage roles'],
+      ['Permissions added', 'Kick, Manage roles'],
     ])
   })
 })

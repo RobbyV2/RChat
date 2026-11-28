@@ -3,7 +3,6 @@ import { bytesOf, canonical, isInt } from '../canonical'
 import { AGREED, LOCAL, type Agreed, type Local } from '../limits'
 import type { EvalResult, Facts, FactsQ } from './facts'
 import {
-  atLeast,
   bit,
   channelMask,
   checkBitsEdit,
@@ -14,6 +13,7 @@ import {
   mayAssign,
   mayModerate,
   mayUnassign,
+  mayUnban,
   outranks as above,
   toWire,
   type Actor,
@@ -438,7 +438,7 @@ export function authCore(e: AclEv, x: AuthCtx, rules = rulesOf(x.rules)): boolea
       return (
         isMem &&
         has(BAN) &&
-        (Fr.effBanK.get(c.to) ?? []).every(kb => atLeast(tiered(x.me), tiered(kb)))
+        (Fr.effBanK.get(c.to) ?? []).every(kb => mayUnban(tiered(x.me), tiered(kb)))
       )
     case 'timeout':
       if (!atNext(Fr.rules)) return isMem

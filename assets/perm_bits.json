@@ -28,7 +28,7 @@
   {
     "everyone": false,
     "hosted": "live",
-    "label": "Kick and ban",
+    "label": "Kick",
     "name": "Kick",
     "p2p": {
       "since": 2,
@@ -402,8 +402,8 @@
   },
   {
     "everyone": false,
-    "hosted": "reserved",
-    "label": "Ban members",
+    "hosted": "live",
+    "label": "Ban",
     "name": "BanMembers",
     "p2p": {
       "since": 2,

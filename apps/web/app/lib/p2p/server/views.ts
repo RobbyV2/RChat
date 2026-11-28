@@ -1,7 +1,7 @@
 import { shownEmbeds } from '../../rich_embeds'
 import { embedsShow } from '../acl/rules'
 import { withAlts } from '../../alt_text'
-import { atLeast, outranks as above } from '../../perms'
+import { mayUnban, outranks as above } from '../../perms'
 import {
   textOnlyRules,
   everyoneSees,
@@ -179,7 +179,7 @@ export function serverView(
         m.m === 'ban' &&
         banner &&
         !!meRank &&
-        (!m.banRank || atLeast(tiered(meRank), tiered(m.banRank))),
+        (!m.banRank || mayUnban(tiered(meRank), tiered(m.banRank))),
       ...(m.m === 'ban' && m.banUntil !== undefined
         ? {
             banUntil: m.banUntil,

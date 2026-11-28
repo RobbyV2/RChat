@@ -7,6 +7,7 @@ import { Perm } from './types'
 // Any of these opens the member search.
 export const MEMBER_SEARCH_PERMS = [
   Perm.Kick,
+  Perm.BanMembers,
   Perm.TimeoutMembers,
   Perm.ManageRoles,
   Perm.AssignRoles,

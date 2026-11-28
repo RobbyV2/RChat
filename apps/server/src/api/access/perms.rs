@@ -9,6 +9,7 @@ use sqlx::any::AnyRow;
 use crate::db::Db;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(i64)]
 pub enum Perm {
     ManageChannels = 1,
     DeleteMessages = 2,
@@ -27,6 +28,7 @@ pub enum Perm {
     ManageProfiles = 65536,
     PinMessages = 1 << 29,
     BypassSlowmode = 1 << 30,
+    BanMembers = 1 << 33,
 }
 
 impl Perm {
@@ -50,6 +52,7 @@ impl Perm {
             Perm::ManageProfiles => "ManageProfiles",
             Perm::PinMessages => "PinMessages",
             Perm::BypassSlowmode => "BypassSlowmode",
+            Perm::BanMembers => "BanMembers",
         }
     }
 }
@@ -546,6 +549,7 @@ mod tests {
             Perm::ManageProfiles,
             Perm::PinMessages,
             Perm::BypassSlowmode,
+            Perm::BanMembers,
         ];
         for perm in all {
             let name = format!("{perm:?}");
@@ -562,7 +566,7 @@ mod tests {
     #[test]
     fn stored_masks_keep_the_gated_management_bits() {
         let split = Perm::PinMessages as i64 | Perm::BypassSlowmode as i64;
-        assert_eq!(ALL_PERMS, PRE_SPLIT_PERMS | split);
+        assert_eq!(ALL_PERMS, PRE_SPLIT_PERMS | split | Perm::BanMembers as i64);
         assert_eq!(perm_bits(true, 0, 5), ALL_PERMS);
         assert_eq!(perm_bits(true, 4 | 1024 | 1 << 17, 1), 4);
         assert_eq!(perm_bits(false, 4, 1 | 2048 | 1 << 29), 1 | 1 << 29);

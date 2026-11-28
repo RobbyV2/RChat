@@ -204,9 +204,10 @@ export const profileActions = ({
   if (inServer) {
     const over = canModerate(perms, siteAdmin, targetPerms, order)
     const kick = hasPerm(perms, Perm.Kick) && !self && over
+    const ban = hasPerm(perms, Perm.BanMembers) && !self && over
     const admins = hasPerm(perms, Perm.ManageAdmins)
     if (kick && member) out.push('kick')
-    if (kick) out.push('server_ban')
+    if (ban) out.push('server_ban')
     if (member && !self && hasPerm(perms, Perm.TimeoutMembers) && over)
       out.push(...(timedOut ? (['timeout', 'untimeout'] as const) : (['timeout'] as const)))
     if (profiles && member && !self && hasPerm(perms, Perm.ManageProfiles) && over)

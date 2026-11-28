@@ -72,7 +72,7 @@ const hosted = (account: AccountSession, server: string): Bans => {
                 ends: b.expires_at ? b.expires_at * 1000 : null,
                 lapses: false,
                 reason: b.reason ?? null,
-                unban: true,
+                unban: b.can_unban,
               })),
               more: cache.hasMore ?? false,
               note: null,

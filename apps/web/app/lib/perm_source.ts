@@ -73,8 +73,6 @@ const HOSTED_TEXT: Record<string, { label?: string; hint?: string }> = {
 }
 const P2P_TEXT: Record<string, { label?: string; hint?: string }> = {
   DeleteMessages: { hint: "Delete and pin others' messages" },
-  Kick: { label: 'Kick' },
-  BanMembers: { label: 'Ban' },
   ManageServer: { hint: 'Rename the server and change its settings' },
   ManageRoles: { hint: 'Make, change and give roles below their own' },
   CreateInvites: { label: 'Invite', hint: 'Invite people and make invite codes' },

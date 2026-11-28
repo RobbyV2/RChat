@@ -3,8 +3,9 @@ use crate::masks::VIEW_MEMBERS;
 use crate::registry::value;
 
 /// The server bits that see the member list whatever the server or its roles say: Manage
-/// server, Manage roles, and Kick and ban.
-pub const MODERATE: Mask = value("ManageServer") | value("ManageRoles") | value("Kick");
+/// server, Manage roles, Kick and Ban.
+pub const MODERATE: Mask =
+    value("ManageServer") | value("ManageRoles") | value("Kick") | value("BanMembers");
 
 /// Who asks to see a server's member list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

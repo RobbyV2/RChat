@@ -57,6 +57,7 @@ export interface PermsModule {
   perms_outranks(...ranks: [...RankArgs, ...RankArgs]): boolean
   perms_at_least(...ranks: [...RankArgs, ...RankArgs]): boolean
   perms_may_moderate(...args: [...RankArgs, number, ...RankArgs, number, number, boolean]): boolean
+  perms_may_unban(...ranks: [...RankArgs, ...RankArgs]): boolean
   perms_manages_role(...args: [...RankArgs, number, ...RankArgs, number]): boolean
   perms_may_assign(
     ...args: [
@@ -362,6 +363,9 @@ const rankArgs = (r: Rank): RankArgs => [
 
 export const outranks = (a: Rank, b: Rank) => rules().perms_outranks(...rankArgs(a), ...rankArgs(b))
 export const atLeast = (a: Rank, b: Rank) => rules().perms_at_least(...rankArgs(a), ...rankArgs(b))
+// Whether `a` may lift a ban set by someone who ranks `banner` now.
+export const mayUnban = (a: Rank, banner: Rank) =>
+  rules().perms_may_unban(...rankArgs(a), ...rankArgs(banner))
 
 export const mayModerate = (a: Actor, t: Actor, need: bigint, guard: boolean) =>
   rules().perms_may_moderate(

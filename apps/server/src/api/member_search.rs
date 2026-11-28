@@ -33,6 +33,7 @@ const CHUNK_MAX: usize = 500;
 
 /// Any of these lets a member search the member list with filters.
 pub const SEARCH_PERMS: i64 = Perm::Kick as i64
+    | Perm::BanMembers as i64
     | Perm::TimeoutMembers as i64
     | Perm::ManageRoles as i64
     | Perm::AssignRoles as i64

@@ -83,7 +83,7 @@ pub const BITS: &[Bit] = &[
     ),
     bit(
         "Kick",
-        "Kick and ban",
+        "Kick",
         1 << 2,
         Server,
         false,
@@ -362,11 +362,11 @@ pub const BITS: &[Bit] = &[
     ),
     bit(
         "BanMembers",
-        "Ban members",
+        "Ban",
         1 << 33,
         Server,
         false,
-        Reserved,
+        Live,
         wire(32, Live, 2),
     ),
     bit(

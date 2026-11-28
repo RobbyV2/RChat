@@ -31,7 +31,7 @@ fn view_members_is_a_base_channel_bit_everyone_holds() {
     assert_ne!(TIMED_OUT_KEEP & VIEW_MEMBERS, 0);
     assert_eq!(
         MODERATE,
-        value("ManageServer") | value("ManageRoles") | value("Kick")
+        value("ManageServer") | value("ManageRoles") | value("Kick") | value("BanMembers")
     );
 }
 
