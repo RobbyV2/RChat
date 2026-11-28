@@ -16,7 +16,7 @@ use crate::api::join_modes::{join_mode_of, legacy_mode};
 use crate::api::policy::ServerJoining;
 use crate::api::profiles::ProfilesMode;
 use crate::api::{ApiError, Channel, ServerSummaryLite, header_grants, staff_audit};
-use crate::db::{ChannelKind, Db, LIVE_AUTHOR, LIVE_DM, MediaKind, User, now, pool_key};
+use crate::db::{ChannelKind, Db, LIVE_AUTHOR, MediaKind, User, now, pool_key};
 use crate::limits::Limits;
 use crate::limits::bucket::{Keyed, Policy};
 use crate::ws::UserScope;
@@ -2450,23 +2450,8 @@ fn not_root() -> ApiError {
     ApiError::invalid("Threads only start on top-level messages", "thread_root_id")
 }
 
-async fn dm_pair(db: &Db, id: i64, live: bool) -> sqlx::Result<Option<Vec<String>>> {
-    let sql = match live {
-        true => format!("SELECT user_a, user_b FROM dms WHERE id = $1 AND {LIVE_DM}"),
-        false => "SELECT user_a, user_b FROM dms WHERE id = $1".to_string(),
-    };
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
-    match row {
-        Some(r) => Ok(Some(vec![r.try_get(0)?, r.try_get(1)?])),
-        None => Ok(None),
-    }
-}
-
 pub async fn resolve_dm(db: &Db, id: i64, user: &User) -> Result<DmAccess, ApiError> {
-    match dm_pair(db, id, true).await? {
+    match crate::db::dms::pair(db, id, true).await? {
         Some(users) if users.contains(&user.username) => Ok(DmAccess {
             id,
             users,
@@ -2613,7 +2598,9 @@ pub async fn resolve_message_for(
             Some(channel)
         }
         (None, Some(did)) => {
-            let users = dm_pair(db, did, false).await?.ok_or_else(not_found)?;
+            let users = crate::db::dms::pair(db, did, false)
+                .await?
+                .ok_or_else(not_found)?;
             if !viewer.is_some_and(|u| users.contains(&u.username)) {
                 return Err(not_found());
             }
@@ -2645,7 +2632,7 @@ pub async fn staff_message(
                 .map(|r| r.try_get(0))
                 .transpose()?;
         }
-        (None, Some(did)) => scope.dm_users = dm_pair(db, did, false).await?,
+        (None, Some(did)) => scope.dm_users = crate::db::dms::pair(db, did, false).await?,
         (None, None) => {}
     }
     Ok(StaffMessage { scope })
@@ -3966,10 +3953,12 @@ pub(crate) async fn ws_dm_users(
     dm_id: i64,
     user: &str,
 ) -> sqlx::Result<Option<(String, String)>> {
-    Ok(match dm_pair(db, dm_id, true).await?.as_deref() {
-        Some([a, b]) if a == user || b == user => Some((a.clone(), b.clone())),
-        _ => None,
-    })
+    Ok(
+        match crate::db::dms::pair(db, dm_id, true).await?.as_deref() {
+            Some([a, b]) if a == user || b == user => Some((a.clone(), b.clone())),
+            _ => None,
+        },
+    )
 }
 
 /// `p2p_peer`: the live P2P attachment of message `message_id`, with columns media_id,

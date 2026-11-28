@@ -2,6 +2,7 @@ pub mod backup;
 mod channel_index;
 pub mod cli;
 pub(crate) mod content;
+pub(crate) mod dms;
 mod indexes;
 pub(crate) mod messages;
 mod migrate;
@@ -318,8 +319,6 @@ pub const BUILTIN_SERVER: &str = "rchat";
 pub const BUILTIN_STATE: &str = "builtin_server";
 
 pub const NO_PERMANENT_HASH: &str = "!none";
-
-pub const LIVE_DM: &str = "NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username IN (user_a, user_b) AND pu.password_hash = '!purging')";
 
 pub const LIVE_AUTHOR: &str = "NOT EXISTS(SELECT 1 FROM users pu WHERE pu.username = m.author AND pu.password_hash = '!purging')";
 

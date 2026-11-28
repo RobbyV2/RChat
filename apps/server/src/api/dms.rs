@@ -17,7 +17,7 @@ use crate::api::{
     ApiError, ApiErrorBody, Authed, DmSummary, OkResp, Paged, cursor_int, decode_cursor,
     encode_cursor, ok, page_bounds, placeholders, split_list, user_from, user_refs,
 };
-use crate::db::{Db, LIVE_DM, User, get_user, is_sqlite};
+use crate::db::{Db, User, get_user, is_sqlite};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -389,15 +389,7 @@ pub(crate) async fn dms_by_ids(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let sql = format!(
-        "SELECT id, user_a, user_b, last_message_id, CASE WHEN user_a = $1 THEN closed_a ELSE closed_b END FROM dms WHERE (user_a = $1 OR user_b = $1) AND id IN ({}) AND {LIVE_DM} ORDER BY CASE WHEN user_a = user_b THEN 0 ELSE 1 END, last_message_id DESC, id DESC",
-        placeholders(2, ids.len())
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(viewer);
-    for id in ids {
-        query = query.bind(*id);
-    }
-    let rows = query.fetch_all(db).await?;
+    let rows = crate::db::dms::of_viewer(db, viewer, ids).await?;
     summaries(db, viewer, &rows, Some(4)).await
 }
 
