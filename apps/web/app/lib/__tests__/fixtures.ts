@@ -159,6 +159,8 @@ export const serverDetail = (name: string, over: Partial<ServerDetail> = {}): Se
     display_name: name,
     creator: null,
     has_password: false,
+    join_mode: 'name',
+    listed: true,
     banner_color: null,
     name_color: null,
     channels: [],

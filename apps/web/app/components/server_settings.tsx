@@ -1,13 +1,11 @@
 'use client'
-import { ask, asked, sendTo } from '../lib/asks'
-import { Loaded, useAccountSource } from './loaded'
+import { ask, sendTo } from '../lib/asks'
 
-import { BanList } from './ban_list'
-import { DepartureSection } from './departure_section'
+import { sharedSection } from './settings_sections'
 import { OverviewSection } from './overview_section'
 import { MemberSearchSection } from './member_search_section'
 import { personName, notAName } from '../lib/names'
-import { Name, NameInput } from './name'
+import { Name } from './name'
 import { ViewActorTag } from './view_actor'
 import { ServerStorage } from './server_storage'
 import { useAccount } from '../lib/client/react'
@@ -61,11 +59,8 @@ import {
   roleEditBlock,
   rolePerms,
 } from '../lib/rules'
-import { codeUrl, inviteUrl, sharedByCode } from '../lib/invite'
-import { sharing } from '../lib/platform'
 import { goingPublic, protectedDetail, publicDetail } from '../lib/joining'
 import { readableNow, type PublicRead } from '../lib/public_reading'
-import { parseMembersVisible } from '../lib/profile_choice'
 import { enterKey } from '../lib/keys'
 import { hasBit } from '../lib/perms'
 import { ALL_PERMS, Perm, hasPerm } from '../lib/types'
@@ -87,19 +82,13 @@ import {
   RoleNameForm,
   SlowmodeField,
 } from './settings_fields'
-import {
-  GuestParticipation,
-  MemberListSwitch,
-  ServerAccessSection,
-  passwordName,
-} from './server_access'
+import { passwordName } from './server_access'
 import { MEMBER_SEARCH_PERMS } from '../lib/member_filters'
 import { WidgetSettings } from './widget_settings'
 import { HostedRules } from './perm_dialog'
 import { MemberSearchField, useMemberSearch } from './member_search'
 import { ServerColorsField } from './server_colors_field'
-import { SystemMessagesSection } from './system_messages'
-import { PlaceProvider, useHostedServer } from '../lib/place/react'
+import { PlaceProvider } from '../lib/place/react'
 import { ProfilesModeField } from './server_profile_dialog'
 import { useShownMembers } from './shown_user'
 import { ServerUploadExpiry } from './upload_expiry'
@@ -114,11 +103,6 @@ import { ServerSettingsPage } from './server_settings_page'
 import { HostedServer } from '../lib/place/place'
 import { type ServerSettingsSection } from '../lib/server_settings_sections'
 import { Button, IconButton } from './controls'
-
-function HostedSystemMessages({ server }: { server: string }) {
-  const place = useHostedServer(server)
-  return place && <SystemMessagesSection place={place} />
-}
 
 function LockedNote() {
   return (
@@ -854,170 +838,6 @@ export function ServerAppearance({
 
 // The About section for a hosted server.
 
-function StandingInvite({ server, manage }: { server: string; manage: boolean }) {
-  const { shareOrigin } = useAccount()
-  const mode = useStore(s => s.servers[server]?.join_mode)
-  const [load, source] = useAccountSource(
-    () =>
-      asked(ask.standingInvite(server), invite =>
-        invite ? codeUrl(invite.code, shareOrigin) : null
-      ),
-    [server, mode, shareOrigin]
-  )
-  return (
-    <>
-      <p className={sectionCls}>Invite link</p>
-      <Loaded load={load} skeleton={null} what="the invite link">
-        {link => (
-          <StandingLink
-            server={server}
-            manage={manage}
-            link={link}
-            onChange={next => source.change(() => next)}
-          />
-        )}
-      </Loaded>
-    </>
-  )
-}
-
-function StandingLink({
-  server,
-  manage,
-  link,
-  onChange,
-}: {
-  server: string
-  manage: boolean
-  link: string | null
-  onChange: (link: string | null) => void
-}) {
-  const account = useAccount()
-  const { shareOrigin } = account
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const askConfirm = useStore(s => s.askConfirm)
-  const change = async (remove: boolean) => {
-    setBusy(true)
-    setError(null)
-    setCopied(false)
-    try {
-      if (remove) {
-        await sendTo(account, ask.revokeInvite(server))
-        onChange(null)
-      } else {
-        const invite = await sendTo(account, ask.renewInvite(server))
-        onChange(codeUrl(invite.code, shareOrigin))
-      }
-    } catch (err) {
-      setError(errorText(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const request = (remove: boolean) => {
-    if (!link) return void change(false)
-    askConfirm({
-      title: remove ? 'Revoke invite link' : 'Replace invite link',
-      body: 'The current link will stop working. Members who used it stay.',
-      confirm: remove ? 'Revoke' : 'Replace',
-      action: () => void change(remove),
-    })
-  }
-  return (
-    <Stack gap="xs">
-      {link && <input readOnly value={link} aria-label="Invite link" className={fieldCls} />}
-      <Row gap="sm" wrap>
-        {link && (
-          <Button
-            onClick={() =>
-              void sharing()
-                .copyText(link)
-                .then(ok => {
-                  if (ok) setCopied(true)
-                  else setError("Couldn't copy the link.")
-                })
-            }
-          >
-            {copied ? 'Copied' : 'Copy link'}
-          </Button>
-        )}
-        {manage && (
-          <Button disabled={busy} onClick={() => request(false)}>
-            {link ? 'Replace link' : 'Create invite link'}
-          </Button>
-        )}
-        {manage && link && (
-          <Button variant="danger" disabled={busy} onClick={() => request(true)}>
-            Revoke link
-          </Button>
-        )}
-      </Row>
-      <FieldError message={error} />
-    </Stack>
-  )
-}
-
-function InviteLinkField({ server, hasPassword }: { server: string; hasPassword: boolean }) {
-  const [password, setPassword] = useState('')
-  const [copied, setCopied] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const { shareOrigin } = useAccount()
-  const link = inviteUrl(server, hasPassword ? password : null, shareOrigin)
-  const withPassword = hasPassword && password.trim() !== ''
-  return (
-    <>
-      <p className={sectionCls}>Invite</p>
-      <Stack gap="xs">
-        <Row gap="sm" align="stretch">
-          <NameInput
-            readOnly
-            value={link}
-            aria-label="Invite link"
-            onFocus={e => e.currentTarget.select()}
-            className={`${fieldCls} text-on-surface-variant`}
-          />
-          <Button
-            variant="filled"
-            size="md"
-            onClick={() => {
-              setError(null)
-              void sharing()
-                .copyText(link)
-                .then(ok => {
-                  if (ok) setCopied(link)
-                  else setError("Couldn't copy the link.")
-                })
-            }}
-          >
-            {copied === link ? 'Copied' : 'Copy'}
-          </Button>
-        </Row>
-        <FieldError message={error} />
-        {hasPassword && (
-          <input
-            type="password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            placeholder="Server password (optional)"
-            autoComplete="off"
-            aria-label="Include the server password in the link"
-            className={`${fieldCls} w-full`}
-          />
-        )}
-        <p className="text-xs text-on-surface-variant">
-          {withPassword
-            ? 'Anyone with this link joins without typing the password.'
-            : hasPassword
-              ? 'People with this link are asked for the password. Type it above to include it in the link.'
-              : 'Paste this link in a chat to show an invite card.'}
-        </p>
-      </Stack>
-    </>
-  )
-}
-
 export function AdminPermsEditor({
   server,
   username,
@@ -1232,10 +1052,8 @@ function Settings({ server, section }: { server: string; section: ServerSettings
   const openDialog = useStore(s => s.openDialog)
   const [editingAdmin, setEditingAdmin] = useState<string | null>(null)
   const [q, setQ] = useState('')
-  const canSettings = hasPerm(perms, Perm.ManageServer)
   // Member rows lead with the name the server shows, the username after it.
   const shownOf = useShownMembers(server)
-  const canInvites = hasPerm(perms, Perm.ManageInvites)
   const canAssign = hasPerm(perms, Perm.AssignRoles)
   const canAdmin = hasPerm(perms, Perm.ManageAdmins)
   const canSearch = hasBit(perms, MEMBER_SEARCH_PERMS)
@@ -1310,17 +1128,7 @@ function Settings({ server, section }: { server: string; section: ServerSettings
     </Surface>
   )
 
-  const body: Record<ServerSettingsSection, () => ReactNode> = {
-    invites: () => (
-      <>
-        {!sharedByCode(detail.join_mode) && (
-          <InviteLinkField server={server} hasPassword={detail.has_password} />
-        )}
-        {(sharedByCode(detail.join_mode) || (canInvites && detail.has_password)) && (
-          <StandingInvite key={server} server={server} manage={canInvites} />
-        )}
-      </>
-    ),
+  const body: Partial<Record<ServerSettingsSection, () => ReactNode>> = {
     overview: () => (
       <>
         <OverviewSection place={HostedServer.open(acct, server)} />
@@ -1329,29 +1137,8 @@ function Settings({ server, section }: { server: string; section: ServerSettings
       </>
     ),
     widgets: () => <WidgetSettings server={server} channels={detail.channels} />,
-    messages: () => <HostedSystemMessages server={server} />,
     uploads: () => <ServerUploadExpiry server={server} />,
     profiles: () => <ServerProfilesSetting server={server} />,
-    access: () =>
-      server === 'rchat' ? (
-        <>
-          {canSettings && typeof detail.hide_members === 'boolean' && (
-            <MemberListSwitch server={server} hide={detail.hide_members} />
-          )}
-          <GuestParticipation server={server} />
-        </>
-      ) : (
-        <ServerAccessSection
-          canSettings={canSettings}
-          canInvites={canInvites}
-          server={server}
-          hasPassword={detail.has_password}
-          canRemove={hasPerm(perms, Perm.Kick)}
-          publicRead={detail.public_read ?? null}
-          membersVisible={parseMembersVisible(detail.members_visible)}
-          hideMembers={typeof detail.hide_members === 'boolean' ? detail.hide_members : null}
-        />
-      ),
     roles: () => (
       <RolesEditor
         server={server}
@@ -1482,7 +1269,6 @@ function Settings({ server, section }: { server: string; section: ServerSettings
         )}
       </>
     ),
-    bans: () => <BanList place={HostedServer.open(acct, server)} />,
     integrations: () => (
       <>
         <Row gap="md" wrap>
@@ -1504,13 +1290,16 @@ function Settings({ server, section }: { server: string; section: ServerSettings
         </Row>
       </>
     ),
-    delete: () => <DepartureSection place={HostedServer.open(acct, server)} />,
   }
   return (
     <PlaceProvider place={HostedServer.open(acct, server)}>
       <ServerSettingsPage
         first={section}
-        render={id => (id in body ? body[id as ServerSettingsSection]() : null)}
+        render={id =>
+          sharedSection(HostedServer.open(acct, server), id) ??
+          body[id as ServerSettingsSection]?.() ??
+          null
+        }
         actor={<ViewActorTag header />}
       />
     </PlaceProvider>

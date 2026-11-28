@@ -4,7 +4,6 @@ import { useState, type ReactNode } from 'react'
 import {
   Ban,
   Hash,
-  History,
   IdCard,
   KeyRound,
   LayoutDashboard,
@@ -37,7 +36,6 @@ const ICONS: Record<ServerSettingsSection | RoomSettingsSection, LucideIcon> = {
   access: KeyRound,
   roles: Shield,
   channels: Hash,
-  history: History,
   members: Users,
   bans: Ban,
   integrations: Webhook,

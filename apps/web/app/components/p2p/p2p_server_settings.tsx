@@ -25,13 +25,10 @@ import { StorageSettings } from '../storage_settings'
 import { deviceKeyNote, p2pSeal, storeRegister } from '../../lib/sealing'
 import { inShell } from '../../lib/platform'
 import { MemberAvatar } from './p2p_badge'
-import { InviteList } from '../invite_dialog'
-import { JoinModeField } from '../join_mode_field'
 import { ServerColorsField } from '../server_colors_field'
 import { ServerNotices } from './p2p_server_flows'
 import { SettingSwitch } from '../settings_fields'
-import { SystemMessagesSection } from '../system_messages'
-import { PlaceProvider, useP2pRoom } from '../../lib/place/react'
+import { PlaceProvider } from '../../lib/place/react'
 import { P2pRoom } from '../../lib/place/place'
 import { ServerProfilesMode } from './p2p_server_profile'
 import { ChannelAccess, RolesTab } from './p2p_server_roles'
@@ -50,8 +47,7 @@ import type { LogPage } from '../../lib/p2p/server/modlog'
 import { usePermissionRules } from '../use_permission_rules'
 import { time } from '../../lib/platform/time'
 import { Button, IconButton } from '../controls'
-import { BanList } from '../ban_list'
-import { DepartureSection } from '../departure_section'
+import { sharedSection } from '../settings_sections'
 import { OverviewSection } from '../overview_section'
 import { MemberSearchSection } from '../member_search_section'
 import { P2pChannelMemberList, P2pMemberListSettings } from './p2p_member_list'
@@ -432,51 +428,6 @@ function Channels({ v }: { v: ServerView }) {
   )
 }
 
-function System({ room }: { room: string }) {
-  const place = useP2pRoom(room)
-  return place && <SystemMessagesSection place={place} />
-}
-
-function History({ v }: { v: ServerView }) {
-  const identity = useP2pApp()!
-  const { p2pServer } = identity
-
-  const edit = can(v, P.ManageServer)
-  return (
-    <Stack gap="md">
-      {(
-        [
-          ['shared', 'Everything', 'New members get earlier messages from members who have them.'],
-          [
-            'joined',
-            'From when they joined',
-            'Members send new members only what came after their join.',
-          ],
-        ] as const
-      ).map(([vis, label, hint]) => (
-        <Surface as="label" key={vis} pad="md" tone="base" radius="lg">
-          <Row as="span" gap="md" align="baseline">
-            <input
-              type="radio"
-              name="p2p-history"
-              checked={v.history === vis}
-              disabled={!edit}
-              onChange={() => void p2pServer.setHistory(v.id, vis)}
-            />
-            <Stack as="span" gap="none">
-              <span className="text-sm font-medium">{label}</span>
-              <span className="text-xs text-on-surface-variant">{hint}</span>
-            </Stack>
-          </Row>
-        </Surface>
-      ))}
-      <Note>
-        Members keep to this. Anyone who is in the server can still pass on what they can read.
-      </Note>
-    </Stack>
-  )
-}
-
 // The server's moderation log: who changed what, to whom, why, and what changed, newest first.
 function ModerationLog({ v }: { v: ServerView }) {
   const identity = useP2pApp()!
@@ -599,23 +550,18 @@ function ModerationLog({ v }: { v: ServerView }) {
 
 function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string }) {
   const identity = useP2pApp()!
+  const place = P2pRoom.open(identity, room)
   return (
     <Surface pad="2xs" tone="plain" radius="none">
-      {tab === 'overview' && <Overview key={v.name} v={v} />}
-      {tab === 'roles' && <RolesTab v={v} />}
-      {tab === 'channels' && <Channels v={v} />}
-      {tab === 'invites' && (
-        <Stack gap="xl">
-          <JoinModeField place={P2pRoom.open(identity, room)} />
-          <InviteList place={P2pRoom.open(identity, room)} />
-        </Stack>
+      {sharedSection(place, tab) ?? (
+        <>
+          {tab === 'overview' && <Overview key={v.name} v={v} />}
+          {tab === 'roles' && <RolesTab v={v} />}
+          {tab === 'channels' && <Channels v={v} />}
+          {tab === 'members' && <MemberSearchSection place={place} />}
+          {tab === 'modlog' && <ModerationLog v={v} />}
+        </>
       )}
-      {tab === 'system' && <System room={room} />}
-      {tab === 'history' && <History v={v} />}
-      {tab === 'members' && <MemberSearchSection place={P2pRoom.open(identity, room)} />}
-      {tab === 'bans' && <BanList place={P2pRoom.open(identity, room)} />}
-      {tab === 'modlog' && <ModerationLog v={v} />}
-      {tab === 'leave' && <DepartureSection place={P2pRoom.open(identity, room)} />}
     </Surface>
   )
 }

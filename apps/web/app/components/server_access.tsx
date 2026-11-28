@@ -1,6 +1,6 @@
 'use client'
 
-import { ask, sendTo } from '../lib/asks'
+import { ask, asked, sendTo } from '../lib/asks'
 import { Name, NameInput } from './name'
 import { handleName, type Said, notAName, unnamed } from '../lib/names'
 import { useEffect, useId, useState } from 'react'
@@ -9,7 +9,7 @@ import { readLocal, writeLocal } from '../lib/instances'
 import { errorText, useStore } from '../lib/store'
 import { Loaded, useAccountSource } from './loaded'
 import { useAccount } from '../lib/client/react'
-import { inviteUrl } from '../lib/invite'
+import { codeUrl, inviteUrl, sharedByCode } from '../lib/invite'
 import { passwordDone, passwordPrompt } from '../lib/rules'
 import {
   choiceOf,
@@ -21,7 +21,13 @@ import {
   type PublicRead,
   type ReadingChoice,
 } from '../lib/public_reading'
-import { MEMBERS_VISIBLE_LABEL, membersVisibleLine } from '../lib/profile_choice'
+import {
+  MEMBERS_VISIBLE_LABEL,
+  membersVisibleLine,
+  parseMembersVisible,
+} from '../lib/profile_choice'
+import { serverAdminPerms } from '../lib/selectors'
+import { Perm, hasPerm } from '../lib/types'
 import { HIDE_MEMBERS_LABEL, SITE_OFF_LINE, hideMembersLine } from '../lib/member_list'
 import {
   ACTIVE_MAX,
@@ -60,9 +66,7 @@ import { SettingSwitch } from './settings_fields'
 import { GUEST_VOICE_OFF, GUEST_VOICE_ON } from '../lib/guest_voice'
 import { Button, IconButton } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
-import { JoinModeField } from './join_mode_field'
-import { HostedServer } from '../lib/place/place'
-import { Chips, Dialog, FieldError, fieldCls } from './ui'
+import { Chips, Dialog, FieldError, fieldCls, sectionCls } from './ui'
 import { time } from '../lib/platform/time'
 import { sharing } from '../lib/platform'
 import { useCopied } from '../lib/use_copied'
@@ -759,7 +763,6 @@ function AccessBody({
   return (
     <>
       <Stack gap="md">
-        {canSettings && <JoinModeField place={HostedServer.open(account, server)} />}
         {data.protected && (
           <>
             {closed && (
@@ -848,5 +851,216 @@ function AccessBody({
         />
       )}
     </>
+  )
+}
+
+function StandingInvite({ server, manage }: { server: string; manage: boolean }) {
+  const { shareOrigin } = useAccount()
+  const mode = useStore(s => s.servers[server]?.join_mode)
+  const [load, source] = useAccountSource(
+    () =>
+      asked(ask.standingInvite(server), invite =>
+        invite ? codeUrl(invite.code, shareOrigin) : null
+      ),
+    [server, mode, shareOrigin]
+  )
+  return (
+    <>
+      <p className={sectionCls}>Invite link</p>
+      <Loaded load={load} skeleton={null} what="the invite link">
+        {link => (
+          <StandingLink
+            server={server}
+            manage={manage}
+            link={link}
+            onChange={next => source.change(() => next)}
+          />
+        )}
+      </Loaded>
+    </>
+  )
+}
+
+function StandingLink({
+  server,
+  manage,
+  link,
+  onChange,
+}: {
+  server: string
+  manage: boolean
+  link: string | null
+  onChange: (link: string | null) => void
+}) {
+  const account = useAccount()
+  const { shareOrigin } = account
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const askConfirm = useStore(s => s.askConfirm)
+  const change = async (remove: boolean) => {
+    setBusy(true)
+    setError(null)
+    setCopied(false)
+    try {
+      if (remove) {
+        await sendTo(account, ask.revokeInvite(server))
+        onChange(null)
+      } else {
+        const invite = await sendTo(account, ask.renewInvite(server))
+        onChange(codeUrl(invite.code, shareOrigin))
+      }
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const request = (remove: boolean) => {
+    if (!link) return void change(false)
+    askConfirm({
+      title: remove ? 'Revoke invite link' : 'Replace invite link',
+      body: 'The current link will stop working. Members who used it stay.',
+      confirm: remove ? 'Revoke' : 'Replace',
+      action: () => void change(remove),
+    })
+  }
+  return (
+    <Stack gap="xs">
+      {link && <input readOnly value={link} aria-label="Invite link" className={fieldCls} />}
+      <Row gap="sm" wrap>
+        {link && (
+          <Button
+            onClick={() =>
+              void sharing()
+                .copyText(link)
+                .then(ok => {
+                  if (ok) setCopied(true)
+                  else setError("Couldn't copy the link.")
+                })
+            }
+          >
+            {copied ? 'Copied' : 'Copy link'}
+          </Button>
+        )}
+        {manage && (
+          <Button disabled={busy} onClick={() => request(false)}>
+            {link ? 'Replace link' : 'Create invite link'}
+          </Button>
+        )}
+        {manage && link && (
+          <Button variant="danger" disabled={busy} onClick={() => request(true)}>
+            Revoke link
+          </Button>
+        )}
+      </Row>
+      <FieldError message={error} />
+    </Stack>
+  )
+}
+
+function InviteLinkField({ server, hasPassword }: { server: string; hasPassword: boolean }) {
+  const [password, setPassword] = useState('')
+  const [copied, setCopied] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { shareOrigin } = useAccount()
+  const link = inviteUrl(server, hasPassword ? password : null, shareOrigin)
+  const withPassword = hasPassword && password.trim() !== ''
+  return (
+    <>
+      <p className={sectionCls}>Invite</p>
+      <Stack gap="xs">
+        <Row gap="sm" align="stretch">
+          <NameInput
+            readOnly
+            value={link}
+            aria-label="Invite link"
+            onFocus={e => e.currentTarget.select()}
+            className={`${fieldCls} text-on-surface-variant`}
+          />
+          <Button
+            variant="filled"
+            size="md"
+            onClick={() => {
+              setError(null)
+              void sharing()
+                .copyText(link)
+                .then(ok => {
+                  if (ok) setCopied(link)
+                  else setError("Couldn't copy the link.")
+                })
+            }}
+          >
+            {copied === link ? 'Copied' : 'Copy'}
+          </Button>
+        </Row>
+        <FieldError message={error} />
+        {hasPassword && (
+          <input
+            type="password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+            placeholder="Server password (optional)"
+            autoComplete="off"
+            aria-label="Include the server password in the link"
+            className={`${fieldCls} w-full`}
+          />
+        )}
+        <p className="text-xs text-on-surface-variant">
+          {withPassword
+            ? 'Anyone with this link joins without typing the password.'
+            : hasPassword
+              ? 'People with this link are asked for the password. Type it above to include it in the link.'
+              : 'Paste this link in a chat to show an invite card.'}
+        </p>
+      </Stack>
+    </>
+  )
+}
+
+// A hosted server's own ways in besides invite links: its standing invite link or code, and the
+// field that hands out its address with a password.
+export function HostedInviteLinks({ server }: { server: string }) {
+  const detail = useStore(s => s.servers[server])
+  const canInvites = useStore(s => hasPerm(serverAdminPerms(s, server), Perm.ManageInvites))
+  if (!detail) return null
+  return (
+    <>
+      {!sharedByCode(detail.join_mode) && (
+        <InviteLinkField server={server} hasPassword={detail.has_password} />
+      )}
+      {(sharedByCode(detail.join_mode) || (canInvites && detail.has_password)) && (
+        <StandingInvite key={server} server={server} manage={canInvites} />
+      )}
+    </>
+  )
+}
+
+// A hosted server's own access settings: passwords, public reading, member privacy and guests.
+export function HostedAccess({ server }: { server: string }) {
+  const detail = useStore(s => s.servers[server])
+  const perms = useStore(s => serverAdminPerms(s, server))
+  if (!detail) return null
+  const canSettings = hasPerm(perms, Perm.ManageServer)
+  if (server === 'rchat')
+    return (
+      <>
+        {canSettings && typeof detail.hide_members === 'boolean' && (
+          <MemberListSwitch server={server} hide={detail.hide_members} />
+        )}
+        <GuestParticipation server={server} />
+      </>
+    )
+  return (
+    <ServerAccessSection
+      canSettings={canSettings}
+      canInvites={hasPerm(perms, Perm.ManageInvites)}
+      server={server}
+      hasPassword={detail.has_password}
+      canRemove={hasPerm(perms, Perm.Kick)}
+      publicRead={detail.public_read ?? null}
+      membersVisible={parseMembersVisible(detail.members_visible)}
+      hideMembers={typeof detail.hide_members === 'boolean' ? detail.hide_members : null}
+    />
   )
 }

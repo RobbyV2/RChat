@@ -52,7 +52,7 @@ export type ServerTab =
   | 'channels'
   | 'invites'
   | 'system'
-  | 'history'
+  | 'access'
   | 'members'
   | 'bans'
   | 'modlog'

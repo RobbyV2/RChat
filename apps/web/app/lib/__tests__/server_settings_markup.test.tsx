@@ -36,7 +36,7 @@ const open = (perms: bigint | 'owner', name = 'garden', section?: ServerSettings
         },
       ],
     }),
-    servers: { [name]: serverDetail(name, { channels: [textChannel(1)] }) },
+    servers: { [name]: serverDetail(name, { channels: [textChannel(1)], everyone_perms: 0n }) },
     members:
       perms === 'owner'
         ? {}
