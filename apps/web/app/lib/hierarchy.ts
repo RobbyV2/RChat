@@ -2,8 +2,8 @@ import { ALL_PERMS, type Member, type Role } from './types'
 import { type Rank } from './perms'
 
 // Ranks on hosted servers, as the shared permission rules order them: an admin with every
-// permission is an owner, another admin ranks by its permission set, anyone else by the highest
-// role held. This copy needs no loaded rules, so chat pages can ask it.
+// permission is an owner, admins rank above every role, anyone else by the highest role held.
+// This copy needs no loaded rules, so chat pages can ask it.
 
 export type RankedMember = Pick<Member, 'is_admin' | 'perms' | 'role_ids'>
 export type RankedRole = Pick<Role, 'id' | 'position'>
@@ -45,15 +45,12 @@ export const outranksKnown = (
   roles: RankedRole[] | undefined
 ) => !rank || !them || outranks(rank, memberRank(them, roles ?? []))
 
-// Whether `a` ranks strictly above `b`. Equal ranks never do; staff outrank everyone. Of two
-// admins, the one whose permissions include all of the other's and more.
+// Whether `a` ranks strictly above `b`. Equal ranks never do; staff outrank everyone; two admins
+// rank the same.
 export const outranks = (a: Rank, b: Rank): boolean => {
   if (a.tier === 'staff') return true
   if (a.tier !== b.tier) return TIERS.indexOf(a.tier) > TIERS.indexOf(b.tier)
-  if (a.tier === 'role') return above(a, b)
-  if (a.tier !== 'admin') return false
-  const [mine, theirs] = [a.adminMask ?? 0n, b.adminMask ?? 0n]
-  return mine !== theirs && (theirs & ~mine) === 0n
+  return a.tier === 'role' && above(a, b)
 }
 
 // The role order (highest first) with `id` moved one step up (`step` -1) or down (1): it trades
