@@ -237,6 +237,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     });
     held.grant_ttl = config.limits.guest_grant_ttl();
     let instance = crate::instance::Instance::load(&db, &config.instance()).await?;
+    crate::log::set_key(&instance.p2p_secret);
     info!("Instance: {} ({})", instance.name, instance.id);
     let web_only = roles
         == Roles {

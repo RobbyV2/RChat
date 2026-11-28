@@ -804,7 +804,7 @@ pub(crate) async fn initialize_group_ownership(state: &AppState) -> anyhow::Resu
         }
         for user in users {
             if let Err(error) = crate::sso::groups::reconcile(state, &user).await {
-                tracing::warn!(username = %user, reason = %error.error(), "SCIM startup reconciliation failed");
+                tracing::warn!(username = %crate::log::Personal(&user), reason = %error.error(), "SCIM startup reconciliation failed");
                 if !crate::sso::groups::is_membership_limit(&error) {
                     first_failure.get_or_insert_with(|| {
                         anyhow::anyhow!("SCIM startup reconciliation failed for {user}: {error:?}")

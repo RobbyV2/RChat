@@ -1102,7 +1102,10 @@ pub async fn announce_counts(state: &AppState, pairs: Vec<(String, String)>) {
                 pings_until,
                 thread_pings: threads,
             }),
-            Err(e) => tracing::warn!("ping count for {username} failed: {e}"),
+            Err(e) => tracing::warn!(
+                "ping count for {} failed: {e}",
+                crate::log::Personal(&username)
+            ),
         }
     }
 }

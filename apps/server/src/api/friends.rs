@@ -435,7 +435,10 @@ pub async fn tell_friends(state: &AppState, user: &str, online: bool) {
         Ok::<(), ApiError>(())
     };
     if let Err(e) = run.await {
-        tracing::warn!("friend presence of {user} not sent: {e}");
+        tracing::warn!(
+            "friend presence of {} not sent: {e}",
+            crate::log::Personal(user)
+        );
     }
 }
 
@@ -811,7 +814,10 @@ pub(crate) async fn announce_gone(state: &AppState, user: &str, gone: Gone) {
     }
     for username in pinged {
         if let Err(e) = announce_count(state, &username).await {
-            tracing::warn!("friend ping count of {username} not sent: {e}");
+            tracing::warn!(
+                "friend ping count of {} not sent: {e}",
+                crate::log::Personal(&username)
+            );
         }
     }
 }

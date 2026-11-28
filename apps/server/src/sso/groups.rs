@@ -375,7 +375,7 @@ async fn reconcile_after_lookup(
         if let Err(error) =
             servers::announce_join(state, &server, creator.as_deref(), username, notice).await
         {
-            tracing::warn!(server, username, reason = %error.error(), "Could not announce committed SSO join");
+            tracing::warn!(server, username = %crate::log::Personal(username), reason = %error.error(), "Could not announce committed SSO join");
         }
     }
     for (server, notice) in leaves {
@@ -418,7 +418,7 @@ pub async fn reconcile_all(state: &AppState) -> Result<u64, ApiError> {
             match reconcile(state, &name).await {
                 Ok(_) => count += 1,
                 Err(error) => {
-                    tracing::warn!(username = %name, reason = %error.error(), "SSO account reconciliation failed");
+                    tracing::warn!(username = %crate::log::Personal(&name), reason = %error.error(), "SSO account reconciliation failed");
                     first_failure.get_or_insert(error);
                 }
             }

@@ -11,6 +11,7 @@ pub mod hub;
 pub mod identity;
 pub mod instance;
 pub mod limits;
+pub mod log;
 pub mod net_guard;
 pub mod p2p;
 pub mod p2p_chain;
