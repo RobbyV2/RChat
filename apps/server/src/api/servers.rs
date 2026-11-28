@@ -5333,13 +5333,19 @@ async fn set_admin(
     };
     let check = |access: ServerAccess| async move {
         match is_admin {
-            true => require_admin_rule(db, &access, target, CANT_GRANT, appoint).await,
+            true => {
+                access.require_grant(db, ALL_PERMS).await?;
+                require_admin_rule(db, &access, target, CANT_GRANT, appoint).await
+            }
             false => require_revoke(db, &access, target).await,
         }
     };
     let bypassed = access.bypassed(check).await;
     match is_admin {
-        true => require_admin_rule(db, &access, target, CANT_GRANT, appoint).await?,
+        true => {
+            access.require_grant(db, ALL_PERMS).await?;
+            require_admin_rule(db, &access, target, CANT_GRANT, appoint).await?
+        }
         false => require_revoke(db, &access, target).await?,
     }
     let actor = may_manage_admins.actor().clone().staff_if(bypassed);
