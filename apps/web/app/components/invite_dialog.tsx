@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { Eye } from 'lucide-react'
-import { serverCalled } from '../lib/names'
+import { nameText, serverCalled } from '../lib/names'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import {
   invites as invitesFeature,
@@ -20,7 +20,7 @@ import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
 import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
-import { Name, NameInput } from './name'
+import { Name, NameInput, NameSelect } from './name'
 import { CopyButton, QrCode } from './share_code'
 import { Dialog, FieldError, fieldCls } from './ui'
 
@@ -111,11 +111,23 @@ function InviteLine({ row, now, onRevoke }: { row: InviteRow; now: number; onRev
     >
       <Row gap="sm">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{row.label || 'Invite'}</p>
+          <p className="truncate text-sm font-medium">
+            {row.label || 'Invite'}
+            {row.tail ? ` · …${row.tail}` : ''}
+          </p>
           <p className="text-xs text-on-surface-variant">
             {row.state === 'revoked' ? 'Revoked' : expiryText(row.ends, now)}
-            {row.mine ? ' · made by you' : ''}
+            {row.max !== null
+              ? ` · ${row.uses} of ${row.max} uses`
+              : row.uses > 0
+                ? ` · Used ${row.uses} ${row.uses === 1 ? 'time' : 'times'}`
+                : ''}
           </p>
+          {!row.mine && row.makerName && (
+            <p className="truncate text-xs text-on-surface-variant">
+              Made by <Name of={row.makerName} look="text-xs" />
+            </p>
+          )}
         </div>
         {shown && <Button onClick={() => setOpen(o => !o)}>{open ? 'Hide' : 'Show'}</Button>}
         {row.revoke && (
@@ -130,9 +142,12 @@ function InviteLine({ row, now, onRevoke }: { row: InviteRow; now: number; onRev
   )
 }
 
+const listHeading = 'text-xs font-medium tracking-wide text-on-surface-variant uppercase'
+
 function InviteRows({ invites }: { invites: Invites }) {
   const state = useLive(invites.state)
   const account = useAccount()
+  const [maker, setMaker] = useState('')
   const onRevoke = (row: InviteRow) =>
     account.store.getState().askConfirm({
       title: 'Revoke Invite',
@@ -142,16 +157,77 @@ function InviteRows({ invites }: { invites: Invites }) {
     })
   if (!state.ready) return <p className="text-sm text-on-surface-variant">Loading invites…</p>
   const now = time().now()
+  const mine = state.rows.filter(r => r.mine)
+  const others = state.rows.filter(r => !r.mine)
+  const makers = [
+    ...new Map(
+      others.flatMap(r => (r.maker && r.makerName ? [[r.maker, r.makerName] as const] : []))
+    ),
+  ]
+  const shown = maker ? others.filter(r => r.maker === maker) : others
+  const picked = makers.find(([k]) => k === maker)?.[1]
+  const lines = (rows: InviteRow[]) => (
+    <Stack as="ul" gap="sm" data-invites>
+      {rows.map(r => (
+        <InviteLine key={r.id} row={r} now={now} onRevoke={() => onRevoke(r)} />
+      ))}
+    </Stack>
+  )
   return (
-    <Stack gap="sm">
-      {state.ownOnly && <p className="text-xs text-on-surface-variant">{OWN_ONLY_NOTE}</p>}
-      {state.rows.length === 0 ? (
-        <p className="text-sm text-on-surface-variant">No invites yet.</p>
-      ) : (
-        <Stack as="ul" gap="sm" data-invites>
-          {state.rows.map(r => (
-            <InviteLine key={r.id} row={r} now={now} onRevoke={() => onRevoke(r)} />
-          ))}
+    <Stack gap="lg">
+      <Stack gap="sm" data-own-invites>
+        <p className={listHeading}>Your links</p>
+        {state.ownOnly && <p className="text-xs text-on-surface-variant">{OWN_ONLY_NOTE}</p>}
+        {mine.length === 0 ? (
+          <p className="text-sm text-on-surface-variant">No invites yet.</p>
+        ) : (
+          lines(mine)
+        )}
+      </Stack>
+      {state.manage && (
+        <Stack gap="sm" data-everyone-invites>
+          <p className={listHeading}>Everyone&apos;s links</p>
+          {makers.length > 0 && (
+            <Row gap="sm" align="end" wrap>
+              <Stack as="label" gap="2xs">
+                <span className="text-xs text-on-surface-variant">Made by</span>
+                <NameSelect
+                  value={maker}
+                  onChange={e => setMaker(e.target.value)}
+                  aria-label="Made by"
+                  className={fieldCls}
+                >
+                  <option value="">Anyone</option>
+                  {makers.map(([k, n]) => (
+                    <option key={k} value={k}>
+                      {nameText(n)}
+                    </option>
+                  ))}
+                </NameSelect>
+              </Stack>
+              {picked && shown.some(r => r.revoke) && (
+                <Button
+                  variant="danger"
+                  onClick={() =>
+                    account.store.getState().askConfirm({
+                      title: 'Revoke Their Invites',
+                      body: `Revoke every invite of theirs? ${state.revokeLine}`,
+                      bodyName: nameText(picked),
+                      confirm: 'Revoke all',
+                      action: () => void invites.revokeAll(maker),
+                    })
+                  }
+                >
+                  Revoke all from <Name of={picked} />
+                </Button>
+              )}
+            </Row>
+          )}
+          {shown.length === 0 ? (
+            <p className="text-sm text-on-surface-variant">No invites from anyone else.</p>
+          ) : (
+            lines(shown)
+          )}
         </Stack>
       )}
     </Stack>

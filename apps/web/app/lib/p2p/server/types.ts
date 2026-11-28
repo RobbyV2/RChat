@@ -296,7 +296,8 @@ export interface MemberView {
   top: string | null
   // Joined: when (ms), and the code they joined with, for those who may make invites.
   joinedAt?: number
-  via?: { id: string; label: string }
+  // The invite they joined with, and who made it (the code's issuer, else who added them).
+  via?: { id: string; label: string; by?: string }
 }
 
 // A role, and whether we outrank it: we may change, give and take it.

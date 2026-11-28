@@ -41,6 +41,7 @@ const look = (over: Partial<MemberLook> = {}): MemberLook => ({
 
 const member = (profile?: MemberLook): Member => ({
   joined_via: null,
+  invited_by: null,
   profile: null,
   timeout: null,
   ...bob,

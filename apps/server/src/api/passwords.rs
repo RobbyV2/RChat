@@ -146,6 +146,18 @@ pub struct ServerPassword {
     /// The last 4 characters of another member's link code, so managers can tell links apart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tail: Option<String>,
+    /// Why a live link doesn't work for now: `maker_left` (its maker is no member) or
+    /// `maker_cant_invite` (they may not make links here now, a running timeout included).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<LinkStop>,
+}
+
+/// Why a link doesn't work for now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkStop {
+    MakerLeft,
+    MakerCantInvite,
 }
 
 /// The access settings of a server.
@@ -263,6 +275,7 @@ fn password_row(r: &sqlx::any::AnyRow, t: i64) -> sqlx::Result<ServerPassword> {
         channel_id: r.try_get(9)?,
         link: None,
         tail: None,
+        stopped: None,
     })
 }
 
@@ -293,13 +306,32 @@ fn shown(maker: Option<&str>, caller: &str, code: String) -> Shown {
 /// `rows` as `caller` lists them, with what they may see of each link's kept code.
 async fn listed(
     db: &Db,
+    server: &str,
     rows: &[sqlx::any::AnyRow],
     caller: &str,
     t: i64,
 ) -> Result<Vec<ServerPassword>, ApiError> {
     let mut out = Vec::with_capacity(rows.len());
+    let mut stops: HashMap<String, Option<rchat_place::invites::Stop>> = HashMap::new();
     for r in rows {
         let mut p = password_row(r, t)?;
+        if p.kind == PasswordKind::Link
+            && p.status == PasswordStatus::Live
+            && let Some(maker) = p.created_by.clone()
+        {
+            let stop = match stops.get(&maker) {
+                Some(stop) => *stop,
+                None => {
+                    let stop = crate::api::access::maker_stop(db, server, &maker).await?;
+                    stops.insert(maker, stop);
+                    stop
+                }
+            };
+            p.stopped = stop.map(|s| match s {
+                rchat_place::invites::Stop::MakerLeft => LinkStop::MakerLeft,
+                rchat_place::invites::Stop::MakerCantInvite => LinkStop::MakerCantInvite,
+            });
+        }
         let plain: String = r.try_get(10)?;
         let sealed: Option<Vec<u8>> = r.try_get(11)?;
         if p.kind == PasswordKind::Link && (!plain.is_empty() || sealed.is_some()) {
@@ -473,6 +505,7 @@ pub(crate) async fn list_passwords(
     let more = rows.len() as i64 > size;
     let mut passwords = listed(
         db,
+        access.name(),
         &rows[..rows.len().min(size as usize)],
         &user.username,
         t,
@@ -1172,6 +1205,100 @@ pub(crate) async fn revoke_password(
         server: access.lite().clone(),
     });
     Ok(ok())
+}
+
+/// Whose links to revoke.
+#[derive(Deserialize, ToSchema)]
+pub struct RevokeLinks {
+    /// The username whose live invite links go.
+    pub created_by: String,
+}
+
+/// How many links were revoked.
+#[derive(Serialize, Deserialize, ToSchema)]
+pub struct RevokedLinks {
+    /// How many live links were revoked.
+    pub revoked: u64,
+}
+
+/// Revoke someone's invite links
+///
+/// Revokes every live invite link `created_by` made in the server and ends the guest grants
+/// they gave, in one step. Your own, or with the Manage invites permission another member's
+/// whom you outrank. Logged as `access.password_revoke_all` with the count. Emits
+/// `server_updated`. Not available on the rchat server. General rate-limit bucket.
+#[utoipa::path(
+    post,
+    path = "/api/v1/servers/{name}/passwords/revoke",
+    tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = RevokeLinks,
+    responses(
+        (status = 200, description = "How many links were revoked", body = RevokedLinks),
+        (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+        (status = 403, description = "Missing Manage invites, a member you don't outrank, or the rchat server", body = ApiErrorBody),
+        (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)", body = ApiErrorBody),
+        (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)
+    ),
+    security(("bearer" = []))
+)]
+pub(crate) async fn revoke_links_of(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(RevokeLinks { created_by }): Json<RevokeLinks>,
+) -> Result<Json<RevokedLinks>, ApiError> {
+    guard_rchat(&state.db, &name.to_lowercase()).await?;
+    let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
+    let maker = created_by.trim().to_lowercase();
+    let right = access.revoke_right(&state.db, Some(&maker)).await?;
+    let actor = right.actor().clone();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, access.name()).await?;
+    let revoked =
+        crate::api::servers::end_links_of(&mut tx, access.name(), &maker, state.clock.unix())
+            .await?;
+    if revoked > 0 {
+        audit::record(
+            &mut tx,
+            Entry::new(access.name(), &actor, Action::PasswordRevokeAll).details(
+                Details::new()
+                    .set("created_by", maker.as_str())
+                    .set("count", revoked as i64),
+            ),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    state.hub.broadcast(WsEvent::ServerUpdated {
+        server: access.lite().clone(),
+    });
+    Ok(Json(RevokedLinks { revoked }))
+}
+
+/// The usernames whose invite links let in `names`, for who manages invites. It outlives the
+/// link row.
+pub(crate) async fn invited_by(
+    db: &Db,
+    server: &str,
+    names: &[String],
+) -> Result<HashMap<String, String>, ApiError> {
+    if names.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let sql = format!(
+        "SELECT username, invited_by FROM members WHERE server = $1 AND invited_by IS NOT NULL AND username IN ({})",
+        placeholders(2, names.len())
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
+    for name in names {
+        query = query.bind(name);
+    }
+    let mut out = HashMap::new();
+    for r in &query.fetch_all(db).await? {
+        out.insert(r.try_get(0)?, r.try_get(1)?);
+    }
+    Ok(out)
 }
 
 /// Revokes every extra password of `server` and ends the guest grants issued through them

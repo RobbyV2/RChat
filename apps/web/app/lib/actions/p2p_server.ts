@@ -3,6 +3,8 @@
 
 import { askKick, openBan, openReport, openReports, openTimeout } from '../place/moderation'
 import { P2pRoom } from '../place/place'
+import { featureAt, isUnsupported } from '../place/feature'
+import { invites as invitesFeature } from '../place/invites'
 import { viewingActions } from './viewing'
 
 import {
@@ -765,6 +767,26 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = memberOf(ctx)
         if (t) ctx.acct.store.getState().askConfirm(transferRequest(t.v, t.m, ctx.acct))
+      },
+    },
+    {
+      id: 'p2p_member_revoke_invites',
+      title: 'Revoke Their Invites',
+      danger: true,
+      ...onMember,
+      order: 427,
+      available: ctx => !!actsOn(ctx, P.ManageServer),
+      run: ctx => {
+        const t = actsOn(ctx, P.ManageServer)
+        if (!t) return
+        const here = featureAt(invitesFeature, P2pRoom.open(identity(), t.v.id))
+        if (isUnsupported(here)) return
+        ctx.acct.store.getState().askConfirm({
+          title: 'Revoke Their Invites',
+          body: 'Revoke every invite code of theirs here? Nobody can join with them after that.',
+          confirm: 'Revoke all',
+          action: () => void here.revokeAll(t.m.ik),
+        })
       },
     },
     {

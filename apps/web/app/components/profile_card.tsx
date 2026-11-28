@@ -168,6 +168,7 @@ const asMember = (p: Profile): Member | null =>
     role_ids: p.member.role_ids,
     profile: p.member.profile,
     joined_via: null,
+    invited_by: null,
     timeout: p.member.timeout,
   }
 

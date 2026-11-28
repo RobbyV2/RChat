@@ -34,6 +34,7 @@ const member: Member = {
   role_ids: [],
   avatar_image: null,
   joined_via: null,
+  invited_by: null,
   profile: null,
   timeout: null,
 }

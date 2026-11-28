@@ -78,7 +78,17 @@ function Row({
           {row.admin && <Badge tone="primary">Admin</Badge>}
         </>
       }
-      facts={row.facts}
+      facts={
+        row.invitedBy ? (
+          <>
+            {row.facts ? `${row.facts} · ` : ''}Joined with{' '}
+            <Name of={row.invitedBy} look="text-xs" />
+            ’s invite
+          </>
+        ) : (
+          row.facts
+        )
+      }
       joinedAt={row.joinedAt}
       createdAt={row.createdAt}
       created={choices.created}

@@ -384,11 +384,11 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
   ).toEqual([
     ['Pin Message', false],
     ['Kick', true],
+    ['Revoke Their Invites', true],
     ['Ban from server', true],
     ['Time Out', true],
     ['Revoke Admin', true],
     ['Transfer Admin', true],
-    ['Assign Role', false],
   ])
   state({
     perms: Perm.ManageAdmins | Perm.AssignRoles | Perm.Kick | Perm.BanMembers,
@@ -411,11 +411,11 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
   state({ owner: true })
   expect(labels(at(bobs)).slice(5, 11)).toEqual([
     'Kick',
+    'Revoke Their Invites',
     'Ban from server',
     'Time Out',
     'Promote to Admin',
     'Transfer Admin',
-    'Assign Role',
   ])
   expect(labels(at(own))).toEqual([
     'Edit Message',
@@ -784,6 +784,7 @@ test('the hidden site admin: Ban site-wide on others, in channels and DMs, never
     'Direct Message',
     'Pin Message',
     'Kick',
+    'Revoke Their Invites',
     'Ban from server',
     'Time Out',
     'Promote to Admin',

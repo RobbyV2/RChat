@@ -201,7 +201,13 @@ export function serverView(
       top: m.m === 'join' ? topRoleOf(s, m.ik) : null,
       ...(m.m === 'join' && m.joinTs !== undefined ? { joinedAt: m.joinTs } : {}),
       ...(m.m === 'join' && inviter && m.codeId !== undefined
-        ? { via: { id: m.codeId, label: clip(m.codeLabel ?? '', env.lim.display.label) } }
+        ? {
+            via: {
+              id: m.codeId,
+              label: clip(m.codeLabel ?? '', env.lim.display.label),
+              ...((m.code ?? m.via) ? { by: m.code ?? m.via } : {}),
+            },
+          }
         : {}),
     }))
   const joined = members.filter(m => m.m === 'join')

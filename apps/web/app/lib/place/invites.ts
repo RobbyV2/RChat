@@ -10,10 +10,10 @@ import { CODE_DEATH_TEXT, CODE_PAUSED_TEXT, CODE_REVOKE_TEXT } from '../p2p/flow
 import { time } from '../platform/time'
 import { viewCan } from '../p2p/roles'
 import { P } from '../p2p/state'
-import { myPerms } from '../selectors'
+import { memberState, myPerms } from '../selectors'
 import type { RChatState } from '../store_types'
 import { inviteChoices, type InviteSide } from '../invite_rules'
-import { personName, type NameValue } from '../names'
+import { p2pName, personCalled, personName, type NameValue } from '../names'
 import { shownUser } from '../people'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, notInDms } from './feature'
@@ -46,6 +46,11 @@ export interface InviteRow {
   max: number | null
   // The channel it lands in.
   channel: string | null
+  // Who made it (a username or an identity key) and their name; null when nobody named made it.
+  maker: string | null
+  makerName: NameValue | null
+  // The last characters of another member's link, to tell links apart.
+  tail: string | null
 }
 
 // What a new invite is: a link to open, or a P2P code to paste.
@@ -67,6 +72,8 @@ export interface InvitesState {
   revokeLine: string
   labelMax: number
   side: InviteSide
+  // The reader sees and revokes everyone's invites.
+  manage: boolean
   // The use limits the dialog offers (null: no limit), and the lifetime a new link takes.
   uses: (number | null)[]
   defaultLifetime: number
@@ -94,6 +101,8 @@ export interface Invites {
   targets: () => SendTarget[]
   // Sends `made` to a target; null once it is sent, else why not.
   send: (key: string, made: Made) => Promise<string | null>
+  // Revokes every live invite `maker` made; null once done, else why not.
+  revokeAll: (maker: string) => Promise<string | null>
   // Loads the list while the dialog is open.
   watch: () => () => void
 }
@@ -104,6 +113,9 @@ const CLOSED = 'This server is closed to new members.'
 const NO_RIGHT = "You can't invite people here."
 export const OWN_ONLY_NOTE = 'You see the invites you made.'
 const REVOKE_HOSTED = 'Nobody can join with it after that.'
+const STOPPED_LEFT = 'Stopped: whoever made it left the server.'
+const STOPPED_MINE = "Stopped: you can't invite people here now."
+const STOPPED_THEIRS = "Stopped: whoever made it can't invite people here now."
 
 const choicesOf = (side: InviteSide) => {
   const c = inviteChoices(side)
@@ -173,6 +185,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
           blocked,
           ...choicesOf('hosted'),
           side: 'hosted',
+          manage,
           line: LINE_HOSTED,
           note: null,
           ownOnly: !manage,
@@ -192,12 +205,28 @@ const hosted = (account: AccountSession, server: string): Invites => {
                   mine && r.link
                     ? { kind: 'link', url: codeUrl(r.link.code, account.shareOrigin) }
                     : (made.get(r.id) ?? null),
-                note: null,
+                note:
+                  r.stopped === 'maker_left'
+                    ? STOPPED_LEFT
+                    : r.stopped === 'maker_cant_invite'
+                      ? mine
+                        ? STOPPED_MINE
+                        : STOPPED_THEIRS
+                      : null,
                 revoke: r.status === 'live' && (mine || manage),
                 uses: r.uses,
                 max: r.max_uses,
                 channel:
                   r.channel_id === undefined || r.channel_id === null ? null : String(r.channel_id),
+                maker: r.created_by,
+                makerName: r.created_by
+                  ? personCalled(
+                      memberState(store.getState(), server, r.created_by)?.display_name ??
+                        r.created_by,
+                      r.created_by
+                    )
+                  : null,
+                tail: r.tail,
               }
             }),
         }
@@ -259,6 +288,15 @@ const hosted = (account: AccountSession, server: string): Invites => {
           .map(f => ({ key: `u:${f.user.username}`, name: personName(shownUser(f.user, null)) })),
       ]
     },
+    revokeAll: async maker => {
+      try {
+        await sendTo(account, ask.revokeLinksOf(server, maker))
+        load()
+        return null
+      } catch (e) {
+        return errorOf(e)
+      }
+    },
     send: async (key, m) => {
       if (m.kind !== 'link') return "Couldn't send the invite."
       try {
@@ -314,6 +352,7 @@ const peer = (app: P2pApp, room: string): Invites => {
           blocked: !v || !viewCan(v, P.Invite) ? NO_RIGHT : null,
           ...choicesOf('p2p'),
           side: 'p2p',
+          manage,
           line: LINE_P2P,
           note: CODE_DEATH_TEXT,
           ownOnly: false,
@@ -334,6 +373,9 @@ const peer = (app: P2pApp, room: string): Invites => {
               uses: c.uses ?? 0,
               max: c.max ?? null,
               channel: c.ch ?? null,
+              maker: c.by,
+              makerName: p2pName(v?.members.find(m => m.ik === c.by)?.name ?? 'Member', mine),
+              tail: null,
             }
           }),
         }
@@ -363,6 +405,17 @@ const peer = (app: P2pApp, room: string): Invites => {
     },
     // The room's dialog invites contacts itself (`add {to}`), so it lists none here.
     targets: () => [],
+    revokeAll: async maker => {
+      const v = useP2p.getState().servers[room]
+      const mine = maker === useP2p.getState().me
+      const below = v?.members.some(m => m.ik === maker && m.below) ?? false
+      if (!v || !(mine || (viewCan(v, P.ManageServer) && below))) return NO_RIGHT
+      const now = time().now()
+      for (const c of (await p2pServer.codes(room)) ?? [])
+        if (c.by === maker && !c.revoked && c.exp > now) await p2pServer.revokeCode(room, c.hash)
+      load()
+      return null
+    },
     send: async key => {
       const done = await p2pServer.invite(room, key)
       return done === null ? "Couldn't send the invite." : null

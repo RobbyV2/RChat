@@ -727,6 +727,11 @@ pub struct Member {
     /// row is purged, 30 days after the password was revoked, expired or used up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joined_via: Option<JoinedVia>,
+    /// Who made the invite link the member joined with (their username). Only for callers with
+    /// the Manage invites permission, in the same lists as `joined_via`; it stays after the
+    /// link is purged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invited_by: Option<String>,
     /// The member's running timeout. Only in `GET /api/v1/servers/{name}/members` and `GET
     /// /api/v1/servers/{name}/members/search` for callers with the Timeout members permission;
     /// absent otherwise and when none is running.
@@ -2755,6 +2760,10 @@ fn api_routes(
             patch(servers::update_channel).delete(servers::delete_channel),
         )
         .route("/servers/{name}/passwords", get(passwords::list_passwords))
+        .route(
+            "/servers/{name}/passwords/revoke",
+            post(passwords::revoke_links_of),
+        )
         .route(
             "/servers/{name}/invite",
             get(passwords::get_standing_invite).delete(passwords::delete_standing_invite),

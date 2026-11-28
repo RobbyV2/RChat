@@ -329,7 +329,7 @@ describe('P2P members', () => {
     const { summary, code } = room()
     for (const me of ['O', 'M']) {
       const n = viewOf(summary, me).members.find(m => m.ik === 'N')
-      expect(n?.via).toEqual({ id: code, label: 'Friends' })
+      expect(n?.via).toEqual({ id: code, label: 'Friends', by: 'O' })
       expect(n?.joinedAt).toBe(summary.members.N.joinTs!)
     }
     const seen = viewOf(summary, 'U').members.find(m => m.ik === 'N')

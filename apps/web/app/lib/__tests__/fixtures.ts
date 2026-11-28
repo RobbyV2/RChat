@@ -133,6 +133,7 @@ export const embed = (ord: number, over: Partial<Embed> = {}): Embed => ({
 
 export const member = (username: string, over: Partial<Member> = {}): Member => ({
   joined_via: null,
+  invited_by: null,
   profile: null,
   timeout: null,
   ...user(username),

@@ -221,6 +221,7 @@ fn self_grants_are_recognized() {
             perms: 0,
             role_ids: Vec::new(),
             joined_via: None,
+            invited_by: None,
             timeout: None,
             profile: None,
         },

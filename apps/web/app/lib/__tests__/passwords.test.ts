@@ -25,6 +25,7 @@ const pw = (over: Partial<ServerPassword> = {}): ServerPassword => ({
   channel_id: null,
   link: null,
   tail: null,
+  stopped: null,
   id: 1,
   label: null,
   created_by: 'alice',

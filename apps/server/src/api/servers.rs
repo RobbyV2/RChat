@@ -1220,6 +1220,7 @@ pub(crate) async fn build_member(
         perms,
         role_ids: role_ids(db, server, username).await?,
         joined_via: None,
+        invited_by: None,
         timeout: None,
         profile: crate::api::profiles::look_of(db, server, username).await?,
     })
@@ -1766,8 +1767,13 @@ async fn member_objects(
     };
     let refs = user_refs(db, &names).await;
     let mut roles = role_ids_of(db, key, &names).await?;
-    let mut via = match access.can_view(db, Perm::ManageInvites).await {
+    let manages = access.can_view(db, Perm::ManageInvites).await;
+    let mut via = match manages {
         true => crate::api::passwords::joined_via(db, key, &names).await?,
+        false => HashMap::new(),
+    };
+    let mut invited = match manages {
+        true => crate::api::passwords::invited_by(db, key, &names).await?,
         false => HashMap::new(),
     };
     let mut timeouts = match access.can_view(db, Perm::TimeoutMembers).await {
@@ -1786,6 +1792,7 @@ async fn member_objects(
             perms,
             role_ids: roles.remove(&username).unwrap_or_default(),
             joined_via: via.remove(&username),
+            invited_by: invited.remove(&username),
             user: user_from(&refs, &username),
         })
         .collect())
@@ -9854,6 +9861,70 @@ mod tests {
             shown.channel, None,
             "a channel new members can't see is never named"
         );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn revoking_all_of_a_members_links_needs_rank_and_who_invited_whom_stays() {
+        use crate::api::passwords::{RevokeLinks, create_password, invited_by, revoke_links_of};
+        let (state, path) = temp_state("revoke_links").await;
+        let state = crate::api::rare::tests::unlimited(state);
+        let db = &state.db;
+        for name in ["alice", "bob", "carol", "dave"] {
+            add_user(db, name, name).await;
+        }
+        let _ = make_server(&state, "club").await.expect("club");
+        for name in ["bob", "dave"] {
+            join(&state, name, "club").await.expect("joins");
+        }
+        let link = || {
+            create_password(
+                State(state.clone()),
+                Authed(mem_user("bob", false)),
+                Path("club".to_string()),
+                Json(serde_json::from_value(serde_json::json!({"kind": "link"})).expect("body")),
+            )
+        };
+        let first = link().await.expect("a link").0;
+        let _ = link().await.expect("another");
+        let _ = join_server(
+            State(state.clone()),
+            Authed(mem_user("carol", false)),
+            Path("club".to_string()),
+            Some(Json(JoinReq {
+                password: Some(first.link.expect("a link").code),
+            })),
+        )
+        .await
+        .expect("carol joins with bob's link");
+        let revoke = |who: &'static str| {
+            revoke_links_of(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path("club".to_string()),
+                Json(RevokeLinks {
+                    created_by: "bob".to_string(),
+                }),
+            )
+        };
+        match revoke("dave").await {
+            Err(ApiError(StatusCode::FORBIDDEN, _, _)) => {}
+            other => panic!(
+                "{:?}",
+                other.map(|_| ()).err().map(|ApiError(c, m, _)| (c, m))
+            ),
+        }
+        assert_eq!(revoke("alice").await.expect("the owner").0.revoked, 2);
+        assert_eq!(revoke("bob").await.expect("nothing left").0.revoked, 0);
+        sqlx::query("DELETE FROM server_passwords WHERE server = 'club'")
+            .execute(db)
+            .await
+            .expect("purged");
+        let who = invited_by(db, "club", &["carol".to_string(), "dave".to_string()])
+            .await
+            .expect("invited by");
+        assert_eq!(who.get("carol").map(String::as_str), Some("bob"));
+        assert_eq!(who.get("dave"), None);
         done(state, path).await;
     }
 

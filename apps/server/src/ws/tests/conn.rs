@@ -57,6 +57,7 @@ async fn an_overflowed_inbox_drops_stale_events_and_resyncs() {
             perms: 0,
             role_ids: Vec::new(),
             joined_via: None,
+            invited_by: None,
             timeout: None,
             profile: None,
         },

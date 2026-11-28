@@ -4,6 +4,8 @@ import { client } from '../client/client'
 
 import { askKick, openBan, openReport, openTimeout } from '../place/moderation'
 import { HostedServer } from '../place/place'
+import { featureAt, isUnsupported } from '../place/feature'
+import { invites as invitesFeature } from '../place/invites'
 import {
   AtSign,
   Check,
@@ -279,6 +281,24 @@ export const memberActions: Action[] = [
     run: onSeat(({ server, user }, ctx) =>
       askKick(HostedServer.open(ctx.acct, server), user.username)
     ),
+  },
+  {
+    id: 'member_revoke_invites',
+    title: 'Revoke Their Invites',
+    danger: true,
+    ...onMemberOrAuthor,
+    order: 407,
+    available: moderates(Perm.ManageInvites),
+    run: onSeat(({ server, user }, ctx) => {
+      const here = featureAt(invitesFeature, HostedServer.open(ctx.acct, server))
+      if (isUnsupported(here)) return
+      ctx.acct.store.getState().askConfirm({
+        title: 'Revoke Their Invites',
+        body: 'Revoke every invite link of theirs here? Nobody can join with them after that.',
+        confirm: 'Revoke all',
+        action: () => void here.revokeAll(user.username),
+      })
+    }),
   },
   {
     id: 'member_report',

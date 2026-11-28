@@ -19485,6 +19485,15 @@
             }
           },
           {
+            "name": "invited_by",
+            "in": "query",
+            "description": "Username: the members who joined with a link that account made. Needs the Manage\ninvites permission.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "description": "The order, `name` by default.",
@@ -19556,7 +19565,7 @@
             }
           },
           "403": {
-            "description": "`Missing permission`: none of the permissions above, or `via` without Manage invites. `You are banned from this server`",
+            "description": "`Missing permission`: none of the permissions above, or `via` or `invited_by` without Manage invites. `You are banned from this server`",
             "content": {
               "application/json": {
                 "schema": {
@@ -21030,6 +21039,123 @@
           },
           "429": {
             "description": "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the strict or the general bucket, or `Too many attempts. Try again later` (JSON) while the server is busy checking passwords",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/passwords/revoke": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Revoke someone's invite links",
+        "description": "Revokes every live invite link `created_by` made in the server and ends the guest grants\nthey gave, in one step. Your own, or with the Manage invites permission another member's\nwhom you outrank. Logged as `access.password_revoke_all` with the count. Emits\n`server_updated`. Not available on the rchat server. General rate-limit bucket.",
+        "operationId": "revoke_links_of",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeLinks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How many links were revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedLinks"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage invites, a member you don't outrank, or the rchat server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -33291,6 +33417,14 @@
           }
         }
       },
+      "LinkStop": {
+        "type": "string",
+        "description": "Why a link doesn't work for now.",
+        "enum": [
+          "maker_left",
+          "maker_cant_invite"
+        ]
+      },
       "LinkedProvider": {
         "type": "object",
         "description": "An external sign-in method attached to this account.",
@@ -33775,6 +33909,13 @@
               "role_ids"
             ],
             "properties": {
+              "invited_by": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Who made the invite link the member joined with (their username). Only for callers with\nthe Manage invites permission, in the same lists as `joined_via`; it stays after the\nlink is purged."
+              },
               "is_admin": {
                 "type": "boolean",
                 "description": "Whether the member is a server admin."
@@ -36950,6 +37091,34 @@
           }
         }
       },
+      "RevokeLinks": {
+        "type": "object",
+        "description": "Whose links to revoke.",
+        "required": [
+          "created_by"
+        ],
+        "properties": {
+          "created_by": {
+            "type": "string",
+            "description": "The username whose live invite links go."
+          }
+        }
+      },
+      "RevokedLinks": {
+        "type": "object",
+        "description": "How many links were revoked.",
+        "required": [
+          "revoked"
+        ],
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many live links were revoked.",
+            "minimum": 0
+          }
+        }
+      },
       "RichEmbed": {
         "type": "object",
         "description": "A rich embed: a card with an author line, a title (linked when `url` is set), text, fields, a\nfooter and a time. Webhooks post them, and members attach them to their messages. All text\ncounts toward 6000 characters per message, and passes the profanity filter like message text\nin server channels. Nothing in it is fetched: it names no images.",
@@ -38588,6 +38757,17 @@
           "status": {
             "$ref": "#/components/schemas/PasswordStatus",
             "description": "Whether it still works."
+          },
+          "stopped": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkStop",
+                "description": "Why a live link doesn't work for now: `maker_left` (its maker is no member) or\n`maker_cant_invite` (they may not make links here now, a running timeout included)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tail": {
             "type": [

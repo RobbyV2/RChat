@@ -50,6 +50,7 @@ fn routing_fields_stay_off_the_client_wire() {
             perms: 0,
             role_ids: vec![3],
             joined_via: None,
+            invited_by: None,
             timeout: None,
             profile: None,
         },

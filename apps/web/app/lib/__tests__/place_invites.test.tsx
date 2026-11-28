@@ -36,7 +36,7 @@ const password = (id: number, by: string, kind = 'link') => ({
 
 // Ann's side of a server or room where she may invite (or not, with `may` false), holding one
 // invite of her own and one of Cid's; what the side is asked is recorded.
-const seat = (world: ContractWorld, calls: unknown[][], may = true) => {
+const seat = (world: ContractWorld, calls: unknown[][], may = true, manage = false) => {
   const { place, account } = world.ann
   if (place.kind === 'hostedServer') {
     account.store.setState({
@@ -45,7 +45,7 @@ const seat = (world: ContractWorld, calls: unknown[][], may = true) => {
           ...serverDetail(world.server),
           has_password: true,
           join_mode: 'invite',
-          my_perms: may ? Perm.CreateInvites : 0n,
+          my_perms: may ? Perm.CreateInvites | (manage ? Perm.ManageInvites : 0n) : 0n,
         },
       },
       me: { ...user('ann'), servers: [{ name: world.server, is_admin: false }] },
@@ -67,20 +67,21 @@ const seat = (world: ContractWorld, calls: unknown[][], may = true) => {
         }
       },
       revokePassword: async (_s: string, id: number) => void calls.push(['revoke', id]),
+      revokeLinksOf: async (_s: string, by: string) => void calls.push(['revokeAll', by]),
     })
   } else if (place.kind === 'p2pRoom') {
     const view = {
       id: world.room,
       name: 'Harbor',
       me: 'join',
-      perms: may ? P.Invite : 0,
+      perms: may ? P.Invite | (manage ? P.ManageServer : 0) : 0,
       roles: [],
       members: [
         { ik: 'A', name: 'Ann', m: 'join', roles: [] },
-        { ik: 'C', name: 'Cid', m: 'join', roles: [], below: false },
+        { ik: 'C', name: 'Cid', m: 'join', roles: [], below: manage },
       ],
     } as unknown as ServerView
-    const state = { servers: { [world.room]: view } }
+    const state = { servers: { [world.room]: view }, me: 'A' }
     place.app.useP2p.setState(state as never)
     Object.assign(place.app.useP2p.getInitialState(), state)
     const exp = Date.now() + HOUR
@@ -113,6 +114,22 @@ placeContract(invites, (kind, world) => {
     if (isUnsupported(here)) throw new Error(here.line)
     return here
   }
+
+  test('who manages invites sees whose they are and revokes all of one member', async () => {
+    const calls: unknown[][] = []
+    const here = seat(world(), calls, true, true)
+    if (isUnsupported(here)) throw new Error(here.line)
+    const stop = here.watch()
+    await flush()
+    const state = here.state.get()
+    expect(state.manage).toBe(true)
+    const theirs = state.rows.find(r => !r.mine)
+    expect(theirs?.maker).toBe(hosted ? 'cid' : 'C')
+    expect(theirs?.makerName).not.toBeNull()
+    expect(await here.revokeAll(hosted ? 'cid' : 'C')).toBeNull()
+    expect(calls).toEqual(hosted ? [['revokeAll', 'cid']] : [['revoke', 'h2']])
+    stop()
+  })
 
   test('who may invite makes an invite that ends, and lists what they may see', async () => {
     const calls: unknown[][] = []

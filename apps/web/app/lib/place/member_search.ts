@@ -42,6 +42,8 @@ export interface SearchRow {
   invited: string | null
   // Their roles, and the invite they joined with, in one line; null with neither.
   facts: string | null
+  // Who made the invite link they joined with, for who manages invites.
+  invitedBy: PersonName | P2pName | null
   // Unix seconds.
   joinedAt: number | null
   createdAt: number | null
@@ -128,6 +130,12 @@ const hosted = (account: AccountSession, server: string): MemberSearch => {
       admin: m.is_admin,
       invited: null,
       facts: facts || null,
+      invitedBy: m.invited_by
+        ? personCalled(
+            memberState(s, server, m.invited_by)?.display_name ?? m.invited_by,
+            m.invited_by
+          )
+        : null,
       joinedAt: hit.joined_at ?? null,
       createdAt: hit.created_at ?? null,
     }
@@ -279,6 +287,9 @@ const peer = (app: P2pApp, room: string): MemberSearch => {
       admin: false,
       invited: m.m === 'invite' ? (m.waits ? VOUCH_INVITER_TEXT : 'Invited') : null,
       facts: facts || null,
+      invitedBy: m.via?.by
+        ? p2pName(v.members.find(x => x.ik === m.via?.by)?.name ?? 'Member', m.via.by === me)
+        : null,
       joinedAt: m.joinedAt === undefined ? null : Math.floor(m.joinedAt / 1000),
       createdAt: null,
     }

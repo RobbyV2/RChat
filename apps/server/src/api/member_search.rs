@@ -113,6 +113,9 @@ pub(crate) struct Search {
     /// Id of an extra server password: the members who joined with it. Needs the Manage
     /// invites permission.
     pub via: Option<i64>,
+    /// Username: the members who joined with a link that account made. Needs the Manage
+    /// invites permission.
+    pub invited_by: Option<String>,
     /// The order, `name` by default.
     #[param(value_type = Option<MemberSort>)]
     pub sort: MemberSort,
@@ -166,6 +169,7 @@ impl Search {
                 "created_after" => out.created_after = time("created_after")?,
                 "created_before" => out.created_before = time("created_before")?,
                 "via" => out.via = Some(int(&value, "via", "a password id")?),
+                "invited_by" => out.invited_by = Some(value.trim().to_lowercase()),
                 "sort" => out.sort = MemberSort::parse(value.trim()).ok_or_else(|| {
                     ApiError::invalid(
                         "sort: expected name, joined_desc, joined_asc, created_desc or created_asc",
@@ -323,6 +327,10 @@ async fn chunk(
             let at = arg(&mut args, Arg::Int(v));
             sql.push_str(&format!(" AND {test} {at}"));
         }
+    }
+    if let Some(maker) = &s.invited_by {
+        let at = arg(&mut args, Arg::Text(maker.clone()));
+        sql.push_str(&format!(" AND m.invited_by = {at}"));
     }
     if s.reads_ages() && ages.settings.profile_choices != ProfileChoices::Site {
         let me = arg(&mut args, Arg::Text(ages.caller.to_string()));
@@ -499,7 +507,7 @@ pub struct MemberHit {
         (status = 200, description = "A page of members", body = Vec<MemberHit>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))),
         (status = 400, description = "A value that can't be read (reason `invalid`, `field` names it): `q` over 32 characters or with NUL, more than 25 `roles`, a time, id or `limit` that is not a whole number of 0 or more, an unknown `sort`; or `Invalid cursor`", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "`Missing permission`: none of the permissions above, or `via` without Manage invites. `You are banned from this server`", body = ApiErrorBody),
+        (status = 403, description = "`Missing permission`: none of the permissions above, or `via` or `invited_by` without Manage invites. `You are banned from this server`", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or one you have no access to (identical responses)", body = ApiErrorBody),
         (status = 429, description = "`Too many lookups. Try again later.` with a `Retry-After` header (JSON): the caller used up its `member_search` lookups. Or too many requests in the general bucket", body = ApiErrorBody)
     ),
@@ -530,7 +538,7 @@ pub(crate) async fn search_members(
         ));
     }
     let invites = perms & Perm::ManageInvites as i64 != 0;
-    if search.via.is_some() && !invites {
+    if (search.via.is_some() || search.invited_by.is_some()) && !invites {
         return Err(ApiError::perm(
             "Missing permission",
             bit_name(SEARCH_PERMS as rchat_perms::Mask),
@@ -557,6 +565,10 @@ pub(crate) async fn search_members(
     let mut roles = role_ids_of(db, &key, &names).await?;
     let mut via = match invites {
         true => joined_via(db, &key, &names).await?,
+        false => HashMap::new(),
+    };
+    let mut invited = match invites {
+        true => crate::api::passwords::invited_by(db, &key, &names).await?,
         false => HashMap::new(),
     };
     let mut timeouts = match perms & Perm::TimeoutMembers as i64 != 0 {
@@ -594,6 +606,7 @@ pub(crate) async fn search_members(
                     perms,
                     role_ids: roles.remove(&username).unwrap_or_default(),
                     joined_via: via.remove(&username),
+                    invited_by: invited.remove(&username),
                     user: user_from(&refs, &username),
                 },
                 joined_at,

@@ -204,6 +204,7 @@ test('member list, admin actions', () => {
   expect(labels(at('bob'))).toEqual([
     DM,
     'Kick',
+    'Revoke Their Invites',
     'Ban from server',
     'Time Out',
     'Revoke Admin',
@@ -217,6 +218,7 @@ test('member list, admin actions', () => {
   expect(labels(at('bob'))).toEqual([
     DM,
     'Kick',
+    'Revoke Their Invites',
     'Ban from server',
     'Time Out',
     'Promote to Admin',
@@ -258,6 +260,7 @@ test('member list, the hidden site admin', () => {
   expect(labels(at('bob'))).toEqual([
     DM,
     'Kick',
+    'Revoke Their Invites',
     'Ban from server',
     'Time Out',
     'Promote to Admin',
@@ -536,6 +539,17 @@ test('each member row runs its action', async () => {
       [
         ['askConfirm', 'Kick Member', KICK, 'Kick'],
         ['kickMember', 's', 'bob'],
+      ],
+    ],
+    [
+      'Revoke Their Invites',
+      [
+        [
+          'askConfirm',
+          'Revoke Their Invites',
+          'Revoke every invite link of theirs here? Nobody can join with them after that.',
+          'Revoke all',
+        ],
       ],
     ],
     ['Ban from server', [['openDialog', { kind: 'ban', place: here(), who: 'bob' }]]],

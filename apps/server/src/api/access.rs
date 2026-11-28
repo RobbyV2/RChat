@@ -410,6 +410,17 @@ impl Extra {
     }
 }
 
+/// Why the links `maker` made in `server` don't work for now, if they don't.
+pub(crate) async fn maker_stop(
+    db: &Db,
+    server: &str,
+    maker: &str,
+) -> Result<Option<rchat_place::invites::Stop>, ApiError> {
+    Ok(rchat_place::invites::stopped(
+        maker_state(db, server, maker).await?,
+    ))
+}
+
 /// The ticket of a live extra password: for a member's link, only while its maker may still
 /// make links in the server (`rchat_place::invites::stopped`). The one way to a `Ticket`.
 async fn live_ticket(
