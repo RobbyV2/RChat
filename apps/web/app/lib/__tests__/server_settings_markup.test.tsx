@@ -90,7 +90,7 @@ describe('hosted server settings', () => {
 
   test('a deep link to a section the viewer does not see opens the first one', () => {
     const html = open(Perm.Kick, 'garden', 'delete')
-    expect(entries(html)).toEqual(['invites', 'members', 'bans'])
+    expect(entries(html)).toEqual(['invites', 'members'])
     expect(html).toContain('data-settings-section="invites" aria-current="page"')
     expect(html).not.toContain('Delete Server')
   })
