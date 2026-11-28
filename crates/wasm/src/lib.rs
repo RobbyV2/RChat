@@ -79,6 +79,92 @@ pub fn place_listing_by_max() -> u32 {
     rchat_place::listing::BY_MAX as u32
 }
 
+fn invite_side(side: &str) -> rchat_place::invites::Side {
+    match side {
+        "p2p" => rchat_place::invites::Side::P2p,
+        _ => rchat_place::invites::Side::Hosted,
+    }
+}
+
+/// The lifetimes the invite dialog offers on `side` (`hosted` or `p2p`), as JSON
+/// `[{label, secs}]` (`secs` null: never), and the default's index.
+#[wasm_bindgen]
+pub fn place_invite_lifetimes(side: &str) -> String {
+    let choices: Vec<serde_json::Value> = rchat_place::invites::lifetimes(invite_side(side))
+        .iter()
+        .map(|l| serde_json::json!({"label": l.label, "secs": l.secs}))
+        .collect();
+    serde_json::json!({
+        "choices": choices,
+        "default": rchat_place::invites::DEFAULT_LIFETIME,
+        "uses": rchat_place::invites::USES,
+    })
+    .to_string()
+}
+
+/// Why a link doesn't work for now (`maker_left`, `maker_cant_invite`), or nothing. `maker`:
+/// `member`, `gone` or `not_named`.
+#[wasm_bindgen]
+pub fn place_invite_stopped(maker: &str, may_invite: bool) -> Option<String> {
+    use rchat_place::invites::{MakerState, Stop, stopped};
+    let m = match maker {
+        "member" => MakerState::Member { may_invite },
+        "gone" => MakerState::Gone,
+        _ => MakerState::NotNamed,
+    };
+    stopped(m).map(|s| {
+        match s {
+            Stop::MakerLeft => "maker_left",
+            Stop::MakerCantInvite => "maker_cant_invite",
+        }
+        .to_string()
+    })
+}
+
+/// The id of the link the dialog shows again, of `rows` (JSON `[{id, expires_at, max_uses, uses,
+/// channel, guests_only, live}]`), for the landing `channel`, at `now` (seconds).
+#[wasm_bindgen]
+pub fn place_invite_reusable(rows: &str, channel: Option<String>, now: f64) -> Option<f64> {
+    let rows: Vec<rchat_place::invites::Own> = serde_json::from_str(rows).ok()?;
+    rchat_place::invites::reusable(&rows, channel.as_deref(), now as i64).map(|o| o.id as f64)
+}
+
+/// When a pause asked for at `now` ends, as JSON `{until}` (null: until resumed), or `{}` for
+/// hours that are no choice. `hours` left out: until resumed.
+#[wasm_bindgen]
+pub fn place_invite_pause_until(hours: Option<u8>, now: f64) -> String {
+    use rchat_place::invites::{PauseFor, pause_until};
+    let p = hours.map_or(PauseFor::UntilResumed, PauseFor::Hours);
+    match pause_until(p, now as i64) {
+        Ok(until) => serde_json::json!({ "until": until }).to_string(),
+        Err(_) => "{}".to_string(),
+    }
+}
+
+/// Whether invites are paused at `now`.
+#[wasm_bindgen]
+pub fn place_invite_paused(at: Option<f64>, until: Option<f64>, now: f64) -> bool {
+    rchat_place::invites::paused(at.map(|a| a as i64), until.map(|u| u as i64), now as i64)
+}
+
+/// A custom code as servers keep it, as JSON `{code}`, or `{why, text}` when it is refused.
+#[wasm_bindgen]
+pub fn place_invite_custom_code(raw: &str) -> String {
+    match rchat_place::invites::custom_code(raw) {
+        Ok(code) => serde_json::json!({ "code": code }).to_string(),
+        Err(why) => serde_json::json!({ "why": why.as_str(), "text": why.text() }).to_string(),
+    }
+}
+
+/// The channel a link lands in, or nothing for the server's default landing.
+#[wasm_bindgen]
+pub fn place_invite_landing(channel: Option<String>, viewable: bool) -> Option<String> {
+    match rchat_place::invites::landing(channel.as_deref(), viewable) {
+        rchat_place::invites::Landing::Channel(ch) => Some(ch.to_string()),
+        rchat_place::invites::Landing::Default => None,
+    }
+}
+
 /// `color` as a server keeps it, or nothing when it is not a valid color.
 #[wasm_bindgen]
 pub fn place_color(color: &str) -> Option<String> {

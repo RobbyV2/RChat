@@ -144,6 +144,13 @@ export interface PermsModule {
     peers: string
   ): string | undefined
   place_listing_by_max(): number
+  place_invite_lifetimes(side: string): string
+  place_invite_stopped(maker: string, mayInvite: boolean): string | undefined
+  place_invite_reusable(rows: string, channel: string | undefined, now: number): number | undefined
+  place_invite_pause_until(hours: number | undefined, now: number): string
+  place_invite_paused(at: number | undefined, until: number | undefined, now: number): boolean
+  place_invite_custom_code(raw: string): string
+  place_invite_landing(channel: string | undefined, viewable: boolean): string | undefined
   reports_default_forms(): string
   reports_validate(forms: string, form: string, answers: string, nameMax: number): string
   reports_allowed(

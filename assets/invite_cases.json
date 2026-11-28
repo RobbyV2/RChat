@@ -1,0 +1,384 @@
+{
+  "lifetimes": [
+    {
+      "side": "hosted",
+      "choices": [
+        {
+          "label": "30 minutes",
+          "secs": 1800
+        },
+        {
+          "label": "1 hour",
+          "secs": 3600
+        },
+        {
+          "label": "6 hours",
+          "secs": 21600
+        },
+        {
+          "label": "12 hours",
+          "secs": 43200
+        },
+        {
+          "label": "1 day",
+          "secs": 86400
+        },
+        {
+          "label": "7 days",
+          "secs": 604800
+        },
+        {
+          "label": "Never",
+          "secs": null
+        }
+      ]
+    },
+    {
+      "side": "p2p",
+      "choices": [
+        {
+          "label": "30 minutes",
+          "secs": 1800
+        },
+        {
+          "label": "1 hour",
+          "secs": 3600
+        },
+        {
+          "label": "6 hours",
+          "secs": 21600
+        },
+        {
+          "label": "12 hours",
+          "secs": 43200
+        },
+        {
+          "label": "1 day",
+          "secs": 86400
+        },
+        {
+          "label": "7 days",
+          "secs": 604800
+        },
+        {
+          "label": "30 days",
+          "secs": 2592000
+        }
+      ]
+    }
+  ],
+  "default_lifetime": 5,
+  "uses": [null, 1, 5, 10, 25, 50, 100],
+  "stopped": [
+    {
+      "maker": "member",
+      "may_invite": true,
+      "stop": null
+    },
+    {
+      "maker": "member",
+      "may_invite": false,
+      "stop": "maker_cant_invite"
+    },
+    {
+      "maker": "gone",
+      "stop": "maker_left"
+    },
+    {
+      "maker": "not_named",
+      "stop": null
+    }
+  ],
+  "reusable": [
+    {
+      "note": "nothing yet",
+      "rows": [],
+      "channel": null,
+      "now": 1000000,
+      "id": null
+    },
+    {
+      "note": "the newest of two",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": null,
+          "max_uses": null,
+          "uses": 0,
+          "channel": null,
+          "guests_only": false,
+          "live": true
+        },
+        {
+          "id": 2,
+          "expires_at": null,
+          "max_uses": null,
+          "uses": 0,
+          "channel": null,
+          "guests_only": false,
+          "live": true
+        }
+      ],
+      "channel": null,
+      "now": 1000000,
+      "id": 2
+    },
+    {
+      "note": "dead links are not shown again",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": null,
+          "max_uses": null,
+          "uses": 0,
+          "channel": null,
+          "guests_only": false,
+          "live": false
+        }
+      ],
+      "channel": null,
+      "now": 1000000,
+      "id": null
+    },
+    {
+      "note": "another landing",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": null,
+          "max_uses": null,
+          "uses": 0,
+          "channel": "7",
+          "guests_only": false,
+          "live": true
+        }
+      ],
+      "channel": null,
+      "now": 1000000,
+      "id": null
+    },
+    {
+      "note": "the same landing",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": null,
+          "max_uses": null,
+          "uses": 0,
+          "channel": "7",
+          "guests_only": false,
+          "live": true
+        },
+        {
+          "id": 2,
+          "expires_at": null,
+          "max_uses": null,
+          "uses": 0,
+          "channel": null,
+          "guests_only": false,
+          "live": true
+        }
+      ],
+      "channel": "7",
+      "now": 1000000,
+      "id": 1
+    },
+    {
+      "note": "a use limit",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": null,
+          "max_uses": 5,
+          "uses": 0,
+          "channel": null,
+          "guests_only": false,
+          "live": true
+        }
+      ],
+      "channel": null,
+      "now": 1000000,
+      "id": null
+    },
+    {
+      "note": "for guests only",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": null,
+          "max_uses": null,
+          "uses": 0,
+          "channel": null,
+          "guests_only": true,
+          "live": true
+        }
+      ],
+      "channel": null,
+      "now": 1000000,
+      "id": null
+    },
+    {
+      "note": "less than an hour left",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": 1003599,
+          "max_uses": null,
+          "uses": 0,
+          "channel": null,
+          "guests_only": false,
+          "live": true
+        }
+      ],
+      "channel": null,
+      "now": 1000000,
+      "id": null
+    },
+    {
+      "note": "an hour left",
+      "rows": [
+        {
+          "id": 1,
+          "expires_at": 1003600,
+          "max_uses": null,
+          "uses": 0,
+          "channel": null,
+          "guests_only": false,
+          "live": true
+        }
+      ],
+      "channel": null,
+      "now": 1000000,
+      "id": 1
+    }
+  ],
+  "pause_until": [
+    {
+      "hours": 1,
+      "now": 1000000,
+      "until": 1003600
+    },
+    {
+      "hours": 6,
+      "now": 1000000,
+      "until": 1021600
+    },
+    {
+      "hours": 24,
+      "now": 1000000,
+      "until": 1086400
+    },
+    {
+      "hours": null,
+      "now": 1000000,
+      "until": null
+    },
+    {
+      "hours": 2,
+      "now": 1000000,
+      "refused": true
+    }
+  ],
+  "paused": [
+    {
+      "at": null,
+      "until": null,
+      "now": 1000000,
+      "paused": false
+    },
+    {
+      "at": 999995,
+      "until": null,
+      "now": 1000000,
+      "paused": true
+    },
+    {
+      "at": 999995,
+      "until": 1000005,
+      "now": 1000000,
+      "paused": true
+    },
+    {
+      "at": 999995,
+      "until": 1000000,
+      "now": 1000000,
+      "paused": false
+    }
+  ],
+  "custom_code": [
+    {
+      "raw": "  GTA-Modding ",
+      "code": "gta-modding"
+    },
+    {
+      "raw": "abc",
+      "code": "abc"
+    },
+    {
+      "raw": "ab",
+      "why": "short"
+    },
+    {
+      "raw": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "raw": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "why": "long"
+    },
+    {
+      "raw": "my_den",
+      "why": "chars"
+    },
+    {
+      "raw": "café",
+      "why": "chars"
+    },
+    {
+      "raw": "-den",
+      "why": "dashes"
+    },
+    {
+      "raw": "den-",
+      "why": "dashes"
+    },
+    {
+      "raw": "my--den",
+      "why": "dashes"
+    },
+    {
+      "raw": "Invite",
+      "why": "reserved"
+    },
+    {
+      "raw": "rchat",
+      "why": "reserved"
+    },
+    {
+      "raw": "rchat-fans",
+      "code": "rchat-fans"
+    }
+  ],
+  "landing": [
+    {
+      "channel": "7",
+      "viewable": true,
+      "lands": "7"
+    },
+    {
+      "channel": "7",
+      "viewable": false,
+      "lands": null
+    },
+    {
+      "channel": null,
+      "viewable": true,
+      "lands": null
+    },
+    {
+      "channel": "c1",
+      "viewable": true,
+      "lands": "c1"
+    }
+  ]
+}
