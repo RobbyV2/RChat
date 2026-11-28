@@ -1,0 +1,71 @@
+// An instance's document, read from this and other instances (older ones too).
+import type { AuthInfo } from './api/gen'
+
+export interface InstanceFeatures {
+  guests: boolean
+  uploads: boolean
+  // A server that doesn't send it has P2P attachments on.
+  p2p_attachments?: boolean
+  previews: boolean
+  identity_assertions: boolean
+}
+
+export interface InstanceLimits {
+  message_chars: number
+  name_chars: number
+  upload_bytes: number
+  avatar_upload_bytes?: number
+  media_retention_secs: number
+  page_size: number
+  assertion_ttl_secs: number
+  // Whether the instance limits how much is kept longer than the default lifetime. Not every
+  // server sends it.
+  upload_kept_limited?: boolean
+  // P2P_LIMITS: `local.<section>.<key>` and `agreed.<key>` to a number. Not every server sends it.
+  p2p?: Record<string, number>
+  // Realtime reconnect and reload timings in milliseconds. Not every server sends them.
+  reconnect_base_ms?: number
+  reconnect_cap_ms?: number
+  reconnect_floor_ms?: number
+  resync_jitter_ms?: number
+  catch_up_delay_ms?: number
+}
+
+// ICE servers the instance offers for P2P connections; absent on instances before API 1.1.
+export interface InstanceIce {
+  stun: string[]
+  turn: boolean
+  relay: boolean
+}
+
+export interface IceServerEntry {
+  urls: string[]
+  username?: string
+  credential?: string
+}
+
+export interface InstanceInfo {
+  auth?: AuthInfo
+  software: 'rchat'
+  id: string
+  name: string
+  host: string
+  version: string
+  api_version: string
+  // Served versions; absent on instances from before API versions (see `api_version.ts`).
+  api_versions?: string[]
+  public_url: string
+  api_url: string
+  ws_url: string
+  // Absent while the instance has P2P and P2P attachments off.
+  peerjs_url?: string
+  instance_url: string
+  jwks_uri: string
+  ice?: InstanceIce
+  features: InstanceFeatures
+  limits: InstanceLimits
+  // Not every server sends it.
+  e2ee?: boolean
+  sfu?: boolean
+  widgets?: boolean
+}

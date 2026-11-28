@@ -1,0 +1,66 @@
+// Realtime shapes the client sends and keeps.
+import type { ThreadPings } from './api/gen'
+
+// Unseen pings of a scope: `pings` counts thread pings too; `pings_until` is the highest unseen
+// ping id outside threads.
+export interface PingSummary {
+  pings?: number
+  pings_until?: number
+  thread_pings?: ThreadPings[]
+}
+
+// Whether a hoster is online and which of their files we can read. Peer ids are never shared
+// this way; a download asks for one with `p2p_peer`.
+export interface P2pAvailability {
+  ids: string[]
+  online: boolean
+}
+
+export interface RtcPayload {
+  description?: RTCSessionDescriptionInit
+  candidate?: RTCIceCandidateInit
+  muted?: boolean
+  cam?: boolean
+  // A screen share goes out on its own slot; old clients ignore this.
+  screen?: boolean
+  // Asks the impolite side for an ICE restart.
+  restart?: boolean
+  // The sender's session, and the session of ours it is meant for.
+  sid?: string
+  rsid?: string
+}
+
+export type VoiceMsg =
+  | { type: 'voice_join'; channel_id: number; muted?: boolean; deafened?: boolean }
+  | { type: 'voice_leave' }
+  | { type: 'voice_audio'; muted: boolean; deafened: boolean }
+  | {
+      type: 'call_start'
+      attempt_id?: number
+      dm_id: number
+      p2p?: boolean
+      video?: boolean
+      peer_id?: string
+      relays?: string[]
+    }
+  | { type: 'call_accept'; attempt_id?: number; dm_id: number; peer_id?: string; relays?: string[] }
+  | { type: 'call_decline' | 'call_leave'; dm_id: number }
+  | {
+      type: 'p2p_hosting'
+      peer_id: string
+      ids: string[]
+      relay_sets?: { hosts: string[]; ids: string[] }[]
+    }
+  | { type: 'p2p_who'; hosters: string[] }
+  | { type: 'p2p_peer'; message_id: number; peer_id: string }
+  | {
+      type: 'rtc_signal'
+      to: string
+      channel_id: number | null
+      dm_id: number | null
+      payload: RtcPayload
+    }
+
+export type WsStatus = 'green' | 'yellow' | 'red'
+
+export type Theme = 'dark' | 'light'
