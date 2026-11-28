@@ -9,7 +9,10 @@ import {
   type Order,
 } from './rules'
 import { sessionMark } from './slices/ctx'
+import { validColor } from './hex_color'
 import { Perm, hasPerm, type Profile, type Role, type UserRef } from './types'
+
+export { validColor }
 
 const PROFILE_CACHE = 100
 const profileCaches = new WeakMap<object, Map<string, Profile>>()
@@ -65,11 +68,6 @@ export interface Size {
 export const CARD_GAP = 12
 export const CARD_MARGIN = 8
 export const SHEET_QUERY = '(max-width: 639px)'
-
-const HEX = /^#[0-9a-f]{6}$/i
-
-export const validColor = (color: string | null | undefined): color is string =>
-  typeof color === 'string' && HEX.test(color)
 
 const identiconHash = (seed: string) =>
   seed.split('').reduce((hash, ch) => (hash ^ ch.charCodeAt(0)) * -5, 5) >>> 2

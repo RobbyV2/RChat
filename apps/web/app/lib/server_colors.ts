@@ -1,5 +1,5 @@
 import { isRecord } from './bytes'
-import { validColor } from './profile'
+import { validColor } from './hex_color'
 
 // A color as a server keeps it: `#` and six hex digits, lowercase; null for anything else. The
 // same rule as `rchat_place::colors::clean`, checked by `assets/color_cases.json`.
