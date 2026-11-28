@@ -1,13 +1,18 @@
 'use client'
 
 import { featureAt, isUnsupported } from '../lib/place/feature'
-import type { ModerationPlace } from '../lib/place/moderation'
-import { reports as reportsFeature, type Reports, type ShownReport } from '../lib/place/reports'
+import { openBan, openTimeout, type ModerationPlace } from '../lib/place/moderation'
+import {
+  reports as reportsFeature,
+  type ReportRights,
+  type Reports,
+  type ShownReport,
+} from '../lib/place/reports'
 import { useLive } from '../lib/place/react'
 import { REPORT_STATUSES, STATUS_LABEL } from '../lib/reports'
 import { useStore } from '../lib/store'
 import { Loaded, useRefreshWhen, useSource } from './loaded'
-import { Chip } from './controls'
+import { Button, Chip } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 import { Dialog } from './ui'
@@ -30,10 +35,18 @@ export default function ReportsPanelHost() {
 export function ReportsPanel({ place, onClose }: { place: ModerationPlace; onClose: () => void }) {
   const here = featureAt(reportsFeature, place)
   if (isUnsupported(here)) return null
-  return <Panel reports={here} onClose={onClose} />
+  return <Panel place={place} reports={here} onClose={onClose} />
 }
 
-function Panel({ reports, onClose }: { reports: Reports; onClose: () => void }) {
+function Panel({
+  place,
+  reports,
+  onClose,
+}: {
+  place: ModerationPlace
+  reports: Reports
+  onClose: () => void
+}) {
   const state = useLive(reports.state)
   const [load, source] = useSource(() => reports.load(), [reports])
   useRefreshWhen(source, state.rev)
@@ -46,7 +59,13 @@ function Panel({ reports, onClose }: { reports: Reports; onClose: () => void }) 
           {items => (
             <Stack gap="sm" data-reports={items.length}>
               {items.map(r => (
-                <ReportRow key={r.id} reports={reports} report={r} />
+                <ReportRow
+                  key={r.id}
+                  place={place}
+                  reports={reports}
+                  rights={state.rights}
+                  report={r}
+                />
               ))}
             </Stack>
           )}
@@ -56,7 +75,21 @@ function Panel({ reports, onClose }: { reports: Reports; onClose: () => void }) 
   )
 }
 
-function ReportRow({ reports, report: r }: { reports: Reports; report: ShownReport }) {
+function ReportRow({
+  place,
+  reports,
+  rights,
+  report: r,
+}: {
+  place: ModerationPlace
+  reports: Reports
+  rights: ReportRights
+  report: ShownReport
+}) {
+  const store = place.account.store.getState()
+  const said = (refused: string | null, done: string) =>
+    refused ? store.setError(refused) : store.showToast(done)
+  const who = r.target
   return (
     <Surface tone="low" pad="sm" radius="md" data-report={r.id} data-status={r.status}>
       <Stack gap="xs">
@@ -72,6 +105,84 @@ function ReportRow({ reports, report: r }: { reports: Reports; report: ShownRepo
             From <Name of={r.fromName} look="text-xs" />
           </span>
         )}
+        <Row gap="xs" wrap>
+          {who && rights.ban && (
+            <Button size="sm" variant="danger" onClick={() => openBan(place, who)}>
+              Ban
+            </Button>
+          )}
+          {who && rights.timeout && (
+            <Button size="sm" onClick={() => openTimeout(place, who)}>
+              Time Out
+            </Button>
+          )}
+          {r.about === 'message' && rights.remove && (
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() =>
+                store.askConfirm({
+                  title: 'Delete Message',
+                  body: 'Delete the reported message? The report is marked resolved.',
+                  confirm: 'Delete',
+                  action: () => void reports.remove(r).then(e => said(e, 'Message deleted')),
+                })
+              }
+            >
+              Delete Message
+            </Button>
+          )}
+          {r.from && rights.mute && (
+            <Button
+              size="sm"
+              onClick={() =>
+                store.askConfirm({
+                  title: 'Mute Reporter',
+                  body: 'Their next reports in this server are not kept.',
+                  confirm: 'Mute',
+                  action: () => void reports.muteReporter(r).then(e => said(e, 'Reporter muted')),
+                })
+              }
+            >
+              Mute Reporter
+            </Button>
+          )}
+          {rights.escalate && (
+            <Button
+              size="sm"
+              onClick={() =>
+                store.askConfirm({
+                  title: 'Pass to Site',
+                  body: 'Send a copy of this report to the site’s moderators.',
+                  confirm: 'Send',
+                  reason: true,
+                  action: (_c, note) =>
+                    void reports.escalate(r, note ?? '').then(e => said(e, 'Report passed on')),
+                })
+              }
+            >
+              Pass to Site
+            </Button>
+          )}
+          {rights.notes && (
+            <Button
+              size="sm"
+              onClick={() =>
+                store.askConfirm({
+                  title: 'Add Note',
+                  body: 'Only the moderators who handle this report see it.',
+                  confirm: 'Add',
+                  reason: true,
+                  action: (_c, text) => {
+                    if (text?.trim()) void reports.addNote(r, text).then(e => said(e, 'Note added'))
+                  },
+                })
+              }
+            >
+              Add Note
+            </Button>
+          )}
+        </Row>
         <Row role="radiogroup" aria-label="Status" gap="xs" wrap>
           {REPORT_STATUSES.map(s => (
             <Chip key={s} radio on={r.status === s} onClick={() => void reports.setStatus(r.id, s)}>

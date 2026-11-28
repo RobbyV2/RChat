@@ -6,6 +6,7 @@ import {
   ops,
   type ApiErrorBody,
   type CreateReport,
+  type ModAction,
   type PutListing,
   type Status as ReportStatus,
 } from './api/gen'
@@ -823,8 +824,15 @@ export const endpoints = (c: ApiClient) => ({
       query: { ...(status ? { status } : {}), limit: 50 },
     }),
   serverOpenReports: (name: string) => c.call(ops.server_open, { path: { name } }),
-  setReportStatus: (id: number, status: ReportStatus) =>
-    c.call(ops.patch_report, { path: { id }, body: { status } }),
+  setReportStatus: (id: number, status: ReportStatus, action?: ModAction) =>
+    c.call(ops.patch_report, { path: { id }, body: { status, ...(action ? { action } : {}) } }),
+  reportDetail: (id: number) => c.call(ops.get_report, { path: { id } }),
+  addReportNote: (id: number, text: string) =>
+    c.call(ops.add_note, { path: { id }, body: { text } }),
+  escalateReport: (id: number, note?: string) =>
+    c.call(ops.escalate, { path: { id }, body: note ? { note } : {} }),
+  muteReporter: (name: string, username: string) =>
+    c.call(ops.mute_reporter, { path: { name, username } }),
   searchP2pListings: (q: string, signal?: AbortSignal) =>
     c.call(ops.search_listings, { query: { q }, signal }),
   putP2pListing: (room: string, body: PutListing) =>

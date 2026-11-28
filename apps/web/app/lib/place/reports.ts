@@ -6,7 +6,7 @@ import type { P2pApp } from '../p2p/app/runtime'
 import { shownUser } from '../people'
 import { viewCan } from '../p2p/roles'
 import type { ReportAbout as RoomAbout } from '../p2p/server/reports'
-import { MOD_BITS, REPORTS } from '../p2p/state'
+import { MOD_BITS, P, REPORTS } from '../p2p/state'
 import {
   formFor,
   formIdOf,
@@ -36,12 +36,35 @@ export interface ReportsState {
   open: number
   // Changes whenever the list changes.
   rev: number
+  // What a moderator may do from a report here.
+  rights: ReportRights
+}
+
+export interface ReportRights {
+  ban: boolean
+  timeout: boolean
+  remove: boolean
+  // Hosted only: mute the reporter, pass the report on to the instance, add notes.
+  mute: boolean
+  escalate: boolean
+  notes: boolean
+}
+
+const NO_RIGHTS: ReportRights = {
+  ban: false,
+  timeout: false,
+  remove: false,
+  mute: false,
+  escalate: false,
+  notes: false,
 }
 
 // A report as the panel draws it.
 export interface ShownReport extends ReportItem {
   fromName: NameValue | null
   targetName: NameValue | null
+  // The reported message, where this side knows it without asking.
+  messageId: string | null
 }
 
 export type Sent = { ok: true; line: string } | { ok: false; error: string }
@@ -52,9 +75,23 @@ export interface Reports {
   send: (about: ReportAbout, reason: string, note: string, context: boolean) => Promise<Sent>
   load: () => Promise<ShownReport[]>
   setStatus: (id: string, status: ReportStatus) => Promise<string | null>
+  // Deletes the reported message and resolves the report.
+  remove: (r: ShownReport) => Promise<string | null>
+  muteReporter: (r: ShownReport) => Promise<string | null>
+  escalate: (r: ShownReport, note: string) => Promise<string | null>
+  addNote: (r: ShownReport, text: string) => Promise<string | null>
 }
 
-const WAITING: ReportsState = { ready: false, canReport: false, canManage: false, open: 0, rev: 0 }
+const HOSTED_ONLY = 'Not available in P2P servers'
+
+const WAITING: ReportsState = {
+  ready: false,
+  canReport: false,
+  canManage: false,
+  open: 0,
+  rev: 0,
+  rights: NO_RIGHTS,
+}
 
 const errorOf = (e: unknown, fallback: string) =>
   e instanceof Error && e.message ? e.message : fallback
@@ -109,7 +146,17 @@ const hosted = (account: AccountSession, server: string): Reports => {
         const canManage = hasPerm(perms, Perm.ManageReports)
         if (canManage)
           count.want(rev, () => sendTo(account, ask.serverOpenReports(server)).then(o => o.open))
-        return { ready: true, canReport: may, canManage, open: canManage ? open : 0, rev }
+        const rights: ReportRights = canManage
+          ? {
+              ban: hasPerm(perms, Perm.BanMembers),
+              timeout: hasPerm(perms, Perm.TimeoutMembers),
+              remove: hasPerm(perms, Perm.DeleteMessages),
+              mute: true,
+              escalate: true,
+              notes: true,
+            }
+          : NO_RIGHTS
+        return { ready: true, canReport: may, canManage, open: canManage ? open : 0, rev, rights }
       }
     )
   const targetOf = (about: ReportAbout): Target =>
@@ -156,6 +203,7 @@ const hosted = (account: AccountSession, server: string): Reports => {
         ...hostedItem(r),
         fromName: r.reporter ? personName(shownUser(r.reporter, null)) : null,
         targetName: r.target ? personName(shownUser(r.target, null)) : null,
+        messageId: null,
       }))
     },
     setStatus: async (id, status) => {
@@ -166,6 +214,32 @@ const hosted = (account: AccountSession, server: string): Reports => {
         return errorOf(e, "Couldn't change the report.")
       }
     },
+    remove: r =>
+      act(async () => {
+        const detail = await sendTo(account, ask.reportDetail(Number(r.id)))
+        const id = detail.snapshot.message?.id
+        if (id === undefined) throw new Error('That message is gone')
+        await sendTo(account, ask.deleteMessage(id))
+        await sendTo(account, ask.setReportStatus(Number(r.id), 'resolved', 'delete'))
+      }),
+    muteReporter: r =>
+      act(async () => {
+        if (!r.from) throw new Error('This report doesn’t say who sent it')
+        await sendTo(account, ask.muteReporter(server, r.from))
+      }),
+    escalate: (r, note) =>
+      act(() => sendTo(account, ask.escalateReport(Number(r.id), note.trim() || undefined))),
+    addNote: (r, text) => act(() => sendTo(account, ask.addReportNote(Number(r.id), text.trim()))),
+  }
+}
+
+// Runs a moderator's step: null once it is done, else what went wrong.
+const act = async (step: () => Promise<unknown>) => {
+  try {
+    await step()
+    return null
+  } catch (e) {
+    return errorOf(e, "Couldn't do that.")
   }
 }
 
@@ -193,7 +267,15 @@ const peer = (app: P2pApp, room: string): Reports => {
                 ).length
               : p2pServer.queuedReports(room)
           )
-        return { ready: true, canReport: joined, canManage, open, rev }
+        const rights: ReportRights = canManage
+          ? {
+              ...NO_RIGHTS,
+              ban: viewCan(v, P.Ban),
+              timeout: viewCan(v, P.TimeoutMembers) && v.timeouts === true,
+              remove: viewCan(v, P.ManageMessages),
+            }
+          : NO_RIGHTS
+        return { ready: true, canReport: joined, canManage, open, rev, rights }
       }
     )
   const aboutOf = (about: ReportAbout): RoomAbout =>
@@ -241,12 +323,22 @@ const peer = (app: P2pApp, room: string): Reports => {
           status: r.status,
           fromName: p2pName(app.memberName(room, r.from)),
           targetName: target ? p2pName(app.memberName(room, target)) : null,
+          messageId: r.about.kind === 'message' ? r.about.id : null,
         }
       }),
     setStatus: async (id, status) => {
       await p2pServer.setReportStatus(id, status)
       return null
     },
+    remove: async r => {
+      if (!r.messageId) return 'That message is gone'
+      if ((await p2pServer.removeMessage(room, r.messageId)) === null) return "Couldn't do that."
+      await p2pServer.setReportStatus(r.id, 'resolved')
+      return null
+    },
+    muteReporter: async () => HOSTED_ONLY,
+    escalate: async () => HOSTED_ONLY,
+    addNote: async () => HOSTED_ONLY,
   }
 }
 

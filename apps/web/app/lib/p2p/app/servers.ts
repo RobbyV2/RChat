@@ -851,6 +851,8 @@ export function createServersPart(
     reportsRev: () => state.servers?.reportsRev ?? 0,
     setReportStatus: (id: string, status: ReportStatus) =>
       withServers(s => s.setReportStatus(id, status)),
+    // Deletes a message of the room, as a moderator may.
+    removeMessage: (room: string, id: string) => withServers(s => s.redact(room, id)),
     // Quiet: what this device lists of a room in server search, null for nothing, undefined
     // while this tab runs no servers.
     signedListing: (room: string, ts: number) =>
