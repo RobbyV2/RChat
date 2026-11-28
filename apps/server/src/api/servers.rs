@@ -5015,16 +5015,14 @@ pub(crate) async fn ban_member(
     }
     let changed = before.as_ref() != Some(&(expires_at, reason.clone()));
     if changed {
-        sqlx::query(
-            "INSERT INTO server_bans(server, username, banned_by, created_at, expires_at, reason) VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT(server, username) DO UPDATE SET banned_by = excluded.banned_by, created_at = excluded.created_at, expires_at = excluded.expires_at, reason = excluded.reason",
+        crate::db::members::ban(
+            &mut tx,
+            &ban,
+            &user.username,
+            t,
+            expires_at,
+            reason.as_deref(),
         )
-        .bind(&key)
-        .bind(target)
-        .bind(&user.username)
-        .bind(t)
-        .bind(expires_at)
-        .bind(reason.as_deref())
-        .execute(&mut *tx)
         .await?;
     }
     let ended = end_membership(&mut tx, &key, target).await?;
@@ -5119,16 +5117,7 @@ pub(crate) async fn unban_member(
     let actor = lifted.actor().clone();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, lifted.server()).await?;
-    let removed = sqlx::query(
-        "DELETE FROM server_bans WHERE server = $1 AND username = $2 AND COALESCE(banned_by, '') = $3",
-    )
-    .bind(lifted.server())
-    .bind(lifted.target())
-    .bind(lifted.banner())
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if removed == 0 {
+    if !crate::db::members::unban(&mut tx, &lifted).await? {
         return Err(
             match bans::banned(&mut *tx, lifted.server(), lifted.target()).await? {
                 true => ApiError::conflict(StatusCode::CONFLICT, "The ban changed. Try again."),

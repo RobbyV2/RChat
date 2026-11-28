@@ -4,6 +4,7 @@ pub mod cli;
 pub(crate) mod content;
 pub(crate) mod dms;
 mod indexes;
+pub(crate) mod members;
 pub(crate) mod messages;
 mod migrate;
 mod pool;

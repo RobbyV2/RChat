@@ -221,16 +221,14 @@ pub(crate) async fn set_timeout(
     let mut tx = state.db.begin().await?;
     lock_member(&mut tx, key, target).await?;
     let before = stored(&mut tx, key, target).await?;
-    sqlx::query(
-        "INSERT INTO member_timeouts(server, username, until, reason, set_by, created_at) VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT(server, username) DO UPDATE SET until = excluded.until, reason = excluded.reason, set_by = excluded.set_by, created_at = excluded.created_at",
+    crate::db::members::time_out(
+        &mut tx,
+        &timeout,
+        &user.username,
+        until,
+        reason.as_deref(),
+        t,
     )
-    .bind(key)
-    .bind(target)
-    .bind(until)
-    .bind(reason.as_deref())
-    .bind(&user.username)
-    .bind(t)
-    .execute(&mut *tx)
     .await?;
     let before_until = before.map(|b| b.until);
     audit::record(
@@ -300,21 +298,10 @@ pub(crate) async fn remove_timeout(
     let mut tx = state.db.begin().await?;
     lock_member(&mut tx, key, target).await?;
     let t = state.clock.unix();
-    let before = match sqlx::query(
-        "DELETE FROM member_timeouts WHERE server = $1 AND username = $2 RETURNING until, reason",
-    )
-    .bind(key)
-    .bind(target)
-    .fetch_optional(&mut *tx)
-    .await?
-    {
-        Some(r) => Some(Stored {
-            until: r.try_get(0)?,
-            reason: r.try_get(1)?,
-        })
-        .filter(|s| s.until > t),
-        None => None,
-    };
+    let before = crate::db::members::lift_timeout(&mut tx, &untimeout)
+        .await?
+        .map(|(until, reason)| Stored { until, reason })
+        .filter(|s| s.until > t);
     if let Some(Stored { until, reason }) = &before {
         audit::record(
             &mut tx,
