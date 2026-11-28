@@ -381,7 +381,7 @@ impl Tally {
     }
 
     fn decode(text: &str, staff: bool) -> Tally {
-        let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+        let value = crate::stored::Fields::or_empty(text);
         let authors = value
             .get("authors")
             .and_then(Value::as_object)
@@ -1279,7 +1279,7 @@ async fn step(state: &AppState, id: i64) -> Result<bool, ApiError> {
     };
     let (username, scope, channel_id): (String, String, Option<i64>) =
         (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
-    let except: HashSet<i64> = serde_json::from_str::<Vec<i64>>(&row.try_get::<String, _>(3)?)
+    let except: HashSet<i64> = crate::stored::parse::<Vec<i64>>(&row.try_get::<String, _>(3)?)
         .unwrap_or_default()
         .into_iter()
         .collect();

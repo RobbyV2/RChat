@@ -174,7 +174,7 @@ async fn latest(
     .map_err(not_recorded)?;
     for r in &rows {
         let detail: String = r.try_get(1).map_err(not_recorded)?;
-        if same(&serde_json::from_str(&detail).unwrap_or(Value::Null)) {
+        if same(&crate::stored::parse(&detail).unwrap_or(Value::Null)) {
             return Ok(Some(r.try_get(0).map_err(not_recorded)?));
         }
     }
@@ -279,8 +279,7 @@ pub(crate) async fn open_channels(db: &Db, admin: &str) -> Result<Vec<i64>, ApiE
     let mut ids = Vec::new();
     for r in &rows {
         let detail: String = r.try_get(0).map_err(not_recorded)?;
-        let id = serde_json::from_str::<Value>(&detail)
-            .ok()
+        let id = crate::stored::Fields::parse(&detail)
             .and_then(|d| d.get("channel").and_then(Value::as_i64));
         match id {
             Some(id) if !ids.contains(&id) => ids.push(id),

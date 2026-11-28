@@ -1,3 +1,4 @@
+use crate::stored::Fields;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::HeaderValue;
 use axum::middleware::Next;
@@ -736,7 +737,7 @@ pub(crate) async fn rewrite(conn: &mut AnyConnection, id: i64, entry: Entry) -> 
             .map(|r| r.try_get(0))
             .transpose()?;
         let kept = was
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|text| Fields::parse(&text))
             .and_then(|v| v.get("reason").cloned());
         if let Some(reason) = kept {
             map.insert("reason".to_string(), reason);
@@ -770,7 +771,7 @@ pub(crate) async fn forget_user(conn: &mut AnyConnection, username: &str) -> sql
         .await?;
     for r in &rows {
         let (id, text): (i64, String) = (r.try_get(0)?, r.try_get(1)?);
-        let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(&text) else {
+        let Some(mut map) = Fields::parse(&text).map(Fields::into_map) else {
             continue;
         };
         let named = map.get("subject").is_some_and(|s| {
@@ -795,7 +796,7 @@ pub(crate) async fn forget_user(conn: &mut AnyConnection, username: &str) -> sql
         .await?;
     for r in &rows {
         let (id, text): (i64, String) = (r.try_get(0)?, r.try_get(1)?);
-        let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(&text) else {
+        let Some(mut map) = Fields::parse(&text).map(Fields::into_map) else {
             continue;
         };
         let Some(Value::Array(authors)) = map.get("authors") else {
@@ -1104,8 +1105,7 @@ pub(crate) async fn list_audit(
             target_id: r.try_get(5)?,
             target_name: r.try_get(6)?,
             target_staff: r.try_get::<i64, _>(7)? != 0,
-            details: serde_json::from_str(&r.try_get::<String, _>(8)?)
-                .unwrap_or_else(|_| json!({})),
+            details: Fields::or_empty(&r.try_get::<String, _>(8)?).into_value(),
             created_at: r.try_get(9)?,
             hidden: r.try_get::<i64, _>(10)? != 0,
         });

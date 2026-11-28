@@ -128,7 +128,9 @@ pub(crate) async fn forget_user(
     for row in &named {
         let (id, action, detail): (i64, String, String) =
             (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
-        let Ok(Value::Object(mut fields)) = serde_json::from_str::<Value>(&detail) else {
+        let Some(mut fields) =
+            crate::stored::Fields::parse(&detail).map(crate::stored::Fields::into_map)
+        else {
             continue;
         };
         let mut changed = false;
@@ -238,7 +240,7 @@ pub(crate) async fn list(
             actor: r.try_get(2)?,
             action: r.try_get(3)?,
             target: r.try_get(4)?,
-            detail: serde_json::from_str(&detail).unwrap_or(Value::Null),
+            detail: crate::stored::parse(&detail).unwrap_or(Value::Null),
         });
     }
     let next = match (more, entries.last()) {

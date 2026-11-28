@@ -252,8 +252,7 @@ async fn channel_of(
                 ..Text::default()
             };
             let Text { snapshot, .. } = Text::of(&opener, id, record.as_deref(), plain);
-            serde_json::from_str::<Snapshot>(&snapshot)
-                .ok()
+            crate::stored::parse::<Snapshot>(&snapshot)
                 .and_then(|snapshot| snapshot.channel)
                 .unwrap_or_default()
         }
@@ -848,7 +847,7 @@ async fn forget_sealed(db: &Db, conn: &mut AnyConnection, username: &str) -> sql
             let Some(kept) = Text::open(&opener, *id, record) else {
                 continue;
             };
-            let parsed = |text: &str| serde_json::from_str::<Value>(text).ok();
+            let parsed = crate::stored::parse::<Value>;
             let (mut snapshot, mut answers) = (parsed(&kept.snapshot), parsed(&kept.answers));
             let mut changed = false;
             for value in [&mut snapshot, &mut answers].into_iter().flatten() {
@@ -896,7 +895,7 @@ pub(crate) async fn forget_user(
                 (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
             after = id;
             for (column, text) in [("snapshot", snapshot), ("answers", answers)] {
-                let Ok(mut stored) = serde_json::from_str::<Value>(&text) else {
+                let Some(mut stored) = crate::stored::parse::<Value>(&text) else {
                     continue;
                 };
                 if forget_in(&mut stored, username) {
