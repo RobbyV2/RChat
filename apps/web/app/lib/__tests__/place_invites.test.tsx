@@ -123,13 +123,22 @@ placeContract(invites, (kind, world) => {
     const state = here.state.get()
     expect(state.ready).toBe(true)
     expect(state.blocked).toBeNull()
-    expect(state.lifetimes.map(l => l.ms)).toEqual([HOUR, DAY, 7 * DAY, 30 * DAY])
+    expect(state.lifetimes.map(l => l.ms)).toEqual([
+      HOUR / 2,
+      HOUR,
+      6 * HOUR,
+      12 * HOUR,
+      DAY,
+      7 * DAY,
+      hosted ? null : 30 * DAY,
+    ])
+    expect(state.lifetimes[state.defaultLifetime]?.ms).toBe(7 * DAY)
     expect(state.rows.map(r => [r.mine, r.revoke])).toEqual([
       [true, true],
       [false, false],
     ])
     expect(state.ownOnly).toBe(hosted)
-    const res = await here.create(DAY, 'club')
+    const res = await here.create({ ms: DAY, uses: null, label: 'club' })
     expect(res).toEqual(
       hosted
         ? { made: { kind: 'link', url: `${world().ann.account.shareOrigin}/i/abcdefgh/` } }
@@ -160,8 +169,7 @@ placeContract(invites, (kind, world) => {
         </P2pProvider>
       </AccountProvider>
     )
-    expect(html).toContain('Expires after')
-    expect(html).toContain('Create invite')
+    expect(html).toContain('Edit link')
     expect(html).toContain(hosted ? 'Make a link' : 'Make a code')
   })
 })

@@ -7,7 +7,15 @@ import { type Wire } from '../event_v1'
 import type { Message } from '../frames'
 import { peerId, liveCerts } from '../keys'
 import type { Session } from '../session'
-import { can, LIMITS as STATE_LIMITS, memberOf, membershipOf, nameOf, P } from '../state'
+import {
+  can,
+  channelsOf,
+  LIMITS as STATE_LIMITS,
+  memberOf,
+  membershipOf,
+  nameOf,
+  P,
+} from '../state'
 import type { ServerCtx } from './context'
 import {
   SERVER,
@@ -37,7 +45,13 @@ import { clip } from '../rate'
 import { badSignature, malformed, unentitled, volume } from '../strike'
 import { syncPart } from './rt'
 
-export async function issueCode(cx: ServerCtx, room: string, ttl: number, label = '') {
+export async function issueCode(
+  cx: ServerCtx,
+  room: string,
+  ttl: number,
+  label = '',
+  opts: { ch?: string; max?: number } = {}
+) {
   const s = cx.sumOf(room)
   if (cx.myMembership(room) !== 'join') throw new ServerError('Join the server first')
   if (!can(s, cx.me, P.Invite)) throw new ServerError("You can't invite people here")
@@ -57,7 +71,18 @@ export async function issueCode(cx: ServerCtx, room: string, ttl: number, label 
   const hash = codeHash(secret)
   const exp = now + ttl
   const clean = label.trim().slice(0, cx.local.display.label)
-  await cx.emit(room, 'code', () => ({ h: hash, exp, ...(clean ? { label: clean } : {}) }))
+  const ch = opts.ch !== undefined && cx.canViewCh(room, opts.ch) ? opts.ch : undefined
+  const max =
+    opts.max !== undefined && Number.isInteger(opts.max) && opts.max >= 1 && opts.max <= 100
+      ? opts.max
+      : undefined
+  await cx.emit(room, 'code', () => ({
+    h: hash,
+    exp,
+    ...(clean ? { label: clean } : {}),
+    ...(ch ? { ch } : {}),
+    ...(max ? { max } : {}),
+  }))
   const rec: CodeRecord = { hash, room, secret, exp, label: clean, created: now }
   await cx.db.put('codes', rec)
   return cx.codeText(room, secret)
@@ -75,14 +100,16 @@ export function codeText(cx: ServerCtx, room: string, secret: string) {
     const cert = d ? liveCerts(d.certs, d.revocations)[0] : undefined
     if (cert) peers.push(peerId(cert.dk))
   }
-  const id = cx.codeByHash(room, codeHash(secret))?.id
+  const c = cx.codeByHash(room, codeHash(secret))
+  const chn = c?.ch ? channelsOf(s, cx.local.display).find(x => x.id === c.ch)?.name : undefined
   return encodeCode({
     v: 1,
     room,
     name: nameOf(s, cx.local.display)?.name ?? 'P2P server',
-    ...(id ? { code: id } : {}),
+    ...(c ? { code: c.id } : {}),
     secret,
     peers,
+    ...(c?.ch && chn ? { ch: c.ch, chn } : {}),
   })
 }
 
@@ -179,8 +206,14 @@ export async function codes(cx: ServerCtx, room: string) {
     by: string
     text: string | null
     paused?: true
+    uses?: number
+    max?: number
+    ch?: string
   }[] = []
-  for (const c of Object.values(s.codes)) {
+  const used = new Map<string, number>()
+  for (const m of Object.values(s.members))
+    if (m.codeId) used.set(m.codeId, (used.get(m.codeId) ?? 0) + 1)
+  for (const [id, c] of Object.entries(s.codes)) {
     const rec = mine.get(c.h)
     mine.delete(c.h)
     out.push({
@@ -191,6 +224,9 @@ export async function codes(cx: ServerCtx, room: string) {
       by: c.a,
       text: rec ? cx.codeText(room, rec.secret) : null,
       ...(paused.has(c.h) ? { paused: true as const } : {}),
+      uses: used.get(id) ?? 0,
+      ...(c.max !== undefined ? { max: c.max } : {}),
+      ...(c.ch !== undefined ? { ch: c.ch } : {}),
     })
   }
   // Ours that are no longer live: revoked, or dead with our right to invite.
@@ -356,6 +392,12 @@ export async function onRedeem(cx: ServerCtx, m: Message, s: Session) {
   const now = cx.clock.now()
   if ((await expiresAt(cx, code.id, code.exp)) <= now) return answer(false, 'expired')
   const cur = membershipOf(st, r.ik)
+  if (
+    cur !== 'join' &&
+    code.max !== undefined &&
+    Object.values(st.members).filter(m => m.codeId === code.id).length >= code.max
+  )
+    return answer(false, 'used')
   if (cur === 'ban') return answer(false, 'banned')
   if (cur === 'join') {
     cx.prefer(room, r.ik)

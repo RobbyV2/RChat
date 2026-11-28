@@ -25310,7 +25310,7 @@
           "Servers"
         ],
         "summary": "List server passwords",
-        "description": "Returns the access settings of the server: whether it is protected, whether it has a\npermanent password, whether it is closed, and its extra passwords (temporary passwords and\ntickets) with their status. Hashes and the passwords themselves are never returned.\nRequires Manage invites, Create invites (17179869184) or Manage server settings. Manage invites lists every extra password; Create invites alone lists the invite links you made; Manage server settings alone lists none. Not available on the rchat server. General rate-limit\nbucket.",
+        "description": "Returns the access settings of the server: whether it is protected, whether it has a\npermanent password, whether it is closed, and its extra passwords (temporary passwords,\ntickets and invite links) with their status, newest first, 50 at a time (`next` is the\n`before` of the next page). Hashes and passwords are never returned; a link's code comes back\nonly to whoever made it (`link`, for links made since codes are kept), anyone else sees its\nlast 4 characters (`tail`). Requires Manage invites, Create invites (17179869184) or Manage\nserver settings. Manage invites lists every extra password, `created_by` narrows it to one\nmaker's links; Create invites alone lists the invite links you made; Manage server settings\nalone lists none. Not available on the rchat server. General rate-limit bucket.",
         "operationId": "list_passwords",
         "parameters": [
           {
@@ -25320,6 +25320,35 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "created_by",
+            "in": "query",
+            "description": "Only the links this account made (exact username). Create invites alone always lists its\nown.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only rows older than this id, for the next page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows per page, 1 to 50 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
             }
           }
         ],
@@ -38406,6 +38435,28 @@
           "preview"
         ],
         "properties": {
+          "channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Landing",
+                "description": "The channel the invite link that unlocked this card lands in: only one that someone who\njoins holding only @everyone views."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inviter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRef",
+                "description": "Who made the invite link that unlocked this card, while it works."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "member_count": {
             "type": "integer",
             "format": "int64",
@@ -38604,6 +38655,30 @@
             "type": "integer",
             "format": "int64",
             "description": "Most bytes one server may keep that way (`UPLOAD_SERVER_KEPT_MIB`); 0 for no limit."
+          }
+        }
+      },
+      "Landing": {
+        "type": "object",
+        "description": "The channel an invite link lands in, as the gate decided it.",
+        "required": [
+          "id",
+          "name",
+          "sensitive"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The channel's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Whether it is marked sensitive: the viewer is asked before it opens."
           }
         }
       },
@@ -40093,6 +40168,14 @@
         "type": "object",
         "description": "Request body for creating an extra server password.",
         "properties": {
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For a link: the channel it lands in after joining (one you can view in this server),\nwhen someone who joins holding only @everyone views it."
+          },
           "expires_at": {
             "type": [
               "integer",
@@ -44722,6 +44805,14 @@
           "kind"
         ],
         "properties": {
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The channel a link lands in, when it was made for one."
+          },
           "created_at": {
             "type": "integer",
             "format": "int64",
@@ -44758,6 +44849,17 @@
             ],
             "description": "Label set by the admin who created it; `null` when it has none."
           },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InviteLinkInfo",
+                "description": "A link's code and path: only for links you made, and only for links made since codes are\nkept."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "max_uses": {
             "type": [
               "integer",
@@ -44769,6 +44871,13 @@
           "status": {
             "$ref": "#/components/schemas/PasswordStatus",
             "description": "Whether it still works."
+          },
+          "tail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last 4 characters of another member's link code, so managers can tell links apart."
           },
           "uses": {
             "type": "integer",
@@ -44791,12 +44900,20 @@
             "type": "boolean",
             "description": "Whether the server is closed: protected, without a permanent password and without a\nlive extra password, so nobody new can join."
           },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The `before` of the next page; `null` on the last one."
+          },
           "passwords": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ServerPassword"
             },
-            "description": "Extra passwords, live ones first, then the most recent others, newest first within\neach group; at most 100. Dead passwords are purged 30 days after they stopped working."
+            "description": "Extra passwords, newest first, 50 a page. Dead passwords are purged 30 days after they\nstopped working."
           },
           "permanent": {
             "type": "boolean",

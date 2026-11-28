@@ -1072,11 +1072,13 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       await get().openServer(id)
     },
 
-    joinServer: async (name, password, nav = 'push') => {
+    joinServer: async (name, password, nav = 'push', land) => {
       const { name: id } = await live(api.joinServer(name.trim().toLowerCase(), password))
       await live(addServer(id).catch(fail))
-      const { view } = get()
-      const here = view?.kind === 'channel' && view.server === id ? view.channelId : undefined
+      const { view, servers } = get()
+      const landed = servers[id]?.channels.some(c => c.id === land) ? land : undefined
+      const here =
+        landed ?? (view?.kind === 'channel' && view.server === id ? view.channelId : undefined)
       await get().openServer(id, here, here === undefined ? nav : 'replace')
     },
 

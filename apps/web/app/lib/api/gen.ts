@@ -997,6 +997,8 @@ export interface InstanceInfo {
 }
 
 export interface Invite {
+  channel: Landing | null
+  inviter: UserRef | null
   member_count: number
   online_count: number
   password_expires_at: number | null
@@ -1040,6 +1042,12 @@ export interface KeptSpace {
   bytes: number
   full: boolean
   limit: number
+}
+
+export interface Landing {
+  id: number
+  name: string
+  sensitive: boolean
 }
 
 export interface LayoutCategory {
@@ -1299,6 +1307,7 @@ export interface NewOutgoing {
 }
 
 export interface NewPassword {
+  channel_id?: number | null
   expires_at?: number | null
   expires_in?: number | null
   kind?: PasswordKind | null
@@ -2212,19 +2221,23 @@ export interface ServerOptions {
 }
 
 export interface ServerPassword {
+  channel_id: number | null
   created_at: number
   created_by: string | null
   expires_at: number | null
   id: number
   kind: PasswordKind
   label: string | null
+  link: InviteLinkInfo | null
   max_uses: number | null
   status: PasswordStatus
+  tail: string | null
   uses: number
 }
 
 export interface ServerPasswords {
   closed: boolean
+  next: number | null
   passwords: ServerPassword[]
   permanent: boolean
   protected: boolean
@@ -3302,6 +3315,7 @@ export interface Decoded {
   JoinReq: JoinReq
   JoinedVia: JoinedVia
   KeptSpace: KeptSpace
+  Landing: Landing
   LayoutCategory: LayoutCategory
   LayoutReq: LayoutReq
   Level: Level
@@ -3694,7 +3708,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   IndexStatus: ref((): Schema<IndexStatus> => obj({ name: str(), percent: orNull(int()), size_mib: int(), state: str() }) as Schema<IndexStatus>),
   InstanceAuditEntry: ref((): Schema<InstanceAuditEntry> => obj({ action: str(), actor: orNull(str()), at: int(), detail: anything, id: int(), target: orNull(str()) }) as Schema<InstanceAuditEntry>),
   InstanceInfo: ref((): Schema<InstanceInfo> => obj({ api_url: str(), api_version: str(), api_versions: arr(str()), auth: ref(() => decode.AuthInfo), e2ee: bool, features: ref(() => decode.Features), host: str(), ice: ref(() => decode.Ice), id: str(), instance_url: str(), jwks_uri: str(), limits: ref(() => decode.Limits), mark_url: orNull(str()), name: str(), peerjs_url: opt(str()), public_url: str(), sfu: bool, software: str(), version: str(), widgets: bool, ws_url: str() }) as Schema<InstanceInfo>),
-  Invite: ref((): Schema<Invite> => obj({ member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
+  Invite: ref((): Schema<Invite> => obj({ channel: orNull(ref(() => decode.Landing)), inviter: orNull(ref(() => decode.UserRef)), member_count: int(), online_count: int(), password_expires_at: orNull(int()), password_uses_left: orNull(int()), preview: arr(ref(() => decode.Message)), preview_channel: orNull(str()), preview_channel_id: orNull(int()), preview_sensitive: bool, server: ref(() => decode.ServerSummaryLite), status: ref(() => decode.InviteStatus) }) as Schema<Invite>),
   InviteLinkInfo: ref((): Schema<InviteLinkInfo> => obj({ code: str(), path: str() }) as Schema<InviteLinkInfo>),
   InviteStatus: ref((): Schema<InviteStatus> => choice('member', 'banned', 'joinable', 'readable') as Schema<InviteStatus>),
   IssuedPassword: ref((): Schema<IssuedPassword> => obj({ expires_at: orNull(int()), temp_password: str() }) as Schema<IssuedPassword>),
@@ -3704,6 +3718,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   JoinReq: ref((): Schema<JoinReq> => obj({ password: opt(nullable(str())) }) as Schema<JoinReq>),
   JoinedVia: ref((): Schema<JoinedVia> => obj({ id: int(), label: orNull(str()) }) as Schema<JoinedVia>),
   KeptSpace: ref((): Schema<KeptSpace> => obj({ bytes: int(), full: bool, limit: int() }) as Schema<KeptSpace>),
+  Landing: ref((): Schema<Landing> => obj({ id: int(), name: str(), sensitive: bool }) as Schema<Landing>),
   LayoutCategory: ref((): Schema<LayoutCategory> => obj({ channels: arr(int()), id: int(), name: str(), style: opt(ref(() => decode.CategoryStyle)) }) as Schema<LayoutCategory>),
   LayoutReq: ref((): Schema<LayoutReq> => obj({ categories: arr(ref(() => decode.CategoryOrder)), separators: opt(nullable(arr(ref(() => decode.SeparatorPlace)))), uncategorized: arr(int()), version: int() }) as Schema<LayoutReq>),
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
@@ -3737,7 +3752,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
   NewOutgoing: ref((): Schema<NewOutgoing> => obj({ events: arr(str()), name: str(), url: str() }) as Schema<NewOutgoing>),
-  NewPassword: ref((): Schema<NewPassword> => obj({ expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())) }) as Schema<NewPassword>),
+  NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())) }) as Schema<NewPassword>),
   NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: ref(() => decode.Direction), place: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<NewSealJob>),
   NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
   NewWebhook: ref((): Schema<NewWebhook> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: int(), name: str() }) as Schema<NewWebhook>),
@@ -3875,8 +3890,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
   ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),
   ServerOptions: ref((): Schema<ServerOptions> => obj({ channels: opt(nullable(ref(() => decode.StartChannels))), join: opt(nullable(ref(() => decode.JoinMode))), listed: opt(nullable(bool)), notices: opt(nullable(bool)), public_read: opt(nullable(bool)), standing_link: opt(nullable(bool)), upload_expiry: opt(nullable(ref(() => decode.UploadExpiry))) }) as Schema<ServerOptions>),
-  ServerPassword: ref((): Schema<ServerPassword> => obj({ created_at: int(), created_by: orNull(str()), expires_at: orNull(int()), id: int(), kind: ref(() => decode.PasswordKind), label: orNull(str()), max_uses: orNull(int()), status: ref(() => decode.PasswordStatus), uses: int() }) as Schema<ServerPassword>),
-  ServerPasswords: ref((): Schema<ServerPasswords> => obj({ closed: bool, passwords: arr(ref(() => decode.ServerPassword)), permanent: bool, protected: bool }) as Schema<ServerPasswords>),
+  ServerPassword: ref((): Schema<ServerPassword> => obj({ channel_id: orNull(int()), created_at: int(), created_by: orNull(str()), expires_at: orNull(int()), id: int(), kind: ref(() => decode.PasswordKind), label: orNull(str()), link: orNull(ref(() => decode.InviteLinkInfo)), max_uses: orNull(int()), status: ref(() => decode.PasswordStatus), tail: orNull(str()), uses: int() }) as Schema<ServerPassword>),
+  ServerPasswords: ref((): Schema<ServerPasswords> => obj({ closed: bool, next: orNull(int()), passwords: arr(ref(() => decode.ServerPassword)), permanent: bool, protected: bool }) as Schema<ServerPasswords>),
   ServerPatch: ref((): Schema<ServerPatch> => obj({ banner_color: opt(nullable(str())), description: opt(nullable(str())), guest_chat_opt_in: opt(nullable(bool)), guest_voice: opt(nullable(bool)), guest_voice_opt_in: opt(nullable(bool)), hide_members: opt(nullable(bool)), icon_kind: opt(nullable(ref(() => decode.IconKind))), join: opt(nullable(ref(() => decode.JoinMode))), keep_guests: opt(bool), listed: opt(nullable(bool)), members: opt(ref(() => decode.PasswordMembers)), members_visible: opt(nullable(bool)), name: opt(nullable(str())), name_color: opt(nullable(str())), password: opt(nullable(str())), profiles_mode: opt(nullable(ref(() => decode.ProfilesMode))), protected: opt(nullable(bool)), public_read: opt(nullable(bool)), seal: opt(nullable(bool)) }) as Schema<ServerPatch>),
   ServerProfile: ref((): Schema<ServerProfile> => obj({ banner_color: orNull(str()), bio: orNull(str()), effective: ref(() => decode.UserRef), effective_banner: orNull(str()), effective_bio: orNull(str()), locked_until: orNull(int()), look: ref(() => decode.MemberLook), mode: ref(() => decode.ProfilesMode) }) as Schema<ServerProfile>),
   ServerProfilePatch: ref((): Schema<ServerProfilePatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), name: opt(nullable(str())) }) as Schema<ServerProfilePatch>),
@@ -4196,7 +4211,7 @@ export const ops = {
   list_mutes: op<{ name: string }, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/servers/{name}/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
   list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(ref(() => decode.ServerSummary)), paged: true }),
   list_outgoing: op<{ name: string }, never, never, OutgoingList, false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingList), paged: false }),
-  list_passwords: op<{ name: string }, never, never, ServerPasswords, false>({ method: 'GET', path: '/servers/{name}/passwords', ok: ref(() => decode.ServerPasswords), paged: false }),
+  list_passwords: op<{ name: string }, { created_by?: string | null; before?: number | null; limit?: number | null }, never, ServerPasswords, false>({ method: 'GET', path: '/servers/{name}/passwords', ok: ref(() => decode.ServerPasswords), paged: false }),
   list_reactors: op<{ id: number; emoji: string }, { limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/messages/{id}/reactions/{emoji}', ok: arr(ref(() => decode.UserRef)), paged: false }),
   list_reports: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/servers/{name}/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
   list_requests: op<never, { incoming?: boolean | null; cursor?: string | null; limit?: number | null }, never, FriendRequest[], true>({ method: 'GET', path: '/friends/requests', ok: arr(ref(() => decode.FriendRequest)), paged: true }),

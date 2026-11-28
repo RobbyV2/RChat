@@ -22,6 +22,9 @@ import type { ServerPassword, ServerPasswords } from '../types'
 
 const pw = (over: Partial<ServerPassword> = {}): ServerPassword => ({
   kind: 'password' as const,
+  channel_id: null,
+  link: null,
+  tail: null,
   id: 1,
   label: null,
   created_by: 'alice',
@@ -101,6 +104,7 @@ describe('status', () => {
 
   test('closed means protected without a permanent or live password', () => {
     const s = (over: Partial<ServerPasswords>): ServerPasswords => ({
+      next: null,
       protected: true,
       permanent: false,
       closed: false,

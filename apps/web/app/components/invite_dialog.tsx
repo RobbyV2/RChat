@@ -10,7 +10,9 @@ import {
   type InviteRow,
   type Invites,
   type Made,
+  type MakeOpts,
 } from '../lib/place/invites'
+import { reusableLink } from '../lib/invite_rules'
 import { HostedServer, type Place } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { time } from '../lib/platform/time'
@@ -173,16 +175,19 @@ export function InviteList({ place }: { place: Place }) {
 export function InviteSection({
   place,
   name,
+  channel = null,
   children,
 }: {
   place: Place
   name: ReactNode
+  // The channel the invite lands in.
+  channel?: string | null
   children?: ReactNode
 }) {
   const here = featureAt(invitesFeature, place)
   if (isUnsupported(here)) return null
   return (
-    <InviteForm invites={here} name={name}>
+    <InviteForm invites={here} name={name} channel={channel}>
       {children}
     </InviteForm>
   )
@@ -191,28 +196,63 @@ export function InviteSection({
 function InviteForm({
   invites,
   name,
+  channel,
   children,
 }: {
   invites: Invites
   name: ReactNode
+  channel: string | null
   children?: ReactNode
 }) {
   const state = useLive(invites.state)
   useEffect(() => invites.watch(), [invites])
-  const [ttl, setTtl] = useState<number | null>(null)
+  const [life, setLife] = useState<number | null>(null)
+  const [uses, setUses] = useState<number | null>(null)
   const [label, setLabel] = useState('')
   const [made, setMade] = useState<Made | null>(null)
+  const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const lifetime = ttl ?? state.lifetimes[1]?.ms ?? state.lifetimes[0]?.ms ?? 0
-  const make = async () => {
+  const [sent, setSent] = useState<Record<string, string | null>>({})
+  const now = time().now()
+  const lifeIndex = life ?? state.defaultLifetime
+  const make = async (o: MakeOpts) => {
     setBusy(true)
     setError(null)
-    const res = await invites.create(lifetime, label)
+    const res = await invites.create(o)
     setBusy(false)
     if ('made' in res) setMade(res.made)
     else setError(res.error)
   }
+  // Your own link for this landing, shown again; else one made with the defaults.
+  const own = state.rows.filter(r => r.mine && r.made !== null)
+  const reused = (() => {
+    const id = reusableLink(
+      own.map(r => ({
+        id: Number.isFinite(Number(r.id)) ? Number(r.id) : own.indexOf(r) + 1,
+        expires_at: r.ends === null ? null : Math.floor(r.ends / 1000),
+        max_uses: r.max,
+        uses: r.uses,
+        channel: r.channel,
+        guests_only: false,
+        live: r.state === 'live',
+      })),
+      channel,
+      Math.floor(now / 1000)
+    )
+    return id === null
+      ? undefined
+      : own.find((r, n) => (Number.isFinite(Number(r.id)) ? Number(r.id) : n + 1) === id)
+  })()
+  const shown: Made | null = made ?? reused?.made ?? null
+  const shownRow = made ? undefined : reused
+  useEffect(() => {
+    if (!state.ready || state.blocked || shown || busy || error) return
+    const ms = state.lifetimes[state.defaultLifetime]?.ms ?? null
+    void make({ ms, uses: null, channel })
+    // Once per dialog: only while nothing is shown.
+  }, [state.ready, state.blocked, shown === null])
+  const targets = invites.targets()
   return (
     <Stack gap="xl">
       <Stack as="section" gap="md">
@@ -225,41 +265,111 @@ function InviteForm({
           </p>
         ) : (
           <>
-            <Row gap="sm" align="end" wrap>
-              <Stack as="label" gap="2xs">
-                <span className="text-xs text-on-surface-variant">Expires after</span>
-                <select
-                  value={lifetime}
-                  onChange={e => setTtl(Number(e.target.value))}
-                  aria-label="Expires after"
-                  className={fieldCls}
-                >
-                  {state.lifetimes.map(t => (
-                    <option key={t.ms} value={t.ms}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </Stack>
-              <Stack as="label" gap="2xs" place="flex-1">
-                <span className="text-xs text-on-surface-variant">
-                  Label (only for you and the server)
-                </span>
-                <input
-                  value={label}
-                  maxLength={state.labelMax}
-                  onChange={e => setLabel(e.target.value)}
-                  placeholder="For the book club"
-                  className={fieldCls}
-                />
-              </Stack>
-              <Button variant="filled" size="md" onClick={() => void make()} disabled={busy}>
-                Create invite
-              </Button>
-            </Row>
+            {shown && <MadeBox made={shown} />}
+            {shownRow && (
+              <p className="text-xs text-on-surface-variant" data-invite-ends>
+                {expiryText(shownRow.ends, now)}
+                {shownRow.max !== null ? ` · ${shownRow.uses} of ${shownRow.max} uses` : ''}
+              </p>
+            )}
             {state.note && <p className="text-xs text-on-surface-variant">{state.note}</p>}
             <FieldError message={error} />
-            {made && <MadeBox made={made} />}
+            <Row gap="sm" wrap>
+              <Button size="md" onClick={() => setEditing(e => !e)} aria-expanded={editing}>
+                Edit link
+              </Button>
+            </Row>
+            {(editing || shown === null) && (
+              <Stack gap="sm" data-invite-edit>
+                <Row gap="sm" align="end" wrap>
+                  <Stack as="label" gap="2xs">
+                    <span className="text-xs text-on-surface-variant">Expire after</span>
+                    <select
+                      value={lifeIndex}
+                      onChange={e => setLife(Number(e.target.value))}
+                      aria-label="Expire after"
+                      className={fieldCls}
+                    >
+                      {state.lifetimes.map((t, n) => (
+                        <option key={t.label} value={n}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Stack>
+                  <Stack as="label" gap="2xs">
+                    <span className="text-xs text-on-surface-variant">Max uses</span>
+                    <select
+                      value={uses ?? ''}
+                      onChange={e => setUses(e.target.value === '' ? null : Number(e.target.value))}
+                      aria-label="Max uses"
+                      className={fieldCls}
+                    >
+                      {state.uses.map(u => (
+                        <option key={u ?? 'none'} value={u ?? ''}>
+                          {u === null ? 'No limit' : `${u} ${u === 1 ? 'use' : 'uses'}`}
+                        </option>
+                      ))}
+                    </select>
+                  </Stack>
+                  <Stack as="label" gap="2xs" place="flex-1">
+                    <span className="text-xs text-on-surface-variant">
+                      Label (only for you and the server)
+                    </span>
+                    <input
+                      value={label}
+                      maxLength={state.labelMax}
+                      onChange={e => setLabel(e.target.value)}
+                      placeholder="For the book club"
+                      className={fieldCls}
+                    />
+                  </Stack>
+                </Row>
+                <Row gap="sm" wrap>
+                  <Button
+                    variant="filled"
+                    size="md"
+                    disabled={busy}
+                    onClick={() =>
+                      void make({
+                        ms: state.lifetimes[lifeIndex]?.ms ?? null,
+                        uses,
+                        label,
+                        channel,
+                      }).then(() => setEditing(false))
+                    }
+                  >
+                    Make new link
+                  </Button>
+                </Row>
+              </Stack>
+            )}
+            {shown && targets.length > 0 && (
+              <Stack gap="2xs" data-invite-send>
+                <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
+                  Send to
+                </p>
+                {targets.slice(0, 50).map(t => (
+                  <Row key={t.key} gap="sm" justify="between">
+                    <Name of={t.name} look="truncate text-sm text-on-surface" />
+                    {t.key in sent && sent[t.key] === null ? (
+                      <span className="text-xs text-on-surface-variant">Sent</span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          void invites
+                            .send(t.key, shown)
+                            .then(refused => setSent(m => ({ ...m, [t.key]: refused })))
+                        }
+                      >
+                        Send
+                      </Button>
+                    )}
+                  </Row>
+                ))}
+              </Stack>
+            )}
           </>
         )}
       </Stack>
@@ -288,6 +398,7 @@ export function HostedInviteDialog() {
       <InviteSection
         key={dialog.server}
         place={HostedServer.open(account, dialog.server)}
+        channel={dialog.channel === undefined ? null : String(dialog.channel)}
         name={
           <Name
             of={serverCalled(detail?.display_name ?? dialog.server)}

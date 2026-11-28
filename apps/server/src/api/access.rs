@@ -48,7 +48,7 @@ use rchat_perms::{Mask, masks};
 use rules::{
     channel_access, channel_access_of, channel_viewable, channel_viewers, effective_perms,
     grants_open, is_banned, live_grant_servers, maker_state, member_masks, member_perms,
-    server_everyone, standing, view_rules, view_under,
+    new_member_views, server_everyone, standing, view_rules, view_under,
 };
 pub use subjects::{
     Caller, Level, Seen, SeenUser, UserView, candidates, level_of, resolve_user, seen_among,
@@ -447,6 +447,23 @@ async fn extra_password(db: &Db, key: &str, lookup: &str) -> sqlx::Result<Option
 
 fn real_hash(hash: Option<&str>) -> Option<&str> {
     hash.filter(|h| !h.starts_with('!'))
+}
+
+/// The channel an invite link lands in, as the gate decided it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
+pub struct Landing {
+    /// The channel's id.
+    id: i64,
+    /// Its name.
+    name: String,
+    /// Whether it is marked sensitive: the viewer is asked before it opens.
+    sensitive: bool,
+}
+
+impl Landing {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
 }
 
 /// The extra password (temporary or ticket) that opened a server.
@@ -1054,6 +1071,36 @@ impl ServerAccess {
             0 => Err(denied()),
             _ => Ok(()),
         }
+    }
+
+    /// Where an invite link made for `channel` lands: that channel of this server, when someone
+    /// who just joined holding only @everyone views it (`rchat_place::invites::landing`).
+    pub async fn landing(
+        &self,
+        db: &Db,
+        channel: Option<i64>,
+    ) -> Result<Option<Landing>, ApiError> {
+        let Some(id) = channel else {
+            return Ok(None);
+        };
+        let row = sqlx::query("SELECT name, sensitive FROM channels WHERE id = $1 AND server = $2")
+            .bind(id)
+            .bind(self.name())
+            .fetch_optional(db)
+            .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let key = id.to_string();
+        let views = new_member_views(db, id).await?;
+        Ok(match rchat_place::invites::landing(Some(&key), views) {
+            rchat_place::invites::Landing::Channel(_) => Some(Landing {
+                id,
+                name: row.try_get(0)?,
+                sensitive: row.try_get::<i64, _>(1)? != 0,
+            }),
+            rchat_place::invites::Landing::Default => None,
+        })
     }
 
     /// Whether the server has a permanent password (for managers of the access settings).
@@ -7096,17 +7143,28 @@ mod tests {
         assert_eq!(list["protected"], true);
         assert_eq!(list["permanent"], true);
         assert_eq!(list["closed"], false);
-        let rows = list["passwords"].as_array().expect("rows");
+        let mut rows: Vec<serde_json::Value> = list["passwords"].as_array().expect("rows").clone();
+        assert!(rows.len() <= 50, "50 a page");
+        let mut next = list["next"].as_i64();
+        while let Some(before) = next {
+            let page = json(
+                &client
+                    .call(
+                        "GET",
+                        &format!("/servers/vault/passwords?before={before}"),
+                        Some("alice"),
+                        None,
+                        &[],
+                    )
+                    .await,
+            );
+            rows.extend(page["passwords"].as_array().expect("rows").iter().cloned());
+            next = page["next"].as_i64();
+        }
         assert_eq!(rows.iter().filter(|p| p["status"] == "live").count(), 50);
+        let ids: Vec<i64> = rows.iter().filter_map(|p| p["id"].as_i64()).collect();
+        assert!(ids.windows(2).all(|w| w[0] > w[1]), "newest first");
         let statuses: Vec<&str> = rows.iter().filter_map(|p| p["status"].as_str()).collect();
-        let first_dead = statuses
-            .iter()
-            .position(|s| *s != "live")
-            .expect("dead rows");
-        assert!(
-            statuses[first_dead..].iter().all(|s| *s != "live"),
-            "live first"
-        );
         for s in ["expired", "revoked", "used_up"] {
             assert!(statuses.contains(&s), "{s}");
         }

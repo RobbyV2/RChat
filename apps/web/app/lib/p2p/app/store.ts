@@ -35,7 +35,8 @@ export type P2pDialog =
   | { kind: 'contact'; ik: string }
   | { kind: 'enable' }
   | { kind: 'server_new'; tab?: 'create' | 'join'; code?: string }
-  | { kind: 'server_invite'; room: string }
+  // `ch`: the channel the invite lands in.
+  | { kind: 'server_invite'; room: string; ch?: string }
   | { kind: 'server_settings'; room: string; tab?: ServerTab }
   | { kind: 'server_profile'; room: string }
   | { kind: 'profile_reset'; room: string; ik: string }

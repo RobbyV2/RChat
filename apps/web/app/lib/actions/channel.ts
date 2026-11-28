@@ -18,6 +18,8 @@ import { Perm, hasPerm } from '../types'
 import { signedIn } from './global'
 import { notifySettings } from './notify'
 import { HostedServer } from '../place/place'
+import { invitePerms } from '../place/invites'
+import { mayCreateInvite } from '../perms'
 import { systemChannelAction } from './system_channel'
 import type { Action, ActionCtx } from './types'
 import { markedLabelsOf } from './ctx'
@@ -145,6 +147,28 @@ export const channelActions: Action[] = [
       }
     )
   }),
+  {
+    id: 'channel_invite',
+    title: 'Invite to Channel',
+    ...onChannel,
+    order: 205,
+    available: ctx => {
+      const at = channelOf(ctx)
+      return (
+        !!at &&
+        at.channel.kind === 'text' &&
+        signedIn(ctx.s) &&
+        mayCreateInvite(invitePerms(ctx.s, at.server), 'link')
+      )
+    },
+    run: ctx => {
+      const at = channelOf(ctx)
+      if (at)
+        ctx.acct.store
+          .getState()
+          .openDialog({ kind: 'server_invite', server: at.server, channel: at.channel.id })
+    },
+  },
   {
     id: 'channel_copy_id',
     title: 'Copy Channel ID',

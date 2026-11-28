@@ -145,6 +145,10 @@ export interface CodeSum {
   h: string
   label?: string
   exp?: number
+  // The channel it lands in, and how many people it lets in (read at display; malformed ones
+  // count as absent).
+  ch?: string
+  max?: number
 }
 
 export interface Summary {
@@ -461,6 +465,9 @@ export function buildSummary(
     const x: CodeSum = { a: cf.a, h: c.h }
     if (typeof c.label === 'string') x.label = c.label
     if (typeof c.exp === 'number') x.exp = c.exp
+    if (typeof c.ch === 'string' && c.ch.length > 0 && c.ch.length <= 64) x.ch = c.ch
+    if (Number.isInteger(c.max) && (c.max as number) >= 1 && (c.max as number) <= 100)
+      x.max = c.max as number
     codes[id] = x
   }
   const usable = [...F.codeOk]

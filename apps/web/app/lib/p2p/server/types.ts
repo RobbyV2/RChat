@@ -72,6 +72,7 @@ export const REDEEM_TEXT: Record<string, string> = {
   banned: "You can't join this server.",
   busy: 'Too many people are joining with this invite right now. Try again in a few minutes.',
   closed: 'This server is closed to new members.',
+  used: 'This invite has been used up.',
   password: 'This server needs its password.',
   wrong: 'Wrong password.',
 }
@@ -109,6 +110,9 @@ export interface InviteCode {
   code?: string
   secret: string
   peers: string[]
+  // The channel it lands in and that channel's name, for "Invited to" before the room is here.
+  ch?: string
+  chn?: string
 }
 
 export const isPeerId = (x: unknown) =>
@@ -138,6 +142,14 @@ export const parseCode = (text: string): InviteCode | null => {
       (x.code !== undefined && bytesOf(x.code, 32) === null)
     )
       return null
+    const landing =
+      typeof x.ch === 'string' &&
+      x.ch.length > 0 &&
+      x.ch.length <= 64 &&
+      typeof x.chn === 'string' &&
+      Array.from(x.chn).length <= 100
+        ? { ch: x.ch, chn: x.chn }
+        : {}
     return {
       v: 1,
       room: x.room as string,
@@ -145,6 +157,7 @@ export const parseCode = (text: string): InviteCode | null => {
       ...(x.code !== undefined ? { code: x.code as string } : {}),
       secret: x.secret as string,
       peers: x.peers as string[],
+      ...landing,
     }
   } catch {
     return null

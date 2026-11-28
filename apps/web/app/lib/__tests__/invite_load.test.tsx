@@ -35,6 +35,8 @@ afterEach(() => {
 })
 
 const invite = (over: Partial<Invite> = {}, server: Partial<Invite['server']> = {}): Invite => ({
+  channel: null,
+  inviter: null,
   preview_channel_id: null,
   preview_sensitive: false,
   server: {

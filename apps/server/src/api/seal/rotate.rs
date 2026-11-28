@@ -53,9 +53,10 @@ enum Step {
     Grams,
     ServerBios,
     Pictures,
+    Links,
 }
 
-const STEPS: [Step; 15] = [
+const STEPS: [Step; 16] = [
     Step::Messages,
     Step::Polls,
     Step::Options,
@@ -71,6 +72,7 @@ const STEPS: [Step; 15] = [
     Step::Grams,
     Step::ServerBios,
     Step::Pictures,
+    Step::Links,
 ];
 
 impl Step {
@@ -88,7 +90,7 @@ impl Step {
             | Step::Pictures
             | Step::Backups => Purpose::Content,
             Step::Files => Purpose::Media,
-            Step::Settings | Step::Hooks => Purpose::Secrets,
+            Step::Settings | Step::Hooks | Step::Links => Purpose::Secrets,
             Step::Grams => Purpose::Search,
         }
     }
@@ -603,6 +605,9 @@ async fn one(state: &AppState, step: Step, retiring: &[u32], at: &str) -> Result
             .await
             .map_err(ApiError::internal),
         Step::Hooks => crate::crypt::secrets::reseal_hooks(db, retiring, at)
+            .await
+            .map_err(ApiError::internal),
+        Step::Links => crate::crypt::secrets::reseal_links(db, retiring, at)
             .await
             .map_err(ApiError::internal),
         Step::Grams => grams(db, at).await,

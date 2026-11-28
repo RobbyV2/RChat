@@ -307,6 +307,7 @@ async fn dead_and_unknown_codes_get_the_same_answer() {
         State(state.clone()),
         Authed(mem_user("alice", false)),
         Path(key.clone()),
+        axum::extract::Query(Default::default()),
     )
     .await
     .expect("list");

@@ -829,8 +829,8 @@ export function createServersPart(
     },
 
     invite: (room: string, ik: string) => withServers(s => s.invite(room, ik)),
-    issueCode: (room: string, ttl: number, label = '') =>
-      withServers(s => s.issueCode(room, ttl, label)),
+    issueCode: (room: string, ttl: number, label = '', opts: { ch?: string; max?: number } = {}) =>
+      withServers(s => s.issueCode(room, ttl, label, opts)),
     revokeCode: (room: string, hash: string) => withServers(s => s.revokeCodeSynced(room, hash)),
     codes: (room: string) => withServers(s => s.codes(room)),
     rename: (room: string, name: string) => withServers(s => s.setName(room, name)),

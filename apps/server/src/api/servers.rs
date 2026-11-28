@@ -513,6 +513,13 @@ pub struct Invite {
     /// Uses left on the extra password that unlocked this card. `null` unless an extra
     /// password with a use limit unlocked it.
     pub password_uses_left: Option<i64>,
+    /// The channel the invite link that unlocked this card lands in: only one that someone who
+    /// joins holding only @everyone views.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<crate::api::access::Landing>,
+    /// Who made the invite link that unlocked this card, while it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inviter: Option<UserRef>,
 }
 
 /// Where a member list shows.
@@ -3083,8 +3090,15 @@ async fn card_of(
     contents: bool,
     revision: Option<&str>,
 ) -> Result<Invite, ApiError> {
-    let (server, status, preview, ticket) = match view {
-        InviteView::Banned(lite) => (lite, InviteStatus::Banned, InvitePreview::default(), None),
+    let (server, status, preview, ticket, channel, inviter) = match view {
+        InviteView::Banned(lite) => (
+            lite,
+            InviteStatus::Banned,
+            InvitePreview::default(),
+            None,
+            None,
+            None,
+        ),
         InviteView::Open(access) => {
             let status = match (access.is_member(), joins) {
                 (true, _) => InviteStatus::Member,
@@ -3092,13 +3106,34 @@ async fn card_of(
                 (false, false) => InviteStatus::Readable,
             };
             let (lite, ticket) = (access.lite().clone(), access.ticket());
+            let link = match access.password_id() {
+                Some(id) => sqlx::query("SELECT channel_id, created_by FROM server_passwords WHERE id = $1 AND code_lookup IS NOT NULL AND code IS NULL")
+                    .bind(id)
+                    .fetch_optional(db)
+                    .await?
+                    .map(|r| -> sqlx::Result<(Option<i64>, Option<String>)> {
+                        Ok((r.try_get(0)?, r.try_get(1)?))
+                    })
+                    .transpose()?,
+                None => None,
+            };
+            let (channel, inviter) = match link {
+                Some((channel, maker)) => (
+                    access.landing(db, channel).await?,
+                    match maker {
+                        Some(maker) => Some(crate::api::user_ref(db, &maker).await),
+                        None => None,
+                    },
+                ),
+                None => (None, None),
+            };
             let preview = match access.via() {
                 Via::Joinable | Via::Managed => InvitePreview::default(),
                 Via::Public | Via::Member | Via::Password | Via::Grant | Via::Staff => {
                     invite_preview(db, *access, contents, revision).await?
                 }
             };
-            (lite, status, preview, ticket)
+            (lite, status, preview, ticket, channel, inviter)
         }
     };
     Ok(Invite {
@@ -3112,6 +3147,8 @@ async fn card_of(
         preview: preview.messages,
         password_expires_at: ticket.and_then(|t| t.expires_at),
         password_uses_left: ticket.and_then(|t| t.uses_left),
+        channel,
+        inviter,
     })
 }
 
@@ -9747,6 +9784,106 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn link_codes_stay_with_their_makers_and_links_land_where_new_members_see() {
+        use crate::api::passwords::{create_password, list_passwords};
+        let (state, path) = temp_state("link_codes").await;
+        let state = crate::api::rare::tests::unlimited(state);
+        let db = &state.db;
+        for name in ["alice", "bob"] {
+            add_user(db, name, name).await;
+        }
+        let general = make_server(&state, "club").await.expect("club").0.channels[0].id;
+        join(&state, "bob", "club").await.expect("bob joins");
+        let hidden: i64 = sqlx::query("INSERT INTO channels(server, name, kind, created_at, restrict_view, position) VALUES('club', 'staff', 'text', 1, 1, 9) RETURNING id")
+            .fetch_one(db)
+            .await
+            .expect("hidden")
+            .try_get(0)
+            .expect("id");
+        let link = |who: &'static str, body: serde_json::Value| {
+            create_password(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path("club".to_string()),
+                Json(serde_json::from_value(body).expect("body")),
+            )
+        };
+        let made = link(
+            "bob",
+            serde_json::json!({"kind": "link", "channel_id": general}),
+        )
+        .await
+        .expect("a link into general")
+        .0;
+        let code = made.link.expect("a link").code;
+        assert_eq!(made.info.channel_id, Some(general));
+        match link(
+            "bob",
+            serde_json::json!({"kind": "link", "channel_id": hidden}),
+        )
+        .await
+        {
+            Err(ApiError(StatusCode::NOT_FOUND, _, _)) => {}
+            other => panic!(
+                "{:?}",
+                other.map(|_| ()).err().map(|ApiError(c, m, _)| (c, m))
+            ),
+        }
+        let listed = |who: &'static str| {
+            list_passwords(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path("club".to_string()),
+                Query(Default::default()),
+            )
+        };
+        let mine = listed("bob").await.expect("bob lists").0.passwords;
+        let row = mine
+            .iter()
+            .find(|p| p.id == made.info.id)
+            .expect("bob's link");
+        assert_eq!(
+            row.link.as_ref().map(|l| l.code.as_str()),
+            Some(code.as_str())
+        );
+        assert_eq!(row.tail, None);
+        let all = listed("alice").await.expect("the owner lists").0.passwords;
+        let theirs = all
+            .iter()
+            .find(|p| p.id == made.info.id)
+            .expect("bob's link");
+        assert_eq!(theirs.link, None, "only the maker gets the code back");
+        assert_eq!(theirs.tail.as_deref(), Some(&code[code.len() - 4..]));
+        let card = |code: String| {
+            get_invite_code(
+                State(state.clone()),
+                MaybeAuthed(None),
+                HeaderMap::new(),
+                Path(code),
+            )
+        };
+        let shown = card(code).await.expect("the card").0;
+        assert_eq!(shown.channel.map(|c| c.id()), Some(general));
+        assert_eq!(shown.inviter.map(|u| u.username), Some("bob".to_string()));
+        let alices = link(
+            "alice",
+            serde_json::json!({"kind": "link", "channel_id": hidden}),
+        )
+        .await
+        .expect("the owner views the staff channel")
+        .0;
+        let shown = card(alices.link.expect("a link").code)
+            .await
+            .expect("the card")
+            .0;
+        assert_eq!(
+            shown.channel, None,
+            "a channel new members can't see is never named"
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn members_make_and_revoke_links_of_their_own() {
         use crate::api::passwords::{create_password, list_passwords, revoke_password};
         let (state, path) = temp_state("member_invites").await;
@@ -9831,6 +9968,7 @@ mod tests {
                 State(state.clone()),
                 Authed(mem_user(who, false)),
                 Path(den.clone()),
+                Query(Default::default()),
             )
         };
         let mine = listed("bob").await.expect("bob lists").0.passwords;
@@ -13528,9 +13666,14 @@ mod tests {
             .await
             .expect("invite");
         for (name, rows) in [("carol", 1), ("bob", 0)] {
-            let Json(settings) = list_passwords(State(state.clone()), who(name), club())
-                .await
-                .expect("settings");
+            let Json(settings) = list_passwords(
+                State(state.clone()),
+                who(name),
+                club(),
+                Query(Default::default()),
+            )
+            .await
+            .expect("settings");
             assert_eq!(settings.passwords.len(), rows);
             assert!(!settings.closed);
             assert!(

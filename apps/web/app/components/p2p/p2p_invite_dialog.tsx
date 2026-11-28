@@ -33,7 +33,7 @@ const IP_NOTE =
 
 const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
 
-function ServerInviteDialogBody({ room }: { room: string }) {
+function ServerInviteDialogBody({ room, ch = null }: { room: string; ch?: string | null }) {
   const identity = useP2pApp()!
   const { p2p, p2pServer } = identity
 
@@ -54,6 +54,7 @@ function ServerInviteDialogBody({ room }: { room: string }) {
     <Dialog title="Invite people" onClose={p2p.closeDialog} full>
       <InviteSection
         place={P2pRoom.open(identity, room)}
+        channel={ch}
         name={<Name of={roomName(v.name)} look="font-medium text-on-surface" />}
       >
         <Stack as="section" gap="sm">
@@ -152,7 +153,9 @@ function ServerNewDialogBody({
     if (!room) setError(ownerAccount.store.getState().toast?.text ?? "Couldn't join")
     else {
       routed?.finish()
-      void p2pServer.open(room)
+      // A code made for a channel opens it once the room shows it.
+      const landing = peek && 'ch' in peek && typeof peek.ch === 'string' ? peek.ch : null
+      void p2pServer.open(room, landing)
     }
   }
   return (

@@ -22,6 +22,31 @@ const SETTINGS_COLUMN: &str = "value";
 pub const HOOK_TABLE: &str = "outgoing_webhooks";
 pub const HOOK_COLUMN: &str = "secret";
 const HOOK_BATCH: i64 = 500;
+/// The table and column of invite link codes, sealed into `link_code_sealed`.
+pub const LINK_TABLE: &str = "server_passwords";
+pub const LINK_COLUMN: &str = "link_code";
+
+/// A secret column kept plain or sealed per row: `plain`, and `sealed` beside it.
+struct Sealed {
+    table: &'static str,
+    plain: &'static str,
+    sealed: &'static str,
+    what: &'static str,
+}
+
+const HOOKS: Sealed = Sealed {
+    table: HOOK_TABLE,
+    plain: HOOK_COLUMN,
+    sealed: "secret_sealed",
+    what: "outgoing webhooks",
+};
+
+const LINKS: Sealed = Sealed {
+    table: LINK_TABLE,
+    plain: LINK_COLUMN,
+    sealed: "link_code_sealed",
+    what: "invite links",
+};
 
 pub fn sealed_name(key: &str) -> String {
     format!("{key}.sealed")
@@ -186,34 +211,48 @@ async fn open_setting(
     }
 }
 
-/// Seals the outgoing webhook secrets stored plain, a batch at a time, over any older sealed
-/// record of the same row. A row is written only while it still holds the secret that was read.
-async fn seal_hook_secrets(conn: &mut AnyConnection, (id, dek): &(u32, Key)) -> sqlx::Result<()> {
+/// Seals the secrets of `col` stored plain, a batch at a time, over any older sealed record of
+/// the same row. A row is written only while it still holds the secret that was read.
+async fn seal_plain(
+    conn: &mut AnyConnection,
+    (id, dek): &(u32, Key),
+    col: &Sealed,
+) -> sqlx::Result<()> {
+    let Sealed {
+        table,
+        plain,
+        sealed: sealed_col,
+        what,
+    } = *col;
     let (mut after, mut sealed) = (0_i64, 0);
     loop {
-        let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, secret FROM outgoing_webhooks WHERE secret <> '' AND id > $1 ORDER BY id LIMIT $2")
-            .bind(after)
-            .bind(HOOK_BATCH)
-            .fetch_all(&mut *conn)
-            .await?;
+        let rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT id, {plain} FROM {table} WHERE {plain} <> '' AND id > $1 ORDER BY id LIMIT $2"
+        )))
+        .bind(after)
+        .bind(HOOK_BATCH)
+        .fetch_all(&mut *conn)
+        .await?;
         let Some((last, _)) = rows.last() else {
             break;
         };
         after = *last;
-        for (hook, secret) in rows {
+        for (row, secret) in rows {
             let secret = Zeroizing::new(secret);
-            let aad = row_aad(HOOK_TABLE, HOOK_COLUMN, &hook.to_string(), *id);
-            sealed += sqlx::query("UPDATE outgoing_webhooks SET secret = '', secret_sealed = $1 WHERE id = $2 AND secret = $3")
-                .bind(seal(*id, dek, &aad, secret.as_bytes()))
-                .bind(hook)
-                .bind(secret.as_str())
-                .execute(&mut *conn)
-                .await?
-                .rows_affected();
+            let aad = row_aad(table, plain, &row.to_string(), *id);
+            sealed += sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE {table} SET {plain} = '', {sealed_col} = $1 WHERE id = $2 AND {plain} = $3"
+            )))
+            .bind(seal(*id, dek, &aad, secret.as_bytes()))
+            .bind(row)
+            .bind(secret.as_str())
+            .execute(&mut *conn)
+            .await?
+            .rows_affected();
         }
     }
     if sealed > 0 {
-        tracing::info!("sealed the stored secrets of {sealed} outgoing webhooks");
+        tracing::info!("sealed the stored secrets of {sealed} {what}");
     }
     Ok(())
 }
@@ -259,14 +298,31 @@ pub(crate) async fn reseal_settings(db: &Db, retiring: &[u32]) -> anyhow::Result
 /// Seals a batch of the outgoing webhook secrets a key of `retiring` sealed again under the
 /// active `secrets` key, after the hook `at`.
 pub(crate) async fn reseal_hooks(db: &Db, retiring: &[u32], at: &str) -> anyhow::Result<Tally> {
+    reseal(db, retiring, at, &HOOKS).await
+}
+
+/// The same for invite link codes, after the row `at`.
+pub(crate) async fn reseal_links(db: &Db, retiring: &[u32], at: &str) -> anyhow::Result<Tally> {
+    reseal(db, retiring, at, &LINKS).await
+}
+
+async fn reseal(db: &Db, retiring: &[u32], at: &str, col: &Sealed) -> anyhow::Result<Tally> {
+    let Sealed {
+        table,
+        plain: column,
+        sealed: sealed_col,
+        what: _,
+    } = *col;
     let ring = crate::db::ring(db);
     let mut conn = db.acquire().await?;
     let conn = &mut *conn;
-    let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as("SELECT id, secret_sealed FROM outgoing_webhooks WHERE secret_sealed IS NOT NULL AND id > $1 ORDER BY id LIMIT $2")
-        .bind(at.parse::<i64>().unwrap_or(0))
-        .bind(HOOK_BATCH)
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT id, {sealed_col} FROM {table} WHERE {sealed_col} IS NOT NULL AND id > $1 ORDER BY id LIMIT $2"
+    )))
+    .bind(at.parse::<i64>().unwrap_or(0))
+    .bind(HOOK_BATCH)
+    .fetch_all(&mut *conn)
+    .await?;
     let active = ring.stored_data_key_on(conn, Purpose::Secrets).await?;
     let mut tally = Tally::default();
     for (hook, record) in &rows {
@@ -279,7 +335,7 @@ pub(crate) async fn reseal_hooks(db: &Db, retiring: &[u32], at: &str) -> anyhow:
         let binding = hook.to_string();
         let plain = match ring.key_by_id_on(conn, h.key_id).await? {
             Some((Purpose::Secrets, old)) => {
-                opened(&old, h.key_id, HOOK_TABLE, HOOK_COLUMN, &binding, record).ok()
+                opened(&old, h.key_id, table, column, &binding, record).ok()
             }
             Some(_) | None => None,
         };
@@ -291,10 +347,10 @@ pub(crate) async fn reseal_hooks(db: &Db, retiring: &[u32], at: &str) -> anyhow:
             tally.add(Outcome::Left);
             continue;
         };
-        let aad = row_aad(HOOK_TABLE, HOOK_COLUMN, &binding, *id);
-        sqlx::query(
-            "UPDATE outgoing_webhooks SET secret_sealed = $1 WHERE id = $2 AND secret_sealed = $3",
-        )
+        let aad = row_aad(table, column, &binding, *id);
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} SET {sealed_col} = $1 WHERE id = $2 AND {sealed_col} = $3"
+        )))
         .bind(seal(*id, dek, &aad, plain.as_bytes()))
         .bind(hook)
         .bind(record)
@@ -440,7 +496,8 @@ pub async fn settle(
         store(conn, RESET_SETTING, &serde_json::to_string(&reset)?).await?;
     }
     if let Some(dek) = &dek {
-        seal_hook_secrets(conn, dek).await?;
+        seal_plain(conn, dek, &HOOKS).await?;
+        seal_plain(conn, dek, &LINKS).await?;
     }
     Ok(())
 }

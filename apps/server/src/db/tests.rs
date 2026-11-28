@@ -10237,3 +10237,36 @@ async fn everyone_invites_follow_the_join_mode() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn link_codes_are_added_to_an_old_database() {
+    on_each_database("link_codes_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE server_passwords DROP COLUMN link_code",
+            "ALTER TABLE server_passwords DROP COLUMN link_code_sealed",
+            "ALTER TABLE server_passwords DROP COLUMN channel_id",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 1)",
+            "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, code_lookup) VALUES('club', 'old', '!x', 'l1', 'alice', 3, 'c1')",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::LINK_CODES_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM server_passwords WHERE server = 'club' AND label = 'old' AND created_at = 3 AND link_code = '' AND link_code_sealed IS NULL AND channel_id IS NULL").await,
+                1,
+                "{round}: an old link keeps its row and has no kept code or landing"
+            );
+            close(&db).await;
+        }
+    })
+    .await;
+}

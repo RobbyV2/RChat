@@ -1806,8 +1806,8 @@ export class Servers {
 
   // ----- Invite codes -----
 
-  issueCode(room: string, ttl: number, label = '') {
-    return codes.issueCode(ctx(this), room, ttl, label)
+  issueCode(room: string, ttl: number, label = '', opts: { ch?: string; max?: number } = {}) {
+    return codes.issueCode(ctx(this), room, ttl, label, opts)
   }
 
   codeText(room: string, secret: string) {

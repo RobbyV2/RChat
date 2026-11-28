@@ -45,6 +45,9 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("guest_grants", "last_used_at {INT} NOT NULL DEFAULT 0"),
     ("members", "joined_via {INT}"),
     ("members", "invited_by TEXT"),
+    ("server_passwords", "link_code TEXT NOT NULL DEFAULT ''"),
+    ("server_passwords", "link_code_sealed {BYTES}"),
+    ("server_passwords", "channel_id {INT}"),
     ("pings", "thread_root_id {INT}"),
     ("guest_grants", "password_id {INT}"),
     ("messages", "reply_to {INT}"),
@@ -375,7 +378,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 81: Create invites for @everyone in servers people join by name or with an invite (password
 /// and closed servers keep their defaults stored), and who invited each member
 /// (`members.invited_by`).
-pub const SCHEMA_VERSION: i64 = 81;
+/// 82: invite link codes kept for their makers, sealed while a key seals secrets, and the
+/// channel a link lands in (`server_passwords.link_code`, `link_code_sealed`, `channel_id`).
+pub const SCHEMA_VERSION: i64 = 82;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -422,6 +427,9 @@ pub(super) const P2P_LISTINGS_VERSION: i64 = 80;
 /// The schema version whose init gives @everyone Create invites where people join by name or
 /// with an invite.
 pub(super) const EVERYONE_INVITES_VERSION: i64 = 81;
+/// The schema version that keeps invite link codes and their landing channels.
+#[cfg(test)]
+pub(super) const LINK_CODES_VERSION: i64 = 82;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
 pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 26] {

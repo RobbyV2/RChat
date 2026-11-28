@@ -522,6 +522,20 @@ export const peerServer = identityActions(identity => {
     ...muteActions('channel', 'Channel', ['p2p_channel'], textScope),
     notifySettings('p2p_channel_notify', 'p2p', ['p2p_channel'], textScope),
     {
+      id: 'p2p_channel_invite',
+      title: 'Invite to Channel',
+      ...onChannel,
+      order: 205,
+      available: ctx => {
+        const t = channelOf(ctx)
+        return !!t && t.ch.kind !== 'voice' && can(t.v, P.Invite)
+      },
+      run: ctx => {
+        const t = channelOf(ctx)
+        if (t) identity().p2p.openDialog({ kind: 'server_invite', room: t.v.id, ch: t.ch.id })
+      },
+    },
+    {
       id: 'p2p_channel_edit',
       title: 'Edit Channel',
       ...onChannel,

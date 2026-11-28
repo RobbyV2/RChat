@@ -173,7 +173,8 @@ export type ActiveDialog =
   | { kind: 'webhooks'; server: string }
   | ({ kind: 'timeout' } & ModerationTarget)
   | { kind: 'server_profile'; server: string }
-  | { kind: 'server_invite'; server: string }
+  // `channel`: the channel the invite lands in.
+  | { kind: 'server_invite'; server: string; channel?: number }
   | { kind: 'profile_reset'; server: string; user: UserRef }
   | ({ kind: 'ban' } & ModerationTarget)
   // A report about a message, member or server of a hosted server or P2P room, and their list.
@@ -775,7 +776,8 @@ export interface RChatState {
   deleteMedia: (messageId: number) => Promise<void>
   deleteEmbed: (messageId: number, ord: number, banner: boolean) => Promise<void>
   createServer: (name: string, password?: string) => Promise<void>
-  joinServer: (name: string, password?: string, nav?: Nav) => Promise<void>
+  // `land`: the channel to open when the server has it.
+  joinServer: (name: string, password?: string, nav?: Nav, land?: number) => Promise<void>
   joinPreview: (name: string) => Promise<void>
   leaveServer: (name: string) => Promise<void>
   renameServer: (name: string, newName: string) => Promise<void>

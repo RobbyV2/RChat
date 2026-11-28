@@ -288,6 +288,8 @@ export const inviteAnswer = (name: string, over: Partial<Invite> = {}): Invite =
   server: lite(name),
   member_count: 1,
   online_count: 0,
+  channel: null,
+  inviter: null,
   password_expires_at: null,
   password_uses_left: null,
   preview: [],

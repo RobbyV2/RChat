@@ -19,6 +19,8 @@ const invite: Invite = {
   },
   member_count: 1,
   online_count: 0,
+  channel: null,
+  inviter: null,
   status: 'member',
   preview_channel: null,
   preview: [],

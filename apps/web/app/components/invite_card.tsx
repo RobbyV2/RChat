@@ -368,6 +368,27 @@ function Counts({ invite, center }: { invite: Invite; center: boolean }) {
   )
 }
 
+// Where the link lands and who made it, when the card says.
+function Invited({ invite, center }: { invite: Invite; center: boolean }) {
+  const { channel, inviter } = invite
+  if (!channel && !inviter) return null
+  return (
+    <Stack gap="3xs" align={center ? 'center' : 'start'} data-invited>
+      {channel && (
+        <span className="text-xs text-on-surface-variant">
+          Invited to #{channel.name}
+          {channel.sensitive ? ' (sensitive)' : ''}
+        </span>
+      )}
+      {inviter && (
+        <span className="text-xs text-on-surface-variant">
+          Invited by <Name of={personName(asAccount(inviter, 'invite'))} look="text-xs" />
+        </span>
+      )}
+    </Stack>
+  )
+}
+
 function TicketNote({ invite, now, center }: { invite: Invite; now: number; center: boolean }) {
   const { password_expires_at: ends, password_uses_left: left } = invite
   if (ends === null && left === null) return null
@@ -854,13 +875,15 @@ export function InviteBody({
   const attempt = async (pw: string | null, asGuest: boolean): Promise<Outcome> => {
     if (!data) return { ok: true }
     const { name, has_password } = data.server
-    const sent = has_password && !(asGuest && hasGrant) ? (pw ?? undefined) : undefined
+    // A link's code goes along on any server, so the join records the link and lands.
+    const sent =
+      asGuest && hasGrant ? undefined : has_password ? (pw ?? undefined) : (code ?? undefined)
     setBusy(true)
     setNote(null)
     try {
       const s = owner.store.getState()
       if (asGuest) await s.guestJoinServer(name, sent, nav)
-      else await s.joinServer(name, sent, nav)
+      else await s.joinServer(name, sent, nav, data.channel?.id)
       return { ok: true }
     } catch (e) {
       const retry = needsPassword(e) || deniedAccess(e)
@@ -1034,6 +1057,7 @@ export function InviteBody({
         <Stack gap={big ? '2xs' : '3xs'}>
           <AboutLine text={aboutText(data.server.description)} center={big} />
           <Counts invite={data} center={big} />
+          <Invited invite={data} center={big} />
           <TicketNote invite={data} now={now} center={big} />
         </Stack>
       ),

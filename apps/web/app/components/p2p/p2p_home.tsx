@@ -951,7 +951,7 @@ function P2pDialogsBody() {
     case 'server_new':
       return <ServerNewDialog tab={dialog.tab} code={dialog.code} />
     case 'server_invite':
-      return <ServerInviteDialog key={dialog.room} room={dialog.room} />
+      return <ServerInviteDialog key={dialog.room} room={dialog.room} ch={dialog.ch ?? null} />
     case 'server_settings':
       return <ServerSettingsDialog key={dialog.room} room={dialog.room} tab={dialog.tab} />
     case 'server_profile':

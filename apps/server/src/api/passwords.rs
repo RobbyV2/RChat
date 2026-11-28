@@ -2,11 +2,11 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use rchat_perms::invites;
 
@@ -41,7 +41,7 @@ pub const EXPIRY_MIN: i64 = 60;
 pub const USES_MAX: i64 = 10_000;
 const LABEL_MAX: usize = 100;
 const SECRET_MAX: usize = 200;
-const LIST_MAX: i64 = 100;
+const PAGE: i64 = 50;
 const WORDS: usize = 4;
 /// Length of a generated invite code.
 pub const CODE_LEN: usize = 12;
@@ -136,6 +136,16 @@ pub struct ServerPassword {
     /// What it is: a typed or generated `password`, an invite `link`, or the server's `standing`
     /// invite link.
     pub kind: PasswordKind,
+    /// The channel a link lands in, when it was made for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<i64>,
+    /// A link's code and path: only for links you made, and only for links made since codes are
+    /// kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<InviteLinkInfo>,
+    /// The last 4 characters of another member's link code, so managers can tell links apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail: Option<String>,
 }
 
 /// The access settings of a server.
@@ -148,9 +158,12 @@ pub struct ServerPasswords {
     /// Whether the server is closed: protected, without a permanent password and without a
     /// live extra password, so nobody new can join.
     pub closed: bool,
-    /// Extra passwords, live ones first, then the most recent others, newest first within
-    /// each group; at most 100. Dead passwords are purged 30 days after they stopped working.
+    /// Extra passwords, newest first, 50 a page. Dead passwords are purged 30 days after they
+    /// stopped working.
     pub passwords: Vec<ServerPassword>,
+    /// The `before` of the next page; `null` on the last one.
+    #[serde(default)]
+    pub next: Option<i64>,
 }
 
 /// Request body for creating an extra server password.
@@ -175,6 +188,10 @@ pub struct NewPassword {
     /// A link takes no `password`.
     #[serde(default)]
     kind: Option<PasswordKind>,
+    /// For a link: the channel it lands in after joining (one you can view in this server),
+    /// when someone who joins holding only @everyone views it.
+    #[serde(default)]
+    channel_id: Option<i64>,
 }
 
 /// A newly created extra password, with the password itself. This is the only time the
@@ -243,10 +260,68 @@ fn password_row(r: &sqlx::any::AnyRow, t: i64) -> sqlx::Result<ServerPassword> {
             "link" => PasswordKind::Link,
             _ => PasswordKind::Password,
         },
+        channel_id: r.try_get(9)?,
+        link: None,
+        tail: None,
     })
 }
 
-const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, uses, revoked_at, CASE WHEN code IS NOT NULL THEN 'standing' WHEN code_lookup IS NOT NULL THEN 'link' ELSE 'password' END";
+const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, uses, revoked_at, CASE WHEN code IS NOT NULL THEN 'standing' WHEN code_lookup IS NOT NULL THEN 'link' ELSE 'password' END, channel_id, link_code, link_code_sealed";
+
+/// What a list shows of a link's kept code: the code to whoever made the link, the last 4
+/// characters to anyone else who lists it.
+enum Shown {
+    Own(InviteLinkInfo),
+    Tail(String),
+}
+
+fn shown(maker: Option<&str>, caller: &str, code: String) -> Shown {
+    match maker == Some(caller) {
+        true => Shown::Own(InviteLinkInfo::of(code)),
+        false => Shown::Tail(
+            code.chars()
+                .rev()
+                .take(4)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect(),
+        ),
+    }
+}
+
+/// `rows` as `caller` lists them, with what they may see of each link's kept code.
+async fn listed(
+    db: &Db,
+    rows: &[sqlx::any::AnyRow],
+    caller: &str,
+    t: i64,
+) -> Result<Vec<ServerPassword>, ApiError> {
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        let mut p = password_row(r, t)?;
+        let plain: String = r.try_get(10)?;
+        let sealed: Option<Vec<u8>> = r.try_get(11)?;
+        if p.kind == PasswordKind::Link && (!plain.is_empty() || sealed.is_some()) {
+            let code = crate::crypt::secrets::open_or(
+                db,
+                crate::crypt::secrets::LINK_TABLE,
+                crate::crypt::secrets::LINK_COLUMN,
+                &p.id.to_string(),
+                sealed,
+                plain,
+            )
+            .await
+            .map_err(ApiError::internal)?;
+            match shown(p.created_by.as_deref(), caller, code.to_string()) {
+                Shown::Own(link) => p.link = Some(link),
+                Shown::Tail(tail) => p.tail = Some(tail),
+            }
+        }
+        out.push(p);
+    }
+    Ok(out)
+}
 
 const LIVE: &str = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)";
 
@@ -300,18 +375,35 @@ async fn live_count(db: &Db, server: &str, t: i64) -> Result<i64, ApiError> {
         .try_get(0)?)
 }
 
+/// Which extra passwords a list shows.
+#[derive(Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PasswordQuery {
+    /// Only the links this account made (exact username). Create invites alone always lists its
+    /// own.
+    created_by: Option<String>,
+    /// Only rows older than this id, for the next page.
+    before: Option<i64>,
+    /// Rows per page, 1 to 50 (default 50).
+    limit: Option<i64>,
+}
+
 /// List server passwords
 ///
 /// Returns the access settings of the server: whether it is protected, whether it has a
-/// permanent password, whether it is closed, and its extra passwords (temporary passwords and
-/// tickets) with their status. Hashes and the passwords themselves are never returned.
-/// Requires Manage invites, Create invites (17179869184) or Manage server settings. Manage invites lists every extra password; Create invites alone lists the invite links you made; Manage server settings alone lists none. Not available on the rchat server. General rate-limit
-/// bucket.
+/// permanent password, whether it is closed, and its extra passwords (temporary passwords,
+/// tickets and invite links) with their status, newest first, 50 at a time (`next` is the
+/// `before` of the next page). Hashes and passwords are never returned; a link's code comes back
+/// only to whoever made it (`link`, for links made since codes are kept), anyone else sees its
+/// last 4 characters (`tail`). Requires Manage invites, Create invites (17179869184) or Manage
+/// server settings. Manage invites lists every extra password, `created_by` narrows it to one
+/// maker's links; Create invites alone lists the invite links you made; Manage server settings
+/// alone lists none. Not available on the rchat server. General rate-limit bucket.
 #[utoipa::path(
     get,
     path = "/api/v1/servers/{name}/passwords",
     tag = "Servers",
-    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    params(("name" = String, Path, description = "Server name, case-insensitive"), PasswordQuery),
     responses(
         (status = 200, description = "The access settings and extra passwords", body = ServerPasswords),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
@@ -325,7 +417,13 @@ pub(crate) async fn list_passwords(
     State(state): State<AppState>,
     Authed(user): Authed,
     Path(name): Path<String>,
+    Query(query): Query<PasswordQuery>,
 ) -> Result<Json<ServerPasswords>, ApiError> {
+    let PasswordQuery {
+        created_by,
+        before,
+        limit,
+    } = query;
     guard_rchat(&state.db, &name.to_lowercase()).await?;
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
     let invites = access.has_perm(&state.db, Perm::ManageInvites).await;
@@ -339,58 +437,58 @@ pub(crate) async fn list_passwords(
             .await
             .is_ok_and(|r| r.own_only()),
     };
-    if own {
-        let sql = format!(
-            "SELECT {COLUMNS} FROM server_passwords WHERE server = $1 AND created_by = $4 AND code_lookup IS NOT NULL ORDER BY CASE WHEN {LIVE} THEN 0 ELSE 1 END, id DESC LIMIT $3"
-        );
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(access.name())
-            .bind(t)
-            .bind(LIST_MAX)
-            .bind(&user.username)
-            .fetch_all(db)
-            .await?;
-        let permanent = access.has_permanent_password(db).await?;
-        return Ok(Json(ServerPasswords {
-            protected,
-            permanent,
-            closed: protected && !permanent && live_count(db, access.name(), t).await? == 0,
-            passwords: rows
-                .iter()
-                .map(|r| password_row(r, t))
-                .collect::<sqlx::Result<Vec<_>>>()?,
-        }));
-    }
-    if !invites {
+    if !invites && !own {
         let _may_manage_server = access.grant::<grants::ManageServer>(db).await?;
-        let permanent = access.has_permanent_password(db).await?;
+    }
+    let permanent = access.has_permanent_password(db).await?;
+    let closed = protected && !permanent && live_count(db, access.name(), t).await? == 0;
+    if !invites && !own {
         return Ok(Json(ServerPasswords {
             protected,
             permanent,
-            closed: protected && !permanent && live_count(db, access.name(), t).await? == 0,
+            closed,
             passwords: Vec::new(),
+            next: None,
         }));
     }
+    let maker = match own {
+        true => Some(user.username.clone()),
+        false => created_by
+            .map(|m| m.trim().to_lowercase())
+            .filter(|m| !m.is_empty()),
+    };
+    let size = limit.unwrap_or(PAGE).clamp(1, PAGE);
     let sql = format!(
-        "SELECT {COLUMNS} FROM server_passwords WHERE server = $1 ORDER BY CASE WHEN {LIVE} THEN 0 ELSE 1 END, id DESC LIMIT $3"
+        "SELECT {COLUMNS} FROM server_passwords WHERE server = $1 AND id < $2 AND ($3 = '' OR (created_by = $3 AND code_lookup IS NOT NULL)) ORDER BY id DESC LIMIT $4"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(access.name())
-        .bind(t)
-        .bind(LIST_MAX)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(maker.as_deref().unwrap_or(""))
+        .bind(size + 1)
         .fetch_all(db)
         .await?;
-    let passwords = rows
-        .iter()
-        .map(|r| password_row(r, t))
-        .collect::<sqlx::Result<Vec<_>>>()?;
-    let permanent = access.has_permanent_password(db).await?;
-    let live = passwords.iter().any(|p| p.status == PasswordStatus::Live);
+    let more = rows.len() as i64 > size;
+    let mut passwords = listed(
+        db,
+        &rows[..rows.len().min(size as usize)],
+        &user.username,
+        t,
+    )
+    .await?;
+    if own {
+        passwords.retain(|p| p.created_by.as_deref() == Some(user.username.as_str()));
+    }
+    let next = match more {
+        true => passwords.last().map(|p| p.id),
+        false => None,
+    };
     Ok(Json(ServerPasswords {
         protected,
         permanent,
-        closed: protected && !permanent && !live,
+        closed,
         passwords,
+        next,
     }))
 }
 
@@ -475,8 +573,21 @@ pub(crate) async fn create_password(
         expires_at,
         max_uses,
         kind,
+        channel_id,
     } = req;
     guard_rchat(&state.db, &name.to_lowercase()).await?;
+    if let Some(id) = channel_id {
+        if kind != Some(PasswordKind::Link) {
+            return Err(ApiError::invalid(
+                "Only a link lands in a channel",
+                "channel_id",
+            ));
+        }
+        let _viewable = resolve_server(&state.db, &name, Some(&user), &Proof::none())
+            .await?
+            .channel(&state.db, id)
+            .await?;
+    }
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
     let wanted = match kind {
         Some(PasswordKind::Link) => invites::Kind::Link,
@@ -572,12 +683,15 @@ pub(crate) async fn create_password(
         false => None,
     };
     rare::take(&state, Rare::ServerPassword, Some(&user))?;
+    let sealer = crate::crypt::secrets::Sealer::of(db)
+        .await
+        .map_err(ApiError::internal)?;
     let actor = right.actor().clone();
     let created_by = actor.named().map(str::to_string);
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
     let sql = format!(
-        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 AND ($12 = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'))) RETURNING {COLUMNS}"
+        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup, channel_id) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11, $14 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 AND ($12 = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'))) RETURNING {COLUMNS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(access.name())
@@ -593,6 +707,7 @@ pub(crate) async fn create_password(
         .bind(&found_by)
         .bind(i64::from(right.own_only()))
         .bind(state.limits.member_invites_live)
+        .bind(channel_id.filter(|_| link))
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| match &e {
@@ -627,6 +742,26 @@ pub(crate) async fn create_password(
         });
     };
     let info = password_row(&row, t)?;
+    if link {
+        let binding = info.id.to_string();
+        let sealed = sealer.seal(
+            crate::crypt::secrets::LINK_TABLE,
+            crate::crypt::secrets::LINK_COLUMN,
+            &binding,
+            &secret,
+        );
+        sqlx::query(
+            "UPDATE server_passwords SET link_code = $1, link_code_sealed = $2 WHERE id = $3",
+        )
+        .bind(match sealed {
+            Some(_) => "",
+            None => secret.as_str(),
+        })
+        .bind(sealed)
+        .bind(info.id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let opened = !right.own_only() && open_closed(&mut tx, access.name()).await?;
     audit::record(
         &mut tx,
@@ -640,7 +775,8 @@ pub(crate) async fn create_password(
                 Details::new()
                     .set("kind", kind_word(info.kind))
                     .set("expires_at", info.expires_at)
-                    .set("max_uses", info.max_uses),
+                    .set("max_uses", info.max_uses)
+                    .set("channel_id", info.channel_id),
             ),
     )
     .await?;

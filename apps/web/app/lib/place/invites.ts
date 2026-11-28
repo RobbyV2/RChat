@@ -3,7 +3,7 @@ import type { AccountSession } from '../client/session'
 import { ask, sendTo } from '../asks'
 import { codeUrl } from '../invite'
 import { mayCreateInvite } from '../perms'
-import { codeTtls, NEEDS_INVITER } from '../p2p/app'
+import { NEEDS_INVITER } from '../p2p/app'
 import type { P2pApp } from '../p2p/app/runtime'
 import { fieldMax } from '../p2p/event_v2'
 import { CODE_DEATH_TEXT, CODE_PAUSED_TEXT, CODE_REVOKE_TEXT } from '../p2p/flows'
@@ -12,6 +12,9 @@ import { viewCan } from '../p2p/roles'
 import { P } from '../p2p/state'
 import { myPerms } from '../selectors'
 import type { RChatState } from '../store_types'
+import { inviteChoices, type InviteSide } from '../invite_rules'
+import { personName, type NameValue } from '../names'
+import { shownUser } from '../people'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
@@ -21,7 +24,8 @@ import { built, type Live } from './live'
 
 export interface Lifetime {
   label: string
-  ms: number
+  // Null: never ends.
+  ms: number | null
 }
 
 export interface InviteRow {
@@ -37,6 +41,11 @@ export interface InviteRow {
   // A line under the row, for the reader.
   note: string | null
   revoke: boolean
+  uses: number
+  // Null: no limit.
+  max: number | null
+  // The channel it lands in.
+  channel: string | null
 }
 
 // What a new invite is: a link to open, or a P2P code to paste.
@@ -57,13 +66,34 @@ export interface InvitesState {
   // What a revoke means, for the question before it.
   revokeLine: string
   labelMax: number
+  side: InviteSide
+  // The use limits the dialog offers (null: no limit), and the lifetime a new link takes.
+  uses: (number | null)[]
+  defaultLifetime: number
+}
+
+export interface MakeOpts {
+  ms: number | null
+  uses: number | null
+  label?: string
+  channel?: string | null
+}
+
+// Someone the dialog sends the invite to: a DM or a friend on hosted servers, a contact in P2P
+// rooms.
+export interface SendTarget {
+  key: string
+  name: NameValue
 }
 
 export interface Invites {
   state: Live<InvitesState>
   // A new invite: what to share, or why it was refused.
-  create: (ms: number, label: string) => Promise<{ made: Made } | { error: string }>
+  create: (o: MakeOpts) => Promise<{ made: Made } | { error: string }>
   revoke: (id: string) => Promise<string | null>
+  targets: () => SendTarget[]
+  // Sends `made` to a target; null once it is sent, else why not.
+  send: (key: string, made: Made) => Promise<string | null>
   // Loads the list while the dialog is open.
   watch: () => () => void
 }
@@ -75,14 +105,17 @@ const NO_RIGHT = "You can't invite people here."
 export const OWN_ONLY_NOTE = 'You see the invites you made.'
 const REVOKE_HOSTED = 'Nobody can join with it after that.'
 
-const HOUR = 3_600_000
-const DAY = 24 * HOUR
-const LIFETIMES: Lifetime[] = [
-  { label: '1 hour', ms: HOUR },
-  { label: '1 day', ms: DAY },
-  { label: '7 days', ms: 7 * DAY },
-  { label: '30 days', ms: 30 * DAY },
-]
+const choicesOf = (side: InviteSide) => {
+  const c = inviteChoices(side)
+  return {
+    lifetimes: c.lifetimes.map(l => ({
+      label: l.label,
+      ms: l.secs === null ? null : l.secs * 1000,
+    })),
+    uses: c.uses,
+    defaultLifetime: c.defaultLifetime,
+  }
+}
 
 const errorOf = (e: unknown) =>
   e instanceof Error && e.message ? e.message : "Couldn't make the invite."
@@ -138,7 +171,8 @@ const hosted = (account: AccountSession, server: string): Invites => {
         return {
           ready: read !== null,
           blocked,
-          lifetimes: LIFETIMES,
+          ...choicesOf('hosted'),
+          side: 'hosted',
           line: LINE_HOSTED,
           note: null,
           ownOnly: !manage,
@@ -154,9 +188,16 @@ const hosted = (account: AccountSession, server: string): Invites => {
                 mine,
                 ends: r.expires_at === null ? null : r.expires_at * 1000,
                 state: r.status === 'live' ? 'live' : r.status === 'revoked' ? 'revoked' : 'ended',
-                made: made.get(r.id) ?? null,
+                made:
+                  mine && r.link
+                    ? { kind: 'link', url: codeUrl(r.link.code, account.shareOrigin) }
+                    : (made.get(r.id) ?? null),
                 note: null,
                 revoke: r.status === 'live' && (mine || manage),
+                uses: r.uses,
+                max: r.max_uses,
+                channel:
+                  r.channel_id === undefined || r.channel_id === null ? null : String(r.channel_id),
               }
             }),
         }
@@ -175,13 +216,15 @@ const hosted = (account: AccountSession, server: string): Invites => {
         }
       },
     },
-    create: async (ms, label) => {
+    create: async ({ ms, uses, label = '', channel = null }) => {
       try {
         const res = await sendTo(
           account,
           ask.createPassword(server, {
             kind: 'link',
-            expires_in: Math.round(ms / 1000),
+            ...(ms === null ? {} : { expires_in: Math.round(ms / 1000) }),
+            ...(uses === null ? {} : { max_uses: uses }),
+            ...(channel === null ? {} : { channel_id: Number(channel) }),
             ...(label.trim() ? { label: label.trim() } : {}),
           })
         )
@@ -203,6 +246,31 @@ const hosted = (account: AccountSession, server: string): Invites => {
         return errorOf(e)
       }
     },
+    targets: () => {
+      const s = store.getState()
+      const dms = s.dms
+        .filter(d => !d.is_self && !d.closed)
+        .sort((a, b) => (b.last_message_at ?? 0) - (a.last_message_at ?? 0))
+      const withDm = new Set(dms.map(d => d.other.username))
+      return [
+        ...dms.map(d => ({ key: `dm:${d.id}`, name: personName(shownUser(d.other, null)) })),
+        ...s.friends.list
+          .filter(f => !withDm.has(f.user.username))
+          .map(f => ({ key: `u:${f.user.username}`, name: personName(shownUser(f.user, null)) })),
+      ]
+    },
+    send: async (key, m) => {
+      if (m.kind !== 'link') return "Couldn't send the invite."
+      try {
+        const dm = key.startsWith('dm:')
+          ? Number(key.slice(3))
+          : (await sendTo(account, ask.openDm(key.slice(2)))).id
+        await sendTo(account, ask.sendDmMessage(dm, m.url))
+        return null
+      } catch (e) {
+        return e instanceof Error && e.message ? e.message : "Couldn't send the invite."
+      }
+    },
     watch: () => {
       load()
       return () => list.set(null)
@@ -218,6 +286,9 @@ interface PeerCode {
   by: string
   text: string | null
   paused?: true
+  uses?: number
+  max?: number
+  ch?: string
 }
 
 const peer = (app: P2pApp, room: string): Invites => {
@@ -241,7 +312,8 @@ const peer = (app: P2pApp, room: string): Invites => {
         return {
           ready: read !== null,
           blocked: !v || !viewCan(v, P.Invite) ? NO_RIGHT : null,
-          lifetimes: codeTtls(lim.server),
+          ...choicesOf('p2p'),
+          side: 'p2p',
           line: LINE_P2P,
           note: CODE_DEATH_TEXT,
           ownOnly: false,
@@ -259,6 +331,9 @@ const peer = (app: P2pApp, room: string): Invites => {
               made: c.text === null ? null : { kind: 'code', text: c.text },
               note: live && c.paused ? CODE_PAUSED_TEXT : null,
               revoke: live && (mine || (manage && below(c.by))),
+              uses: c.uses ?? 0,
+              max: c.max ?? null,
+              channel: c.ch ?? null,
             }
           }),
         }
@@ -277,10 +352,20 @@ const peer = (app: P2pApp, room: string): Invites => {
         }
       },
     },
-    create: async (ms, label) => {
-      const text = await p2pServer.issueCode(room, ms, label)
+    create: async ({ ms, uses, label = '', channel = null }) => {
+      const ttl = ms ?? inviteChoices('p2p').lifetimes.at(-1)?.secs ?? 0
+      const text = await p2pServer.issueCode(room, ms ?? ttl * 1000, label, {
+        ...(channel === null ? {} : { ch: channel }),
+        ...(uses === null ? {} : { max: uses }),
+      })
       load()
       return text ? { made: { kind: 'code', text } } : { error: "Couldn't make the invite." }
+    },
+    // The room's dialog invites contacts itself (`add {to}`), so it lists none here.
+    targets: () => [],
+    send: async key => {
+      const done = await p2pServer.invite(room, key)
+      return done === null ? "Couldn't send the invite." : null
     },
     revoke: async id => {
       await p2pServer.revokeCode(room, id)

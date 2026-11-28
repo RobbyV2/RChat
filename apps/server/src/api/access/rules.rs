@@ -192,6 +192,28 @@ pub(super) async fn maker_state(
     })
 }
 
+/// Whether someone who just joined, holding only @everyone, views channel `channel_id`.
+pub(super) async fn new_member_views(db: &Db, channel_id: i64) -> sqlx::Result<bool> {
+    let ViewRules {
+        restrict,
+        rules,
+        everyone,
+    } = view_rules(db, channel_id).await?;
+    let standing = Standing {
+        who: member_who(false, 0, 0),
+        subjects: Vec::new(),
+    };
+    let mask = channel_mask(
+        &rules,
+        &standing,
+        everyone_mask(everyone),
+        restrict,
+        false,
+        false,
+    );
+    Ok(mask & masks::VIEW != 0)
+}
+
 pub(super) async fn view_rules(db: &Db, channel_id: i64) -> sqlx::Result<ViewRules> {
     let (restrict, _, everyone) = channel_base(db, channel_id).await?;
     Ok(ViewRules {
