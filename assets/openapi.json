@@ -20661,7 +20661,7 @@
             }
           },
           "403": {
-            "description": "Missing the Manage admins permission, or the admin's roles have permissions that neither their admin permissions nor yours include (`They hold roles with permissions you don't have, so revoking their admin would give them those`)",
+            "description": "Missing the Manage admins permission; the admin's permissions are not all yours, or they hold every permission and you don't (`You can't change the admin permissions of this member`); or the admin's roles have permissions that neither their admin permissions nor yours include (`They hold roles with permissions you don't have, so revoking their admin would give them those`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20714,7 +20714,7 @@
           "Moderation"
         ],
         "summary": "Set an admin's permissions",
-        "description": "Replaces the permission bits of the admin `username` that `mask` covers and also adds set bits\nwithin 1023 (bits outside 1610740735 are dropped; 0 means all permissions). Taking permissions away\nworks on any admin, like revoking admin. When the new permissions add any the admin did not\nhave, all of the new permissions must be ones you have (equal is fine), so only callers holding\nevery permission can set 0. A nonzero update must leave a supported permission. Requires the Manage admins server permission. Emits\n`admin_changed` to the server and the user. General rate-limit bucket.",
+        "description": "Replaces the permission bits of the admin `username` that `mask` covers and also adds set bits\nwithin 1023 (bits outside 1610740735 are dropped; 0 means all permissions). The admin's\npermissions before and after must all be ones you have (equal is fine), and an admin holding\nevery permission is changed only by someone who does too, so only callers holding every\npermission can set 0. A nonzero update must leave a supported permission. Requires the Manage admins server permission. Emits\n`admin_changed` to the server and the user. General rate-limit bucket.",
         "operationId": "set_admin_perms",
         "parameters": [
           {
@@ -20792,7 +20792,7 @@
             }
           },
           "403": {
-            "description": "Missing the Manage admins permission, or the change adds permissions and the new permissions include some you don't have (`You can't grant permissions you don't have`)",
+            "description": "Missing the Manage admins permission, or the permissions before or after include some you don't have (`You can't grant permissions you don't have`)",
             "content": {
               "application/json": {
                 "schema": {

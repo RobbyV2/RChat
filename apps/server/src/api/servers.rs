@@ -5265,10 +5265,39 @@ const ROLE_DELETE_WIDENS: &str = "This role limits access to a channel, so delet
 const ROLE_UNASSIGN_WIDENS: &str = "This role limits access to a channel, so removing it would widen that access. That needs Manage channels";
 const REVOKE_RAISES: &str = "They hold roles with permissions you don't have, so revoking their admin would give them those";
 
+const NOT_YOUR_ADMIN: &str = "You can't change the admin permissions of this member";
+const CANT_GRANT: &str = "You can't grant permissions you don't have";
+
+/// The shared admin rule (`rchat_perms::admins`) for the viewer on `target`: `decide` reads the
+/// viewer, the target's rank and the target's admin mask as the hierarchy reads them.
+async fn require_admin_rule(
+    db: &Db,
+    access: &ServerAccess,
+    target: &str,
+    refusal: &'static str,
+    decide: impl FnOnce(&Actor, &Rank, Mask) -> bool,
+) -> Result<(), ApiError> {
+    let me = access.actor(db).await?;
+    let rank = access.member_rank(db, target).await?;
+    let mask = access.member_perms(db, target).await? as Mask & masks::MGMT;
+    match decide(&me, &rank, mask) {
+        true => Ok(()),
+        false => Err(ApiError::perm(refusal, "rank")),
+    }
+}
+
 async fn require_revoke(db: &Db, access: &ServerAccess, target: &str) -> Result<(), ApiError> {
     if access.site_admin() {
         return Ok(());
     }
+    require_admin_rule(
+        db,
+        access,
+        target,
+        NOT_YOUR_ADMIN,
+        rchat_perms::admins::may_revoke,
+    )
+    .await?;
     let row = sqlx::query(
         "SELECT perms FROM members WHERE server = $1 AND username = $2 AND is_admin <> 0",
     )
@@ -5299,15 +5328,18 @@ async fn set_admin(
     let may_manage_admins = access.grant::<grants::ManageAdmins>(&state.db).await?;
     let server = access.name();
     let db = &state.db;
+    let appoint = |me: &Actor, rank: &Rank, _: Mask| {
+        rchat_perms::admins::may_appoint(me, rank, ALL_PERMS as Mask)
+    };
     let check = |access: ServerAccess| async move {
         match is_admin {
-            true => access.require_grant(db, ALL_PERMS).await,
+            true => require_admin_rule(db, &access, target, CANT_GRANT, appoint).await,
             false => require_revoke(db, &access, target).await,
         }
     };
     let bypassed = access.bypassed(check).await;
     match is_admin {
-        true => access.require_grant(db, ALL_PERMS).await?,
+        true => require_admin_rule(db, &access, target, CANT_GRANT, appoint).await?,
         false => require_revoke(db, &access, target).await?,
     }
     let actor = may_manage_admins.actor().clone().staff_if(bypassed);
@@ -5408,7 +5440,7 @@ pub(crate) async fn grant_admin(
     responses(
         (status = 200, description = "Admin status and permissions revoked", body = OkResp),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing the Manage admins permission, or the admin's roles have permissions that neither their admin permissions nor yours include (`They hold roles with permissions you don't have, so revoking their admin would give them those`)", body = ApiErrorBody),
+        (status = 403, description = "Missing the Manage admins permission; the admin's permissions are not all yours, or they hold every permission and you don't (`You can't change the admin permissions of this member`); or the admin's roles have permissions that neither their admin permissions nor yours include (`They hold roles with permissions you don't have, so revoking their admin would give them those`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses); or the user is not a member", body = ApiErrorBody),
         (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)
     ),
@@ -5541,10 +5573,10 @@ pub(crate) async fn transfer_admin(
 /// Set an admin's permissions
 ///
 /// Replaces the permission bits of the admin `username` that `mask` covers and also adds set bits
-/// within 1023 (bits outside 1610740735 are dropped; 0 means all permissions). Taking permissions away
-/// works on any admin, like revoking admin. When the new permissions add any the admin did not
-/// have, all of the new permissions must be ones you have (equal is fine), so only callers holding
-/// every permission can set 0. A nonzero update must leave a supported permission. Requires the Manage admins server permission. Emits
+/// within 1023 (bits outside 1610740735 are dropped; 0 means all permissions). The admin's
+/// permissions before and after must all be ones you have (equal is fine), and an admin holding
+/// every permission is changed only by someone who does too, so only callers holding every
+/// permission can set 0. A nonzero update must leave a supported permission. Requires the Manage admins server permission. Emits
 /// `admin_changed` to the server and the user. General rate-limit bucket.
 #[utoipa::path(
     patch,
@@ -5556,7 +5588,7 @@ pub(crate) async fn transfer_admin(
         (status = 200, description = "Admin permissions updated", body = OkResp),
         (status = 400, description = "Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415 (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Missing the Manage admins permission, or the change adds permissions and the new permissions include some you don't have (`You can't grant permissions you don't have`)", body = ApiErrorBody),
+        (status = 403, description = "Missing the Manage admins permission, or the permissions before or after include some you don't have (`You can't grant permissions you don't have`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses); or the user is not an admin of it", body = ApiErrorBody),
         (status = 409, description = "Admin permissions changed during this request", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
@@ -5578,6 +5610,17 @@ pub(crate) async fn set_admin_perms(
     let mine = access.perms(&state.db).await?;
     let own = access.member_own_perms(&state.db).await?;
     let actor = may_manage_admins.actor().clone();
+    if !access.site_admin() {
+        let sent_mask = mask.unwrap_or(PRE_REPORT_PERMS);
+        require_admin_rule(&state.db, &access, &target, CANT_GRANT, |me, rank, old| {
+            let new = match sent {
+                0 => ALL_PERMS as Mask,
+                _ => perm_bits(true, update_bits(old as i64, sent, sent_mask), 0) as Mask,
+            };
+            rchat_perms::admins::may_set(me, rank, old, new)
+        })
+        .await?;
+    }
     let mut tx = state.db.begin().await?;
     let stored: i64 = match sqlx::query(
         "SELECT perms FROM members WHERE server = $1 AND username = $2 AND is_admin != 0",
@@ -5611,6 +5654,7 @@ pub(crate) async fn set_admin_perms(
             "rank",
         ));
     }
+
     let actor = actor.staff_if(own.is_some_and(|o| new & !old != 0 && !can_grant(o, false, new)));
     if sqlx::query("UPDATE members SET perms = $1 WHERE server = $2 AND username = $3 AND is_admin <> 0 AND perms = $4")
         .bind(perms)
@@ -11335,10 +11379,14 @@ mod tests {
         )
         .await
         .expect("narrow admin removes");
-        assert_eq!((narrow.removed, narrow.kept), (3, 3));
+        assert_eq!(
+            (narrow.removed, narrow.kept),
+            (2, 4),
+            "admins never outrank each other, so another admin stays"
+        );
         assert_eq!(
             member_names(db, "club").await,
-            ["alice", "carol", "dave", "frank"]
+            ["alice", "bob", "carol", "dave", "frank"]
         );
         assert!(!grant_valid(&state, "club", &grant).await);
         let full = change_password(
@@ -11351,7 +11399,7 @@ mod tests {
         )
         .await
         .expect("full admin removes");
-        assert_eq!((full.removed, full.kept), (3, 0));
+        assert_eq!((full.removed, full.kept), (4, 0));
         assert_eq!(member_names(db, "club").await, ["alice"]);
         join_with(&state, "frank", "club", "pw3-password").await;
         set_admin_row(db, "frank", 0).await;
@@ -13252,31 +13300,33 @@ mod tests {
         assert_eq!(member_row(db, "bob").await, (1, MA));
         set_admin_row(db, "bob", MA | KICK).await;
         let delete = Perm::DeleteServer as i64;
-        set_perms(&state, bob(), "gina", ALL_PERMS & !KICK)
-            .await
-            .expect("lowering a stronger admin is revoke-like");
-        set_perms(&state, bob(), "gina", delete)
-            .await
-            .expect("lowering again");
-        assert_eq!(member_row(db, "gina").await, (1, delete));
+        assert_eq!(
+            set_perms(&state, bob(), "gina", ALL_PERMS & !KICK).await,
+            no_grant(),
+            "an admin whose mask is not within yours is out of reach"
+        );
+        set_admin_row(db, "gina", KICK).await;
         for perms in [0, delete | KICK, delete | 1] {
             assert_eq!(set_perms(&state, bob(), "gina", perms).await, no_grant());
         }
-        assert_eq!(member_row(db, "gina").await, (1, delete));
-        set_perms(&state, bob(), "gina", KICK)
+        assert_eq!(member_row(db, "gina").await, (1, KICK));
+        set_perms(&state, bob(), "gina", MA | KICK)
             .await
             .expect("a new mask within yours");
-        assert_eq!(member_row(db, "gina").await, (1, KICK));
-        code(
-            revoke_admin(
-                State(state.clone()),
-                Authed(bob()),
-                Path(("club".to_string(), "alice".to_string())),
-            )
-            .await,
-        )
-        .expect("revoking the creator stays allowed");
-        assert_eq!(member_row(db, "alice").await, (0, 0));
+        assert_eq!(member_row(db, "gina").await, (1, MA | KICK));
+        assert_eq!(
+            code(
+                revoke_admin(
+                    State(state.clone()),
+                    Authed(bob()),
+                    Path(("club".to_string(), "alice".to_string())),
+                )
+                .await,
+            ),
+            Err((StatusCode::FORBIDDEN, NOT_YOUR_ADMIN.to_string())),
+            "the creator's admin goes only to another full admin or staff"
+        );
+        assert_eq!(member_row(db, "alice").await, (1, 0));
         grant(&state, mem_user("frank", false), "carol")
             .await
             .expect("full admin grants");
@@ -14106,9 +14156,11 @@ mod tests {
         assert_eq!(revoke(bob(), "dave").await, raises);
         assert_eq!(member_row(db, "dave").await, (1, KICK));
         revoke(bob(), "erin").await.expect("roles within yours");
-        revoke(bob(), "alice")
-            .await
-            .expect("revoking still works on anyone");
+        assert_eq!(
+            revoke(bob(), "alice").await,
+            forbid(NOT_YOUR_ADMIN),
+            "an admin with every permission loses it only to another or to staff"
+        );
         revoke(mem_user("root", true), "gina")
             .await
             .expect("site admin bypasses");

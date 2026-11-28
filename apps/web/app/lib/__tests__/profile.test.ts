@@ -212,7 +212,8 @@ describe('roles and actions', () => {
       'transfer',
     ])
     expect(profileActions({ ...ma, siteAdmin: true })).toEqual(['promote', 'transfer', 'site_ban'])
-    expect(profileActions({ ...ma, member: admin(0n) })).toEqual(['revoke'])
+    expect(profileActions({ ...ma, member: admin(0n) })).toEqual([])
+    expect(profileActions({ ...ma, perms: ALL_PERMS, member: admin(0n) })).toContain('revoke')
     expect(profileActions({ ...ma, member: admin(Perm.ManageAdmins) })).toEqual([
       'revoke',
       'transfer',
@@ -227,7 +228,6 @@ describe('roles and actions', () => {
     expect(profileActions({ ...base, perms: narrow, member: admin(Perm.DeleteServer) })).toEqual([
       'kick',
       'server_ban',
-      'revoke',
     ])
     expect(profileActions({ ...ma, self: true, member: admin(Perm.ManageAdmins) })).toEqual([
       'revoke',

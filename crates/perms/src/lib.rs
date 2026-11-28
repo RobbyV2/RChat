@@ -1,7 +1,9 @@
 //! Permission rules shared by the server and by P2P devices: the bit registry, the masks, the
 //! channel evaluator, the hierarchy, escalation checks, role order, how roles show, who sees a
-//! server's member list, who makes and revokes invites and the category-sync check.
+//! server's member list, who makes and revokes invites, who appoints admins and the
+//! category-sync check.
 
+pub mod admins;
 pub mod delta;
 pub mod eval;
 pub mod hier;

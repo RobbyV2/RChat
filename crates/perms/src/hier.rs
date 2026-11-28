@@ -69,15 +69,7 @@ fn rank_cmp(a: &Rank, b: &Rank) -> Option<Ordering> {
         (Tier::Role, Tier::Role) => Some(a.pos.cmp(&b.pos).then(tie_cmp(a.tie, b.tie))),
         (Tier::Role, Tier::Plain) => Some(above_plain(a)),
         (Tier::Plain, Tier::Role) => Some(above_plain(b).reverse()),
-        (Tier::Admin, Tier::Admin) => {
-            let (x, y) = (a.admin_mask & MGMT, b.admin_mask & MGMT);
-            match (x == y, y & !x == 0, x & !y == 0) {
-                (true, _, _) => Some(Ordering::Equal),
-                (false, true, _) => Some(Ordering::Greater),
-                (false, false, true) => Some(Ordering::Less),
-                (false, false, false) => None,
-            }
-        }
+        (Tier::Admin, Tier::Admin) => Some(Ordering::Equal),
         (Tier::Staff, Tier::Staff) => Some(Ordering::Greater),
         (x, y) => Some(x.cmp(&y)),
     }

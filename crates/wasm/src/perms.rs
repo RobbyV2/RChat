@@ -325,6 +325,39 @@ pub fn perms_may_moderate(
     )
 }
 
+/// The shared admin rules: `what` 0 appoints with `mask`, 1 sets `old` to `mask`, 2 revokes an
+/// admin whose mask is `mask`.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn perms_admin_may(
+    what: u8,
+    a_tier: u8,
+    a_pos: f64,
+    a_tie_int: f64,
+    a_tie_str: Option<String>,
+    a_mask: f64,
+    a_bits: f64,
+    t_tier: u8,
+    t_pos: f64,
+    t_tie_int: f64,
+    t_tie_str: Option<String>,
+    t_mask: f64,
+    old: f64,
+    new_mask: f64,
+) -> bool {
+    use rchat_perms::admins;
+    let a = Actor {
+        rank: rank(a_tier, a_pos, a_tie_int, &a_tie_str, a_mask),
+        bits: mask(a_bits),
+    };
+    let t = rank(t_tier, t_pos, t_tie_int, &t_tie_str, t_mask);
+    match what {
+        0 => admins::may_appoint(&a, &t, mask(new_mask)),
+        1 => admins::may_set(&a, &t, mask(old), mask(new_mask)),
+        _ => admins::may_revoke(&a, &t, mask(new_mask)),
+    }
+}
+
 /// `kind` 0 is a link (or a P2P code), 1 a password.
 #[wasm_bindgen]
 pub fn perms_may_create_invite(bits: f64, kind: u8, rules: i32) -> bool {

@@ -59,6 +59,10 @@ export interface PermsModule {
   perms_may_moderate(...args: [...RankArgs, number, ...RankArgs, number, number, boolean]): boolean
   perms_may_unban(...ranks: [...RankArgs, ...RankArgs]): boolean
   perms_may_create_invite(bits: number, kind: number, rules: number): boolean
+  perms_admin_may(
+    what: number,
+    ...args: [...RankArgs, number, ...RankArgs, number, number]
+  ): boolean
   perms_may_revoke_invite(
     ...args: [...RankArgs, number, ...RankArgs, number, boolean, boolean, number]
   ): boolean
@@ -383,6 +387,26 @@ export const mayModerate = (a: Actor, t: Actor, need: bigint, guard: boolean) =>
     n(t.bits),
     n(need),
     guard
+  )
+
+// The shared admin rules: whether `a` may make `target` an admin with `mask`, change an admin's
+// mask from `old` to `mask`, or take admin from one whose mask is `mask`. Staff and owners may
+// always; anyone else needs Manage admins and bits that cover the masks; an owner's admin only
+// an owner or staff takes.
+export const mayAdmin = (
+  what: 'appoint' | 'set' | 'revoke',
+  a: Actor,
+  target: Rank,
+  mask: bigint,
+  old = 0n
+) =>
+  rules().perms_admin_may(
+    what === 'appoint' ? 0 : what === 'set' ? 1 : 2,
+    ...rankArgs(a.rank),
+    n(a.bits),
+    ...rankArgs(target),
+    n(old),
+    n(mask)
   )
 
 // Whether `bits` make an invite under `ruleset`: a link (or a P2P code) takes Create invites, and

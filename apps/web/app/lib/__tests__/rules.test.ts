@@ -161,9 +161,11 @@ describe('granting perms', () => {
   })
 
   test('revoking admin or giving it up never raises anyone above the actor', () => {
+    const del = Perm.DeleteServer
     expect(canRevoke(ma | kick, false, kick, ALL_PERMS)).toBe(false)
     expect(canRevoke(ma | kick, false, kick, ma | kick)).toBe(true)
-    expect(canRevoke(ma | kick, false, 0n, ALL_PERMS)).toBe(true)
+    expect(canRevoke(ma | kick, false, 0n, ALL_PERMS)).toBe(false)
+    expect(canRevoke(ma | kick, false, del, 0n)).toBe(false)
     expect(canRevoke(ma | kick, false, kick, 0n)).toBe(true)
     expect(canRevoke(ALL_PERMS, false, kick, ALL_PERMS)).toBe(true)
     expect(canRevoke(ma, true, kick, ALL_PERMS)).toBe(true)
@@ -192,12 +194,13 @@ describe('granting perms', () => {
     expect(roleDeleteBlock(ma, true, role(4, ALL_PERMS), limits)).toBeNull()
   })
 
-  test('admin perms can always be lowered, raised only within yours', () => {
+  test('admin perms change only within yours, and an owner’s only by an owner', () => {
     const del = Perm.DeleteServer
-    expect(canSetAdminPerms(ma | kick, false, 0n, ALL_PERMS & ~kick)).toBe(true)
-    expect(canSetAdminPerms(ma | kick, false, del | kick, del)).toBe(true)
+    expect(canSetAdminPerms(ma | kick, false, 0n, ALL_PERMS & ~kick)).toBe(false)
+    expect(canSetAdminPerms(ALL_PERMS, false, 0n, ALL_PERMS & ~kick)).toBe(true)
+    expect(canSetAdminPerms(ma | kick, false, del | kick, del)).toBe(false)
     expect(canSetAdminPerms(ma | kick, false, del, del | kick)).toBe(false)
-    expect(canSetAdminPerms(ma | kick, false, del, kick)).toBe(true)
+    expect(canSetAdminPerms(ma | kick, false, del, kick)).toBe(false)
     expect(canSetAdminPerms(ma | kick, false, kick, 0n)).toBe(false)
     expect(canSetAdminPerms(ma | kick, false, kick, ma | kick)).toBe(true)
     expect(canSetAdminPerms(ma, true, kick, 0n)).toBe(true)

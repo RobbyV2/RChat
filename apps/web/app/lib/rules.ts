@@ -15,6 +15,7 @@ import {
   type SiteSettings,
 } from './types'
 import { plural } from './bytes'
+import { mayRevokeHosted, maySetHosted } from './admins'
 import { cleanBio } from './profile_fields'
 
 export const PERM_ITEMS: { label: string; bit: bigint; hint?: string }[] = [
@@ -187,7 +188,8 @@ export const REVOKE_RAISES =
   "They have roles with permissions you don't have, so removing their admin would give them those."
 
 export const canRevoke = (perms: bigint, siteAdmin: boolean, stored: bigint, roles: bigint) =>
-  without(roles & ALL_PERMS, adminMask(stored)) === 0n || canGrant(perms, siteAdmin, roles)
+  mayRevokeHosted(perms, siteAdmin, stored) &&
+  (without(roles & ALL_PERMS, adminMask(stored)) === 0n || canGrant(perms, siteAdmin, roles))
 
 export const canTransferTo = (
   perms: bigint,
@@ -197,7 +199,8 @@ export const canTransferTo = (
 ) => canGrant(perms, siteAdmin, adminMask(storedPerms)) && canGrant(perms, siteAdmin, myRoles)
 
 export const canSetAdminPerms = (perms: bigint, siteAdmin: boolean, stored: bigint, next: bigint) =>
-  (adminMask(next) & ~adminMask(stored)) === 0n || canGrant(perms, siteAdmin, adminMask(next))
+  maySetHosted(perms, siteAdmin, stored, next) &&
+  ((adminMask(next) & ~adminMask(stored)) === 0n || canGrant(perms, siteAdmin, adminMask(next)))
 
 // How you and a role's holder rank: `below` says the role ranks below you, `order` is as for
 // `canModerate`.

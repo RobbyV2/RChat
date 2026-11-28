@@ -189,9 +189,12 @@ fn ranks_order_by_tier_then_position_then_tie() {
     assert!(outranks(&staff, &staff) && outranks(&staff, &owner));
     assert!(!outranks(&owner, &owner) && at_least(&owner, &owner));
     assert!(outranks(&owner, &admin(4)) && outranks(&admin(4), &role(9, Tie::Int(1))));
-    assert!(outranks(&admin(4 | 1), &admin(4)));
+    assert!(
+        !outranks(&admin(4 | 1), &admin(4)),
+        "admins never outrank each other"
+    );
     assert!(!outranks(&admin(4), &admin(1)) && !outranks(&admin(1), &admin(4)));
-    assert!(!at_least(&admin(4), &admin(1)));
+    assert!(at_least(&admin(4), &admin(1)) && at_least(&admin(4), &admin(4 | 1)));
     assert!(outranks(&role(2, Tie::Str("a")), &role(1, Tie::Str("z"))));
     assert!(outranks(&role(1, Tie::Str("b")), &role(1, Tie::Str("a"))));
     assert!(outranks(&role(1, Tie::Int(-3)), &role(1, Tie::Int(-7))));
