@@ -182,7 +182,7 @@ test('signing an account out says so', async () => {
   const asked: string[] = []
   api.adminSignOut = async (username: string) => {
     asked.push(username)
-    return {}
+    return { ok: true }
   }
   useStore.setState({ token: Secret.of('tok'), me: me('root', { is_site_admin: true }) })
   await useStore.getState().adminSignOut('dana')

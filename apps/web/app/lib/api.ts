@@ -1,7 +1,7 @@
 import type { Announcement, AnnouncementFeed } from './announcements'
 import type { Widget, WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
-import { decode, type ApiErrorBody } from './api/gen'
+import { decode, ops, type ApiErrorBody } from './api/gen'
 import type { ArgsOf, Op, ResultOf } from './api/ops'
 import { Refused, unavailable } from './refusal'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
@@ -1299,35 +1299,33 @@ export const endpoints = (c: ApiClient) => ({
   },
   getSettings: (background = false) =>
     c.req<SiteSettings>('GET', '/settings', undefined, background ? BACKGROUND : {}),
-  patchSettings: (body: SiteSettingsPatch) => c.req<SiteSettings>('PATCH', '/admin/settings', body),
+  patchSettings: (body: SiteSettingsPatch) => c.call(ops.admin_patch_settings, { body }),
   brand: () => c.req<unknown>('GET', '/brand'),
   adminPutBrandAsset: (kind: BrandAsset, image: Blob) =>
-    c.req<unknown>('PUT', `/admin/brand/${seg(kind)}`, image),
+    c.call(ops.admin_put_brand_asset, { path: { kind }, body: image }),
   adminDeleteBrandAsset: (kind: BrandAsset) =>
-    c.req<unknown>('DELETE', `/admin/brand/${seg(kind)}`),
+    c.call(ops.admin_delete_brand_asset, { path: { kind } }),
   announcements: () =>
     c.req<AnnouncementFeed>('GET', '/announcements', undefined, BACKGROUND, false, 10000),
   dismissAnnouncement: (id: string) => c.req('PUT', `/announcements/${seg(id)}/dismiss`),
   adminAnnouncements: () =>
     c.req<Announcement[]>('GET', '/admin/announcements', undefined, BACKGROUND, false, 10000),
   scheduleAnnouncement: (body: Omit<Announcement, 'id'>) =>
-    c.req<Announcement>('POST', '/admin/announcements', body),
+    c.call(ops.admin_schedule_announcement, { body }),
   removeAnnouncement: (id: string) => c.req('DELETE', `/admin/announcements/${seg(id)}`),
-  adminOverview: () => c.req<AdminOverview>('GET', '/admin/overview'),
-  adminConfig: () => c.req<AdminConfig>('GET', '/admin/config'),
+  adminOverview: () => c.call(ops.admin_overview, {}),
+  adminConfig: () => c.call(ops.admin_config, {}),
   pauseGuestPosting: (messageId: number) =>
     c.req<unknown>('POST', `/messages/${messageId}/pause-guest`),
-  adminEncryption: () => c.req<unknown>('GET', '/admin/encryption'),
-  adminRequireEncryption: (on: boolean) =>
-    c.req<{ on: boolean; pinned: boolean }>('PUT', '/admin/encryption/required', { on }),
+  adminEncryption: () => c.call(ops.admin_encryption, {}),
+  adminRequireEncryption: (on: boolean) => c.call(ops.admin_require_encryption, { body: { on } }),
   adminConfirmCopies: (confirmed: boolean) =>
-    c.req<unknown>('PUT', '/admin/encryption/copies', { confirmed }),
-  adminKeysSaved: (reauth: ReAuthBody) =>
-    c.req<{ backed_up_at: number }>('PUT', '/admin/encryption/backed_up', { reauth }),
+    c.call(ops.admin_confirm_copies, { body: { confirmed } }),
+  adminKeysSaved: (reauth: ReAuthBody) => c.call(ops.admin_keys_backed_up, { body: { reauth } }),
   adminRotateKeys: (reauth: ReAuthBody, purposes?: string[]) =>
-    c.req<unknown>('POST', '/admin/encryption/rotate', { reauth, purposes }),
+    c.call(ops.admin_rotate_keys, { body: { reauth, purposes } }),
   adminRequireServerEncryption: (name: string, on: boolean) =>
-    c.req<StoredSeal>('PUT', `/admin/servers/${seg(name)}/seal_forced`, { on }),
+    c.call(ops.admin_require_server_encryption, { path: { name }, body: { on } }),
   adminUsers: (cursor: string | null, q: string, filter: AccountFilter = 'all') =>
     c.page<UserRef>(
       withCursor(
@@ -1335,32 +1333,29 @@ export const endpoints = (c: ApiClient) => ({
         cursor
       )
     ),
-  adminAccount: (username: string) => c.req<AdminAccount>('GET', `/admin/users/${seg(username)}`),
+  adminAccount: (username: string) => c.call(ops.admin_get_account, { path: { username } }),
   adminCreateUser: (body: { username: string; display_name?: string; servers: AccountServer[] }) =>
-    c.req<CreatedAccount>('POST', '/admin/users', body),
-  adminResetPassword: (username: string) =>
-    c.req<IssuedPassword>('POST', `/admin/users/${seg(username)}/temp_password`),
-  adminSignOut: (username: string) =>
-    c.req<unknown>('POST', `/admin/users/${seg(username)}/sign_out`),
+    c.call(ops.admin_create_account, { body }),
+  adminResetPassword: (username: string) => c.call(ops.admin_temp_password, { path: { username } }),
+  adminSignOut: (username: string) => c.call(ops.admin_sign_out, { path: { username } }),
   adminAddToServer: (username: string, body: AccountServer) =>
-    c.req<unknown>('POST', `/admin/users/${seg(username)}/servers`, body),
+    c.call(ops.admin_add_to_server, { path: { username }, body }),
   searchGifs: (q: string, next: string | null = null) =>
     c.req<GifPage>('GET', `/gifs/search?q=${seg(q)}${next ? `&next=${seg(next)}` : ''}`),
   trendingGifs: (next: string | null = null) =>
     c.req<GifPage>('GET', `/gifs/trending${next ? `?next=${seg(next)}` : ''}`),
   adminServers: (cursor: string | null, q: string) =>
     c.page<ServerSummaryLite>(withCursor(`/admin/servers?limit=50&q=${seg(q)}`, cursor)),
-  adminDeleteServer: (name: string) => c.req<unknown>('DELETE', `/admin/servers/${seg(name)}`),
+  adminDeleteServer: (name: string) => c.call(ops.admin_delete_server, { path: { name } }),
   adminCreateServer: (body: { name: string; owner: string; password?: string }) =>
-    c.req<ServerDetail>('POST', '/admin/servers', body),
-  adminDeleteUser: (username: string) => c.req<unknown>('DELETE', `/admin/users/${seg(username)}`),
-  adminRemovePhrase: (username: string) =>
-    c.req<{ removed: boolean }>('DELETE', `/admin/users/${seg(username)}/recovery`),
+    c.call(ops.admin_create_server, { body }),
+  adminDeleteUser: (username: string) => c.call(ops.admin_delete_user, { path: { username } }),
+  adminRemovePhrase: (username: string) => c.call(ops.admin_remove_phrase, { path: { username } }),
   adminAudit: (cursor: string | null) =>
     c.page<InstanceAuditEntry>(withCursor('/admin/audit', cursor)),
   adminUserServers: (username: string, cursor: string | null = null) =>
     c.page<ServerSummaryLite>(withCursor(`/admin/users/${seg(username)}/servers`, cursor)),
-  adminDeleteMessage: (id: number) => c.req<unknown>('DELETE', `/admin/messages/${id}`),
+  adminDeleteMessage: (id: number) => c.call(ops.admin_delete_message, { path: { id } }),
   staffView: (channel: number, reauth: ReAuthBody, reason: Record<string, string> | null) =>
     c.req<{ until: number; remaining: number }>(
       'POST',
@@ -1368,7 +1363,7 @@ export const endpoints = (c: ApiClient) => ({
       { reauth },
       reason ?? {}
     ),
-  banUser: (username: string) => c.req<unknown>('POST', '/admin/ban', { username }),
+  banUser: (username: string) => c.call(ops.admin_ban_user, { body: { username } }),
   instance: (cache?: RequestCache) => c.discovery(undefined, cache),
   identityAssertion: (aud: string, nonce?: string) =>
     c.req<Assertion>('POST', '/identity/assertion', { aud, nonce }),
