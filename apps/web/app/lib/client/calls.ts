@@ -1,18 +1,35 @@
 import type { AccountSession } from './session'
 import type { ConfirmRequest } from '../store_types'
+import type { HostedDm, HostedServer, P2pDm, P2pRoom } from '../place/place'
+import type { P2pApp } from '../p2p/app/runtime'
+
+// Where a call or a voice channel is: a hosted server's voice, a hosted DM's call, a P2P
+// room's voice, a P2P DM's call.
+export type CallPlace = HostedServer | HostedDm | P2pRoom | P2pDm
 
 export interface CallSource {
-  account: AccountSession
-  identity?: string
-  kind: 'voice' | 'dm' | 'p2p-call' | 'p2p-voice'
+  place: CallPlace
 }
 
 export interface CallClaim extends CallSource {
+  // The account the place belongs to.
+  account: AccountSession
   release(): void
   current(): boolean
 }
 
-export type ClaimMedia = (leave: () => void, valid: () => boolean) => Promise<CallClaim | null>
+// The P2P identity a claim's place belongs to; undefined for a hosted place.
+export const claimApp = (claim: CallClaim | null | undefined): P2pApp | undefined =>
+  claim && (claim.place.kind === 'p2pRoom' || claim.place.kind === 'p2pDm')
+    ? claim.place.app
+    : undefined
+
+// Claims the media for a call in P2P room `room` (a room or a DM's room).
+export type ClaimMedia = (
+  room: string,
+  leave: () => void,
+  valid: () => boolean
+) => Promise<CallClaim | null>
 
 export class CallGuard {
   private active: (CallClaim & { leave(): void }) | null = null
@@ -63,7 +80,8 @@ export class CallGuard {
         previous.leave()
       }
       const next = {
-        ...source,
+        place: source.place,
+        account: source.place.account,
         leave,
         current: () => this.active === next,
         release: () => {
@@ -78,7 +96,7 @@ export class CallGuard {
       return next
     }
     if (!previous) return Promise.resolve(claim())
-    const { account } = source
+    const { account } = source.place
     return new Promise<CallClaim | null>(resolve => {
       let settled = false
       const finish = (accepted: boolean) => {

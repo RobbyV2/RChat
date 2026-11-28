@@ -1,3 +1,4 @@
+import { callSource } from './helpers/call_source'
 import { expect, test } from 'bun:test'
 import type { ConfigDoc } from '../config_transfer'
 import { client } from '../client/client'
@@ -95,10 +96,7 @@ test('sibling notices, clicks, RTC updates and controls target their originating
       before[0] + 1,
       before[1],
     ])
-    const claim = await client.calls.request(
-      { account: a, identity: 'work', kind: 'p2p-call' },
-      () => {}
-    )
+    const claim = await client.calls.request(callSource(a, 'p2p-call', 'work'), () => {})
     work.p2pCall.media = () => true
     work.p2pCall.camera = async () => void actions.push('camera')
     work.p2pCall.share = async () => void actions.push('share')

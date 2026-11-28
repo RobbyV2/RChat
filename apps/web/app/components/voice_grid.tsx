@@ -39,6 +39,7 @@ import {
   Volume2,
   VolumeOff,
 } from 'lucide-react'
+import { claimApp } from '../lib/client/calls'
 import { client } from '../lib/client/client'
 import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
 import { type P2pState } from '../lib/p2p/app'
@@ -128,12 +129,12 @@ function useCallMedia() {
   const account = useAccount()
   const { rtc, files: p2p } = account
   const claim = useCallClaim()
-  const kind = claim?.account === account ? claim.kind : null
+  const kind = claim?.account === account ? claim.place.kind : null
   useStore(s => s.rtcTick)
-  const voice = useStore(s => (kind === 'voice' ? s.voice : null))
-  const call = useStore(s => (kind === 'dm' ? s.call : null))
-  const roomCall = useP2p(s => (kind === 'p2p-call' ? s.call : null))
-  const roomVoice = useP2p(s => (kind === 'p2p-voice' ? s.voice : null))
+  const voice = useStore(s => (kind === 'hostedServer' ? s.voice : null))
+  const call = useStore(s => (kind === 'hostedDm' ? s.call : null))
+  const roomCall = useP2p(s => (kind === 'p2pDm' ? s.call : null))
+  const roomVoice = useP2p(s => (kind === 'p2pRoom' ? s.voice : null))
   const { muted, deafened } = useStore(s => s.selfAudio)
   const own = roomCall !== null || roomVoice !== null
   const p2pCall = call?.kind === 'p2p'
@@ -777,13 +778,8 @@ function CallOwner({ children }: { children: ReactNode }) {
     client.calls.current
   )
   const session = call?.account ?? shown
-  const peer = call?.kind === 'p2p-call' || call?.kind === 'p2p-voice'
-  const identity = peer ? session.identities.get(call.identity ?? 'main') : undefined
-  const content = peer ? (
-    <P2pProvider identity={identity ?? null}>{children}</P2pProvider>
-  ) : (
-    children
-  )
+  const identity = claimApp(call)
+  const content = identity ? <P2pProvider identity={identity}>{children}</P2pProvider> : children
   return shown === session ? (
     content
   ) : (
@@ -810,7 +806,7 @@ export function ExpandedCallPane() {
     <Dialog
       layer="page"
       full
-      title={call.kind === 'p2p-voice' ? 'Voice channel' : 'Call'}
+      title={call.place.kind === 'p2pRoom' ? 'Voice channel' : 'Call'}
       onClose={client.calls.collapse}
     >
       <CallOwner>

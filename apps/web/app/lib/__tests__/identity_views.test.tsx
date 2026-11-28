@@ -1,3 +1,4 @@
+import { callSource } from './helpers/call_source'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CallBanner, VoiceDock } from '../../components/voice_grid'
@@ -53,7 +54,7 @@ test('selected views and deferred actions lose their identity when its slot clos
     Object.assign(sibling.useP2p.getInitialState(), { call })
     sibling.callRtc.active = () => true
     sibling.callRtc.remoteStreams = () => [['work-stream', {} as MediaStream]]
-    await client.calls.request({ account: owner, identity: 'work', kind: 'p2p-call' }, () => {})
+    await client.calls.request(callSource(owner, 'p2p-call', 'work'), () => {})
     expect(owner.identities.viewed()).toBe(main)
     const callUI = renderToStaticMarkup(
       <AccountProvider session={owner}>

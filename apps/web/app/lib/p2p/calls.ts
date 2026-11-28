@@ -257,6 +257,7 @@ export class Calls {
     }
     if (this.deps.claim) {
       c.claim = await this.deps.claim(
+        c.room,
         () => {
           if (this.cur === c) this.hangup()
         },
@@ -301,6 +302,7 @@ export class Calls {
       if (this.cur !== c) return
       if (this.deps.claim) {
         c.claim = await this.deps.claim(
+          c.room,
           () => {
             if (this.cur === c) this.hangup()
           },

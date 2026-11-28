@@ -1,3 +1,4 @@
+import { callSource, identityOf } from './helpers/call_source'
 import { waitUntil } from './helpers/test_clock'
 import { CallGuard, type ClaimMedia } from '../client/calls'
 import { testAccount } from './test_account'
@@ -929,10 +930,12 @@ describe('P2P calls', () => {
 test('a contact call can cancel a handoff before capturing or ringing and releases on remote end', async () => {
   const guard = new CallGuard()
   const account = testAccount('test')
-  const source = { account, identity: 'contact', kind: 'p2p-call' as const }
-  const { a, b } = await pair({ claim: (leave, valid) => guard.request(source, leave, valid) })
+  const source = callSource(account, 'p2p-call', 'contact')
+  const { a, b } = await pair({
+    claim: (_room, leave, valid) => guard.request(source, leave, valid),
+  })
   let left = 0
-  const voice = await guard.request({ account, kind: 'voice' }, () => {
+  const voice = await guard.request(callSource(account, 'voice'), () => {
     left++
   })
   const start = () => a.calls.start(b.node.ik, false)
@@ -948,7 +951,7 @@ test('a contact call can cancel a handoff before capturing or ringing and releas
   account.store.getState().confirm!.action('')
   await started
   expect(left).toBe(1)
-  expect(guard.current()?.identity).toBe('contact')
+  expect(identityOf(guard.current())).toBe('contact')
   await waitFor(() => b.calls.view() !== null, 'ring')
   b.calls.decline()
   await waitFor(() => !a.calls.view(), 'end')

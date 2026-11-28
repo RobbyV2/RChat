@@ -7,7 +7,8 @@ import { guestVoiceOff, voiceSelf } from '../guest_voice'
 
 import { JoinTracker } from '../negotiation'
 import { client } from '../client/client'
-import type { CallClaim } from '../client/calls'
+import { claimApp, type CallClaim } from '../client/calls'
+import { HostedDm, HostedServer } from '../place/place'
 import { DENIED_CALL, hidesIp } from '../relays'
 import { JoinAborted } from '../rtc'
 import { CAN_ALL } from '../channel_perms'
@@ -300,8 +301,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     a.from === ev.from &&
     a.kind === ev.kind &&
     (ev.video === undefined || a.video === ev.video)
-  const release = (kind?: CallClaim['kind']) => {
-    if (kind && lease?.kind !== kind) return
+  const release = (kind?: 'hostedServer' | 'hostedDm') => {
+    if (kind && lease?.place.kind !== kind) return
     lease?.release()
     dialing = null
     lease = null
@@ -311,19 +312,21 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   const captureAborted = (claim: CallClaim, error: unknown) => {
     if (!claim.current()) return true
     if (!(error instanceof JoinAborted)) return false
-    release(claim.kind)
+    release(claim.place.kind === 'hostedServer' ? 'hostedServer' : 'hostedDm')
     return true
   }
-  const acquire = async (kind: 'voice' | 'dm', dm?: Attempt, valid = () => true) => {
+  const acquire = async (place: HostedServer | HostedDm, dm?: Attempt, valid = () => true) => {
+    const kind = place.kind
     // A newer join can supersede a capture that has not joined a channel yet.
-    if (kind === 'voice' && lease?.kind === kind && !get().voice) release('voice')
+    if (kind === 'hostedServer' && lease?.place.kind === kind && !get().voice)
+      release('hostedServer')
     const at = sessionMark()
     const previous = client.calls.current()
     const audio = get().selfAudio
     const next = await client.calls.request(
-      { account: acct, kind },
+      { place },
       () => {
-        if (kind === 'voice') {
+        if (kind === 'hostedServer') {
           if (get().voice && home.ws.sendVoice({ type: 'voice_leave' })) joins.left()
           endVoiceMedia()
         } else if (dm && attempt === dm) {
@@ -370,8 +373,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   const forcedMute = () => {
     const s = get()
     const claim = client.calls.current()
-    if (claim?.account === acct && claim.kind === 'p2p-voice')
-      return acct.identities.get(claim.identity)?.p2pVoice.timedOut() ?? false
+    if (claim?.account === acct && claim.place.kind === 'p2pRoom')
+      return claim.place.app.p2pVoice.timedOut()
     if (!s.voice || !s.me) return false
     return (
       voiceMutedIn(s, s.voice.channelId).includes(s.me.username) ||
@@ -410,8 +413,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   // Also stops your camera and screen share while a timeout mutes you in voice.
   const peerMedia = () => {
     const claim = client.calls.current()
-    if (claim?.account === acct && (claim.kind === 'p2p-voice' || claim.kind === 'p2p-call'))
-      return acct.identities.get(claim.identity)
+    if (claim?.account === acct) return claimApp(claim)
   }
   const applyMic = () => {
     const forced = forcedMute()
@@ -463,8 +465,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   // P2P server voice says it in its own frames.
   const p2pVoiceAudio = () => {
     const claim = client.calls.current()
-    if (claim?.account === acct && claim.kind === 'p2p-voice')
-      acct.identities.get(claim.identity)?.p2pVoice.audioChanged()
+    if (claim?.account === acct && claim.place.kind === 'p2pRoom')
+      claim.place.app.p2pVoice.audioChanged()
   }
 
   // After a change to what you hold in the voice channel you are in (new server details, your
@@ -512,7 +514,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       set({ call: null })
     }
     if (!onWire) return
-    if (!attempt && lease?.kind === 'voice') {
+    if (!attempt && lease?.place.kind === 'hostedServer') {
       onWire.missed = true
       return
     }
@@ -523,14 +525,14 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   }
 
   const endVoiceMedia = () => {
-    release('voice')
+    release('hostedServer')
     rtc.leave()
     set({ voice: null, selfAudio: SELF_AUDIO_IDLE })
   }
 
   const endCallMedia = (owner: Attempt) => {
-    if (owner !== attempt || lease?.kind !== 'dm') return
-    release('dm')
+    if (owner !== attempt || lease?.place.kind !== 'hostedDm') return
+    release('hostedDm')
     if (owner.kind === 'p2p') p2p.endMedia()
     else rtc.leave()
     set({ selfAudio: SELF_AUDIO_IDLE })
@@ -628,7 +630,11 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         const shut = guestVoiceOff(get(), server)
         if (shut !== null) throw new Error(shut)
         if (voice?.channelId === channelId) return
-        const claim = await acquire('voice', undefined, () => get().view === view)
+        const claim = await acquire(
+          HostedServer.open(acct, server),
+          undefined,
+          () => get().view === view
+        )
         if (!claim?.current()) return
         const at = sessionMark()
         try {
@@ -667,10 +673,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       act(async () => {
         const owner = client.calls.current()
         if (owner?.account === acct) {
-          if (owner.kind === 'p2p-voice')
-            return await acct.identities.get(owner.identity)?.p2pVoice.camera()
-          if (owner.kind === 'p2p-call')
-            return await acct.identities.get(owner.identity)?.p2pCall.camera()
+          if (owner.place.kind === 'p2pRoom') return await owner.place.app.p2pVoice.camera()
+          if (owner.place.kind === 'p2pDm') return await owner.place.app.p2pCall.camera()
         }
         if (attempt?.kind === 'p2p') return await p2p.toggleCamera()
         const on = rtc.videoTrack === null
@@ -682,10 +686,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       act(async () => {
         const owner = client.calls.current()
         if (owner?.account === acct) {
-          if (owner.kind === 'p2p-voice')
-            return await acct.identities.get(owner.identity)?.p2pVoice.share()
-          if (owner.kind === 'p2p-call')
-            return await acct.identities.get(owner.identity)?.p2pCall.share()
+          if (owner.place.kind === 'p2pRoom') return await owner.place.app.p2pVoice.share()
+          if (owner.place.kind === 'p2pDm') return await owner.place.app.p2pCall.share()
         }
         if (attempt?.kind === 'p2p') return await p2p.toggleShare()
         const on = !rtc.sharing
@@ -701,7 +703,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     startCall: (dmId, video) =>
       act(async () => {
         const me = caller()
-        const claim = await acquire('dm', {
+        const claim = await acquire(HostedDm.open(acct, dmId), {
           dmId,
           from: me.username,
           kind: 'rtc',
@@ -734,7 +736,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         const at = sessionMark()
         const plan = await relayBook.check(relay ?? relayBook.prefs.choice)
         if (at !== sessionMark()) return
-        const claim = await acquire('dm', {
+        const claim = await acquire(HostedDm.open(acct, dmId), {
           dmId,
           from: me.username,
           kind: 'p2p',
@@ -791,7 +793,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         }
         const ringingNow = () => get().call === call
         const accepting: Attempt = { ...call, confirmed: false, id: null, ack: 'active' }
-        const claim = await acquire('dm', accepting, ringingNow)
+        const claim = await acquire(HostedDm.open(acct, call.dmId), accepting, ringingNow)
         if (!claim?.current()) return
         try {
           if (call.kind === 'p2p') {
@@ -955,7 +957,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         if (request || acceptOnly) return
       }
       const { voice, voiceUsers } = get()
-      if (!voice || lease?.kind !== 'voice') return
+      if (!voice || lease?.place.kind !== 'hostedServer') return
       if (request && voice.channelId !== request.channel_id) return
       const self = voiceSelf(get())
       if (self !== null && (voiceUsers[voice.channelId] ?? []).includes(self)) return

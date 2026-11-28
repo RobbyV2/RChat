@@ -1,3 +1,4 @@
+import { callSource } from '../helpers/call_source'
 import SsoPage from '../../../sso/page'
 import { setupCallControls } from './call_controls'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
@@ -103,7 +104,7 @@ owner.store.setState({ openDm: async (id, nav = 'push') => record('owner DM ' + 
 
 function ring() {
   if (!client.calls.current())
-    void client.calls.request({ account: shown, kind: 'voice' }, () => record('left shown call'))
+    void client.calls.request(callSource(shown, 'voice'), () => record('left shown call'))
   owner.store.setState({
     call: {
       dmId: 3,

@@ -1,3 +1,4 @@
+import { callSource } from './helpers/call_source'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
@@ -54,7 +55,7 @@ test('the shell shows a background ring and relay consent during the foreground 
     a.store.setState({ call: null, voice: { server: 'club', channelId: 5 } })
     a.rtc.active = () => true
     a.rtc.remoteStreams = () => [['peer', {} as MediaStream]]
-    await client.calls.request({ account: a, kind: 'voice' }, () => {})
+    await client.calls.request(callSource(a, 'voice'), () => {})
     const html = renderShell()
     expect(html.match(/aria-label="Incoming call"/g)).toHaveLength(1)
     expect(html.match(/data-remote-audio/g)).toHaveLength(1)
@@ -220,7 +221,7 @@ test('contact call and server voice audio and controls follow the claimed siblin
       const voice = kind === 'p2p-voice' ? { room: 'server', ch: 'voice' } : null
       work.useP2p.setState({ call, voice })
       Object.assign(work.useP2p.getInitialState(), { call, voice })
-      const claim = await client.calls.request({ account, identity: work.localId, kind }, () => {})
+      const claim = await client.calls.request(callSource(account, kind, work.localId), () => {})
       try {
         expect(claim?.current()).toBe(true)
         const html = renderToStaticMarkup(
@@ -290,7 +291,7 @@ test('a running timeout in a P2P room disables the mic and camera controls of it
       } as unknown as ServerView,
     })
     const claim = await client.calls.request(
-      { account, identity: peer.localId, kind: 'p2p-voice' },
+      callSource(account, 'p2p-voice', peer.localId),
       () => {}
     )
     try {

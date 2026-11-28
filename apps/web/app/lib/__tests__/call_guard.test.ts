@@ -1,3 +1,4 @@
+import { callSource } from './helpers/call_source'
 import { shownPeer } from './shown_peer'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -22,25 +23,25 @@ test('a replacement leaves only the prior account and identity across all call k
   const calls = client.calls
   const left: CallSource[] = []
   const sources: CallSource[] = [
-    { account: alice, kind: 'voice' },
-    { account: bob, kind: 'dm' },
-    { account: alice, identity: 'personal', kind: 'p2p-call' },
-    { account: alice, identity: 'work', kind: 'p2p-voice' },
+    callSource(alice, 'voice'),
+    callSource(bob, 'dm'),
+    callSource(alice, 'p2p-call', 'personal'),
+    callSource(alice, 'p2p-voice', 'work'),
   ]
   let previous = await calls.request(sources[0], () => left.push(sources[0]))
   for (const source of sources.slice(1)) {
     const pending = calls.request(source, () => left.push(source))
-    expect(source.account.store.getState().confirm?.body).toBe(
+    expect(source.place.account.store.getState().confirm?.body).toBe(
       `This ends your call as ${previous!.account.id}.`
     )
-    source.account.store.getState().closeConfirm()
+    source.place.account.store.getState().closeConfirm()
     expect(await pending).toBeNull()
     expect(calls.current()).toBe(previous)
     const replacement = calls.request(source, () => left.push(source))
-    accept(source.account)
+    accept(source.place.account)
     const next = await replacement
-    expect(next?.account).toBe(source.account)
-    expect(next?.identity).toBe(source.identity)
+    expect(next?.account).toBe(source.place.account)
+    expect(next?.place).toBe(source.place)
     previous?.release()
     expect(calls.current()).toBe(next)
     previous = next
@@ -103,7 +104,7 @@ test('the dock shows the account and channel of the call while another account i
     Object.assign(owner.store.getInitialState(), state)
     owner.store.setState(state)
     owner.rtc.active = () => true
-    const call = await client.calls.request({ account: owner, kind: 'voice' }, () => {})
+    const call = await client.calls.request(callSource(owner, 'voice'), () => {})
     const html = renderToStaticMarkup(createElement(VoiceDock))
     expect(html).toContain('Club voice')
     expect(html).toContain(owner.id)
@@ -126,7 +127,7 @@ test('remote audio follows the contact call through an instance ring until the s
   const contactStreams = shownPeer().callRtc.remoteStreams
   const audioCount = () =>
     renderToStaticMarkup(createElement(CallBanner)).split('data-remote-audio').length - 1
-  let claim = await client.calls.request({ account, kind: 'p2p-call' }, () => {})
+  let claim = await client.calls.request(callSource(account, 'p2p-call'), () => {})
   try {
     const stream = {} as MediaStream
     contacts.call = {
@@ -153,7 +154,7 @@ test('remote audio follows the contact call through an instance ring until the s
       state: 'ringing',
       since: null,
     }
-    const switching = client.calls.request({ account, kind: 'dm' }, () => {})
+    const switching = client.calls.request(callSource(account, 'dm'), () => {})
     expect(audioCount()).toBe(1)
     accept(account)
     claim = await switching

@@ -1,4 +1,5 @@
 import { MarkdownMessage } from '../../../components/markdown_message'
+import { callSource } from '../helpers/call_source'
 import { PlaceProvider } from '../../place/react'
 import { peerPlace } from '../helpers/peer_place'
 import { ServerDialogs } from '../../../components/server_dialogs'
@@ -211,7 +212,7 @@ async function dockFixture(voice: boolean, background: boolean) {
         },
   })
   await client.calls.request(
-    { account, identity: 'work', kind: voice ? 'p2p-voice' : 'p2p-call' },
+    callSource(account, voice ? 'p2p-voice' : 'p2p-call', 'work'),
     () => {}
   )
   const shown = client.shown()

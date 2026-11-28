@@ -5,7 +5,7 @@ import { viewPath, type Nav } from '../view'
 import { accountHistoryState, routeOwnerFor } from './account_paths'
 import { createBookStore } from './book_store'
 import { createPaletteControls } from './palette_ui'
-import { CallGuard } from './calls'
+import { CallGuard, claimApp } from './calls'
 import { createInstanceRegistry } from './instance_registry'
 import { ownInstance, writeLocal } from '../instances'
 import type { Theme } from '../types'
@@ -95,7 +95,7 @@ function createClient() {
     shown: (): AccountSession => client.shown(),
     live: () => live,
     protected: () => calls.current()?.account,
-    protectedIdentity: () => calls.current()?.identity,
+    protectedIdentity: () => claimApp(calls.current())?.localId,
     watch: fn => {
       const off = books.book.subscribe(fn)
       const offCalls = calls.subscribe(fn)

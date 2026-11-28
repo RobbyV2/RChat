@@ -733,6 +733,7 @@ export class Voice implements Signaler {
     const plan = typeof o.plan === 'function' ? await o.plan() : o.plan
     const claim = this.claim
       ? await this.claim(
+          room,
           () => this.leave(),
           () => this.media === media
         )

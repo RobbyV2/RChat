@@ -1,3 +1,4 @@
+import { callSource } from '../helpers/call_source'
 import { CallButtons } from '../../../components/call_buttons'
 import { P2pCallButtons } from '../../../components/p2p/p2p_call'
 import { p2pName } from '../../names'
@@ -42,8 +43,8 @@ export function setupCallControls(owner: AccountSession) {
       muted: () => false,
       save: () => {},
       notice: () => {},
-      claim: (leave, valid) =>
-        client.calls.request({ account: owner, kind: 'p2p-call', identity: 'local' }, leave, valid),
+      claim: (_room, leave, valid) =>
+        client.calls.request(callSource(owner, 'p2p-call', 'local'), leave, valid),
     })
   )
   return (

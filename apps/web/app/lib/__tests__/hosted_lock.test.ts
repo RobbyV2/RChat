@@ -1,3 +1,4 @@
+import { callSource } from './helpers/call_source'
 import { Ended } from '../slices/ctx'
 import { testAccount } from './test_account'
 import { createPeerFixture } from './peer_fixture'
@@ -133,7 +134,7 @@ test('a locked account relinquishes its live session and call while own accounts
 
     expect(client.show(remote, 'none')).toBe(true)
     const claim = await client.calls.request(
-      { account: remote, identity: 'work', kind: 'p2p-call' },
+      callSource(remote, 'p2p-call', 'work'),
       () => {
         left = true
       },

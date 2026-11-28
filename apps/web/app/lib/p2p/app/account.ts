@@ -1,3 +1,4 @@
+import { P2pDm, P2pRoom } from '../../place/place'
 import { ask, sendTo } from '../../asks'
 import { pictureGate } from '../picture_gate'
 import type { P2pPic } from '../pictures'
@@ -480,14 +481,22 @@ export function createAccountPart(
       onWrite: parts.inbox.pingLogged,
       limits: deps.inbox,
     })
-    const claim = (kind: 'p2p-voice' | 'p2p-call', leave: () => void, valid: () => boolean) =>
-      client.calls.request(
-        { account, identity: scope.localId, kind },
+    const claim = (
+      kind: 'voice' | 'call',
+      room: string,
+      leave: () => void,
+      valid: () => boolean
+    ) => {
+      const app = account.identities.get(scope.localId)
+      if (!app) return Promise.resolve(null)
+      return client.calls.request(
+        { place: kind === 'voice' ? P2pRoom.open(app, room) : P2pDm.open(app, room) },
         leave,
         () => state.node === n && valid()
       )
+    }
     sv.voice.consent = (hosts, ik) => account.relays.consent(hosts, ik)
-    sv.voice.claim = (leave, valid) => claim('p2p-voice', leave, valid)
+    sv.voice.claim = (room, leave, valid) => claim('voice', room, leave, valid)
     const calls = new Calls({
       me: () => n.ik,
       sessions: ik => n.readySessions(ik),
@@ -509,7 +518,7 @@ export function createAccountPart(
       muted: () => account.store.getState().selfAudio.muted,
       save: p => void s.setMeta(parts.calls.PENDING_CALL, p).catch(() => {}),
       notice: text => p2pHost.toast(text),
-      claim: (leave, valid) => claim('p2p-call', leave, valid),
+      claim: (room, leave, valid) => claim('call', room, leave, valid),
       limits: deps.calls,
     })
     const badges = new Badges({

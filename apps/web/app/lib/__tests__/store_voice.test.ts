@@ -369,7 +369,7 @@ describe('voice and call mic state', () => {
         expect(st().call?.state).toBe('ringing')
         await st().acceptCall()
         callState('bob', 'active')
-        expect(client.calls.current()?.kind).toBe('dm')
+        expect(client.calls.current()?.place.kind).toBe('hostedDm')
         expect(rtc.active()).toBe(true)
         callState('bob', 'ended')
         expect(rtc.active()).toBe(false)
@@ -421,7 +421,7 @@ describe('voice and call mic state', () => {
         await waiting
         const voice = client.calls.current()
         refuse(first)
-        expect(voice?.kind).toBe('voice')
+        expect(voice?.place.kind).toBe('hostedServer')
         expect(client.calls.current()).toBe(voice)
         expect(st().voice?.channelId).toBe(1)
         expect(rtc.active()).toBe(true)
@@ -540,7 +540,7 @@ describe('voice and call mic state', () => {
       const starting = st().startCall(7, false)
       await drain()
       const successor = client.calls.current()
-      expect(successor?.kind).toBe('dm')
+      expect(successor?.place.kind).toBe('hostedDm')
       if (earlyHangup) {
         phase('ringing')
         expect(st().call).toBeNull()
