@@ -72,7 +72,8 @@ beforeEach(() => {
       body: init?.body as string | undefined,
     })
     const hit = routes.find(([re]) => re.test(url))
-    return new Response(writeJson(hit ? hit[1] : []), { status: hit?.[2] ?? 200 })
+    const answer = hit ? hit[1] : /\/friends\/seen$/.test(url) ? { ok: true } : []
+    return new Response(writeJson(answer), { status: hit?.[2] ?? 200 })
   }) as typeof fetch
   Object.assign(globalThis, { localStorage: memoryStorage })
   g.window = {
