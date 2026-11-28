@@ -24,7 +24,7 @@ test('a component cannot import the API client, only its types', async () => {
   expect(
     await found(
       'apps/web/app/lib/x.ts',
-      "import { ApiError } from './api'\nexport const x = ApiError\n"
+      "import { createApi } from './api'\nexport const x = createApi\n"
     )
   ).toBe(0)
 }, 60_000)
