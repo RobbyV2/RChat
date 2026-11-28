@@ -212,7 +212,6 @@ try {
     const { page, errors } = await open(browser, 'server')
     for (const [section, button, dialog] of [
       ['integrations', 'Webhooks', 'Webhooks'],
-      ['audit', 'Open audit log', 'Audit Log'],
     ] as const) {
       await page.locator(`[data-settings-section="${section}"]`).click()
       await page.getByRole('button', { name: button, exact: true }).focus()

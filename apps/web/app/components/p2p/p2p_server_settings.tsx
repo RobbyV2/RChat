@@ -1,5 +1,5 @@
 'use client'
-import { Name, useNameLabels } from '../name'
+import { Name } from '../name'
 import { p2pName, roomName } from '../../lib/names'
 import { PeerActorTag } from '../view_actor'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
@@ -8,15 +8,13 @@ import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
 import { useAccount } from '../../lib/client/react'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Crown } from 'lucide-react'
-import { useMask } from '../../lib/store'
 import { type ServerTab } from '../../lib/p2p/app'
 import { OWNER_TEXT } from '../../lib/p2p/flows'
 import { P } from '../../lib/p2p/state'
 import type { ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
-import { Masked } from '../ui'
 import { Row, Stack, Surface } from '../layout'
 import { ServerSettingsPage } from '../server_settings_page'
 import { StorageSettings } from '../storage_settings'
@@ -35,12 +33,6 @@ import {
   upgradeChanges,
   upgradeOffered,
 } from '../../lib/p2p_upgrade'
-import { logLines } from '../../lib/audit_format'
-import { permItems } from '../../lib/perm_source'
-import { relativeTime } from '../../lib/timestamps'
-import type { LogPage } from '../../lib/p2p/server/modlog'
-import { usePermissionRules } from '../use_permission_rules'
-import { time } from '../../lib/platform/time'
 import { Button } from '../controls'
 import { sharedSection } from '../settings_sections'
 import { OverviewSection } from '../overview_section'
@@ -222,126 +214,6 @@ function P2pStorage({ v }: { v: ServerView }) {
   )
 }
 
-// The server's moderation log: who changed what, to whom, why, and what changed, newest first.
-function ModerationLog({ v }: { v: ServerView }) {
-  const identity = useP2pApp()!
-  const { p2pServer, p2p, memberName } = identity
-  const me = useP2p(s => s.me)
-  const own = useP2p(s => ownsP2pServer(v, s.me))
-  const say = useNameLabels()
-  const maskRole = useMask(own)
-  const ready = usePermissionRules()
-  const [pages, setPages] = useState<LogPage[]>([])
-  const [loading, setLoading] = useState(false)
-  // Bumped whenever the log starts over: a page asked for before that is dropped.
-  const generation = useRef(0)
-  const seq = v.seq
-  const paged = pages.length > 1
-  useEffect(() => {
-    if (paged) return
-    let live = true
-    const mine = ++generation.current
-    void p2pServer.moderationLog(v.id).then(page => {
-      if (live && page && generation.current === mine) setPages([page])
-    })
-    return () => {
-      live = false
-    }
-  }, [p2pServer, v.id, seq, paged])
-  if (!ready) return null
-  const events = pages.flatMap(p => p.events)
-  const next = pages[pages.length - 1]?.next ?? null
-  const roleNames = pages[pages.length - 1]?.roleNames ?? {}
-  const more = () => {
-    if (next === null || loading) return
-    const mine = generation.current
-    setLoading(true)
-    void p2pServer.moderationLog(v.id, next).then(page => {
-      setLoading(false)
-      if (page && generation.current === mine) setPages(ps => [...ps, page])
-    })
-  }
-  const latest = () => {
-    generation.current += 1
-    setPages(ps => ps.slice(0, 1))
-  }
-  const name = (ik: string) => say(p2pName(memberName(v.id, ik), ik === me), 'a member')
-  const lines = logLines(events, {
-    member: name,
-    role: id => {
-      const named = v.roles.find(r => r.id === id)?.name ?? roleNames[id]
-      return named === undefined ? null : maskRole(named)
-    },
-    channel: id => {
-      const c = v.channels.find(x => x.id === id)
-      if (c) return c.kind === 'voice' ? maskRole(c.name) : `#${maskRole(c.name)}`
-      const cat = v.categories.find(x => x.id === id)
-      return cat ? maskRole(cat.name) : null
-    },
-    text: maskRole,
-    items: permItems(v.rules),
-    reasonMax: p2p.limits().display.reason,
-    timed: v.timeouts === true,
-  })
-  const now = time().now()
-  return (
-    <Stack data-p2p-modlog gap="sm">
-      {lines.length === 0 && pages.length > 0 && <Note>Nothing yet.</Note>}
-      <Stack aria-label="Moderation log" as="ul" gap="2xs">
-        {lines.map(l => (
-          <Surface
-            key={l.id}
-            data-p2p-log={l.act}
-            as="li"
-            pad="md"
-            inset="bar"
-            gap="3xs"
-            tone="base"
-            radius="lg"
-          >
-            <Row gap="sm" align="start" place="min-w-0">
-              <MemberAvatar members={v.members} ik={l.a} size={20} />
-              <span className="min-w-0 flex-1 text-sm break-words">
-                <Name of={p2pName(memberName(v.id, l.a), l.a === me)} look="font-medium" />{' '}
-                <span className="text-on-surface-variant">{l.act}</span>
-                {l.target && (
-                  <> {l.targetKind === 'member' ? <Name of={p2pName(l.target)} /> : l.target}</>
-                )}
-              </span>
-              <time
-                dateTime={new Date(l.at).toISOString()}
-                title={new Date(l.at).toLocaleString()}
-                className="shrink-0 text-xs text-on-surface-variant"
-              >
-                {relativeTime(l.at, now)}
-              </time>
-            </Row>
-            {l.undone && <p className="text-xs text-on-surface-variant">Not in force</p>}
-            {l.reason && (
-              <p className="text-xs text-on-surface-variant">
-                Reason: <Masked text={l.reason} own={l.a === me} />
-              </p>
-            )}
-            {l.facts.map(([k, val]) => (
-              <p key={k} className="text-xs text-on-surface-variant">
-                {k}: {k === 'For' ? <Name of={p2pName(val)} /> : val}
-              </p>
-            ))}
-          </Surface>
-        ))}
-      </Stack>
-      <Row gap="sm" align="stretch" wrap>
-        {next !== null && (
-          <Button onClick={more} disabled={loading}>
-            Show more
-          </Button>
-        )}
-        {paged && <Button onClick={latest}>Back to the newest</Button>}
-      </Row>
-    </Stack>
-  )
-}
-
 function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string }) {
   const identity = useP2pApp()!
   const place = P2pRoom.open(identity, room)
@@ -351,7 +223,6 @@ function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string })
         <>
           {tab === 'overview' && <Overview key={v.name} v={v} />}
           {tab === 'members' && <MemberSearchSection place={place} />}
-          {tab === 'modlog' && <ModerationLog v={v} />}
         </>
       )}
     </Surface>

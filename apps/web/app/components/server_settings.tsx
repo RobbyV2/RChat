@@ -780,16 +780,6 @@ function Settings({ server, section }: { server: string; section: ServerSettings
         </Row>
       </>
     ),
-    audit: () => (
-      <>
-        <Row gap="md" wrap>
-          <p className="min-w-48 flex-1 text-xs text-on-surface-variant">
-            See who changed what in this server over the last 90 days.
-          </p>
-          <Button onClick={() => openDialog({ kind: 'audit_log', server })}>Open audit log</Button>
-        </Row>
-      </>
-    ),
   }
   return (
     <PlaceProvider place={HostedServer.open(acct, server)}>
