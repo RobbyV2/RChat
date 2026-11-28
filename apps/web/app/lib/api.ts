@@ -12,12 +12,7 @@ import { resetBody, type LockSecs, type ResetField } from './profile_reset'
 import type {
   AccountFilter,
   AccountServer,
-  AdminAccount,
-  AdminConfig,
-  AdminOverview,
   BrandAsset,
-  CreatedAccount,
-  IssuedPassword,
   InstanceAuditEntry,
   AuditEntry,
   AuthResponse,
@@ -84,7 +79,6 @@ import type {
   SiteSettingsPatch,
   GifPage,
   RichEmbed,
-  StoredSeal,
   Unread,
   UserRef,
 } from './types'
