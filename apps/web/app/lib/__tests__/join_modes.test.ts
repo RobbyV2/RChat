@@ -17,7 +17,15 @@ import {
 } from '../join_modes'
 import { REDEEM_TEXT } from '../p2p/server'
 import { jsBuild, loadPerms, wasmBuild } from './helpers/perms'
-import { Hub, ManualClock, joinWithCode, makeMember, pump, stopAll } from './p2p_server_net'
+import {
+  Hub,
+  ManualClock,
+  joinWithCode,
+  makeMember,
+  pump,
+  stopAll,
+  withLimits,
+} from './p2p_server_net'
 
 // What a refused promise says; null when it went through.
 const refusal = (p: Promise<unknown>) =>
@@ -133,6 +141,31 @@ describe('joining a room with its link', () => {
     await a.servers.setJoinMode(room, 'invite')
     await joinWithCode(clock, a, room, d)
   }, 120_000)
+
+  test(
+    'wrong passwords from one identity lock it out of the room for a while',
+    () =>
+      withLimits(
+        l => {
+          l.server.redeems = 20
+        },
+        async () => {
+          const hub = new Hub()
+          const clock = new ManualClock()
+          const a = await makeMember(hub, 'Alice', clock)
+          const c = await makeMember(hub, 'Carol', clock)
+          const room = await a.servers.create('Vault')
+          await a.servers.setJoinMode(room, 'password', 'open sesame')
+          const link = a.servers.linkText(room)
+          for (let i = 0; i < 5; i++)
+            expect(await refusal(c.servers.joinByLink(link, `guess ${i}!`))).toBe(REDEEM_TEXT.wrong)
+          expect(await refusal(c.servers.joinByLink(link, 'open sesame'))).toBe(REDEEM_TEXT.busy)
+          await clock.advance(16 * 60_000)
+          expect(await refusal(c.servers.joinByLink(link, 'open sesame'))).toBeNull()
+        }
+      ),
+    120_000
+  )
 
   test('a member who may not change it, and a device that does not let people in', async () => {
     const hub = new Hub()

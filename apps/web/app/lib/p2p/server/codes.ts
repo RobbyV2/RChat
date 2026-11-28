@@ -23,7 +23,7 @@ import {
   parseLink,
   codeHash,
 } from './types'
-import { joinAdmits, keyMatches, parseRoomJoin, roomPasswordKey } from '../../join_modes'
+import { ROOM_KDF, joinAdmits, keyMatches, parseRoomJoin, roomPasswordKey } from '../../join_modes'
 import { clip } from '../rate'
 import { badSignature, malformed, unentitled, volume } from '../strike'
 import { syncPart } from './rt'
@@ -388,10 +388,11 @@ export async function joinByLink(cx: ServerCtx, text: string, password?: string)
   else await cx.updateRoom(link.room, cur => ({ ...cur, joining: { at: now, via: 'code' } }))
   syncPart(cx.ensureRt(link.room)).joinPosted = false
   let why: string | null = null
-  let key: string | undefined
   for (const peer of link.peers) {
     const s = await cx.deps.node.dialPeer(peer, { rci: link.room })
     if (!s || !s.remote) continue
+    // The key goes only to the member whose settings made it.
+    let key: string | undefined
     const ask = () =>
       cx.request(s, {
         t: 'gjoin',
@@ -401,20 +402,10 @@ export async function joinByLink(cx: ServerCtx, text: string, password?: string)
       })
     let reply = await ask()
     const pw = isRecord(reply?.pw) ? reply.pw : null
-    if (reply?.why === 'password' && pw && key === undefined && password) {
-      const salt = bytesOf(pw.salt, 16)
-      const fits = (x: unknown) => typeof x === 'number' && Number.isSafeInteger(x) && x >= 1
-      if (salt && fits(pw.m) && fits(pw.t) && fits(pw.p) && (pw.m as number) <= 65_536) {
-        key = b64u(
-          await roomPasswordKey(password, {
-            salt: pw.salt as string,
-            m: pw.m as number,
-            t: Math.min(pw.t as number, 4),
-            p: Math.min(pw.p as number, 4),
-          })
-        )
-        reply = await ask()
-      }
+    const kdf = reply?.why === 'password' ? kdfOf(pw) : null
+    if (kdf && password) {
+      key = b64u(await roomPasswordKey(password, kdf))
+      reply = await ask()
     }
     if (reply?.ok === true) {
       cx.prefer(link.room, s.remote.ik)
@@ -438,6 +429,30 @@ export async function joinByLink(cx: ServerCtx, text: string, password?: string)
   if (!had) await cx.forgetEmpty(link.room)
   else await cx.updateRoom(link.room, cur => ({ ...cur, joining: null }))
   throw new ServerError(why ? REDEEM_TEXT[why] : NOBODY_ONLINE)
+}
+
+// The KDF settings a member sent for the room's password, when they are at least as strong as a
+// new room password's and within what a device computes.
+const kdfOf = (pw: Record<string, unknown> | null) => {
+  if (!pw || bytesOf(pw.salt, 16) === null) return null
+  const within = (x: unknown, lo: number, hi: number) =>
+    typeof x === 'number' && Number.isSafeInteger(x) && x >= lo && x <= hi
+  if (!within(pw.m, ROOM_KDF.m, 65_536) || !within(pw.t, ROOM_KDF.t, 4) || !within(pw.p, 1, 4))
+    return null
+  return { salt: pw.salt as string, m: pw.m as number, t: pw.t as number, p: pw.p as number }
+}
+
+// Wrong passwords for one room from one identity: after `WRONG_MAX` within `WRONG_MS`, every try
+// is refused until the window passes, whatever the session.
+const WRONG_MAX = 5
+const WRONG_MS = 15 * 60_000
+const wrongTries = new Map<string, number[]>()
+
+const locked = (key: string, now: number) => {
+  const recent = (wrongTries.get(key) ?? []).filter(t => t > now - WRONG_MS)
+  if (recent.length) wrongTries.set(key, recent)
+  else wrongTries.delete(key)
+  return recent.length >= WRONG_MAX
 }
 
 // Someone comes with the room's link (`gjoin {room, pw?}`): we let them in by our own reading
@@ -466,7 +481,12 @@ export async function onJoin(cx: ServerCtx, m: Message, s: Session) {
   if (n > cx.local.server.redeems) return s.strike(volume('join'))
   if (!joinAdmits(join.mode, key ? 'password' : 'none'))
     return answer(false, join.mode === 'closed' ? 'closed' : 'unknown')
-  if (key && (!join.pw || !keyMatches(key, join.pw))) return answer(false, 'wrong')
+  const tries = `${room}\n${r.ik}`
+  if (key && locked(tries, cx.clock.now())) return answer(false, 'busy')
+  if (key && (!join.pw || !keyMatches(key, join.pw))) {
+    wrongTries.set(tries, [...(wrongTries.get(tries) ?? []), cx.clock.now()])
+    return answer(false, 'wrong')
+  }
   const cur = membershipOf(st, r.ik)
   if (cur === 'ban') return answer(false, 'banned')
   if (cur === 'join') {
@@ -517,6 +537,7 @@ export async function invite(cx: ServerCtx, room: string, ik: string) {
 }
 
 export function sendInvite(cx: ServerCtx, s: Session, room: string) {
+  if (closed(cx, room)) return
   const m = memberOf(cx.sumOf(room), s.remote?.ik ?? '')
   const add = m?.m === 'invite' ? m.adds?.[0] : undefined
   if (!add) return

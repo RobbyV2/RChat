@@ -426,6 +426,10 @@ export async function setJoinMode(
   if (!joinSwitch(cur.mode, mode).revokeCodes) return
   for (const c of Object.values(cx.sumOf(room).codes))
     await cx.revokeCode(room, c.h).catch(() => {})
+  // A closed room also withdraws the invites nobody used yet, where we may.
+  if (mode !== 'closed') return
+  for (const [ik, m] of Object.entries(cx.sumOf(room).members))
+    if (m.m === 'invite') await cx.emit(room, 'uninvite', () => ({ to: ik })).catch(() => {})
 }
 
 export function setName(cx: ServerCtx, room: string, name: string, color?: number | null) {
