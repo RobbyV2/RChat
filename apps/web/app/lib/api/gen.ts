@@ -22,7 +22,7 @@ import {
   lazy as ref,
   type Schema,
 } from '../schema'
-import type { ForwardRefExtra, MemberLookExtra, UserRefExtra } from './extend'
+import type { ForwardRefExtra, MemberLookExtra, ReasonExtra, UserRefExtra } from './extend'
 
 export interface AddOptionReq {
   emoji?: string | null
@@ -1636,7 +1636,7 @@ export interface Readiness {
   sockets: boolean
 }
 
-export interface Reason {
+export interface Reason extends ReasonExtra {
   channel: number | null
   control: string | null
   field: string | null

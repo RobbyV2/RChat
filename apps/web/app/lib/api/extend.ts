@@ -18,3 +18,13 @@ export interface ForwardRefExtra {
   // What a P2P copy says of where it's from.
   p2p?: FwdPlace
 }
+
+export interface ReasonExtra {
+  // What an app's limit refusal counts: how much is used of how much, and who set the cap.
+  used?: string
+  cap?: string
+  who?: 'operator' | 'owner' | 'author'
+  // The app that refused, and its own words.
+  app?: string
+  text?: string
+}

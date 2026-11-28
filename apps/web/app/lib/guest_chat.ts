@@ -1,9 +1,9 @@
 import type { RChatState } from './store_types'
-import { ApiError } from './api'
 import { apiOriginOf, guestRequest } from './asks'
 import { device } from './platform'
 import { hasBit } from './perms'
 import { ChannelPermBit, type ServerDetail, type SiteSettings, type Message } from './types'
+import { refusalOf, statusOf } from './api_errors'
 
 const sessions = new Map<string, string>()
 
@@ -149,7 +149,7 @@ export async function postGuest(
   try {
     return await send(session)
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401 && e.message === 'Guest session expired')
+    if (statusOf(e) === 401 && refusalOf(e).message === 'Guest session expired')
       return acquire(session)
     throw e
   }

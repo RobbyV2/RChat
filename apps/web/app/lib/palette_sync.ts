@@ -9,7 +9,6 @@
 import { ask, sendTo } from './asks'
 import { create } from 'zustand'
 import { channelTarget } from './viewing'
-import { ApiError } from './api'
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
 import { accountBoundStore } from './client/react'
@@ -29,6 +28,7 @@ import {
 import type { RChatState } from './store_types'
 import type { Channel, Member, Message, UserRef, WsEvent } from './types'
 import { sleep, type Cancel } from './clock'
+import { statusOf } from './api_errors'
 
 export interface IndexSource {
   id: string
@@ -469,7 +469,7 @@ export function createPaletteIndexer(acct: AccountSession) {
       index.dropWhere(x => x.server === server && x.channel !== null && !ids.has(x.channel))
     } catch (e) {
       if (g !== gen || !index) return
-      if (e instanceof ApiError && (e.status === 404 || e.status === 403)) dropServer(server)
+      if (statusOf(e) === 404 || statusOf(e) === 403) dropServer(server)
     }
     changed()
   }

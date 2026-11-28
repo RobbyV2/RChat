@@ -24,6 +24,7 @@ import {
   type ReasonKind,
   type Refusal,
 } from '../apps/reasons'
+import { reason as why } from '../refusal'
 
 const KINDS: Record<ReasonKind, true> = {
   off_site: true,
@@ -49,39 +50,38 @@ const ascii = (s: string) => /^[\x20-\x7e]+$/.test(s)
 
 describe('refusals', () => {
   test('something hidden or missing is the uniform answer with no reason', () => {
-    expect(notFound()).toEqual({ error: 'Not found' })
-    expect('reason' in notFound()).toBe(false)
+    expect(notFound()).toEqual({ error: 'Not found', reason: null })
   })
 
   test('an invalid value names its field', () => {
     expect(invalid('parent', 'must be an existing record')).toEqual({
       error: 'parent must be an existing record.',
-      reason: { kind: 'invalid', field: 'parent' },
+      reason: why('invalid', { field: 'parent' }),
     })
     expect(invalid('cursor', 'is no longer good; start this list again')).toEqual({
       error: 'cursor is no longer good; start this list again.',
-      reason: { kind: 'invalid', field: 'cursor' },
+      reason: why('invalid', { field: 'cursor' }),
     })
   })
 
   test('an invalid value may carry a whole sentence instead', () => {
     expect(invalidLine('index', "This list isn't open to you.")).toEqual({
       error: "This list isn't open to you.",
-      reason: { kind: 'invalid', field: 'index' },
+      reason: why('invalid', { field: 'index' }),
     })
   })
 
   test('a conflict carries its line', () => {
     expect(conflict('That already exists.')).toEqual({
       error: 'That already exists.',
-      reason: { kind: 'conflict' },
+      reason: why('conflict'),
     })
   })
 
   test('a conflict in the words of an app keeps them out of the error', () => {
     expect(appConflict('Classroom', 'That code is taken.')).toEqual({
       error: 'That already exists.',
-      reason: { kind: 'conflict', app: 'Classroom', text: 'That code is taken.' },
+      reason: why('conflict', { app: 'Classroom', text: 'That code is taken.' }),
     })
     expect(appConflict('Classroom', 'x'.repeat(300)).reason?.text).toBe('x'.repeat(200))
   })
@@ -89,36 +89,36 @@ describe('refusals', () => {
   test('a turned-off control names the control at each level', () => {
     expect(offSite('apps', 'Actions are off on this site.')).toEqual({
       error: 'Actions are off on this site.',
-      reason: { kind: 'off_site', control: 'apps' },
+      reason: why('off_site', { control: 'apps' }),
     })
     expect(offAccount('guest', 'Sign in to take part.')).toEqual({
       error: 'Sign in to take part.',
-      reason: { kind: 'off_account', control: 'guest' },
+      reason: why('off_account', { control: 'guest' }),
     })
     expect(offServer('apps_encrypted', "Apps aren't available in encrypted servers yet.")).toEqual({
       error: "Apps aren't available in encrypted servers yet.",
-      reason: { kind: 'off_server', control: 'apps_encrypted' },
+      reason: why('off_server', { control: 'apps_encrypted' }),
     })
     expect(offApp('comments', 'Comments are off for this file.')).toEqual({
       error: 'Comments are off for this file.',
-      reason: { kind: 'off_app', control: 'comments' },
+      reason: why('off_app', { control: 'comments' }),
     })
   })
 
   test('a rate, a full resource and a fault say when to try again or what failed', () => {
     expect(rate('app_actions_per_min', 60, 'Too many actions. Try again in a minute.')).toEqual({
       error: 'Too many actions. Try again in a minute.',
-      reason: { kind: 'rate', control: 'app_actions_per_min', retry_after: 60 },
+      reason: why('rate', { control: 'app_actions_per_min', retry_after: 60 }),
     })
     expect(
       capacity('app_instance_gib', 3600, 'This site is out of space for app files right now.')
     ).toEqual({
       error: 'This site is out of space for app files right now.',
-      reason: { kind: 'capacity', control: 'app_instance_gib', retry_after: 3600 },
+      reason: why('capacity', { control: 'app_instance_gib', retry_after: 3600 }),
     })
     expect(unavailable('action_backstop', 'This action took too long.')).toEqual({
       error: 'This action took too long.',
-      reason: { kind: 'unavailable', control: 'action_backstop' },
+      reason: why('unavailable', { control: 'action_backstop' }),
     })
   })
 
@@ -127,7 +127,7 @@ describe('refusals', () => {
       unavailable('apps_database', 'Apps are not answering. Try again in a moment.', 5)
     ).toEqual({
       error: 'Apps are not answering. Try again in a moment.',
-      reason: { kind: 'unavailable', control: 'apps_database', retry_after: 5 },
+      reason: why('unavailable', { control: 'apps_database', retry_after: 5 }),
     })
   })
 })
@@ -137,11 +137,9 @@ describe('a refusal by the app itself', () => {
     const r = fromApp('Classroom', 'That course code is not right.')
     expect(r.error).toBe(APP_ERROR)
     expect(r.error).toBe('Refused by the app.')
-    expect(r.reason).toEqual({
-      kind: 'app',
-      app: 'Classroom',
-      text: 'That course code is not right.',
-    })
+    expect(r.reason).toEqual(
+      why('app', { app: 'Classroom', text: 'That course code is not right.' })
+    )
   })
 
   test('never lets the words of an author into the error', () => {
@@ -178,13 +176,12 @@ describe('a refusal at a limit', () => {
   test('says which limit, the numbers and who can change it', () => {
     expect(limit('file_mib', '30.0 MiB', '25 MiB')).toEqual({
       error: 'Largest file: 30.0 MiB of 25 MiB. The site admin can raise it.',
-      reason: {
-        kind: 'limit',
+      reason: why('limit', {
         control: 'app_file_max_mib',
         used: '30.0 MiB',
         cap: '25 MiB',
         who: 'operator',
-      },
+      }),
     })
   })
 
@@ -192,13 +189,12 @@ describe('a refusal at a limit', () => {
     expect(limit('file_mib', '30.0 MiB', '10 MiB', 'owner')).toEqual({
       error:
         'Largest file: 30.0 MiB of 10 MiB. The server owner set it and can raise it up to the site limit.',
-      reason: {
-        kind: 'limit',
+      reason: why('limit', {
         control: 'app_file_max_mib',
         used: '30.0 MiB',
         cap: '10 MiB',
         who: 'owner',
-      },
+      }),
     })
   })
 
@@ -206,13 +202,12 @@ describe('a refusal at a limit', () => {
     expect(limit('doc_kib', '600 KiB', '512 KiB', 'author')).toEqual({
       error:
         'Largest document or sheet (its current content): 600 KiB of 512 KiB. This app sets it; the server owner can ask its author.',
-      reason: {
-        kind: 'limit',
+      reason: why('limit', {
         control: 'app_doc_kib',
         used: '600 KiB',
         cap: '512 KiB',
         who: 'author',
-      },
+      }),
     })
   })
 
@@ -228,7 +223,7 @@ describe('a refusal at a limit', () => {
         const x = limit(r.key, '2', '1', who)
         const control = r.env.toLowerCase()
         expect(/^[a-z][a-z0-9_]*$/.test(control)).toBe(true)
-        expect(x.reason).toEqual({ kind: 'limit', control, used: '2', cap: '1', who })
+        expect(x.reason).toEqual(why('limit', { control, used: '2', cap: '1', who }))
         expect(x.error.startsWith(`${r.what}: 2 of 1. `)).toBe(true)
         expect(ascii(x.error)).toBe(true)
       }
@@ -290,14 +285,18 @@ describe('the shape', () => {
     ])
   })
 
-  test('a reason holds only the fields its kind needs', () => {
-    const keys = (r: Refusal) => Object.keys(r.reason ?? {}).sort()
+  test('a reason sets only the fields its kind needs; the others are null', () => {
+    const keys = (r: Refusal) =>
+      Object.entries(r.reason ?? {})
+        .filter(([, v]) => v !== null && v !== undefined)
+        .map(([k]) => k)
+        .sort()
     expect(keys(invalid('f', 'x'))).toEqual(['field', 'kind'])
     expect(keys(rate('c', 1, 'x'))).toEqual(['control', 'kind', 'retry_after'])
     expect(keys(unavailable('c', 'x'))).toEqual(['control', 'kind'])
     expect(keys(unavailable('c', 'x', 1))).toEqual(['control', 'kind', 'retry_after'])
     expect(keys(fromApp('a', 'x'))).toEqual(['app', 'kind', 'text'])
     expect(keys(limit('subs', '1', '1'))).toEqual(['cap', 'control', 'kind', 'used', 'who'])
-    expect(locked(9, 'x')).toEqual({ error: 'x', reason: { kind: 'locked', until: 9 } })
+    expect(locked(9, 'x')).toEqual({ error: 'x', reason: why('locked', { until: 9 }) })
   })
 })

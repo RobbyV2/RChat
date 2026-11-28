@@ -1,6 +1,6 @@
 import { revokeOnLeaving } from './own_loads'
 import { clientOnly } from './instances'
-import { ApiError, createApi } from './api'
+import { createApi } from './api'
 import { guestSessionHeaders, postGuest } from './guest_chat'
 import { readLocal, writeLocal } from './instances'
 import { findMessageLinks } from './message_links'
@@ -16,6 +16,7 @@ import { decode } from './api/gen'
 import { arr, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
 import type { Cancel } from './clock'
 import { cleanServers } from './ice'
+import { refusalOf, statusOf } from './api_errors'
 
 // The widget socket's own frames, besides the realtime events it passes on.
 const WIDGET_FRAME = tagged('type', {
@@ -39,7 +40,7 @@ const roomRevision = (room: WidgetRoomMetadata) => ({
   'X-Widget-Room-Revision': room.channel_id + '.' + (room.sensitive ? '1' : '0'),
 })
 
-const roomChanged = (error: unknown) => error instanceof ApiError && error.status === 412
+const roomChanged = (error: unknown) => statusOf(error) === 412
 
 const OPEN = 1
 
@@ -194,9 +195,8 @@ export class WidgetConnection {
     } catch (error) {
       if (this.stopped || this.sequence !== seq || this.expired(token, error)) return
       const rediscover = retryRevision && roomChanged(error)
-      const retry =
-        error instanceof ApiError &&
-        (error.status === 0 || error.status === 429 || error.status >= 500)
+      const status = statusOf(error)
+      const retry = status !== null && (status === 0 || status === 429 || status >= 500)
       await this.resetView(seq, reconnect, rediscover, retry || rediscover)
       return
     }
@@ -564,7 +564,7 @@ export class WidgetConnection {
       !token ||
       this.stopped ||
       !token.same(this.token) ||
-      !(error instanceof ApiError && error.status === 401 && error.message === 'Unauthorized')
+      !(statusOf(error) === 401 && refusalOf(error).message === 'Unauthorized')
     )
       return false
     const saved = readToken(this.storageKey)

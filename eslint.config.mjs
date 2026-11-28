@@ -458,6 +458,33 @@ export default tseslint.config(
       ],
     },
   },
+  // A failure is read through app/lib/api_errors (refusalOf, statusOf), never by testing the
+  // client's error class: so one Refusal stands for a server's answer and a refusal decided here.
+  {
+    files: ['apps/web/app/**/*.{ts,tsx}'],
+    ignores: [
+      'apps/web/app/components/**',
+      `${P2P_SERVER}/**`,
+      'apps/web/app/lib/api.ts',
+      'apps/web/app/lib/api/**',
+      'apps/web/app/lib/api_errors.ts',
+      ...TEST_FILES,
+    ],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/api'],
+              importNames: ['ApiError'],
+              message: 'Read a failure through app/lib/api_errors (refusalOf, statusOf, reworded).',
+            },
+          ],
+        },
+      ],
+    },
+  },
   {
     files: MOTION_FILES,
     ignores: TEST_FILES,

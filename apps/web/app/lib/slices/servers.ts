@@ -4,8 +4,7 @@ import type { AccountSession } from '../client/session'
 // Servers and their members: server details, the member lists and lookups, channel layout
 // sends, roles, bans, the admin lists, and leaving or losing a server.
 
-import { ApiError } from '../api'
-import { refusalOf } from '../api_errors'
+import { refusalOf, statusOf } from '../api_errors'
 import type { PendingUpload } from '../attachments'
 import { hostedBan, purgeNote } from '../durations'
 import { siteSettings } from '../features'
@@ -359,7 +358,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         if (live()) patchServer(server, d => applyLayout(d, layout))
       } catch (e) {
         if (!live()) return
-        if (e instanceof ApiError && (e.status === 409 || e.status === 400)) {
+        if (statusOf(e) === 409 || statusOf(e) === 400) {
           fail(new Error('The channel list changed. Try again'))
         } else fail(e)
         slot.round += 1
@@ -425,7 +424,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       lost.map(name =>
         api.getServer(name).then(
           () => true,
-          (e: unknown) => !(e instanceof ApiError && e.status === 404)
+          (e: unknown) => statusOf(e) !== 404
         )
       )
     )
@@ -481,8 +480,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       responseEpoch.set(merged, epoch)
       return merged
     } catch (e) {
-      if (get().guest && e instanceof ApiError && (e.status === 401 || deniedAccess(e)))
-        dropGrant(name)
+      if (get().guest && (statusOf(e) === 401 || deniedAccess(e))) dropGrant(name)
       throw banCheck(e, name)
     } finally {
       reading.delete(read)
@@ -595,9 +593,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     })
   }
 
-  const profileLocked = (e: unknown) =>
-    e instanceof ApiError &&
-    (e.data as { reason?: { kind?: unknown } } | undefined)?.reason?.kind === 'locked'
+  const profileLocked = (e: unknown) => refusalOf(e).kind === 'locked'
 
   const keepMyProfile = (server: string, mine: ServerProfile) =>
     patchServer(server, d => ({ ...d, my_profile: mine, profiles_mode: mine.mode }))
@@ -1392,7 +1388,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           try {
             return void (await live(api.syncChannelPerms(id, false)))
           } catch (e) {
-            if (!(e instanceof ApiError && e.status === 409)) throw e
+            if (statusOf(e) !== 409) throw e
             return ask(null)
           }
         }

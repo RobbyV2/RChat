@@ -1,28 +1,13 @@
 import { ADMIN_ROWS, BRAND_ROWS } from './admin/rows.gen'
 import { ApiError } from './api'
+import type { ApiErrorBody, ReasonKind } from './api/gen'
+import { Refused } from './refusal'
 import { cause, label, logWarn } from './log'
 
-// Why a request was refused, as the app reasons about it. `denied` is an answer with no reason:
-// the caller cannot open the thing, or it is not there. `offline` is a request that never got an
-// answer.
-export type RefusalKind =
-  | 'invalid'
-  | 'rate'
-  | 'conflict'
-  | 'sign_in'
-  | 'unavailable'
-  | 'off_site'
-  | 'off_account'
-  | 'off_server'
-  | 'off_app'
-  | 'app'
-  | 'limit'
-  | 'capacity'
-  | 'perm'
-  | 'locked'
-  | 'denied'
-  | 'offline'
-  | 'unknown'
+// Why a request was refused, as the app reasons about it: the server's kind (or the kind a P2P
+// room or an app gave), or `denied`, an answer with no reason (the caller cannot open the thing,
+// or it is not there), `offline`, a request that never got an answer, or `unknown`.
+export type RefusalKind = ReasonKind | 'denied' | 'offline' | 'unknown'
 
 export interface Refusal {
   kind: RefusalKind
@@ -34,27 +19,10 @@ export interface Refusal {
   fields: readonly string[]
   // Seconds to wait before asking again.
   retryAfter: number | null
+  // The channel a `confirm` refusal opens.
+  channel: number | null
   status: number | null
 }
-
-const KINDS: ReadonlySet<string> = new Set<RefusalKind>([
-  'invalid',
-  'rate',
-  'conflict',
-  'sign_in',
-  'unavailable',
-  'off_site',
-  'off_account',
-  'off_server',
-  'off_app',
-  'app',
-  'limit',
-  'capacity',
-  'perm',
-  'locked',
-])
-
-const text = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
 const seconds = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.ceil(v) : null
@@ -69,12 +37,33 @@ const byStatus = (status: number): RefusalKind => {
   return 'unknown'
 }
 
+// A refusal body as the app reasons about it. A body without a reason is a denial when the
+// status says so.
+const fromBody = (
+  body: ApiErrorBody | null,
+  message: string,
+  status: number | null,
+  retryAfter: number | null
+): Refusal => {
+  const why = body?.reason ?? null
+  return {
+    kind: why?.kind ?? (status === null ? 'unknown' : byStatus(status)),
+    message,
+    control: why?.control ?? null,
+    fields: why?.field ? [why.field] : [],
+    retryAfter: seconds(why?.retry_after) ?? seconds(retryAfter),
+    channel: why?.channel ?? null,
+    status,
+  }
+}
+
 const plain = (kind: RefusalKind, message: string): Refusal => ({
   kind,
   message,
   control: null,
   fields: [],
   retryAfter: null,
+  channel: null,
   status: null,
 })
 
@@ -82,26 +71,9 @@ const plain = (kind: RefusalKind, message: string): Refusal => ({
 // in: the API client's error and the body the server sent with it, a request that was cut off
 // or timed out, and anything else thrown on the way.
 export const refusalOf = (error: unknown): Refusal => {
-  if (error instanceof ApiError) {
-    const body = (error.data ?? {}) as { reason?: unknown }
-    const reason = (body.reason && typeof body.reason === 'object' ? body.reason : {}) as Record<
-      string,
-      unknown
-    >
-    const said = text(reason.kind)
-    const field = text(reason.field)
-    const fields = Array.isArray(reason.fields)
-      ? reason.fields.filter((f): f is string => typeof f === 'string')
-      : []
-    return {
-      kind: said !== null && KINDS.has(said) ? (said as RefusalKind) : byStatus(error.status),
-      message: error.message,
-      control: text(reason.control),
-      fields: field !== null && !fields.includes(field) ? [field, ...fields] : fields,
-      retryAfter: seconds(reason.retry_after) ?? seconds(error.retryAfter),
-      status: error.status,
-    }
-  }
+  if (error instanceof ApiError)
+    return fromBody(error.refusal, error.message, error.status, error.retryAfter)
+  if (error instanceof Refused) return fromBody(error.refusal, error.message, null, null)
   if (error instanceof Error) {
     if (error.name === 'TimeoutError') return plain('unavailable', 'The request took too long')
     if (error.name === 'AbortError') return plain('unknown', 'The request was stopped')
@@ -110,6 +82,14 @@ export const refusalOf = (error: unknown): Refusal => {
   }
   return plain('unknown', typeof error === 'string' && error ? error : 'Something went wrong')
 }
+
+// `error` with `line` in place of the server's line, the rest of the refusal as it was.
+export const reworded = (error: unknown, line: string): unknown =>
+  error instanceof ApiError
+    ? new ApiError(line, error.status, error.data, error.retryAfter)
+    : error instanceof Refused
+      ? new Refused({ ...error.refusal, error: line })
+      : error
 
 // The status the server answered with; null for a request that got no answer.
 export const statusOf = (error: unknown): number | null => refusalOf(error).status
@@ -210,9 +190,13 @@ export const refusalView = (r: Refusal): RefusalView => {
       }
     case 'perm':
       return { ...base, where: 'control', line: 'You do not have permission to do that here.' }
+    case 'forced':
+      return { ...base, where: 'control', line: r.message }
     case 'locked':
     case 'limit':
     case 'conflict':
+    case 'confirm':
+    case 'keys':
       return { ...base, where: 'notice', line: r.message }
     case 'sign_in':
       return { ...base, where: 'sign_in', line: 'Your session ended. Log in again to continue.' }

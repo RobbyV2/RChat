@@ -23,13 +23,12 @@ import { client } from '../lib/client/client'
 import type { AccountSession } from '../lib/client/session'
 import { accountPath } from '../lib/view'
 import { routeOwnerFor } from '../lib/client/account_paths'
-import { ApiError } from '../lib/api'
 import { NAME_MAX } from '../lib/rules'
 import type { ExchangeResponse } from '../lib/types'
 import { sameSecret, Secret } from '../lib/secret'
 import { time } from '../lib/platform/time'
 import { fieldCls } from '../components/ui'
-import { refusalOf, type RefusalKind } from '../lib/api_errors'
+import { refusalOf, statusOf, type RefusalKind } from '../lib/api_errors'
 
 // Whether `e` is a refusal of `kind` about `control`.
 const refused = (e: unknown, kind: RefusalKind, control: string): boolean => {
@@ -134,13 +133,10 @@ function LocalReturn() {
       if (!mounted.current) return
       const message = e instanceof Error ? e.message : errorText('failed')
       const mismatch =
-        i.confirm &&
-        e instanceof ApiError &&
-        e.status === 403 &&
-        message === 'Account does not match linked sign-in'
+        i.confirm && statusOf(e) === 403 && message === 'Account does not match linked sign-in'
       if (valid() && i.username && (/saved username/.test(message) || mismatch))
         setRetry(retryTarget)
-      if (username && e instanceof ApiError && e.status === 400 && !/expired/i.test(message)) {
+      if (username && statusOf(e) === 400 && !/expired/i.test(message)) {
         setError(message)
         return
       }
@@ -151,7 +147,7 @@ function LocalReturn() {
       setError(
         mismatch
           ? `Sign in with the provider account linked to ${i.username} on ${account.conn.host}.`
-          : e instanceof ApiError && e.status === 403
+          : statusOf(e) === 403
             ? errorText(
                 refused(e, 'locked', 'suspension') || /suspend/i.test(message)
                   ? 'suspended'

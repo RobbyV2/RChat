@@ -1,9 +1,9 @@
-import { ApiError } from './api'
 import { backoffDelay } from './backoff'
+import { statusOf } from './api_errors'
 
 // Only a 401 means the server no longer knows the token. Server errors, network failures and
 // every other answer keep the session.
-export const endsSession = (e: unknown): boolean => e instanceof ApiError && e.status === 401
+export const endsSession = (e: unknown): boolean => statusOf(e) === 401
 
 // After loading the account failed: null signs out, otherwise the wait before the next try.
 export const meRetryIn = (

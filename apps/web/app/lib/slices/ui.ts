@@ -7,7 +7,6 @@ import type { AccountSession } from '../client/session'
 // The store's interface state: errors, toasts and notices, menus, dialogs and panels, the
 // per-account display preferences, and the confirm builders.
 
-import { ApiError } from '../api'
 import { staffAsked, staffViewChannel } from '../staff_view'
 import { type CallRoute, callRouteSetting } from '../call_choice'
 import { type EmojiPrefs, noteUse, setTone, emojiSetting } from '../emoji'
@@ -73,6 +72,7 @@ import { Banned, Ended, type GetState, type SetState, emptySearch, errorText } f
 import { isSelfDm } from './messages'
 import type { StoreApi } from 'zustand'
 import type { Cancel } from '../clock'
+import { statusOf } from '../api_errors'
 
 export function menuActions(
   store: Pick<StoreApi<RChatState>, 'getState' | 'setState'>,
@@ -186,7 +186,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
       set(s => staffAsked(s, staff))
       return
     }
-    if (e instanceof ApiError && e.status === 429) limitedAt = acct.time.now()
+    if (statusOf(e) === 429) limitedAt = acct.time.now()
     const message = errorText(e)
     set({ error: message })
     errorTimer?.()

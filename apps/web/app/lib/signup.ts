@@ -1,4 +1,4 @@
-import { ApiError } from './api'
+import { statusOf } from './api_errors'
 
 // Where the sign-up form shows a refused sign-up: under the username field, or in the form's
 // own error line. A sign-up sends a username, a password or words, and an avatar, so a 400
@@ -19,5 +19,6 @@ export const signupField = (status: number, message: string): SignupField =>
 
 export const signupFailure = (e: unknown): SignupFailure => {
   const message = e instanceof Error ? e.message : String(e)
-  return { field: e instanceof ApiError ? signupField(e.status, message) : 'form', message }
+  const status = statusOf(e)
+  return { field: status === null ? 'form' : signupField(status, message), message }
 }

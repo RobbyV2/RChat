@@ -1,11 +1,10 @@
-import { background } from './api_errors'
+import { background, statusOf } from './api_errors'
 import { ownLoad } from './own_loads'
 import type { AccountSession } from './client/session'
 // The store's message selection actions, bulk delete jobs and their events, kept apart from
 // store.ts. The rules of what is picked live in `selection.ts`.
 
 import type { BulkDeleteReq } from './api'
-import { ApiError } from './api'
 
 import { Ended } from './slices/ctx'
 import { canForward } from './forward'
@@ -171,7 +170,7 @@ export const selectionSlice = (d: SelectionDeps) => {
       try {
         return await live(fetchPage(scope, after))
       } catch (e) {
-        if (!(e instanceof ApiError) || e.status !== 429 || tries >= 5) throw e
+        if (statusOf(e) !== 429 || tries >= 5) throw e
         await sleep(acct.time, exportBackoff.ms * 2 ** tries)
       }
     }

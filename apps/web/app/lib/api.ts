@@ -1,6 +1,7 @@
 import type { Announcement, AnnouncementFeed } from './announcements'
 import type { Widget, WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
+import { decode, type ApiErrorBody } from './api/gen'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
 import { localUntil, type TimeoutWire } from './timeouts'
 import { DEFAULT_DM_QUERY, queryParams, type DmQuery } from './dm_list'
@@ -119,6 +120,10 @@ export function resolveApiBase(
 }
 
 export class ApiError extends Error {
+  // The error body read against its schema; null for one that is not the API's (a proxy's page,
+  // an older server's plain text, a reason of a kind this build has no name for).
+  readonly refusal: ApiErrorBody | null
+
   constructor(
     message: string,
     public status: number,
@@ -128,6 +133,8 @@ export class ApiError extends Error {
   ) {
     super(message)
     this.name = 'ApiError'
+    const read = decode.ApiErrorBody.parse(data)
+    this.refusal = read.ok ? read.value : null
   }
 }
 

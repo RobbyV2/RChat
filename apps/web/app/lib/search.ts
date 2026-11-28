@@ -1,7 +1,8 @@
-import { ApiError, type SearchParams } from './api'
+import { type SearchParams } from './api'
 import { appendUnique } from './lists'
 import { charCount } from './rules'
 import type { SearchResult } from './types'
+import { refusalOf } from './api_errors'
 
 export const SEARCH_PAGE = 25
 
@@ -11,11 +12,10 @@ export const SEARCH_RETRY_MAX = 5
 // Seconds to wait before asking again when the server refused a search for the caller's own
 // limits (429, reason `rate`) with a wait of at most `SEARCH_RETRY_MAX`; null otherwise.
 export const searchRetryAfter = (e: unknown): number | null => {
-  if (!(e instanceof ApiError) || e.status !== 429) return null
-  const data = e.data as { reason?: { kind?: unknown; retry_after?: unknown } } | undefined
-  const wait = data?.reason?.retry_after
-  const short = typeof wait === 'number' && wait > 0 && wait <= SEARCH_RETRY_MAX
-  return data?.reason?.kind === 'rate' && short ? wait : null
+  const r = refusalOf(e)
+  if (r.status !== 429 || r.kind !== 'rate') return null
+  const wait = r.retryAfter
+  return wait !== null && wait <= SEARCH_RETRY_MAX ? wait : null
 }
 
 export interface SearchArgs {

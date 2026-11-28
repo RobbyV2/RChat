@@ -1,9 +1,10 @@
 import { ask, sendTo } from './asks'
-import { ApiError, type Api } from './api'
+import { type Api } from './api'
 import type { AccountSession } from './client/session'
 import type { RChatState } from './store_types'
 import type { WsEvent } from './types'
 import { time } from './platform/time'
+import { statusOf } from './api_errors'
 
 // What a forward of a message names when its sender shows where it's from, as the server
 // decides it: the server, and the channel when everyone there may see it.
@@ -35,7 +36,7 @@ export const locateSource = async (
       }
     if (place.dm_id != null) return { kind: 'dm' }
   } catch (e) {
-    if (e instanceof ApiError && (e.status === 403 || e.status === 404)) return { kind: 'none' }
+    if (statusOf(e) === 403 || statusOf(e) === 404) return { kind: 'none' }
   }
 }
 

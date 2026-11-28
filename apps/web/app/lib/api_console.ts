@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { ApiError, readStart } from './api'
+import { readStart } from './api'
+import { refusal, Refused } from './refusal'
 import { apiBaseOf, apiDescription, sendWritten } from './asks'
 import { Ended } from './slices/ctx'
 import { readLocal, writeLocal } from './instances'
@@ -20,6 +21,7 @@ import {
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
 import { accountBoundStore } from './client/react'
+import { statusOf } from './api_errors'
 
 // The operations of this instance's OpenAPI document (loaded once per session and account) and
 // the console's request history per account.
@@ -79,7 +81,7 @@ export function createApiDoc(acct: AccountSession) {
       useApiDoc.setState({ ops: parseOpenApi(doc), loading: false })
     } catch (e) {
       if (request !== generation || at !== sessionMark() || useApiDoc.getState().key !== key) return
-      const status = e instanceof ApiError ? e.status : 0
+      const status = statusOf(e) ?? 0
       useApiDoc.setState({
         ops: null,
         loading: false,
@@ -132,7 +134,7 @@ export function createApiDoc(acct: AccountSession) {
     if (disposed) throw new Ended()
     const mark = sessionMark()
     const path = requestPath(r)
-    if (path === null) throw new ApiError('Only API paths can be called', 0)
+    if (path === null) throw new Refused(refusal('Only API paths can be called'))
     const started = acct.time.elapsed()
     const res = await acct.lifetime.live(
       sendWritten(acct, { method: r.method, path, body: r.body, headers: r.headers })

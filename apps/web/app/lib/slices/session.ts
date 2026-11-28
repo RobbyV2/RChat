@@ -35,7 +35,7 @@ import type { AccountSession } from '../client/session'
 // is open, guests, invites, the socket and catch-up after outages.
 
 import { eventRoom, cleanupRemoval } from '../viewing'
-import { ApiError, createApi, type LoginRequest, type RegisterRequest } from '../api'
+import { createApi, type LoginRequest, type RegisterRequest } from '../api'
 import { catchUpDelay, due } from '../backoff'
 import { type Blocked, blockedSet, matchesBlockQuery, withoutTypers } from '../blocks'
 import { DEFAULT_ROUTE } from '../call_choice'
@@ -145,6 +145,7 @@ import { cause, logError } from '../log'
 import { sleep, type Cancel } from '../clock'
 import { came, recorded, refused } from '../tried'
 import { anything, jsonOr } from '../schema'
+import { refusalOf, reworded, statusOf } from '../api_errors'
 
 // Waits before opening the URL again after a boot left nothing open because of 429s. Exported
 // so tests can shorten them.
@@ -379,8 +380,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     try {
       return await api.req<AuthResponse>('POST', path, body)
     } catch (e) {
-      if (e instanceof ApiError && e.status === 429)
-        throw new ApiError(tooManyText(e.retryAfter), 429, e.data, e.retryAfter)
+      if (statusOf(e) === 429) throw reworded(e, tooManyText(refusalOf(e).retryAfter))
       throw e
     }
   }
@@ -898,10 +898,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   }
 
   const lockedOut = (e: unknown) =>
-    get().guest &&
-    get().settings.guests_enabled &&
-    e instanceof ApiError &&
-    (e.status === 401 || deniedAccess(e))
+    get().guest && get().settings.guests_enabled && (statusOf(e) === 401 || deniedAccess(e))
 
   const guestLocked = (name: string) => {
     if (!get().guestServers.includes(name)) return
@@ -1372,7 +1369,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         if (now) syncUrl(now, 'replace')
         return
       }
-      if (e instanceof ApiError && e.status === 429 && !get().view && retrying) return fail(e)
+      if (statusOf(e) === 429 && !get().view && retrying) return fail(e)
       await fallback()
       if (deniedAccess(e)) get().openDialog({ kind: 'add_server', join: target.server })
       else fail(e)
@@ -1939,8 +1936,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         return null
       } catch (e) {
         if (at !== sessionMark()) return errorText(e)
-        if (e instanceof ApiError && e.status === 401 && e.message === 'Unauthorized')
-          expireSession()
+        if (statusOf(e) === 401 && refusalOf(e).message === 'Unauthorized') expireSession()
         return errorText(e)
       }
     },

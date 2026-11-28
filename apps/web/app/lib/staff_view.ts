@@ -1,6 +1,6 @@
-import { ApiError } from './api'
 import type { RChatState } from './store_types'
 import type { View } from './view'
+import { refusalOf } from './api_errors'
 
 // The header a site admin may give a reason in, and its longest text.
 export const STAFF_REASON_HEADER = 'X-Staff-Reason'
@@ -12,14 +12,8 @@ export const STAFF_VIEW_MINUTES = 15
 // The channel a request was refused for until the site admin confirms opening it; null for any
 // other answer.
 export const staffViewChannel = (e: unknown): number | null => {
-  if (!(e instanceof ApiError) || e.status !== 403) return null
-  const data = e.data as { reason?: { kind?: unknown; control?: unknown; channel?: unknown } }
-  const reason = data?.reason
-  return reason?.kind === 'confirm' &&
-    reason.control === 'staff_view' &&
-    typeof reason.channel === 'number'
-    ? reason.channel
-    : null
+  const r = refusalOf(e)
+  return r.status === 403 && r.kind === 'confirm' && r.control === 'staff_view' ? r.channel : null
 }
 
 // Whether a request was refused until the site admin confirms opening the channel.

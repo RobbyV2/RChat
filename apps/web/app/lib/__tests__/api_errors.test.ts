@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { ApiError } from '../api'
+import { offServer, Refused } from '../refusal'
 import {
   background,
   canRetry,
@@ -25,21 +26,19 @@ describe('a refusal from an API error', () => {
       control: 'calls',
       fields: [],
       retryAfter: 120,
+      channel: null,
       status: 503,
     })
   })
 
   test('names the fields of an invalid request', () => {
     const one = refusalOf(
-      new ApiError('Too long', 400, { reason: { kind: 'invalid', field: 'name' } })
-    )
-    expect(one.fields).toEqual(['name'])
-    const many = refusalOf(
-      new ApiError('Bad', 400, {
-        reason: { kind: 'invalid', field: 'name', fields: ['name', 'bio'] },
+      new ApiError('Too long', 400, {
+        error: 'Too long',
+        reason: { kind: 'invalid', field: 'name' },
       })
     )
-    expect(many.fields).toEqual(['name', 'bio'])
+    expect(one.fields).toEqual(['name'])
   })
 
   test('falls back to the status where the server gave no reason', () => {
@@ -57,10 +56,12 @@ describe('a refusal from an API error', () => {
     expect(r.retryAfter).toBe(7)
   })
 
-  test('a reason kind it does not know reads by status', () => {
-    const r = refusalOf(new ApiError('New', 403, { reason: { kind: 'brand_new', control: 'x' } }))
+  test('a reason of a kind it does not know is left unread, and the status says what it is', () => {
+    const r = refusalOf(
+      new ApiError('New', 403, { error: 'New', reason: { kind: 'brand_new', control: 'x' } })
+    )
     expect(r.kind).toBe('denied')
-    expect(r.control).toBe('x')
+    expect(r.control).toBeNull()
   })
 })
 
@@ -94,7 +95,14 @@ describe('asking again', () => {
 
 describe('what a refusal shows, and where', () => {
   const of = (kind: RefusalKind, over: Record<string, unknown> = {}, status = 400) =>
-    refusalView(refusalOf(new ApiError('The server line', status, { reason: { kind, ...over } })))
+    refusalView(
+      refusalOf(
+        new ApiError('The server line', status, {
+          error: 'The server line',
+          reason: { kind, ...over },
+        })
+      )
+    )
 
   test('an invalid field goes under the field, in the server words', () => {
     const view = of('invalid', { field: 'name' })
@@ -203,7 +211,10 @@ describe('the words in a line', () => {
 
   test('a field line is the message only for a field the refusal names', () => {
     const r = refusalOf(
-      new ApiError('Too long', 400, { reason: { kind: 'invalid', field: 'name' } })
+      new ApiError('Too long', 400, {
+        error: 'Too long',
+        reason: { kind: 'invalid', field: 'name' },
+      })
     )
     expect(fieldLine(r, 'name')).toBe('Too long')
     expect(fieldLine(r, 'bio')).toBeNull()
@@ -239,5 +250,27 @@ describe('a failure nobody is waiting on', () => {
       background('marking read failed')(new TypeError('Failed to fetch'))
     )
     expect(calls).toEqual([])
+  })
+})
+
+describe('a refusal decided on this device', () => {
+  test('reads like a server refusal of the same kind, without a status', () => {
+    const r = refusalOf(new Refused(offServer('text_only', 'This channel takes text only.')))
+    expect(r).toMatchObject({
+      kind: 'off_server',
+      control: 'text_only',
+      message: 'This channel takes text only.',
+      status: null,
+    })
+  })
+
+  test('a confirm refusal carries the channel it opens', () => {
+    const r = refusalOf(
+      new ApiError('Confirm to open this channel', 403, {
+        error: 'Confirm to open this channel',
+        reason: { kind: 'confirm', control: 'staff_view', channel: 12 },
+      })
+    )
+    expect([r.kind, r.channel]).toEqual(['confirm', 12])
   })
 })

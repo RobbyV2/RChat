@@ -1,5 +1,5 @@
-import { ApiError } from './api'
 import { parseInvite, type InviteTarget } from './invite'
+import { refusalOf, statusOf } from './api_errors'
 
 export const PASSWORD_REQUIRED = 'Password required'
 export const ACCESS_DENIED = 'Server not found or wrong password'
@@ -8,10 +8,10 @@ export const JOIN_NOTE =
   'Private servers (or nonexistent servers) will ask for a password, if the server exists and the password is correct, you will join the server.'
 
 export const needsPassword = (e: unknown) =>
-  e instanceof ApiError && e.status === 401 && e.message === PASSWORD_REQUIRED
+  statusOf(e) === 401 && refusalOf(e).message === PASSWORD_REQUIRED
 
 export const deniedAccess = (e: unknown) =>
-  e instanceof ApiError && e.status === 404 && e.message === ACCESS_DENIED
+  statusOf(e) === 404 && refusalOf(e).message === ACCESS_DENIED
 
 export type JoinStep = 'name' | 'password'
 
@@ -59,7 +59,7 @@ export async function joinByCode(
   try {
     server = await lookup(code)
   } catch (e) {
-    return e instanceof ApiError && e.status === 404 ? CODE_GONE : describe(e)
+    return statusOf(e) === 404 ? CODE_GONE : describe(e)
   }
   try {
     await join(server, code)

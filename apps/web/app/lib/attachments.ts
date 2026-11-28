@@ -1,5 +1,5 @@
-import { ApiError } from './api'
 import type { SiteSettings } from './types'
+import { refusalOf, statusOf } from './api_errors'
 
 export type UploadMode = 'server' | 'p2p'
 
@@ -33,7 +33,7 @@ export function uploadPlace(
 
 // The server refuses a P2P id that is already another user's attachment (or a server file).
 export const p2pIdTaken = (e: unknown) =>
-  e instanceof ApiError && e.status === 400 && e.message === 'Invalid p2p_id'
+  statusOf(e) === 400 && refusalOf(e).message === 'Invalid p2p_id'
 
 // Which attachment modes the server takes now; none means text only.
 export const attachModes = (s: SiteSettings): UploadMode[] => [

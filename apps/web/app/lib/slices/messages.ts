@@ -6,7 +6,7 @@ import type { AccountSession } from '../client/session'
 
 import { destinationChannel, textOnlyDestination } from '../channel_content'
 
-import { ApiError, type PageOpts, type SearchParams, type SendOpts } from '../api'
+import { type PageOpts, type SearchParams, type SendOpts } from '../api'
 import {
   type PendingUpload,
   type UploadMode,
@@ -133,6 +133,7 @@ import {
   shownView,
 } from './ctx'
 import { sleep, type Cancel } from '../clock'
+import { refusalOf, statusOf } from '../api_errors'
 
 export interface MessagesDeps {
   acct: AccountSession
@@ -1245,8 +1246,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     }
   }
 
-  const refused = (e: unknown) =>
-    e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429
+  const refused = (e: unknown) => {
+    const status = statusOf(e)
+    return status !== null && status >= 400 && status < 500 && status !== 429
+  }
 
   // Where a message is, through the same gate as reading it; null for every refusal.
   const locateMessage = async (id: number) => {
@@ -1471,7 +1474,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           const held = heldBack(key)
           if (held.length) set(appendLive(key, held) ?? holdLive(key, held))
           settleSent(head.tempId, null)
-          const wait = e instanceof ApiError && e.status === 429 ? slowWait(e.message) : null
+          const wait = statusOf(e) === 429 ? slowWait(refusalOf(e).message) : null
           if (wait !== null) noteSlow(head.msg.channel_id, wait)
           fail(e)
           break
