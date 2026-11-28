@@ -45,9 +45,10 @@ describe('permission masks at the API boundary', () => {
       })
     }) as typeof fetch
     try {
-      const answer = await client.req<{ everyone_perms: bigint }>('PATCH', '/servers/a/everyone', {
+      const response = await client.send('PATCH', '/servers/a/everyone', {
         perms: 34359738372n,
       })
+      const answer = readJson(await response.text()) as { everyone_perms: bigint }
       expect(answer.everyone_perms).toBe(34359738372n)
       expect(sent).toEqual(['{"perms":34359738372}'])
     } finally {

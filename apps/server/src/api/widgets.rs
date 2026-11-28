@@ -409,6 +409,7 @@ async fn save(
 
 /// Information supplied by the widget document when opening a session.
 #[derive(Deserialize, ToSchema)]
+#[schema(as = WidgetOpen)]
 pub struct Open {
     /// Origin of the immediate parent document.
     parent: String,

@@ -1,4 +1,5 @@
 import type { Api, ApiClient } from './api'
+import type { ArgsOf, Op, ResultOf } from './api/ops'
 
 // Screens never hold the client of an instance: they name a request with `ask` and hand it to a
 // load (components/loaded.tsx) or to `sendTo`.
@@ -27,6 +28,12 @@ export const ask: Asks = new Proxy({} as Asks, {
         ),
     }),
 })
+
+// A request of the generated operation table: `operation(ops.list_bans, { path: { name } })`.
+export const operation = <O extends Op<unknown, unknown, unknown, unknown, boolean>>(
+  o: O,
+  args: ArgsOf<O>
+): Ask<ResultOf<O>> => ({ [run]: api => api.call(o, args) })
 
 // Sends a request to the instance of `session` (an account, or a connection to another site).
 export const sendTo = <T>(session: { api: Api }, request: Ask<T>): Promise<T> =>
@@ -85,19 +92,9 @@ export const blobOf = (session: Held, url: string, server?: string, signal?: Abo
 export const mediaBlobOf = (session: Held, id: string, server?: string, signal?: AbortSignal) =>
   session.api.mediaBlob(id, server, signal)
 
-// A guest's request: `headers` carry the guest session (lib/guest_chat.ts keeps it).
-export const guestRequest = <T>(
-  session: Held,
-  method: 'GET' | 'POST',
-  path: string,
-  body: unknown,
-  headers: Record<string, string>
-): Promise<T> => session.api.req<T>(method, path, body, headers)
-
 // The API console: the instance's description of its API, and a request the person wrote, sent
 // once as written with the session's credentials.
-export const apiDescription = (session: Held): Promise<unknown> =>
-  session.api.req<unknown>('GET', '/openapi.json')
+export const apiDescription = (session: Held): Promise<unknown> => session.api.description()
 export const sendWritten = (
   session: Held,
   request: { method: string; path: string; body?: unknown; headers?: Record<string, string> }

@@ -1,5 +1,7 @@
 import type { RChatState } from './store_types'
-import { apiOriginOf, guestRequest } from './asks'
+import type { Api } from './api'
+import { apiOriginOf, operation, sendTo } from './asks'
+import { ops } from './api/gen'
 import { device } from './platform'
 import { hasBit } from './perms'
 import { ChannelPermBit, type ServerDetail, type SiteSettings, type Message } from './types'
@@ -63,7 +65,7 @@ export function guestPostingStatus(s: RChatState, server: string | null, channel
 }
 
 // What a guest posts through: an account's session, or a frame's connection.
-type Posting = Parameters<typeof apiOriginOf>[0]
+type Posting = { api: Api }
 
 const sessionKey = (client: Posting, server: string, widget?: string) =>
   widget
@@ -82,18 +84,21 @@ export function guestSessionHeaders(
 
 // Until when this guest may not post in `channel` (null: they may now).
 export const guestPostingUntil = (session: Posting, server: string, channel: number) =>
-  guestRequest<number | null>(
+  sendTo(
     session,
-    'GET',
-    `/channels/${channel}/guest-messages`,
-    undefined,
-    guestSessionHeaders(session, server)
+    operation(ops.guest_chat_status, {
+      path: { id: channel },
+      headers: guestSessionHeaders(session, server),
+    })
   )
+
+// Where a guest posts: a channel, or the channel of a widget.
+export type GuestTarget = { channel: number } | { widget: string }
 
 export async function postGuest(
   client: Posting,
   server: string,
-  path: string,
+  to: GuestTarget,
   body: { content: string; reply_to?: number; thread_root_id?: number },
   headers: Record<string, string> = {},
   widget?: string
@@ -101,15 +106,21 @@ export async function postGuest(
   const key = sessionKey(client, server, widget)
   const current = () => sessions.get(key) ?? device().read(key)
   const send = async (secret?: string | null) => {
-    const result = await guestRequest<{ message: Message; session: string }>(
-      client,
-      'POST',
-      path,
-      body,
-      secret ? { ...headers, 'X-Guest-Session': secret } : headers
-    )
-    sessions.set(key, result.session)
-    device().write(key, result.session)
+    const sent = secret ? { ...headers, 'X-Guest-Session': secret } : headers
+    const result =
+      'channel' in to
+        ? await sendTo(
+            client,
+            operation(ops.guest_chat_post, { path: { id: to.channel }, body, headers: sent })
+          )
+        : await sendTo(
+            client,
+            operation(ops.widget_post, { path: { id: to.widget }, body, headers: sent })
+          )
+    if (result.session !== null) {
+      sessions.set(key, result.session)
+      device().write(key, result.session)
+    }
     return result.message
   }
   // Only the first send acquires an identity. Once acquired, channels and threads can post

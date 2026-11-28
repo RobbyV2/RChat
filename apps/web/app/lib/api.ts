@@ -54,7 +54,6 @@ import type { UploadExpiry } from './upload_expiry'
 import type { ServerIconKind } from './server_about'
 import type { LayoutOrder } from './categories'
 import type { AvatarCrop } from './avatar_images'
-import type { Page } from './lists'
 import { retrySeconds } from './rate_limit'
 import { TO_REQUEST, type Secret as Sealed } from './secret'
 import type { Privacy } from './friends'
@@ -397,18 +396,11 @@ export class ApiClient {
     }
   }
 
-  async req<T>(
-    method: string,
-    path: string,
-    body?: unknown,
-    extra: Record<string, string> = {},
-    keepalive = false,
-    timeoutMs = 0,
-    signal?: AbortSignal
-  ): Promise<T> {
-    return handleResponse<T>(
-      await this.send(method, path, body, { headers: extra, keepalive, timeoutMs, signal })
-    )
+  // The instance's description of its API (`/openapi.json`), as it is.
+  async description(): Promise<unknown> {
+    const response = await this.send('GET', '/openapi.json')
+    if (!response.ok) return failed(response)
+    return bodyOf<unknown>(response)
   }
 
   // The one typed request: an operation of the generated table with its arguments. The answer
@@ -442,13 +434,6 @@ export class ApiClient {
       ? { items: read.value, next: response.headers.get(NEXT_CURSOR) || null }
       : read.value
     return value as ResultOf<O>
-  }
-
-  async page<T>(path: string, signal?: AbortSignal): Promise<Page<T>> {
-    const response = await this.send('GET', path, undefined, { signal })
-    if (!response.ok) return failed(response)
-    const items = await bodyOf<T[]>(response)
-    return { items, next: response.headers.get(NEXT_CURSOR) || null }
   }
 
   mediaUrl(id: string) {

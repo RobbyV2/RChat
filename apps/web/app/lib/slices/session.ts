@@ -36,6 +36,7 @@ import type { AccountSession } from '../client/session'
 
 import { eventRoom, cleanupRemoval } from '../viewing'
 import { createApi, type LoginRequest, type RegisterRequest } from '../api'
+import { ops } from '../api/gen'
 import { catchUpDelay, due } from '../backoff'
 import { type Blocked, blockedSet, matchesBlockQuery, withoutTypers } from '../blocks'
 import { DEFAULT_ROUTE } from '../call_choice'
@@ -378,7 +379,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
 
   const authRequest = async (path: string, body: LoginRequest | RegisterRequest) => {
     try {
-      return await api.req<AuthResponse>('POST', path, body)
+      return await (path === '/auth/register'
+        ? api.call(ops.register, { body: body as RegisterRequest })
+        : api.call(ops.login, { body: body as LoginRequest }))
     } catch (e) {
       if (statusOf(e) === 429) throw reworded(e, tooManyText(refusalOf(e).retryAfter))
       throw e

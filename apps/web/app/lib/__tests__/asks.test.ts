@@ -8,7 +8,6 @@ import {
   asked,
   blobOf,
   guestMediaOf,
-  guestRequest,
   known,
   mediaBlobOf,
   mediaIdOf,
@@ -106,23 +105,10 @@ describe('a named request', () => {
     ])
   })
 
-  test('a guest request carries the headers it is given', async () => {
-    const sent: unknown[][] = []
-    const here = session({ req: async (...args: unknown[]) => (sent.push(args), 7) })
-    expect(
-      await guestRequest<number>(here, 'GET', '/channels/3/guest-messages', undefined, {
-        'X-Guest-Session': 's',
-      })
-    ).toBe(7)
-    expect(sent).toEqual([
-      ['GET', '/channels/3/guest-messages', undefined, { 'X-Guest-Session': 's' }],
-    ])
-  })
-
   test('the console asks for the API description and sends a written request once', async () => {
     const sent: unknown[][] = []
     const here = session({
-      req: async (...args: unknown[]) => (sent.push(['req', ...args]), { openapi: '3.1.0' }),
+      description: async () => (sent.push(['description']), { openapi: '3.1.0' }),
       send: async (...args: unknown[]) => (sent.push(['send', ...args]), new Response('ok')),
     })
     expect(await apiDescription(here)).toEqual({ openapi: '3.1.0' })
@@ -134,7 +120,7 @@ describe('a named request', () => {
     })
     expect(await answer.text()).toBe('ok')
     expect(sent).toEqual([
-      ['req', 'GET', '/openapi.json'],
+      ['description'],
       [
         'send',
         'POST',

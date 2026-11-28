@@ -782,11 +782,16 @@ const hosted = (account: AccountSession): Composer => {
         if (getGate().first?.kind !== 'guestWrite' || key === null || v?.kind !== 'channel') return
         if (channel === null || channel === undefined) return
         const message = await account.lifetime.live(
-          postGuest(account, v.server, `/channels/${channel}/guest-messages`, {
-            content: outgoing(s.linkPrefs, content),
-            reply_to: s.replying[key]?.message.id,
-            thread_root_id: root?.id,
-          })
+          postGuest(
+            account,
+            v.server,
+            { channel },
+            {
+              content: outgoing(s.linkPrefs, content),
+              reply_to: s.replying[key]?.message.id,
+              thread_root_id: root?.id,
+            }
+          )
         )
         store.getState().applyWsEvent({
           type: 'message',

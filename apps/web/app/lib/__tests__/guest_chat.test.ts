@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
-import { ApiClient } from '../api'
+import { createApi, type ApiClient } from '../api'
 import { accountBenefits, guestCanPost, guestHomeLine, postGuest } from '../guest_chat'
 import { ChannelPermBit, type Channel, type ServerDetail, type SiteSettings } from '../types'
 
 function guest(origin: string) {
-  const api = new ApiClient(origin + '/api')
+  const api = createApi(origin + '/api')
   const seen: { path: string; session?: string }[] = []
   let releases!: () => void
   let began!: () => void
@@ -15,13 +15,13 @@ function guest(origin: string) {
     releases = resolve
   })
   let rejectFirst = false
-  api.req = async <T>(
-    _method: string,
-    path: string,
-    _body: unknown,
-    headers: Record<string, string> = {}
+  // Each post goes to a widget named after the place it stands for.
+  api.call = (async (
+    _op: unknown,
+    args: { path: { id: string }; headers?: Record<string, string> }
   ) => {
-    const secret = headers['X-Guest-Session']
+    const path = args.path.id
+    const secret = args.headers?.['X-Guest-Session']
     seen.push({ path, session: secret })
     const issued = 'session-' + seen.length
     if (seen.length === 1) {
@@ -29,8 +29,8 @@ function guest(origin: string) {
       await hold
       if (rejectFirst) throw Error('Could not post')
     }
-    return { message: { content: path }, session: secret || issued } as T
-  }
+    return { message: { content: path }, session: secret || issued }
+  }) as unknown as ApiClient['call']
   return {
     seen,
     started,
@@ -38,7 +38,8 @@ function guest(origin: string) {
     fail: () => {
       rejectFirst = true
     },
-    post: (server: string, path: string) => postGuest({ api }, server, path, { content: path }),
+    post: (server: string, path: string) =>
+      postGuest({ api }, server, { widget: path }, { content: path }),
   }
 }
 test('overlapping first sends share an author across composers without persistent storage', async () => {

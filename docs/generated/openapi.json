@@ -28018,7 +28018,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Open"
+                "$ref": "#/components/schemas/WidgetOpen"
               }
             }
           },
@@ -40469,6 +40469,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "WidgetOpen": {
+        "type": "object",
+        "description": "Information supplied by the widget document when opening a session.",
+        "required": [
+          "parent"
+        ],
+        "properties": {
+          "parent": {
+            "type": "string",
+            "description": "Origin of the immediate parent document."
+          },
+          "read_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Revocable read-link key from the URL fragment, when required."
+          }
+        }
       },
       "WidgetPost": {
         "type": "object",

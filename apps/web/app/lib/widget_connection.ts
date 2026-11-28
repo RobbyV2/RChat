@@ -12,7 +12,7 @@ import { sameSecret, Secret, TO_REQUEST } from './secret'
 import { readToken, writeToken } from './client/credentials'
 import { time } from './platform/time'
 import { readJson } from './api/masks'
-import { decode } from './api/gen'
+import { decode, ops } from './api/gen'
 import { arr, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
 import type { Cancel } from './clock'
 import { cleanServers } from './ice'
@@ -122,11 +122,10 @@ export class WidgetConnection {
     try {
       if (clientOnly() || !this.parent || !/^[a-f0-9]{32}$/.test(this.id)) throw Error()
       const key = new URLSearchParams(location.hash.slice(1)).get('key')
-      const session = await this.api.req<{ ticket: string; mode: WidgetMode }>(
-        'POST',
-        this.path + '/session',
-        { parent: this.parent, read_key: key }
-      )
+      const session = await this.api.call(ops.open, {
+        path: { id: this.id },
+        body: { parent: this.parent, read_key: key },
+      })
       if (this.stopped) return
       this.ticket = session.ticket
       this.mode = session.mode
@@ -155,12 +154,10 @@ export class WidgetConnection {
         this.account = me.username
         if (!this.mayRestore(me.username)) this.heldDraft = null
       }
-      const metadata = await this.api.req<WidgetRoomMetadata>(
-        'GET',
-        this.path + '/room',
-        undefined,
-        this.scope
-      )
+      const metadata = await this.api.call(ops.metadata, {
+        path: { id: this.id },
+        headers: this.scope,
+      })
       if (this.stopped || this.sequence !== seq) return
       this.metadata = metadata
       this.loaded = true
@@ -168,9 +165,9 @@ export class WidgetConnection {
         this.hideContent()
         return
       }
-      const room = await this.api.req<WidgetRoom>('GET', this.path + '/view', undefined, {
-        ...this.headers,
-        ...roomRevision(metadata),
+      const room = await this.api.call(ops.view, {
+        path: { id: this.id },
+        headers: { ...this.headers, ...roomRevision(metadata) },
       })
       if (this.stopped || this.sequence !== seq) return
       const confirmed = {
@@ -250,12 +247,11 @@ export class WidgetConnection {
     for (let i = 0; i < pending.length; i += 50) {
       if (this.stopped || this.sequence !== seq || !this.canView(metadata, this.account)) return
       try {
-        const found = await this.api.req<MessageLocation[]>(
-          'POST',
-          this.path + '/locations',
-          { ids: pending.slice(i, i + 50) },
-          { ...this.scope, ...roomRevision(metadata) }
-        )
+        const found = await this.api.call(ops.locations, {
+          path: { id: this.id },
+          body: { ids: pending.slice(i, i + 50) },
+          headers: { ...this.scope, ...roomRevision(metadata) },
+        })
         if (this.stopped || this.sequence !== seq || !this.canView(metadata, this.account)) return
         for (const card of found) cards.set(card.id, card)
       } catch (error) {
@@ -497,12 +493,13 @@ export class WidgetConnection {
     const token = this.token
     const body = { content, reply_to: reply }
     try {
-      if (token) await this.api.req('POST', this.path + '/messages', body, this.headers)
+      if (token)
+        await this.api.call(ops.widget_post, { path: { id: this.id }, body, headers: this.headers })
       else
         await postGuest(
           { api: this.api },
           room.server,
-          this.path + '/messages',
+          { widget: this.id },
           body,
           this.scope,
           this.storageKey
@@ -515,12 +512,11 @@ export class WidgetConnection {
     }
   }
   async unlock(password: string) {
-    const { grant } = await this.api.req<{ grant: string | null }>(
-      'POST',
-      this.path + '/guest-access',
-      { password },
-      this.headers
-    )
+    const { grant } = await this.api.call(ops.widget_guest_access, {
+      path: { id: this.id },
+      body: { password },
+      headers: this.headers,
+    })
     this.grant = Secret.from(grant)
     writeToken(this.storageKey + ':grant', this.grant)
     this.api.setGrants(this.grant ? { widget: this.grant } : {})

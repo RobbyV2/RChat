@@ -1,7 +1,23 @@
 import { flush } from './helpers/test_clock'
 import { expect, test } from 'bun:test'
 import { WidgetConnection } from '../widget_connection'
-import { me, msg } from './fixtures'
+import { me, msg, user } from './fixtures'
+
+// Where a message is, as the widget's location lookup answers it.
+const located = (id: number, content: string) => ({
+  id,
+  content,
+  author: user('bob'),
+  channel_id: 15,
+  dm_id: null,
+  server: 'music',
+  thread_root_id: null,
+  created_at: 1,
+  forward: null,
+  forwarded: false,
+  has_media: false,
+  kind: 'user',
+})
 import type { WidgetRoomMetadata } from '../widgets'
 import { writeJson } from '../api/masks'
 
@@ -131,9 +147,7 @@ test('local viewing permission precedes room content and can close an open subsc
       await suspended
       expect(paths.at(-1)).toBe('room')
       expect(paths.filter(path => path === 'view')).toHaveLength(1)
-      expect(allowedMetadata.every(room => JSON.stringify(room) === JSON.stringify(metadata))).toBe(
-        true
-      )
+      expect(allowedMetadata).toEqual(allowedMetadata.map(() => metadata))
     },
     room => {
       allowedMetadata.push(room)
@@ -212,10 +226,12 @@ test('an embedded guest renews an expired credential in the same widget session'
         return Response.json({ error: 'Guest session expired' }, { status: 401 })
       const { content } = JSON.parse(String(init.body))
       saved.push(content)
-      return Response.json({
-        session: saved.length === 1 ? 'older' : 'renewed',
-        message: { content },
-      })
+      return new Response(
+        writeJson({
+          session: saved.length === 1 ? 'older' : 'renewed',
+          message: msg(saved.length, { content }),
+        })
+      )
     },
     async client => {
       await client.start()
@@ -313,6 +329,7 @@ test('the live subscription picks up a posting change after the initial view', a
     channel_id: 15,
     kind: 'text',
     participate: true,
+    name: 'general',
     messages: [],
     users: [],
   }
@@ -339,6 +356,7 @@ test('a revoked widget account keeps its unsent text for an explicit choice', as
     channel_id: 15,
     kind: 'text',
     participate: true,
+    name: 'general',
     messages: [],
     users: [],
   }
@@ -393,6 +411,7 @@ test('a delayed rejection from one account leaves its replacement signed in', as
     channel_id: 15,
     kind: 'text',
     participate: true,
+    name: 'general',
     messages: [],
     users: [],
   }
@@ -433,6 +452,7 @@ test('open copies in one embedding scope follow its sign-in and keep their unsen
     channel_id: 15,
     kind: 'text',
     participate: true,
+    name: 'general',
     messages: [],
     users: [],
   }
@@ -490,6 +510,7 @@ test('link previews stay in place while the room is read again, then follow the 
     channel_id: 15,
     kind: 'text',
     participate: true,
+    name: 'general',
     messages: [msg(30, { content: 'See https://instance.example/s/music/15/7/' })],
     users: [],
   }
@@ -512,7 +533,7 @@ test('link previews stay in place while the room is read again, then follow the 
     async client => {
       await client.start()
       await settled(() => answers.length === 1)
-      answers[0].resolve(Response.json([{ id: 7, content: 'Rehearsal at seven' }]))
+      answers[0].resolve(Response.json([located(7, 'Rehearsal at seven')]))
       await settled(() => client.linkCards.get(7)?.content === 'Rehearsal at seven')
       await client.refresh()
       await settled(() => answers.length === 2)
@@ -529,6 +550,7 @@ test('a frame that cannot send says why it holds the unsent text of an ended sig
     channel_id: 15,
     kind: 'text',
     participate: true,
+    name: 'general',
     messages: [],
     users: [],
   }
@@ -574,6 +596,7 @@ test('refresh notices that arrive during a refresh lead to one more', async () =
     channel_id: 15,
     kind: 'text',
     participate: true,
+    name: 'general',
     messages: [],
     users: [],
   }

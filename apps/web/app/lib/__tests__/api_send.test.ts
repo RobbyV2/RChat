@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { ApiClient, ApiError, RETRY_AFTER_MS, type Pace } from '../api'
 import { Secret } from '../secret'
+import { ops } from '../api/gen'
 
 interface Sent {
   url: string
@@ -152,11 +153,12 @@ describe('asked waits', () => {
 
   test('the error of a refusal carries the seconds to wait', async () => {
     serve(limited('60'))
-    const failure = await fails(client().req('POST', '/auth/login', {}))
+    const login = { body: { username: 'a', password: 'b' } }
+    const failure = await fails(client().call(ops.login, login))
     expect(failure.retryAfter).toBe(60)
     expect(failure.message).toBe('Slow down')
     serve(new Response('{"error":"No"}', { status: 400, headers: { 'Retry-After': '9' } }))
-    expect((await fails(client().req('POST', '/x', {}))).retryAfter).toBeNull()
+    expect((await fails(client().call(ops.login, login))).retryAfter).toBeNull()
   })
 })
 

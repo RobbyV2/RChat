@@ -2707,6 +2707,11 @@ export type WidgetConfig = {
   origins: string[]
 }
 
+export interface WidgetOpen {
+  parent: string
+  read_key?: string | null
+}
+
 export interface WidgetPost {
   message: Message
   session: string | null
@@ -3523,6 +3528,7 @@ export interface Decoded {
   WebhookSecret: WebhookSecret
   Widget: Widget
   WidgetConfig: WidgetConfig
+  WidgetOpen: WidgetOpen
   WidgetPost: WidgetPost
   WordsResp: WordsResp
   WsEvent: WsEvent
@@ -3928,6 +3934,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   WebhookSecret: ref((): Schema<WebhookSecret> => merged(ref(() => decode.Webhook), obj({ path: str(), token: str() })) as Schema<WebhookSecret>),
   Widget: ref((): Schema<Widget> => merged(ref(() => decode.WidgetConfig), obj({ id: str(), read_key: orNull(str()), server: str() })) as Schema<Widget>),
   WidgetConfig: ref((): Schema<WidgetConfig> => obj({ channel_id: int(), composer: bool, enabled: bool, mode: ref(() => decode.Mode), origins: arr(str()) }) as Schema<WidgetConfig>),
+  WidgetOpen: ref((): Schema<WidgetOpen> => obj({ parent: str(), read_key: opt(nullable(str())) }) as Schema<WidgetOpen>),
   WidgetPost: ref((): Schema<WidgetPost> => obj({ message: ref(() => decode.Message), session: orNull(str()) }) as Schema<WidgetPost>),
   WordsResp: ref((): Schema<WordsResp> => obj({ words: arr(str()) }) as Schema<WordsResp>),
   WsEvent: ref((): Schema<WsEvent> => tagged('type', {
@@ -4214,7 +4221,7 @@ export const ops = {
   mute_guest: op<{ name: string; guest: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/voice/{guest}/mute', ok: ref(() => decode.OkResp), paged: false }),
   mute_reporter: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'PUT', path: '/servers/{name}/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   my_open: op<never, { cursor?: string | null }, never, OpenCount[], true>({ method: 'GET', path: '/reports/open', ok: arr(ref(() => decode.OpenCount)), paged: true }),
-  open: op<{ id: string }, never, Open, Session, false>({ method: 'POST', path: '/widgets/{id}/session', ok: ref(() => decode.Session), paged: false }),
+  open: op<{ id: string }, never, WidgetOpen, Session, false>({ method: 'POST', path: '/widgets/{id}/session', ok: ref(() => decode.Session), paged: false }),
   open_dm: op<never, never, OpenDmReq, DmSummary, false>({ method: 'POST', path: '/dms', ok: ref(() => decode.DmSummary), paged: false }),
   p2p_binding: op<never, never, BindingRequest, Binding, false>({ method: 'POST', path: '/identity/p2p_binding', ok: ref(() => decode.Binding), paged: false }),
   patch_me: op<never, never, MePatch, MeUpdated, false>({ method: 'PATCH', path: '/me', ok: ref(() => decode.MeUpdated), paged: false }),
