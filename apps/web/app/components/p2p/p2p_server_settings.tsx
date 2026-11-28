@@ -1,6 +1,6 @@
 'use client'
 import { Name, useNameLabels } from '../name'
-import { p2pName, labelWith } from '../../lib/names'
+import { p2pName, labelWith, roomName } from '../../lib/names'
 import { PeerActorTag } from '../view_actor'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
@@ -26,6 +26,7 @@ import { deviceKeyNote, p2pSeal, storeRegister } from '../../lib/sealing'
 import { inShell } from '../../lib/platform'
 import { MemberAvatar } from './p2p_badge'
 import { InviteList } from '../invite_dialog'
+import { ServerColorsField } from '../server_colors_field'
 import { ServerNotices } from './p2p_server_flows'
 import { SettingSwitch } from '../settings_fields'
 import { SystemMessagesSection } from '../system_messages'
@@ -74,6 +75,7 @@ function Overview({ v }: { v: ServerView }) {
   return (
     <Stack gap="md">
       <OverviewSection place={P2pRoom.open(identity, v.id)} />
+      {edit && <P2pColors v={v} />}
       <Stack gap="2xs">
         <p className="text-sm">Server profiles</p>
         <ServerProfilesMode v={v} />
@@ -103,6 +105,35 @@ function Overview({ v }: { v: ServerView }) {
       <P2pStorage v={v} />
       <UpgradeOffer v={v} />
     </Stack>
+  )
+}
+
+// The header's banner and name colors of a room, for who may change them.
+function P2pColors({ v }: { v: ServerView }) {
+  const { p2pServer } = useP2pApp()!
+  const me = useP2p(s => s.me)
+  return (
+    <ServerColorsField
+      head={{
+        name: roomName(v.name, ownsP2pServer(v, me)),
+        logo: false,
+        peer: true,
+        stored: false,
+        line: `${v.online} of ${v.joined} online`,
+        canInvite: false,
+        canSet: true,
+      }}
+      preview={v.channels
+        .filter(c => c.kind !== 'voice' && !c.gone)
+        .slice(0, 2)
+        .map(c => c.name)}
+      saved={v.colors}
+      nameEditable
+      save={async change => {
+        if ((await p2pServer.setColors(v.id, change)) === null)
+          throw new Error("Couldn't save the colors.")
+      }}
+    />
   )
 }
 

@@ -45,6 +45,7 @@ import { dmRoomId, type P2pMessage } from '../dm'
 import type { ServerCtx } from './context'
 import type { AboutChange } from '../../server_about'
 import type { P2pMemberListChange } from '../../member_list'
+import type { RoomColorsChange } from '../../server_colors'
 import {
   BAD_CODE,
   LEGACY_TEXT,
@@ -1366,6 +1367,11 @@ export class Servers {
   // Who sees the member list.
   setMemberList(room: string, change: P2pMemberListChange) {
     return emitter.setMemberList(ctx(this), room, change)
+  }
+
+  // The header's banner and name colors.
+  setColors(room: string, change: RoomColorsChange) {
+    return emitter.setColors(ctx(this), room, change)
   }
 
   setHistory(room: string, vis: HistoryVis) {

@@ -1,4 +1,36 @@
+import { isRecord } from './bytes'
 import { validColor } from './profile'
+
+// A color as a server keeps it: `#` and six hex digits, lowercase; null for anything else. The
+// same rule as `rchat_place::colors::clean`, checked by `assets/color_cases.json`.
+export const cleanColor = (color: unknown): string | null =>
+  typeof color === 'string' && validColor(color) ? color.toLowerCase() : null
+
+// A P2P room's colors (`colors`, a display register): each field read on its own, a malformed one
+// as unset.
+export interface RoomColors {
+  banner: string | null
+  name: string | null
+}
+export const NO_COLORS: RoomColors = { banner: null, name: null }
+export const parseRoomColors = (raw: unknown): RoomColors => {
+  const c = isRecord(raw) ? raw : {}
+  return { banner: cleanColor(c.banner), name: cleanColor(c.name) }
+}
+
+export type RoomColorsChange = Partial<RoomColors>
+
+// The register's content after `change`, keeping every field it does not change, those a newer
+// app wrote included.
+export const roomColorsContent = (
+  current: Record<string, unknown> | null,
+  change: RoomColorsChange
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = { ...(current ?? {}) }
+  if ('banner' in change) out.banner = change.banner ?? null
+  if ('name' in change) out.name = change.name ?? null
+  return out
+}
 
 export const ON_DARK = '#ffffff'
 export const ON_LIGHT = '#000000'

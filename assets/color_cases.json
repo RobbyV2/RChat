@@ -1,0 +1,58 @@
+[
+  {
+    "in": "#ff0066",
+    "out": "#ff0066"
+  },
+  {
+    "in": "#FF0066",
+    "out": "#ff0066"
+  },
+  {
+    "in": "#AbCdEf",
+    "out": "#abcdef"
+  },
+  {
+    "in": "#000000",
+    "out": "#000000"
+  },
+  {
+    "in": "#fff",
+    "out": null
+  },
+  {
+    "in": "ff0066",
+    "out": null
+  },
+  {
+    "in": "#ff00666",
+    "out": null
+  },
+  {
+    "in": "#ff006g",
+    "out": null
+  },
+  {
+    "in": "",
+    "out": null
+  },
+  {
+    "in": " #ff0066",
+    "out": null
+  },
+  {
+    "in": "#ff0066 ",
+    "out": null
+  },
+  {
+    "in": "##ff006",
+    "out": null
+  },
+  {
+    "in": "#ffé00",
+    "out": null
+  },
+  {
+    "in": "red",
+    "out": null
+  }
+]

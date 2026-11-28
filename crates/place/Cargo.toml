@@ -1,0 +1,8 @@
+[package]
+name = "rchat-place"
+version = "0.3.0"
+edition = "2024"
+license = "MIT"
+
+[dev-dependencies]
+serde_json = "1"

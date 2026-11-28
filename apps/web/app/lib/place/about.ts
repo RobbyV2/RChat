@@ -6,7 +6,7 @@ import { limitsOf } from '../instance_limits'
 import { keptPic } from '../p2p/app/pictures'
 import type { P2pApp } from '../p2p/app/runtime'
 import type { P2pPic } from '../p2p/pictures'
-import { hex, viewCan } from '../p2p/roles'
+import { roomBanner, viewCan } from '../p2p/roles'
 import { ownsP2pServer } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { pictureFiles } from '../picture_files'
@@ -173,7 +173,7 @@ const peer = (app: P2pApp, room: string): PlaceAbout => {
       ([v, me, pictures, maxBytes, nameMax]): AboutState => {
         if (!v) return WAITING(room)
         const edit = viewCan(v, P.ManageServer)
-        const color = hex(v.color) ?? null
+        const color = roomBanner(v) ?? null
         return {
           ready: true,
           name: v.name,

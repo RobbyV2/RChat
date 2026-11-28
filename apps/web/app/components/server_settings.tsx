@@ -21,7 +21,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react'
-import { GripVertical, Hash, Lock, Trash2, TriangleAlert, Volume2 } from 'lucide-react'
+import { GripVertical, Hash, Lock, Trash2, Volume2 } from 'lucide-react'
 import { registerAppActions } from '../lib/actions'
 import { itemFor, openActionMenu, openChoiceMenu } from '../lib/actions/menu'
 import { ctxFor } from '../lib/actions/ctx'
@@ -97,8 +97,7 @@ import { MEMBER_SEARCH_PERMS } from '../lib/member_filters'
 import { WidgetSettings } from './widget_settings'
 import { HostedRules } from './perm_dialog'
 import { MemberSearchField, useMemberSearch } from './member_search'
-import { ColorField } from './color_field'
-import { ServerHeader } from './server_header'
+import { ServerColorsField } from './server_colors_field'
 import { SystemMessagesSection } from './system_messages'
 import { PlaceProvider, useHostedServer } from '../lib/place/react'
 import { ProfilesModeField } from './server_profile_dialog'
@@ -107,14 +106,6 @@ import { ServerUploadExpiry } from './upload_expiry'
 import { RoleLooksFields } from './role_looks_fields'
 import { hostedShown } from '../lib/role_looks'
 import { TopicEditor } from './channel_topic'
-import {
-  BANNER_PRESETS,
-  NAME_PRESETS,
-  THEME_ON_SURFACE,
-  THEME_SURFACES,
-  contrastWarning,
-  headerColors,
-} from '../lib/server_colors'
 import { Row, Stack, Surface, Inset } from './layout'
 import { serverCalled } from '../lib/names'
 import { Dialog, FieldError, Sentinel, fieldCls, sectionCls, useOwnServer } from './ui'
@@ -822,157 +813,42 @@ export function ServerAppearance({
     lifetime: { inSession },
   } = account
   const detail = useStore(s => s.servers[server]) ?? fetched
-  const theme = useStore(s => s.theme)
   const showGear = useStore(s => serverAdminPerms(s, server) !== 0n)
-  const savedBanner = detail?.banner_color ?? null
-  const savedName = detail?.name_color ?? null
-  const [banner, setBanner] = useState(savedBanner)
-  const [name, setName] = useState(savedName)
-  const [seen, setSeen] = useState({ banner: savedBanner, name: savedName })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-  if (seen.banner !== savedBanner || seen.name !== savedName) {
-    if (banner === seen.banner) setBanner(savedBanner)
-    if (name === seen.name) setName(savedName)
-    setSeen({ banner: savedBanner, name: savedName })
-  }
+  const own = useOwnServer(server)
   if (!detail) return null
   const rchat = server === 'rchat'
-  const own = useOwnServer(server)
-  const dirty = banner !== savedBanner || (!rchat && name !== savedName)
-  const warning = rchat ? null : contrastWarning(banner, name)
-  const auto = headerColors(banner, null)?.fg
-  const preview = detail.channels.filter(c => c.kind === 'text').slice(0, 2)
-  const edit = (apply: () => void) => {
-    apply()
-    setDone(false)
-    setError(null)
-  }
   return (
-    <>
-      <p className={sectionCls}>Appearance</p>
-      <Stack gap="lg">
-        <div
-          aria-label="Header preview"
-          role="img"
-          className="w-full max-w-60 overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-low"
-        >
-          <ServerHeader
-            preview
-            head={{
-              name: serverCalled(detail.display_name, own),
-              logo: rchat,
-              banner,
-              nameColor: rchat ? null : name,
-              peer: false,
-              stored: false,
-              line: null,
-              canInvite: false,
-              canSet: showGear,
-            }}
-          />
-          <Surface pad="sm" gap="3xs" tone="plain" radius="none" aria-hidden>
-            {preview.map(c => (
-              <Inset
-                key={c.id}
-                as="span"
-                row
-                pad="sm"
-                inset="chip"
-                gap="xs"
-                text="sm"
-                ink="muted"
-                look="rounded-lg"
-              >
-                <Hash size={16} className="shrink-0" />
-                <span className="truncate">{c.name}</span>
-              </Inset>
-            ))}
-          </Surface>
-        </div>
-        <Stack gap="xs">
-          <span className="text-sm text-on-surface">Banner color</span>
-          <ColorField
-            label="Banner color"
-            value={banner}
-            shown={banner ?? THEME_SURFACES[theme]}
-            onChange={c => edit(() => setBanner(c))}
-            presets={BANNER_PRESETS}
-            defaultNote="Theme color"
-            resetLabel="Reset"
-          />
-        </Stack>
-        {!rchat && (
-          <Stack gap="xs">
-            <span className="text-sm text-on-surface">Name color</span>
-            <ColorField
-              label="Name color"
-              value={name}
-              shown={name ?? auto ?? THEME_ON_SURFACE[theme]}
-              onChange={c => edit(() => setName(c))}
-              presets={NAME_PRESETS}
-              defaultNote={banner ? 'Automatic, readable on the banner' : 'Theme color'}
-              resetLabel="Reset"
-            />
-          </Stack>
-        )}
-        {warning && (
-          <Row as="p" role="status" gap="xs" align="start">
-            <TriangleAlert size={14} className="shrink-0 text-error" aria-hidden />
-            <span className="text-xs text-error">{warning}</span>
-          </Row>
-        )}
-        <Row gap="sm" wrap>
-          <Button
-            variant="filled"
-            size="md"
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => {
-              setSaving(true)
-              setError(null)
-              sendTo(
-                account,
-                ask.updateServer(server, {
-                  ...(banner !== savedBanner ? { banner_color: banner } : {}),
-                  ...(!rchat && name !== savedName ? { name_color: name } : {}),
-                })
-              )
-                .then(
-                  inSession(() => {
-                    setDone(true)
-                    refresh?.()
-                  }),
-                  (err: unknown) => setError(errorText(err))
-                )
-                .finally(() => setSaving(false))
-            }}
-          >
-            {saving ? 'Saving…' : 'Save colors'}
-          </Button>
-          {dirty && !saving && (
-            <Button
-              type="button"
-              onClick={() =>
-                edit(() => {
-                  setBanner(savedBanner)
-                  setName(savedName)
-                })
-              }
-            >
-              Discard
-            </Button>
-          )}
-          {done && !dirty && (
-            <span role="status" className="text-xs text-on-surface">
-              Colors saved.
-            </span>
-          )}
-        </Row>
-        <FieldError message={error} />
-      </Stack>
-    </>
+    <ServerColorsField
+      head={{
+        name: serverCalled(detail.display_name, own),
+        logo: rchat,
+        peer: false,
+        stored: false,
+        line: null,
+        canInvite: false,
+        canSet: showGear,
+      }}
+      preview={detail.channels
+        .filter(c => c.kind === 'text')
+        .slice(0, 2)
+        .map(c => c.name)}
+      saved={{ banner: detail.banner_color ?? null, name: detail.name_color ?? null }}
+      nameEditable={!rchat}
+      save={change =>
+        sendTo(
+          account,
+          ask.updateServer(server, {
+            ...('banner' in change ? { banner_color: change.banner } : {}),
+            ...('name' in change ? { name_color: change.name } : {}),
+          })
+        ).then(
+          inSession(() => refresh?.()),
+          (err: unknown) => {
+            throw new Error(errorText(err))
+          }
+        )
+      }
+    />
   )
 }
 

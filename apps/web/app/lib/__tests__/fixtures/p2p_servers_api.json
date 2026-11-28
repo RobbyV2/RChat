@@ -149,6 +149,7 @@
     "serverRooms",
     "setAbout",
     "setCategoryOverwrite",
+    "setColors",
     "setHistory",
     "setMemberList",
     "setName",

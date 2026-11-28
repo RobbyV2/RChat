@@ -8,6 +8,12 @@ pub fn init_panic_hook() {
     console_error_panic_hook::set_once();
 }
 
+/// `color` as a server keeps it, or nothing when it is not a valid color.
+#[wasm_bindgen]
+pub fn place_color(color: &str) -> Option<String> {
+    rchat_place::colors::clean(color)
+}
+
 #[wasm_bindgen]
 pub fn mask_profanity(text: &str) -> String {
     rchat_profanity::mask(text)

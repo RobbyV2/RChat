@@ -46,6 +46,7 @@ const seat = (world: ContractWorld) => {
         { id: 'r4', name: 'Mods', color: 0xff0000, pos: 1, icon: null, tint: true, dpos: null },
       ],
       memberList: { hide: false, roles: null, channels: [] },
+      colors: { banner: null, name: null },
     } as unknown as ServerView
     const state = {
       me: 'A',

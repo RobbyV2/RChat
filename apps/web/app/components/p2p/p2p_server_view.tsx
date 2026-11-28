@@ -70,7 +70,7 @@ import { SYNCING_TEXT } from '../../lib/p2p/flows'
 import { P2pChatBody, P2pIntro } from './p2p_chat'
 import { VoiceDock, VoiceGrid } from '../voice_grid'
 import { MemberCard } from './p2p_server_roles'
-import { hex } from '../../lib/p2p/roles'
+import { hex, roomBanner } from '../../lib/p2p/roles'
 import { slowTitle } from '../../lib/slowmode'
 import { serversLoading } from '../../lib/p2p/conversations'
 import { ChannelListSkeleton, Held, MessageListSkeleton, ServerRailSkeleton } from '../skeletons'
@@ -159,7 +159,7 @@ function P2pServerTile({ v, folder, at }: { v: ServerView; folder: string | null
             seed={v.id}
             name={v.name}
             kind={v.about.icon}
-            color={hex(v.color)}
+            color={roomBanner(v)}
             own={own}
             framed={active}
           />
@@ -246,7 +246,7 @@ function P2pFolderEntryBody({
               className="folder-mini flex min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold"
             >
               <P2pServerGlyph pic={v.about.pic}>
-                <ServerIcon seed={v.id} name={v.name} kind={v.about.icon} color={hex(v.color)} />
+                <ServerIcon seed={v.id} name={v.name} kind={v.about.icon} color={roomBanner(v)} />
               </P2pServerGlyph>
             </span>
           ))}

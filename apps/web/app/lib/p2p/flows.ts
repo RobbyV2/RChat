@@ -222,6 +222,7 @@ export const actParts = (t: string, to?: string, ends = false): { act: string; w
     settings: 'Change the server settings',
     about: 'Change the server description and icon',
     member_list: 'Change who can view the member list',
+    colors: 'Change the server colors',
     profile: 'Change their profile',
     device_add: 'Add a device',
     device_revoke: 'Remove a device',
@@ -338,6 +339,8 @@ export const effectHolds = (
       return same(s.store, c)
     case 'member_list':
       return same(s.memberList, c)
+    case 'colors':
+      return same(s.colors, c)
     case 'profile':
       return same(s.members[me]?.profile, c)
     default:

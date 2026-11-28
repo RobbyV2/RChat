@@ -135,6 +135,12 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     s => s.about,
     cur => cur.about !== null
   ),
+  once(
+    'colors',
+    'o',
+    s => s.colors,
+    cur => cur.colors !== null
+  ),
   {
     // Its roles are named as the new copy has them.
     ...once(

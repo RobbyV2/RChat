@@ -8,6 +8,7 @@ import type { LockState } from '../../profile_reset'
 import type { CategoryStyle, ProfilesMode, SeparatorStyle } from '../../types'
 import type { ServerAbout } from '../../server_about'
 import type { P2pMemberList } from '../../member_list'
+import type { RoomColors } from '../../server_colors'
 import type { Disowned, Reapply } from '../acl_room'
 import { b64u, bytesOf, canonical, fromB64u, randomBytes, utf8 } from '../canonical'
 import { storedSize } from '../dag'
@@ -329,6 +330,8 @@ export interface ServerView {
   about: ServerAbout
   // Who sees the member list.
   memberList: P2pMemberList
+  // The header's banner and name colors.
+  colors: RoomColors
   me: Membership | null
   joining: boolean
   owner: string | null
@@ -522,6 +525,7 @@ export const RESIGN_ACL = [
   'profile_reset',
   'about',
   'member_list',
+  'colors',
   'category',
   'chcat',
   'chsep',

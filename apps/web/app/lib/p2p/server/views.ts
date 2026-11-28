@@ -52,6 +52,7 @@ import {
 import type { ServerCtx } from './context'
 import { p2pAbout } from '../../server_about'
 import { parseP2pMemberList } from '../../member_list'
+import { parseRoomColors } from '../../server_colors'
 import {
   systemRow,
   placeholder,
@@ -222,6 +223,7 @@ export function serverView(
     color: n?.color ?? null,
     about: p2pAbout(s.about),
     memberList: parseP2pMemberList(s.memberList),
+    colors: parseRoomColors(s.colors),
     me,
     joining: !!r.joining,
     owner: s.creator,

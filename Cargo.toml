@@ -13,6 +13,7 @@ members = [
   "crates/identity",
   "crates/perms",
   "crates/picture-wasm",
+  "crates/place",
   "crates/pow",
   "crates/pow-wasm",
   "crates/profanity",

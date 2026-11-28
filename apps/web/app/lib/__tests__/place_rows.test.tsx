@@ -107,6 +107,7 @@ const seat = (world: ContractWorld, list: ComposerList) => {
                   { ik: 'B', name: 'Bob', m: 'join' },
                 ],
                 memberList: { hide: false, roles: null, channels: [] },
+                colors: { banner: null, name: null },
                 channels: [{ id: 'c1', name: 'deck', kind: 'text', perms: 2n ** 31n - 1n }],
                 owners: [],
                 owner: null,

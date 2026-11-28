@@ -2,7 +2,7 @@ import { actionPress, openActionMenu } from '../actions/menu'
 import { categoryStyleOf, channelGroups, roomGroups, separatorStyleOf } from '../categories'
 import type { AccountSession } from '../client/session'
 import type { P2pApp } from '../p2p/app/runtime'
-import { viewCan } from '../p2p/roles'
+import { roomBanner, viewCan } from '../p2p/roles'
 import { ownsP2pServer } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { roomName, serverCalled, type ServerName } from '../names'
@@ -542,8 +542,8 @@ const peer = (app: P2pApp, room: string): Channels => {
           : {
               name: roomName(v.name, ownsP2pServer(v, me)),
               logo: false,
-              banner: null,
-              nameColor: null,
+              banner: roomBanner(v) ?? null,
+              nameColor: v.colors.name,
               peer: true,
               stored: v.store.on || sealAll,
               line: `${v.online} of ${v.joined} online`,

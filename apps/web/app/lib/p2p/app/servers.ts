@@ -31,6 +31,7 @@ import { unsentText } from '../flows'
 import { membershipOf, roomColor, type HistoryVis } from '../state'
 import { p2pAbout, type AboutChange } from '../../server_about'
 import { parseP2pMemberList, type P2pMemberListChange } from '../../member_list'
+import { parseRoomColors, type RoomColorsChange } from '../../server_colors'
 import type { P2pThread } from './store'
 import { sealEarlier } from '../seal_earlier'
 import { replaceDeviceKey, replacing } from '../device_rekey'
@@ -100,6 +101,7 @@ export function createServersPart(
       color: null,
       about: p2pAbout(sum?.about ?? null),
       memberList: parseP2pMemberList(sum?.memberList ?? null),
+      colors: parseRoomColors(sum?.colors ?? null),
       awaitingAcl: !r.legacy && sum?.rules == null,
       rules: rulesOf(sum?.rules),
       me,
@@ -826,6 +828,8 @@ export function createServersPart(
     setAbout: (room: string, change: AboutChange) => withServers(s => s.setAbout(room, change)),
     setMemberList: (room: string, change: P2pMemberListChange) =>
       withServers(s => s.setMemberList(room, change)),
+    setColors: (room: string, change: RoomColorsChange) =>
+      withServers(s => s.setColors(room, change)),
     setHistory: (room: string, vis: HistoryVis) => withServers(s => s.setHistory(room, vis)),
     setStore: (room: string, on: boolean, earlier = false) =>
       withServers(s => s.setStore(room, on, earlier)),

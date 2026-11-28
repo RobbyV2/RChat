@@ -39,6 +39,7 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       owners: [],
       members: [{ ik: 'B', name: 'Bob' }],
       memberList: { hide: false, roles: null, channels: [] },
+      colors: { banner: null, name: null },
       channels: [{ id: 'c3', name: 'deck', kind: 'voice' }],
       voice: { c3: [{ ik: 'B', video: false, muted: true, deafened: false }] },
     } as unknown as ServerView

@@ -76,6 +76,7 @@ const seated = (world: ContractWorld, seat: Seat, calls: Calls): Chat => {
           id: place.room,
           members: [member('A', 'Ann'), member('B', 'Bob')],
           memberList: { hide: false, roles: null, channels: [] },
+          colors: { banner: null, name: null },
         } as unknown as (typeof s.servers)[string],
       },
     }))

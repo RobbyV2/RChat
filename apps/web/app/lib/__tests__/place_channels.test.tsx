@@ -52,6 +52,8 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       me: 'join',
       perms: P.ManageChannels | P.Invite,
       owners: ['A'],
+      color: 0x336699,
+      colors: { banner: null, name: '#ffffff' },
       members: [],
       channels: [
         { id: 'c1', name: 'c1', kind: 'text', pos: 0, cat: null },
@@ -244,6 +246,7 @@ placeContract(channels, (kind, world) => {
     const head = here.head.get()
     expect(here.head.get()).toBe(head)
     expect(head).toMatchObject({ logo: false, peer: !hosted, canSet: true })
+    if (!hosted) expect([head?.banner, head?.nameColor]).toEqual(['#336699', '#ffffff'])
     expect(head?.line === null).toBe(hosted)
     const html = renderToStaticMarkup(
       <AccountProvider session={world().ann.account}>

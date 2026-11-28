@@ -31,6 +31,7 @@ import {
   resetBit,
   aboutOk,
   memberListOk,
+  colorsOk,
   rulesOf,
   SERVER,
   storeOk,
@@ -130,6 +131,8 @@ export interface Facts extends FactsQ {
   about: AclContent | undefined
   // Who sees the member list (`member_list`, a display register).
   memberList: AclContent | undefined
+  // The header's banner and name colors (`colors`, a display register).
+  colors: AclContent | undefined
   // Categories by id, the category of each channel and the separators of the channel list by
   // id (`category`, `chcat`, `chsep`, registers).
   categories: RMap<string, AclContent>
@@ -865,6 +868,16 @@ export abstract class View {
     const r = this.register(ws)
     return r && ix.ev[r.win].c
   }
+  // Colors: the register over the live `colors` writes whose Authority holds in their own
+  // admission state and after the denies concurrent with them, as for RoleMeta.
+  colorsOf(): AclContent | undefined {
+    const ix = this.ix
+    const ws = ix.colorsEv.filter(
+      x => colorsOk(ix.ev[x], ix.rec[x].local.facts) && !this.metaDenied(x, SERVER)
+    )
+    const r = this.register(ws)
+    return r && ix.ev[r.win].c
+  }
   // ProfileReset(T): the live `profile_reset` writes naming T whose Authority holds in their
   // own admission state and after the denies concurrent with them, as for RoleMeta, and that
   // came after the join T's membership started with (a reset ends with the membership). Each
@@ -1223,6 +1236,7 @@ export function fullFacts(V: View): Facts {
     profileReset,
     about: V.aboutOf(),
     memberList: V.memberListOf(),
+    colors: V.colorsOf(),
     categories,
     chcats,
     store: V.storeOf(),
@@ -1301,6 +1315,7 @@ const EMPTY_FACTS: Facts = {
   profileReset: new Map(),
   about: undefined,
   memberList: undefined,
+  colors: undefined,
   categories: new Map(),
   chcats: new Map(),
   store: undefined,

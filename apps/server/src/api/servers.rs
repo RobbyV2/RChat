@@ -4046,8 +4046,10 @@ fn server_color(
     match color {
         None => Ok(None),
         Some(None) => Ok(Some(None)),
-        Some(Some(c)) if valid_color(&c) => Ok(Some(Some(c.to_lowercase()))),
-        Some(Some(_)) => Err(ApiError::invalid(format!("Invalid {what} color"), "color")),
+        Some(Some(c)) => match rchat_place::colors::clean(&c) {
+            Some(clean) => Ok(Some(Some(clean))),
+            None => Err(ApiError::invalid(format!("Invalid {what} color"), "color")),
+        },
     }
 }
 

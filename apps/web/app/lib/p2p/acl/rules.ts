@@ -886,6 +886,12 @@ export const aboutOk = (e: AclEv, St: FactsQ) =>
 // display, a malformed one as unset.
 export const memberListOk = aboutOk
 
+// colors (the banner and name colors of the header) is a register on the role_meta pattern:
+// admitted, cut and live by the generic rule, with its Authority read only at display. A write
+// counts when its author, in St(w), is an owner or holds Manage server. Each color is read on its
+// own at display, a malformed one as unset.
+export const colorsOk = aboutOk
+
 const SHORT_ID_MAX = 64
 const shortId = (x: unknown): x is string =>
   typeof x === 'string' && x !== '' && x.length <= SHORT_ID_MAX

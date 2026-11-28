@@ -78,6 +78,7 @@ const seat = (world: ContractWorld, o: Seeded) => {
       owners: ['A'],
       rules: 6,
       memberList: { hide: false, roles: null, channels: [] },
+      colors: { banner: null, name: null },
       roles: [],
       channels: [],
       members: [

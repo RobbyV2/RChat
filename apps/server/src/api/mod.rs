@@ -2206,9 +2206,7 @@ pub fn check_len(text: &str, max: usize, what: &str) -> Result<(), ApiError> {
     }
 }
 
-pub fn valid_color(color: &str) -> bool {
-    color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit())
-}
+pub use rchat_place::colors::valid as valid_color;
 
 impl Settings {
     pub fn blocks(&self, target: ProfanityTarget, text: &str) -> bool {

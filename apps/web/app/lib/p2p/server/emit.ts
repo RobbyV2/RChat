@@ -33,6 +33,7 @@ import {
 } from '../state'
 import { p2pAboutContent, type AboutChange } from '../../server_about'
 import { p2pMemberListContent, type P2pMemberListChange } from '../../member_list'
+import { roomColorsContent, type RoomColorsChange } from '../../server_colors'
 import { isQuotaError } from '../sync'
 import { MOVED_TEXT, MOVING_TEXT, STORAGE_FULL_TEXT } from '../dm'
 import type { ServerCtx } from './context'
@@ -375,6 +376,15 @@ export async function setMemberList(cx: ServerCtx, room: string, change: P2pMemb
   if (!can(cx.sumOf(room), cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
   return cx.emit(room, 'member_list', () =>
     p2pMemberListContent(cx.sumOf(room).memberList as Record<string, unknown> | null, change)
+  )
+}
+
+// The header's colors (`colors`): the admitted content with only our change, so fields a newer
+// app wrote stay.
+export async function setColors(cx: ServerCtx, room: string, change: RoomColorsChange) {
+  if (!can(cx.sumOf(room), cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
+  return cx.emit(room, 'colors', () =>
+    roomColorsContent(cx.sumOf(room).colors as Record<string, unknown> | null, change)
   )
 }
 

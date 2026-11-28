@@ -357,6 +357,9 @@ class SnapFacts implements Facts {
   get memberList() {
     return this.V.memberListOf()
   }
+  get colors() {
+    return this.V.colorsOf()
+  }
   get profileReset() {
     return this.one('profileReset', () =>
       lazyMap(

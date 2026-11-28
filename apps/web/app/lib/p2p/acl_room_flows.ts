@@ -114,6 +114,7 @@ export function carried(cx: RoomCtx, up: string): Carried | null {
     separators: separatorsOf(F),
     settings: F.setting ?? null,
     memberList: F.memberList ?? null,
+    colors: F.colors ?? null,
     profileMode: F.profileMode ?? null,
     about: F.about ?? null,
     store: F.store ?? null,

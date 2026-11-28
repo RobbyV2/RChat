@@ -5433,6 +5433,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-place"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "rchat-pow"
 version = "0.3.0"
 dependencies = [
@@ -5783,6 +5790,7 @@ dependencies = [
  "rand_chacha 0.10.0",
  "rchat-avatar",
  "rchat-perms",
+ "rchat-place",
  "rchat-profanity",
  "rchat-reports",
  "rchat-settings",
@@ -5828,6 +5836,7 @@ version = "0.3.0"
 dependencies = [
  "console_error_panic_hook",
  "rchat-perms",
+ "rchat-place",
  "rchat-profanity",
  "rchat-reports",
  "serde_json",
