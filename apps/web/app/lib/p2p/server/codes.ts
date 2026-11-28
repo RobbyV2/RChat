@@ -442,14 +442,14 @@ const kdfOf = (pw: Record<string, unknown> | null) => {
   return { salt: pw.salt as string, m: pw.m as number, t: pw.t as number, p: pw.p as number }
 }
 
-// Wrong passwords: after `WRONG_MAX` from one identity for one room within `WRONG_MS`, its tries
-// are refused until the window passes, whatever the session; after `ROOM_WRONG_MAX` from anyone,
-// only a right key gets in. At most `WRONG_KEYS` counters are kept: ones whose window passed go
-// first, and while every one is still counting, new tries are refused.
+// Wrong passwords: every wrong key counts for its identity and for the room. After `WRONG_MAX`
+// from one identity for one room within `WRONG_MS`, that identity's tries are refused until the
+// window passes, whatever the session; past `ROOM_WRONG_MAX` from anyone, wrong keys are told
+// only `busy`. At most `WRONG_KEYS` counters are kept; the one touched longest ago goes first.
 const WRONG_MAX = 5
 const ROOM_WRONG_MAX = 30
 const WRONG_MS = 15 * 60_000
-const WRONG_KEYS = 2000
+const WRONG_KEYS = 20_000
 const wrongTries = new Map<string, number[]>()
 
 const recentTries = (key: string, now: number) => {
@@ -459,24 +459,16 @@ const recentTries = (key: string, now: number) => {
   return recent.length
 }
 
-const locked = (room: string, ik: string, now: number) =>
-  recentTries(`${room}\n${ik}`, now) >= WRONG_MAX ||
-  (!wrongTries.has(`${room}\n${ik}`) && wrongTries.size >= WRONG_KEYS && full(now))
-
-const roomFlooded = (room: string, now: number) => recentTries(`${room}\n`, now) >= ROOM_WRONG_MAX
-
-// Whether the counters are full of ones still counting (expired ones are dropped first).
-const full = (now: number) => {
-  for (const key of [...wrongTries.keys()]) {
-    if (wrongTries.size < WRONG_KEYS) return false
-    recentTries(key, now)
-  }
-  return wrongTries.size >= WRONG_KEYS
-}
-
 const noteWrong = (room: string, ik: string, now: number) => {
-  for (const key of [`${room}\n${ik}`, `${room}\n`])
-    wrongTries.set(key, [...(wrongTries.get(key) ?? []), now].slice(-ROOM_WRONG_MAX))
+  for (const key of [`${room}\n${ik}`, `${room}\n`]) {
+    const kept = [...(wrongTries.get(key) ?? []), now].slice(-ROOM_WRONG_MAX)
+    wrongTries.delete(key)
+    wrongTries.set(key, kept)
+  }
+  for (const key of wrongTries.keys()) {
+    if (wrongTries.size <= WRONG_KEYS) break
+    wrongTries.delete(key)
+  }
 }
 
 // Someone comes with the room's link (`gjoin {room, pw?}`): we let them in by our own reading
@@ -506,11 +498,10 @@ export async function onJoin(cx: ServerCtx, m: Message, s: Session) {
   if (!joinAdmits(join.mode, key ? 'password' : 'none'))
     return answer(false, join.mode === 'closed' ? 'closed' : 'unknown')
   const now = cx.clock.now()
-  if (key && locked(room, r.ik, now)) return answer(false, 'busy')
+  if (key && recentTries(`${room}\n${r.ik}`, now) >= WRONG_MAX) return answer(false, 'busy')
   if (key && (!join.pw || !keyMatches(key, join.pw))) {
-    if (roomFlooded(room, now)) return answer(false, 'busy')
     noteWrong(room, r.ik, now)
-    return answer(false, 'wrong')
+    return answer(false, recentTries(`${room}\n`, now) > ROOM_WRONG_MAX ? 'busy' : 'wrong')
   }
   const cur = membershipOf(st, r.ik)
   if (cur === 'ban') return answer(false, 'banned')
