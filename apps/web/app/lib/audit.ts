@@ -1,3 +1,4 @@
+import { featureItem } from './features/switches'
 import { ICON_KINDS } from './server_about'
 import { guestLabel } from './guest_voice'
 import { MODE_LABELS, isProfilesMode } from './profile_fields'
@@ -355,6 +356,23 @@ function systemMessages(entry: AuditEntry, actor: Part[]): Part[] {
   return [...actor, t(' changed the join and leave messages')]
 }
 
+// Features a server turned on or off: "turned off Files", "turned on Files and Calls".
+function serverFeatures(entry: AuditEntry, actor: Part[]): Part[] {
+  const named = (on: boolean) =>
+    changesOf(entry)
+      .filter(c => (c.after === null ? featureItem(c.field)?.server?.default : c.after) === on)
+      .map(c => featureItem(c.field)?.label ?? c.field)
+  const listed = (xs: string[]) =>
+    xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`
+  const off = named(false)
+  const on = named(true)
+  const said = [
+    off.length ? `turned off ${listed(off)}` : null,
+    on.length ? `turned on ${listed(on)}` : null,
+  ].filter(x => x !== null)
+  return [...actor, t(said.length ? ` ${said.join(' and ')}` : ' changed the server features')]
+}
+
 // What a member did to their own name in a server: the names are theirs (streamer blur).
 function serverName(entry: AuditEntry): Part[] {
   const by = entry.target?.user?.username ?? entry.actor?.username
@@ -562,6 +580,8 @@ export function sentence(entry: AuditEntry): Part[] {
     }
     case 'server.system_messages':
       return systemMessages(entry, actor)
+    case 'server.features':
+      return serverFeatures(entry, actor)
     case 'access.mode':
       return accessMode(entry, actor)
     case 'access.invites_pause':

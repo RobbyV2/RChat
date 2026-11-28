@@ -720,6 +720,11 @@ export interface Extended {
   left_files: number
 }
 
+export interface FeatureChoice {
+  key: string
+  on: boolean
+}
+
 export interface Features {
   backup_phrase: boolean
   guests: boolean
@@ -731,6 +736,10 @@ export interface Features {
   report_forms: boolean
   reports: boolean
   uploads: boolean
+}
+
+export interface FeaturesPatch {
+  features: Record<string, boolean>
 }
 
 export interface Feed {
@@ -1484,6 +1493,10 @@ export interface Ping {
 
 export type PingKind = 'mention' | 'reply' | 'reaction' | 'friend_request' | 'friend_accept'
 
+export interface PlaceFeatures {
+  features: FeatureChoice[]
+}
+
 export interface Poll {
   allow_add: boolean
   allow_change: boolean
@@ -1701,7 +1714,7 @@ export interface Reason extends ReasonExtra {
   until: number | null
 }
 
-export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys'
+export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys'
 
 export interface RecoverReq {
   new: AccountPassword
@@ -2183,6 +2196,7 @@ export interface ServerDetail {
   description: string | null
   display_name: string
   everyone_perms: bigint
+  features?: FeatureChoice[]
   guest_chat?: boolean
   guest_voice: boolean
   has_password: boolean
@@ -2330,6 +2344,7 @@ export interface ServerSummaryLite {
   creator: string | null
   description: string | null
   display_name: string
+  features?: FeatureChoice[]
   guest_chat?: boolean
   guest_voice?: boolean
   has_password: boolean
@@ -3284,7 +3299,9 @@ export interface Decoded {
   ExecuteReq: ExecuteReq
   ExpiryMode: ExpiryMode
   Extended: Extended
+  FeatureChoice: FeatureChoice
   Features: Features
+  FeaturesPatch: FeaturesPatch
   Feed: Feed
   Field: Field
   FieldKind: FieldKind
@@ -3403,6 +3420,7 @@ export interface Decoded {
   PhraseRemoved: PhraseRemoved
   Ping: Ping
   PingKind: PingKind
+  PlaceFeatures: PlaceFeatures
   Poll: Poll
   PollKind: PollKind
   PollOption: PollOption
@@ -3692,7 +3710,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ExecuteReq: ref((): Schema<ExecuteReq> => obj({ allowed_mentions: opt(nullable(ref(() => decode.AllowedMentions))), avatar: opt(nullable(str())), content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))), media_spoiler: opt(nullable(bool)), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_id: opt(nullable(int())), username: opt(nullable(str())) }) as Schema<ExecuteReq>),
   ExpiryMode: ref((): Schema<ExpiryMode> => choice('default', 'custom', 'never') as Schema<ExpiryMode>),
   Extended: ref((): Schema<Extended> => obj({ bytes: int(), files: int(), left_bytes: int(), left_files: int() }) as Schema<Extended>),
+  FeatureChoice: ref((): Schema<FeatureChoice> => obj({ key: str(), on: bool }) as Schema<FeatureChoice>),
   Features: ref((): Schema<Features> => obj({ backup_phrase: bool, guests: bool, identity_assertions: bool, lookups: bool, p2p_attachments: bool, p2p_backup: bool, previews: bool, report_forms: bool, reports: bool, uploads: bool }) as Schema<Features>),
+  FeaturesPatch: ref((): Schema<FeaturesPatch> => obj({ features: record(bool) }) as Schema<FeaturesPatch>),
   Feed: ref((): Schema<Feed> => obj({ announcements: arr(ref(() => decode.Announcement)), next_change: orNull(int()), server_time: int() }) as Schema<Feed>),
   Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: ref(() => decode.FieldKind), label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(ref(() => decode.Choice))), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
   FieldKind: ref((): Schema<FieldKind> => choice('short_text', 'long_text', 'single_choice', 'multiple_choice', 'checkbox', 'user', 'server', 'message') as Schema<FieldKind>),
@@ -3811,6 +3831,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PhraseRemoved: ref((): Schema<PhraseRemoved> => obj({ removed: bool }) as Schema<PhraseRemoved>),
   Ping: ref((): Schema<Ping> => obj({ actor: ref(() => decode.UserRef), created_at: int(), emoji: orNull(str()), excerpt: str(), id: int(), kind: ref(() => decode.PingKind), message_id: int(), scope: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<Ping>),
   PingKind: ref((): Schema<PingKind> => choice('mention', 'reply', 'reaction', 'friend_request', 'friend_accept') as Schema<PingKind>),
+  PlaceFeatures: ref((): Schema<PlaceFeatures> => obj({ features: arr(ref(() => decode.FeatureChoice)) }) as Schema<PlaceFeatures>),
   Poll: ref((): Schema<Poll> => obj({ allow_add: bool, allow_change: bool, anonymous: bool, closed: bool, closes_at: orNull(int()), kind: ref(() => decode.PollKind), max_choices: int(), min_choices: int(), mine: orNull(arr(int())), options: arr(ref(() => decode.PollOption)), question: str(), results: orNull(ref(() => decode.PollResults)), scale: orNull(int()), show_results: ref(() => decode.ShowResults), snapshot: opt(bool), voters: int() }) as Schema<Poll>),
   PollKind: ref((): Schema<PollKind> => choice('single', 'multiple', 'ranked', 'rating', 'yes_no') as Schema<PollKind>),
   PollOption: ref((): Schema<PollOption> => obj({ emoji: orNull(str()), id: int(), text: str() }) as Schema<PollOption>),
@@ -3842,7 +3863,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ReadState: ref((): Schema<ReadState> => obj({ last_read: int(), scope: str() }) as Schema<ReadState>),
   Readiness: ref((): Schema<Readiness> => obj({ bus: bool, db: bool, ok: bool, sockets: bool }) as Schema<Readiness>),
   Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), field: orNull(str()), kind: ref(() => decode.ReasonKind), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
-  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys') as Schema<ReasonKind>),
+  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys') as Schema<ReasonKind>),
   RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.AccountPassword), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
   RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoveryRemove>),
   RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoverySet>),
@@ -3917,7 +3938,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerAvailable: ref((): Schema<ServerAvailable> => obj({ available: bool }) as Schema<ServerAvailable>),
   ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
-  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
+  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
   ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),
@@ -3929,7 +3950,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerProfilePatch: ref((): Schema<ServerProfilePatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), name: opt(nullable(str())) }) as Schema<ServerProfilePatch>),
   ServerResult: ref((): Schema<ServerResult> => obj({ error: orNull(str()), ok: bool, server: str() }) as Schema<ServerResult>),
   ServerSummary: ref((): Schema<ServerSummary> => obj({ banner_color: orNull(str()), creator: orNull(str()), display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), is_admin: bool, name: str(), name_color: orNull(str()), profiles_mode: ref(() => decode.ProfilesMode), timed_out_remaining: orNull(int()), timed_out_until: orNull(int()) }) as Schema<ServerSummary>),
-  ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), joins_paused: opt(ref(() => decode.JoinPause)), listed: opt(bool), members_visible: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
+  ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), features: opt(arr(ref(() => decode.FeatureChoice))), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), joins_paused: opt(ref(() => decode.JoinPause)), listed: opt(bool), members_visible: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
   ServerUpdated: ref((): Schema<ServerUpdated> => merged(ref(() => decode.ServerSummaryLite), obj({ kept: int(), removed: int() })) as Schema<ServerUpdated>),
   Session: ref((): Schema<Session> => obj({ mode: ref(() => decode.Mode), ticket: str() }) as Schema<Session>),
   Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), asset_previews: bool, asset_uploads: bool, backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), friend_requests: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), public_reading: opt(bool), registration: opt(ref(() => decode.Registration)), scheduled_messages: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), sfu: opt(bool), temp_password_hours: opt(int()), upload_expiry_max_days: opt(int()), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
@@ -4361,6 +4382,7 @@ export const ops = {
   update_scheduled: op<{ id: number }, never, ScheduledPatch, ScheduledMessage, false>({ method: 'PATCH', path: '/me/scheduled/{id}', ok: ref(() => decode.ScheduledMessage), paged: false }),
   update_separator: op<{ id: number }, never, SeparatorPatch, Separator, false>({ method: 'PATCH', path: '/separators/{id}', ok: ref(() => decode.Separator), paged: false }),
   update_server: op<{ name: string }, never, ServerPatch, ServerUpdated, false>({ method: 'PATCH', path: '/servers/{name}', ok: ref(() => decode.ServerUpdated), paged: false }),
+  update_server_features: op<{ name: string }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/servers/{name}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
   update_system_messages: op<{ name: string }, never, SystemMessagesPatch, SystemMessages, false>({ method: 'PATCH', path: '/servers/{name}/system_messages', ok: ref(() => decode.SystemMessages), paged: false }),
   update_webhook: op<{ name: string; id: number }, never, WebhookPatch, Webhook, false>({ method: 'PATCH', path: '/servers/{name}/webhooks/{id}', ok: ref(() => decode.Webhook), paged: false }),
   upload_media: op<never, { place?: string | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: ref(() => decode.MediaRef), paged: false }),

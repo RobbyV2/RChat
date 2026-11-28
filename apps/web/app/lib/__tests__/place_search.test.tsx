@@ -55,6 +55,7 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       members: [{ ik: 'B', name: 'Bob' }],
       memberList: { hide: false, roles: null, channels: [] },
       colors: { banner: null, name: null },
+      features: {},
       join: { mode: 'invite', listed: false, pw: null },
       pause: null,
       channels: [{ id: 'c1', name: 'c1', kind: 'text' }],

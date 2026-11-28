@@ -1312,9 +1312,12 @@ pub(crate) async fn list_servers(
         if !name_hit(&q, fuzzy, &name, &display_name) {
             continue;
         }
-        servers.push(crate::api::access::lite_row(&state.read(), r, 0).await?);
+        servers.push(r);
     }
-    Ok(Paged(servers, next))
+    Ok(Paged(
+        crate::api::access::lite_page(&state.read(), servers).await?,
+        next,
+    ))
 }
 
 /// Delete a server
@@ -2205,11 +2208,8 @@ pub(crate) async fn user_servers(
     .fetch_all(&state.read())
     .await?;
     let more = rows.len() as i64 > page.limit;
-    let mut servers = Vec::with_capacity(rows.len());
-    for r in &rows {
-        servers.push(crate::api::access::lite_row(&state.read(), r, 0).await?);
-    }
-    servers.truncate(page.limit as usize);
+    let rows = rows.iter().take(page.limit as usize).collect();
+    let servers = crate::api::access::lite_page(&state.read(), rows).await?;
     let next = match (more, servers.last()) {
         (true, Some(s)) => Some(encode_cursor(&[&s.name])),
         _ => None,

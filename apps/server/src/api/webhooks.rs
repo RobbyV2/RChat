@@ -54,7 +54,7 @@ use crate::net_guard::{self, AllowedHost, Http, Policy};
 use crate::outbound::Value;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
-use rchat_settings::features::{IncomingWebhooks, OutgoingWebhooks};
+use rchat_settings::features::{AssetPreviews, Gifs, IncomingWebhooks, OutgoingWebhooks};
 
 /// Longest webhook name.
 pub const NAME_MAX: usize = 80;
@@ -1393,6 +1393,7 @@ async fn post(
         name: name.clone(),
         avatar: stored_avatar(kind, color.as_deref()),
     };
+    let switches = crate::api::access::token_switches(db, &settings, &hook.server).await?;
     let message = insert_message(
         state,
         Some(hook.channel_id),
@@ -1407,6 +1408,7 @@ async fn post(
         cards,
         false,
         None,
+        &switches,
     )
     .await?;
     sqlx::query("UPDATE webhooks SET last_used_at = $1 WHERE id = $2")
@@ -1422,8 +1424,8 @@ async fn post(
             Some(hook.channel_id),
             None,
             None,
-            message.id,
-            &message.content,
+            (message.id, &message.content),
+            switches.part::<Gifs>(),
         );
     }
     store_group_pings(state, &channel, &message).await;
@@ -1570,6 +1572,7 @@ pub(crate) async fn edit_hook_message(
     paced(&state, &hook)?;
     let mid = own_message(db, &hook, &message_id).await?;
     let settings = Settings::cached(db).await;
+    let switches = crate::api::access::token_switches(db, &settings, &hook.server).await?;
     let (mut tx, text_only, writer) =
         crate::api::messages::begin_message_write(db, Some(hook.channel_id), None, false).await?;
     let read = "SELECT kind, media_id, media_removed FROM messages WHERE id = $1 AND channel_id = $2 AND webhook_id = $3";
@@ -1617,6 +1620,7 @@ pub(crate) async fn edit_hook_message(
     }
     if content != old || cards != old_cards {
         let relink = embeds::extract_urls(&content) != embeds::extract_urls(&old);
+        let text_only = text_only || relink && switches.part::<AssetPreviews>().is_none();
         let parts = Parts {
             content: content.clone(),
             embeds: cards.stored_form(),
@@ -1644,8 +1648,8 @@ pub(crate) async fn edit_hook_message(
                 Some(hook.channel_id),
                 None,
                 None,
-                mid,
-                &content,
+                (mid, &content),
+                switches.part::<Gifs>(),
             );
         }
         if let Some(updated) = load_broadcast(db, mid).await? {

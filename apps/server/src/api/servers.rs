@@ -1344,6 +1344,7 @@ async fn server_detail(
         description,
         icon_kind,
         icon_image,
+        features,
         seal,
         joins_paused,
     } = access.lite().clone();
@@ -1419,6 +1420,7 @@ async fn server_detail(
         description,
         icon_kind,
         icon_image,
+        features,
         channels,
         categories,
         separators,
@@ -2493,6 +2495,7 @@ async fn found_server(
             description: None,
             icon_kind: IconKind::Letter,
             icon_image: None,
+            features: Vec::new(),
             seal: crate::api::seal::server_view(&state.db, 0, 0).await,
             joins_paused: None,
         },
@@ -3120,7 +3123,7 @@ async fn card_of(
 ) -> Result<Invite, ApiError> {
     let (server, status, preview, ticket, channel, inviter) = match view {
         InviteView::Banned(lite) => (
-            lite,
+            *lite,
             InviteStatus::Banned,
             InvitePreview::default(),
             None,
@@ -3858,39 +3861,12 @@ pub(crate) async fn update_server(
             .execute(&mut *tx)
             .await?;
     }
-    for (choice, column, feature, refusal) in [
-        (
-            guest_chat_opt_in,
-            "guest_chat_opt_in",
-            Feature::GuestChat,
-            "Guest text chat is turned off on this site",
-        ),
-        (
-            guest_voice,
-            "guest_voice_opt_in",
-            Feature::GuestVoice,
-            "Guest voice is turned off on this site",
-        ),
+    for (choice, opt_in) in [
+        (guest_chat_opt_in, GuestOptIn::Chat),
+        (guest_voice, GuestOptIn::Voice),
     ] {
         if let Some(on) = choice {
-            let sql = format!(
-                "UPDATE servers SET {column} = $1 WHERE name = $2 AND ($1 = 0 OR {column} = 1 OR EXISTS (SELECT 1 FROM settings WHERE key = $3 AND value = '1'))"
-            );
-            if sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(i64::from(on))
-                .bind(&new_key)
-                .bind(feature.key())
-                .execute(&mut *tx)
-                .await?
-                .rows_affected()
-                == 0
-            {
-                return Err(ApiError::off_site(
-                    StatusCode::FORBIDDEN,
-                    refusal,
-                    feature.item(),
-                ));
-            }
+            set_guest_opt_in(&mut tx, &new_key, opt_in, on).await?;
         }
     }
     if let Some(visible) = members_visible {
@@ -4117,6 +4093,53 @@ pub(crate) async fn update_server(
         removed: removed.len() as i64,
         kept,
     }))
+}
+
+/// A server's opt-in to guest messages or to guests in voice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GuestOptIn {
+    Chat,
+    Voice,
+}
+
+/// Sets a server's guest opt-in in `tx`. Turning one on needs its site switch on (403 with
+/// reason `off_site`), unless it is on already.
+pub(crate) async fn set_guest_opt_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    server: &str,
+    opt_in: GuestOptIn,
+    on: bool,
+) -> Result<(), ApiError> {
+    let (column, feature, refusal) = match opt_in {
+        GuestOptIn::Chat => (
+            "guest_chat_opt_in",
+            Feature::GuestChat,
+            "Guest text chat is turned off on this site",
+        ),
+        GuestOptIn::Voice => (
+            "guest_voice_opt_in",
+            Feature::GuestVoice,
+            "Guest voice is turned off on this site",
+        ),
+    };
+    let sql = format!(
+        "UPDATE servers SET {column} = $1 WHERE name = $2 AND ($1 = 0 OR {column} = 1 OR EXISTS (SELECT 1 FROM settings WHERE key = $3 AND value = '1'))"
+    );
+    let changed = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(i64::from(on))
+        .bind(server)
+        .bind(feature.key())
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    match changed {
+        0 => Err(ApiError::off_site(
+            StatusCode::FORBIDDEN,
+            refusal,
+            feature.item(),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// What an update does to a server's `password_hash`.

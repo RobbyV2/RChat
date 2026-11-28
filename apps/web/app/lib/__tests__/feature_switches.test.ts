@@ -1,0 +1,63 @@
+import { beforeAll, describe, expect, test } from 'bun:test'
+import {
+  On,
+  Switches,
+  isOff,
+  offLine,
+  offRefusal,
+  offText,
+  p2pSiteChoices,
+  siteChoices,
+} from '../features/switches'
+import { loadPerms } from './helpers/perms'
+
+beforeAll(() => loadPerms())
+
+const at = (server: Record<string, boolean> | null, site: Record<string, boolean> = {}) =>
+  Switches.of({ site, server, channel: null, textOnly: false })
+
+describe('feature switches', () => {
+  test('only switches decide that a feature is on', () => {
+    expect(at({}).on('attachments') instanceof On).toBe(true)
+    expect(() => new On(Symbol('mine') as never, 'attachments')).toThrow()
+    expect(at({ attachments: false }).part('attachments')).toBeNull()
+  })
+
+  test('an off feature says where, and refuses as the server does', () => {
+    const off = at({ attachments: false }).on('attachments')
+    if (!isOff(off)) throw new Error('on')
+    expect(offText('attachments', 'server')).toBe('Files are turned off in this server')
+    expect(offText('calls', 'site')).toBe('Calls are turned off on this site')
+    expect(offRefusal(off)).toEqual({
+      error: 'Files are turned off in this server',
+      reason: {
+        kind: 'off_server',
+        control: 'attachments',
+        field: null,
+        retry_after: null,
+        until: null,
+        channel: null,
+      },
+    })
+    expect(offLine(off)).toBe('Turned off in this server.')
+    const site = at({ calls: true }, { calls: false }).on('calls')
+    if (!isOff(site)) throw new Error('on')
+    expect([site.at, offLine(site)]).toEqual(['site', 'Turned off on this site.'])
+    const parent = at(
+      { guest_voice_enabled: true },
+      { guests_enabled: false, guest_voice_enabled: true }
+    ).on('guest_voice_enabled')
+    if (!isOff(parent)) throw new Error('on')
+    expect(offLine(parent)).toBe('Off while guests are turned off.')
+  })
+
+  test('the site level reads the instance settings; P2P places follow it only where it governs P2P', () => {
+    expect(siteChoices({ calls: false, gifs: true, registration: 'open' })).toEqual({
+      calls: false,
+      gifs: true,
+    })
+    const p2p = p2pSiteChoices({ calls: false })
+    expect(p2p.calls).toBe(true)
+    expect(p2p.gifs).toBe(true)
+  })
+})

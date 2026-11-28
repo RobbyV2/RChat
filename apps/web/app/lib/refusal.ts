@@ -45,6 +45,9 @@ export const offSite = (control: string, text: string): ApiErrorBody =>
 export const offServer = (control: string, text: string): ApiErrorBody =>
   refusal(text, reason('off_server', { control }))
 
+export const offChannel = (control: string, text: string): ApiErrorBody =>
+  refusal(text, reason('off_channel', { control }))
+
 export const offApp = (control: string, text: string): ApiErrorBody =>
   refusal(text, reason('off_app', { control }))
 

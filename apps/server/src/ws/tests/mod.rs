@@ -143,6 +143,7 @@ fn lite(name: &str) -> ServerSummaryLite {
         icon_kind: Default::default(),
         icon_image: None,
         joins_paused: None,
+        features: Vec::new(),
     }
 }
 

@@ -137,6 +137,7 @@ export class Ix {
   aboutEv: number[] = []
   memberListEv: number[] = []
   colorsEv: number[] = []
+  featuresEv: number[] = []
   joinModeEv: number[] = []
   joinsEv: number[] = []
   upgradeEv: number[] = []
@@ -265,6 +266,9 @@ export class Ix {
         break
       case 'colors':
         this.colorsEv.push(i)
+        break
+      case 'features':
+        this.featuresEv.push(i)
         break
       case 'join_mode':
         this.joinModeEv.push(i)

@@ -360,6 +360,9 @@ class SnapFacts implements Facts {
   get colors() {
     return this.V.colorsOf()
   }
+  get features() {
+    return this.V.featuresOf()
+  }
   get joinMode() {
     return this.V.joinModeOf()
   }

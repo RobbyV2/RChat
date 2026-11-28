@@ -36,6 +36,8 @@ import { membershipOf, roomColor, type HistoryVis } from '../state'
 import { p2pAbout, type AboutChange } from '../../server_about'
 import { parseP2pMemberList, type P2pMemberListChange } from '../../member_list'
 import { parseRoomColors, type RoomColorsChange } from '../../server_colors'
+import { resolvedChoices } from '../../features/register'
+import type { FeatureChoices } from '../../features/state'
 import { parseRoomJoin, type JoinMode } from '../../join_modes'
 import type { LetIn } from '../server'
 import type { P2pThread } from './store'
@@ -108,6 +110,7 @@ export function createServersPart(
       about: p2pAbout(sum?.about ?? null),
       memberList: parseP2pMemberList(sum?.memberList ?? null),
       colors: parseRoomColors(sum?.colors ?? null),
+      features: resolvedChoices(sum?.features ?? null) ?? {},
       join: parseRoomJoin(sum?.joinMode ?? null),
       pause: parseRoomPause(sum?.joins ?? null),
       awaitingAcl: !r.legacy && sum?.rules == null,
@@ -848,6 +851,8 @@ export function createServersPart(
       return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
     },
     resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
+    setFeatures: (room: string, change: FeatureChoices) =>
+      withServers(s => s.setFeatures(room, change)),
     setJoinMode: (room: string, mode: JoinMode, password?: string, listed?: boolean) =>
       withServers(s => s.setJoinMode(room, mode, password, listed)),
     linkText: (room: string) => withServers(async s => s.linkText(room)),

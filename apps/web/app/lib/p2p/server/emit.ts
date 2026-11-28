@@ -35,6 +35,8 @@ import {
 import { p2pAboutContent, type AboutChange } from '../../server_about'
 import { p2pMemberListContent, type P2pMemberListChange } from '../../member_list'
 import { roomColorsContent, type RoomColorsChange } from '../../server_colors'
+import { switchesContent } from '../../features/register'
+import type { FeatureChoices } from '../../features/state'
 import {
   ROOM_PASSWORD_MIN,
   joinListable,
@@ -439,6 +441,15 @@ export async function setJoinsPause(cx: ServerCtx, room: string, pause: RoomPaus
   if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
   await cx.emit(room, 'joins', () =>
     roomPauseContent(cx.sumOf(room).joins as Record<string, unknown> | null, pause)
+  )
+}
+
+// The room's feature choices (`features`): the admitted value with only our change, so keys a
+// newer app wrote stay.
+export async function setFeatures(cx: ServerCtx, room: string, change: FeatureChoices) {
+  if (!can(cx.sumOf(room), cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
+  return cx.emit(room, 'features', () =>
+    switchesContent(cx.sumOf(room).features as Record<string, unknown> | null, change)
   )
 }
 

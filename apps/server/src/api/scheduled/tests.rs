@@ -144,6 +144,43 @@ fn scheduled_events(evs: &[WsEvent]) -> Vec<(String, Value)> {
 }
 
 #[tokio::test]
+async fn server_switch_refuses_new_schedules_but_keeps_existing_ones() {
+    let (state, path) = temp_state("scheduled_server_switch").await;
+    let db = &state.db;
+    let p = place(&state).await;
+    let t = ago(300);
+    let waiting = due(
+        &state,
+        json!({"channel_id": p.general}),
+        "already waiting",
+        t,
+    )
+    .await;
+    exec(db, "INSERT INTO server_features(server, feature, enabled) VALUES('rchat', 'scheduled_messages', 0)").await;
+    for mut body in [
+        json!({"channel_id": p.general}),
+        json!({"thread_root_id": p.root}),
+    ] {
+        body["content"] = json!("later");
+        body["at"] = json!(t + 60);
+        let result = schedule(&state, "alice", body, t)
+            .await
+            .expect_err("server switch");
+        assert_eq!(
+            (result.0, result.2, result.3.as_deref()),
+            (403, Some(ReasonKind::OffServer), Some("scheduled_messages"))
+        );
+    }
+    let dm = due(&state, json!({"dm_id": p.dm}), "unaffected DM", t).await;
+    run_due_at(&state, t + 61)
+        .await
+        .expect("send waiting messages");
+    assert_eq!(status_of(db, waiting.id).await.0, "sent");
+    assert_eq!(status_of(db, dm.id).await.0, "sent");
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn scheduled_sends_through_the_send_path_at_its_time() {
     let (state, path) = temp_state("scheduled_sends").await;
     let db = &state.db;

@@ -1,3 +1,6 @@
+import { offPart, roomSwitches } from '../../features/parts'
+import { resolvedChoices } from '../../features/register'
+import { offText } from '../../features/switches'
 import type { RichEmbed } from '../../types'
 import {
   contentLack,
@@ -107,6 +110,8 @@ export function content(cx: ServerCtx, room: string, t: string, c: Record<string
     const sum = cx.sumOf(room)
     if (textOnlyChannel(sum.rules, sum.channels[ch]) && richMessage(c))
       throw new ServerError('This channel only accepts text.')
+    const off = offPart(t, c, roomSwitches(resolvedChoices(sum.features)))
+    if (off) throw new ServerError(`${offText(off.key, off.at)}.`)
     const wait = await cx.slowLeft(room, ch)
     if (wait > 0) throw new SlowModeError(wait)
     return cx.emitNow(room, t, () => c, { L: 'c' })

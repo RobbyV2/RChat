@@ -561,6 +561,7 @@ describe('in messages', () => {
         ],
         memberList: { hide: false, roles: null, channels: [] },
         colors: { banner: null, name: null },
+        features: {},
         join: { mode: 'invite', listed: false, pw: null },
         pause: null,
       } as unknown as ServerView

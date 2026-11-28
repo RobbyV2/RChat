@@ -9,6 +9,7 @@ import type { CategoryStyle, ProfilesMode, SeparatorStyle } from '../../types'
 import type { ServerAbout } from '../../server_about'
 import type { P2pMemberList } from '../../member_list'
 import type { RoomColors } from '../../server_colors'
+import type { FeatureChoices } from '../../features/state'
 import type { RoomJoin } from '../../join_modes'
 import { INVITES_PAUSED, type RoomPause } from '../../invite_rules'
 import type { Disowned, Reapply } from '../acl_room'
@@ -400,6 +401,8 @@ export interface ServerView {
   memberList: P2pMemberList
   // The header's banner and name colors.
   colors: RoomColors
+  // The room's feature choices, by key (`features`).
+  features: FeatureChoices
   // How people join.
   join: RoomJoin
   // Invites paused (the `joins` register), with when it ends.
@@ -600,6 +603,7 @@ export const RESIGN_ACL = [
   'about',
   'member_list',
   'colors',
+  'features',
   'join_mode',
   'joins',
   'category',

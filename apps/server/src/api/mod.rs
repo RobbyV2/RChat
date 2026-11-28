@@ -47,6 +47,7 @@ pub mod p2p_listings;
 pub mod passwords;
 pub mod pings;
 pub mod pins;
+pub mod place_features;
 pub mod policy;
 pub mod polls;
 pub mod preview_images;
@@ -466,6 +467,12 @@ pub struct ServerSummaryLite {
     /// are not shown. Set with `PUT /api/v1/servers/{name}/icon`.
     #[serde(default)]
     pub icon_image: Option<String>,
+    /// The server's explicit feature choices: features its managers turned on or off here
+    /// (`PATCH /api/v1/servers/{name}/features`), with `server_profiles` and the guest opt-ins
+    /// read from their own settings. A feature not listed follows its default. Older servers
+    /// send none.
+    #[serde(default)]
+    pub features: Vec<access::switches::FeatureChoice>,
     /// Whether new messages of the server are stored encrypted with a key this site keeps
     /// (this is not end-to-end encryption), and whether the site requires it. Set with
     /// `PATCH /api/v1/servers/{name}`. Older servers send nothing, which reads as off.
@@ -836,6 +843,9 @@ pub struct ServerDetail {
     /// are not shown. Set with `PUT /api/v1/servers/{name}/icon`.
     #[serde(default)]
     pub icon_image: Option<String>,
+    /// The server's explicit feature choices (see `ServerSummaryLite`).
+    #[serde(default)]
+    pub features: Vec<access::switches::FeatureChoice>,
     /// Whether new messages are stored encrypted (see `ServerSummaryLite`). Set with
     pub seal: seal::SealView,
     /// Channels the caller can see, in list order (see `category_id` and `position`). Channels
@@ -2626,6 +2636,10 @@ pub fn routes(
                 post(admin_users::reset_password),
             )
             .route("/servers/{name}", patch(servers::update_server))
+            .route(
+                "/servers/{name}/features",
+                patch(place_features::update_server_features),
+            )
             .route(
                 "/servers/{name}/passwords",
                 post(passwords::create_password),

@@ -1,3 +1,4 @@
+import { mergedSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
 import { LOCAL } from '../limits'
 import { roomExtras, type RoomExtras } from '../../profile_fields'
@@ -32,6 +33,7 @@ import {
   aboutOk,
   memberListOk,
   colorsOk,
+  featuresOk,
   joinModeOk,
   joinsOk,
   rulesOf,
@@ -135,6 +137,8 @@ export interface Facts extends FactsQ {
   memberList: AclContent | undefined
   // The header's banner and name colors (`colors`, a display register).
   colors: AclContent | undefined
+  // The room's feature choices (`features`, a display register).
+  features: AclContent | undefined
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
   // Whether invites are paused (`joins`, a display register).
@@ -904,6 +908,26 @@ export abstract class View {
     const r = this.register(ws)
     return r && ix.ev[r.win].c
   }
+  // Features: the register over the live `features` writes that are well formed and whose
+  // Authority holds in their own admission state and after the denies concurrent with them, as
+  // for RoleMeta. Concurrent latest writes are read together, `false` winning per key.
+  featuresOf(): AclContent | undefined {
+    const ix = this.ix
+    const ws = ix.featuresEv.filter(
+      x =>
+        switchMap(ix.ev[x].c) !== null &&
+        featuresOk(ix.ev[x], ix.rec[x].local.facts) &&
+        !this.metaDenied(x, SERVER)
+    )
+    const r = this.register(ws)
+    return (
+      r &&
+      mergedSwitches(
+        ix.ev[r.win].c,
+        r.maxes.map(m => ix.ev[m].c)
+      )
+    )
+  }
   // ProfileReset(T): the live `profile_reset` writes naming T whose Authority holds in their
   // own admission state and after the denies concurrent with them, as for RoleMeta, and that
   // came after the join T's membership started with (a reset ends with the membership). Each
@@ -1263,6 +1287,7 @@ export function fullFacts(V: View): Facts {
     about: V.aboutOf(),
     memberList: V.memberListOf(),
     colors: V.colorsOf(),
+    features: V.featuresOf(),
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     categories,
@@ -1344,6 +1369,7 @@ const EMPTY_FACTS: Facts = {
   about: undefined,
   memberList: undefined,
   colors: undefined,
+  features: undefined,
   joinMode: undefined,
   joins: undefined,
   categories: new Map(),

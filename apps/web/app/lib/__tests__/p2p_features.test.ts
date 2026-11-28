@@ -1,0 +1,142 @@
+import { beforeAll, describe, expect, test } from 'bun:test'
+import { AclWorld, devOwner } from './p2p_acl_world'
+import { AGREED } from '../p2p/limits'
+import { KICK, SERVER } from '../p2p/acl/rules'
+import type { Carried } from '../p2p/acl_room'
+import { CARRY_REGISTERS } from '../p2p/server/transfer'
+import { mergedSwitches, resolvedChoices, switchMap, switchesContent } from '../features/register'
+import { offPart, partsOf, roomSwitches } from '../features/parts'
+import { loadPerms } from './helpers/perms'
+
+beforeAll(() => loadPerms())
+
+const world = () => {
+  const w = new AclWorld({ model: false, agreed: AGREED })
+  w.genesis('O1', ['O'])
+  w.channel('O1')
+  return w
+}
+const role = (w: AclWorld, pos: number, bits: number) => w.ok('O1', 'role_create', { pos, bits }).id
+const join = (w: AclWorld, dev: string) => {
+  w.ok('O1', 'add', { to: devOwner(dev) })
+  return w.ok(dev, 'join')
+}
+const choices = (w: AclWorld) => resolvedChoices(w.state().facts.features ?? null)
+const FILE = { h: 'x', size: 1, n: 1, name: 'a.txt' }
+
+describe('features: a room keeps its feature choices in a register', () => {
+  test('admitted by the generic rule; owners and Manage server holders write it', () => {
+    const w = world()
+    const MGR = role(w, 5, SERVER)
+    const MOD = role(w, 4, KICK)
+    for (const d of ['A1', 'B1']) join(w, d)
+    w.ok('O1', 'assign', { to: 'A', role: MGR })
+    w.ok('O1', 'assign', { to: 'B', role: MOD })
+    expect(choices(w)).toBeNull()
+    const rows: [string, string, Record<string, unknown>, Record<string, boolean> | null][] = [
+      ['the owner', 'O1', { sw: { attachments: false } }, { attachments: false }],
+      [
+        'Manage server',
+        'A1',
+        { sw: { attachments: true, calls: false } },
+        { attachments: true, calls: false },
+      ],
+      [
+        'a moderator without it',
+        'B1',
+        { sw: { calls: true } },
+        { attachments: true, calls: false },
+      ],
+      [
+        'a malformed write is not read',
+        'A1',
+        { sw: { attachments: 'no' } },
+        { attachments: true, calls: false },
+      ],
+      [
+        'keys this app does not know are kept',
+        'A1',
+        { sw: { attachments: true, later_thing: false } },
+        { attachments: true, later_thing: false },
+      ],
+    ]
+    for (const [what, dev, c, want] of rows) {
+      expect([what, w.act(dev, 'features', c).v.s]).toEqual([what, 'A'])
+      expect([what, choices(w)]).toEqual([what, want])
+    }
+  })
+
+  test('concurrent latest writes read with off winning per key', () => {
+    expect(
+      mergedSwitches({ sw: { attachments: true, calls: true } }, [
+        { sw: { attachments: true, calls: true } },
+        { sw: { calls: false, future_key: true } },
+      ])
+    ).toEqual({ sw: { attachments: true, calls: false, future_key: true } })
+  })
+
+  test('two full registers retain effective switches and stay readable', () => {
+    const fill = (prefix: string) => ({
+      sw: Object.fromEntries(Array.from({ length: 127 }, (_, i) => [prefix + i, false])),
+    })
+    const a = fill('a')
+    const b = fill('b')
+    a.sw.attachments = true
+    b.sw.attachments = false
+    const result = resolvedChoices(mergedSwitches(a, [a, b]))
+    expect(result).toEqual(resolvedChoices(mergedSwitches(b, [b, a])))
+    expect(result?.attachments).toBe(false)
+    expect(Object.keys(result ?? {})).toHaveLength(255)
+    expect(() => switchesContent({ sw: result }, { extra: true })).toThrow(
+      'too many feature choices'
+    )
+  })
+
+  test('a write keeps every choice it does not change', () => {
+    expect(
+      switchesContent({ sw: { calls: false, later_thing: true }, x: 1 }, { attachments: false })
+    ).toEqual({
+      sw: { calls: false, later_thing: true, attachments: false },
+      x: 1,
+    })
+    expect(
+      switchMap({ sw: Object.fromEntries(Array.from({ length: 129 }, (_, i) => [`k${i}`, true])) })
+    ).toBeNull()
+    expect(switchMap({ sw: { 'Not a key': true } })).toBeNull()
+  })
+
+  test('files sent after the room turned them off are hidden, earlier ones stay', () => {
+    const w = world()
+    join(w, 'A1')
+    const before = w.content('A1', 'msg', { body: 'early', att: [FILE] })
+    w.ok('O1', 'features', { sw: { attachments: false } })
+    const after = w.content('A1', 'msg', { body: 'late', att: [FILE] })
+    const text = w.content('A1', 'msg', { body: 'text' })
+    const view = w.view()
+    expect(view.hidden(before)).toBeNull()
+    expect(view.hidden(after)).toEqual({ why: 'off', key: 'attachments' })
+    expect(view.hidden(text)).toBeNull()
+  })
+
+  test('an own send with files is refused while they are off', () => {
+    expect(partsOf('msg', { att: [FILE] })).toEqual(['att'])
+    expect(partsOf('msg', { fwd: { att: [FILE] } })).toEqual(['att'])
+    expect(partsOf('msg', { att: [] })).toEqual([])
+    expect(offPart('msg', { att: [FILE] }, roomSwitches({ attachments: false }))).toEqual({
+      on: false,
+      key: 'attachments',
+      at: 'server',
+      why: 'switch',
+    })
+    expect(offPart('msg', { att: [FILE] }, roomSwitches({}))).toBeNull()
+  })
+
+  test('an upgrade carries the choices', () => {
+    const entry = CARRY_REGISTERS.find(r => r.type === 'features')!
+    const s = { features: { sw: { calls: false } } } as unknown as Carried
+    expect(entry.step('')).not.toBe(CARRY_REGISTERS.find(r => r.type === 'colors')!.step(''))
+    expect(entry.keys(s)).toEqual([''])
+    expect(entry.content(s, '', {})).toEqual({ sw: { calls: false } })
+    expect(entry.keys({} as unknown as Carried)).toEqual([])
+  })
+})

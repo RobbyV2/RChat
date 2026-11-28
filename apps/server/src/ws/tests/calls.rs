@@ -2544,3 +2544,34 @@ fn a_join_or_leave_drops_a_waiting_audio_change_and_keeps_what_was_stated() {
     );
     assert_eq!(stated, None);
 }
+
+#[tokio::test]
+async fn voice_follows_the_servers_calls_switch() {
+    let (state, path) = crate::api::test_util::temp_state("voice_server_calls").await;
+    let db = &state.db;
+    add_user_row(db, "alice").await;
+    crate::api::test_util::add_member(db, "rchat", "alice", 0, 0, 0).await;
+    let cid = insert_id(db, "INSERT INTO channels(server, name, kind, created_at) VALUES('rchat', 'lounge', 'voice', 0) RETURNING id").await;
+    let join = || {
+        voice_msg(
+            &state,
+            "alice",
+            1,
+            ClientMsg::VoiceJoin {
+                channel_id: cid,
+                muted: false,
+                deafened: false,
+            },
+        )
+    };
+    exec(
+        db,
+        "INSERT INTO server_features(server, feature, enabled) VALUES('rchat', 'calls', 0)",
+    )
+    .await;
+    assert!(join().await.is_err(), "calls are off in the server");
+    assert!(!in_voice(&state, "rchat", cid, "alice"));
+    exec(db, "DELETE FROM server_features WHERE server = 'rchat'").await;
+    join().await.expect("on again");
+    crate::api::test_util::done(state, path).await;
+}

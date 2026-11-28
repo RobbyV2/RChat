@@ -58,6 +58,7 @@ const rooms = ['A'.repeat(43), 'B'.repeat(43)].map(
       chans: {},
       about: NO_ABOUT,
       colors: { banner: null, name: null },
+      features: {},
     }) as unknown as ServerView
 )
 const DARK_RED =

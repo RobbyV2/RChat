@@ -172,6 +172,7 @@ export const applyServerChange = (
         ? (server.icon_image ?? null)
         : detail.icon_image,
       seal: server.seal ?? detail.seal,
+      features: server.features ?? detail.features,
     }
   }
   const members = renameKey(s.members, old_name, server.name)

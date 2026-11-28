@@ -231,7 +231,7 @@ pub(super) async fn voice_msg(
             deafened,
         } => {
             let settings = Settings::cached(&state.db).await;
-            let on = voice_on(&settings)?;
+            voice_on(&settings)?;
             let channel =
                 ws_voice_channel(&crate::ws::LAYER, &state.read(), user, channel_id).await?;
             if channel.kind() != ChannelKind::Voice {
@@ -248,6 +248,8 @@ pub(super) async fn voice_msg(
                 return Err(NO_CONNECT.into());
             }
             channel.timeout_gate(&state.db).await?;
+            let switches = channel.switches(&settings);
+            let on = switches.on::<Calls>()?;
             let server = channel.server().name().to_string();
             let ends = state
                 .hub
@@ -264,6 +266,14 @@ pub(super) async fn voice_msg(
                 finalize_call_log(state, end, false).await;
             }
             still_on(state, CallKind::Rtc).await?;
+            // A server can close its voice channels while this join is waiting for the hub.
+            let allowed = ws_voice_channel(&crate::ws::LAYER, &state.db, user, channel_id)
+                .await
+                .and_then(|current| current.switches(&settings).on::<Calls>().map(|_| ()));
+            if let Err(refusal) = allowed {
+                state.hub.end_voice(user, channel_id, refusal.error());
+                return Err(Refused::AfterJoin(Box::new(refusal.into())));
+            }
             if !rights.holds(held::SPEAK)
                 || crate::api::access::timed_out(&state.db, &server, user)
                     .await?

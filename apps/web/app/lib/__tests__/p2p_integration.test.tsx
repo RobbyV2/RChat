@@ -176,6 +176,7 @@ const server = (over: Partial<ServerView> = {}): ServerView => ({
   about: NO_ABOUT,
   memberList: { hide: false, roles: null, channels: [] },
   colors: { banner: null, name: null },
+  features: {},
   join: { mode: 'invite', listed: false, pw: null },
   pause: null,
   me: 'join',

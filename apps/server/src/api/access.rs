@@ -828,39 +828,110 @@ pub(crate) const LITE_COLUMNS: &str = "name, display_name, creator, password_has
 /// before join modes) is an invite server while it has a live extra password.
 pub(crate) async fn lite_row(db: &Db, row: &AnyRow, at: usize) -> sqlx::Result<ServerSummaryLite> {
     let name: String = row.try_get(at)?;
+    let mut features = feature_rows(db, std::slice::from_ref(&name)).await?;
+    let rows = features.remove(&name).unwrap_or_default();
+    lite_with_features(db, row, at, name, rows).await
+}
+
+/// Loads the whole page's switches in one query, including servers that have no explicit rows.
+pub(super) async fn lite_page(db: &Db, rows: Vec<&AnyRow>) -> sqlx::Result<Vec<ServerSummaryLite>> {
+    let names = rows
+        .iter()
+        .map(|row| row.try_get(0))
+        .collect::<sqlx::Result<Vec<String>>>()?;
+    let mut by_server = feature_rows(db, &names).await?;
+    let mut page = Vec::with_capacity(rows.len());
+    for (row, name) in rows.into_iter().zip(names) {
+        let features = by_server.remove(&name).unwrap_or_default();
+        page.push(lite_with_features(db, row, 0, name, features).await?);
+    }
+    Ok(page)
+}
+
+async fn lite_with_features(
+    db: &Db,
+    row: &AnyRow,
+    at: usize,
+    name: String,
+    mut features: Vec<switches::FeatureChoice>,
+) -> sqlx::Result<ServerSummaryLite> {
     let hash: Option<String> = row.try_get(at + 3)?;
     let stored: Option<String> = row.try_get(at + 10)?;
     let join_mode = match join_mode_of(stored.as_deref(), hash.as_deref()) {
         Some(mode) => mode,
         None => legacy_mode(has_live_extra(db, &name).await?),
     };
+    let profiles_mode = ProfilesMode::parse(&row.try_get::<String, _>(at + 12)?);
+    let guest_chat = row.try_get::<i64, _>(at + 9)? != 0;
+    let guest_voice = row.try_get::<i64, _>(at + 7)? != 0;
+    let hide_members = row.try_get::<i64, _>(at + 17)? != 0;
+    features.extend(switches::linked(
+        profiles_mode,
+        guest_chat,
+        guest_voice,
+        hide_members,
+    ));
     Ok(ServerSummaryLite {
-        name,
         display_name: row.try_get(at + 1)?,
         creator: row.try_get(at + 2)?,
         has_password: hash.is_some(),
         banner_color: row.try_get(at + 4)?,
         name_color: row.try_get(at + 5)?,
         public_read: public_read(row, at + 6)?,
-        guest_voice: row.try_get::<i64, _>(at + 7)? != 0,
-        guest_chat: row.try_get::<i64, _>(at + 9)? != 0,
         members_visible: row.try_get::<i64, _>(at + 8)? != 0,
         join_mode,
         listed: row.try_get::<i64, _>(at + 11)? != 0,
-        profiles_mode: ProfilesMode::parse(&row.try_get::<String, _>(at + 12)?),
         description: row.try_get(at + 13)?,
         icon_kind: crate::api::server_about::IconKind::stored(
             row.try_get::<Option<String>, _>(at + 14)?.as_deref(),
         ),
         seal: crate::api::seal::server_view(db, row.try_get(at + 15)?, row.try_get(at + 16)?).await,
-        hide_members: row.try_get::<i64, _>(at + 17)? != 0,
+        hide_members,
         icon_image: row.try_get(at + 18)?,
         joins_paused: crate::api::JoinPause::active(
             row.try_get(at + 19)?,
             row.try_get(at + 20)?,
             now(),
         ),
+        features,
+        profiles_mode,
+        guest_chat,
+        guest_voice,
+        name,
     })
+}
+
+/// The explicit choices of these servers in the registry's row storage.
+pub(super) async fn feature_rows<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
+    servers: &[String],
+) -> sqlx::Result<HashMap<String, Vec<switches::FeatureChoice>>> {
+    let mut out = HashMap::<String, Vec<switches::FeatureChoice>>::new();
+    if servers.is_empty() {
+        return Ok(out);
+    }
+    let sql = format!(
+        "SELECT server, feature, enabled FROM server_features WHERE server IN ({}) ORDER BY server, feature",
+        crate::api::placeholders(1, servers.len())
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for name in servers {
+        query = query.bind(name);
+    }
+    for row in query.fetch_all(db).await? {
+        let key: String = row.try_get(1)?;
+        if rchat_settings::features::by_key(&key)
+            .is_some_and(|f| matches!(f.server, rchat_settings::features::Level::Rows { .. }))
+        {
+            out.entry(row.try_get(0)?)
+                .or_default()
+                .push(switches::FeatureChoice {
+                    key,
+                    on: row.try_get::<i64, _>(2)? != 0,
+                });
+        }
+    }
+    Ok(out)
 }
 
 /// Whether `server` has an extra password that lets someone new in now.
@@ -1039,7 +1110,7 @@ pub async fn resolve_join(
 }
 
 pub enum InviteView {
-    Banned(ServerSummaryLite),
+    Banned(Box<ServerSummaryLite>),
     Open(Box<ServerAccess>),
 }
 
@@ -1059,7 +1130,7 @@ pub async fn resolve_invite(
         staff_audit::view_server(db, admin, &lite.name).await?;
     }
     match banned {
-        true => Ok(InviteView::Banned(lite)),
+        true => Ok(InviteView::Banned(Box::new(lite))),
         false => Ok(InviteView::Open(Box::new(ServerAccess {
             lite,
             via,
@@ -1087,7 +1158,7 @@ pub async fn resolve_reading(
         Err(_) => return Ok(None),
     };
     match (via, banned) {
-        (Via::Public, true) => Ok(Some(InviteView::Banned(lite))),
+        (Via::Public, true) => Ok(Some(InviteView::Banned(Box::new(lite)))),
         (Via::Public, false) => Ok(Some(InviteView::Open(Box::new(ServerAccess {
             lite,
             via,
@@ -1124,6 +1195,11 @@ impl ServerAccess {
 
     pub fn name(&self) -> &str {
         &self.lite.name
+    }
+
+    /// The feature switches of this server: the site's, then the server's choices.
+    pub fn switches(&self, settings: &crate::api::Settings) -> switches::Switches {
+        switches::Switches::of(settings, Some(&self.lite.features), None, false)
     }
 
     pub fn lite(&self) -> &ServerSummaryLite {
@@ -2054,6 +2130,11 @@ impl ResolvedChannel {
         &self.server
     }
 
+    /// The feature switches of this channel: the site's, then its server's choices.
+    pub fn switches(&self, settings: &crate::api::Settings) -> switches::Switches {
+        switches::Switches::of(settings, Some(&self.server.lite.features), None, false)
+    }
+
     pub fn kind(&self) -> ChannelKind {
         self.kind
     }
@@ -2616,6 +2697,11 @@ impl DmAccess {
         self.id
     }
 
+    /// The feature switches of a DM: the site's alone.
+    pub fn switches(&self, settings: &crate::api::Settings) -> switches::Switches {
+        switches::Switches::site(settings)
+    }
+
     pub fn users(&self) -> &[String] {
         &self.users
     }
@@ -2642,6 +2728,11 @@ pub struct DmWrite {
 impl DmWrite {
     pub fn id(&self) -> i64 {
         self.id
+    }
+
+    /// The feature switches of a DM: the site's alone.
+    pub fn switches(&self, settings: &crate::api::Settings) -> switches::Switches {
+        switches::Switches::site(settings)
     }
 
     pub fn users(&self) -> &[String] {
@@ -3989,6 +4080,23 @@ pub(crate) async fn ws_server_lite(
 }
 
 /// The summary of server `name`, `None` when it doesn't exist or is being purged.
+/// The feature switches of a channel of `server` for a write that comes in by a token of its
+/// own (a webhook's), which names its server and channel itself. A server that is gone reads as
+/// not found.
+pub(crate) async fn token_switches(
+    db: &Db,
+    settings: &crate::api::Settings,
+    server: &str,
+) -> Result<switches::Switches, ApiError> {
+    let lite = server_lite_now(db, server).await?.ok_or_else(not_found)?;
+    Ok(switches::Switches::of(
+        settings,
+        Some(&lite.features),
+        None,
+        false,
+    ))
+}
+
 async fn server_lite_now(db: &Db, name: &str) -> sqlx::Result<Option<ServerSummaryLite>> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {LITE_COLUMNS} FROM servers WHERE name = $1 AND COALESCE(password_hash, '') <> '!purging'"

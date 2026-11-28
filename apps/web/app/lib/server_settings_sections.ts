@@ -4,6 +4,7 @@ import type { SearchRow } from './settings_search'
 import { Perm, hasPerm } from './types'
 import { MEMBER_SEARCH_PERMS } from './member_filters'
 import { hasBit } from './perms'
+import { FEATURES } from './features/registry.gen'
 
 export type ServerSettingsSection =
   | 'invites'
@@ -11,6 +12,7 @@ export type ServerSettingsSection =
   | 'widgets'
   | 'messages'
   | 'uploads'
+  | 'features'
   | 'profiles'
   | 'access'
   | 'roles'
@@ -27,6 +29,7 @@ export const SERVER_SECTION_LABELS: Record<ServerSettingsSection, string> = {
   widgets: 'Widgets',
   messages: 'System messages',
   uploads: 'Uploads',
+  features: 'Features',
   profiles: 'Server profiles',
   access: 'Access',
   roles: 'Roles',
@@ -61,6 +64,7 @@ export const serverSettingsSections = ({
     widgets: manage,
     messages: manage,
     uploads: manage,
+    features: manage,
     profiles: manage && profiles,
     access: manage || (!builtin && can(Perm.ManageInvites)),
     roles: can(Perm.ManageRoles),
@@ -92,6 +96,11 @@ const ROWS: Record<ServerSettingsSection, RowText> = {
     label: 'System messages',
     line: 'Where join and leave messages go.',
     keywords: ['welcome', 'join', 'leave'],
+  },
+  features: {
+    label: 'Features',
+    line: 'Turn features on or off for everyone in this server.',
+    keywords: ['switch', 'turn off', 'disable'],
   },
   uploads: {
     label: 'File expiry',
@@ -150,8 +159,24 @@ export const serverSettingsRows = (
     section === 'members' && !hasPerm(perms, Perm.ManageAdmins)
       ? MEMBERS_ONLY
       : ((builtin ? BUILTIN[section] : undefined) ?? ROWS[section])
-  return [{ section, id: `server_${section}`, ...text }]
+  const head: SearchRow = { section, id: `server_${section}`, ...text }
+  return section === 'features' ? [head, ...featureSearchRows('features', false)] : [head]
 }
+
+// The anchor of a feature's row on a Features page, which settings search jumps to.
+export const featureRowId = (key: string) => `feature_${key}`
+
+// A row per feature a server (or a room, with `rooms`) turns on or off, for settings search.
+export const featureSearchRows = (section: string, rooms: boolean): SearchRow[] =>
+  FEATURES.filter(
+    f => f.server !== null && (!rooms || f.p2p === 'own_app' || Array.isArray(f.p2p))
+  ).map(f => ({
+    section,
+    id: featureRowId(f.key),
+    label: f.label,
+    line: f.line,
+    keywords: [...f.keywords],
+  }))
 
 // The sections of a P2P room's settings. Every member sees them all; what someone may not
 // change shows read-only inside.
@@ -161,6 +186,7 @@ export const ROOM_SECTIONS = [
   'channels',
   'invites',
   'access',
+  'features',
   'system',
   'members',
   'bans',
@@ -178,6 +204,7 @@ export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; key
     roles: { label: 'Roles', keywords: ['permissions', 'role'] },
     channels: { label: 'Channels', keywords: ['category', 'topic', 'slowmode', 'voice'] },
     invites: { label: 'Invites', keywords: ['invite', 'code', 'link'] },
+    features: { label: 'Features', keywords: ['switch', 'turn off', 'disable'] },
     system: { label: 'System messages', keywords: ['welcome', 'join', 'leave'] },
     access: {
       label: 'Access',

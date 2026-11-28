@@ -18,6 +18,8 @@ pub enum Subject {
 pub enum Link {
     /// A server's profiles mode: `off` turns server profiles off.
     ProfilesModeOff,
+    /// Whether the server shows its member list to ordinary members.
+    MemberListVisible,
     /// A server's opt-in to guest messages.
     GuestChatOptIn,
     /// A server's opt-in to guests in voice.
@@ -28,7 +30,7 @@ impl Link {
     /// The level's choice when the storage says nothing.
     pub const fn default_on(self) -> bool {
         match self {
-            Link::ProfilesModeOff => true,
+            Link::ProfilesModeOff | Link::MemberListVisible => true,
             Link::GuestChatOptIn | Link::GuestVoiceOptIn => false,
         }
     }
@@ -179,6 +181,9 @@ pub struct FeatureSwitch {
     /// How a client reads an instance that sends no value for it: on for features that existed
     /// before their switch.
     pub before: bool,
+    /// The device's own site switch also governs its own use of the feature in P2P rooms and
+    /// conversations (its entry points and its own sends); others' content never follows it.
+    pub p2p_site: bool,
 }
 
 impl FeatureSwitch {
@@ -224,6 +229,7 @@ const fn site(sw: &'static SiteSwitch, group: &'static str) -> FeatureSwitch {
         keywords: &[],
         p2p: P2p::No,
         before: false,
+        p2p_site: false,
     }
 }
 
@@ -267,6 +273,8 @@ features! {
         line: "Lets servers allow messages from guests.",
         off_line: Some("No server takes guest messages. Each keeps its choice for later."),
         parent: Some(&GUESTS),
+        server: Level::Linked(Link::GuestChatOptIn),
+        place_group: Some(PlaceGroup::Members),
         ..site(&st::GUEST_CHAT_ENABLED, "Accounts")
     };
     GuestVoice GUEST_VOICE = FeatureSwitch {
@@ -277,6 +285,8 @@ features! {
             "No server takes guests in voice, and guests in calls leave. Each keeps its choice for later.",
         ),
         parent: Some(&GUESTS),
+        server: Level::Linked(Link::GuestVoiceOptIn),
+        place_group: Some(PlaceGroup::Voice),
         ..site(&st::GUEST_VOICE_ENABLED, "Accounts")
     };
     DisplayNames DISPLAY_NAMES = FeatureSwitch {
@@ -345,12 +355,30 @@ features! {
         before: true,
         ..site(&st::P2P_ATTACHMENTS, "Messages and files")
     };
+    Attachments ATTACHMENTS = FeatureSwitch {
+        key: "attachments",
+        label: "Files",
+        subject: Subject::Many("Files"),
+        line: "Attach files to messages.",
+        off_line: Some("Nobody can attach files here. Files already posted stay until they expire."),
+        site: None,
+        server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::FilesAndMedia),
+        keywords: &["attachments", "uploads"],
+        p2p: P2p::Parts(&[Part::Files]),
+        before: true,
+        ..site(&st::P2P_ATTACHMENTS, "Messages and files")
+    };
     AssetPreviews ASSET_PREVIEWS = FeatureSwitch {
         label: "Link previews",
         subject: Subject::Many("Link previews"),
         line: "Shows a preview of links in messages.",
+        off_line: Some("No previews are made for new messages. Existing ones stay."),
         keywords: &["embeds"],
         before: true,
+        server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::FilesAndMedia),
+        p2p: P2p::NotBuilt,
         ..site(&st::FEATURE_LINK_PREVIEWS, "Messages and files")
     };
     OutgoingWebhooks OUTGOING_WEBHOOKS = FeatureSwitch {
@@ -376,6 +404,9 @@ features! {
         ),
         keywords: &["voice"],
         before: true,
+        server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::Voice),
+        p2p: P2p::OwnApp,
         ..site(&st::FEATURE_CALLS, "Calls")
     };
     Sfu SFU = FeatureSwitch {
@@ -467,6 +498,10 @@ features! {
         label: "Server profiles",
         subject: Subject::Many("Server profiles"),
         line: "Lets members set a name, avatar, banner and description per server.",
+        off_line: Some("No server profiles show. Stored ones are kept."),
+        server: Level::Linked(Link::ProfilesModeOff),
+        place_group: Some(PlaceGroup::Members),
+        p2p: P2p::OwnApp,
         ..site(&st::FEATURE_SERVER_PROFILES, "Servers")
     };
     Docs DOCS = FeatureSwitch {
@@ -479,6 +514,10 @@ features! {
         label: "Scheduled messages",
         subject: Subject::Many("Scheduled messages"),
         line: "Lets people schedule messages that this site sends for them later. Turning it off stops new ones; scheduled ones still send.",
+        server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::Messages),
+        p2p: P2p::OwnApp,
+        off_line: Some("Nobody can schedule new messages here. Waiting messages still send."),
         ..site(&st::FEATURE_SCHEDULED_MESSAGES, "Messages and files")
     };
     InteractiveDocs INTERACTIVE_DOCS = FeatureSwitch {
@@ -493,6 +532,11 @@ features! {
         subject: Subject::Many("Member lists"),
         line: "Allow users to view server member lists. Turning this off hides member lists across all servers.",
         before: true,
+        server: Level::Linked(Link::MemberListVisible),
+        place_group: Some(PlaceGroup::Members),
+        off_line: Some("Only moderators can see the member list."),
+        p2p: P2p::OwnApp,
+        p2p_site: true,
         ..site(&st::FEATURE_MEMBER_LISTS, "Servers")
     };
     ProfilePictures PROFILE_PICTURES = FeatureSwitch {
@@ -513,8 +557,27 @@ features! {
         subject: Subject::One("The GIF picker"),
         line: "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.",
         keywords: &["gif", "giphy", "klipy"],
+        server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::FilesAndMedia),
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        off_line: Some("The picker is hidden here. New GIF links stay as links."),
         ..site(&st::FEATURE_GIFS, "Messages and files")
     };
+}
+
+/// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".
+pub fn off_text(f: &FeatureSwitch, at: OffAt) -> String {
+    let (noun, verb) = match f.subject {
+        Subject::One(noun) => (noun, "is"),
+        Subject::Many(noun) => (noun, "are"),
+    };
+    let place = match at {
+        OffAt::Site => "on this site",
+        OffAt::Server => "in this server",
+        OffAt::Channel => "in this channel",
+    };
+    format!("{noun} {verb} turned off {place}")
 }
 
 /// The feature with this key.
@@ -737,6 +800,7 @@ fn level_json(level: Level) -> serde_json::Value {
 const fn link_key(link: Link) -> &'static str {
     match link {
         Link::ProfilesModeOff => "profiles_mode",
+        Link::MemberListVisible => "hide_members",
         Link::GuestChatOptIn => "guest_chat_opt_in",
         Link::GuestVoiceOptIn => "guest_voice_opt_in",
     }
@@ -777,6 +841,7 @@ pub fn json() -> serde_json::Value {
                 keywords,
                 p2p,
                 before,
+                p2p_site,
             } = **f;
             let mut row = json!({ "key": key, "label": label });
             row["subject"] = match subject {
@@ -804,6 +869,7 @@ pub fn json() -> serde_json::Value {
             row["keywords"] = json!(keywords);
             row["p2p"] = p2p_json(p2p);
             row["before"] = json!(before);
+            row["p2p_site"] = json!(p2p_site);
             row
         })
         .collect();
@@ -817,8 +883,12 @@ fn js(text: &str) -> String {
 fn level_ts(level: Level) -> String {
     match level {
         Level::No => "null".to_string(),
-        Level::Rows { default_on } => format!("{{ rows: {default_on} }}"),
-        Level::Linked(link) => format!("{{ linked: {} }}", js(link_key(link))),
+        Level::Rows { default_on } => format!("{{ default: {default_on}, linked: null }}"),
+        Level::Linked(link) => format!(
+            "{{ default: {}, linked: {} }}",
+            link.default_on(),
+            js(link_key(link))
+        ),
     }
 }
 
@@ -853,6 +923,7 @@ pub fn registry_ts() -> String {
                 keywords,
                 p2p,
                 before: _,
+                p2p_site,
             } = **f;
             let (many, noun) = match subject {
                 Subject::One(text) => (false, text),
@@ -870,7 +941,7 @@ pub fn registry_ts() -> String {
                 }
             };
             format!(
-                "  {{\n    key: {},\n    label: {},\n    subject: {},\n    many: {many},\n    line: {},\n    off: {},\n    site: {},\n    server: {},\n    channel: {},\n    parent: {},\n    dms: {},\n    textOnly: {text_only},\n    group: {},\n    place: {},\n    keywords: [{}],\n    p2p: {p2p},\n  }},\n",
+                "  {{\n    key: {},\n    label: {},\n    subject: {},\n    many: {many},\n    line: {},\n    off: {},\n    site: {},\n    server: {},\n    channel: {},\n    parent: {},\n    dms: {},\n    textOnly: {text_only},\n    group: {},\n    place: {},\n    keywords: [{}],\n    p2p: {p2p},\n    p2pSite: {p2p_site},\n  }},\n",
                 js(key),
                 js(label),
                 js(noun),

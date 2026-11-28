@@ -7,6 +7,7 @@ import { RolesSection } from './roles_section'
 import { ChannelsSection } from './channels_section'
 import { ModerationLogSection } from './moderation_log'
 import { DepartureSection } from './departure_section'
+import { FeaturesSection } from './features_section'
 import { InviteList } from './invite_dialog'
 import { JoinModeField } from './join_mode_field'
 import { Stack } from './layout'
@@ -49,6 +50,7 @@ const SHARED: Record<string, (place: SettingsPlace) => ReactNode> = {
   bans: place => <BanList place={place} />,
   messages: place => <SystemMessagesSection place={place} />,
   system: place => <SystemMessagesSection place={place} />,
+  features: place => <FeaturesSection place={place} />,
   delete: place => <DepartureSection place={place} />,
   leave: place => <DepartureSection place={place} />,
 }

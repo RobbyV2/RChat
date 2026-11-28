@@ -26,7 +26,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 9
+export const SUM_SHAPE = 10
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 
@@ -175,6 +175,8 @@ export interface Summary {
   // Who sees the member list, as written (read with `parseP2pMemberList`).
   memberList: AclContent | null
   colors: AclContent | null
+  // The room's feature choices, as written (read with `switchMap`).
+  features: AclContent | null
   joinMode: AclContent | null
   joins: AclContent | null
   codes: Record<string, CodeSum>
@@ -229,6 +231,7 @@ export const emptySummary = (): Summary => ({
   store: null,
   memberList: null,
   colors: null,
+  features: null,
   joinMode: null,
   joins: null,
   codes: dict(),
@@ -550,6 +553,7 @@ export function buildSummary(
       store: F.store ?? null,
       memberList: F.memberList ?? null,
       colors: F.colors ?? null,
+      features: F.features ?? null,
       joinMode: F.joinMode ?? null,
       joins: F.joins ?? null,
       codes,

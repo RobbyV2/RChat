@@ -2175,6 +2175,10 @@ mod tests {
             crate::api::rich_embeds::Cards::none(),
             false,
             None,
+            &crate::api::access::switches::Switches::fixture(
+                &crate::api::Settings::cached(db).await,
+                &[],
+            ),
         )
         .await
         .expect("webhook post");

@@ -5,10 +5,11 @@ use super::access::Access;
 use super::calls::{finalize_call_log, relay_signal, still_on, voice_on};
 use super::protocol::{ClientMsg, Refused};
 
-use crate::api::access::{ws_channel_now, ws_guest_voice_channel};
+use crate::api::access::{switches::Switches, ws_channel_now, ws_guest_voice_channel};
 use crate::db::ChannelKind;
 use crate::hub::{Audio, Hub};
 use crate::state::AppState;
+use rchat_settings::features::Calls;
 
 /// Names of guests in voice rooms start with this. Usernames never contain `@`.
 pub(crate) const GUEST_PREFIX: &str = "@guest:";
@@ -51,8 +52,9 @@ pub(super) async fn guest_voice(
             deafened,
         } => {
             let settings = crate::api::Settings::cached(&state.db).await;
-            let on = voice_on(&settings)?;
-            let server = admit(state, access, channel_id).await?;
+            voice_on(&settings)?;
+            let (server, switches) = admit(state, access, channel_id).await?;
+            let on = switches.on::<Calls>()?;
             let ends = state
                 .hub
                 .guest_join_with(
@@ -144,7 +146,11 @@ pub(super) async fn guest_voice(
     }
 }
 
-async fn admit(state: &AppState, access: &Access, channel_id: i64) -> Result<String, Refused> {
+async fn admit(
+    state: &AppState,
+    access: &Access,
+    channel_id: i64,
+) -> Result<(String, Switches), Refused> {
     let gone = || Refused::from("Channel not found");
     let Some((server, _)) = ws_channel_now(&crate::ws::LAYER, &state.db, channel_id).await? else {
         return Err(gone());
@@ -167,14 +173,16 @@ async fn admit(state: &AppState, access: &Access, channel_id: i64) -> Result<Str
     if !channel.member_rights(&state.db).await?.view() {
         return Err(gone());
     }
-    let seated = crate::api::Settings::cached(&state.db)
-        .await
+    let settings = crate::api::Settings::cached(&state.db).await;
+    let seated = settings
         .guest_voice()
         .is_some_and(|on| channel.guest_seat(&on).is_ok());
     if !seated {
         return Err(GUESTS_NO_VOICE.into());
     }
-    Ok(server)
+    let switches = channel.switches(&settings);
+    switches.on::<Calls>()?;
+    Ok((server, switches))
 }
 
 /// Takes every guest out of the voice of `server`, whose option now keeps guests out.

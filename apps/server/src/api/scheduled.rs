@@ -368,11 +368,14 @@ struct Spot {
 
 /// Resolves `to` for `user` through the gate of sending, without slow mode, which applies when
 /// the message is sent.
-async fn gate(db: &Db, user: &User, to: SendTo) -> Result<Spot, ApiError> {
+async fn gate(db: &Db, user: &User, to: SendTo, settings: &Settings) -> Result<Spot, ApiError> {
     match to {
         SendTo::Channel(id) => {
             let channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
             channel.schedule_gate(db).await?;
+            channel
+                .switches(settings)
+                .on::<rchat_settings::features::ScheduledMessages>()?;
             Ok(Spot {
                 to,
                 server: Some(channel.server().name().to_string()),
@@ -386,6 +389,9 @@ async fn gate(db: &Db, user: &User, to: SendTo) -> Result<Spot, ApiError> {
             match root.thread_home()? {
                 ThreadHome::Channel(channel) => {
                     channel.schedule_gate(db).await?;
+                    channel
+                        .switches(settings)
+                        .on::<rchat_settings::features::ScheduledMessages>()?;
                     root.thread_start_gate(db, id).await?;
                     Ok(Spot {
                         to,
@@ -952,7 +958,7 @@ pub(crate) async fn create_at(
         (None, None, Some(id)) => SendTo::Thread(id),
         (_, _, _) => return Err(ApiError::invalid(ONE_PLACE, "place")),
     };
-    let spot = gate(db, user, to).await?;
+    let spot = gate(db, user, to, &settings).await?;
     check_reply(db, user, spot.to, reply_to).await?;
     if spot.channel_id.is_some() {
         check_profanity(db, ProfanityTarget::Messages, &content).await?;

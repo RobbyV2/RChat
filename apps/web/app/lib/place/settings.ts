@@ -5,6 +5,7 @@ import {
   ROOM_SECTIONS,
   ROOM_SECTION_TEXT,
   SERVER_SECTION_LABELS,
+  featureSearchRows,
   serverSettingsRows,
   serverSettingsSections,
 } from '../server_settings_sections'
@@ -61,7 +62,10 @@ const hosted = (account: AccountSession, server: string): PlaceSettings => {
 const ROOM: SettingsSection[] = ROOM_SECTIONS.map(id => ({
   id,
   label: ROOM_SECTION_TEXT[id].label,
-  rows: [{ section: id, id: `p2p_${id}`, ...ROOM_SECTION_TEXT[id] }],
+  rows: [
+    { section: id, id: `p2p_${id}`, ...ROOM_SECTION_TEXT[id] },
+    ...(id === 'features' ? featureSearchRows(id, true) : []),
+  ],
 }))
 
 const peer = (app: P2pApp, room: string): PlaceSettings => {

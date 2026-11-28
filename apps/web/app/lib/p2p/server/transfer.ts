@@ -142,6 +142,12 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     cur => cur.colors !== null
   ),
   once(
+    'features',
+    'features',
+    s => s.features,
+    cur => cur.features !== null
+  ),
+  once(
     'join_mode',
     'j',
     s => s.joinMode,

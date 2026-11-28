@@ -20,6 +20,7 @@ import type { PollTarget } from '../lib/polls_store'
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
 import type { PollKind, ShowResults } from '../lib/types'
+import { hostedSwitches } from '../lib/place/features'
 import { EmojiPicker } from './emoji_picker'
 import { Button, IconButton } from './controls'
 import { Row, Stack, Surface } from './layout'
@@ -79,7 +80,13 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
   const { inSession } = useAccount().lifetime
   const createPoll = useStore(s => s.createPoll)
   const schedulePoll = useStore(s => s.schedulePoll)
-  const canSchedule = useStore(s => s.settings.scheduled_messages)
+  const canSchedule = useStore(
+    s =>
+      hostedSwitches(
+        s,
+        target.kind !== 'dm' && s.view?.kind === 'channel' ? s.view.server : null
+      ).part('scheduled_messages') !== null
+  )
   const [later, setLater] = useState(false)
   const [d, setD] = useState<PollDraft>(emptyDraft)
   const [error, setError] = useState<string | null>(null)

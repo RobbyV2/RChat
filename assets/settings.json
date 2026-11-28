@@ -11,6 +11,7 @@
       "line": "Lets people sign in and sign up with a password.",
       "off": "No new passwords. Existing ones still work.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "AUTH_PASSWORD_LOGIN",
       "subject": {
@@ -29,6 +30,7 @@
       "line": "Lets people open servers without an account.",
       "off": "Guests can't read anything. Their pages show sign-in.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "GUESTS_ENABLED",
       "subject": {
@@ -47,8 +49,12 @@
       "line": "Lets servers allow messages from guests.",
       "off": "No server takes guest messages. Each keeps its choice for later.",
       "p2p": "no",
+      "p2p_site": false,
       "parent": "guests_enabled",
-      "server": "no",
+      "place": "members",
+      "server": {
+        "linked": "guest_chat_opt_in"
+      },
       "site": "GUEST_CHAT_ENABLED",
       "subject": {
         "one": "Guest text chat"
@@ -66,8 +72,12 @@
       "line": "Lets servers allow guests in voice channels.",
       "off": "No server takes guests in voice, and guests in calls leave. Each keeps its choice for later.",
       "p2p": "no",
+      "p2p_site": false,
       "parent": "guests_enabled",
-      "server": "no",
+      "place": "voice",
+      "server": {
+        "linked": "guest_voice_opt_in"
+      },
       "site": "GUEST_VOICE_ENABLED",
       "subject": {
         "one": "Guest voice"
@@ -85,6 +95,7 @@
       "line": "Lets people change their display name.",
       "off": "Display names stay as they are.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_DISPLAY_NAMES",
       "subject": {
@@ -102,6 +113,7 @@
       "label": "Onboarding",
       "line": "Shows new accounts a short tour.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_ONBOARDING",
       "subject": {
@@ -120,6 +132,7 @@
       "line": "Lets people set or reset a backup phrase.",
       "off": "Existing phrases still work.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_BACKUP_PHRASE",
       "subject": {
@@ -138,6 +151,7 @@
       "line": "Lets a server's owner let people who aren't members read it.",
       "off": "Only members read servers.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "PUBLIC_READING",
       "subject": {
@@ -156,6 +170,7 @@
       "line": "Lets people find servers by name.",
       "off": "Browsing and join suggestions are hidden. Servers stay reachable by name or invite.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "SERVER_SEARCH",
       "subject": {
@@ -174,6 +189,7 @@
       "line": "Lets people send friend requests.",
       "off": "New requests are refused. Pending ones can still be answered, and friends stay.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_FRIEND_REQUESTS",
       "subject": {
@@ -192,6 +208,7 @@
       "line": "Lets people upload files to this site.",
       "off": "Files already uploaded stay.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_FILE_UPLOADS",
       "subject": {
@@ -209,6 +226,7 @@
       "label": "P2P attachments",
       "line": "Files stay in the sender's browser, with no size limit.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "P2P_ATTACHMENTS",
       "subject": {
@@ -221,12 +239,40 @@
       "channel": "no",
       "dms": false,
       "group": "Messages and files",
+      "key": "attachments",
+      "keywords": ["attachments", "uploads"],
+      "label": "Files",
+      "line": "Attach files to messages.",
+      "off": "Nobody can attach files here. Files already posted stay until they expire.",
+      "p2p": {
+        "parts": ["att"]
+      },
+      "p2p_site": false,
+      "place": "files",
+      "server": {
+        "rows": true
+      },
+      "subject": {
+        "many": "Files"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Messages and files",
       "key": "asset_previews",
       "keywords": ["embeds"],
       "label": "Link previews",
       "line": "Shows a preview of links in messages.",
-      "p2p": "no",
-      "server": "no",
+      "off": "No previews are made for new messages. Existing ones stay.",
+      "p2p": "not_built",
+      "p2p_site": false,
+      "place": "files",
+      "server": {
+        "rows": true
+      },
       "site": "FEATURE_LINK_PREVIEWS",
       "subject": {
         "many": "Link previews"
@@ -243,6 +289,7 @@
       "label": "Outgoing webhooks",
       "line": "Lets server managers send events to URLs they choose.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "OUTGOING_WEBHOOKS",
       "subject": {
@@ -261,6 +308,7 @@
       "line": "Lets server managers post messages from other services.",
       "off": "None can be created and none post. Existing ones are kept.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_INCOMING_WEBHOOKS",
       "subject": {
@@ -278,8 +326,12 @@
       "label": "Calls",
       "line": "Voice channels and calls through this site.",
       "off": "Running calls end and nobody can start one. Voice channels stay. P2P calls follow Peer-to-peer.",
-      "p2p": "no",
-      "server": "no",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "place": "voice",
+      "server": {
+        "rows": true
+      },
       "site": "FEATURE_CALLS",
       "subject": {
         "many": "Calls"
@@ -296,6 +348,7 @@
       "label": "Media server",
       "line": "Sends calls through the media server when it runs.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_SFU",
       "subject": {
@@ -314,6 +367,7 @@
       "line": "Shows P2P servers and conversations in the app.",
       "off": "The app hides P2P. Data stays on devices.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_P2P",
       "subject": {
@@ -331,6 +385,7 @@
       "label": "P2P servers in search",
       "line": "Lets members list P2P servers in server search. Their names and descriptions are not checked or filtered here.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_P2P_LISTINGS",
       "subject": {
@@ -349,6 +404,7 @@
       "line": "Lets people store P2P backups here.",
       "off": "No new backups. Restores always work.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_P2P_BACKUP",
       "subject": {
@@ -366,6 +422,7 @@
       "label": "Server reports",
       "line": "Lets people report to a server's moderators.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_SERVER_REPORTS",
       "subject": {
@@ -383,6 +440,7 @@
       "label": "Instance reports",
       "line": "Lets people report to this site.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_INSTANCE_REPORTS",
       "subject": {
@@ -400,6 +458,7 @@
       "label": "Widgets",
       "line": "Lets servers embed their chat on other sites.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "WIDGETS",
       "subject": {
@@ -417,6 +476,7 @@
       "label": "Widget chat",
       "line": "Lets widget visitors send messages and quick join.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_WIDGET_CHAT",
       "subject": {
@@ -434,6 +494,7 @@
       "label": "Widget read links",
       "line": "Lets read-only widget links work.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_WIDGET_READ_LINKS",
       "subject": {
@@ -451,6 +512,7 @@
       "label": "Widget bridge",
       "line": "Serves widgets for P2P servers through a bridge.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "WIDGET_BRIDGE",
       "subject": {
@@ -468,6 +530,7 @@
       "label": "Encryption",
       "line": "Lets servers and DMs turn on end-to-end encryption.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "E2EE",
       "subject": {
@@ -485,6 +548,7 @@
       "label": "Encryption archive",
       "line": "Adds a compliance archive to new encrypted spaces.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "E2EE_COMPLIANCE",
       "subject": {
@@ -502,6 +566,7 @@
       "label": "Other instances in this site's app",
       "line": "Lets people add other instances in this site's web app. Other apps ignore it.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_CLIENT_OTHER_INSTANCES",
       "subject": {
@@ -518,8 +583,13 @@
       "keywords": [],
       "label": "Server profiles",
       "line": "Lets members set a name, avatar, banner and description per server.",
-      "p2p": "no",
-      "server": "no",
+      "off": "No server profiles show. Stored ones are kept.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "place": "members",
+      "server": {
+        "linked": "profiles_mode"
+      },
       "site": "FEATURE_SERVER_PROFILES",
       "subject": {
         "many": "Server profiles"
@@ -536,6 +606,7 @@
       "label": "Documentation",
       "line": "Serves the documentation at /docs.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_DOCS",
       "subject": {
@@ -552,8 +623,13 @@
       "keywords": [],
       "label": "Scheduled messages",
       "line": "Lets people schedule messages that this site sends for them later. Turning it off stops new ones; scheduled ones still send.",
-      "p2p": "no",
-      "server": "no",
+      "off": "Nobody can schedule new messages here. Waiting messages still send.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
       "site": "FEATURE_SCHEDULED_MESSAGES",
       "subject": {
         "many": "Scheduled messages"
@@ -570,6 +646,7 @@
       "label": "Interactive docs",
       "line": "Lets the docs run requests as the accounts people hold on this site.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_INTERACTIVE_DOCS",
       "subject": {
@@ -586,8 +663,13 @@
       "keywords": [],
       "label": "Member lists",
       "line": "Allow users to view server member lists. Turning this off hides member lists across all servers.",
-      "p2p": "no",
-      "server": "no",
+      "off": "Only moderators can see the member list.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "place": "members",
+      "server": {
+        "linked": "hide_members"
+      },
       "site": "FEATURE_MEMBER_LISTS",
       "subject": {
         "many": "Member lists"
@@ -604,6 +686,7 @@
       "label": "Profile pictures",
       "line": "Lets people upload a profile picture. Turning it off stops uploads and shows the built-in avatars.",
       "p2p": "no",
+      "p2p_site": false,
       "server": "no",
       "site": "FEATURE_PROFILE_PICTURES",
       "subject": {
@@ -621,6 +704,7 @@
       "label": "Animated pictures",
       "line": "Keeps the animation of an animated upload. Turning it off keeps and shows only the first frame.",
       "p2p": "no",
+      "p2p_site": false,
       "parent": "profile_pictures",
       "server": "no",
       "site": "FEATURE_ANIMATED_PROFILE_PICTURES",
@@ -638,8 +722,13 @@
       "keywords": ["gif", "giphy", "klipy"],
       "label": "GIF picker",
       "line": "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.",
-      "p2p": "no",
-      "server": "no",
+      "off": "The picker is hidden here. New GIF links stay as links.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "place": "files",
+      "server": {
+        "rows": true
+      },
       "site": "FEATURE_GIFS",
       "subject": {
         "one": "The GIF picker"

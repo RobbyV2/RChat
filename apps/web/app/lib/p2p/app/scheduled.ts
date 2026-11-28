@@ -3,6 +3,7 @@ import type { Attachment } from '../content'
 import type { P2pStore, ScheduledRecord } from '../db'
 import { DeviceSchedule, parseDraftKey, ScheduleError } from '../scheduled'
 import type { IdentityScope, P2pParts } from './scope'
+import { offHere, roomSwitches } from '../../place/features'
 import { time } from '../../platform/time'
 
 // Own messages looked at to find one a closed tab may have sent.
@@ -153,6 +154,15 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
       key: string,
       m: { body: string; reply?: string; at: number; draft?: string; att?: Attachment[] }
     ) {
+      const target = parseDraftKey(key)
+      if (target?.ch) {
+        const room = useP2p.getState().servers[target.room]
+        const off = offHere(
+          roomSwitches(room, scope.owner.store.getState().settings),
+          'scheduled_messages'
+        )
+        if (off) return off
+      }
       const { draft = m.body, ...row } = m
       const error = await attempt(sch => sch.add(key, row))
       if (error || !scope.current()) return error

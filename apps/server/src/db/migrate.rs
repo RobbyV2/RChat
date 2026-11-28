@@ -383,7 +383,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 82: invite link codes kept for their makers, sealed while a key seals secrets, and the
 /// channel a link lands in (`server_passwords.link_code`, `link_code_sealed`, `channel_id`).
 /// 83: paused invites (`servers.joins_paused_at`, `joins_paused_until`).
-pub const SCHEMA_VERSION: i64 = 83;
+/// 84: features turned on or off per server (`server_features`).
+pub const SCHEMA_VERSION: i64 = 84;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -436,6 +437,9 @@ pub(super) const LINK_CODES_VERSION: i64 = 82;
 /// The schema version that keeps paused invites.
 #[cfg(test)]
 pub(super) const JOINS_PAUSED_VERSION: i64 = 83;
+/// The schema version that adds server feature choices.
+#[cfg(test)]
+pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
 pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 26] {

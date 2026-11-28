@@ -1,9 +1,10 @@
 // One feature switch of the registry (`crates/settings` features), as `registry.gen.ts` lists
 // them.
 
-// A level servers or channels have: choices stored per place with their default, or storage of
-// the place's own read as the choice.
-export type FeatureLevel = { rows: boolean } | { linked: string } | null
+// A level servers or channels have: its choice where a place makes none, and the storage of the
+// place's own read as the choice (`profiles_mode`, the guest opt-ins), or null for choices stored
+// per place.
+export type FeatureLevel = { default: boolean; linked: string | null } | null
 
 // What the feature means in P2P: nothing, the device's own app, parts of others' events, or not
 // built for P2P yet.
@@ -33,4 +34,6 @@ export interface FeatureItem<K extends string = string> {
   place: string | null
   keywords: readonly string[]
   p2p: FeatureP2p
+  // The device's own site switch also governs its own use in P2P rooms and conversations.
+  p2pSite: boolean
 }

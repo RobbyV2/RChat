@@ -151,22 +151,25 @@ function Row({
 }) {
   const place = usePlace()
   const mask = useMask(own)
-  const { connected, seats } = useLive(voice.channel(channel.key))
+  const { connected, seats, off } = useLive(voice.channel(channel.key))
   const can = useChannelCan(
     place,
     place?.kind === 'hostedServer' ? Number(channel.key) : channel.key
   )
-  const locked = !connected && !can.connect
+  const why = connected ? null : (off ?? (can.connect ? null : NO_CONNECT))
+  const locked = why !== null
   const count = seats.length
   return (
     <div data-drag-box className="flex flex-col rounded-lg">
       <SideRow
         data-voice-channel={channel.name}
-        title={locked ? NO_CONNECT : connected ? 'Open voice channel' : 'Join voice channel'}
+        title={
+          why !== null ? notAName(why) : connected ? 'Open voice channel' : 'Join voice channel'
+        }
         label={notAName(
           `${connected ? 'Open' : 'Join'} voice channel ${mask(channel.name)}${
             count ? `, ${count} connected` : ''
-          }${locked ? `. ${NO_CONNECT}` : ''}`
+          }${why !== null ? `. ${why}` : ''}`
         )}
         aria-disabled={locked || undefined}
         onClick={() => {

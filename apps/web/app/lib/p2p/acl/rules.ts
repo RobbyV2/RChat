@@ -892,6 +892,12 @@ export const memberListOk = aboutOk
 // own at display, a malformed one as unset.
 export const colorsOk = aboutOk
 
+// features (the room's feature choices, `{ sw: { [key]: boolean } }`) is a register on the
+// role_meta pattern: admitted, cut and live by the generic rule, with its Authority read only at
+// display. A write counts when its author, in St(w), is an owner or holds Manage server and its
+// `sw` is well formed (`switchMap`); a malformed one is not read and strikes nobody.
+export const featuresOk = aboutOk
+
 // join_mode (how people join, with the room's password) is a register on the role_meta pattern:
 // admitted, cut and live by the generic rule, with its Authority read only at display. A write
 // counts when its author, in St(w), is an owner or holds Manage server. Each field is read on its

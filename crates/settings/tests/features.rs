@@ -32,6 +32,7 @@ fn every_item_keeps_the_rules_of_the_registry() {
             keywords,
             p2p,
             before: _,
+            p2p_site,
         } = **f;
         assert!(keys.insert(key), "{key} twice");
         assert!(
@@ -67,14 +68,7 @@ fn every_item_keeps_the_rules_of_the_registry() {
         );
         if let Some(parent) = parent {
             assert!(by_key(parent.key).is_some(), "{key}: parent registered");
-            assert!(
-                !server.exists() || parent.server.exists(),
-                "{key}: within parent"
-            );
-            assert!(
-                !channel.exists() || parent.channel.exists(),
-                "{key}: within parent"
-            );
+            assert!(parent.parent.is_none(), "{key}: one level of parents");
         }
         assert!(GROUPS.contains(&site_group), "{key}: {site_group}");
         let noun = match subject {
@@ -88,6 +82,10 @@ fn every_item_keeps_the_rules_of_the_registry() {
         {
             assert!(!text.is_empty() && plain(text), "{key}: {text:?}");
         }
+        assert!(
+            !p2p_site || site.is_some(),
+            "{key}: a P2P site rule needs a site switch"
+        );
         if let P2p::Parts(parts) = p2p {
             assert!(!parts.is_empty(), "{key}");
         }

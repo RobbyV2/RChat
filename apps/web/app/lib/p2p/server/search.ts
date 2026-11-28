@@ -1,3 +1,4 @@
+import { registeredSwitches } from '../../features/parts'
 import { bit, hasBit } from '../../perms'
 import { RULES_NEXT, rulesOf } from '../acl/rules'
 import type { PackedRec } from '../acl_room'
@@ -181,6 +182,7 @@ export function voiceAllowed(
   if (!cx.isVoiceChannel(room, ch) || cx.myMembership(room) !== 'join') return false
   if (ik !== cx.me && cx.may(room, ik) !== 'full') return false
   const s = cx.sumOf(room)
+  if (!registeredSwitches(s.features).part('calls')) return false
   if (rulesOf(s.rules) >= RULES_NEXT && !hasBit(channelMaskOf(s, ik, ch), bit('Connect')))
     return false
   const rt = cx.ensureRt(room)

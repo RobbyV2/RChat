@@ -346,6 +346,7 @@ export interface Carried {
   settings: AclContent | null
   memberList?: AclContent | null
   colors?: AclContent | null
+  features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null
   // The `profile_mode`, `about` and `store` registers as written, the resets of members' room

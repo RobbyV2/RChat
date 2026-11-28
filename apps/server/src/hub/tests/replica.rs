@@ -803,6 +803,7 @@ fn indexes_follow_every_op() {
                     icon_kind: Default::default(),
                     icon_image: None,
                     joins_paused: None,
+                    features: Vec::new(),
                 },
             },
         },
@@ -1570,6 +1571,7 @@ fn renamed(old_name: &str, name: &str) -> Op {
                 icon_kind: Default::default(),
                 icon_image: None,
                 joins_paused: None,
+                features: Vec::new(),
             },
         },
     }

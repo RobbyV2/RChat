@@ -1,5 +1,7 @@
 import { removedCardKey } from '../content'
 import type { ProofHeader } from './admit'
+import { offPart, partsOf, roomSwitches } from '../../features/parts'
+import { resolvedChoices } from '../../features/register'
 import type { AclState } from './cache'
 import { CauseView, Mono, type Anchor, type FastEval } from './eval'
 import type { EvalResult } from './facts'
@@ -48,6 +50,7 @@ export type Hidden =
   | { why: 'wipe'; by: string }
   | { why: 'redacted'; by: string }
   | { why: 'slow' }
+  | { why: 'off'; key: string }
 
 // An evidence pair against one device, across both layers (E1, E2, E3), with the fork point
 // it gives (`f`), as a proof carries it.
@@ -328,7 +331,18 @@ export class ContentView {
     const r = this.redactedBy(m)
     if (r) return { why: 'redacted', by: r.id }
     if (this.slowed(m)) return { why: 'slow' }
+    const off = this.offPart(m)
+    if (off) return { why: 'off', key: off }
     return null
+  }
+
+  // Features (a display rule): an event with a part whose feature its room had turned off in
+  // St(m) is hidden. Content written before the room turned it off, or concurrent with that,
+  // shows.
+  private offPart(m: ContentEv): string | null {
+    if (!m.c || partsOf(m.t, m.c).length === 0) return null
+    const F = this.stateOf(m).facts
+    return offPart(m.t, m.c, roomSwitches(resolvedChoices(F.features)))?.key ?? null
   }
 
   // The time of P's latest held message in `ch` that counts for slow mode (not hidden for its

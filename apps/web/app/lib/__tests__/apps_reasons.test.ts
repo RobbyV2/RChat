@@ -30,6 +30,7 @@ const KINDS: Record<ReasonKind, true> = {
   off_site: true,
   off_account: true,
   off_server: true,
+  off_channel: true,
   off_app: true,
   limit: true,
   capacity: true,

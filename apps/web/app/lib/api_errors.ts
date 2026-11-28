@@ -1,3 +1,4 @@
+import { featureItem } from './features/switches'
 import { ADMIN_ROWS, BRAND_ROWS } from './admin/rows.gen'
 import { ApiError } from './api'
 import type { ApiErrorBody, ReasonKind } from './api/gen'
@@ -147,10 +148,11 @@ export const controlLabel = (control: string | null): string | null => {
 const again = (wait: number | null) =>
   wait === null ? 'Try again in a moment.' : `Try again in ${waitText(wait)}.`
 
-const OFF: Record<'off_site' | 'off_account' | 'off_server' | 'off_app', string> = {
+const OFF: Record<'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app', string> = {
   off_site: 'on this site',
   off_account: 'for your account',
   off_server: 'in this server',
+  off_channel: 'in this channel',
   off_app: 'for this app',
 }
 
@@ -182,11 +184,14 @@ export const refusalView = (r: Refusal): RefusalView => {
     case 'off_site':
     case 'off_account':
     case 'off_server':
+    case 'off_channel':
     case 'off_app':
       return {
         ...base,
         where: 'control',
-        line: `${thing ?? 'This'} is turned off ${OFF[r.kind]}.`,
+        line: featureItem(r.control ?? '')
+          ? `${r.message.replace(/\.$/, '')}.`
+          : `${thing ?? 'This'} is turned off ${OFF[r.kind]}.`,
       }
     case 'perm':
       return { ...base, where: 'control', line: 'You do not have permission to do that here.' }

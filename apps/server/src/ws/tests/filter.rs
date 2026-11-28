@@ -249,6 +249,7 @@ fn self_grants_are_recognized() {
             icon_kind: Default::default(),
             icon_image: None,
             joins_paused: None,
+            features: Vec::new(),
         },
     };
     assert_eq!(

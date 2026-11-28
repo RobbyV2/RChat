@@ -162,6 +162,7 @@
     "setAbout",
     "setCategoryOverwrite",
     "setColors",
+    "setFeatures",
     "setHistory",
     "setJoinMode",
     "setJoinsPause",

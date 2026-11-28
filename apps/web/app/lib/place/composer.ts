@@ -1,4 +1,5 @@
 import type { RChatState } from '../store_types'
+import { hostedSwitches, roomSwitches } from './features'
 import type { AccountSession } from '../client/session'
 import { limitsOf } from '../instance_limits'
 import { chatKey, chatScope, threadKey, threadScope } from '../p2p/app/store'
@@ -207,6 +208,8 @@ export interface EmbedsState {
   held: readonly RichEmbed[]
   // Whether embeds can be added here.
   can: boolean
+  // Whether a GIF can be picked here.
+  gifs: boolean
 }
 
 const NO_EMBEDS: readonly RichEmbed[] = []
@@ -583,10 +586,11 @@ const hosted = (account: AccountSession): Composer => {
             s.settings.p2p_attachments,
             limitsOf(s.instance).upload_bytes,
             server === null || channelCan(s, server, channel).attach,
+            hostedSwitches(s, server).part('attachments') !== null,
           ] as const
         },
-        ([pending, textOnly, uploads, p2p, max, may]): FilesState => ({
-          add: !textOnly && (uploads || p2p) && may ? 'one' : null,
+        ([pending, textOnly, uploads, p2p, max, may, files]): FilesState => ({
+          add: !textOnly && (uploads || p2p) && may && files ? 'one' : null,
           held:
             pending && !textOnly
               ? [
@@ -619,9 +623,10 @@ const hosted = (account: AccountSession): Composer => {
             held.get(key),
             !textOnlyDestination(s, key) &&
               (server === null || channelCan(s, server, channelOf(s)).embed),
+            hostedSwitches(s, server).part('gifs') !== null,
           ] as const
         },
-        ([list, can]): EmbedsState => ({ held: list, can })
+        ([list, can, gifs]): EmbedsState => ({ held: list, can, gifs: can && gifs })
       )
     const getEmbeds = embeds(false)
     const onKey = (run: (key: string) => void) => {
@@ -875,7 +880,10 @@ const hosted = (account: AccountSession): Composer => {
               held.get(key).length > 0,
             files: !!st.pending[key],
             tooLong: charCount(text) > max,
-            on: st.settings.scheduled_messages,
+            on:
+              hostedSwitches(st, st.view?.kind === 'channel' ? st.view.server : null).part(
+                'scheduled_messages'
+              ) !== null,
             cap: limitsOf(st.instance).scheduled_per_account,
             waiting: st.scheduled.counts?.waiting ?? 0,
           }),
@@ -1118,10 +1126,11 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             (v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) ||
               !(mask === null || canOf(mask).attach),
             !site.asset_uploads && !site.p2p_attachments,
+            place.kind === 'p2pRoom' && roomSwitches(v, site).part('attachments') === null,
           ] as const
         },
-        ([attaching, noFiles, siteTextOnly]): FilesState => ({
-          add: noFiles || siteTextOnly ? null : 'many',
+        ([attaching, noFiles, siteTextOnly, filesOff]): FilesState => ({
+          add: noFiles || siteTextOnly || filesOff ? null : 'many',
           held: attaching?.length
             ? attaching.map(p => ({
                 id: String(p.id),
@@ -1153,9 +1162,13 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             cardsHeld.get(key),
             !(v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) &&
               (mask === null || canOf(mask).embed),
+            roomSwitches(
+              place.kind === 'p2pRoom' ? v : null,
+              place.account.store.getState().settings
+            ).part('gifs') !== null,
           ] as const
         },
-        ([cards, can]): EmbedsState => ({ held: cards, can })
+        ([cards, can, gifs]): EmbedsState => ({ held: cards, can, gifs: can && gifs })
       )
     const getEmbeds = embeds(false)
     const onFile = (id: string, run: (key: string, id: number) => void) => {
@@ -1364,7 +1377,12 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
               cardsHeld.get(key).length > 0,
             files: (st.attaching[key]?.length ?? 0) > 0,
             tooLong: charCount(text) > max || bodyTooLong(text),
-            on: app.p2pScheduled.here(),
+            on:
+              app.p2pScheduled.here() &&
+              (place.kind === 'p2pDm' ||
+                roomSwitches(st.servers[room], place.account.store.getState().settings).part(
+                  'scheduled_messages'
+                ) !== null),
             cap: 0,
             waiting: 0,
           }),

@@ -1,11 +1,13 @@
 import { parseProfileChoices, parseProfileLevel } from './profile_choice'
 import type { PublicSettings } from './api/gen'
-import { BEFORE_SWITCHES, FEATURE_KEYS, type FeatureKey } from './features/registry.gen'
+import { BEFORE_SWITCHES, FEATURES, type FeatureKey } from './features/registry.gen'
 import type { DmCreation, Registration, ServerCreation, ServerJoining, SiteSettings } from './types'
 
 // The site-wide feature switches (`GET /api/settings`), each a plain on or off, and how each
 // reads on an older instance that sends none, come from the registry.
-export { FEATURE_KEYS, type FeatureKey } from './features/registry.gen'
+export type { FeatureKey } from './features/registry.gen'
+// The site's setting keys. The full registry also contains choices made only by places.
+export const FEATURE_KEYS = FEATURES.filter(f => f.site !== null).map(f => f.key)
 
 const registrationOf = (value: unknown): Registration => {
   if (typeof value !== 'string') return 'open'

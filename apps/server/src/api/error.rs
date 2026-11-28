@@ -27,6 +27,8 @@ pub enum ReasonKind {
     OffAccount,
     /// Turned off in this server by its owner or staff. `control` is the server's setting.
     OffServer,
+    /// Turned off in this channel by its managers or the server's. `control` is the feature.
+    OffChannel,
     /// Turned off for this app by its author or the server's owner. `control` is the setting.
     OffApp,
     /// An app's own rule or action refused. `error` is the app's message.
@@ -317,6 +319,11 @@ impl ApiError {
     /// open that server.
     pub fn off_server(status: StatusCode, error: impl Into<String>, control: &str) -> ApiError {
         ApiError::because(status, error, Reason::by(ReasonKind::OffServer, control))
+    }
+
+    /// Refused because the feature `control` is turned off in this channel.
+    pub fn off_channel(status: StatusCode, error: impl Into<String>, control: &str) -> ApiError {
+        ApiError::because(status, error, Reason::by(ReasonKind::OffChannel, control))
     }
 
     /// Refused because the setting `control` is off for this app.
@@ -663,6 +670,10 @@ mod tests {
                 "off_account",
             ),
             (ApiError::off_server(forbidden, "a", "calls"), "off_server"),
+            (
+                ApiError::off_channel(forbidden, "a", "calls"),
+                "off_channel",
+            ),
             (ApiError::off_app(forbidden, "a", "calls"), "off_app"),
             (ApiError::app(forbidden, "a"), "app"),
             (
@@ -704,6 +715,7 @@ mod tests {
                 ReasonKind::OffSite
                     | ReasonKind::OffAccount
                     | ReasonKind::OffServer
+                    | ReasonKind::OffChannel
                     | ReasonKind::OffApp
                     | ReasonKind::Limit
                     | ReasonKind::Capacity
@@ -742,6 +754,7 @@ mod tests {
                 ReasonKind::OffSite
                 | ReasonKind::OffAccount
                 | ReasonKind::OffServer
+                | ReasonKind::OffChannel
                 | ReasonKind::OffApp
                 | ReasonKind::App
                 | ReasonKind::Limit
@@ -758,7 +771,7 @@ mod tests {
         }
         kinds.sort();
         kinds.dedup();
-        assert_eq!(kinds.len(), 17);
+        assert_eq!(kinds.len(), 18);
     }
 
     #[test]

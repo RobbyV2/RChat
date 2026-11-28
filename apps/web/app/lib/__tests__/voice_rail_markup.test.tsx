@@ -82,6 +82,7 @@ const room = (id: string, people: number, sensitive?: true) =>
     about: { text: null, icon: 'letter' },
     color: null,
     colors: { banner: null, name: null },
+    features: {},
     voice: {
       vc: Array.from({ length: people }, (_, i) => ({
         ik: `k${i}`,

@@ -24,7 +24,7 @@ use crate::limits::Limits;
 use crate::limits::bucket::{self, Keyed};
 use crate::net_guard::Policy;
 use crate::state::AppState;
-use rchat_settings::features::AssetPreviews;
+use rchat_settings::features::{AssetPreviews, Gifs};
 
 /// Largest preview image the server fetches and serves.
 pub(crate) const IMAGE_MAX: usize = 5 * 1024 * 1024;
@@ -436,12 +436,18 @@ async fn remembered(
 
 /// Where a shown preview's image comes from: `None` when the message has no such preview, it
 /// or its image was removed, or its link is only inside a spoiler.
-async fn source_of(db: &Db, message_id: i64, ord: i64) -> sqlx::Result<Option<String>> {
+async fn source_of(
+    db: &Db,
+    message_id: i64,
+    ord: i64,
+    gifs: Option<On<'_, Gifs>>,
+) -> sqlx::Result<Option<String>> {
     let row = sqlx::query(
-        "SELECT me.url, e.image_url, m.content, m.channel_id, m.dm_id, m.author, m.body FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.message_id = $1 AND me.ord = $2 AND me.removed = 0 AND me.banner_removed = 0",
+        "SELECT me.url, e.image_url, m.content, m.channel_id, m.dm_id, m.author, m.body FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.message_id = $1 AND me.ord = $2 AND me.removed = 0 AND me.banner_removed = 0 AND (CAST($3 AS BIGINT) != 0 OR COALESCE(e.media_kind, '') <> 'gif')",
     )
     .bind(message_id)
     .bind(ord)
+    .bind(i64::from(gifs.is_some()))
     .fetch_optional(db)
     .await?;
     let Some(r) = row else {
@@ -497,7 +503,7 @@ pub(crate) async fn serve(
             true => e,
             false => not_found(),
         })?;
-    let source = source_of(db, message_id, ord)
+    let source = source_of(db, message_id, ord, switches.part::<Gifs>())
         .await?
         .ok_or_else(not_found)?;
     let (mime, size) = image(&previews, db, &state.limits, &source, policy)

@@ -1467,18 +1467,20 @@ export const MarkdownMessage = memo(function MarkdownMessage({
     (key: string, ok: boolean) => setRemoteOk(m => (m[key] === ok ? m : { ...m, [key]: ok })),
     []
   )
-  const pictureOnly = previews && chat.fetches && !edited && pictureLinkOnly(content, embeds)
+  const gifs = useStore(s => s.settings.gifs)
   const links = useMemo(
     () =>
       embeds.filter(e => {
+        if (e.media_kind === 'gif' && !gifs) return false
         if (hidden.includes(e.url)) return false
         if (local.some(origin => parseInvite(e.url, origin) !== null)) return false
         if (parseMessageLink(e.url, local)) return false
         const remote = parseInviteAt(e.url, 'http://invalid')
         return !(remote && remoteOk[remoteKey(remote)])
       }),
-    [embeds, local, remoteOk, hidden]
+    [embeds, local, remoteOk, hidden, gifs]
   )
+  const pictureOnly = previews && chat.fetches && !edited && pictureLinkOnly(content, links)
   return (
     <OwnLinks.Provider value={own}>
       <div className="min-w-0 text-message break-words">

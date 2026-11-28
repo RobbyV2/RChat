@@ -30,6 +30,7 @@ const seat = (world: ContractWorld, calls: unknown[][], reader = false) => {
       color: null,
       about: { text: 'by the sea', icon: 'letter' },
       colors: { banner: null, name: null },
+      features: {},
       owners: [],
       members: [],
     } as unknown as ServerView

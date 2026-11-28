@@ -53,6 +53,7 @@ import type { ServerCtx } from './context'
 import { p2pAbout } from '../../server_about'
 import { parseP2pMemberList } from '../../member_list'
 import { parseRoomColors } from '../../server_colors'
+import { resolvedChoices } from '../../features/register'
 import { parseRoomJoin } from '../../join_modes'
 import { parseRoomPause } from '../../invite_rules'
 import {
@@ -232,6 +233,7 @@ export function serverView(
     about: p2pAbout(s.about),
     memberList: parseP2pMemberList(s.memberList),
     colors: parseRoomColors(s.colors),
+    features: resolvedChoices(s.features) ?? {},
     join: parseRoomJoin(s.joinMode),
     pause: parseRoomPause(s.joins),
     me,

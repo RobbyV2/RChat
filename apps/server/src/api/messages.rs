@@ -45,7 +45,7 @@ use crate::limits::shared::Rate;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
 use rchat_perms::masks;
-use rchat_settings::features::{AssetUploads, P2pAttachments};
+use rchat_settings::features::{self as fs, AssetUploads, P2pAttachments};
 
 pub(crate) use crate::db::messages::COLS;
 /// Top-level messages of a DM.
@@ -1142,7 +1142,7 @@ pub(crate) async fn recent_channel_messages(
 /// server charged for a time longer than the default.
 async fn claim_media(
     db: &Db,
-    _uploads: &On<'_, AssetUploads>,
+    _on: (&On<'_, fs::Attachments>, &On<'_, AssetUploads>),
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     id: &str,
     username: &str,
@@ -1231,22 +1231,42 @@ fn attachments_off(what: &str) -> ApiError {
 
 /// The attachments the instance takes: server files need uploads on, P2P files need P2P
 /// attachments on; with both off nothing but text is accepted.
-type Attachable<'a> = (Option<On<'a, AssetUploads>>, Option<On<'a, P2pAttachments>>);
+enum Attachment<'a> {
+    None,
+    Server(String, On<'a, fs::Attachments>, On<'a, AssetUploads>),
+    Peer(
+        P2pAttachment,
+        On<'a, fs::Attachments>,
+        On<'a, P2pAttachments>,
+    ),
+}
 
-fn attachments_allowed<'a>(
-    switches: &'a Switches,
-    server: bool,
-    p2p: bool,
-) -> Result<Attachable<'a>, ApiError> {
-    let (uploads, files) = (
-        switches.part::<AssetUploads>(),
-        switches.part::<P2pAttachments>(),
-    );
-    match (server || p2p, uploads.is_none() && files.is_none()) {
-        (true, true) => Err(attachments_off("Attachments")),
-        (_, _) if server && uploads.is_none() => Err(attachments_off("File uploads")),
-        (_, _) if p2p && files.is_none() => Err(attachments_off("P2P attachments")),
-        (_, _) => Ok((uploads, files)),
+fn attachments_allowed(
+    switches: &Switches,
+    server: Option<String>,
+    peer: Option<P2pAttachment>,
+) -> Result<Attachment<'_>, ApiError> {
+    let uploads = switches.part::<AssetUploads>();
+    let files = switches.part::<P2pAttachments>();
+    match (server, peer) {
+        (None, None) => Ok(Attachment::None),
+        _ if uploads.is_none() && files.is_none() => Err(attachments_off("Attachments")),
+        (Some(_), _) if uploads.is_none() => Err(attachments_off("File uploads")),
+        (_, Some(_)) if files.is_none() => Err(attachments_off("P2P attachments")),
+        (Some(_), Some(_)) => Err(ApiError::invalid(
+            "Choose server or P2P attachment, not both",
+            "media_id",
+        )),
+        (Some(id), None) => Ok(Attachment::Server(
+            id,
+            switches.on::<fs::Attachments>()?,
+            uploads.ok_or_else(|| attachments_off("File uploads"))?,
+        )),
+        (None, Some(file)) => Ok(Attachment::Peer(
+            file,
+            switches.on::<fs::Attachments>()?,
+            files.ok_or_else(|| attachments_off("P2P attachments"))?,
+        )),
     }
 }
 
@@ -1258,7 +1278,7 @@ fn valid_sha256(hash: &str) -> bool {
 /// never stand in as a reference to someone else's upload, nor a P2P file another user hosts,
 /// so nobody can post their own bytes under someone else's attachment id.
 async fn p2p_media(
-    _p2p: &On<'_, P2pAttachments>,
+    _on: (&On<'_, fs::Attachments>, &On<'_, P2pAttachments>),
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     p2p: P2pAttachment,
     user: &User,
@@ -1434,6 +1454,7 @@ pub(crate) async fn insert_message(
     cards: Cards,
     plain: bool,
     claim: Option<&crate::api::scheduled::Claim>,
+    switches: &Switches,
 ) -> Result<Message, ApiError> {
     let SendReq {
         content: _,
@@ -1469,30 +1490,23 @@ pub(crate) async fn insert_message(
     };
     check_len(&content, state.limits.message_max_chars, "Message")?;
     let spoiler = media_spoiler.unwrap_or(false);
-    let switches = Switches::site(&settings);
-    let (uploads, files) = attachments_allowed(&switches, media_id.is_some(), p2p.is_some())?;
+    let attachment = attachments_allowed(switches, media_id, p2p)?;
     let (mut tx, text_only, writer) = begin_message_write(
         db,
         channel_id,
         dm_id,
-        media_id.is_some() || p2p.is_some() || poll.is_some() || !cards.is_empty(),
+        !matches!(attachment, Attachment::None) || poll.is_some() || !cards.is_empty(),
     )
     .await?;
-    let no_previews = text_only || plain;
-    let media = match (&media_id, p2p) {
-        (Some(_), Some(_)) => {
-            return Err(ApiError::invalid(
-                "Choose server or P2P attachment, not both",
-                "media_id",
-            ));
-        }
-        (Some(id), None) => {
+    let no_previews = text_only || plain || switches.part::<fs::AssetPreviews>().is_none();
+    let media = match attachment {
+        Attachment::Server(id, on, uploads) => {
             let keep = match channel_id {
                 Some(channel) => {
                     crate::api::upload_expiry::keep_in(
                         &mut tx,
                         channel,
-                        id,
+                        &id,
                         settings.upload_expiry_max_days,
                         crate::api::upload_expiry::KeptLimits::of(&state.limits),
                     )
@@ -1500,18 +1514,23 @@ pub(crate) async fn insert_message(
                 }
                 None => crate::api::upload_expiry::Keep::default(),
             };
-            let uploads = uploads
-                .as_ref()
-                .ok_or_else(|| attachments_off("File uploads"))?;
-            Some(claim_media(db, uploads, &mut tx, id, &user.username, spoiler, &keep).await?)
+            Some(
+                claim_media(
+                    db,
+                    (&on, &uploads),
+                    &mut tx,
+                    &id,
+                    &user.username,
+                    spoiler,
+                    &keep,
+                )
+                .await?,
+            )
         }
-        (None, Some(p2p)) => {
-            let files = files
-                .as_ref()
-                .ok_or_else(|| attachments_off("P2P attachments"))?;
-            Some(p2p_media(files, &mut tx, p2p, user, spoiler).await?)
+        Attachment::Peer(file, on, files) => {
+            Some(p2p_media((&on, &files), &mut tx, file, user, spoiler).await?)
         }
-        (None, None) => None,
+        Attachment::None => None,
     };
     // P2P files are never checked by the instance filter, even when offered in a channel.
     if let (Some(_), Some(media)) = (channel_id, &media)
@@ -1902,8 +1921,9 @@ async fn insert_forward(
     thread_root_id: Option<i64>,
     user: &User,
     fwd: Forwarded,
-    plain: bool,
+    preview: (bool, Option<On<'_, fs::Gifs>>),
 ) -> Result<(Message, bool), ApiError> {
+    let (plain, gifs) = preview;
     let db = &state.db;
     let Forwarded {
         id: source_id,
@@ -2002,10 +2022,11 @@ async fn insert_forward(
         let record = writer.message(id, &user.username, &parts);
         crate::api::seal::set_body(&mut tx, "messages", "id", id, record).await?;
     }
-    let previews = sqlx::query("INSERT INTO message_embeds(message_id, ord, url, banner_removed, removed) SELECT $1, ord, url, banner_removed, removed FROM message_embeds WHERE message_id = $2 AND CAST($3 AS BIGINT) = 0")
+    let previews = sqlx::query("INSERT INTO message_embeds(message_id, ord, url, banner_removed, removed) SELECT $1, ord, url, banner_removed, removed FROM message_embeds WHERE message_id = $2 AND CAST($3 AS BIGINT) = 0 AND (CAST($4 AS BIGINT) != 0 OR NOT EXISTS (SELECT 1 FROM embeds e WHERE e.url = message_embeds.url AND e.media_kind = 'gif'))")
         .bind(id)
         .bind(source_id)
         .bind(i64::from(text_only))
+        .bind(i64::from(gifs.is_some()))
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -2146,16 +2167,34 @@ async fn deliver(
         PingScope::Dm(_) => None,
     };
     let lacks = |bits| rights.is_some_and(|held| !held.holds(bits));
-    let plain = lacks(held::EMBED);
+    let settings = Settings::cached(db).await;
+    let switches = match &dest {
+        Dest::Channel(right) => right.channel().switches(&settings),
+        Dest::Thread(right) => right.channel().switches(&settings),
+        Dest::Dm(write) | Dest::DmThread(write, _) => write.switches(&settings),
+    };
+    let plain = lacks(held::EMBED) || switches.part::<fs::AssetPreviews>().is_none();
     let (message, quote, previews) = match req.forward_of {
         Some(source) => {
             let fwd = forwarded(db, user, source, server.as_deref(), req.show_source).await?;
-            let fwd = match lacks(held::ATTACH) {
-                true => fwd.without_file(),
-                false => fwd,
+            if fwd.media.is_some() {
+                switches.on::<fs::Attachments>()?;
+            }
+            let fwd = if lacks(held::ATTACH) {
+                fwd.without_file()
+            } else {
+                fwd
             };
-            let (message, previews) =
-                insert_forward(state, channel_id, dm_id, thread_root_id, user, fwd, plain).await?;
+            let (message, previews) = insert_forward(
+                state,
+                channel_id,
+                dm_id,
+                thread_root_id,
+                user,
+                fwd,
+                (plain, switches.part::<fs::Gifs>()),
+            )
+            .await?;
             (message, None, previews)
         }
         None => {
@@ -2179,7 +2218,6 @@ async fn deliver(
                 }
                 (_, _) => Vec::new(),
             };
-            let settings = Settings::cached(db).await;
             let cards = Cards::member(std::mem::take(&mut req.embeds), rights.as_ref(), &settings)?;
             let content = std::mem::take(&mut req.content);
             let text = match &dest {
@@ -2200,6 +2238,7 @@ async fn deliver(
                 cards,
                 plain,
                 claim,
+                &switches,
             )
             .await?;
             (message, quote, false)
@@ -2215,8 +2254,8 @@ async fn deliver(
             channel_id,
             dm_id,
             dm_users.clone(),
-            message.id,
-            &message.content,
+            (message.id, &message.content),
+            switches.part::<fs::Gifs>(),
         );
     }
     if let (None, PingScope::Channel(channel)) = (&message.forward, &scope) {
@@ -2711,7 +2750,7 @@ async fn read_channel_page(
 /// channel. With `mention_reply` (default), its author gets one `reply` ping instead. With
 /// `forward_of`, the message is a copy of a message you can read (see `SendReq`). Forwards never
 /// ping. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/channels/{id}/messages", tag = "Messages", params(("id" = i64, Path, description = "Channel id")), request_body = SendReq, responses((status = 200, description = "The posted message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "Blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), voice channel, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the channel's server, no permission to send in the channel (or to attach files, create polls or start a thread there, for a message that does), or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such channel, a channel you cannot see, or one in a server you have no access to (password-protected without access, or banned); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/channels/{id}/messages", tag = "Messages", params(("id" = i64, Path, description = "Channel id")), request_body = SendReq, responses((status = 200, description = "The posted message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "Blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), voice channel, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the channel's server, no permission to send in the channel (or to attach files, create polls or start a thread there, for a message that does), or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the channel's server (`Files are turned off in this server`, reason `off_server`, control `attachments`)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such channel, a channel you cannot see, or one in a server you have no access to (password-protected without access, or banned); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_channel_message(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -2779,7 +2818,7 @@ pub(crate) async fn thread_messages(
 /// reply of the thread. With `mention_reply` (default), its author gets a `reply` ping instead of
 /// a mention ping. With `forward_of`, the reply is a copy of a message you can read (see
 /// `SendReq`) and pings nobody. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/messages/{id}/thread", tag = "Threads", params(("id" = i64, Path, description = "Id of the thread's root message")), request_body = SendReq, responses((status = 200, description = "The posted thread reply; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "The root is itself a reply, a call log or a notice (`Threads only start on top-level messages`), blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the server, no permission to send in the channel, or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/messages/{id}/thread", tag = "Threads", params(("id" = i64, Path, description = "Id of the thread's root message")), request_body = SendReq, responses((status = 200, description = "The posted thread reply; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "The root is itself a reply, a call log or a notice (`Threads only start on top-level messages`), blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the server, no permission to send in the channel, or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the server (`Files are turned off in this server`, reason `off_server`, control `attachments`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_thread_message(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -3009,9 +3048,14 @@ pub(crate) async fn edit_message(
         Some(channel) => Some(channel.member_rights(&state.db).await?),
         None => None,
     };
+    let settings = Settings::cached(&state.db).await;
+    let switches = message.channel().map_or_else(
+        || Switches::site(&settings),
+        |channel| channel.switches(&settings),
+    );
     let cards = match new_cards {
         Some(list) if list == old_cards.list() => old_cards.clone(),
-        Some(list) => Cards::member(list, rights.as_ref(), &Settings::cached(&state.db).await)?,
+        Some(list) => Cards::member(list, rights.as_ref(), &settings)?,
         None => old_cards.clone(),
     };
     if content.trim().is_empty() && !attached && cards.is_empty() {
@@ -3047,7 +3091,8 @@ pub(crate) async fn edit_message(
             alt: alt.as_deref(),
             cards,
             expected_cards: old_cards,
-            may_embed: rights.as_ref().is_none_or(|held| held.holds(held::EMBED)),
+            may_embed: rights.as_ref().is_none_or(|held| held.holds(held::EMBED))
+                && (!relink || switches.part::<fs::AssetPreviews>().is_some()),
             relink,
             at: state.clock.unix(),
         };
@@ -3075,8 +3120,8 @@ pub(crate) async fn edit_message(
                 channel_id,
                 dm_id,
                 dm_users.clone(),
-                id,
-                &content,
+                (id, &content),
+                switches.part::<fs::Gifs>(),
             );
         }
         if let Some(updated) = load_broadcast(&state.db, id).await? {
@@ -12737,8 +12782,8 @@ mod tests {
             Some(cid),
             None,
             None,
-            note.id,
-            "now https://new.example/b",
+            (note.id, "now https://new.example/b"),
+            None,
         );
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         assert_eq!(

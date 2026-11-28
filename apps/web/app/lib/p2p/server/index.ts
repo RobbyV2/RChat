@@ -46,6 +46,7 @@ import type { ServerCtx } from './context'
 import type { AboutChange } from '../../server_about'
 import type { P2pMemberListChange } from '../../member_list'
 import type { RoomColorsChange } from '../../server_colors'
+import type { FeatureChoices } from '../../features/state'
 import type { JoinMode } from '../../join_modes'
 import {
   BAD_CODE,
@@ -1391,6 +1392,11 @@ export class Servers {
 
   setJoinsPause(room: string, pause: RoomPause | null) {
     return emitter.setJoinsPause(ctx(this), room, pause)
+  }
+
+  // The room's feature choices.
+  setFeatures(room: string, change: FeatureChoices) {
+    return emitter.setFeatures(ctx(this), room, change)
   }
 
   // How people join, with a new password for a password room.

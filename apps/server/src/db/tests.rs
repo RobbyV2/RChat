@@ -9855,6 +9855,54 @@ async fn change_server_profile_is_given_to_stored_everyone_permissions() {
 }
 
 #[tokio::test]
+async fn server_features_are_added_to_an_old_database() {
+    on_each_database("server_features_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE server_features",
+            "INSERT INTO servers(name, display_name, created_at, profiles_mode) VALUES('old', 'Old', 3, 'off')",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('old', 'chat', 'text', 3)",
+            "INSERT INTO messages(channel_id, author, content, created_at) SELECT id, 'alice', 'hi', 4 FROM channels WHERE server = 'old'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::SERVER_FEATURES_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM server_features").await,
+                round,
+                "{round}: the table is there, empty at first, and keeps what was written"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'old' AND display_name = 'Old' AND profiles_mode = 'off'").await,
+                1,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM messages m JOIN channels c ON c.id = m.channel_id WHERE c.server = 'old' AND m.content = 'hi'").await,
+                1,
+                "{round}"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO server_features(server, feature, enabled) VALUES('old', 'attachments', 0)")
+                    .execute(&db)
+                    .await
+                    .expect("choice");
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn p2p_listings_are_added_to_an_old_database() {
     on_each_database("p2p_listings_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

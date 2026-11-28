@@ -21,7 +21,7 @@ use crate::limits::Limits;
 use crate::net_guard::Policy;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
-use rchat_settings::features::AssetPreviews;
+use rchat_settings::features::{AssetPreviews, Gifs};
 
 const MAX_BODY: usize = 1024 * 1024;
 const CACHE_TTL: i64 = 86400;
@@ -687,18 +687,20 @@ pub struct UnfurlJob {
     dm_users: Option<Vec<String>>,
     message_id: i64,
     urls: Vec<String>,
+    #[serde(default)]
+    no_gifs: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn spawn_unfurl(
     state: &AppState,
     server: Option<String>,
     channel_id: Option<i64>,
     dm_id: Option<i64>,
     dm_users: Option<Vec<String>>,
-    message_id: i64,
-    content: &str,
+    message: (i64, &str),
+    gifs: Option<On<'_, Gifs>>,
 ) {
+    let (message_id, content) = message;
     let urls = extract_urls(content);
     if urls.is_empty() {
         return;
@@ -710,6 +712,7 @@ pub(crate) fn spawn_unfurl(
         dm_users,
         message_id,
         urls,
+        no_gifs: gifs.is_none(),
     };
     let Ok(permit) = fetches().queued.clone().try_acquire_owned() else {
         tracing::debug!("embed queue full, no previews for message {message_id}");
@@ -762,7 +765,9 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
         dm_users,
         message_id,
         urls,
+        no_gifs,
     } = job;
+    let gifs = !no_gifs && switches.part::<Gifs>().is_some();
     if !matches!(live_server(&state.db, message_id).await, Ok(Some(_))) {
         return;
     }
@@ -772,6 +777,7 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
             continue;
         }
         match resolve(&previews, &state.db, url, policy).await {
+            Ok(Some(embed)) if embed.media_kind == Some(PreviewKind::Gif) && !gifs => {}
             Ok(Some(mut embed)) => {
                 embed.ord = embeds.len() as i64;
                 embeds.push(embed);
@@ -1270,6 +1276,7 @@ mod tests {
     async fn a_link_to_a_picture_becomes_a_picture_preview() {
         use crate::api::preview_images::fake::{png, response, upstream};
         let (state, path) = crate::api::test_util::temp_state("unfurl_picture").await;
+        let state = elsewhere(state);
         let db = state.db.clone();
         let picture = upstream(response(
             "200 OK",
@@ -1295,6 +1302,39 @@ mod tests {
         assert_eq!(picture.hits(), 1, "the second answer came from the cache");
         assert_eq!(picture_type("image/png; charset=binary"), Some("image/png"));
         assert_eq!(picture_type("image/svg+xml"), None, "no vector pictures");
+        sqlx::query("INSERT INTO settings(key, value) VALUES('gifs', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .execute(&db)
+            .await
+            .expect("turn GIFs on");
+        Settings::forget(&db);
+        let channel: i64 = sqlx::query_scalar("SELECT id FROM channels WHERE server = 'rchat'")
+            .fetch_one(&db)
+            .await
+            .expect("channel");
+        let message: i64 = sqlx::query_scalar("INSERT INTO messages(channel_id, author, content, created_at) VALUES($1, 'a', $2, 1) RETURNING id").bind(channel).bind(&url).fetch_one(&db).await.expect("post");
+        for (no_gifs, expected) in [(true, 0_i64), (false, 1)] {
+            unfurl_with(
+                &state,
+                UnfurlJob {
+                    server: Some("rchat".to_string()),
+                    channel_id: Some(channel),
+                    dm_id: None,
+                    dm_users: None,
+                    message_id: message,
+                    urls: vec![url.clone()],
+                    no_gifs,
+                },
+                &picture.policy(),
+            )
+            .await;
+            let stored: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM message_embeds WHERE message_id = $1")
+                    .bind(message)
+                    .fetch_one(&db)
+                    .await
+                    .expect("preview rows");
+            assert_eq!(stored, expected);
+        }
         crate::api::test_util::done(state, path).await;
     }
 
@@ -1331,6 +1371,7 @@ mod tests {
             dm_users: None,
             message_id: mid,
             urls: extract_urls(&content),
+            no_gifs: false,
         };
         let stored = |db: Db| async move {
             sqlx::query("SELECT COUNT(*) FROM message_embeds WHERE message_id = $1")
@@ -1394,6 +1435,7 @@ mod tests {
             dm_users: None,
             message_id: mid,
             urls: extract_urls(&content),
+            no_gifs: false,
         };
         let switch = |on: &'static str| {
             let db = db.clone();

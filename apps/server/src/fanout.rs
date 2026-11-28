@@ -1080,6 +1080,7 @@ mod tests {
                 icon_kind: Default::default(),
                 icon_image: None,
                 joins_paused: None,
+                features: Vec::new(),
             },
         });
         router.deliver(WsEvent::PresenceChanged {
@@ -1134,6 +1135,7 @@ mod tests {
                 icon_kind: Default::default(),
                 icon_image: None,
                 joins_paused: None,
+                features: Vec::new(),
             },
         });
         router.deliver(WsEvent::ChannelUpdated {

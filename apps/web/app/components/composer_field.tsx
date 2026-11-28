@@ -176,7 +176,7 @@ export function ComposerField({
           onPick={insertEmoji}
           onClose={closePicker}
           onGif={
-            !cards.can
+            !cards.gifs
               ? undefined
               : url => {
                   if (compose.getText().trim() === '') {

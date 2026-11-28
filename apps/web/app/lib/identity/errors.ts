@@ -7,6 +7,7 @@ export type Kind =
   | 'off_site'
   | 'off_account'
   | 'off_server'
+  | 'off_channel'
   | 'limit'
   | 'capacity'
 
@@ -99,6 +100,7 @@ export const show = (b: Body): Show => {
     case 'off_site':
     case 'off_account':
     case 'off_server':
+    case 'off_channel':
       return { at: 'off', control: r.control ?? '', text: b.error }
     case 'sign_in':
       return { at: 'signed_out' }
