@@ -1504,7 +1504,7 @@ pub(crate) async fn media_view_ok(
             None => return Ok(()),
         }
     }
-    match (staff, user) {
+    match (staff, user.and_then(User::staff)) {
         (Some((server, channel, message)), Some(admin)) => {
             crate::api::staff_audit::media(db, admin, &server, channel, message, media_id).await
         }

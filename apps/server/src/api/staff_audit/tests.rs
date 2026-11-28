@@ -6,6 +6,7 @@ use super::*;
 use crate::api::access::{Proof, resolve_channel, resolve_server, ws_channel_seen};
 use crate::api::auth::hash_password;
 use crate::api::test_util::{add_member, each_db};
+use crate::db::User;
 use crate::db::{NewUser, get_user};
 
 struct Places {

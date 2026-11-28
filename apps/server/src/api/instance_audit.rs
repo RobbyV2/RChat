@@ -215,7 +215,7 @@ pub(crate) async fn list(
     Authed(user): Authed,
     Query(query): Query<AuditQuery>,
 ) -> Result<Paged<Entry>, ApiError> {
-    crate::api::admin::require_site_admin(&user)?;
+    crate::api::admin::SiteAdmin::of(user)?;
     let AuditQuery { cursor } = query;
     let before = match cursor.as_deref().filter(|c| !c.trim().is_empty()) {
         Some(raw) => cursor_int(&decode_cursor(raw, 1)?.remove(0))?,

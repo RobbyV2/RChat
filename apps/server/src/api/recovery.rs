@@ -200,11 +200,9 @@ pub(crate) async fn recover_at(
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username.clone(),
     });
-    let user = User {
-        password_hash,
-        password_kind: password_kind.to_string(),
-        ..user
-    };
+    let mut user = user;
+    user.password_hash = password_hash;
+    user.password_kind = password_kind.to_string();
     let me = me_payload(db, &user).await?;
     Ok(Json(AuthResp { token, user: me }))
 }

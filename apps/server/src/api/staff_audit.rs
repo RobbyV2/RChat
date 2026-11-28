@@ -9,7 +9,7 @@ use sqlx::Row;
 
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session};
 use crate::api::{ApiError, access, instance_audit};
-use crate::db::{Db, User, now};
+use crate::db::{Db, now};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -216,10 +216,19 @@ fn field_is(detail: &Value, key: &str, value: &Value) -> bool {
 }
 
 /// A site admin opened `server` with instance powers: one entry an hour per admin and server.
-pub(crate) async fn view_server(db: &Db, admin: &User, server: &str) -> Result<(), ApiError> {
-    write_once(db, &admin.username, VIEW_SERVER, server, json!({}), |_| {
-        true
-    })
+pub(crate) async fn view_server(
+    db: &Db,
+    admin: crate::db::Staff<'_>,
+    server: &str,
+) -> Result<(), ApiError> {
+    write_once(
+        db,
+        &admin.user().username,
+        VIEW_SERVER,
+        server,
+        json!({}),
+        |_| true,
+    )
     .await
 }
 
@@ -284,13 +293,13 @@ pub(crate) async fn open_channels(db: &Db, admin: &str) -> Result<Vec<i64>, ApiE
 /// A search by `admin` found `hits` messages in `channels`, which only instance powers open.
 pub(crate) async fn search(
     db: &Db,
-    admin: &User,
+    admin: crate::db::Staff<'_>,
     hits: usize,
     channels: &[i64],
 ) -> Result<(), ApiError> {
     write(
         db,
-        &admin.username,
+        &admin.user().username,
         SEARCH,
         None,
         json!({"hits": hits, "channels": channels}),
@@ -302,7 +311,7 @@ pub(crate) async fn search(
 /// open: one entry an hour per admin and file.
 pub(crate) async fn media(
     db: &Db,
-    admin: &User,
+    admin: crate::db::Staff<'_>,
     server: &str,
     channel: i64,
     message: i64,
@@ -311,7 +320,7 @@ pub(crate) async fn media(
     let id = Value::from(media);
     write_once(
         db,
-        &admin.username,
+        &admin.user().username,
         MEDIA,
         server,
         json!({"channel": channel, "message": message, "media": media}),
@@ -322,8 +331,20 @@ pub(crate) async fn media(
 
 /// `admin` read the reports to the moderators of `server` with instance powers: one entry an
 /// hour per admin and server.
-pub(crate) async fn report_view(db: &Db, admin: &str, server: &str) -> Result<(), ApiError> {
-    write_once(db, admin, REPORT_VIEW, server, json!({}), |_| true).await
+pub(crate) async fn report_view(
+    db: &Db,
+    admin: crate::db::Staff<'_>,
+    server: &str,
+) -> Result<(), ApiError> {
+    write_once(
+        db,
+        &admin.user().username,
+        REPORT_VIEW,
+        server,
+        json!({}),
+        |_| true,
+    )
+    .await
 }
 
 /// How many P2P backups and synced identities the instance holds for `account`.
@@ -415,7 +436,7 @@ pub(crate) async fn staff_view_at(
     reauth: ReAuthBody,
     t: i64,
 ) -> Result<Json<StaffView>, ApiError> {
-    if !session.user.is_site_admin {
+    if session.user.staff().is_none() {
         return Err(access::not_found());
     }
     let (server, needed) = access::staff_channel_server(&state.db, &session.user, id).await?;

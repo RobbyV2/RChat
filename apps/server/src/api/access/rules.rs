@@ -11,7 +11,7 @@ use super::{ViewRules, member_role};
 use crate::db::{Db, GRANT_TOUCH_SECS, User, get_user, now, queue_grant_touches, secret_key};
 
 pub(super) async fn effective_perms(db: &Db, server: &str, user: &User) -> sqlx::Result<i64> {
-    match user.is_site_admin {
+    match user.staff().is_some() {
         true => Ok(ALL_PERMS),
         false => member_perms(db, server, &user.username).await,
     }
@@ -124,7 +124,7 @@ pub(super) async fn standing(
     let Some(user) = user else {
         return Ok(Standing::visitor(None, caps));
     };
-    if user.is_site_admin {
+    if user.staff().is_some() {
         return Ok(Standing {
             who: Who::Staff,
             subjects: vec![format!("u:{}", user.username)],
@@ -370,9 +370,9 @@ pub(super) async fn channel_access_of(
     as_member: bool,
 ) -> sqlx::Result<(ChannelAccess, bool)> {
     let user = match username {
-        Some(name) => get_user(db, name).await?.map(|user| User {
-            is_site_admin: user.is_site_admin && !as_member,
-            ..user
+        Some(name) => get_user(db, name).await?.map(|user| match as_member {
+            true => user.plain(),
+            false => user,
         }),
         None => None,
     };

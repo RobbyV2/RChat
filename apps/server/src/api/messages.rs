@@ -3421,7 +3421,7 @@ async fn search_screened(
             search_page(reader, db, &scope, sq.clone(), resume.clone(), fts).await
         })
         .await?;
-    if let Some(admin) = user {
+    if let Some(admin) = user.and_then(User::staff) {
         let mut channels: Vec<i64> = Vec::new();
         let mut hits = 0;
         for id in found.0.iter().filter_map(|r| r.message.channel_id) {
@@ -4332,10 +4332,7 @@ async fn search_scope(
                 "c.server IN (SELECT server FROM members WHERE username = ${})",
                 binds.len()
             ));
-            let member = User {
-                is_site_admin: false,
-                ..u.clone()
-            };
+            let member = u.plain();
             let mut managed = Vec::new();
             for server in channel_manager_servers(db, &member).await? {
                 binds.push(Bind::S(server));
@@ -4345,7 +4342,7 @@ async fn search_scope(
                 true => String::new(),
                 false => format!("c.server IN ({}) OR ", managed.join(", ")),
             };
-            if u.is_site_admin {
+            if u.staff().is_some() {
                 staff = crate::api::staff_audit::open_channels(db, &u.username).await?;
             }
             if !staff.is_empty() {

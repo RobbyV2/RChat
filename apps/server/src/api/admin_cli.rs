@@ -134,7 +134,7 @@ pub async fn create_user(
     tx.commit().await?;
     let first = get_user(db, &key)
         .await?
-        .is_some_and(|user| user.is_site_admin);
+        .is_some_and(|user| user.staff().is_some());
     Ok(Created {
         username: key,
         first,

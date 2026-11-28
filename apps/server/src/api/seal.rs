@@ -13,7 +13,7 @@ use sqlx::{AnyConnection, Row};
 use utoipa::ToSchema;
 
 use super::access::resolve_dm;
-use super::admin::require_site_admin;
+use super::admin::SiteAdmin;
 use super::system_messages::{post_storage, post_storage_dm};
 use super::{ApiError, Authed, OkResp, ok};
 use crate::crypt::body::{Opened, Parts, Scope, Writer, open_body_on};
@@ -830,7 +830,7 @@ pub(crate) async fn put_required(
     Authed(user): Authed,
     Json(RequireReq { on }): Json<RequireReq>,
 ) -> Result<Json<RequiredView>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let db = &state.db;
     let pinned = crate::db::ring(db).required();
     if pinned {
@@ -877,7 +877,7 @@ pub(crate) async fn put_server_forced(
     Path(name): Path<String>,
     Json(RequireReq { on }): Json<RequireReq>,
 ) -> Result<Json<SealView>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let access =
         super::access::resolve_server(&state.db, &name, Some(&user), &super::access::Proof::none())
             .await?;
@@ -960,7 +960,7 @@ pub(crate) async fn put_copies(
     Authed(user): Authed,
     Json(CopiesReq { confirmed }): Json<CopiesReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let was = copies_confirmed(&state.db).await?;
     let mut conn = state.db.acquire().await?;
     match confirmed {

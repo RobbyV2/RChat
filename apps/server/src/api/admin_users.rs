@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use crate::api::access::not_found;
-use crate::api::admin::require_site_admin;
+use crate::api::admin::SiteAdmin;
 use crate::api::auth::{
     NewAccount, add_account, announce_account, shaped_display_name, username_key,
 };
@@ -50,7 +50,7 @@ pub(crate) async fn reset_password(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<Issued>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let key = username.to_lowercase();
     if key == user.username {
         return Err(ApiError::invalid(OWN_PASSWORD, "username"));
@@ -79,7 +79,7 @@ pub(crate) async fn sign_out(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let Some(target) = get_user(&state.db, &username).await? else {
         return Err(not_found());
     };
@@ -144,7 +144,7 @@ pub(crate) async fn get_account(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let db = &state.read();
     let Some(target) = get_user(db, &username).await? else {
         return Err(not_found());
@@ -291,7 +291,7 @@ pub(crate) async fn create_account(
     Authed(user): Authed,
     Json(req): Json<NewAccountReq>,
 ) -> Result<Json<CreatedAccount>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let NewAccountReq {
         username,
         display_name,
@@ -374,7 +374,7 @@ pub(crate) async fn add_to_server(
     Path(username): Path<String>,
     Json(req): Json<AddToServerReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let AddToServerReq { server, roles } = req;
     if roles.len() > ROLES_MAX {
         return Err(ApiError::invalid("At most 20 roles in a server", "roles"));

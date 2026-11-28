@@ -158,7 +158,11 @@ pub struct User {
     /// The description stored sealed (`copies::BIOS`), in place of `bio`. Read with
     /// `copies::bio_of`.
     pub bio_sealed: Option<Vec<u8>>,
+    /// The hidden site admin flag. Read with `staff`; tests set it directly.
+    #[cfg(test)]
     pub is_site_admin: bool,
+    #[cfg(not(test))]
+    is_site_admin: bool,
     pub appear_offline: bool,
     pub created_at: i64,
     pub recovery_pub: Option<String>,
@@ -167,6 +171,63 @@ pub struct User {
     /// The temporary password the account still signs in with. Read with a session
     /// (`api::token_row`) and by `temp_password`; an account read any other way has `None`.
     pub temp: Option<TempPassword>,
+}
+
+impl User {
+    /// The account's instance powers: `Some` only for the site admin.
+    pub fn staff(&self) -> Option<Staff<'_>> {
+        self.is_site_admin.then_some(Staff { user: self })
+    }
+
+    /// An account-like stand-in that is no account (a webhook's poster): `password_hash` marks
+    /// it, and it holds no instance powers.
+    pub fn stand_in(
+        username: String,
+        display_name: String,
+        password_hash: &str,
+        avatar_kind: AvatarKind,
+        avatar_color: Option<String>,
+    ) -> User {
+        User {
+            username,
+            display_name,
+            password_hash: password_hash.to_string(),
+            password_kind: String::new(),
+            avatar_kind,
+            avatar_color,
+            avatar_image: None,
+            banner_color: None,
+            bio: None,
+            bio_sealed: None,
+            is_site_admin: false,
+            appear_offline: true,
+            created_at: 0,
+            recovery_pub: None,
+            recovery_set_at: None,
+            suspended_at: None,
+            temp: None,
+        }
+    }
+
+    /// The account as a plain member, without instance powers.
+    pub fn plain(&self) -> User {
+        User {
+            is_site_admin: false,
+            ..self.clone()
+        }
+    }
+}
+
+/// The site admin's instance powers. Only `User::staff` makes one.
+#[derive(Clone, Copy)]
+pub struct Staff<'a> {
+    user: &'a User,
+}
+
+impl<'a> Staff<'a> {
+    pub fn user(&self) -> &'a User {
+        self.user
+    }
 }
 
 /// The mark of an account whose password was issued for it and not yet replaced by its owner.

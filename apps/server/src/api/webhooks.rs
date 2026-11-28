@@ -429,7 +429,7 @@ async fn manager(state: &AppState, user: &User, name: &str) -> Result<ServerAcce
 /// is the unnamed staff.
 async fn manager_actor(db: &Db, access: &ServerAccess, user: &User) -> Result<Actor, ApiError> {
     let plain = plain_member_perms(db, access.name(), &user.username).await?;
-    let staff = access.via() == Via::Staff || (user.is_site_admin && plain & MANAGE_BITS == 0);
+    let staff = access.via() == Via::Staff || (user.staff().is_some() && plain & MANAGE_BITS == 0);
     Ok(Actor::of(user, staff))
 }
 
@@ -1023,25 +1023,13 @@ fn paced(state: &AppState, hook: &Hook) -> Result<(), ApiError> {
 
 /// The account-like stand-in a webhook posts as: its author key, never a real account.
 fn poster(hook: &Hook, name: &str, kind: AvatarKind, color: Option<String>) -> User {
-    User {
-        username: author_key(hook.id),
-        display_name: name.to_string(),
-        password_hash: "!webhook".to_string(),
-        password_kind: String::new(),
-        avatar_kind: kind,
-        avatar_color: color,
-        avatar_image: None,
-        banner_color: None,
-        bio: None,
-        bio_sealed: None,
-        is_site_admin: false,
-        appear_offline: true,
-        created_at: 0,
-        recovery_pub: None,
-        recovery_set_at: None,
-        suspended_at: None,
-        temp: None,
-    }
+    User::stand_in(
+        author_key(hook.id),
+        name.to_string(),
+        "!webhook",
+        kind,
+        color,
+    )
 }
 
 /// The reply a webhook message quotes: a user or poll message in the same place.
@@ -3018,10 +3006,7 @@ async fn hook_owner(db: &Db, server: &str, owner: Option<&str>) -> Result<Option
     let Some(user) = get_user(db, name).await? else {
         return Ok(None);
     };
-    let user = User {
-        is_site_admin: false,
-        ..user
-    };
+    let user = user.plain();
     let member = allowed(resolve_server(db, server, Some(&user), &Proof::none()).await)?
         .is_some_and(|a| a.is_member());
     Ok(member.then_some(user))

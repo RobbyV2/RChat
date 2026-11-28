@@ -13,7 +13,7 @@ use sqlx::Row;
 use utoipa::ToSchema;
 
 use crate::api::access::not_found;
-use crate::api::admin::require_site_admin;
+use crate::api::admin::SiteAdmin;
 use crate::api::policy::Policy;
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, ok};
 use crate::db::Db;
@@ -492,7 +492,7 @@ pub(crate) async fn put_asset(
     Path(kind): Path<String>,
     body: Bytes,
 ) -> Result<Json<Brand>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let kind = asset_of(&kind)?;
     check_image(kind, &body)?;
     let etag = etag_of(&body);
@@ -530,7 +530,7 @@ pub(crate) async fn delete_asset(
     Authed(user): Authed,
     Path(kind): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let kind = asset_of(&kind)?;
     let t = state.clock.unix();
     let mut tx = state.db.begin().await?;

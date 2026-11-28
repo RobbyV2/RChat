@@ -45,7 +45,7 @@ pub(crate) async fn refused(
     sso: &Sso,
     user: &User,
 ) -> sqlx::Result<bool> {
-    if user.is_site_admin {
+    if user.staff().is_some() {
         let others: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM users WHERE is_site_admin = 1 AND username <> $1 AND password_hash <> $2 AND suspended_at IS NULL AND username NOT IN (SELECT key FROM pending_purges WHERE kind = 'user' AND self_requested = 1)",
         )

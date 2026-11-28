@@ -4199,7 +4199,7 @@ async fn purge_members(
     let placed = ranks::ranks_in(tx, server, &names).await?;
     let member = ranks::rank_in(tx, server, &actor.username).await?;
     let me = Actor {
-        rank: match actor.is_site_admin {
+        rank: match actor.staff().is_some() {
             true => Rank::of(Tier::Staff),
             false => member,
         },
@@ -5481,14 +5481,14 @@ pub(crate) async fn transfer_admin(
         None => return Err(not_found("Not a member")),
     };
     let granted = perm_bits(true, stored, 0);
-    if !can_grant(mine, user.is_site_admin, granted) {
+    if !can_grant(mine, user.staff().is_some(), granted) {
         return Err(ApiError::perm(
             "You can't grant permissions you don't have",
             "rank",
         ));
     }
     let own_roles = role_perms(&mut *tx, &key, &user.username).await?;
-    if !can_grant(mine, user.is_site_admin, own_roles) {
+    if !can_grant(mine, user.staff().is_some(), own_roles) {
         return Err(ApiError::perm(
             "You hold roles with permissions your admin permissions don't include, so giving up admin would give you those",
             "rank",
@@ -5600,7 +5600,7 @@ pub(crate) async fn set_admin_perms(
         }
     };
     let new = perm_bits(true, perms, 0);
-    if new & !old != 0 && !can_grant(mine, user.is_site_admin, new) {
+    if new & !old != 0 && !can_grant(mine, user.staff().is_some(), new) {
         return Err(ApiError::perm(
             "You can't grant permissions you don't have",
             "rank",
@@ -5721,7 +5721,7 @@ async fn held_above<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
     role: Option<i64>,
 ) -> Result<HashSet<i64>, ApiError> {
     let mut out = HashSet::new();
-    let Some(actor) = access.viewer().filter(|u| !u.is_site_admin) else {
+    let Some(actor) = access.viewer().filter(|u| u.staff().is_none()) else {
         return Ok(out);
     };
     let mut query = sqlx::query(sqlx::AssertSqlSafe(held_above_sql(role.is_some())))
@@ -5753,7 +5753,7 @@ async fn channel_limits(
     let Some(actor) = access.viewer() else {
         return Ok(out);
     };
-    if actor.is_site_admin {
+    if actor.staff().is_some() {
         return Ok(out);
     }
     let manager = mine & Perm::ManageChannels as i64 != 0;
@@ -5806,7 +5806,7 @@ async fn channel_limits(
 }
 
 async fn role_limits(db: &Db, access: &ServerAccess) -> Result<RoleLimits, ApiError> {
-    if access.viewer().is_none_or(|u| u.is_site_admin) {
+    if access.viewer().is_none_or(|u| u.staff().is_some()) {
         return Ok(RoleLimits::default());
     }
     let mine = access.perms(db).await?;

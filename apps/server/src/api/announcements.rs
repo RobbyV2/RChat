@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
-use super::admin::require_site_admin;
+use super::admin::SiteAdmin;
 use super::{ApiError, Authed, MaybeAuthed, OkResp, ok};
 use crate::state::AppState;
 
@@ -117,7 +117,7 @@ pub(crate) async fn list(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<Vec<Announcement>>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let rows = sqlx::query("SELECT id, message, starts_at, ends_at FROM announcements WHERE ends_at > $1 ORDER BY starts_at, id")
         .bind(state.clock.unix()).fetch_all(&state.db).await?;
     Ok(Json(rows.iter().map(row).collect::<sqlx::Result<_>>()?))
@@ -133,7 +133,7 @@ pub(crate) async fn schedule(
     Authed(user): Authed,
     Json(req): Json<Schedule>,
 ) -> Result<Json<Announcement>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let message = super::brand::clean_text(&req.message, 1, 500, false).map_err(invalid)?;
     let t = state.clock.unix();
     if req.starts_at < 0
@@ -180,7 +180,7 @@ pub(crate) async fn remove(
     Authed(user): Authed,
     Path(id): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let mut tx = state.db.begin().await?;
     if sqlx::query("DELETE FROM announcements WHERE id = $1")
         .bind(&id)

@@ -100,9 +100,9 @@ pub const TIMED_OUT_KEEP: i64 = masks::TIMED_OUT_KEEP as i64;
 /// own timeout, granting themselves admin or roles, setting channel rules for themselves) works
 /// and is logged exactly as for any member, and shows nothing about them.
 pub fn acting_on(user: &User, target: &str) -> User {
-    User {
-        is_site_admin: user.is_site_admin && user.username != target,
-        ..user.clone()
+    match user.username == target {
+        true => user.plain(),
+        false => user.clone(),
     }
 }
 
@@ -448,7 +448,7 @@ impl<'a> Who<'a> {
     fn of(user: Option<&'a User>) -> Who<'a> {
         Who {
             username: user.map(|u| u.username.as_str()),
-            site_admin: user.is_some_and(|u| u.is_site_admin),
+            site_admin: user.is_some_and(|u| u.staff().is_some()),
         }
     }
 }
@@ -885,7 +885,7 @@ pub async fn resolve_invite(
         banned,
         ticket,
     } = gate(db, name, Who::of(viewer), proof).await?;
-    if let (Via::Staff, Some(admin)) = (via, viewer) {
+    if let (Via::Staff, Some(admin)) = (via, viewer.and_then(User::staff)) {
         staff_audit::view_server(db, admin, &lite.name).await?;
     }
     match banned {
@@ -1131,7 +1131,7 @@ impl ServerAccess {
             .member_perms_in(conn, &user.username)
             .await?
             .unwrap_or(0);
-        let mine = if user.is_site_admin {
+        let mine = if user.staff().is_some() {
             perms::ALL_PERMS
         } else {
             own
@@ -1171,7 +1171,7 @@ impl ServerAccess {
     }
 
     pub fn site_admin(&self) -> bool {
-        self.user.as_ref().is_some_and(|u| u.is_site_admin)
+        self.user.as_ref().is_some_and(|u| u.staff().is_some())
     }
 
     /// Who an action needing `perm` is logged as: the viewer, or the unnamed instance staff
@@ -1185,7 +1185,7 @@ impl ServerAccess {
             return Ok(Actor::Staff);
         };
         let staff = self.via == Via::Staff
-            || (user.is_site_admin
+            || (user.staff().is_some()
                 && self.member_perms(db, &user.username).await? & perm as i64 == 0);
         Ok(Actor::of(user, staff))
     }
@@ -1204,13 +1204,10 @@ impl ServerAccess {
     /// site admin who isn't already acting as staff.
     pub fn as_member(&self) -> Option<ServerAccess> {
         match &self.user {
-            Some(user) if user.is_site_admin && self.via != Via::Staff => Some(ServerAccess {
+            Some(user) if user.staff().is_some() && self.via != Via::Staff => Some(ServerAccess {
                 lite: self.lite.clone(),
                 via: self.via,
-                user: Some(User {
-                    is_site_admin: false,
-                    ..user.clone()
-                }),
+                user: Some(user.plain()),
                 ticket: self.ticket,
             }),
             _ => None,
@@ -1356,7 +1353,7 @@ impl ServerAccess {
     /// The viewer's rank: staff for a site admin, else their own as a member.
     pub(crate) async fn rank(&self, db: &Db) -> Result<Rank<'static>, ApiError> {
         match &self.user {
-            Some(user) if user.is_site_admin => Ok(Rank::of(Tier::Staff)),
+            Some(user) if user.staff().is_some() => Ok(Rank::of(Tier::Staff)),
             Some(user) => self.member_rank(db, &user.username).await,
             None => Ok(Rank::of(Tier::Outside)),
         }
@@ -1513,7 +1510,7 @@ impl ServerAccess {
             return Err(not_found());
         }
         let (staff, rights) = match &self.user {
-            Some(user) if user.is_site_admin => {
+            Some(user) if user.staff().is_some() => {
                 match admin_reach(db, self.name(), id, user, used).await? {
                     AdminReach::Own => (self.via == Via::Staff, rights),
                     AdminReach::OwnHistory => (
@@ -1609,10 +1606,7 @@ enum StaffGap {
 }
 
 async fn staff_gap(db: &Db, server: &str, id: i64, admin: &User) -> sqlx::Result<StaffGap> {
-    let plain = User {
-        is_site_admin: false,
-        ..admin.clone()
-    };
+    let plain = admin.plain();
     let ChannelAccess {
         view,
         send: _,
@@ -1938,11 +1932,8 @@ impl ResolvedChannel {
     /// gets no more than these, so nothing they do there shows that they are a site admin.
     pub async fn member_rights(&self, db: &Db) -> Result<ChannelAccess, ApiError> {
         match &self.server.user {
-            Some(user) if user.is_site_admin => {
-                let plain = User {
-                    is_site_admin: false,
-                    ..user.clone()
-                };
+            Some(user) if user.staff().is_some() => {
+                let plain = user.plain();
                 Ok(channel_access(db, self.server.name(), self.id, Some(&plain)).await?)
             }
             Some(_) | None => Ok(self.rights),
@@ -2561,10 +2552,11 @@ pub async fn resolve_message_for(
     })
 }
 
-pub async fn staff_message(db: &Db, user: &User, id: i64) -> Result<StaffMessage, ApiError> {
-    if !user.is_site_admin {
-        return Err(not_found());
-    }
+pub async fn staff_message(
+    db: &Db,
+    _: crate::db::Staff<'_>,
+    id: i64,
+) -> Result<StaffMessage, ApiError> {
     let (mut scope, _) = message_row(db, id).await?;
     match (scope.channel_id, scope.dm_id) {
         (Some(cid), _) => {
@@ -2910,11 +2902,8 @@ pub(crate) async fn member_channel_rights(
     .fetch_all(db)
     .await?;
     let rules = rules_by_channel(&rows)?;
-    let member = User {
-        is_site_admin: false,
-        ..user.clone()
-    };
-    let opened = match user.is_site_admin {
+    let member = user.plain();
+    let opened = match user.staff().is_some() {
         true => staff_audit::open_channels(db, &user.username).await?,
         false => Vec::new(),
     };
@@ -2975,7 +2964,7 @@ pub(crate) async fn ws_channel_seen(
     match user {
         Some(admin)
             if view
-                && admin.is_site_admin
+                && admin.staff().is_some()
                 && staff_gap(db, server, cid, &admin).await? == StaffGap::View =>
         {
             match staff_audit::open_until(db, &admin.username, server, cid).await {
@@ -3065,7 +3054,7 @@ pub(crate) async fn ws_channel_read_since(
     if !access.view {
         return None;
     }
-    let history = match user.is_site_admin {
+    let history = match user.staff().is_some() {
         true => match admin_reach(db, server, cid, &user, StaffUse::Open)
             .await
             .ok()?
@@ -3289,7 +3278,7 @@ pub async fn report_scope(
     mode: ReportMode,
 ) -> Result<ReportScope, ApiError> {
     let Some(name) = server else {
-        return match user.is_site_admin {
+        return match user.staff().is_some() {
             true => Ok(ReportScope {
                 server: None,
                 viewer: user.username.clone(),
@@ -3337,8 +3326,8 @@ pub async fn report_scope(
             .map(|(id, _)| id)
             .collect(),
     };
-    if staff {
-        staff_audit::report_view(db, &user.username, view.name()).await?;
+    if let Some(admin) = user.staff().filter(|_| staff) {
+        staff_audit::report_view(db, admin, view.name()).await?;
     }
     Ok(ReportScope {
         server: Some(view.name().to_string()),
@@ -3946,12 +3935,15 @@ pub(crate) async fn ws_staff_file(
     let Ok(Some(user)) = crate::db::get_user(db, admin).await else {
         return false;
     };
+    let Some(staff) = user.staff() else {
+        return false;
+    };
     let Ok(message) = resolve_message(db, id, Some(&user), &Proof::none()).await else {
         return false;
     };
     match message.channel().filter(|c| c.staff_view()) {
         Some(channel) => {
-            staff_audit::media(db, &user, channel.server().name(), channel.id(), id, file)
+            staff_audit::media(db, staff, channel.server().name(), channel.id(), id, file)
                 .await
                 .is_ok()
         }

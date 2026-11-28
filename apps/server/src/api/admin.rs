@@ -441,10 +441,29 @@ fn stored_choice(key: &str, word: &str) -> Result<String, ApiError> {
         .map_err(|expected| ApiError::invalid(format!("{key}: {expected}"), key))
 }
 
-pub(crate) fn require_site_admin(user: &User) -> Result<(), ApiError> {
-    match user.is_site_admin {
-        true => Ok(()),
-        false => Err(not_found()),
+/// The site admin making a request to an admin route, decided by `SiteAdmin::of`. Everyone
+/// else gets the uniform 404, the answer of a route that is not there.
+pub struct SiteAdmin(User);
+
+impl SiteAdmin {
+    /// `user` when it is the site admin.
+    pub fn of(user: User) -> Result<SiteAdmin, ApiError> {
+        match user.staff() {
+            Some(_) => Ok(SiteAdmin(user)),
+            None => Err(not_found()),
+        }
+    }
+
+    pub fn user(&self) -> &User {
+        &self.0
+    }
+
+    pub fn into_user(self) -> User {
+        self.0
+    }
+
+    pub fn staff(&self) -> crate::db::Staff<'_> {
+        self.0.staff().expect("a site admin holds instance powers")
     }
 }
 
@@ -480,7 +499,7 @@ pub(crate) async fn patch_settings(
     Authed(user): Authed,
     Json(req): Json<SettingsPatch>,
 ) -> Result<Json<PublicSettings>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let SettingsPatch {
         profanity_filter,
         profanity_targets,
@@ -842,7 +861,7 @@ pub(crate) async fn get_config(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<ConfigView>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let records = ConfigRecords::load(&state.db).await?;
     let stored = control_rows(&mut *state.db.acquire().await?).await?;
     let controls = Control::all()
@@ -891,7 +910,7 @@ pub(crate) async fn get_report_forms(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<ReportForms>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     Ok(Json(Policy::load(&state.db).await.report_forms.clone()))
 }
 
@@ -916,7 +935,7 @@ pub(crate) async fn put_report_forms(
     Authed(user): Authed,
     Json(ReportFormsReq { rev, forms }): Json<ReportFormsReq>,
 ) -> Result<Json<ReportForms>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let control = Control::find(forms::KEY).ok_or_else(not_found)?;
     if ConfigRecords::load(&state.db).await?.pins(control) {
         return Err(reports::refused(&format!(
@@ -1058,7 +1077,7 @@ pub(crate) async fn resolve_reports(
     Authed(user): Authed,
     Json(req): Json<reports::BulkResolve>,
 ) -> Result<Json<reports::Resolved>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let scope = report_scope(&state.db, &user, None, ReportMode::Write).await?;
     reports::resolve_in(&state, &scope, &user, req)
         .await
@@ -1074,7 +1093,7 @@ pub(crate) async fn list_report_mutes(
     Authed(user): Authed,
     Query(q): Query<reports::MutesQuery>,
 ) -> Result<Paged<reports::MutedReporter>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let db = &state.read();
     let scope = report_scope(db, &user, None, ReportMode::Read).await?;
     reports::mutes_in(db, &scope, q.cursor.as_deref()).await
@@ -1089,7 +1108,7 @@ pub(crate) async fn mute_reporter(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let db = &state.db;
     let scope = report_scope(db, &user, None, ReportMode::Write).await?;
     let target = username.to_lowercase();
@@ -1117,7 +1136,7 @@ pub(crate) async fn unmute_reporter(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let db = &state.db;
     let scope = report_scope(db, &user, None, ReportMode::Write).await?;
     reports::mute_in(
@@ -1156,7 +1175,7 @@ pub(crate) async fn create_server_for(
     Authed(user): Authed,
     Json(req): Json<AdminServerReq>,
 ) -> Result<Json<crate::api::servers::CreatedServer>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let AdminServerReq {
         name,
         owner,
@@ -1178,7 +1197,7 @@ pub(crate) async fn overview(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<Overview>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let server_count: i64 =
         sqlx::query("SELECT COUNT(*) FROM servers WHERE COALESCE(password_hash, '') <> '!purging'")
             .fetch_one(&state.db)
@@ -1212,7 +1231,7 @@ pub(crate) async fn list_users(
     Authed(user): Authed,
     Query(query): Query<AdminQuery>,
 ) -> Result<Paged<UserRef>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let page = query.page()?;
     let q = page.q.clone();
     let fuzzy = is_fuzzy(&q);
@@ -1271,7 +1290,7 @@ pub(crate) async fn list_servers(
     Authed(user): Authed,
     Query(query): Query<AdminQuery>,
 ) -> Result<Paged<ServerSummaryLite>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let page = query.page()?;
     let q = page.q.clone();
     let fuzzy = is_fuzzy(&q);
@@ -1305,7 +1324,7 @@ pub(crate) async fn delete_server(
     Authed(user): Authed,
     Path(name): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let name = name.to_lowercase();
     if is_default_builtin(&state, &name).await {
         return Err(ApiError::conflict(
@@ -2041,7 +2060,7 @@ pub(crate) async fn ban_user(
     Authed(user): Authed,
     Json(req): Json<BanReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let BanReq { username } = req;
     let key = username.to_lowercase();
     if key == user.username {
@@ -2090,7 +2109,7 @@ pub(crate) async fn delete_user(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let key = username.to_lowercase();
     if key == user.username {
         return Err(ApiError::invalid("Cannot delete yourself", "username"));
@@ -2117,7 +2136,7 @@ pub(crate) async fn remove_phrase(
     Authed(user): Authed,
     Path(username): Path<String>,
 ) -> Result<Json<PhraseRemoved>, ApiError> {
-    require_site_admin(&user)?;
+    let user = SiteAdmin::of(user)?.into_user();
     let key = username.to_lowercase();
     if key == user.username {
         return Err(ApiError::invalid(
@@ -2163,7 +2182,7 @@ pub(crate) async fn user_servers(
     Path(username): Path<String>,
     Query(query): Query<AdminQuery>,
 ) -> Result<Paged<ServerSummaryLite>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let page = query.page()?;
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM servers WHERE creator = $1 AND name > $2 AND COALESCE(password_hash, '') <> '!purging' ORDER BY name LIMIT $3 OFFSET $4",
@@ -2202,8 +2221,8 @@ pub(crate) async fn delete_message(
     Authed(user): Authed,
     Path(id): Path<i64>,
 ) -> Result<Json<OkResp>, ApiError> {
-    require_site_admin(&user)?;
-    let scope = staff_message(&state.db, &user, id).await?;
+    let admin = SiteAdmin::of(user)?;
+    let scope = staff_message(&state.db, admin.staff(), id).await?;
     let channel = match scope.scope().channel_id() {
         Some(cid) => crate::api::audit::channel_ref(&state.db, cid).await?,
         None => None,
@@ -2252,6 +2271,26 @@ pub(crate) async fn delete_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_site_admin_holds_instance_powers() {
+        let root = crate::api::test_util::mem_user("root", true);
+        let bob = crate::api::test_util::mem_user("bob", false);
+        assert!(root.staff().is_some_and(|s| s.user().username == "root"));
+        assert!(bob.staff().is_none());
+        assert!(root.plain().staff().is_none());
+        assert_eq!(root.plain().username, "root");
+        assert!(SiteAdmin::of(root).is_ok_and(|a| a.staff().user().username == "root"));
+        let refused = SiteAdmin::of(bob).err().expect("refused");
+        assert_eq!(
+            (
+                refused.status(),
+                refused.error(),
+                refused.reason().is_none()
+            ),
+            (StatusCode::NOT_FOUND, "Not found", true)
+        );
+    }
     use crate::api::Settings;
     use crate::api::auth::{AuthResp, RegisterReq, register};
     use crate::api::test_util::{done, temp_state};
@@ -3122,13 +3161,9 @@ mod tests {
                 .expect("load")
                 .is_some()
         );
+        let root = crate::api::test_util::mem_user("root", true);
         assert!(matches!(
-            crate::api::access::staff_message(
-                db,
-                &crate::api::test_util::mem_user("root", true),
-                bob_msg
-            )
-            .await,
+            crate::api::access::staff_message(db, root.staff().expect("staff"), bob_msg).await,
             Err(ApiError(StatusCode::NOT_FOUND, _, _))
         ));
         let carol = get_user(db, "carol").await.expect("q").expect("carol");

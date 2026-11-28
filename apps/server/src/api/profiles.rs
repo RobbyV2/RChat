@@ -598,11 +598,10 @@ async fn store(
 
 /// `user` with their account description opened, for an answer that falls back to it.
 async fn opened(db: &Db, user: &User) -> Result<User, ApiError> {
-    Ok(User {
-        bio: copies::bio_of(db, user).await?,
-        bio_sealed: None,
-        ..user.clone()
-    })
+    let mut opened = user.clone();
+    opened.bio = copies::bio_of(db, user).await?;
+    opened.bio_sealed = None;
+    Ok(opened)
 }
 
 fn answer(user: &User, profile: Stored, mode: ProfilesMode, shown: Shown) -> ServerProfile {

@@ -1237,7 +1237,7 @@ pub(crate) async fn admin_scope(
     user: &User,
     which: &AdminScope,
 ) -> Result<ReportScope, ApiError> {
-    if !user.is_site_admin {
+    if user.staff().is_none() {
         return Err(not_found());
     }
     match (which.scope.as_deref(), which.server.as_deref()) {

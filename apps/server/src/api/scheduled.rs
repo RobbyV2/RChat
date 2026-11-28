@@ -1424,10 +1424,8 @@ async fn run_one(state: &AppState, claimed: Claimed, t: i64) -> sqlx::Result<boo
             .await?;
         return Ok(false);
     };
-    let user = User {
-        temp: crate::db::temp_password(&state.db, &username).await?,
-        ..user
-    };
+    let mut user = user;
+    user.temp = crate::db::temp_password(&state.db, &username).await?;
     let outcome = match (row.to(), user.suspended_at, row.request()) {
         (Some(_), None, _) if crate::api::restricted(&state.db, &user).await => {
             Err(crate::api::change_first())

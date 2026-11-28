@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 
-use super::admin::require_site_admin;
+use super::admin::SiteAdmin;
 use super::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, check};
 use super::seal::SealJob;
 use super::{ApiError, Authed};
@@ -97,7 +97,7 @@ pub(crate) async fn admin_status(
     State(state): State<AppState>,
     Authed(user): Authed,
 ) -> Result<Json<EncryptionView>, ApiError> {
-    require_site_admin(&user)?;
+    SiteAdmin::of(user)?;
     let status = state
         .crypt
         .status(&state.db)
@@ -145,7 +145,7 @@ pub(crate) async fn post_rotate(
     AuthedSession(session): AuthedSession,
     Json(RotateReq { purposes, reauth }): Json<RotateReq>,
 ) -> Result<Json<crate::api::seal::rotate::Rotation>, ApiError> {
-    require_site_admin(&session.user)?;
+    SiteAdmin::of(session.user.clone())?;
     let purposes = match purposes {
         None => crate::crypt::Purpose::ALL.to_vec(),
         Some(names) => names
@@ -199,7 +199,7 @@ pub(crate) async fn put_backed_up(
     AuthedSession(session): AuthedSession,
     Json(BackedUpReq { reauth }): Json<BackedUpReq>,
 ) -> Result<Json<BackedUpView>, ApiError> {
-    require_site_admin(&session.user)?;
+    SiteAdmin::of(session.user.clone())?;
     check(
         &state,
         &session,

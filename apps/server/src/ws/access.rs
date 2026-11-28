@@ -1022,9 +1022,10 @@ pub(super) async fn socket_account(
     if restricted(db, &user).await {
         Ok(SocketAccount::Restricted)
     } else {
+        let is_site_admin = user.staff().is_some();
         Ok(SocketAccount::Open {
             username: user.username,
-            is_site_admin: user.is_site_admin,
+            is_site_admin,
             since: user.created_at,
             password_expires: user.temp.and_then(|temp| temp.expires_at),
         })

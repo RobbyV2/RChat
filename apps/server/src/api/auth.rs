@@ -579,7 +579,7 @@ pub(crate) async fn me_payload(db: &Db, user: &User) -> Result<Me, ApiError> {
         avatar_image: user.avatar_image.clone(),
         banner_color: user.banner_color.clone(),
         bio: crate::crypt::copies::bio_of(db, user).await?,
-        is_site_admin: user.is_site_admin,
+        is_site_admin: user.staff().is_some(),
         appear_offline: user.appear_offline,
         password_kind: user.password_kind.clone(),
         servers,
@@ -1041,7 +1041,8 @@ pub(crate) async fn login_at(
     if temp.is_some_and(|temp| temp.expired(t)) {
         return Err(invalid_credentials());
     }
-    let user = User { temp, ..user };
+    let mut user = user;
+    user.temp = temp;
     let token = issue_token(db, &user, t).await?;
     let me = me_payload(db, &user).await?;
     Ok(Json(AuthResp { token, user: me }))

@@ -177,7 +177,7 @@ async fn allowed(
     direction: Direction,
 ) -> Result<(), ApiError> {
     if direction == Direction::Unseal || *target == Target::All {
-        return match user.is_site_admin {
+        return match user.staff().is_some() {
             true => Ok(()),
             false => Err(not_found()),
         };
