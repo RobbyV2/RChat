@@ -1,5 +1,6 @@
 pub mod backup;
 mod channel_index;
+pub(crate) mod channels;
 pub mod cli;
 pub(crate) mod content;
 pub(crate) mod dms;

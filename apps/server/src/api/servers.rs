@@ -51,6 +51,7 @@ use crate::api::{
     page_bounds, placeholders, require_guest_ok, unique_capped, user_from, user_ref, user_refs,
     valid_color,
 };
+use crate::db::channels;
 use crate::db::roles::{self, LockedRole};
 use crate::db::{ChannelKind, Db, NO_PERMANENT_HASH, User, lock_server, now, shift_member_count};
 use crate::limits::Limits;
@@ -4631,12 +4632,11 @@ pub(crate) async fn update_channel(
         }
         None => None,
     };
-    let actor = channel
+    let manage = channel
         .server()
         .grant::<grants::ManageChannels>(&state.db)
-        .await?
-        .actor()
-        .clone();
+        .await?;
+    let actor = manage.actor().clone();
     let mut tx = state.db.begin().await?;
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only FROM channels c WHERE c.id = $1",
@@ -4667,40 +4667,22 @@ pub(crate) async fn update_channel(
                 "Channel name is taken",
             ));
         }
-        sqlx::query("UPDATE channels SET name = $1 WHERE id = $2")
-            .bind(channel_name)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        channels::set_name(&mut tx, &manage, &channel, channel_name).await?;
     }
     if let Some(text) = &topic {
-        sqlx::query("UPDATE channels SET topic = $1 WHERE id = $2")
-            .bind(text)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        channels::set_topic(&mut tx, &manage, &channel, text.as_deref()).await?;
     }
     if let Some(secs) = slowmode_seconds {
-        sqlx::query("UPDATE channels SET slowmode_seconds = $1 WHERE id = $2")
-            .bind(secs)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        channels::set_slowmode(&mut tx, &manage, &channel, secs).await?;
     }
-    for (column, value) in [
-        ("sensitive", sensitive),
-        ("text_only", text_only),
-        ("restrict_view", restrict_view),
-        ("restrict_send", restrict_send),
+    for (flag, value) in [
+        (channels::Flag::Sensitive, sensitive),
+        (channels::Flag::TextOnly, text_only),
+        (channels::Flag::RestrictView, restrict_view),
+        (channels::Flag::RestrictSend, restrict_send),
     ] {
         if let Some(on) = value {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE channels SET {column} = $1 WHERE id = $2"
-            )))
-            .bind(i64::from(on))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+            channels::set_flag(&mut tx, &manage, &channel, flag, on).await?;
         }
     }
     let changes = Details::new()
@@ -4844,12 +4826,11 @@ pub(crate) async fn delete_channel(
         }
     }
     let rules = channel.view_rules(&state.db).await?;
-    let actor = channel
+    let manage = channel
         .server()
         .grant::<grants::ManageChannels>(&state.db)
-        .await?
-        .actor()
-        .clone();
+        .await?;
+    let actor = manage.actor().clone();
     let gone = audit::channel_ref(&state.db, id)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
@@ -4861,14 +4842,7 @@ pub(crate) async fn delete_channel(
             .details(Details::new().channel(&gone).set("kind", kind.as_str())),
     )
     .await?;
-    sqlx::query("UPDATE servers SET system_channel_id = NULL WHERE system_channel_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM channels WHERE id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    channels::delete(&mut tx, &manage, &channel).await?;
     let layout = load_layout(&mut tx, &server).await?;
     if let Some(layout) = &layout {
         write_layout(&mut tx, &server, layout).await?;
