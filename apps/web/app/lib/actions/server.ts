@@ -92,7 +92,7 @@ export const serverActions: Action[] = [
       const server = railServer(ctx)
       if (server === null || !signedIn(ctx.s)) return false
       const detail = ctx.s.servers[server]
-      return !!detail?.has_password && mayCreateInvite(invitePerms(ctx.s, server), 'link')
+      return !!detail && mayCreateInvite(invitePerms(ctx.s, server), 'link')
     },
     run: ctx => {
       const server = railServer(ctx)

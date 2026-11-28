@@ -44,6 +44,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("servers", "name_color TEXT"),
     ("guest_grants", "last_used_at {INT} NOT NULL DEFAULT 0"),
     ("members", "joined_via {INT}"),
+    ("members", "invited_by TEXT"),
     ("pings", "thread_root_id {INT}"),
     ("guest_grants", "password_id {INT}"),
     ("messages", "reply_to {INT}"),
@@ -212,6 +213,11 @@ const MIGRATIONS: &[(&str, &str)] = &[
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
     (
+        "members",
+        "invited_by",
+        "UPDATE members SET invited_by = (SELECT p.created_by FROM server_passwords p WHERE p.id = members.joined_via AND p.server = members.server AND p.code_lookup IS NOT NULL AND p.code IS NULL) WHERE invited_by IS NULL AND joined_via IS NOT NULL",
+    ),
+    (
         "dms",
         "last_message_id",
         "UPDATE dms SET last_message_id = COALESCE((SELECT MAX(m.id) FROM messages m WHERE m.dm_id = dms.id), 0)",
@@ -366,7 +372,10 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// @everyone permissions).
 /// 79: the Create invites permission, given to everyone who holds Manage invites.
 /// 80: P2P rooms listed in server search (`p2p_listings`).
-pub const SCHEMA_VERSION: i64 = 80;
+/// 81: Create invites for @everyone in servers people join by name or with an invite (password
+/// and closed servers keep their defaults stored), and who invited each member
+/// (`members.invited_by`).
+pub const SCHEMA_VERSION: i64 = 81;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -410,6 +419,9 @@ pub(super) const CREATE_INVITES_VERSION: i64 = 79;
 /// The schema version that adds P2P listings.
 #[cfg(test)]
 pub(super) const P2P_LISTINGS_VERSION: i64 = 80;
+/// The schema version whose init gives @everyone Create invites where people join by name or
+/// with an invite.
+pub(super) const EVERYONE_INVITES_VERSION: i64 = 81;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
 pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 26] {
@@ -858,6 +870,9 @@ pub(super) async fn init_schema(
     if version < CREATE_INVITES_VERSION {
         grant_create_invites(conn).await?;
     }
+    if version < EVERYONE_INVITES_VERSION {
+        grant_everyone_invites(conn).await?;
+    }
     if stored_setting(conn, BUILTIN_STATE).await?.is_none() {
         let t = now();
         sqlx::query("INSERT INTO servers(name, display_name, creator, created_at, roles_order_confirmed) VALUES('rchat', 'RChat', NULL, $1, 1) ON CONFLICT(name) DO NOTHING")
@@ -992,6 +1007,38 @@ async fn grant_ban_members(conn: &mut AnyConnection) -> anyhow::Result<()> {
 /// that holds Manage invites, which makes every kind of invite.
 async fn grant_create_invites(conn: &mut AnyConnection) -> anyhow::Result<()> {
     grant_with(conn, Perm::CreateInvites, Perm::ManageInvites).await
+}
+
+/// Create invites joins @everyone's defaults. Servers people join by name or with an invite that
+/// store their @everyone permissions gain it; password and closed servers that store none keep
+/// the defaults without it. The mode test is `join_mode_of` with `legacy_mode`.
+async fn grant_everyone_invites(conn: &mut AnyConnection) -> anyhow::Result<()> {
+    let bit = Perm::CreateInvites as i64;
+    let before = (rchat_perms::masks::BASE as i64) & !bit;
+    const INVITE: &str = "(password_hash = '!none' AND (COALESCE(join_mode, '') = 'invite' OR (COALESCE(join_mode, '') NOT IN ('invite', 'closed') AND EXISTS(SELECT 1 FROM server_passwords p WHERE p.server = servers.name AND p.revoked_at IS NULL AND (p.expires_at IS NULL OR p.expires_at > $2) AND (p.max_uses IS NULL OR p.uses < p.max_uses)))))";
+    let t = now();
+    let kept = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE servers SET everyone_perms = $1 WHERE everyone_perms IS NULL AND name <> 'rchat' AND password_hash IS NOT NULL AND password_hash <> '!purging' AND NOT {INVITE}"
+    )))
+    .bind(before)
+    .bind(t)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    let gained = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE servers SET everyone_perms = everyone_perms | $1 WHERE everyone_perms IS NOT NULL AND (everyone_perms & $1) = 0 AND name <> 'rchat' AND (password_hash IS NULL OR {INVITE})"
+    )))
+    .bind(bit)
+    .bind(t)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if kept + gained > 0 {
+        tracing::info!(
+            "kept the @everyone defaults of {kept} password and closed servers; gave Create invites to @everyone of {gained} more"
+        );
+    }
+    Ok(())
 }
 
 /// Gives `bit` to every admin permission set (but every permission, `perms` 0), role and stored

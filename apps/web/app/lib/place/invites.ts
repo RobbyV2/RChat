@@ -70,8 +70,7 @@ export interface Invites {
 
 const LINE_HOSTED = 'Make a link and share it. Whoever opens it can join until it ends.'
 const LINE_P2P = `Make a code and share it. ${NEEDS_INVITER} when someone uses it.`
-const NEEDS_PROTECTED = 'Anyone can join this server by its name: share its link instead.'
-const CLOSED = 'Nobody new can join this server.'
+const CLOSED = 'This server is closed to new members.'
 const NO_RIGHT = "You can't invite people here."
 export const OWN_ONLY_NOTE = 'You see the invites you made.'
 const REVOKE_HOSTED = 'Nobody can join with it after that.'
@@ -133,11 +132,9 @@ const hosted = (account: AccountSession, server: string): Invites => {
           ? NO_RIGHT
           : !mayCreateInvite(perms, 'link')
             ? NO_RIGHT
-            : !detail.has_password
-              ? NEEDS_PROTECTED
-              : detail.join_mode === 'closed' && !manage
-                ? CLOSED
-                : null
+            : detail.join_mode === 'closed' && !manage
+              ? CLOSED
+              : null
         return {
           ready: read !== null,
           blocked,

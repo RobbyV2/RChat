@@ -71,7 +71,7 @@ export const REDEEM_TEXT: Record<string, string> = {
   unknown: "This invite isn't valid any more.",
   banned: "You can't join this server.",
   busy: 'Too many people are joining with this invite right now. Try again in a few minutes.',
-  closed: 'Nobody new can join this server.',
+  closed: 'This server is closed to new members.',
   password: 'This server needs its password.',
   wrong: 'Wrong password.',
 }
@@ -199,7 +199,7 @@ export const LINK_SLOT = 'link'
 // holders.
 export type LetIn = 'auto' | 'on' | 'off'
 
-export const CLOSED_TEXT = 'Nobody new can join this server.'
+export const CLOSED_TEXT = 'This server is closed to new members.'
 
 export const newShortId = () => b64u(randomBytes(8))
 

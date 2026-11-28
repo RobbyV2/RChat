@@ -1612,6 +1612,16 @@ pub(crate) async fn hide_user_in(
     let servers = member_servers(tx, key).await?;
     let p2p = staff_audit::p2p_counts(tx, key).await?;
     drop_sso_rows(tx, key).await?;
+    // The account's live links end before their maker is forgotten.
+    sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")
+        .bind(key)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE server_passwords SET revoked_at = $2 WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL")
+        .bind(key)
+        .bind(now())
+        .execute(&mut **tx)
+        .await?;
     for sql in [
         "DELETE FROM tokens WHERE username = $1",
         "DELETE FROM p2p_backups WHERE username = $1",
@@ -1629,6 +1639,7 @@ pub(crate) async fn hide_user_in(
         "DELETE FROM bulk_delete_jobs WHERE username = $1",
         "DELETE FROM scheduled_messages WHERE username = $1",
         "UPDATE server_passwords SET created_by = NULL WHERE created_by = $1",
+        "UPDATE members SET invited_by = NULL WHERE invited_by = $1",
         "UPDATE webhooks SET creator = NULL, creator_mentions = 0 WHERE creator = $1",
         "UPDATE outgoing_webhooks SET creator = NULL WHERE creator = $1",
         "UPDATE servers SET creator = NULL WHERE creator = $1",
@@ -1988,6 +1999,16 @@ async fn drop_user_rows(
     key: &str,
 ) -> sqlx::Result<()> {
     drop_sso_rows(tx, key).await?;
+    // The account's live links end before their maker is forgotten.
+    sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")
+        .bind(key)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("UPDATE server_passwords SET revoked_at = $2 WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL")
+        .bind(key)
+        .bind(now())
+        .execute(&mut **tx)
+        .await?;
     for sql in [
         "DELETE FROM messages WHERE author = $1",
         "UPDATE messages SET fwd_author = NULL WHERE fwd_author = $1",
@@ -2010,6 +2031,7 @@ async fn drop_user_rows(
         "UPDATE poll_options SET added_by = NULL WHERE added_by = $1",
         "UPDATE polls SET closed_by = NULL WHERE closed_by = $1",
         "UPDATE server_passwords SET created_by = NULL WHERE created_by = $1",
+        "UPDATE members SET invited_by = NULL WHERE invited_by = $1",
         "UPDATE messages SET pinned_by = NULL WHERE pinned_by = $1",
         "UPDATE servers SET creator = NULL WHERE creator = $1",
         "UPDATE servers SET upload_expiry_by = NULL WHERE upload_expiry_by = $1",

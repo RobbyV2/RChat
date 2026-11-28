@@ -18,6 +18,10 @@ import { FieldError, fieldCls, sectionCls } from './ui'
 const LET_IN_LABEL = 'Let in people I don’t know'
 const LET_IN_LINE =
   'When someone comes with the server link, this device lets them in while you are online.'
+const INVITES_LABEL = 'Members can invite people'
+const INVITES_LINE = 'Everyone here can make invite links of their own.'
+const INVITES_PASSWORD =
+  'Everyone here can make invite links. People with an invite skip the password.'
 const LIST_LABEL = 'List in server search'
 const LIST_HOSTED = 'People signed in here find it when they join a server.'
 const LIST_P2P = 'Your devices list it in this site’s server search while they let people in.'
@@ -124,6 +128,21 @@ function Field({ joining }: { joining: Joining }) {
         </p>
       )}
       <FieldError message={error} />
+      {state.everyoneInvites !== null && (
+        <SettingSwitch
+          label={INVITES_LABEL}
+          hint={state.mode === 'password' ? INVITES_PASSWORD : INVITES_LINE}
+          value={state.everyoneInvites}
+          disabled={listing || busy}
+          onChange={async on => {
+            setListing(true)
+            setError(null)
+            const refused = await joining.setEveryoneInvites(on)
+            setListing(false)
+            if (refused) setError(refused)
+          }}
+        />
+      )}
       {state.canList && mode === state.mode && (
         <SettingSwitch
           label={LIST_LABEL}

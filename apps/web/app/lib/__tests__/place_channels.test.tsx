@@ -266,7 +266,7 @@ placeContract(channels, (kind, world) => {
     here.invite()
     expect(opened).toEqual([
       hosted
-        ? { kind: 'server_settings', server: world().server, section: 'invites' }
+        ? { kind: 'server_invite', server: world().server }
         : { kind: 'server_invite', room: world().room },
     ])
   })

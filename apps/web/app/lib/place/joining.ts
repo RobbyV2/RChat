@@ -5,6 +5,7 @@ import { joinListable, type JoinMode } from '../join_modes'
 import type { P2pApp } from '../p2p/app/runtime'
 import { viewCan } from '../p2p/roles'
 import type { LetIn } from '../p2p/server'
+import { EVERYONE } from '../p2p/acl/rules'
 import { P } from '../p2p/state'
 import { myPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
@@ -33,6 +34,9 @@ export interface JoiningState {
   listed: boolean
   // Listing is on here, the mode can be listed, and we may change it.
   canList: boolean
+  // Everyone may make invite links (@everyone holds Create invites, on P2P Invite); null when
+  // we may not change what @everyone holds.
+  everyoneInvites: boolean | null
 }
 
 export interface Joining {
@@ -41,6 +45,7 @@ export interface Joining {
   set: (mode: JoinMode, password?: string) => Promise<string | null>
   setLetIn: (on: LetIn) => void
   setListed: (on: boolean) => Promise<string | null>
+  setEveryoneInvites: (on: boolean) => Promise<string | null>
 }
 
 const WAITING: JoiningState = {
@@ -54,6 +59,7 @@ const WAITING: JoiningState = {
   letsInByDefault: false,
   listed: false,
   canList: false,
+  everyoneInvites: null,
 }
 
 const errorOf = (e: unknown) =>
@@ -84,6 +90,10 @@ const hosted = (account: AccountSession, server: string): Joining => {
           letsInByDefault: false,
           listed: detail.listed,
           canList: canSet && search !== false && joinListable(detail.join_mode),
+          everyoneInvites:
+            server !== 'rchat' && hasPerm(perms, Perm.ManageRoles)
+              ? hasPerm(detail.everyone_perms, Perm.CreateInvites)
+              : null,
         }
       }
     )
@@ -108,6 +118,17 @@ const hosted = (account: AccountSession, server: string): Joining => {
     setListed: async on => {
       try {
         await sendTo(account, ask.updateServer(server, { listed: on }))
+        return null
+      } catch (e) {
+        return errorOf(e)
+      }
+    },
+    setEveryoneInvites: async on => {
+      try {
+        await sendTo(
+          account,
+          ask.setEveryonePerms(server, on ? Perm.CreateInvites : 0n, Perm.CreateInvites)
+        )
         return null
       } catch (e) {
         return errorOf(e)
@@ -151,6 +172,7 @@ const peer = (app: P2pApp, room: string): Joining => {
           letsInByDefault: v.owners.includes(me ?? '') || canSet,
           listed: v.join.listed,
           canList: canSet && listings && joinListable(mode),
+          everyoneInvites: viewCan(v, P.ManageRoles) ? (v.everyone & P.Invite) !== 0 : null,
         }
       }
     )
@@ -180,6 +202,10 @@ const peer = (app: P2pApp, room: string): Joining => {
     setLetIn: on => {
       p2pServer.setLetIn(on)
       tell()
+    },
+    setEveryoneInvites: async on => {
+      await p2pServer.setRoleBit(room, EVERYONE, P.Invite, on)
+      return null
     },
     setListed: async on => {
       const v = useP2p.getState().servers[room]

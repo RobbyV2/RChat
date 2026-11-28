@@ -172,7 +172,9 @@ settings! {
     DEFAULT_SERVERS: Form = servers("rchat").live("default_servers").private();
     SERVERS_PER_ACCOUNT: Number<i64> = number(1000, 0, 1_000_000);
     SERVER_MEMBERS_MAX: Number<i64> = number(0, 0, 100_000_000);
-    MEMBER_INVITES_LIVE: Number<i64> = number(20, 1, 100);
+    MEMBER_INVITES_LIVE: Number<i64> = number(10, 1, 100);
+    SERVER_INVITES_LIVE: Number<i64> = number(1000, 50, 10_000);
+    SERVER_INVITES_STORED: Number<i64> = number(5000, 500, 100_000);
     SERVERS_PER_NETWORK_PER_DAY: Number<u32> = number(0, 0, 1_000_000);
     SERVER_CHANNELS_MAX: Number<i64> = number(500, 1, 10_000);
     SERVER_CATEGORIES_MAX: Number<i64> = number(100, 1, 1000);

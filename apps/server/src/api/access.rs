@@ -47,8 +47,8 @@ use rchat_perms::hier::{self, Rank, Tier};
 use rchat_perms::{Mask, masks};
 use rules::{
     channel_access, channel_access_of, channel_viewable, channel_viewers, effective_perms,
-    grants_open, is_banned, live_grant_servers, member_masks, member_perms, server_everyone,
-    standing, view_rules, view_under,
+    grants_open, is_banned, live_grant_servers, maker_state, member_masks, member_perms,
+    server_everyone, standing, view_rules, view_under,
 };
 pub use subjects::{
     Caller, Level, Seen, SeenUser, UserView, candidates, level_of, resolve_user, seen_among,
@@ -184,6 +184,9 @@ pub enum Via {
 enum Slot<'a> {
     Closed,
     Open(Option<&'a str>),
+    /// An invite link's code: checked as a password, and its link kept whatever else opens the
+    /// server, so the join records it.
+    Code(&'a str),
 }
 
 /// What a request shows to get into a server: a password, and guest grants that live as long as
@@ -228,6 +231,13 @@ impl<'a> Proof<'a> {
         server: &str,
     ) -> sqlx::Result<bool> {
         rules::grants_open_on(tx, db, &self.grants, server, self.grant_ttl).await
+    }
+
+    fn code(code: &'a str) -> Proof<'a> {
+        Proof {
+            password: Slot::Code(code),
+            ..Proof::none()
+        }
     }
 
     pub fn password(password: Option<&'a str>) -> Proof<'a> {
@@ -317,29 +327,28 @@ pub async fn resolve_code(
 ) -> Result<InviteView, ApiError> {
     let code = crate::api::passwords::clean_code(code);
     let found = match &code {
-        Some(code) => sqlx::query("SELECT server, id, expires_at, max_uses, uses, revoked_at FROM server_passwords WHERE code_lookup = $1")
+        Some(code) => {
+            let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT server, {EXTRA_COLUMNS} FROM server_passwords WHERE code_lookup = $1"
+            )))
             .bind(code_lookup(db, code).await?)
             .fetch_optional(db)
-            .await?
-            .map(|r| -> sqlx::Result<(String, Extra)> {
-                Ok((
-                    r.try_get(0)?,
-                    Extra {
-                        id: r.try_get(1)?,
-                        expires_at: r.try_get(2)?,
-                        max_uses: r.try_get(3)?,
-                        uses: r.try_get(4)?,
-                        revoked: r.try_get::<Option<i64>, _>(5)?.is_some(),
-                    },
-                ))
-            })
-            .transpose()?
-            .filter(|(_, extra)| extra.ticket(now()).is_some()),
+            .await?;
+            match row {
+                Some(r) => {
+                    let (server, extra): (String, Extra) = (r.try_get(0)?, Extra::of(&r, 1)?);
+                    live_ticket(db, &server, &extra, now())
+                        .await?
+                        .map(|_| server)
+                }
+                None => None,
+            }
+        }
         None => None,
     };
     match (code, found) {
-        (Some(code), Some((server, _))) => {
-            let proof = Proof::password(Some(&code)).and_grants(grants, limits);
+        (Some(code), Some(server)) => {
+            let proof = Proof::code(&code).and_grants(grants, limits);
             resolve_invite(db, &server, viewer, &proof)
                 .await
                 .map_err(|e| match e.status() {
@@ -374,45 +383,66 @@ struct Extra {
     max_uses: Option<i64>,
     uses: i64,
     revoked: bool,
+    created_by: Option<String>,
+    // A member's link (not a password or the server link).
+    link: bool,
 }
 
+const EXTRA_COLUMNS: &str = "id, expires_at, max_uses, uses, revoked_at, created_by, CASE WHEN code_lookup IS NOT NULL AND code IS NULL THEN 1 ELSE 0 END";
+
 impl Extra {
-    fn ticket(&self, t: i64) -> Option<Ticket> {
-        let Extra {
-            id,
-            expires_at,
-            max_uses,
-            uses,
-            revoked,
-        } = *self;
-        let live =
-            !revoked && expires_at.is_none_or(|at| at > t) && max_uses.is_none_or(|max| uses < max);
-        live.then_some(Ticket {
-            id,
-            expires_at,
-            uses_left: max_uses.map(|max| max - uses),
+    fn of(r: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Extra> {
+        Ok(Extra {
+            id: r.try_get(at)?,
+            expires_at: r.try_get(at + 1)?,
+            max_uses: r.try_get(at + 2)?,
+            uses: r.try_get(at + 3)?,
+            revoked: r.try_get::<Option<i64>, _>(at + 4)?.is_some(),
+            created_by: r.try_get(at + 5)?,
+            link: r.try_get::<i64, _>(at + 6)? != 0,
         })
+    }
+
+    fn live(&self, t: i64) -> bool {
+        !self.revoked
+            && self.expires_at.is_none_or(|at| at > t)
+            && self.max_uses.is_none_or(|max| self.uses < max)
     }
 }
 
+/// The ticket of a live extra password: for a member's link, only while its maker may still
+/// make links in the server (`rchat_place::invites::stopped`). The one way to a `Ticket`.
+async fn live_ticket(
+    db: &Db,
+    key: &str,
+    extra: &Extra,
+    t: i64,
+) -> Result<Option<Ticket>, ApiError> {
+    if !extra.live(t) {
+        return Ok(None);
+    }
+    let maker = match (&extra.created_by, extra.link) {
+        (Some(maker), true) => maker_state(db, key, maker).await?,
+        _ => rchat_place::invites::MakerState::NotNamed,
+    };
+    Ok(rchat_place::invites::stopped(maker)
+        .is_none()
+        .then_some(Ticket {
+            id: extra.id,
+            expires_at: extra.expires_at,
+            uses_left: extra.max_uses.map(|max| max - extra.uses),
+        }))
+}
+
 async fn extra_password(db: &Db, key: &str, lookup: &str) -> sqlx::Result<Option<Extra>> {
-    let row = sqlx::query(
-        "SELECT id, expires_at, max_uses, uses, revoked_at FROM server_passwords WHERE server = $1 AND lookup = $2",
-    )
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {EXTRA_COLUMNS} FROM server_passwords WHERE server = $1 AND lookup = $2"
+    )))
     .bind(key)
     .bind(lookup)
     .fetch_optional(db)
     .await?;
-    match row {
-        Some(r) => Ok(Some(Extra {
-            id: r.try_get(0)?,
-            expires_at: r.try_get(1)?,
-            max_uses: r.try_get(2)?,
-            uses: r.try_get(3)?,
-            revoked: r.try_get::<Option<i64>, _>(4)?.is_some(),
-        })),
-        None => Ok(None),
-    }
+    row.map(|r| Extra::of(&r, 0)).transpose()
 }
 
 fn real_hash(hash: Option<&str>) -> Option<&str> {
@@ -442,8 +472,10 @@ async fn check_passwords(
         password_lookup(db, key, given),
     );
     let (permanent_ok, lookup) = (permanent_ok?, lookup?);
-    let extra = extra_password(db, key, &lookup).await?;
-    let ticket = extra.and_then(|extra| extra.ticket(now()));
+    let ticket = match extra_password(db, key, &lookup).await? {
+        Some(extra) => live_ticket(db, key, &extra, now()).await?,
+        None => None,
+    };
     Ok((permanent_ok, ticket))
 }
 
@@ -743,7 +775,7 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         ServerJoining::Nobody => denied(),
     };
     let mut attempt = match proof.password {
-        Slot::Open(Some(_)) => Some(Attempt::start(db, &key)?),
+        Slot::Open(Some(_)) | Slot::Code(_) => Some(Attempt::start(db, &key)?),
         Slot::Open(None) | Slot::Closed => None,
     };
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -775,20 +807,22 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         None => None,
     };
     let checked = match proof.password {
-        Slot::Open(Some(given)) => match check_passwords(db, &key, given, hash.as_deref()).await {
-            Ok(checked) => Some(checked),
-            Err(e) => {
-                if let Some(attempt) = attempt.take() {
-                    attempt.refund();
+        Slot::Open(Some(given)) | Slot::Code(given) => {
+            match check_passwords(db, &key, given, hash.as_deref()).await {
+                Ok(checked) => Some(checked),
+                Err(e) => {
+                    if let Some(attempt) = attempt.take() {
+                        attempt.refund();
+                    }
+                    return Err(e);
                 }
-                return Err(e);
             }
-        },
+        }
         Slot::Open(None) | Slot::Closed => None,
     };
     let Some(row) = row else {
         return Err(match proof.password {
-            Slot::Open(Some(_)) => attempt_failed(attempt.take()),
+            Slot::Open(Some(_)) | Slot::Code(_) => attempt_failed(attempt.take()),
             Slot::Closed => denied(),
             Slot::Open(None) => ask(),
         });
@@ -800,23 +834,37 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
     // name, or, at the join step, one anyone may join by its name. Reading never joins, and
     // joining by name never reads.
     let open = match (proof.password, reading.joins_by_name(lite.has_password)) {
-        (Slot::Closed, _) | (Slot::Open(_), true) if readable => Some(Via::Public),
-        (Slot::Open(_), true) if who.username.is_some() => Some(Via::Joinable),
-        (Slot::Closed | Slot::Open(_), _) => None,
+        (Slot::Closed, _) | (Slot::Open(_) | Slot::Code(_), true) if readable => Some(Via::Public),
+        (Slot::Open(_) | Slot::Code(_), true) if who.username.is_some() => Some(Via::Joinable),
+        (Slot::Closed | Slot::Open(_) | Slot::Code(_), _) => None,
+    };
+    // An extra password (an invite link's code included) keeps its ticket whatever else opens
+    // the server, so a join through it records the link and spends a use.
+    let link = match checked {
+        Some((_, Some(t))) => Some(t),
+        Some((_, None)) | None => None,
     };
     let via = match (member, open) {
         (true, _) => Via::Member,
         (false, _) if proof.managed && who.username.is_some() => Via::Managed,
-        (false, Some(via)) => via,
+        (false, Some(via)) => {
+            ticket = link;
+            via
+        }
         (false, None) => match (granted, who.site_admin, proof.password, checked) {
-            (true, _, _, _) => Via::Grant,
+            (true, _, _, _) => {
+                ticket = link;
+                Via::Grant
+            }
             (false, true, Slot::Closed, _) => Via::Staff,
-            (false, _, Slot::Open(Some(_)), Some((true, _))) => Via::Password,
-            (false, _, Slot::Open(Some(_)), Some((false, Some(t)))) => {
+            (false, _, Slot::Open(Some(_)) | Slot::Code(_), Some((true, _))) => Via::Password,
+            (false, _, Slot::Open(Some(_)) | Slot::Code(_), Some((false, Some(t)))) => {
                 ticket = Some(t);
                 Via::Password
             }
-            (false, _, Slot::Open(Some(_)), _) => return Err(attempt_failed(attempt.take())),
+            (false, _, Slot::Open(Some(_)) | Slot::Code(_), _) => {
+                return Err(attempt_failed(attempt.take()));
+            }
             (false, _, Slot::Open(None), _) if banned && history => return Err(self::banned()),
             (false, _, Slot::Open(None), _) => return Err(ask()),
             (false, _, Slot::Closed, _) if banned && history => return Err(self::banned()),
@@ -1027,8 +1075,7 @@ impl ServerAccess {
         let lookup = password_lookup(db, self.name(), password).await?;
         Ok(extra_password(db, self.name(), &lookup)
             .await?
-            .and_then(|extra| extra.ticket(now()))
-            .is_some())
+            .is_some_and(|extra| extra.live(now())))
     }
 
     async fn permanent_hash(&self, db: &Db) -> Result<Option<String>, ApiError> {
@@ -6899,6 +6946,12 @@ mod tests {
     async fn password_admin_rules() {
         let (state, path) = temp_state("access_password_admin").await;
         let state = crate::api::rare::tests::unlimited(state);
+        let limits = crate::limits::Limits {
+            server_invites_live: 50,
+            server_invites_stored: 500,
+            ..(*state.limits).clone()
+        };
+        let state = state.with_limits(std::sync::Arc::new(limits));
         fixture(&state).await;
         let db = &state.db;
         let (client, server) = serve(&state).await;
@@ -6926,8 +6979,8 @@ mod tests {
                 m if m.starts_with("The expiry") || m.starts_with("Use either") => {
                     r#"{"kind":"invalid","field":"expires_in"}"#
                 }
-                "A server can have at most 50 active passwords" => {
-                    r#"{"kind":"limit","control":"server_passwords"}"#
+                "A server can have at most 50 working invites and passwords" => {
+                    r#"{"kind":"limit","control":"server_invites_live"}"#
                 }
                 _ => r#"{"kind":"conflict"}"#,
             };
@@ -7039,12 +7092,12 @@ mod tests {
         )
         .await;
         assert!(opens.is_ok());
-        for _ in 1..crate::api::passwords::ACTIVE_MAX {
+        for _ in 1..50 {
             assert_eq!(create("alice", "vault", "{}".into()).await.0, 200);
         }
         assert_eq!(
             create("alice", "vault", "{}".into()).await,
-            err("A server can have at most 50 active passwords")
+            err("A server can have at most 50 working invites and passwords")
         );
         let list = json(
             &client
@@ -7524,11 +7577,16 @@ mod tests {
     #[tokio::test]
     async fn the_password_caps_hold_under_concurrency() {
         let (state, path) = temp_state("access_password_caps").await;
+        let state = state.with_limits(std::sync::Arc::new(crate::limits::Limits {
+            server_invites_live: 50,
+            server_invites_stored: 500,
+            ..crate::limits::Limits::default()
+        }));
         fixture(&state).await;
         let db = &state.db;
         let live_now = scalar(db, "SELECT COUNT(*) FROM server_passwords WHERE server = 'vault' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > 4000000000) AND (max_uses IS NULL OR uses < max_uses)").await.unwrap_or(0);
         let free = 5;
-        for n in 0..(crate::api::passwords::ACTIVE_MAX - live_now - free) {
+        for n in 0..(50 - live_now - free) {
             exec(db, &format!("INSERT INTO server_passwords(server, hash, lookup, created_at) VALUES('vault', '!lookup', 'fake{n}', 0)")).await;
         }
         let create = || {
@@ -7575,7 +7633,7 @@ mod tests {
         )
         .await
         .unwrap_or(0);
-        for n in stored..crate::api::passwords::ROWS_MAX {
+        for n in stored..500 {
             exec(db, &format!("INSERT INTO server_passwords(server, hash, lookup, created_at, revoked_at) VALUES('vault', '!lookup', 'dead{n}', 0, 1)")).await;
         }
         assert_eq!(

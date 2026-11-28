@@ -153,7 +153,7 @@ export const Perm = {
   CreateInvites: 17179869184n,
 } as const
 
-export const ALL_PERMS = 27380544511n
+export const ALL_PERMS = 10200675327n
 
 // The permissions a channel rule can allow or deny besides Manage messages and Mention everyone.
 export const ChannelPermBit = {

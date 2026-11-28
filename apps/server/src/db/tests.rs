@@ -1272,13 +1272,13 @@ async fn the_reset_profiles_permission_reaches_kick_holders_once() {
             let db = open(Some(&url)).await.unwrap();
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
             assert_eq!(count(&db, &member("every")).await, 0);
-            assert_eq!(count(&db, &member("explicit")).await, ALL_PERMS);
+            assert_eq!(count(&db, &member("explicit")).await, ALL_PERMS | CREATE_RIGHTS);
             let bypass = Perm::BypassSlowmode as i64;
             assert_eq!(count(&db, &member("kicker")).await, kick | 1 | bit | bypass | BAN_RIGHTS);
             assert_eq!(count(&db, &member("channels")).await, 1 | bypass);
             assert_eq!(count(&db, &member("plain")).await, kick);
             assert_eq!(count(&db, &role("helpers")).await, 2 | SPLIT_RIGHTS);
-            assert_eq!(count(&db, &role("all")).await, ALL_PERMS);
+            assert_eq!(count(&db, &role("all")).await, ALL_PERMS | CREATE_RIGHTS);
             assert_eq!(count(&db, "SELECT COUNT(*) FROM members WHERE server = 'old' AND joined_at = 8").await, 5);
             let mods = match round {
                 0 => kick | 128 | bit | BAN_RIGHTS,
@@ -1939,7 +1939,7 @@ async fn group_mentions_are_added_to_an_old_database() {
         );
         assert_eq!(
             count(&db, "SELECT perms FROM members WHERE username = 'all'").await,
-            ALL_PERMS
+            ALL_PERMS | CREATE_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT perms FROM members WHERE username = 'kick'").await,
@@ -2083,7 +2083,7 @@ async fn audit_log_is_added_to_an_old_database() {
             1
         );
         for (name, perms) in [
-            ("all", ALL_PERMS),
+            ("all", ALL_PERMS | CREATE_RIGHTS),
             ("zero", 0),
             ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
             ("plain", 63),
@@ -2181,7 +2181,7 @@ async fn timeouts_are_added_to_an_old_database() {
             1
         );
         for (name, perms) in [
-            ("all", ALL_PERMS),
+            ("all", ALL_PERMS | CREATE_RIGHTS),
             ("zero", 0),
             ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
             ("plain", 127),
@@ -2272,7 +2272,7 @@ async fn webhooks_are_added_to_an_old_database() {
             1
         );
         for (name, perms) in [
-            ("all", ALL_PERMS),
+            ("all", ALL_PERMS | CREATE_RIGHTS),
             ("zero", 0),
             ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
             ("plain", 255),
@@ -3693,7 +3693,7 @@ async fn upgraded_report_perms(db: &Db, mod_perms: i64) {
         1
     );
     for (name, perms) in [
-        ("all", ALL_PERMS),
+        ("all", ALL_PERMS | CREATE_RIGHTS),
         ("zero", 0),
         ("kick", 516 | RESET_PROFILES | BAN_RIGHTS),
         ("chan", 1 | Perm::BypassSlowmode as i64),
@@ -3712,7 +3712,7 @@ async fn upgraded_report_perms(db: &Db, mod_perms: i64) {
     for (name, perms) in [
         ("mod", mod_perms),
         ("chanrole", 1 | Perm::BypassSlowmode as i64),
-        ("full", ALL_PERMS),
+        ("full", ALL_PERMS | CREATE_RIGHTS),
         ("settingsrole", 8 | 4096 | 8192 | CREATE_RIGHTS),
         ("rolesadmin", 16 | 16384 | 32768),
     ] {
@@ -8118,7 +8118,7 @@ async fn pin_and_slow_mode_bits_are_granted_to_an_old_database() {
         let (pin, bypass) = (Perm::PinMessages as i64, Perm::BypassSlowmode as i64);
         let old_full = crate::api::access::perms::PRE_SPLIT_PERMS;
         let sets = [
-            ("full", old_full, ALL_PERMS),
+            ("full", old_full, ALL_PERMS | CREATE_RIGHTS),
             ("zero", 0, 0),
             ("chan", channels, channels | bypass),
             ("msgs", messages | kick, messages | kick | pin | bypass | BAN_RIGHTS),
@@ -9813,7 +9813,7 @@ async fn change_server_profile_is_given_to_stored_everyone_permissions() {
             let db = open_started(Some(&url)).await.expect("upgrade");
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
             let club = match round {
-                0 => old_base | bit,
+                0 => old_base | bit | CREATE_RIGHTS,
                 _ => old_base,
             };
             assert_eq!(
@@ -9823,7 +9823,7 @@ async fn change_server_profile_is_given_to_stored_everyone_permissions() {
             );
             assert_eq!(
                 count(&db, "SELECT everyone_perms FROM servers WHERE name = 'cut'").await,
-                narrow | bit,
+                narrow | bit | CREATE_RIGHTS,
                 "{round}"
             );
             assert_eq!(
@@ -9966,7 +9966,7 @@ async fn ban_is_given_to_every_holder_of_kick() {
             );
             assert_eq!(
                 count(&db, "SELECT everyone_perms FROM servers WHERE name = 'open'").await,
-                kick | 131072 | ban,
+                kick | 131072 | ban | CREATE_RIGHTS,
                 "{round}: @everyone with Kick gets Ban"
             );
             assert_eq!(
@@ -10114,7 +10114,7 @@ async fn member_list_visibility_is_added_to_an_old_database() {
                 "{round}: a choice made after the upgrade survives a restart"
             );
             let club = match round {
-                0 => old_base | view_members,
+                0 => old_base | view_members | CREATE_RIGHTS,
                 _ => old_base,
             };
             assert_eq!(
@@ -10124,7 +10124,7 @@ async fn member_list_visibility_is_added_to_an_old_database() {
             );
             assert_eq!(
                 count(&db, "SELECT everyone_perms FROM servers WHERE name = 'cut'").await,
-                narrow | view_members | rchat_perms::registry::value("ChangeProfile") as i64,
+                narrow | view_members | rchat_perms::registry::value("ChangeProfile") as i64 | CREATE_RIGHTS,
                 "{round}"
             );
             assert_eq!(
@@ -10147,6 +10147,90 @@ async fn member_list_visibility_is_added_to_an_old_database() {
                         .await
                         .expect(&sql);
                 }
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn everyone_invites_follow_the_join_mode() {
+    use crate::api::access::perms::Perm;
+    on_each_database("everyone_invites_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let create = Perm::CreateInvites as i64;
+        let kept = rchat_perms::masks::BASE as i64 & !create;
+        let narrow = 1 | 2 | 131072;
+        let far = 4_000_000_000i64;
+        for sql in [
+            "DROP INDEX IF EXISTS idx_members_invited_by".to_string(),
+            "ALTER TABLE members DROP COLUMN invited_by".to_string(),
+            format!("INSERT INTO servers(name, display_name, creator, created_at, everyone_perms) VALUES('named', 'Named', 'alice', 1, {narrow})"),
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('plain', 'Plain', 'alice', 1)".to_string(),
+            format!("INSERT INTO servers(name, display_name, creator, created_at, password_hash, join_mode, everyone_perms) VALUES('inv', 'Inv', 'alice', 1, '!none', 'invite', {narrow})"),
+            "INSERT INTO servers(name, display_name, creator, created_at, password_hash, join_mode) VALUES('pw', 'Pw', 'alice', 1, 'hash', 'password')".to_string(),
+            "INSERT INTO servers(name, display_name, creator, created_at, password_hash, join_mode) VALUES('shut', 'Shut', 'alice', 1, '!none', 'closed')".to_string(),
+            "INSERT INTO servers(name, display_name, creator, created_at, password_hash) VALUES('old-open', 'Old open', 'alice', 1, '!none')".to_string(),
+            "INSERT INTO servers(name, display_name, creator, created_at, password_hash) VALUES('old-shut', 'Old shut', 'alice', 1, '!none')".to_string(),
+            "INSERT INTO server_passwords(server, hash, lookup, created_by, created_at, code_lookup) VALUES('old-open', '!x', 'l1', 'alice', 1, 'c1')".to_string(),
+            format!("INSERT INTO server_passwords(server, hash, lookup, created_by, created_at, expires_at, code) VALUES('inv', '!x', 'l2', 'alice', 1, {far}, 'standing')"),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at, joined_via) SELECT 'old-open', 'bob', 0, 0, 2, id FROM server_passwords WHERE lookup = 'l1'".to_string(),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at, joined_via) SELECT 'inv', 'carol', 0, 0, 2, id FROM server_passwords WHERE lookup = 'l2'".to_string(),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('named', 'dave', 0, 0, 2)".to_string(),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                .execute(&db)
+                .await
+                .expect(&sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::EVERYONE_INVITES_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let mask = |name: &str| {
+                format!("SELECT COALESCE(everyone_perms, -1) FROM servers WHERE name = '{name}'")
+            };
+            for (name, want, why) in [
+                (
+                    "named",
+                    match round {
+                        0 => narrow | create,
+                        _ => narrow,
+                    },
+                    "a name server's stored @everyone gains it, once",
+                ),
+                ("inv", narrow | create, "so does an invite server's"),
+                ("plain", -1, "a name server that stores none follows the defaults"),
+                ("old-open", -1, "a server without a stored mode and a live link is invite only"),
+                ("pw", kept, "a password server keeps the old defaults"),
+                ("shut", kept, "so does a closed one"),
+                ("old-shut", kept, "and one without a stored mode or a live link"),
+                ("rchat", -1, "the built-in server keeps what it stored"),
+            ] {
+                assert_eq!(count(&db, &mask(name)).await, want, "{round}: {name}: {why}");
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM members WHERE server = 'old-open' AND username = 'bob' AND invited_by = 'alice' AND joined_at = 2").await,
+                1,
+                "{round}: who joined with a link records its maker"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM members WHERE invited_by IS NULL AND username IN ('carol', 'dave')").await,
+                2,
+                "{round}: the server link and no link record nobody"
+            );
+            if round == 0 {
+                sqlx::query("UPDATE servers SET everyone_perms = $1 WHERE name = 'named'")
+                    .bind(narrow)
+                    .execute(&db)
+                    .await
+                    .expect("narrow again");
             }
             close(&db).await;
         }

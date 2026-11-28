@@ -636,7 +636,15 @@ pub const BLOCKS: &[&[Line]] = &[
         n(
             "# Working invite links one member without Manage invites can have in one server, 1 to 100.",
         ),
-        shown(&MEMBER_INVITES_LIVE.setting, "20"),
+        shown(&MEMBER_INVITES_LIVE.setting, "10"),
+        n(
+            "# Working invite links and passwords one server can have, 50 to 10000. Members without Manage invites fill all but a tenth of them (at least 10).",
+        ),
+        shown(&SERVER_INVITES_LIVE.setting, "1000"),
+        n(
+            "# Invite links and passwords one server keeps, ended ones included, 500 to 100000. Ended ones go 30 days after they stop working.",
+        ),
+        shown(&SERVER_INVITES_STORED.setting, "5000"),
         n(
             "# New servers one network (an IPv4 address or an IPv6 /48) creates a day, 0 to 1000000. 0 means no limit. All copies count together when REDIS_URL is set.",
         ),

@@ -418,7 +418,7 @@
     "value": 8589934592
   },
   {
-    "everyone": false,
+    "everyone": true,
     "hosted": "live",
     "label": "Create invites",
     "name": "CreateInvites",

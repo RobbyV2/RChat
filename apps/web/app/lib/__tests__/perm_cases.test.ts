@@ -426,7 +426,7 @@ for (const [name, build] of builds)
       const view = bit('ViewChannels')
       const send = bit('SendMessages')
       expect(everyoneStage(baseBits(), { restrictView: true }, 0)).toBe(
-        baseBits() - view - bit('ChangeProfile')
+        baseBits() - view - bit('ChangeProfile') - bit('CreateInvites')
       )
       expect(everyoneStage(view, { everyone: { allow: send, deny: view } }, 0)).toBe(send)
       for (const [name, value] of Object.entries(ChannelPermBit)) {
@@ -478,7 +478,8 @@ for (const [name, build] of builds)
         expect([name, bit(name)]).toEqual([name, value])
       for (const name of Object.keys(Perm))
         expect([name, registry().find(b => b.name === name)?.hosted]).toEqual([name, 'live'])
-      expect(Object.values(Perm).reduce((m, b) => m | b, 0n)).toBe(ALL_PERMS)
+      // Create invites is one @everyone holds, outside the management bits.
+      expect(Object.values(Perm).reduce((m, b) => m | b, 0n)).toBe(ALL_PERMS | Perm.CreateInvites)
       const managed = registry()
         .filter(b => b.hosted === 'live' && !b.everyone)
         .reduce((m, b) => m | b.value, 0n)

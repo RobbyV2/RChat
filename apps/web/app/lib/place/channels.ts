@@ -377,7 +377,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
     openSettings: () => store.getState().openDialog({ kind: 'server_settings', server }),
     invite: () => {
       const s = store.getState()
-      if (s.servers[server]?.has_password && mayCreateInvite(invitePerms(s, server), 'link'))
+      if (s.servers[server] && mayCreateInvite(invitePerms(s, server), 'link'))
         s.openDialog({ kind: 'server_invite', server })
       else if (serverAdminPerms(s, server) !== 0n)
         s.openDialog({ kind: 'server_settings', server, section: 'invites' })

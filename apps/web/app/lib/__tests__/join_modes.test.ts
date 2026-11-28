@@ -136,7 +136,7 @@ describe('joining a room with its link', () => {
     expect(await refusal(d.servers.joinByLink(link, 'open sesame'))).toBe(REDEEM_TEXT.closed)
     expect(await refusal(d.servers.redeem(code))).not.toBeNull()
     expect(await refusal(a.servers.issueCode(room, 60 * 60_000))).toBe(
-      'Nobody new can join this server.'
+      'This server is closed to new members.'
     )
     await a.servers.setJoinMode(room, 'invite')
     await joinWithCode(clock, a, room, d)

@@ -552,7 +552,6 @@ mod tests {
             Perm::PinMessages,
             Perm::BypassSlowmode,
             Perm::BanMembers,
-            Perm::CreateInvites,
         ];
         for perm in all {
             let name = format!("{perm:?}");
@@ -570,7 +569,7 @@ mod tests {
     fn stored_masks_keep_the_gated_management_bits() {
         let split = Perm::PinMessages as i64 | Perm::BypassSlowmode as i64;
         let (ban, create) = (Perm::BanMembers as i64, Perm::CreateInvites as i64);
-        assert_eq!(ALL_PERMS, PRE_SPLIT_PERMS | split | ban | create);
+        assert_eq!(ALL_PERMS | create, PRE_SPLIT_PERMS | split | ban | create);
         assert_eq!(perm_bits(true, 0, 5), ALL_PERMS);
         assert_eq!(perm_bits(true, 4 | 1024 | 1 << 17, 1), 4);
         assert_eq!(perm_bits(false, 4, 1 | 2048 | 1 << 29), 1 | 1 << 29);

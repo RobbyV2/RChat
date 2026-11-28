@@ -374,7 +374,7 @@ pub const BITS: &[Bit] = &[
         "Create invites",
         1 << 34,
         Server,
-        false,
+        true,
         Live,
         wire(64, Live, 2),
     ),

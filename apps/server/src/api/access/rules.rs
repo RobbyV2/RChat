@@ -156,6 +156,42 @@ pub(super) async fn standing(
     })
 }
 
+/// Where the maker of an invite link stands in `server`: a member, and whether they may make
+/// links now (a timeout keeps only the read rights), or gone.
+pub(super) async fn maker_state(
+    db: &Db,
+    server: &str,
+    username: &str,
+) -> Result<rchat_place::invites::MakerState, crate::api::ApiError> {
+    use rchat_place::invites::MakerState;
+    let rows = sqlx::query("SELECT m.is_admin, m.perms, r.perms FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
+        .bind(server)
+        .bind(username)
+        .fetch_all(db)
+        .await?;
+    let Some(first) = rows.first() else {
+        return Ok(MakerState::Gone);
+    };
+    let (is_admin, perms): (bool, i64) = (first.try_get::<i64, _>(0)? != 0, first.try_get(1)?);
+    let mut roles = 0i64;
+    for r in &rows {
+        roles |= r.try_get::<Option<i64>, _>(2)?.unwrap_or(0);
+    }
+    let everyone = server_everyone(db, server).await?;
+    let who = member_who(is_admin, perms, roles);
+    let mut bits = rchat_perms::eval::server_bits(&who, everyone, &rchat_perms::rules::HOSTED);
+    if super::timed_out(db, server, username).await?.is_some() {
+        bits &= masks::TIMED_OUT_KEEP as Mask;
+    }
+    Ok(MakerState::Member {
+        may_invite: rchat_perms::invites::may_create(
+            bits,
+            rchat_perms::invites::Kind::Link,
+            &rchat_perms::rules::HOSTED,
+        ),
+    })
+}
+
 pub(super) async fn view_rules(db: &Db, channel_id: i64) -> sqlx::Result<ViewRules> {
     let (restrict, _, everyone) = channel_base(db, channel_id).await?;
     Ok(ViewRules {

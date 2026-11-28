@@ -2415,7 +2415,7 @@ async fn found_server(
     .bind(i64::from(notices))
     .bind(upload_expiry.and_then(|choice| choice.stored()))
     .bind(expiry_by)
-    .bind(everyone_at_start(mode))
+    .bind(None::<i64>)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -2440,7 +2440,8 @@ async fn found_server(
             .await?;
     }
     if let Some(link) = &link {
-        link.insert(&mut tx, &key, Some(member), t).await?;
+        link.insert(&mut tx, &state.limits, &key, Some(member), t)
+            .await?;
     }
     if let Founder::Owner { owner, by } = founder {
         crate::api::instance_audit::record_in(
@@ -3238,7 +3239,7 @@ pub(crate) async fn insert_member_locked(
     room_in_server(tx, limits, server).await?;
     room_for_account(tx, limits, username).await?;
     let inserted = sqlx::query(
-        "INSERT INTO members(server, username, is_admin, joined_at, joined_via) SELECT $1, $2, 0, $3, $4 WHERE NOT EXISTS(SELECT 1 FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)) ON CONFLICT(server, username) DO NOTHING",
+        "INSERT INTO members(server, username, is_admin, joined_at, joined_via, invited_by) SELECT $1, $2, 0, $3, $4, (SELECT p.created_by FROM server_passwords p WHERE p.id = $4 AND p.server = $1 AND p.code_lookup IS NOT NULL AND p.code IS NULL) WHERE NOT EXISTS(SELECT 1 FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)) ON CONFLICT(server, username) DO NOTHING",
     )
     .bind(server)
     .bind(username)
@@ -3251,13 +3252,19 @@ pub(crate) async fn insert_member_locked(
         shift_member_count(tx, server, 1).await?;
         access.spend_ticket(tx).await?;
         if let Some(id) = access.password_id()
-            && let Some((kind, label)) = crate::api::passwords::joined_with(tx, id).await?
+            && let Some((kind, label, maker)) = crate::api::passwords::joined_with(tx, id).await?
         {
+            let mut details = Details::new().set("kind", crate::api::passwords::kind_word(kind));
+            if kind == crate::api::passwords::PasswordKind::Link
+                && let Some(maker) = maker
+            {
+                details = details.set("invited_by", maker);
+            }
             audit::record(
                 tx,
                 Entry::new(server, &access.own_act(username), audit::Action::MemberJoin)
                     .target(Target::with_id(TargetKind::Password, id, label.as_deref()))
-                    .details(Details::new().set("kind", crate::api::passwords::kind_word(kind))),
+                    .details(details),
             )
             .await?;
         }
@@ -3445,9 +3452,37 @@ pub(crate) async fn end_membership(
     if removed == 0 {
         return Ok(None);
     }
+    end_links_of(conn, server, username, now()).await?;
     shift_member_count(conn, server, -(removed as i64)).await?;
     let notice = post_system(conn, server, username, SystemKind::Leave).await?;
     Ok(Some(Ended { notice }))
+}
+
+/// Revokes the live invite links `username` made in `server` and ends the guest grants they
+/// gave. Rejoining brings none back.
+pub(crate) async fn end_links_of(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    t: i64,
+) -> sqlx::Result<u64> {
+    const LINKS: &str = "server = $1 AND created_by = $2 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL";
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM guest_grants WHERE server = $1 AND password_id IN (SELECT id FROM server_passwords WHERE {LINKS})"
+    )))
+    .bind(server)
+    .bind(username)
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE server_passwords SET revoked_at = $3 WHERE {LINKS}"
+    )))
+    .bind(server)
+    .bind(username)
+    .bind(t)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 /// Leave a server
@@ -5133,15 +5168,6 @@ where
 
 /// The rank of someone who set a ban and is no longer a member.
 const OUTSIDE: Rank<'static> = Rank::of(Tier::Outside);
-
-/// What @everyone holds in a new server of `mode`: in an invite-only server everyone may also
-/// make invite links (`None`: the defaults).
-fn everyone_at_start(mode: JoinMode) -> Option<i64> {
-    match mode {
-        JoinMode::Invite => Some((masks::BASE | rchat_perms::invites::CREATE) as i64),
-        JoinMode::Name | JoinMode::Password | JoinMode::Closed => None,
-    }
-}
 
 /// List bans
 ///
@@ -8150,9 +8176,9 @@ pub struct EveryonePerms {
 /// Changes the permission bits every member of the server holds: 131072 View channels, 262144
 /// Send messages, 524288 Read history, 1048576 Add reactions, 2097152 Attach files, 4194304
 /// Embed links, 8388608 Create polls, 16777216 Start threads, 33554432 Connect, 67108864 Speak,
-/// 134217728 Video, 268435456 Change server profile and 34359738368 View members. Other bits
-/// are left as they are. Requires the Manage roles permission, and you can only add bits you
-/// hold yourself. Emits `roles_changed` to the server and removes
+/// 134217728 Video, 268435456 Change server profile, 17179869184 Create invites and 34359738368
+/// View members. Other bits are left as they are. Requires the Manage roles permission, and you
+/// can only add bits you hold yourself. Emits `roles_changed` to the server and removes
 /// users from voice rooms they can no longer view. General rate-limit bucket.
 #[utoipa::path(
     patch,
@@ -9625,11 +9651,141 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn links_on_servers_joined_by_name_record_their_maker_and_stop_with_them() {
+        use crate::api::passwords::{CLOSED, create_password};
+        async fn scalar(db: &Db, sql: &str) -> Option<i64> {
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .fetch_optional(db)
+                .await
+                .expect("query")
+                .map(|r| r.try_get::<i64, _>(0).expect("a number"))
+        }
+        let (state, path) = temp_state("name_server_links").await;
+        let db = &state.db;
+        for name in ["alice", "bob", "carol", "dave", "erin"] {
+            add_user(db, name, name).await;
+        }
+        let _ = make_server(&state, "club").await.expect("club");
+        join(&state, "bob", "club")
+            .await
+            .expect("bob joins by name");
+        let link = |who: &'static str| {
+            create_password(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path("club".to_string()),
+                Json(
+                    serde_json::from_value(serde_json::json!({"kind": "link", "max_uses": 5}))
+                        .expect("body"),
+                ),
+            )
+        };
+        let made = link("bob")
+            .await
+            .expect("a member's link on a name server")
+            .0;
+        let code = made.link.expect("a link").code;
+        let with_code = |who: &'static str, code: String| {
+            join_server(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path("club".to_string()),
+                Some(Json(JoinReq {
+                    password: Some(code),
+                })),
+            )
+        };
+        let _ = with_code("carol", code.clone())
+            .await
+            .expect("carol joins with it");
+        let row = |who: &str| {
+            format!(
+                "SELECT COUNT(*) FROM members WHERE server = 'club' AND username = '{who}' AND joined_via = {} AND invited_by = 'bob'",
+                made.info.id
+            )
+        };
+        assert_eq!(
+            scalar(db, &row("carol")).await,
+            Some(1),
+            "the join records the link and its maker"
+        );
+        assert_eq!(
+            scalar(
+                db,
+                &format!(
+                    "SELECT uses FROM server_passwords WHERE id = {}",
+                    made.info.id
+                )
+            )
+            .await,
+            Some(1),
+            "and spends a use"
+        );
+        let everyone = scalar(
+            db,
+            "SELECT COALESCE(everyone_perms, -1) FROM servers WHERE name = 'club'",
+        )
+        .await;
+        assert_eq!(everyone, Some(-1));
+        sqlx::query("UPDATE servers SET everyone_perms = $1 WHERE name = 'club'")
+            .bind(rchat_perms::masks::BASE as i64 & !(rchat_perms::invites::CREATE as i64))
+            .execute(db)
+            .await
+            .expect("no invites for everyone");
+        let _ = with_code("dave", code.clone())
+            .await
+            .expect("dave still joins by name");
+        assert_eq!(
+            scalar(db, &row("dave")).await,
+            Some(0),
+            "a stopped link records nothing"
+        );
+        sqlx::query("UPDATE servers SET everyone_perms = NULL WHERE name = 'club'")
+            .execute(db)
+            .await
+            .expect("invites again");
+        let _ = leave_server(
+            State(state.clone()),
+            Authed(mem_user("bob", false)),
+            Path("club".to_string()),
+        )
+        .await
+        .expect("bob leaves");
+        assert_eq!(
+            scalar(db, &format!("SELECT COUNT(*) FROM server_passwords WHERE id = {} AND revoked_at IS NOT NULL", made.info.id)).await,
+            Some(1),
+            "leaving ends the maker's links"
+        );
+        join(&state, "bob", "club").await.expect("bob rejoins");
+        let _ = with_code("erin", code).await.expect("erin joins by name");
+        assert_eq!(
+            scalar(db, &row("erin")).await,
+            Some(0),
+            "rejoining brings none back"
+        );
+        sqlx::query(
+            "UPDATE servers SET join_mode = 'closed', password_hash = '!none' WHERE name = 'club'",
+        )
+        .execute(db)
+        .await
+        .expect("closed");
+        match link("bob").await {
+            Err(ApiError(StatusCode::BAD_REQUEST, msg, _)) => assert_eq!(msg, CLOSED),
+            other => panic!(
+                "{:?}",
+                other.map(|_| ()).err().map(|ApiError(c, m, _)| (c, m))
+            ),
+        }
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn members_make_and_revoke_links_of_their_own() {
         use crate::api::passwords::{create_password, list_passwords, revoke_password};
         let (state, path) = temp_state("member_invites").await;
         let state = state.with_limits(std::sync::Arc::new(crate::limits::Limits {
             member_invites_live: 2,
+            server_invites_live: 50,
             ..crate::limits::Limits::default()
         }));
         let db = &state.db;
@@ -9668,15 +9824,11 @@ mod tests {
                 .expect("perms")
         };
         assert_eq!(
-            everyone(den.clone()).await.map(|p| p & create),
-            Some(create),
-            "everyone may invite into a new invite-only server"
+            (everyone(den.clone()).await, everyone(vault).await),
+            (None, None),
+            "new servers keep the defaults, which let everyone invite"
         );
-        assert_eq!(
-            everyone(vault).await,
-            None,
-            "a password server keeps the defaults"
-        );
+        assert_ne!(rchat_perms::masks::BASE as i64 & create, 0);
         for name in ["bob", "carol", "dave"] {
             add_member(db, &den, name, 0, 0, 1).await;
         }
@@ -9694,14 +9846,13 @@ mod tests {
             Some(StatusCode::FORBIDDEN),
             "a password needs Manage invites"
         );
-        assert_eq!(
-            status(link("bob", serde_json::json!({"kind": "link"})).await),
-            Some(StatusCode::BAD_REQUEST),
-            "a member's link ends"
-        );
         let first = link("bob", hour.clone()).await.expect("bob's link").0;
         assert!(first.link.is_some());
-        let _ = link("bob", hour.clone()).await.expect("a second");
+        let never = link("bob", serde_json::json!({"kind": "link"}))
+            .await
+            .expect("a member's link may never end")
+            .0;
+        assert_eq!(never.info.expires_at, None);
         assert_eq!(
             status(link("bob", hour.clone()).await),
             Some(StatusCode::BAD_REQUEST),
@@ -9782,7 +9933,7 @@ mod tests {
         let _ = revoke("carol", carols.info.id)
             .await
             .expect("the maker revokes their own");
-        for n in 0..crate::api::passwords::MEMBER_SHARE {
+        for n in 0..crate::api::passwords::member_share(50) {
             sqlx::query("INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at) VALUES($1, 'filler', 'x', $2, 'alice', 1)")
                 .bind(&den)
                 .bind(format!("filler-{n}"))
