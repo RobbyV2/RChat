@@ -1590,7 +1590,7 @@ pub(crate) async fn hide_user_in(
         }
         let changed = match kind {
             PurgeKind::Ban => {
-                let banned = ban_name(tx, key).await?;
+                let banned = crate::db::ban_name(tx, key).await?;
                 sqlx::query("UPDATE pending_purges SET kind = $1 WHERE kind = $2 AND key = $3")
                     .bind(PurgeKind::Ban.tag())
                     .bind(PurgeKind::User.tag())
@@ -1657,7 +1657,7 @@ pub(crate) async fn hide_user_in(
             .await?;
     }
     if kind == PurgeKind::Ban {
-        ban_name(tx, key).await?;
+        crate::db::ban_name(tx, key).await?;
     }
     account_deletion::cancel_in(tx, key).await?;
     note_purge(tx, kind, key, now()).await?;
@@ -1668,25 +1668,6 @@ pub(crate) async fn hide_user_in(
         changed: true,
         p2p,
     })
-}
-
-/// Bans the name `key` with its look-alike keys (`names::username_keys`, also of the account's
-/// display name), so new accounts can not pass for it either. `false` when it was banned before.
-async fn ban_name(tx: &mut sqlx::Transaction<'_, sqlx::Any>, key: &str) -> sqlx::Result<bool> {
-    let shown = user_row(&mut **tx, key)
-        .await?
-        .map(|user| user.display_name);
-    let (username_key, alt) =
-        crate::api::names::username_keys(key, shown.as_deref().unwrap_or(key));
-    sqlx::query(
-        "INSERT INTO banned_usernames(username, username_key, username_key_alt) VALUES($1, $2, $3) ON CONFLICT(username) DO NOTHING",
-    )
-    .bind(key)
-    .bind(username_key)
-    .bind(alt)
-    .execute(&mut **tx)
-    .await
-    .map(|done| done.rows_affected() > 0)
 }
 
 /// Bans the account `key` from the instance in `tx`.

@@ -721,7 +721,7 @@ mod tests {
                 let line = text[..at.start()].matches('\n').count() + 1;
                 let statement = text[at.start()..].split(';').next().unwrap_or_default();
                 match file.as_str() {
-                    "apps/server/src/db/mod.rs" => helper += 1,
+                    "apps/server/src/db/accounts.rs" => helper += 1,
                     // Rows of databases from before the columns, and rows without keys on purpose.
                     "apps/server/src/db/tests.rs" => {}
                     _ if file.ends_with(".sql") && statement.contains("username_key") => {}
@@ -733,7 +733,7 @@ mod tests {
         assert_eq!(other, Vec::<String>::new(), "use db::insert_user");
     }
 
-    /// Banned names are stored with their keys too, by `admin::ban_name`.
+    /// Banned names are stored with their keys too, by `db::ban_name`.
     #[test]
     fn banned_names_are_only_inserted_with_their_keys() {
         let insert = regex::Regex::new(
@@ -762,7 +762,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(keyed, 1, "admin::ban_name is the one insert");
+        assert_eq!(keyed, 1, "db::ban_name is the one insert");
         assert_eq!(other, Vec::<String>::new(), "store the keys");
     }
 
