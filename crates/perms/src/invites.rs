@@ -13,11 +13,11 @@ pub enum Kind {
     Password,
 }
 
-/// Whether `bits` make an invite of `kind`: a link takes Create invites or Manage invites, a
-/// password Manage invites.
-pub fn may_create(bits: Mask, kind: Kind) -> bool {
+/// Whether `bits` make an invite of `kind` under `r`: a link takes one of `r.link_makers`
+/// (Create invites, and on hosted servers Manage invites too), a password Manage invites.
+pub fn may_create(bits: Mask, kind: Kind, r: &Ruleset) -> bool {
     match kind {
-        Kind::Link => bits & (CREATE | MANAGE) != 0,
+        Kind::Link => bits & r.link_makers != 0,
         Kind::Password => bits & MANAGE != 0,
     }
 }
@@ -50,11 +50,13 @@ mod tests {
 
     #[test]
     fn links_need_create_or_manage_and_passwords_manage() {
-        assert!(may_create(CREATE, Kind::Link));
-        assert!(may_create(MANAGE, Kind::Link));
-        assert!(!may_create(value("ManageServer"), Kind::Link));
-        assert!(may_create(MANAGE, Kind::Password));
-        assert!(!may_create(CREATE, Kind::Password));
+        assert!(may_create(CREATE, Kind::Link, &HOSTED));
+        assert!(may_create(MANAGE, Kind::Link, &HOSTED));
+        assert!(!may_create(value("ManageServer"), Kind::Link, &HOSTED));
+        assert!(may_create(MANAGE, Kind::Password, &HOSTED));
+        assert!(!may_create(CREATE, Kind::Password, &HOSTED));
+        assert!(may_create(CREATE, Kind::Link, &P2P_V5));
+        assert!(!may_create(MANAGE, Kind::Link, &P2P_V5));
     }
 
     #[test]

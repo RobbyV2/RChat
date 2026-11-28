@@ -58,7 +58,7 @@ export interface PermsModule {
   perms_at_least(...ranks: [...RankArgs, ...RankArgs]): boolean
   perms_may_moderate(...args: [...RankArgs, number, ...RankArgs, number, number, boolean]): boolean
   perms_may_unban(...ranks: [...RankArgs, ...RankArgs]): boolean
-  perms_may_create_invite(bits: number, kind: number): boolean
+  perms_may_create_invite(bits: number, kind: number, rules: number): boolean
   perms_may_revoke_invite(
     ...args: [...RankArgs, number, ...RankArgs, number, boolean, boolean, number]
   ): boolean
@@ -381,10 +381,10 @@ export const mayModerate = (a: Actor, t: Actor, need: bigint, guard: boolean) =>
     guard
   )
 
-// Whether `bits` make an invite: a link (or a P2P code) takes Create invites or Manage invites, a
-// password Manage invites.
-export const mayCreateInvite = (bits: bigint, kind: 'link' | 'password') =>
-  rules().perms_may_create_invite(n(bits), kind === 'link' ? 0 : 1)
+// Whether `bits` make an invite under `ruleset`: a link (or a P2P code) takes Create invites, and
+// on hosted servers Manage invites too; a password takes Manage invites.
+export const mayCreateInvite = (bits: bigint, kind: 'link' | 'password', ruleset = HOSTED) =>
+  rules().perms_may_create_invite(n(bits), kind === 'link' ? 0 : 1, ruleset)
 
 // Whether `a` may revoke an invite `issuer` made (`own`: `a` made it), under `ruleset`.
 export const mayRevokeInvite = (

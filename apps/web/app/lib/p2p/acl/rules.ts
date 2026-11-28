@@ -479,7 +479,7 @@ export function authCore(e: AclEv, x: AuthCtx, rules = rulesOf(x.rules)): boolea
         mayUnassign(actor(), tiered(x.rankOf(c.role)), c.to === a ? undefined : at(x.rankT(c.to)))
       )
     case 'code':
-      return isMem && mayCreateInvite(held().mask, 'link')
+      return isMem && mayCreateInvite(held().mask, 'link', rules)
     case 'code_revoke': {
       const iss = c.code === undefined ? undefined : Fr.codeIssuer.get(c.code)
       return (

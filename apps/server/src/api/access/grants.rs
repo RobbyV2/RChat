@@ -108,7 +108,7 @@ impl ServerAccess {
             Err(e) if kind == Kind::Password || !self.is_member() => return Err(e),
             Err(_) => {}
         }
-        match may_create(self.acting_server_bits(db).await?, kind) {
+        match may_create(self.acting_server_bits(db).await?, kind, &HOSTED) {
             true => Ok(InviteRight::Links(Granted {
                 access: self,
                 actor: self.audit_actor(db, Perm::CreateInvites).await?,

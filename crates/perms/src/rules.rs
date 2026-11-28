@@ -17,6 +17,8 @@ pub struct Ruleset {
     pub delta_checks: bool,
     pub grant_check: bool,
     pub text_only: bool,
+    /// The bits that make an invite link (a P2P code).
+    pub link_makers: Mask,
     /// The bit that revokes invites other members made.
     pub invite_manager: Mask,
 }
@@ -32,6 +34,7 @@ pub const HOSTED: Ruleset = Ruleset {
     delta_checks: true,
     grant_check: true,
     text_only: true,
+    link_makers: value("CreateInvites") | value("ManageInvites"),
     invite_manager: value("ManageInvites"),
 };
 
@@ -48,6 +51,7 @@ pub const P2P_V2: Ruleset = Ruleset {
     delta_checks: false,
     grant_check: false,
     text_only: false,
+    link_makers: value("CreateInvites"),
     invite_manager: value("ManageServer"),
 };
 
@@ -69,6 +73,7 @@ pub const P2P_V5: Ruleset = Ruleset {
     delta_checks: true,
     grant_check: true,
     text_only: true,
+    link_makers: value("CreateInvites"),
     invite_manager: value("ManageServer"),
 };
 

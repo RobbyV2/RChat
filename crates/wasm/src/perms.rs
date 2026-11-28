@@ -327,12 +327,12 @@ pub fn perms_may_moderate(
 
 /// `kind` 0 is a link (or a P2P code), 1 a password.
 #[wasm_bindgen]
-pub fn perms_may_create_invite(bits: f64, kind: u8) -> bool {
+pub fn perms_may_create_invite(bits: f64, kind: u8, rules: i32) -> bool {
     let kind = match kind {
         0 => invites::Kind::Link,
         _ => invites::Kind::Password,
     };
-    invites::may_create(mask(bits), kind)
+    ruleset(rules).is_some_and(|r| invites::may_create(mask(bits), kind, r))
 }
 
 #[wasm_bindgen]
