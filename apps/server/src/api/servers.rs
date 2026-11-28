@@ -6868,7 +6868,10 @@ async fn check_subject(
     }
     match subject.split_once(':') {
         Some(("u", name)) if crate::api::names::could_be_username(name) => {
-            if access.has_member(&state.db, name).await? {
+            let settings = Settings::cached(&state.db).await;
+            if let Roster::Shown(list) = access.member_list(&state.db, &settings).await?
+                && list.has(&state.db, name).await?
+            {
                 return Ok(());
             }
             let held = lookup::unmissed(state, Some(caller))?;

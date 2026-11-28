@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::subjects::{Caller, lists_members, resolve_user};
+use crate::api::access::members::Roster;
+use crate::api::access::subjects::{Caller, resolve_user};
 use crate::api::access::{
     Proof, ReportMode, ReportScope, Via, denied, not_found, report_scope, report_servers,
     resolve_message, resolve_server,
@@ -358,7 +359,11 @@ async fn place(
                 return Err(denied());
             }
             let name = username.to_lowercase();
-            if !lists_members(&access) || !access.has_member(db, &name).await? {
+            let listed = match access.member_list(db, &Settings::cached(db).await).await? {
+                Roster::Shown(list) => list.has(db, &name).await?,
+                Roster::Hidden(_) => false,
+            };
+            if !listed {
                 return Err(not_found());
             }
             let Some(member) = crate::db::get_user(db, &name).await? else {

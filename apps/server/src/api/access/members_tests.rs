@@ -302,3 +302,27 @@ async fn the_site_switch_turns_member_lists_off_for_everyone_but_staff() {
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn membership_is_answered_through_the_member_list() {
+    for (state, temp) in each_db("member_list_has").await {
+        let c = Club::new(state.clone()).await;
+        let db = &state.db;
+        let settings = Settings::cached(db).await;
+        let has = async |by: &str, name: &str| {
+            let user = mem_user(by, false);
+            let access = super::resolve_server(db, "club", Some(&user), &super::Proof::none())
+                .await
+                .expect("opens");
+            match access.member_list(db, &settings).await.expect("rule") {
+                super::members::Roster::Shown(list) => Some(list.has(db, name).await.expect("q")),
+                super::members::Roster::Hidden(_) => None,
+            }
+        };
+        assert_eq!(has("low", "kick").await, Some(true));
+        assert_eq!(has("low", "out").await, Some(false));
+        c.everyone(BASE & !VIEW_MEMBERS).await;
+        assert_eq!(has("low", "kick").await, None, "no list, no answer");
+        temp.done(state).await;
+    }
+}

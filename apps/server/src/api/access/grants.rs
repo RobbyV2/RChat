@@ -101,6 +101,11 @@ impl<'a, B: Bit> Granted<'a, B> {
         &self.actor
     }
 
+    /// Whether `username` (lowercase) is a member of the server, which a holder of `B` may know.
+    pub async fn has_member(&self, db: &Db, username: &str) -> Result<bool, ApiError> {
+        Ok(self.access.member_in(db, username).await?)
+    }
+
     /// Using `B` on `target`, whom the viewer must rank above. Logged as staff when only
     /// instance powers rank above them.
     pub async fn moderate(&self, db: &Db, target: &str) -> Result<Moderated<'_, B>, ApiError> {

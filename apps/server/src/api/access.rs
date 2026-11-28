@@ -1038,13 +1038,6 @@ impl ServerAccess {
         self.user.as_ref()
     }
 
-    /// Whether `username` (lowercase) is a member of this server. Only answer a viewer who
-    /// may know who is in it: never one the gate let in to join (`Via::Joinable`), and only
-    /// one the server lists its members to (`subjects::lists_members`).
-    pub async fn has_member(&self, db: &Db, username: &str) -> Result<bool, ApiError> {
-        Ok(is_member(db, self.name(), username).await?)
-    }
-
     pub fn require_member(&self) -> Result<(), ApiError> {
         match self.is_member() {
             true => Ok(()),

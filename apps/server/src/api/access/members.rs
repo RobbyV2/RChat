@@ -27,6 +27,11 @@ impl<'a> MemberList<'a> {
     pub fn server(&self) -> &'a str {
         self.access.name()
     }
+
+    /// Whether `username` (lowercase) is a member of the listed server.
+    pub async fn has(&self, db: &Db, username: &str) -> Result<bool, ApiError> {
+        Ok(self.access.member_in(db, username).await?)
+    }
 }
 
 /// The member list, or why the viewer doesn't get it.

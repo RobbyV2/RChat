@@ -1154,7 +1154,7 @@ pub(crate) async fn reset_member_profile(
         None => None,
     };
     let granted = access.grant::<grants::ManageProfiles>(&state.db).await?;
-    if !access.has_member(&state.db, &target).await? {
+    if !granted.has_member(&state.db, &target).await? {
         return Err(not_found());
     }
     let moderated = granted.moderate(&state.db, &target).await?;
@@ -1238,7 +1238,7 @@ pub(crate) async fn unlock_member_profile(
         ));
     }
     let granted = access.grant::<grants::ManageProfiles>(&state.db).await?;
-    if !access.has_member(&state.db, &target).await? {
+    if !granted.has_member(&state.db, &target).await? {
         return Err(not_found());
     }
     let moderated = granted.moderate(&state.db, &target).await?;
