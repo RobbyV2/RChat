@@ -8,7 +8,7 @@ use crate::db::now;
 use crate::fanout::Topic;
 use crate::ws::access::{Access, channel_gate, reauthorize};
 use crate::ws::conn::look;
-use crate::ws::filter::{event_channel, on_event, self_grant, track, wants};
+use crate::ws::filter::{on_event, self_grant, track, wants};
 use crate::ws::rewrite::presence_snapshot;
 
 #[tokio::test]
@@ -1380,7 +1380,10 @@ async fn reactions_reach_only_those_who_can_see_the_channel() {
             crate::fanout::route(&seen),
             crate::fanout::Route::To(vec![crate::fanout::Target::Server("open")])
         );
-        assert_eq!(event_channel(&hidden), Some(("open", secret)));
+        assert_eq!(
+            crate::ws::audience::of(&hidden).channel(),
+            Some(("open", secret))
+        );
         assert_eq!(on_event(&state, conn, &mut alice, &seen).await, Some(true));
         assert_eq!(
             on_event(&state, conn, &mut alice, &hidden).await,
@@ -1442,7 +1445,10 @@ async fn voice_audio_reaches_only_people_who_can_view_the_channel() {
         crate::fanout::route(&seen),
         crate::fanout::Route::To(vec![crate::fanout::Target::Server("open")])
     );
-    assert_eq!(event_channel(&hidden), Some(("open", secret)));
+    assert_eq!(
+        crate::ws::audience::of(&hidden).channel(),
+        Some(("open", secret))
+    );
     assert_eq!(on_event(&state, conn, &mut alice, &seen).await, Some(true));
     assert_eq!(
         on_event(&state, conn, &mut alice, &hidden).await,
@@ -1484,8 +1490,14 @@ async fn edits_reach_only_those_who_can_see_the_channel() {
         crate::fanout::route(&seen),
         crate::fanout::Route::To(vec![crate::fanout::Target::Server("open")])
     );
-    assert_eq!(event_channel(&seen), Some(("open", general)));
-    assert_eq!(event_channel(&hidden), Some(("open", secret)));
+    assert_eq!(
+        crate::ws::audience::of(&seen).channel(),
+        Some(("open", general))
+    );
+    assert_eq!(
+        crate::ws::audience::of(&hidden).channel(),
+        Some(("open", secret))
+    );
     assert_eq!(on_event(&state, conn, &mut alice, &seen).await, Some(true));
     assert_eq!(
         on_event(&state, conn, &mut alice, &hidden).await,
@@ -1493,7 +1505,7 @@ async fn edits_reach_only_those_who_can_see_the_channel() {
     );
     assert_eq!(on_event(&state, conn, &mut nora, &seen).await, Some(false));
     let dm = edit(None, None, &["alice", "bob"]);
-    assert_eq!(event_channel(&dm), None);
+    assert_eq!(crate::ws::audience::of(&dm).channel(), None);
     assert_eq!(
         crate::fanout::route(&dm),
         crate::fanout::Route::To(vec![
@@ -1533,7 +1545,10 @@ async fn edits_reach_only_those_who_can_see_the_channel() {
         update: Updated::stub(7, Some(3), Some(99)),
         dm_users: Vec::new(),
     };
-    assert_eq!(event_channel(&stub), Some(("open", secret)));
+    assert_eq!(
+        crate::ws::audience::of(&stub).channel(),
+        Some(("open", secret))
+    );
     assert_eq!(on_event(&state, conn, &mut alice, &stub).await, Some(false));
     let wire = serde_json::to_value(&stub).expect("json");
     assert_eq!(

@@ -128,7 +128,7 @@ pub(super) async fn on_event(
     if access.retry.pending() {
         deliver &= access.wants(ev);
     }
-    if deliver && let Some((server, cid)) = event_channel(ev) {
+    if deliver && let Some((server, cid)) = super::audience::of(ev).channel() {
         deliver = channel_gate(state, access, server, cid).await?;
     }
     if deliver
@@ -163,7 +163,7 @@ pub(super) async fn on_event(
     // Someone without read history of a channel reads a thread only when its root is from
     // their join on, as through the access gate.
     if deliver
-        && let Some((server, cid)) = event_channel(ev)
+        && let Some((server, cid)) = super::audience::of(ev).channel()
         && let Some(thread) = event_thread(ev)
     {
         deliver = match access.floor(state, server, cid).await {
@@ -490,163 +490,6 @@ pub(super) fn event_thread(ev: &WsEvent) -> Option<InThread> {
             Some(("t", root)) => Some(InThread::Root(root)),
             Some(_) | None => None,
         },
-        _ => None,
-    }
-}
-
-pub(super) fn event_channel(ev: &WsEvent) -> Option<(&str, i64)> {
-    fn scoped<'a>(server: &'a Option<String>, channel_id: &Option<i64>) -> Option<(&'a str, i64)> {
-        match (server, channel_id) {
-            (Some(s), Some(c)) => Some((s.as_str(), *c)),
-            (_, _) => None,
-        }
-    }
-    match ev {
-        WsEvent::Message {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message: _,
-        } => scoped(server, channel_id),
-        WsEvent::MessageUpdated {
-            server,
-            channel_id,
-            update: _,
-            dm_users: _,
-        } => scoped(server, channel_id),
-        WsEvent::MessageDeleted {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            id: _,
-            thread_root_id: _,
-            notice: _,
-        } => scoped(server, channel_id),
-        WsEvent::MessagesDeleted {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            thread_root_id: _,
-            ids: _,
-            created: _,
-            notices: _,
-        } => scoped(server, channel_id),
-        WsEvent::MediaRemoved {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-            removed_by_author: _,
-        } => scoped(server, channel_id),
-        WsEvent::EmbedsResolved {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-            embeds: _,
-        } => scoped(server, channel_id),
-        WsEvent::EmbedsRemoved {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-            ord: _,
-            banner: _,
-        } => scoped(server, channel_id),
-        WsEvent::ReactionAdded {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-            thread_root_id: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::ReactionRemoved {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-            thread_root_id: _,
-            emoji: _,
-            username: _,
-            count: _,
-        }
-        | WsEvent::PollUpdated {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-            thread_root_id: _,
-            created_at: _,
-            poll: _,
-        } => scoped(server, channel_id),
-        WsEvent::MessagePinned {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-            pinned_at: _,
-            pinned_by: _,
-        }
-        | WsEvent::MessageUnpinned {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            message_id: _,
-        } => scoped(server, channel_id),
-        WsEvent::ChannelCreated { server, channel }
-        | WsEvent::ChannelRenamed { server, channel }
-        | WsEvent::ChannelUpdated { server, channel } => Some((server.as_str(), channel.id)),
-        WsEvent::VoiceState {
-            server,
-            channel_id,
-            users: _,
-            audio: _,
-        } => Some((server.as_str(), *channel_id)),
-        WsEvent::VoiceMuted {
-            server,
-            channel_id,
-            username: _,
-            muted: _,
-            staff: _,
-        }
-        | WsEvent::VoiceAudio {
-            server,
-            channel_id,
-            username: _,
-            muted: _,
-            deafened: _,
-        } => Some((server.as_str(), *channel_id)),
-        WsEvent::VoiceEnded {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            reason: _,
-        } => scoped(server, channel_id),
-        WsEvent::Typing {
-            server,
-            channel_id,
-            dm_id: _,
-            dm_users: _,
-            scope: _,
-            username: _,
-            display_name: _,
-            until: _,
-        } => scoped(server, channel_id),
         _ => None,
     }
 }

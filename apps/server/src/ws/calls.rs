@@ -6,7 +6,6 @@ use tokio::time::Instant;
 use super::access::{Access, channel_gate};
 use super::conn::{Out, sent};
 use super::event::{Updated, WsEvent};
-use super::filter::event_channel;
 use super::guests::{ACCOUNT_FOR_VOICE, guest_voice};
 use super::p2p::{CALLING_TOO_OFTEN, RECONNECTING, TOO_FAST};
 use super::protocol::{ClientMsg, Refused};
@@ -466,7 +465,7 @@ pub(super) async fn send_voice_snapshot(state: &AppState, out: &Out, access: &mu
         if !access.wants(&ev) {
             continue;
         }
-        if let Some((server, cid)) = event_channel(&ev) {
+        if let Some((server, cid)) = crate::ws::audience::of(&ev).channel() {
             match channel_gate(state, access, server, cid).await {
                 Some(true) => {}
                 Some(false) => continue,

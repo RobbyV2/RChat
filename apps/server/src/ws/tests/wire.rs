@@ -268,3 +268,46 @@ fn every_event_keeps_its_client_and_bus_bytes() {
         );
     }
 }
+
+#[test]
+fn only_channel_events_meet_the_channel_gate() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
+    let stored: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("vectors")).expect("json");
+    let mut gated: Vec<&str> = stored
+        .as_object()
+        .expect("object")
+        .iter()
+        .filter(|(_, v)| {
+            let ev: WsEvent = serde_json::from_str(v["bus"].as_str().expect("bus")).expect("ev");
+            crate::ws::audience::of(&ev).channel().is_some()
+        })
+        .map(|(tag, _)| tag.as_str())
+        .collect();
+    gated.sort_unstable();
+    assert_eq!(
+        gated,
+        [
+            "channel_created",
+            "channel_renamed",
+            "channel_updated",
+            "embeds_removed",
+            "embeds_resolved",
+            "media_removed",
+            "message",
+            "message_deleted",
+            "message_pinned",
+            "message_unpinned",
+            "message_updated",
+            "messages_deleted",
+            "poll_updated",
+            "reaction_added",
+            "reaction_removed",
+            "typing",
+            "voice_audio",
+            "voice_ended",
+            "voice_muted",
+            "voice_state",
+        ]
+    );
+}

@@ -4,7 +4,7 @@ use super::*;
 use crate::api::access::{ViewRules, ws_channel_now};
 use crate::db::now;
 use crate::ws::access::{Access, channel_gate};
-use crate::ws::filter::{event_channel, on_event, track, wants};
+use crate::ws::filter::{on_event, track, wants};
 use crate::ws::rewrite::{
     PRESENCE_SNAPSHOT_MAX, channel_for, client_frame, event_frame, layout_for, own_timeout,
     poll_for, presence_snapshot,
@@ -486,7 +486,10 @@ async fn channel_events_reach_only_viewers_with_their_own_positions() {
         server: s("open"),
         channel: hidden.clone(),
     };
-    assert_eq!(event_channel(&created), Some(("open", secret)));
+    assert_eq!(
+        crate::ws::audience::of(&created).channel(),
+        Some(("open", secret))
+    );
     let fanned = crate::fanout::Fanned::new(created.clone(), 1);
     assert!(client_frame(&fanned, Some("nora")).is_none());
     let mut nora = Access::new(Some(s("nora")), false, set(&["open"]));

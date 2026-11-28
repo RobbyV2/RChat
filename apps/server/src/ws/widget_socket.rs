@@ -11,7 +11,6 @@ use super::WsEvent;
 use super::access::Access;
 use super::calls::{VoiceWait, finalize_call_log, voice_cmd};
 use super::conn::{admit_frame, frame_bucket};
-use super::filter::event_channel;
 use super::guests::guest_name;
 use super::protocol::{ClientMsg, Refused};
 use crate::api::access::{Proof, not_found};
@@ -247,7 +246,9 @@ impl Seat<'_> {
     }
 
     async fn event(&mut self, socket: &mut WebSocket, ev: &WsEvent) -> bool {
-        let here = event_channel(ev).is_some_and(|(s, c)| s == self.server && c == self.channel);
+        let here = crate::ws::audience::of(ev)
+            .channel()
+            .is_some_and(|(s, c)| s == self.server && c == self.channel);
         let ended = matches!(
             ev,
             WsEvent::VoiceEnded { channel_id: Some(id), dm_users, .. }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ws::filter::{event_channel, wants};
+use crate::ws::filter::wants;
 use crate::ws::typing::{Typer, typing_db};
 
 #[tokio::test]
@@ -269,8 +269,11 @@ fn typing_skips_the_typer_and_strangers() {
     assert!(wants(&dm, Some("carol"), false, &none, &none));
     assert!(!wants(&dm, Some("bob"), false, &none, &none));
     assert!(!wants(&dm, Some("dave"), true, &members, &none));
-    assert_eq!(event_channel(&channel), Some(("rchat", 3)));
-    assert_eq!(event_channel(&dm), None);
+    assert_eq!(
+        crate::ws::audience::of(&channel).channel(),
+        Some(("rchat", 3))
+    );
+    assert_eq!(crate::ws::audience::of(&dm).channel(), None);
     let wire = to_bus_json(&dm).expect("bus json");
     assert!(matches!(
         serde_json::from_str::<WsEvent>(&wire),
