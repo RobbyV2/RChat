@@ -53,7 +53,7 @@ fn modes_round_trip_their_words() {
             json!(mode.as_str())
         );
         assert_eq!(
-            mode.hash(None).as_deref() == Some(NO_PERMANENT_HASH),
+            mode_hash(mode, None).as_deref() == Some(NO_PERMANENT_HASH),
             !mode.by_name()
         );
     }

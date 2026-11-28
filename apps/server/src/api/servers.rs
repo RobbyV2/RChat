@@ -30,7 +30,7 @@ use crate::api::categories::{
 };
 use crate::api::features::Feature;
 use crate::api::join_modes::{
-    JoinMode, KEY_LEN, StartChannels, join_mode_of, keeps_key, random_text,
+    JoinMode, KEY_LEN, StartChannels, join_mode_of, keeps_key, mode_hash, random_text,
 };
 use crate::api::lookup::{self, LookupClass};
 use crate::api::messages::recent_channel_messages;
@@ -2298,7 +2298,7 @@ async fn check_new_server(
         }
         (JoinMode::Name | JoinMode::Invite | JoinMode::Closed, None) => None,
     };
-    if listed == Some(true) && !mode.by_name() {
+    if listed == Some(true) && !rchat_place::join::listable(mode) {
         return Err(ApiError::invalid(LISTED_BY_NAME, "listed"));
     }
     let standing = match (mode, standing_link) {
@@ -2385,7 +2385,7 @@ async fn found_server(
         Some(password) => Some(hash_in(Work::Server, password).await?),
         None => None,
     };
-    let password_hash = mode.hash(permanent);
+    let password_hash = mode_hash(mode, permanent);
     let (creator, member, perms) = match founder {
         Founder::Creator(user) => (Some(user), user, 0),
         Founder::Owner { owner, by: _ } => (None, owner, ALL_PERMS),

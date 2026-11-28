@@ -1,5 +1,5 @@
 import { isRecord } from '../../bytes'
-import { b64u, bytesOf, randomBytes } from '../canonical'
+import { b64u, bytesOf, fromB64u, randomBytes } from '../canonical'
 import { blankRoom } from '../dag'
 import { validate2, type WireV2 } from '../event_v2'
 import { serverWire, type CodeRecord } from '../db'
@@ -13,12 +13,17 @@ import {
   SERVER,
   NOBODY_ONLINE,
   BAD_CODE,
+  CLOSED_TEXT,
+  LINK_SLOT,
   REDEEM_TEXT,
   ServerError,
   encodeCode,
+  encodeLink,
   parseCode,
+  parseLink,
   codeHash,
 } from './types'
+import { joinAdmits, keyMatches, parseRoomJoin, roomPasswordKey } from '../../join_modes'
 import { clip } from '../rate'
 import { badSignature, malformed, unentitled, volume } from '../strike'
 import { syncPart } from './rt'
@@ -27,6 +32,7 @@ export async function issueCode(cx: ServerCtx, room: string, ttl: number, label 
   const s = cx.sumOf(room)
   if (cx.myMembership(room) !== 'join') throw new ServerError('Join the server first')
   if (!can(s, cx.me, P.Invite)) throw new ServerError("You can't invite people here")
+  if (closed(cx, room)) throw new ServerError(CLOSED_TEXT)
   const now = cx.clock.now()
   // At the cap of live codes, our own expired ones are revoked to make room.
   if (!can(s, cx.me, P.ManageServer)) {
@@ -67,6 +73,39 @@ export function codeText(cx: ServerCtx, room: string, secret: string) {
     name: nameOf(s, cx.local.display)?.name ?? 'P2P server',
     ...(id ? { code: id } : {}),
     secret,
+    peers,
+  })
+}
+
+// Whether the room lets nobody new in (its `join_mode` register).
+const closed = (cx: ServerCtx, room: string) =>
+  parseRoomJoin(cx.sumOf(room).joinMode).mode === 'closed'
+
+// Whether this device lets in people who come with the room's link: as the account's setting
+// says, by default for owners and Manage server holders.
+const letsIn = (cx: ServerCtx, room: string) => {
+  const choice = cx.deps.letIn?.() ?? 'auto'
+  if (choice !== 'auto') return choice === 'on'
+  const s = cx.sumOf(room)
+  return s.owners.includes(cx.me) || can(s, cx.me, P.ManageServer)
+}
+
+// The room's link: its name and the peer ids of up to 4 members who may let people in (us
+// first). No identities, addresses or anything else.
+export function linkText(cx: ServerCtx, room: string) {
+  const s = cx.sumOf(room)
+  const peers = [cx.deps.node.peerId]
+  for (const ik of cx.joinedOthers(room)) {
+    if (peers.length >= SERVER.codePeers) break
+    if (!can(s, ik, P.Invite)) continue
+    const d = cx.deps.node.anyDevicesOf(ik)
+    const cert = d ? liveCerts(d.certs, d.revocations)[0] : undefined
+    if (cert) peers.push(peerId(cert.dk))
+  }
+  return encodeLink({
+    v: 1,
+    room,
+    name: nameOf(s, cx.local.display)?.name ?? 'P2P server',
     peers,
   })
 }
@@ -267,6 +306,7 @@ export async function onRedeem(cx: ServerCtx, m: Message, s: Session) {
   const st = cx.sumOf(room)
   if (cx.myMembership(room) !== 'join' || !can(st, cx.me, P.Invite) || cx.frozen(room))
     return answer(false, 'unknown')
+  if (closed(cx, room)) return answer(false, 'closed')
   const hash = codeHash(m.secret as string)
   if (cx.holding.has(`${room}\n${hash}`)) return answer(false, 'revoked')
   // The code the link names (its id), else the live code with this secret's hash.
@@ -326,10 +366,149 @@ export async function onRedeem(cx: ServerCtx, m: Message, s: Session) {
   answer(true, undefined, ev)
 }
 
+// Joins with a room's link (and its password, for a password room): dials the members it names
+// until one lets us in. A room that needs a password says which settings make its key.
+export async function joinByLink(cx: ServerCtx, text: string, password?: string): Promise<string> {
+  const link = parseLink(text)
+  if (!link) throw new ServerError(BAD_CODE)
+  if (cx.myMembership(link.room) === 'join') return link.room
+  if (!cx.rooms.has(link.room) && (await cx.isDmId(link.room))) throw new ServerError(BAD_CODE)
+  const now = cx.clock.now()
+  const had = cx.rooms.get(link.room)
+  if (!had)
+    await cx.putRoom({
+      ...blankRoom(link.room, '', now),
+      kind: 'server',
+      name: link.name,
+      chans: {},
+      server: null,
+      joining: { at: now, via: 'code' },
+      since: now,
+    })
+  else await cx.updateRoom(link.room, cur => ({ ...cur, joining: { at: now, via: 'code' } }))
+  syncPart(cx.ensureRt(link.room)).joinPosted = false
+  let why: string | null = null
+  let key: string | undefined
+  for (const peer of link.peers) {
+    const s = await cx.deps.node.dialPeer(peer, { rci: link.room })
+    if (!s || !s.remote) continue
+    const ask = () =>
+      cx.request(s, {
+        t: 'gjoin',
+        room: link.room,
+        profile: cx.deps.node.profile,
+        ...(key ? { pw: key } : {}),
+      })
+    let reply = await ask()
+    const pw = isRecord(reply?.pw) ? reply.pw : null
+    if (reply?.why === 'password' && pw && key === undefined && password) {
+      const salt = bytesOf(pw.salt, 16)
+      const fits = (x: unknown) => typeof x === 'number' && Number.isSafeInteger(x) && x >= 1
+      if (salt && fits(pw.m) && fits(pw.t) && fits(pw.p) && (pw.m as number) <= 65_536) {
+        key = b64u(
+          await roomPasswordKey(password, {
+            salt: pw.salt as string,
+            m: pw.m as number,
+            t: Math.min(pw.t as number, 4),
+            p: Math.min(pw.p as number, 4),
+          })
+        )
+        reply = await ask()
+      }
+    }
+    if (reply?.ok === true) {
+      cx.prefer(link.room, s.remote.ik)
+      if (isRecord(reply.ev)) {
+        const ev = reply.ev as unknown as WireV2
+        await cx.updateRoom(link.room, cur => ({
+          ...cur,
+          joining: { at: cur.joining?.at ?? now, via: 'code', ev },
+        }))
+        void cx.locked(link.room, () => cx.takeInvite(link.room)).catch(() => {})
+      }
+      cx.changed(link.room)
+      return link.room
+    }
+    const w = typeof reply?.why === 'string' ? reply.why : null
+    if (w && w in REDEEM_TEXT) {
+      if (w !== 'unknown' || !why) why = w
+      if (w !== 'unknown' && w !== 'busy') break
+    }
+  }
+  if (!had) await cx.forgetEmpty(link.room)
+  else await cx.updateRoom(link.room, cur => ({ ...cur, joining: null }))
+  throw new ServerError(why ? REDEEM_TEXT[why] : NOBODY_ONLINE)
+}
+
+// Someone comes with the room's link (`gjoin {room, pw?}`): we let them in by our own reading
+// of the room's join mode, as for a code, and post an invite for them without a code. A known
+// field that is malformed strikes; unknown fields are ignored.
+export async function onJoin(cx: ServerCtx, m: Message, s: Session) {
+  const r = s.remote
+  const room = m.room
+  if (!r || typeof room !== 'string' || (m.pw !== undefined && bytesOf(m.pw, 32) === null))
+    return s.strike(malformed('join'))
+  const answer = (ok: boolean, why?: string, extra: Record<string, unknown> = {}) =>
+    void s.send({ t: 'gjoined', room, ok, ...(why ? { why } : {}), ...extra }).catch(() => {})
+  const st = cx.sumOf(room)
+  if (cx.myMembership(room) !== 'join' || !can(st, cx.me, P.Invite) || cx.frozen(room))
+    return answer(false, 'unknown')
+  if (!letsIn(cx, room)) return answer(false, 'unknown')
+  const join = parseRoomJoin(st.joinMode)
+  const key = typeof m.pw === 'string' ? fromB64u(m.pw) : null
+  // The settings that make a password room's key are told without counting as a try.
+  if (join.mode === 'password' && join.pw && !key) {
+    const { salt, m: mem, t, p } = join.pw
+    return answer(false, 'password', { pw: { salt, m: mem, t, p } })
+  }
+  const n = (cx.redeems.get(s) ?? 0) + 1
+  cx.redeems.set(s, n)
+  if (n > cx.local.server.redeems) return s.strike(volume('join'))
+  if (!joinAdmits(join.mode, key ? 'password' : 'none'))
+    return answer(false, join.mode === 'closed' ? 'closed' : 'unknown')
+  if (key && (!join.pw || !keyMatches(key, join.pw))) return answer(false, 'wrong')
+  const cur = membershipOf(st, r.ik)
+  if (cur === 'ban') return answer(false, 'banned')
+  if (cur === 'join') {
+    cx.prefer(room, r.ik)
+    return answer(true)
+  }
+  const map = cx.redeemersOf(room)
+  if (!map.has(r.ik) && map.size >= cx.local.server.redeemsPerRoom) return answer(false, 'busy')
+  let add = memberOf(st, r.ik)?.adds?.[0]
+  let at: number | undefined
+  const now = cx.clock.now()
+  if (cur !== 'invite') {
+    if (!cx.codeOpen(room, LINK_SLOT, now)) return answer(false, 'busy')
+    const use = cx.codeUseOf(room, LINK_SLOT)
+    use.adds.push(now)
+    try {
+      add = await cx.emit(room, 'add', () => ({ to: r.ik }))
+    } catch {
+      const i = use.adds.lastIndexOf(now)
+      if (i >= 0) use.adds.splice(i, 1)
+      return answer(false, 'unknown')
+    }
+    at = now
+  }
+  const ev = add ? (await cx.db.get('events', add))?.wire : undefined
+  if (!map.has(r.ik) && add)
+    map.set(r.ik, {
+      code: LINK_SLOT,
+      until: now + cx.local.server.redeemTtl,
+      add,
+      ...(at !== undefined ? { at } : {}),
+    })
+  cx.redeemers.set(room, map)
+  cx.prefer(room, r.ik)
+  answer(true, undefined, ev ? { ev } : {})
+}
+
 // Invites a mutual contact; they see it under "P2P server invites" when they are online.
 export async function invite(cx: ServerCtx, room: string, ik: string) {
   const c = cx.deps.node.contact(ik)
   if (!c || c.state !== 'mutual') throw new ServerError('Only mutual contacts can be invited')
+  if (closed(cx, room)) throw new ServerError(CLOSED_TEXT)
   const cur = membershipOf(cx.sumOf(room), ik)
   if (cur === 'join') throw new ServerError('Already a member')
   if (cur === 'ban') throw new ServerError('This contact is banned from the server')

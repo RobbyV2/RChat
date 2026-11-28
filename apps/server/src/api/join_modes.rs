@@ -4,55 +4,15 @@ use utoipa::ToSchema;
 
 use crate::db::NO_PERMANENT_HASH;
 
-/// How people join a server: `name` (anyone who knows its name), `invite` (only with an invite
-/// link, or a password the managers made), `password` (its name and its password) or `closed`
-/// (nobody new).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum JoinMode {
-    #[default]
-    Name,
-    Invite,
-    Password,
-    Closed,
-}
+pub use rchat_place::join::Mode as JoinMode;
 
-impl JoinMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            JoinMode::Name => "name",
-            JoinMode::Invite => "invite",
-            JoinMode::Password => "password",
-            JoinMode::Closed => "closed",
-        }
-    }
-
-    pub fn parse(stored: &str) -> Option<JoinMode> {
-        match stored {
-            "name" => Some(JoinMode::Name),
-            "invite" => Some(JoinMode::Invite),
-            "password" => Some(JoinMode::Password),
-            "closed" => Some(JoinMode::Closed),
-            _ => None,
-        }
-    }
-
-    /// Whether the server's key is its lowercase name, so that people can find it by name.
-    pub fn by_name(self) -> bool {
-        match self {
-            JoinMode::Name | JoinMode::Password => true,
-            JoinMode::Invite | JoinMode::Closed => false,
-        }
-    }
-
-    /// The `password_hash` a server of this mode keeps, given the hash of its permanent
-    /// password (for `password`).
-    pub fn hash(self, permanent: Option<String>) -> Option<String> {
-        match self {
-            JoinMode::Name => None,
-            JoinMode::Password => permanent,
-            JoinMode::Invite | JoinMode::Closed => Some(NO_PERMANENT_HASH.to_string()),
-        }
+/// The `password_hash` a server of `mode` keeps, given the hash of its permanent password (for
+/// `password`).
+pub fn mode_hash(mode: JoinMode, permanent: Option<String>) -> Option<String> {
+    match mode {
+        JoinMode::Name => None,
+        JoinMode::Password => permanent,
+        JoinMode::Invite | JoinMode::Closed => Some(NO_PERMANENT_HASH.to_string()),
     }
 }
 

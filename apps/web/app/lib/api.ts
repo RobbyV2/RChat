@@ -54,6 +54,7 @@ import type {
   ThreadItem,
   ShowResults,
   PasswordMembers,
+  JoinMode,
   NewPassword,
   SystemMessages,
   Profile,
@@ -903,6 +904,7 @@ export const endpoints = (c: ApiClient) => ({
       name?: string
       password?: string
       protected?: boolean
+      join?: JoinMode
       members?: PasswordMembers
       keep_guests?: boolean
       banner_color?: string | null

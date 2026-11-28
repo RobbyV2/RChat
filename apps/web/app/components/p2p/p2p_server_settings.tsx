@@ -26,6 +26,7 @@ import { deviceKeyNote, p2pSeal, storeRegister } from '../../lib/sealing'
 import { inShell } from '../../lib/platform'
 import { MemberAvatar } from './p2p_badge'
 import { InviteList } from '../invite_dialog'
+import { JoinModeField } from '../join_mode_field'
 import { ServerColorsField } from '../server_colors_field'
 import { ServerNotices } from './p2p_server_flows'
 import { SettingSwitch } from '../settings_fields'
@@ -603,7 +604,12 @@ function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string })
       {tab === 'overview' && <Overview key={v.name} v={v} />}
       {tab === 'roles' && <RolesTab v={v} />}
       {tab === 'channels' && <Channels v={v} />}
-      {tab === 'invites' && <InviteList place={P2pRoom.open(identity, room)} />}
+      {tab === 'invites' && (
+        <Stack gap="xl">
+          <JoinModeField place={P2pRoom.open(identity, room)} />
+          <InviteList place={P2pRoom.open(identity, room)} />
+        </Stack>
+      )}
       {tab === 'system' && <System room={room} />}
       {tab === 'history' && <History v={v} />}
       {tab === 'members' && <MemberSearchSection place={P2pRoom.open(identity, room)} />}

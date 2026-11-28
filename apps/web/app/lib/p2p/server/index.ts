@@ -46,6 +46,7 @@ import type { ServerCtx } from './context'
 import type { AboutChange } from '../../server_about'
 import type { P2pMemberListChange } from '../../member_list'
 import type { RoomColorsChange } from '../../server_colors'
+import type { JoinMode } from '../../join_modes'
 import {
   BAD_CODE,
   LEGACY_TEXT,
@@ -99,6 +100,10 @@ export {
   SlowModeError,
   encodeCode,
   parseCode,
+  encodeLink,
+  parseLink,
+  LINK_PREFIX,
+  CLOSED_TEXT,
   codeHash,
   newShortId,
   EVERYONE_BITS,
@@ -110,6 +115,8 @@ export {
 } from './types'
 export type {
   InviteCode,
+  RoomLink,
+  LetIn,
   ServerArrival,
   SearchQuery,
   SearchHit,
@@ -296,6 +303,8 @@ export class Servers {
         this.voice.attach(s)
         s.on('gredeem', m => this.onRedeem(m, s))
         s.on('gredeemed', m => this.onRedeemed(m, s))
+        s.on('gjoin', m => this.onJoin(m, s))
+        s.on('gjoined', m => this.onRedeemed(m, s))
         s.on('ginvite', m => this.onInvite(m, s))
         s.on('gmember', m => this.onMember(m, s))
         s.on('gbundle', m => this.onBundle(m, s))
@@ -1374,6 +1383,11 @@ export class Servers {
     return emitter.setColors(ctx(this), room, change)
   }
 
+  // How people join, with a new password for a password room.
+  setJoinMode(room: string, mode: JoinMode, password?: string, listed?: boolean) {
+    return emitter.setJoinMode(ctx(this), room, mode, password, listed)
+  }
+
   setHistory(room: string, vis: HistoryVis) {
     return emitter.setHistory(ctx(this), room, vis)
   }
@@ -1816,6 +1830,19 @@ export class Servers {
 
   redeem(text: string): Promise<string> {
     return codes.redeem(ctx(this), text)
+  }
+
+  // The room's link, for name and password rooms.
+  linkText(room: string) {
+    return codes.linkText(ctx(this), room)
+  }
+
+  joinByLink(text: string, password?: string): Promise<string> {
+    return codes.joinByLink(ctx(this), text, password)
+  }
+
+  private onJoin(m: Message, s: Session) {
+    return codes.onJoin(ctx(this), m, s)
   }
 
   private forgetEmpty(room: string) {

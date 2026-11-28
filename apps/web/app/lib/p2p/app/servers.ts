@@ -19,6 +19,7 @@ import { slowChanged } from '../roles'
 import type { RoleMetaPatch } from '../server/roles'
 import {
   parseCode,
+  parseLink,
   Servers,
   ServerError,
   type ChannelPatch,
@@ -32,6 +33,8 @@ import { membershipOf, roomColor, type HistoryVis } from '../state'
 import { p2pAbout, type AboutChange } from '../../server_about'
 import { parseP2pMemberList, type P2pMemberListChange } from '../../member_list'
 import { parseRoomColors, type RoomColorsChange } from '../../server_colors'
+import { parseRoomJoin, type JoinMode } from '../../join_modes'
+import type { LetIn } from '../server'
 import type { P2pThread } from './store'
 import { sealEarlier } from '../seal_earlier'
 import { replaceDeviceKey, replacing } from '../device_rekey'
@@ -102,6 +105,7 @@ export function createServersPart(
       about: p2pAbout(sum?.about ?? null),
       memberList: parseP2pMemberList(sum?.memberList ?? null),
       colors: parseRoomColors(sum?.colors ?? null),
+      join: parseRoomJoin(sum?.joinMode ?? null),
       awaitingAcl: !r.legacy && sum?.rules == null,
       rules: rulesOf(sum?.rules),
       me,
@@ -793,8 +797,11 @@ export function createServersPart(
       return room
     },
 
-    async join(code: string) {
-      const room = await withServers(s => s.redeem(code))
+    // Joins with an invite code, or with a room's link (and its password, for a password room).
+    async join(code: string, password?: string) {
+      const room = await withServers(s =>
+        parseLink(code) ? s.joinByLink(code, password) : s.redeem(code)
+      )
       if (room) refreshServers()
       return room
     },
@@ -830,6 +837,12 @@ export function createServersPart(
       withServers(s => s.setMemberList(room, change)),
     setColors: (room: string, change: RoomColorsChange) =>
       withServers(s => s.setColors(room, change)),
+    setJoinMode: (room: string, mode: JoinMode, password?: string, listed?: boolean) =>
+      withServers(s => s.setJoinMode(room, mode, password, listed)),
+    linkText: (room: string) => withServers(async s => s.linkText(room)),
+    // Whether this account's devices let in people who come with a room's link.
+    letIn: () => state.readLetIn(state.useP2p.getState().account),
+    setLetIn: (on: LetIn) => state.writeLetIn(state.useP2p.getState().account, on),
     setHistory: (room: string, vis: HistoryVis) => withServers(s => s.setHistory(room, vis)),
     setStore: (room: string, on: boolean, earlier = false) =>
       withServers(s => s.setStore(room, on, earlier)),
@@ -1031,7 +1044,7 @@ export function createServersPart(
     },
 
     // What a code says (the server's name), for the join screen, without joining.
-    peek: (code: string) => parseCode(code),
+    peek: (code: string) => parseCode(code) ?? parseLink(code),
   }
 
   // Our devices in P2P servers: the list, a lost or stolen one, and recovery.

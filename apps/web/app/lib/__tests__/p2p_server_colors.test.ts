@@ -52,8 +52,8 @@ describe('a color reads the same here and on the server', () => {
   ] as const)
     test(`the shared rule follows them (${name})`, async () => {
       await loadPerms(build)
-      const shared = sharedRules() as unknown as { place_color: (c: string) => string | undefined }
-      for (const c of CASES) expect([c.in, shared.place_color(c.in) ?? null]).toEqual([c.in, c.out])
+      for (const c of CASES)
+        expect([c.in, sharedRules().place_color(c.in) ?? null]).toEqual([c.in, c.out])
     })
 })
 

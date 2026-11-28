@@ -5436,7 +5436,9 @@ dependencies = [
 name = "rchat-place"
 version = "0.3.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "utoipa",
 ]
 
 [[package]]

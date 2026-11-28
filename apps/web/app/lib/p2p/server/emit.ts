@@ -34,6 +34,15 @@ import {
 import { p2pAboutContent, type AboutChange } from '../../server_about'
 import { p2pMemberListContent, type P2pMemberListChange } from '../../member_list'
 import { roomColorsContent, type RoomColorsChange } from '../../server_colors'
+import {
+  ROOM_PASSWORD_MIN,
+  joinListable,
+  joinSwitch,
+  makeRoomPassword,
+  parseRoomJoin,
+  roomJoinContent,
+  type JoinMode,
+} from '../../join_modes'
 import { isQuotaError } from '../sync'
 import { MOVED_TEXT, MOVING_TEXT, STORAGE_FULL_TEXT } from '../dm'
 import type { ServerCtx } from './context'
@@ -386,6 +395,37 @@ export async function setColors(cx: ServerCtx, room: string, change: RoomColorsC
   return cx.emit(room, 'colors', () =>
     roomColorsContent(cx.sumOf(room).colors as Record<string, unknown> | null, change)
   )
+}
+
+// How people join (`join_mode`), with a new password for a password room: the admitted content
+// with only our change, so fields a newer app wrote stay. A switch that ends the invites made so
+// far revokes the codes we may revoke.
+export async function setJoinMode(
+  cx: ServerCtx,
+  room: string,
+  mode: JoinMode,
+  password?: string,
+  listed?: boolean
+) {
+  const s = cx.sumOf(room)
+  if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
+  const cur = parseRoomJoin(s.joinMode)
+  if (password !== undefined && password.length < ROOM_PASSWORD_MIN)
+    throw new ServerError(`Use at least ${ROOM_PASSWORD_MIN} characters`)
+  if (mode === 'password' && password === undefined && !cur.pw)
+    throw new ServerError('Pick a password')
+  const pw = password === undefined ? undefined : await makeRoomPassword(password)
+  const list = joinListable(mode) ? listed : false
+  await cx.emit(room, 'join_mode', () =>
+    roomJoinContent(cx.sumOf(room).joinMode as Record<string, unknown> | null, {
+      mode,
+      ...(pw ? { pw } : {}),
+      ...(list !== undefined ? { listed: list } : {}),
+    })
+  )
+  if (!joinSwitch(cur.mode, mode).revokeCodes) return
+  for (const c of Object.values(cx.sumOf(room).codes))
+    await cx.revokeCode(room, c.h).catch(() => {})
 }
 
 export function setName(cx: ServerCtx, room: string, name: string, color?: number | null) {

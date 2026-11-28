@@ -1,0 +1,200 @@
+{
+  "admits": [
+    {
+      "mode": "name",
+      "proof": "none",
+      "ok": true
+    },
+    {
+      "mode": "name",
+      "proof": "code",
+      "ok": true
+    },
+    {
+      "mode": "name",
+      "proof": "password",
+      "ok": true
+    },
+    {
+      "mode": "name",
+      "proof": "contact",
+      "ok": true
+    },
+    {
+      "mode": "invite",
+      "proof": "none",
+      "ok": false
+    },
+    {
+      "mode": "invite",
+      "proof": "code",
+      "ok": true
+    },
+    {
+      "mode": "invite",
+      "proof": "password",
+      "ok": false
+    },
+    {
+      "mode": "invite",
+      "proof": "contact",
+      "ok": true
+    },
+    {
+      "mode": "password",
+      "proof": "none",
+      "ok": false
+    },
+    {
+      "mode": "password",
+      "proof": "code",
+      "ok": true
+    },
+    {
+      "mode": "password",
+      "proof": "password",
+      "ok": true
+    },
+    {
+      "mode": "password",
+      "proof": "contact",
+      "ok": true
+    },
+    {
+      "mode": "closed",
+      "proof": "none",
+      "ok": false
+    },
+    {
+      "mode": "closed",
+      "proof": "code",
+      "ok": false
+    },
+    {
+      "mode": "closed",
+      "proof": "password",
+      "ok": false
+    },
+    {
+      "mode": "closed",
+      "proof": "contact",
+      "ok": false
+    }
+  ],
+  "modes": [
+    {
+      "mode": "name",
+      "listable": true
+    },
+    {
+      "mode": "invite",
+      "listable": false
+    },
+    {
+      "mode": "password",
+      "listable": true
+    },
+    {
+      "mode": "closed",
+      "listable": false
+    }
+  ],
+  "switch": [
+    {
+      "from": "name",
+      "to": "name",
+      "revoke_codes": false,
+      "standing_link": false
+    },
+    {
+      "from": "name",
+      "to": "invite",
+      "revoke_codes": false,
+      "standing_link": true
+    },
+    {
+      "from": "name",
+      "to": "password",
+      "revoke_codes": false,
+      "standing_link": false
+    },
+    {
+      "from": "name",
+      "to": "closed",
+      "revoke_codes": true,
+      "standing_link": false
+    },
+    {
+      "from": "invite",
+      "to": "name",
+      "revoke_codes": true,
+      "standing_link": false
+    },
+    {
+      "from": "invite",
+      "to": "invite",
+      "revoke_codes": false,
+      "standing_link": false
+    },
+    {
+      "from": "invite",
+      "to": "password",
+      "revoke_codes": false,
+      "standing_link": false
+    },
+    {
+      "from": "invite",
+      "to": "closed",
+      "revoke_codes": true,
+      "standing_link": false
+    },
+    {
+      "from": "password",
+      "to": "name",
+      "revoke_codes": true,
+      "standing_link": false
+    },
+    {
+      "from": "password",
+      "to": "invite",
+      "revoke_codes": false,
+      "standing_link": true
+    },
+    {
+      "from": "password",
+      "to": "password",
+      "revoke_codes": false,
+      "standing_link": false
+    },
+    {
+      "from": "password",
+      "to": "closed",
+      "revoke_codes": true,
+      "standing_link": false
+    },
+    {
+      "from": "closed",
+      "to": "name",
+      "revoke_codes": true,
+      "standing_link": false
+    },
+    {
+      "from": "closed",
+      "to": "invite",
+      "revoke_codes": false,
+      "standing_link": true
+    },
+    {
+      "from": "closed",
+      "to": "password",
+      "revoke_codes": false,
+      "standing_link": false
+    },
+    {
+      "from": "closed",
+      "to": "closed",
+      "revoke_codes": false,
+      "standing_link": false
+    }
+  ]
+}

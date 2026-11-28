@@ -13,6 +13,7 @@ import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 import { useMemo, useState } from 'react'
 import { Waypoints } from 'lucide-react'
 import { NEEDS_INVITER } from '../../lib/p2p/app'
+import { LINK_PREFIX } from '../../lib/p2p/server'
 import { displayName } from '../../lib/p2p/contacts'
 import { Dialog, FieldError, fieldCls } from '../ui'
 import { FolderColorField } from '../folder_dialog'
@@ -115,12 +116,14 @@ function ServerNewDialogBody({
   const [name, setName] = useState('')
   const [coOwners, setCoOwners] = useState<string[]>([])
   const [code, setCode] = useState(given)
+  const [password, setPassword] = useState('')
   const [scan, setScan] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const enabled = useP2p(s => s.enabled)
   const ready = useP2p(s => s.status === 'online' || s.status === 'connecting')
   const peek = code.trim() ? p2pServer.peek(code) : null
+  const isLink = code.trim().startsWith(LINK_PREFIX)
   const create = async () => {
     setBusy(true)
     setError(null)
@@ -136,7 +139,7 @@ function ServerNewDialogBody({
     const navigation = shown.store.navigationMark()
     const selection = client.actorSelectionMark()
     const dialog = identity.useP2p.getState().dialog
-    const room = await p2pServer.join(code)
+    const room = await p2pServer.join(code, isLink ? password || undefined : undefined)
     setBusy(false)
     if (
       !identity.isCurrent() ||
@@ -255,8 +258,8 @@ function ServerNewDialogBody({
                     setError(null)
                   }}
                   rows={4}
-                  placeholder="Paste an invite code (rci1.…)"
-                  aria-label="Invite code"
+                  placeholder="Paste an invite code (rci1.…) or a server link (rcl1.…)"
+                  aria-label="Invite code or server link"
                   className={areaCls}
                 />
               )}
@@ -265,6 +268,20 @@ function ServerNewDialogBody({
               </Button>
               {code.trim() && !peek && (
                 <FieldError message="This isn't a P2P server invite code." />
+              )}
+              {isLink && peek && (
+                <Stack as="label" gap="2xs">
+                  <span className="text-xs text-on-surface-variant">
+                    Password, if the server has one
+                  </span>
+                  <NameInput
+                    type="password"
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    autoComplete="off"
+                    className={`${fieldCls} w-full`}
+                  />
+                </Stack>
               )}
               {peek && (
                 <Surface pad="md" tone="base" radius="lg">

@@ -3,20 +3,18 @@
 import { ask, sendTo } from '../lib/asks'
 import { Name, NameInput } from './name'
 import { handleName, type Said, notAName, unnamed } from '../lib/names'
-import { useEffect, useId, useState, type ReactNode } from 'react'
-import { Check, Copy, Lock, LockOpen, Plus } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
+import { Check, Copy, Plus } from 'lucide-react'
 import { readLocal, writeLocal } from '../lib/instances'
 import { errorText, useStore } from '../lib/store'
 import { Loaded, useAccountSource } from './loaded'
 import { useAccount } from '../lib/client/react'
 import { inviteUrl } from '../lib/invite'
 import { passwordDone, passwordPrompt } from '../lib/rules'
-import { goingPublic, protectedDetail, publicDetail } from '../lib/joining'
 import {
   choiceOf,
   optionOf,
   publicReadingAllowed,
-  readableNow,
   readingChoices,
   readingLine,
   shownChoice,
@@ -61,7 +59,9 @@ import { WITH_OPTION, keepGuestsChoices } from './server_settings'
 import { SettingSwitch } from './settings_fields'
 import { GUEST_VOICE_OFF, GUEST_VOICE_ON } from '../lib/guest_voice'
 import { Button, IconButton } from './controls'
-import { Grid, Row, Stack, Surface, Inset } from './layout'
+import { Row, Stack, Surface, Inset } from './layout'
+import { JoinModeField } from './join_mode_field'
+import { HostedServer } from '../lib/place/place'
 import { Chips, Dialog, FieldError, fieldCls } from './ui'
 import { time } from '../lib/platform/time'
 import { sharing } from '../lib/platform'
@@ -201,56 +201,6 @@ function PasswordRow({
         </div>
       </Surface>
     </div>
-  )
-}
-
-function Radio({
-  name,
-  checked,
-  onChange,
-  title,
-  detail,
-  icon,
-}: {
-  name: string
-  checked: boolean
-  onChange: () => void
-  title: string
-  detail: string
-  icon: ReactNode
-}) {
-  return (
-    <Surface
-      as="label"
-      pad="md"
-      inset="bar"
-      gap="md"
-      row
-      tone="plain"
-      radius="lg"
-      align="stretch"
-      look={`cursor-pointer border ${
-        checked
-          ? 'border-primary bg-surface-container-highest'
-          : 'border-outline-variant hover:bg-surface-container-highest'
-      }`}
-      place="min-w-0 flex-1"
-    >
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        onChange={onChange}
-        className="shrink-0 accent-primary"
-      />
-      <span className="min-w-0">
-        <Row as="span" gap="xs" text="sm" ink="strong" look="font-medium">
-          {icon}
-          {title}
-        </Row>
-        <span className="block text-xs text-on-surface-variant">{detail}</span>
-      </span>
-    </Surface>
   )
 }
 
@@ -772,9 +722,6 @@ function AccessBody({
   const username = useStore(s => s.me?.username ?? null)
   const key = username && home.scoped(secretsKey(username))
   const askConfirm = useStore(s => s.askConfirm)
-  const settings = useStore(s => s.settings)
-  const publicReadable = readableNow(publicRead, false, settings)
-  const name = useId()
   const [error, setError] = useState<string | null>(null)
   const [book, setBook] = useState<SecretBook>(() => (key ? readBook(key) : parseSecrets(null)))
   const [creating, setCreating] = useState(false)
@@ -795,33 +742,6 @@ function AccessBody({
     .reduce((min, p) => Math.min(min, (p.expires_at ?? 0) - nowSeconds()), Infinity)
   const now = useNow(tickMs(soonest))
 
-  const setProtected = (on: boolean) => {
-    if (data.protected === on) return
-    askConfirm(
-      on
-        ? {
-            title: 'Require a Password',
-            body: 'Current members stay. Nobody new can join until you set a permanent password or add one below.',
-            confirm: 'Require password',
-            action: () =>
-              void sendTo(account, ask.updateServer(server, { protected: true })).then(
-                refresh,
-                (err: unknown) => setError(errorText(err))
-              ),
-          }
-        : {
-            title: 'Make Server Public',
-            body: `${goingPublic(settings, publicReadable)} The permanent password is removed and every other password is revoked.`,
-            confirm: 'Make public',
-            action: () =>
-              void sendTo(account, ask.updateServer(server, { protected: false })).then(
-                refresh,
-                (err: unknown) => setError(errorText(err))
-              ),
-          }
-    )
-  }
-
   const revoke = (p: ServerPassword) =>
     askConfirm({
       title: 'Revoke Password',
@@ -839,26 +759,7 @@ function AccessBody({
   return (
     <>
       <Stack gap="md">
-        {canSettings && (
-          <Grid cols={{ base: 1, sm: 2 }} gap="sm">
-            <Radio
-              name={name}
-              checked={!data.protected}
-              onChange={() => setProtected(false)}
-              title="Public"
-              detail={publicDetail(settings, publicReadable)}
-              icon={<LockOpen size={14} />}
-            />
-            <Radio
-              name={name}
-              checked={data.protected}
-              onChange={() => setProtected(true)}
-              title="Password protected"
-              detail={protectedDetail(settings, readableNow(publicRead, true, settings))}
-              icon={<Lock size={14} />}
-            />
-          </Grid>
-        )}
+        {canSettings && <JoinModeField place={HostedServer.open(account, server)} />}
         {data.protected && (
           <>
             {closed && (

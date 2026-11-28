@@ -64,7 +64,18 @@ export function createAccountPart(
   scope: IdentityScope
 ) {
   const state = parts.store
-  const { useP2p, p2pHost, writeHome, initial, put, readAuto, readHome, readOn, writeOn } = state
+  const {
+    useP2p,
+    p2pHost,
+    writeHome,
+    initial,
+    put,
+    readAuto,
+    readLetIn,
+    readHome,
+    readOn,
+    writeOn,
+  } = state
 
   const pageVisibility: Visibility = {
     visible: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -428,6 +439,7 @@ export function createAccountPart(
         ...rt.servers,
         autoMax: () => readAuto(username).server,
         attachments: () => !p2pHost.textOnly(),
+        letIn: () => readLetIn(username),
       },
     }
   }

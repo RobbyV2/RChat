@@ -9,6 +9,7 @@ import type { CategoryStyle, ProfilesMode, SeparatorStyle } from '../../types'
 import type { ServerAbout } from '../../server_about'
 import type { P2pMemberList } from '../../member_list'
 import type { RoomColors } from '../../server_colors'
+import type { RoomJoin } from '../../join_modes'
 import type { Disowned, Reapply } from '../acl_room'
 import { b64u, bytesOf, canonical, fromB64u, randomBytes, utf8 } from '../canonical'
 import { storedSize } from '../dag'
@@ -70,6 +71,9 @@ export const REDEEM_TEXT: Record<string, string> = {
   unknown: "This invite isn't valid any more.",
   banned: "You can't join this server.",
   busy: 'Too many people are joining with this invite right now. Try again in a few minutes.',
+  closed: 'Nobody new can join this server.',
+  password: 'This server needs its password.',
+  wrong: 'Wrong password.',
 }
 
 export const LEGACY_TEXT = 'Created with an earlier test version. Recreate it.'
@@ -148,6 +152,54 @@ export const parseCode = (text: string): InviteCode | null => {
 }
 
 export const codeHash = (secret: string) => b64u(sha256(fromB64u(secret)))
+
+// A room's link: the room, its name and the peer ids of up to 4 members who may let people in.
+// Anyone with it joins a room whose join mode is `name` (and `password`, with the password).
+export interface RoomLink {
+  v: 1
+  room: string
+  name: string
+  peers: string[]
+}
+
+export const LINK_PREFIX = 'rcl1.'
+
+export const encodeLink = (l: RoomLink) => LINK_PREFIX + b64u(utf8(canonical(l)))
+
+export const parseLink = (text: string): RoomLink | null => {
+  const t = text.trim()
+  if (!t.startsWith(LINK_PREFIX)) return null
+  try {
+    const x = jsonOr(
+      new TextDecoder().decode(fromB64u(t.slice(LINK_PREFIX.length))),
+      jsonObject,
+      null
+    )
+    if (
+      !isRecord(x) ||
+      x.v !== 1 ||
+      bytesOf(x.room, 32) === null ||
+      typeof x.name !== 'string' ||
+      Array.from(x.name).length > 100 ||
+      !Array.isArray(x.peers) ||
+      x.peers.length > SERVER.codePeers ||
+      !x.peers.every(isPeerId)
+    )
+      return null
+    return { v: 1, room: x.room as string, name: x.name, peers: x.peers as string[] }
+  } catch {
+    return null
+  }
+}
+
+// The slot of a code's hourly invites that joins by link take.
+export const LINK_SLOT = 'link'
+
+// Whether this device lets in people who come with a link: `auto` for owners and Manage server
+// holders.
+export type LetIn = 'auto' | 'on' | 'off'
+
+export const CLOSED_TEXT = 'Nobody new can join this server.'
 
 export const newShortId = () => b64u(randomBytes(8))
 
@@ -332,6 +384,8 @@ export interface ServerView {
   memberList: P2pMemberList
   // The header's banner and name colors.
   colors: RoomColors
+  // How people join.
+  join: RoomJoin
   me: Membership | null
   joining: boolean
   owner: string | null
@@ -453,6 +507,8 @@ export interface ServerDeps {
   resolver?: AclHost
   // What we say about our own mic and sound in voice channels.
   audio?: () => { muted: boolean; deafened: boolean }
+  // Whether we let in people who come with the room's link.
+  letIn?: () => LetIn
 }
 
 export const MENTION_EVERYONE = /(^|[^\p{L}\p{N}\p{M}_])@everyone(?![\p{L}\p{N}\p{M}_])/iu
@@ -526,6 +582,7 @@ export const RESIGN_ACL = [
   'about',
   'member_list',
   'colors',
+  'join_mode',
   'category',
   'chcat',
   'chsep',

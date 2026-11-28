@@ -19,7 +19,7 @@ import type { Preview } from '../files'
 import type { TabLeader } from '../leader'
 import type { P2pNode, Presence, Status } from '../node'
 import type { Calls, CallView } from '../calls'
-import type { SearchHit, ServerView, Servers } from '../server'
+import type { LetIn, SearchHit, ServerView, Servers } from '../server'
 import type { IdentityScope } from './scope'
 import type { DeviceSchedule } from '../scheduled'
 import type { ScheduledItem } from '../../scheduled'
@@ -357,6 +357,16 @@ export const parseImports = (
 // bytes in P2P servers, and at most `daily` bytes per contact per day. { v: 1, dm, server, daily }.
 export const autoKey = (username: string) => `rchat_p2p_auto:${username}`
 
+// Whether this account's devices let in people who come with a room's link, per account:
+// { v: 1, on: 'auto' | 'on' | 'off' }; `auto` lets them in where you own the room or hold Manage
+// server.
+export const letInKey = (username: string) => `rchat_p2p_let_in:${username}`
+
+export const parseLetIn = (raw: string | null): LetIn => {
+  const v = raw ? (jsonOr(raw, jsonObject, null) as { v?: unknown; on?: unknown } | null) : null
+  return v?.v === 1 && (v.on === 'on' || v.on === 'off' || v.on === 'auto') ? v.on : 'auto'
+}
+
 export const autoDefaults = (l: Readonly<Local> = LOCAL) => ({
   dm: l.files.autoDm,
   server: l.files.autoServer,
@@ -621,6 +631,20 @@ export function createStorePart(scope: IdentityScope) {
     }
   }
 
+  const readLetIn = (username: string | null): LetIn => {
+    if (!username) return 'auto'
+    try {
+      return parseLetIn(readLocal(scope.scoped(letInKey(username))))
+    } catch {
+      return 'auto'
+    }
+  }
+
+  const writeLetIn = (username: string | null, on: LetIn) => {
+    if (!username || !scope.current(username)) return
+    writeLocal(scope.scoped(letInKey(username)), JSON.stringify({ v: 1, on }))
+  }
+
   // The open P2P home survives a reload of this tab.
   const HOME_KEY = 'rchat_p2p_home'
 
@@ -654,6 +678,8 @@ export function createStorePart(scope: IdentityScope) {
     autoChoices,
     parseAuto,
     readAuto,
+    readLetIn,
+    writeLetIn,
     chatScope,
     threadScope,
     readHome,

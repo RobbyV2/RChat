@@ -141,6 +141,12 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     s => s.colors,
     cur => cur.colors !== null
   ),
+  once(
+    'join_mode',
+    'j',
+    s => s.joinMode,
+    cur => cur.joinMode !== null
+  ),
   {
     // Its roles are named as the new copy has them.
     ...once(

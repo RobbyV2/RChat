@@ -892,6 +892,12 @@ export const memberListOk = aboutOk
 // own at display, a malformed one as unset.
 export const colorsOk = aboutOk
 
+// join_mode (how people join, with the room's password) is a register on the role_meta pattern:
+// admitted, cut and live by the generic rule, with its Authority read only at display. A write
+// counts when its author, in St(w), is an owner or holds Manage server. Each field is read on its
+// own at display, a malformed one as the default.
+export const joinModeOk = aboutOk
+
 const SHORT_ID_MAX = 64
 const shortId = (x: unknown): x is string =>
   typeof x === 'string' && x !== '' && x.length <= SHORT_ID_MAX

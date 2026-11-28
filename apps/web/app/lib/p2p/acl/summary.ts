@@ -171,6 +171,7 @@ export interface Summary {
   // Who sees the member list, as written (read with `parseP2pMemberList`).
   memberList: AclContent | null
   colors: AclContent | null
+  joinMode: AclContent | null
   codes: Record<string, CodeSum>
   upgraded: boolean
   // Admitted upgrades, and devices with a fork point (evidence against them).
@@ -223,6 +224,7 @@ export const emptySummary = (): Summary => ({
   store: null,
   memberList: null,
   colors: null,
+  joinMode: null,
   codes: dict(),
   upgraded: false,
   upgrades: [],
@@ -539,6 +541,7 @@ export function buildSummary(
       store: F.store ?? null,
       memberList: F.memberList ?? null,
       colors: F.colors ?? null,
+      joinMode: F.joinMode ?? null,
       codes,
       upgraded: F.upgraded.length > 0,
       upgrades: [...F.upgraded],

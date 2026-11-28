@@ -8,6 +8,44 @@ pub fn init_panic_hook() {
     console_error_panic_hook::set_once();
 }
 
+fn join_mode(mode: &str) -> Option<rchat_place::join::Mode> {
+    rchat_place::join::Mode::parse(mode)
+}
+
+/// Whether a server of `mode` lets someone in with `proof` (`none`, `code`, `password` or
+/// `contact`). An unknown mode or proof lets nobody in.
+#[wasm_bindgen]
+pub fn place_join_admits(mode: &str, proof: &str) -> bool {
+    use rchat_place::join::{Proof, admits};
+    let proof = match proof {
+        "none" => Proof::None,
+        "code" => Proof::Code,
+        "password" => Proof::Password,
+        "contact" => Proof::Contact,
+        _ => return false,
+    };
+    join_mode(mode).is_some_and(|m| admits(m, proof))
+}
+
+/// What switching from `from` to `to` does: 1 revokes the invites made so far, 2 makes an
+/// invite link of its own.
+#[wasm_bindgen]
+pub fn place_join_switch(from: &str, to: &str) -> u8 {
+    match (join_mode(from), join_mode(to)) {
+        (Some(from), Some(to)) => {
+            let s = rchat_place::join::switch(from, to);
+            u8::from(s.revoke_codes) | (u8::from(s.standing_link) << 1)
+        }
+        _ => 0,
+    }
+}
+
+/// Whether a server of `mode` may be listed in search.
+#[wasm_bindgen]
+pub fn place_join_listable(mode: &str) -> bool {
+    join_mode(mode).is_some_and(rchat_place::join::listable)
+}
+
 /// `color` as a server keeps it, or nothing when it is not a valid color.
 #[wasm_bindgen]
 pub fn place_color(color: &str) -> Option<String> {

@@ -223,6 +223,7 @@ export const actParts = (t: string, to?: string, ends = false): { act: string; w
     about: 'Change the server description and icon',
     member_list: 'Change who can view the member list',
     colors: 'Change the server colors',
+    join_mode: 'Change how people join',
     profile: 'Change their profile',
     device_add: 'Add a device',
     device_revoke: 'Remove a device',
@@ -341,6 +342,8 @@ export const effectHolds = (
       return same(s.memberList, c)
     case 'colors':
       return same(s.colors, c)
+    case 'join_mode':
+      return same(s.joinMode, c)
     case 'profile':
       return same(s.members[me]?.profile, c)
     default:

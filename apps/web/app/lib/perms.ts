@@ -127,6 +127,10 @@ export interface PermsModule {
     inChannel: boolean,
     flags: number
   ): number
+  place_color(color: string): string | undefined
+  place_join_admits(mode: string, proof: string): boolean
+  place_join_switch(from: string, to: string): number
+  place_join_listable(mode: string): boolean
   reports_default_forms(): string
   reports_validate(forms: string, form: string, answers: string, nameMax: number): string
   reports_allowed(

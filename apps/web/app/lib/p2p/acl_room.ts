@@ -342,6 +342,7 @@ export interface Carried {
   settings: AclContent | null
   memberList?: AclContent | null
   colors?: AclContent | null
+  joinMode?: AclContent | null
   // The `profile_mode`, `about` and `store` registers as written, the resets of members' room
   // profiles that count, and when each member's timeout in force ends (ms).
   profileMode?: AclContent | null
