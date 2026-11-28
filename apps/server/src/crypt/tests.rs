@@ -1518,55 +1518,30 @@ mod reads {
         ("media", "filename", "name_sealed"),
     ];
 
-    /// The sealed columns a query reads: `(table, column, record)` for each column of a table
-    /// the query names.
-    fn sealed_reads(sql: &str) -> Vec<(&'static str, &'static str, &'static str)> {
-        COLUMNS
-            .into_iter()
-            .filter(|(table, column, _)| word(sql, table) && word(sql, column))
+    /// The select lists of a query: what follows each `SELECT` up to its `FROM`.
+    fn selected(sql: &str) -> Vec<&str> {
+        sql.split("SELECT ")
+            .skip(1)
+            .map(|rest| rest.split(" FROM ").next().unwrap_or(rest))
             .collect()
     }
 
-    /// Queries that read a sealed column without its record, each for a stated reason.
-    const PLAIN_READS: [(&str, &str, &str); 8] = [
-        (
-            "db/channel_index.rs",
-            "",
-            "the plain search index; a sealed row has blank content, and its keyed terms come from its record",
-        ),
-        (
-            "db/schema.rs",
-            "",
-            "the full-text triggers index the plain column, blank in a sealed row",
-        ),
-        (
-            "db/migrate.rs",
-            "SELECT id, media_filename FROM messages WHERE id > $1 AND media_filename IS NOT NULL AND media_filename <> ''",
-            "a file name backfill of plain rows; a sealed row keeps the column blank",
-        ),
-        ("api/seal/sweep.rs", "", "reads plain rows to seal them"),
-        (
-            "api/polls.rs",
-            "UPDATE polls SET max_choices",
-            "names no sealed column of its own",
-        ),
-        (
-            "api/audit.rs",
-            "",
-            "audit details are JSON text in a column named data of another table",
-        ),
-        (
-            "api/media/sealed.rs",
-            "seal_key",
-            "reads the names of files stored plain to seal them",
-        ),
-        (
-            "api/reports/store.rs",
-            "snapshot LIKE $1",
-            "finds the plain reports that name an account; a sealed report has blank columns and is read whole after",
-        ),
-    ];
+    /// The sealed columns a query reads: `(table, column, record)` for each column of a table
+    /// the query names that one of its select lists names.
+    fn sealed_reads(sql: &str) -> Vec<(&'static str, &'static str, &'static str)> {
+        let lists = selected(sql);
+        COLUMNS
+            .into_iter()
+            .filter(|(table, column, _)| {
+                word(sql, table) && lists.iter().any(|list| word(list, column))
+            })
+            .collect()
+    }
 
+    /// The modules that read the plain columns themselves: the plain reads of `db::content`
+    /// (rows to seal, the file name backfill, the reports that name an account), the plain
+    /// search index, and the schema's full-text triggers.
+    const CONTENT_MODULES: [&str; 3] = ["db/content.rs", "db/channel_index.rs", "db/schema.rs"];
     /// Message and poll text, and the copies of content beside it, are read in SQL only together
     /// with their records, which `crypt::body` and `crypt::copies` open: a query that selects a
     /// sealed column alone would show a sealed row as empty.
@@ -1588,9 +1563,7 @@ mod reads {
                     continue;
                 }
                 seen += 1;
-                let allowed = PLAIN_READS
-                    .iter()
-                    .any(|(file, part, _)| file == path && sql.contains(part));
+                let allowed = CONTENT_MODULES.contains(&path.as_str());
                 let without: Vec<_> = reads
                     .iter()
                     .filter(|(_, _, record)| !word(&sql, record))
@@ -1615,6 +1588,16 @@ mod reads {
             [("users", "bio", "bio_sealed")]
         );
         assert!(sealed_reads("SELECT contents FROM messages_fts").is_empty());
+        assert!(
+            sealed_reads(
+                "UPDATE polls SET max_choices = $1 WHERE message_id = $2 AND question = $3"
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            sealed_reads("UPDATE polls SET x = 1 WHERE id IN (SELECT question FROM polls)"),
+            [("polls", "question", "body")]
+        );
     }
 }
 

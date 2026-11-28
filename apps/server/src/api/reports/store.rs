@@ -905,12 +905,8 @@ pub(crate) async fn forget_user(
     let named = like_escape(&Value::from(username).to_string());
     let mut after = 0i64;
     loop {
-        let rows = sqlx::query("SELECT id, snapshot, answers FROM reports WHERE id > $2 AND (snapshot LIKE $1 ESCAPE '\\' OR answers LIKE $1 ESCAPE '\\') ORDER BY id LIMIT $3")
-            .bind(&named)
-            .bind(after)
-            .bind(FORGET_BATCH)
-            .fetch_all(&mut *conn)
-            .await?;
+        let rows =
+            crate::db::content::reports_naming(&mut *conn, &named, after, FORGET_BATCH).await?;
         for row in &rows {
             let (id, snapshot, answers): (i64, String, String) =
                 (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);

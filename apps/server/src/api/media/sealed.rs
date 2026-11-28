@@ -118,10 +118,7 @@ pub(crate) async fn seal_rows(
     id: &str,
     key: &MediaKey,
 ) -> Result<Sealing, ApiError> {
-    let row = sqlx::query("SELECT filename, size, data, (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = media.id) AS stored, thumbhash, width, height FROM media WHERE id = $1 AND seal_key IS NULL")
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await?;
+    let row = crate::db::content::unsealed_media(&mut *conn, id).await?;
     let Some(row) = row else {
         return Ok(Sealing::Nothing);
     };
@@ -201,10 +198,7 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
     };
     let _permit = SEALING.acquire().await.map_err(ApiError::internal)?;
     let db = &state.db;
-    let row = sqlx::query("SELECT filename, size, seal_key, plain_object, thumbhash, width, height FROM media WHERE id = $1 AND data IS NULL AND NOT EXISTS (SELECT 1 FROM media_chunks c WHERE c.media_id = media.id)")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
+    let row = crate::db::content::stored_object(db, id).await?;
     let Some(row) = row else {
         return Ok(false);
     };

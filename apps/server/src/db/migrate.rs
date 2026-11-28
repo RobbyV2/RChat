@@ -1110,10 +1110,7 @@ async fn clean_file_names(conn: &mut AnyConnection) -> anyhow::Result<()> {
     let mut after = 0i64;
     let mut cleaned = 0u64;
     loop {
-        let rows = sqlx::query("SELECT id, media_filename FROM messages WHERE id > $1 AND media_filename IS NOT NULL AND media_filename <> '' AND media_kind = 'server' ORDER BY id LIMIT 500")
-            .bind(after)
-            .fetch_all(&mut *conn)
-            .await?;
+        let rows = super::content::message_file_names(&mut *conn, after).await?;
         let Some(last) = rows.last() else {
             break;
         };

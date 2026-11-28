@@ -1,6 +1,7 @@
 pub mod backup;
 mod channel_index;
 pub mod cli;
+pub(crate) mod content;
 mod indexes;
 mod migrate;
 mod pool;
