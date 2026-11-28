@@ -2,7 +2,7 @@ import { flush } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { dmsUnread, serverUnread, useStore } from '../store'
 import type { DmSummary, Message, ServerSummary, WsEvent } from '../types'
-import { advance, me, member, msg, paged, serverDetail, textChannel, until, user } from './fixtures'
+import { advance, me, member, msg, paged, serverAnswer, textChannel, until, user } from './fixtures'
 import { emptyLayout, layoutServers } from '../nav_layout'
 import { writeJson } from '../api/masks'
 
@@ -164,7 +164,7 @@ describe('unread dots for lists that are not loaded', () => {
 
   test('a loaded server detail decides from its own channels', () => {
     useStore.setState({
-      servers: { far: serverDetail('far', { channels: [] }) },
+      servers: { far: serverAnswer('far', { channels: [] }) },
       reads: { c40: { lastRead: 0, latest: 60, server: 'far' } },
     })
     expect(serverUnread(st(), 'far')).toBe(false)
@@ -212,7 +212,7 @@ describe('server colors', () => {
     const view = { kind: 'channel' as const, server: 'club', channelId: 3 }
     useStore.setState({
       view,
-      servers: { club: serverDetail('club') },
+      servers: { club: serverAnswer('club') },
       me: me('alice', {
         servers: [
           {
@@ -452,7 +452,7 @@ describe('older history', () => {
   beforeEach(() => {
     useStore.setState({
       view: { kind: 'channel', server: 's', channelId: 5 },
-      servers: { s: serverDetail('s', { channels: [textChannel(5)] }) },
+      servers: { s: serverAnswer('s', { channels: [textChannel(5)] }) },
       messages: { c5: range(101, 150, { channel_id: 5 }) },
       older: {},
     })
@@ -544,7 +544,7 @@ describe('resync after the socket lagged', () => {
         topic: null,
       },
     ]
-    const rchat = serverDetail('rchat', {
+    const rchat = serverAnswer('rchat', {
       channels: [
         {
           id: 1,
@@ -561,7 +561,7 @@ describe('resync after the socket lagged', () => {
       me: me('alice', { servers: [srv('rchat'), { ...srv('club'), display_name: 'Club' }] }),
       serversMore: false,
       view: { kind: 'channel', server: 'club', channelId: 7 },
-      servers: { club: serverDetail('club', { display_name: 'Club', channels }) },
+      servers: { club: serverAnswer('club', { display_name: 'Club', channels }) },
       members: { club: paged([member('alice'), member('bob')]) },
       layout: { ...emptyLayout, servers: ['club', 'rchat'] },
       notices: [],
@@ -606,7 +606,7 @@ describe('resync after the socket lagged', () => {
     useStore.setState({
       me: me('alice', { servers: [srv('rchat'), srv('gone')] }),
       serversMore: false,
-      servers: { gone: serverDetail('gone') },
+      servers: { gone: serverAnswer('gone') },
       notices: [],
     })
     globalThis.fetch = (async (input: string | URL | Request) => {
@@ -637,7 +637,7 @@ describe('resync after the socket lagged', () => {
     useStore.setState({
       me: me('alice', { servers: [srv('rchat'), srv('club')] }),
       serversMore: false,
-      servers: { club: serverDetail('club') },
+      servers: { club: serverAnswer('club') },
       notices: [],
     })
     let releaseNames: () => void = () => {}
@@ -671,7 +671,7 @@ describe('resync after the socket lagged', () => {
     useStore.setState({
       me: me('alice', { servers: all, servers_more: true }),
       serversMore: true,
-      servers: { s1: serverDetail('s1'), s2: serverDetail('s2'), s51: serverDetail('s51') },
+      servers: { s1: serverAnswer('s1'), s2: serverAnswer('s2'), s51: serverAnswer('s51') },
     })
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = new URL(String(input))

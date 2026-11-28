@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { previewServer, useStore } from '../store'
 import { clipOf, forwardKey } from '../forward'
 import type { Message } from '../types'
-import { me, memoryStorage, msg, serverDetail, until, user } from './fixtures'
+import { me, memoryStorage, msg, serverAnswer, until, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -108,7 +108,7 @@ beforeEach(() => {
     forwardShowSource: null,
     view: { kind: 'channel', server: 's', channelId: 77 },
     servers: {
-      s: serverDetail('s', {
+      s: serverAnswer('s', {
         channels: [
           {
             id: 77,
@@ -236,7 +236,7 @@ describe('previewServer', () => {
 
 describe('leaving a preview', () => {
   const lounge = () =>
-    serverDetail('lounge', {
+    serverAnswer('lounge', {
       channels: [
         {
           id: 88,
@@ -268,7 +268,7 @@ describe('leaving a preview', () => {
 
   test('losing sight of every channel forgets the previewed server', async () => {
     previewing()
-    hidden = serverDetail('lounge', { channels: [] })
+    hidden = serverAnswer('lounge', { channels: [] })
     st().applyWsEvent({ type: 'channel_perms_changed', server: 'lounge', channel_id: 88 })
     await until(() => st().view === null)
     expect(st().view).toBeNull()

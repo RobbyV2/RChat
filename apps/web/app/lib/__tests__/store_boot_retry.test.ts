@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { BOOT_RETRY_MS, useStore } from '../store'
-import { advance, me, memoryStorage, msg, serverDetail } from './fixtures'
+import { advance, me, memoryStorage, msg, serverAnswer } from './fixtures'
 import { installPrimaryAccount } from './home_instance'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
@@ -60,9 +60,9 @@ beforeEach(() => {
       return new Response('Too Many Requests', { status: 429 })
     }
     if (url === '/api/servers/s')
-      return new Response(writeJson(serverDetail('s', { channels: [chan] })), { status: 200 })
+      return new Response(writeJson(serverAnswer('s', { channels: [chan] })), { status: 200 })
     if (url === '/api/servers/rchat')
-      return new Response(writeJson(serverDetail('rchat', { channels: [{ ...chan, id: 78 }] })), {
+      return new Response(writeJson(serverAnswer('rchat', { channels: [{ ...chan, id: 78 }] })), {
         status: 200,
       })
     if (url.startsWith('/api/channels/77/messages'))

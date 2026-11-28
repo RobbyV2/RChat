@@ -4,7 +4,7 @@ import { anything, parseJson } from '../schema'
 // response body and socket event is read by `readJson`, and every request body is written by
 // `writeJson`.
 
-export const MASKS = new Set(['perms', 'my_perms', 'everyone_perms', 'allow', 'deny'])
+export const MASKS = new Set(['perms', 'my_perms', 'everyone_perms', 'allow', 'deny', 'mask'])
 
 // Text that is not JSON throws, as a body that cannot be read.
 export const readJson = (text: string): unknown => {

@@ -24,7 +24,7 @@ import { home, pinEmptyBook } from './home_instance'
 import { fakeNotifier } from './fake_notifier'
 import { alertBody, context, headline, type Piece } from '../notices'
 import type { Ping, WsEvent } from '../types'
-import { me, media, memoryStorage, msg, serverDetail, user } from './fixtures'
+import { me, media, memoryStorage, msg, serverAnswer, user } from './fixtures'
 
 import { keyId, newKeyPair } from '../p2p/keys'
 import { Secret } from '../secret'
@@ -130,7 +130,7 @@ beforeEach(() => {
     guest: false,
     view: { kind: 'channel', server: 's', channelId: 2 },
     servers: {
-      s: serverDetail('s', {
+      s: serverAnswer('s', {
         channels: [
           {
             id: 1,
@@ -485,7 +485,7 @@ describe('an instance view under P2P', () => {
     }
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input).replace(/^https?:\/\/[^/]+/, '')
-      if (url === '/api/servers/s') return Response.json(st().servers.s)
+      if (url === '/api/servers/s') return new Response(writeJson(st().servers.s))
       if (url === '/api/messages/11/location' || url === '/api/messages/11/location?preview=false')
         return Response.json({
           id: 11,
@@ -834,7 +834,7 @@ describe('desktop notifications', () => {
   test('a forwarded copy from a closed room alerts without its text', () => {
     useStore.setState({
       servers: {
-        s: serverDetail('s', {
+        s: serverAnswer('s', {
           channels: [
             {
               id: 1,

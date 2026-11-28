@@ -673,7 +673,7 @@ export interface EveryonePerms {
 }
 
 export interface EveryoneReq {
-  mask?: number | null
+  mask?: bigint | null
   perms: bigint
 }
 
@@ -1417,7 +1417,7 @@ export interface PermSyncReq {
 }
 
 export interface PermsReq {
-  mask?: number | null
+  mask?: bigint | null
   perms: bigint
 }
 
@@ -1894,7 +1894,7 @@ export interface RolePatch {
   color_names?: boolean | null
   hoist?: boolean | null
   icon?: string | null
-  mask?: number | null
+  mask?: bigint | null
   mentionable?: boolean | null
   name?: string | null
   perms?: bigint | null
@@ -3604,7 +3604,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   EmbedFooter: ref((): Schema<EmbedFooter> => obj({ text: str() }) as Schema<EmbedFooter>),
   EscalateBody: ref((): Schema<EscalateBody> => obj({ note: opt(nullable(str())) }) as Schema<EscalateBody>),
   EveryonePerms: ref((): Schema<EveryonePerms> => obj({ everyone_perms: mask }) as Schema<EveryonePerms>),
-  EveryoneReq: ref((): Schema<EveryoneReq> => obj({ mask: opt(nullable(int())), perms: mask }) as Schema<EveryoneReq>),
+  EveryoneReq: ref((): Schema<EveryoneReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<EveryoneReq>),
   ExchangeReq: ref((): Schema<ExchangeReq> => obj({ code: str(), confirm_as: opt(nullable(str())), username: opt(nullable(str())), verifier: str() }) as Schema<ExchangeReq>),
   ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(ref(() => decode.Confirmation)), end_session: bool, kind: choice('session'), token: str(), user: ref(() => decode.Me) }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
   ExecuteReq: ref((): Schema<ExecuteReq> => obj({ allowed_mentions: opt(nullable(ref(() => decode.AllowedMentions))), avatar: opt(nullable(str())), content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))), media_spoiler: opt(nullable(bool)), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_id: opt(nullable(int())), username: opt(nullable(str())) }) as Schema<ExecuteReq>),
@@ -3718,7 +3718,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PasswordStatus: ref((): Schema<PasswordStatus> => choice('live', 'expired', 'used_up', 'revoked') as Schema<PasswordStatus>),
   PermMode: ref((): Schema<PermMode> => choice('override', 'merge') as Schema<PermMode>),
   PermSyncReq: ref((): Schema<PermSyncReq> => obj({ confirm: opt(bool) }) as Schema<PermSyncReq>),
-  PermsReq: ref((): Schema<PermsReq> => obj({ mask: opt(nullable(int())), perms: mask }) as Schema<PermsReq>),
+  PermsReq: ref((): Schema<PermsReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<PermsReq>),
   PhraseProof: ref((): Schema<PhraseProof> => obj({ nonce: str(), sig: str() }) as Schema<PhraseProof>),
   PhraseRemoved: ref((): Schema<PhraseRemoved> => obj({ removed: bool }) as Schema<PhraseRemoved>),
   Ping: ref((): Schema<Ping> => obj({ actor: ref(() => decode.UserRef), created_at: int(), emoji: orNull(str()), excerpt: str(), id: int(), kind: ref(() => decode.PingKind), message_id: int(), scope: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<Ping>),
@@ -3794,7 +3794,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoleOrderConfirmReq: ref((): Schema<RoleOrderConfirmReq> => obj({ version: int() }) as Schema<RoleOrderConfirmReq>),
   RoleOrderConfirmed: ref((): Schema<RoleOrderConfirmed> => obj({ confirmed: bool }) as Schema<RoleOrderConfirmed>),
   RoleOrderReq: ref((): Schema<RoleOrderReq> => obj({ order: arr(int()), version: int() }) as Schema<RoleOrderReq>),
-  RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(int())), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)) }) as Schema<RolePatch>),
+  RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(mask)), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)) }) as Schema<RolePatch>),
   RoleReq: ref((): Schema<RoleReq> => obj({ color: str(), mentionable: opt(bool), name: str(), perms: mask }) as Schema<RoleReq>),
   RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
   RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateReq>),

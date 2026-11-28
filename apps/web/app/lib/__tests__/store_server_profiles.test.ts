@@ -7,7 +7,7 @@ import { resetSessionCaches, useStore } from '../store'
 import { mayEditProfile, profileLockedFor } from '../selectors'
 import type { Member, MemberLook, Profile, ProfilesMode, ServerProfile, WsEvent } from '../types'
 import { CHANGE_PROFILE } from '../types'
-import { me, member, paged, serverDetail, until } from './fixtures'
+import { me, member, paged, serverDetail, until, user } from './fixtures'
 import { writeJson } from '../api/masks'
 
 const st = () => useStore.getState()
@@ -143,7 +143,7 @@ const stored = (over: Partial<ServerProfile> = {}): ServerProfile => ({
   look: { name: 'Ally', avatar_kind: null, avatar_color: null, avatar_image: null },
   bio: null,
   banner_color: null,
-  effective: { ...me('alice'), display_name: 'Ally' },
+  effective: user('alice', { display_name: 'Ally' }),
   effective_banner: null,
   effective_bio: null,
   mode: 'all',

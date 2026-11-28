@@ -2,7 +2,7 @@ import { testClock, type ManualTime } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { getHomeSession, useStore } from '../store'
 import { ChannelPermBit, type Message, type WsEvent } from '../types'
-import { textChannel, me, media, msg, result, serverDetail, user } from './fixtures'
+import { me, media, msg, result, serverAnswer, textChannel, user } from './fixtures'
 import { writeJson } from '../api/masks'
 
 let clock: ManualTime
@@ -52,7 +52,7 @@ beforeEach(() => {
     token: null,
     guest: false,
     view: { kind: 'channel', server: 's', channelId: 1 },
-    servers: { s: serverDetail('s', { channels: [1, 2, 3].map(textChannel) }) },
+    servers: { s: serverAnswer('s', { channels: [1, 2, 3].map(textChannel) }) },
     serversMore: false,
     dmsMore: false,
     messages: {},
@@ -217,7 +217,7 @@ describe('jumping to a message', () => {
   })
 
   test('a deleted channel drops its held messages', async () => {
-    useStore.setState({ servers: { s: serverDetail('s', { channels: [] }) } })
+    useStore.setState({ servers: { s: serverAnswer('s', { channels: [] }) } })
     replies = [range(75, 124)]
     await st().jumpTo('c1', 100)
     dispatch(live(300))
@@ -260,16 +260,11 @@ describe('jumping to a message', () => {
     }
     useStore.setState({ view: { kind: 'channel', server: 's', channelId: 9 } })
     const root = msg(40, { channel_id: 1, reply_count: 3 })
-    const detail = {
-      name: 's',
+    const detail = serverAnswer('s', {
       display_name: 'S',
-      creator: null,
-      has_password: false,
-      channels: [{ id: 1, name: 'general', kind: 'text', slowmode_seconds: 0 }],
-      roles: [],
+      channels: [textChannel(1)],
       member_count: 1,
-      online_count: 0,
-    }
+    })
     replies = [detail, [...range(30, 39), root, ...range(41, 45)], range(500, 510)]
     const hit = result(505, 1)
     await st().openResult({
@@ -401,8 +396,8 @@ describe('pending uploads', () => {
     useStore.setState({
       view: { kind: 'dm', dmId: 6 },
       servers: {
-        s: serverDetail('s', { channels: [chan(1), chan(2)] }),
-        o: serverDetail('o', { channels: [chan(9)] }),
+        s: serverAnswer('s', { channels: [chan(1), chan(2)] }),
+        o: serverAnswer('o', { channels: [chan(9)] }),
       },
       dms: [
         {
@@ -474,7 +469,7 @@ describe('pending uploads', () => {
         ],
       }),
       servers: {
-        s: serverDetail('s', {
+        s: serverAnswer('s', {
           channels: [chan(1, held), chan(2, held | ChannelPermBit.AttachFiles)],
         }),
       },

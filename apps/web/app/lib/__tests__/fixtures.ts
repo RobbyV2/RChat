@@ -167,6 +167,34 @@ export const serverDetail = (name: string, over: Partial<ServerDetail> = {}): Se
     ...over,
   }) as ServerDetail
 
+// A server's details as a server answers them: every field it sends, for a reply a test serves.
+export const serverAnswer = (name: string, over: Partial<ServerDetail> = {}): ServerDetail =>
+  serverDetail(name, {
+    categories: [],
+    description: null,
+    everyone_perms: 0n,
+    guest_voice: false,
+    hide_members: false,
+    icon_image: null,
+    icon_kind: 'identicon',
+    join_mode: 'name',
+    layout_version: 0,
+    listed: false,
+    members_visible: true,
+    my_perms: 0n,
+    my_profile: null,
+    profiles_mode: 'all',
+    public_read: null,
+    read_only: [],
+    roles_order_confirmed: false,
+    roles_version: 0,
+    seal: { on: false, forced: false, own: false, server_forced: false },
+    separators: [],
+    upload_expiry: { mode: 'default', seconds: null },
+    upload_ttl: null,
+    ...over,
+  })
+
 export const me = (username: string, over: Partial<Me> = {}): Me => ({
   can_create_servers: false,
   delete_at: null,

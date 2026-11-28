@@ -5,7 +5,7 @@ import { decode, ops, type ApiErrorBody } from './api/gen'
 import type { ArgsOf, Op, ResultOf } from './api/ops'
 import { Refused, unavailable } from './refusal'
 import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
-import { localUntil, type TimeoutWire } from './timeouts'
+import { localUntil } from './timeouts'
 import { DEFAULT_DM_QUERY, queryParams, type DmQuery } from './dm_list'
 import { ALL_PERMS, ROLE_BITS } from './types'
 import { resetBody, type LockSecs, type ResetField } from './profile_reset'
@@ -31,7 +31,6 @@ import type {
   CategoryStyle,
   Channel,
   ChannelKind,
-  ChannelLayout,
   ChannelPerm,
   ChannelPermInput,
   DmSummary,
@@ -44,7 +43,6 @@ import type {
   ExchangeRequest,
   ExchangeResponse,
   Invite,
-  InviteLinkInfo,
   Me,
   Member,
   MemberHit,
@@ -56,23 +54,17 @@ import type {
   ThreadItem,
   ShowResults,
   PasswordMembers,
-  CreatedPassword,
   NewPassword,
-  ServerPasswords,
   SystemMessages,
   Profile,
   ProfilesMode,
-  Role,
   SearchResult,
-  BanResult,
   ServerBan,
-  ServerDetail,
   ServerMatch,
   ServerProfile,
   ServerProfilePatch,
   ServerSummary,
   ServerSummaryLite,
-  ServerUpdated,
   SiteSettings,
   SiteSettingsPatch,
   GifPage,
@@ -80,7 +72,7 @@ import type {
   Unread,
   UserRef,
 } from './types'
-import type { UploadExpiry, UploadExpiryState } from './upload_expiry'
+import type { UploadExpiry } from './upload_expiry'
 import type { ServerIconKind } from './server_about'
 import type { LayoutOrder } from './categories'
 import type { AvatarCrop } from './avatar_images'
@@ -90,14 +82,6 @@ import { retrySeconds } from './rate_limit'
 import { TO_REQUEST, type Secret as Sealed } from './secret'
 import type { Privacy, Relation, RequestStatus } from './friends'
 import type { Secret } from './password'
-import type {
-  Delivery,
-  OutgoingList,
-  OutgoingSecret,
-  OutgoingWebhook,
-  Webhook,
-  WebhookSecret,
-} from './webhooks'
 import { time } from './platform/time'
 import { readJson, writeJson } from './api/masks'
 
@@ -787,12 +771,11 @@ export const endpoints = (c: ApiClient) => ({
   deleteAvatar: () => c.call(ops.delete_my_avatar, {}),
   putServerIcon: (server: string, file: Blob, crop: AvatarCrop | null) =>
     c.req<ServerSummaryLite>('PUT', `/servers/${seg(server)}/icon${cropQuery(crop)}`, file),
-  deleteServerIcon: (server: string) =>
-    c.req<ServerSummaryLite>('DELETE', `/servers/${seg(server)}/icon`),
+  deleteServerIcon: (server: string) => c.call(ops.delete_server_icon, { path: { name: server } }),
   putProfileAvatar: (server: string, file: Blob, crop: AvatarCrop | null) =>
     c.req<ServerProfile>('PUT', `/servers/${seg(server)}/profile/avatar${cropQuery(crop)}`, file),
   deleteProfileAvatar: (server: string) =>
-    c.req<ServerProfile>('DELETE', `/servers/${seg(server)}/profile/avatar`),
+    c.call(ops.delete_profile_avatar, { path: { name: server } }),
   setBio: (bio: string | null) => c.call(ops.patch_me, { body: { bio } }),
   setDisplayName: (display_name: string) => c.call(ops.patch_me, { body: { display_name } }),
   setAppearOffline: (appear_offline: boolean) => c.call(ops.patch_me, { body: { appear_offline } }),
@@ -818,11 +801,10 @@ export const endpoints = (c: ApiClient) => ({
       'GET',
       `/users/${seg(username)}/profile${server ? `?server=${seg(server)}` : ''}`
     ),
-  serverProfile: (server: string) => c.req<ServerProfile>('GET', `/servers/${seg(server)}/profile`),
+  serverProfile: (server: string) => c.call(ops.get_profile, { path: { name: server } }),
   setServerProfile: (server: string, patch: ServerProfilePatch) =>
-    c.req<ServerProfile>('PATCH', `/servers/${seg(server)}/profile`, patch),
-  resetServerProfile: (server: string) =>
-    c.req<ServerProfile>('DELETE', `/servers/${seg(server)}/profile`),
+    c.call(ops.patch_profile, { path: { name: server }, body: patch }),
+  resetServerProfile: (server: string) => c.call(ops.delete_profile, { path: { name: server } }),
   resetMemberProfile: (
     server: string,
     username: string,
@@ -830,16 +812,15 @@ export const endpoints = (c: ApiClient) => ({
     secs: LockSecs,
     reason: string
   ) =>
-    c.req<unknown>(
-      'POST',
-      `/servers/${seg(server)}/members/${seg(username)}/profile/reset`,
-      resetBody(fields, secs, reason)
-    ),
+    c.call(ops.reset_member_profile, {
+      path: { name: server, username },
+      body: resetBody(fields, secs, reason),
+    }),
   unlockMemberProfile: (server: string, username: string) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/members/${seg(username)}/profile/lock`),
+    c.call(ops.unlock_member_profile, { path: { name: server, username } }),
   createServer: (name: string, password?: string) =>
-    c.req<ServerDetail>('POST', '/servers', { name, password }),
-  getServer: (name: string) => c.req<ServerDetail>('GET', `/servers/${seg(name)}`),
+    c.call(ops.create_server, { body: { name, password } }),
+  getServer: (name: string) => c.call(ops.get_server, { path: { name } }),
   serverAvailable: (name: string, signal?: AbortSignal) =>
     c.req<{ available: boolean }>(
       'GET',
@@ -862,14 +843,13 @@ export const endpoints = (c: ApiClient) => ({
       password ? { 'X-Invite-Password': seg(password) } : {}
     ),
   inviteByCode: (code: string) => c.req<Invite>('GET', `/invite_codes/${seg(code)}`),
-  standingInvite: (name: string) =>
-    c.req<InviteLinkInfo | null>('GET', `/servers/${seg(name)}/invite`),
-  renewInvite: (name: string) => c.req<InviteLinkInfo>('POST', `/servers/${seg(name)}/invite`),
-  revokeInvite: (name: string) => c.req<unknown>('DELETE', `/servers/${seg(name)}/invite`),
+  standingInvite: (name: string) => c.call(ops.get_standing_invite, { path: { name } }),
+  renewInvite: (name: string) => c.call(ops.make_standing_invite, { path: { name } }),
+  revokeInvite: (name: string) => c.call(ops.delete_standing_invite, { path: { name } }),
   searchServers: (q: string, signal?: AbortSignal) =>
     c.req<ServerMatch[]>('GET', `/server_search?q=${seg(q)}`, undefined, {}, false, 0, signal),
   guestAccess: (name: string, password?: string) =>
-    c.req<{ grant: string | null }>('POST', `/servers/${seg(name)}/guest_access`, { password }),
+    c.call(ops.server_guest_access, { path: { name }, body: { password } }),
   listMembers: (
     name: string,
     cursor: string | null,
@@ -915,8 +895,8 @@ export const endpoints = (c: ApiClient) => ({
       withCursor(`/servers/${seg(name)}/interacted?limit=50${inChannel(channel)}`, cursor)
     ),
   joinServer: (name: string, password?: string) =>
-    c.req<ServerDetail>('POST', `/servers/${seg(name)}/join`, { password }),
-  leaveServer: (name: string) => c.req<unknown>('POST', `/servers/${seg(name)}/leave`),
+    c.call(ops.join_server, { path: { name }, body: { password } }),
+  leaveServer: (name: string) => c.call(ops.leave_server, { path: { name } }),
   updateServer: (
     name: string,
     patch: {
@@ -937,21 +917,18 @@ export const endpoints = (c: ApiClient) => ({
       icon_kind?: ServerIconKind
       seal?: boolean
     }
-  ) => c.req<ServerUpdated>('PATCH', `/servers/${seg(name)}`, patch),
-  deleteServer: (name: string) => c.req<unknown>('DELETE', `/servers/${seg(name)}`),
-  listPasswords: (name: string) => c.req<ServerPasswords>('GET', `/servers/${seg(name)}/passwords`),
+  ) => c.call(ops.update_server, { path: { name }, body: patch }),
+  deleteServer: (name: string) => c.call(ops.delete_server, { path: { name } }),
+  listPasswords: (name: string) => c.call(ops.list_passwords, { path: { name } }),
   createPassword: (name: string, body: NewPassword) =>
-    c.req<CreatedPassword>('POST', `/servers/${seg(name)}/passwords`, body),
-  revokePassword: (name: string, id: number) =>
-    c.req<unknown>('DELETE', `/servers/${seg(name)}/passwords/${id}`),
-  systemMessages: (name: string) =>
-    c.req<SystemMessages>('GET', `/servers/${seg(name)}/system_messages`),
+    c.call(ops.create_password, { path: { name }, body }),
+  revokePassword: (name: string, id: number) => c.call(ops.revoke_password, { path: { name, id } }),
+  systemMessages: (name: string) => c.call(ops.get_system_messages, { path: { name } }),
   updateSystemMessages: (name: string, patch: Partial<SystemMessages>) =>
-    c.req<SystemMessages>('PATCH', `/servers/${seg(name)}/system_messages`, patch),
-  uploadExpiry: (name: string) =>
-    c.req<UploadExpiryState>('GET', `/servers/${seg(name)}/upload_expiry`),
+    c.call(ops.update_system_messages, { path: { name }, body: patch }),
+  uploadExpiry: (name: string) => c.call(ops.get_upload_expiry, { path: { name } }),
   setUploadExpiry: (name: string, choice: UploadExpiry) =>
-    c.req<UploadExpiryState>('PUT', `/servers/${seg(name)}/upload_expiry`, choice),
+    c.call(ops.set_upload_expiry, { path: { name }, body: choice }),
   createChannel: (
     server: string,
     name: string,
@@ -959,14 +936,17 @@ export const endpoints = (c: ApiClient) => ({
     category: number | null = null,
     textOnly = false
   ) =>
-    c.req<Channel>('POST', `/servers/${seg(server)}/channels`, {
-      name,
-      kind,
-      category_id: category,
-      ...(textOnly ? { text_only: true } : {}),
+    c.call(ops.create_channel, {
+      path: { name: server },
+      body: {
+        name,
+        kind,
+        category_id: category,
+        ...(textOnly ? { text_only: true } : {}),
+      },
     }),
   createCategory: (server: string, name: string) =>
-    c.req<Category>('POST', `/servers/${seg(server)}/categories`, { name }),
+    c.call(ops.create_category, { path: { name: server }, body: { name } }),
   renameCategory: (id: number, name: string, style?: CategoryStyle) =>
     c.req<Category>('PATCH', `/categories/${id}`, { name, ...(style ? { style } : {}) }),
   deleteCategory: (id: number) => c.req<unknown>('DELETE', `/categories/${id}`),
@@ -976,16 +956,19 @@ export const endpoints = (c: ApiClient) => ({
     style: SeparatorStyle,
     category: number | null
   ) =>
-    c.req<Separator>('POST', `/servers/${seg(server)}/separators`, {
-      label,
-      style,
-      category_id: category,
+    c.call(ops.create_separator, {
+      path: { name: server },
+      body: {
+        label,
+        style,
+        category_id: category,
+      },
     }),
   editSeparator: (id: number, patch: { label?: string; style?: SeparatorStyle }) =>
     c.req<Separator>('PATCH', `/separators/${id}`, patch),
   deleteSeparator: (id: number) => c.req<unknown>('DELETE', `/separators/${id}`),
   reorderLayout: (server: string, order: LayoutOrder & { version: number }) =>
-    c.req<ChannelLayout>('PUT', `/servers/${seg(server)}/layout`, order),
+    c.call(ops.reorder_layout, { path: { name: server }, body: order }),
   updateChannel: (
     id: number,
     patch: {
@@ -1005,27 +988,30 @@ export const endpoints = (c: ApiClient) => ({
     server: string,
     username: string,
     options: { duration_secs?: number; reason?: string; purge_hours?: number } = {}
-  ) => c.req<BanResult>('POST', `/servers/${seg(server)}/bans`, { username, ...options }),
+  ) => c.call(ops.ban_member, { path: { name: server }, body: { username, ...options } }),
   timeoutMember: (server: string, username: string, seconds: number, reason: string | null) =>
-    c.req<TimeoutWire>('PUT', `/servers/${seg(server)}/timeouts/${seg(username)}`, {
-      seconds,
-      reason,
+    c.call(ops.set_timeout, {
+      path: { name: server, username },
+      body: {
+        seconds,
+        reason,
+      },
     }),
   removeTimeout: (server: string, username: string) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/timeouts/${seg(username)}`),
+    c.call(ops.remove_timeout, { path: { name: server, username } }),
   disconnectGuest: (server: string, name: string) =>
-    c.req<unknown>('POST', `/servers/${seg(server)}/voice/${seg(name)}/disconnect`),
+    c.call(ops.disconnect_guest, { path: { name: server, guest: name } }),
   muteGuest: (server: string, name: string, muted: boolean) =>
     c.req<unknown>(muted ? 'PUT' : 'DELETE', `/servers/${seg(server)}/voice/${seg(name)}/mute`),
   unbanMember: (server: string, username: string) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/bans/${seg(username)}`),
+    c.call(ops.unban_member, { path: { name: server, username } }),
   listBans: (server: string, cursor: string | null) =>
     c.page<ServerBan>(withCursor(`/servers/${seg(server)}/bans?limit=50`, cursor)),
-  listWebhooks: (server: string) => c.req<Webhook[]>('GET', `/servers/${seg(server)}/webhooks`),
+  listWebhooks: (server: string) => c.call(ops.list_webhooks, { path: { name: server } }),
   createWebhook: (
     server: string,
     body: { channel_id: number; name: string; avatar_kind: AvatarKind; avatar_color: string | null }
-  ) => c.req<WebhookSecret>('POST', `/servers/${seg(server)}/webhooks`, body),
+  ) => c.call(ops.create_webhook, { path: { name: server }, body }),
   updateWebhook: (
     server: string,
     id: number,
@@ -1035,57 +1021,58 @@ export const endpoints = (c: ApiClient) => ({
       avatar_kind?: AvatarKind
       avatar_color?: string | null
     }
-  ) => c.req<Webhook>('PATCH', `/servers/${seg(server)}/webhooks/${id}`, patch),
+  ) => c.call(ops.update_webhook, { path: { name: server, id }, body: patch }),
   resetWebhookToken: (server: string, id: number) =>
-    c.req<WebhookSecret>('POST', `/servers/${seg(server)}/webhooks/${id}/token`),
+    c.call(ops.reset_token, { path: { name: server, id } }),
   deleteWebhook: (server: string, id: number) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/webhooks/${id}`),
-  listOutgoing: (server: string) =>
-    c.req<OutgoingList>('GET', `/servers/${seg(server)}/outgoing_webhooks`),
+    c.call(ops.delete_webhook, { path: { name: server, id } }),
+  listOutgoing: (server: string) => c.call(ops.list_outgoing, { path: { name: server } }),
   createOutgoing: (server: string, body: { name: string; url: string; events: string[] }) =>
-    c.req<OutgoingSecret>('POST', `/servers/${seg(server)}/outgoing_webhooks`, body),
+    c.call(ops.create_outgoing, { path: { name: server }, body }),
   updateOutgoing: (
     server: string,
     id: number,
     patch: { name?: string; url?: string; events?: string[]; enabled?: boolean }
-  ) => c.req<OutgoingWebhook>('PATCH', `/servers/${seg(server)}/outgoing_webhooks/${id}`, patch),
+  ) => c.call(ops.update_outgoing, { path: { name: server, id }, body: patch }),
   resetOutgoingSecret: (server: string, id: number, url?: string) =>
-    c.req<OutgoingSecret>(
-      'POST',
-      `/servers/${seg(server)}/outgoing_webhooks/${id}/secret`,
-      url === undefined ? undefined : { url }
-    ),
+    c.call(ops.reset_secret, {
+      path: { name: server, id },
+      body: url === undefined ? undefined : { url },
+    }),
   deleteOutgoing: (server: string, id: number) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/outgoing_webhooks/${id}`),
+    c.call(ops.delete_outgoing, { path: { name: server, id } }),
   testOutgoing: (server: string, id: number) =>
-    c.req<unknown>('POST', `/servers/${seg(server)}/outgoing_webhooks/${id}/test`),
+    c.call(ops.test_outgoing, { path: { name: server, id } }),
   listDeliveries: (server: string, id: number) =>
-    c.req<Delivery[]>('GET', `/servers/${seg(server)}/outgoing_webhooks/${id}/deliveries`),
+    c.call(ops.list_deliveries, { path: { name: server, id } }),
   listAudit: (server: string, cursor: string | null, query: Record<string, string>) =>
     c.page<AuditEntry>(
       withCursor(`/servers/${seg(server)}/audit?${new URLSearchParams(query)}`, cursor)
     ),
   grantAdmin: (server: string, username: string) =>
-    c.req<unknown>('POST', `/servers/${seg(server)}/admins`, { username }),
+    c.call(ops.grant_admin, { path: { name: server }, body: { username } }),
   revokeAdmin: (server: string, username: string) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/admins/${seg(username)}`),
+    c.call(ops.revoke_admin, { path: { name: server, username } }),
   transferAdmin: (server: string, username: string) =>
-    c.req<unknown>('POST', `/servers/${seg(server)}/transfer_admin`, { username }),
+    c.call(ops.transfer_admin, { path: { name: server }, body: { username } }),
   setAdminPerms: (server: string, username: string, perms: bigint) =>
-    c.req<unknown>('PATCH', `/servers/${seg(server)}/admins/${seg(username)}/perms`, {
-      perms,
-      mask: ALL_PERMS,
+    c.call(ops.set_admin_perms, {
+      path: { name: server, username },
+      body: {
+        perms,
+        mask: ALL_PERMS,
+      },
     }),
   createRole: (server: string, body: { name: string; color: string; perms: bigint }) =>
-    c.req<Role>('POST', `/servers/${seg(server)}/roles`, body),
+    c.call(ops.create_role, { path: { name: server }, body }),
   updateRole: (server: string, id: number, patch: RolePatch) =>
-    c.req<Role>('PATCH', `/servers/${seg(server)}/roles/${id}`, { ...patch, mask: ROLE_BITS }),
+    c.call(ops.update_role, { path: { name: server, id }, body: { ...patch, mask: ROLE_BITS } }),
   deleteRole: (server: string, id: number) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/roles/${id}`),
+    c.call(ops.delete_role, { path: { name: server, id } }),
   assignRole: (server: string, id: number, username: string) =>
-    c.req<unknown>('POST', `/servers/${seg(server)}/roles/${id}/assign`, { username }),
+    c.call(ops.assign_role, { path: { name: server, id }, body: { username } }),
   unassignRole: (server: string, id: number, username: string) =>
-    c.req<unknown>('DELETE', `/servers/${seg(server)}/roles/${id}/assign/${seg(username)}`),
+    c.call(ops.unassign_role, { path: { name: server, id, username } }),
   widgets: (server: string, cursor: string | null, signal?: AbortSignal) =>
     c.page<Widget>(withCursor(`/servers/${seg(server)}/widgets`, cursor), signal),
   saveWidget: (server: string, id: string | null, body: WidgetConfig) =>
@@ -1099,32 +1086,33 @@ export const endpoints = (c: ApiClient) => ({
   setChannelPerm: (id: number, perm: ChannelPermInput) =>
     c.req<unknown>('PUT', `/channels/${id}/perms`, perm),
   setEveryonePerms: (server: string, perms: bigint, mask?: bigint) =>
-    c.req<{ everyone_perms: bigint }>('PATCH', `/servers/${seg(server)}/everyone`, {
-      perms,
-      mask,
+    c.call(ops.set_everyone_perms, {
+      path: { name: server },
+      body: {
+        perms,
+        mask,
+      },
     }),
   // `order` lists every role id, the highest first; `version` is the detail's `roles_version`.
   setRoleOrder: (server: string, order: number[], version: number) =>
-    c.req<{ order: number[]; version: number }>('PUT', `/servers/${seg(server)}/roles/order`, {
-      order,
-      version,
+    c.call(ops.reorder_roles, {
+      path: { name: server },
+      body: {
+        order,
+        version,
+      },
     }),
   // `order` lists every role id, the one shown highest first.
   setRoleDisplay: (server: string, order: number[], version: number) =>
-    c.req<{ order: number[]; version: number }>(
-      'PUT',
-      `/servers/${seg(server)}/roles/display_order`,
-      { order, version }
-    ),
+    c.call(ops.set_role_display, { path: { name: server }, body: { order, version } }),
   followRoleOrder: (server: string, version: number) =>
-    c.req<{ order: number[]; version: number }>(
-      'DELETE',
-      `/servers/${seg(server)}/roles/display_order`,
-      { version }
-    ),
+    c.call(ops.follow_role_order, { path: { name: server }, body: { version } }),
   confirmRoleOrder: (server: string, version: number) =>
-    c.req<{ confirmed: boolean }>('POST', `/servers/${seg(server)}/roles/order/confirm`, {
-      version,
+    c.call(ops.confirm_role_order, {
+      path: { name: server },
+      body: {
+        version,
+      },
     }),
   clearChannelPerm: (id: number, subject: string) =>
     c.req<unknown>('DELETE', `/channels/${id}/perms/${seg(subject)}`),

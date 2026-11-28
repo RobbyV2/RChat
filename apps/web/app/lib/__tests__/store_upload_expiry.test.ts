@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { useStore } from '../store'
 import type { WsEvent } from '../types'
-import { me, serverDetail, until } from './fixtures'
+import { me, serverAnswer, until } from './fixtures'
 import { writeJson } from '../api/masks'
 
 const st = () => useStore.getState()
 const realFetch = globalThis.fetch
-let served = serverDetail('s')
+let served = serverAnswer('s')
 
 beforeEach(() => {
-  served = serverDetail('s')
+  served = serverAnswer('s')
   globalThis.fetch = (async () =>
     new Response(writeJson(served), { status: 200 })) as unknown as typeof fetch
   useStore.setState({
@@ -32,7 +32,7 @@ beforeEach(() => {
         },
       ],
     }),
-    servers: { s: serverDetail('s') },
+    servers: { s: serverAnswer('s') },
   })
 })
 
@@ -43,7 +43,7 @@ afterEach(() => {
 describe('a server expiry change', () => {
   test('loads the server again, so the composer copy follows', async () => {
     served = {
-      ...serverDetail('s'),
+      ...serverAnswer('s'),
       upload_expiry: { mode: 'never', seconds: null },
       upload_ttl: null,
     }

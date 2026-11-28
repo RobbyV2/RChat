@@ -4,7 +4,7 @@ import { resetSessionCaches, useStore } from '../store'
 import { channelGroups } from '../categories'
 import { emptyLayout } from '../nav_layout'
 import type { Channel, ChannelLayout, WsEvent } from '../types'
-import { me, serverDetail, until } from './fixtures'
+import { me, serverAnswer, until } from './fixtures'
 import { writeJson } from '../api/masks'
 
 const dispatch = (ev: WsEvent) => useStore.getState().applyWsEvent(ev)
@@ -58,7 +58,7 @@ const signedIn = () =>
     error: null,
     layout: emptyLayout,
     servers: {
-      club: serverDetail('club', {
+      club: serverAnswer('club', {
         channels: [ch(1, 0), ch(2, 1), ch(3, 2, 10)],
         categories: [{ id: 10, name: 'Games', position: 0 }],
         layout_version: 3,
@@ -153,7 +153,7 @@ describe('categories in the store', () => {
     replies.push(json({ error: 'The channel list changed. Reload it and try again' }, 409))
     replies.push(
       json(
-        serverDetail('club', {
+        serverAnswer('club', {
           channels: [ch(1, 0), ch(2, 1), ch(3, 2)],
           categories: [],
           layout_version: 7,
@@ -250,7 +250,7 @@ describe('categories in the store', () => {
     st().setCategoriesCollapsed('arena', [20], true)
     replies.push(
       json(
-        serverDetail('club', {
+        serverAnswer('club', {
           channels: [ch(1, 0), ch(3, 1, 10)],
           categories: [{ id: 10, name: 'Games', position: 0 }],
           layout_version: 4,
@@ -276,7 +276,7 @@ describe('categories in the store', () => {
     expect(requests.map(r => r.method)).toEqual(['PUT', 'GET'])
     pending.shift()?.(
       json(
-        serverDetail('club', {
+        serverAnswer('club', {
           channels: [ch(1, 0), ch(2, 1), ch(3, 2)],
           categories: [{ id: 10, name: 'Games', position: 0 }],
           layout_version: 8,

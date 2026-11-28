@@ -1,3 +1,4 @@
+import { writeJson } from '../api/masks'
 import { testClock, type ManualTime } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { client } from '../client/client'
@@ -6,7 +7,7 @@ import { getHomeSession, useStore, resetSessionCaches } from '../store'
 import { SELF_AUDIO_IDLE, toggleDeafenAudio, toggleMicAudio, type SelfAudio } from '../voice_layout'
 import { ChannelPermBit, type VoiceMsg } from '../types'
 import { TIMED_OUT_CAMERA, TIMED_OUT_SHARE } from '../timeouts'
-import { drain, me, serverDetail, summary as summaryOf, until, dmWith } from './fixtures'
+import { dmWith, drain, me, serverAnswer, summary as summaryOf, until } from './fixtures'
 import { AUDIO_SEND_MS } from '../slices/rtc'
 
 let clock: ManualTime
@@ -766,7 +767,7 @@ describe('timeouts in voice', () => {
       me: null,
       guest: true,
       guestVoiceName: null,
-      servers: { lounge: serverDetail('lounge', { guest_voice: true }) },
+      servers: { lounge: serverAnswer('lounge', { guest_voice: true }) },
       settings: { ...st().settings, guests_enabled: true, guest_voice_enabled: true },
     })
     await st().joinVoice('lounge', 3)
@@ -938,7 +939,7 @@ describe('what you hold in the voice channel', () => {
   const details = (mask: bigint) =>
     useStore.setState({
       servers: {
-        lounge: serverDetail('lounge', {
+        lounge: serverAnswer('lounge', {
           channels: [
             {
               id: 1,
@@ -1044,7 +1045,7 @@ describe('what you hold in the voice channel', () => {
     useStore.setState({
       servers: {
         ...st().servers,
-        other: serverDetail('other', {
+        other: serverAnswer('other', {
           channels: [
             {
               id: 9,
@@ -1090,7 +1091,7 @@ describe('guests muted by staff', () => {
       me: null,
       guest: true,
       guestVoiceName: guestName,
-      servers: { lounge: serverDetail('lounge', { guest_voice: true }) },
+      servers: { lounge: serverAnswer('lounge', { guest_voice: true }) },
       settings: { ...st().settings, guest_voice_enabled: true },
     })
     await st().joinVoice('lounge', 1)
@@ -1113,7 +1114,7 @@ describe('guests muted by staff', () => {
       me: null,
       guest: true,
       guestVoiceName: guestName,
-      servers: { lounge: serverDetail('lounge', { guest_voice: true }) },
+      servers: { lounge: serverAnswer('lounge', { guest_voice: true }) },
       settings: { ...st().settings, guest_voice_enabled: true },
     })
     await st().joinVoice('lounge', 1)
@@ -1130,7 +1131,7 @@ describe('guests muted by staff', () => {
       me: null,
       guest: true,
       guestVoiceName: guestName,
-      servers: { lounge: serverDetail('lounge', { guest_voice: false }) },
+      servers: { lounge: serverAnswer('lounge', { guest_voice: false }) },
     })
     await st().joinVoice('lounge', 1)
     expect(st().error).toBe("Guests can't use voice in this server")
@@ -1203,7 +1204,7 @@ describe('what people in voice say about their own audio', () => {
 
   test('voice_audio applies, goes with the roster and is ignored in a room closed here', () => {
     useStore.setState({
-      servers: { lounge: serverDetail('lounge', { channels: [talk, marked] }) },
+      servers: { lounge: serverAnswer('lounge', { channels: [talk, marked] }) },
       voiceUsers: { 3: ['bob', 'carol'] },
     })
     said(3, 'bob', true, false)
@@ -1221,7 +1222,7 @@ describe('what people in voice say about their own audio', () => {
 
   test("a snapshot's room state brings the room's audio, and not into a room closed here", () => {
     useStore.setState({
-      servers: { lounge: serverDetail('lounge', { channels: [talk, marked] }) },
+      servers: { lounge: serverAnswer('lounge', { channels: [talk, marked] }) },
       voiceAudio: { 3: { gone: { muted: true, deafened: false } } },
     })
     listed(
@@ -1347,8 +1348,8 @@ describe('voice rooms a refetch reveals', () => {
     }
     const hidden = { ...talk, id: 4, name: 'hidden' }
     const chat = { ...talk, id: 5, name: 'chat', kind: 'text' as const }
-    let detail = serverDetail('lounge', { channels: [talk] })
-    globalThis.fetch = (async () => Response.json(detail)) as unknown as typeof fetch
+    let detail = serverAnswer('lounge', { channels: [talk] })
+    globalThis.fetch = (async () => new Response(writeJson(detail))) as unknown as typeof fetch
     let asked = 0
     ws.resubscribe = () => {
       asked += 1
@@ -1361,11 +1362,11 @@ describe('voice rooms a refetch reveals', () => {
       await until(() => st().servers.lounge !== before, 2000)
       expect(st().servers.lounge?.channels.map(c => c.id)).toEqual(next.channels.map(c => c.id))
     }
-    await refetched(serverDetail('lounge', { channels: [talk] }))
+    await refetched(serverAnswer('lounge', { channels: [talk] }))
     expect(asked).toBe(0)
-    await refetched(serverDetail('lounge', { channels: [talk, hidden] }))
+    await refetched(serverAnswer('lounge', { channels: [talk, hidden] }))
     expect(asked).toBe(1)
-    await refetched(serverDetail('lounge', { channels: [talk, hidden, chat] }))
+    await refetched(serverAnswer('lounge', { channels: [talk, hidden, chat] }))
     expect(asked).toBe(1)
   })
 })

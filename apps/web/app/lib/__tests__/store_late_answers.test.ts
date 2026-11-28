@@ -41,6 +41,7 @@ import {
   memoryStorage,
   msg,
   result,
+  serverAnswer,
   serverDetail,
   user,
   dmWith,
@@ -140,7 +141,7 @@ const answer: Reply = (who, method, path, body) => {
   if (line === 'GET /me') return me(who, { servers: [summary] })
   if (line === 'GET /unreads') return { items: [], more: false }
   if (line === 'GET /friends/summary') return { incoming: 0, outgoing: 0, pings: 0 }
-  if (line === 'GET /servers/s') return serverDetail('s', { channels: [channel] })
+  if (line === 'GET /servers/s') return serverAnswer('s', { channels: [channel] })
   if (line.startsWith('GET /me/servers?names=')) return [summary]
   return []
 }
@@ -584,7 +585,7 @@ describe('the session slice', () => {
       start: () => st().joinServer('x'),
       reply: (who, method, path) =>
         path === '/servers/x/join'
-          ? serverDetail('x')
+          ? serverAnswer('x')
           : path.startsWith('/me/servers?names=x')
             ? []
             : path === '/me'
@@ -599,7 +600,7 @@ describe('the session slice', () => {
       start: () => st().joinServer('x'),
       reply: (who, method, path) =>
         path === '/servers/x/join'
-          ? serverDetail('x')
+          ? serverAnswer('x')
           : path.startsWith('/me/servers?names=x')
             ? []
             : path === '/me'
@@ -697,7 +698,7 @@ describe('the session slice', () => {
       state: () => ({ ...inView(), newer: { c77: { more: true, loading: false } } }),
       reply: (who, method, path) =>
         path === '/servers/s'
-          ? serverDetail('s', { display_name: `s as ${who} sees it`, channels: [channel] })
+          ? serverAnswer('s', { display_name: `s as ${who} sees it`, channels: [channel] })
           : undefined,
       keys: ['servers'],
     }))
@@ -726,7 +727,7 @@ describe('the session slice', () => {
       state: inView,
       reply: (who, method, path) =>
         path === '/servers/s'
-          ? serverDetail('s', { display_name: `s as ${who} sees it`, channels: [channel] })
+          ? serverAnswer('s', { display_name: `s as ${who} sees it`, channels: [channel] })
           : undefined,
       keys: ['servers'],
     }))
@@ -784,7 +785,7 @@ describe('the session slice', () => {
       },
       reply: (who, method, path) =>
         path === '/servers/x'
-          ? serverDetail('x', { channels: [{ ...channel, id: 5 }] })
+          ? serverAnswer('x', { channels: [{ ...channel, id: 5 }] })
           : undefined,
       keys: ['servers', 'view', 'home'],
     }))
@@ -795,7 +796,7 @@ describe('the session slice', () => {
       start: () => st().openServer('x'),
       reply: (who, method, path) =>
         path === '/servers/x'
-          ? serverDetail('x', { channels: [{ ...channel, id: 5 }] })
+          ? serverAnswer('x', { channels: [{ ...channel, id: 5 }] })
           : undefined,
       keys: ['servers', 'view'],
     }))
@@ -809,7 +810,7 @@ describe('the session slice', () => {
         path === '/servers/x/guest_access'
           ? { grant: 'g-x' }
           : path === '/servers/x'
-            ? serverDetail('x', { channels: [{ ...channel, id: 5 }] })
+            ? serverAnswer('x', { channels: [{ ...channel, id: 5 }] })
             : undefined,
       keys: ['servers', 'view', 'guestGrants', 'guestServers'],
     }))
@@ -1100,7 +1101,7 @@ describe('the servers slice', () => {
       start: () => st().createServer('x'),
       reply: (who, method, path) =>
         method === 'POST' && path === '/servers'
-          ? serverDetail('x')
+          ? { ...serverAnswer('x'), invite: null }
           : path.startsWith('/me/servers?names=x')
             ? []
             : undefined,

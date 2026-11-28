@@ -1,3 +1,4 @@
+import { writeJson } from '../api/masks'
 import { flush } from './helpers/test_clock'
 import {
   channelTarget,
@@ -13,7 +14,7 @@ import {
 import { afterEach, expect, test } from 'bun:test'
 import { parseForward, forwardKey } from '../forward'
 import { getHomeSession, resetSessionCaches, useStore } from '../store'
-import { me, serverDetail, textChannel, msg, user, memoryStorage } from './fixtures'
+import { me, memoryStorage, msg, serverAnswer, textChannel, user } from './fixtures'
 import { answerPrompt } from './helpers/viewing'
 import { defaultViewing } from '../viewing'
 
@@ -44,7 +45,7 @@ test('opening a sensitive channel asks before reading history or displaying a ca
   const privateRoom = { ...ordinary, id: 2, sensitive: true }
   useStore.setState({
     me: me('alice'),
-    servers: { club: serverDetail('club', { channels: [ordinary, privateRoom] }) },
+    servers: { club: serverAnswer('club', { channels: [ordinary, privateRoom] }) },
     view: { kind: 'channel', server: 'club', channelId: 1 },
   })
   const opening = useStore.getState().openChannel('club', 2, 'none')
@@ -124,7 +125,7 @@ test('a live label rejects delayed history and suppresses subsequent messages an
     other = textChannel(8)
   const data = {
     me: me('alice'),
-    servers: { garden: serverDetail('garden', { channels: [ch, other] }) },
+    servers: { garden: serverAnswer('garden', { channels: [ch, other] }) },
     view: { kind: 'channel' as const, server: 'garden', channelId: 8 },
   }
   const w = globalThis.window
@@ -172,12 +173,14 @@ test('a live label rejects delayed history and suppresses subsequent messages an
 
 test('a disconnected channel rail refreshes metadata before admission', async () => {
   const channels = [textChannel(1), textChannel(2)]
-  const club = serverDetail('club', { channels })
+  const club = serverAnswer('club', { channels })
   useStore.setState({ me: me('reader'), servers: { club }, channelLabelEpoch: 1, wsStatus: 'red' })
   const calls: string[] = []
   globalThis.fetch = (async u => {
     calls.push(String(u))
-    return Response.json({ ...club, channels: [channels[0], { ...channels[1], sensitive: true }] })
+    return new Response(
+      writeJson({ ...club, channels: [channels[0], { ...channels[1], sensitive: true }] })
+    )
   }) as typeof fetch
   const opened = useStore.getState().openChannel('club', 2)
   await flush()
@@ -192,7 +195,7 @@ test('a hidden forward source clears its saved clip and accepts file cleanup', (
   const channel = textChannel(2)
   useStore.setState({
     me: me('reader'),
-    servers: { club: serverDetail('club', { channels: [channel] }) },
+    servers: { club: serverAnswer('club', { channels: [channel] }) },
   })
   useStore.getState().copyForward(msg(12, { channel_id: 2, content: 'seashell' }))
   const key = forwardKey('reader')

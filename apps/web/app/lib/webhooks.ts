@@ -1,4 +1,13 @@
-import type { AvatarKind, Message, UserRef } from './types'
+import type { Message, UserRef } from './types'
+import type { Delivery, OutgoingWebhook } from './api/gen'
+export type {
+  Delivery,
+  OutgoingList,
+  OutgoingSecret,
+  OutgoingWebhook,
+  Webhook,
+  WebhookSecret,
+} from './api/gen'
 
 // Author keys of incoming webhooks start with `@`, which usernames cannot contain.
 const PREFIX = '@webhook:'
@@ -14,59 +23,6 @@ export const webhookIdOf = (username: string): number | null => {
 
 export const isWebhookMessage = (m: Pick<Message, 'author' | 'webhook'>) =>
   !!m.webhook || isWebhookAuthor(m.author.username)
-
-export interface Webhook {
-  id: number
-  channel_id: number
-  name: string
-  avatar_kind: AvatarKind
-  avatar_color: string | null
-  creator: UserRef | null
-  mentions: boolean
-  created_at: number
-  last_used_at: number | null
-}
-
-export interface WebhookSecret extends Webhook {
-  token: string
-  path: string
-}
-
-export interface OutgoingWebhook {
-  id: number
-  name: string
-  url: string
-  url_hidden: boolean
-  events: string[]
-  creator: UserRef | null
-  enabled: boolean
-  disabled_at: number | null
-  disabled_reason: 'failures' | 'owner' | null
-  failures: number
-  created_at: number
-}
-
-export interface OutgoingSecret extends OutgoingWebhook {
-  secret: string
-}
-
-export interface OutgoingList {
-  available: boolean
-  webhooks: OutgoingWebhook[]
-}
-
-export interface Delivery {
-  id: number
-  event: string
-  status: 'pending' | 'delivered' | 'failed'
-  attempts: number
-  last_code: number | null
-  last_ms: number | null
-  last_error: string | null
-  created_at: number
-  next_at: number | null
-  finished_at: number | null
-}
 
 export const OUTGOING_EVENTS: { key: string; label: string }[] = [
   { key: 'message.created', label: 'Message sent' },
