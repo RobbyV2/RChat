@@ -905,9 +905,7 @@ describe('the messages slice', () => {
       next: 'alice',
       start: () => st().messageUser('carol', 'hi'),
       reply: (who, method, path) =>
-        method === 'POST' && path === '/dms'
-          ? { id: 5, other: user('carol'), is_self: false }
-          : undefined,
+        method === 'POST' && path === '/dms' ? dmWith(5, user('carol')) : undefined,
       keys: ['dms', 'view', 'outbox'],
     }))
 
@@ -1300,7 +1298,19 @@ describe('reads, friends, selection and polls', () => {
       reply: (who, method, path) =>
         path === '/unreads'
           ? {
-              items: alices(who) ? [] : [{ scope: 'c77', server: 's', last_read: 1, latest: 9 }],
+              items: alices(who)
+                ? []
+                : [
+                    {
+                      scope: 'c77',
+                      server: 's',
+                      last_read: 1,
+                      latest: 9,
+                      pings: 0,
+                      pings_until: 0,
+                      thread_pings: [],
+                    },
+                  ],
               more: !alices(who),
             }
           : undefined,
@@ -1319,7 +1329,20 @@ describe('reads, friends, selection and polls', () => {
       },
       reply: (who, method, path) =>
         path === '/unreads'
-          ? { items: [{ scope: 'c77', server: 's', last_read: 1, latest: 9 }], more: true }
+          ? {
+              items: [
+                {
+                  scope: 'c77',
+                  server: 's',
+                  last_read: 1,
+                  latest: 9,
+                  pings: 0,
+                  pings_until: 0,
+                  thread_pings: [],
+                },
+              ],
+              more: true,
+            }
           : undefined,
       keys: ['reads'],
     })
@@ -1455,7 +1478,16 @@ describe('reads, friends, selection and polls', () => {
       },
       reply: (who, method, path) =>
         path === '/messages/bulk_delete'
-          ? { total: 9, deletable: 9, others: 0, upto: 9 }
+          ? {
+              total: 9,
+              deletable: 9,
+              others: 0,
+              upto: 9,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: null,
+            }
           : undefined,
       keys: ['confirm', 'selection'],
     }))
@@ -1471,7 +1503,16 @@ describe('reads, friends, selection and polls', () => {
       },
       reply: (who, method, path) =>
         path === '/messages/bulk_delete'
-          ? { total: 9, deletable: 9, others: 0, upto: 9 }
+          ? {
+              total: 9,
+              deletable: 9,
+              others: 0,
+              upto: 9,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: null,
+            }
           : undefined,
       keys: ['confirm', 'selection'],
     }))
@@ -1490,7 +1531,16 @@ describe('reads, friends, selection and polls', () => {
       },
       reply: (who, method, path) =>
         path === '/messages/bulk_delete'
-          ? { total: 9, deletable: 9, others: 0, upto: 9, job: job('running') }
+          ? {
+              total: 9,
+              deletable: 9,
+              others: 0,
+              upto: 9,
+              job: job('running'),
+              missing: 0,
+              deleted: 0,
+              ids: [],
+            }
           : undefined,
       keys: ['bulkJobs'],
     }))
@@ -1797,7 +1847,7 @@ describe('outside the store', () => {
       return { items: [], next: null, until: bound(alices(who) ? 9000 : 10) }
     if (method === 'POST' && path === '/inbox/read_all') {
       posted.push((body as { until: unknown }).until)
-      return {}
+      return { ok: true }
     }
     return undefined
   }

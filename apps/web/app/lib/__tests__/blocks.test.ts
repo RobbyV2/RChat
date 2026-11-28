@@ -162,6 +162,7 @@ describe('blocking in the store', () => {
   })
 
   test('unblock calls the server and shows a toast', async () => {
+    routes = [[/\/api\/blocks\/bob$/, { ok: true }]]
     useStore.setState({ blocked: { bob: true } })
     await st().unblockUser('bob', 'Bob')
     expect(calls).toEqual([{ method: 'DELETE', url: '/api/blocks/bob', body: undefined }])

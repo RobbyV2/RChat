@@ -377,7 +377,20 @@ describe('removed or renamed list items stay gone', () => {
     expect(requests[1]).toEndWith('/unreads')
     held[0]([dm(4, 'dave'), dm(5, 'erin')])
     await load
-    held[1]({ items: [{ scope: 'd5', server: null, last_read: 9, latest: 9 }] })
+    held[1]({
+      items: [
+        {
+          scope: 'd5',
+          server: null,
+          last_read: 9,
+          latest: 9,
+          pings: 0,
+          pings_until: 0,
+          thread_pings: [],
+        },
+      ],
+      more: false,
+    })
     held[2]([dm(5, 'erin')])
     await until(() => dmIds().includes(5))
     expect(dmIds()).toEqual([1, 2, 3, 5])

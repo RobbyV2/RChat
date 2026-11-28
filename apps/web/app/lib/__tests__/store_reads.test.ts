@@ -223,7 +223,17 @@ describe('unread state from the server', () => {
       reads: { c41: { lastRead: 10, latest: 30, server: 's' } },
     })
     st().markRead('c41', 30)
-    unreads([{ scope: 'c41', server: 's', last_read: 10, latest: 30 }])
+    unreads([
+      {
+        scope: 'c41',
+        server: 's',
+        last_read: 10,
+        latest: 30,
+        pings: 0,
+        pings_until: 0,
+        thread_pings: [],
+      },
+    ])
     dispatch({ type: 'banned', username: 'dave' })
     await tick()
     expect(requests.some(r => r.url.endsWith('/unreads'))).toBe(true)
@@ -268,7 +278,20 @@ describe('unread state from the server', () => {
   })
 
   test('a scope cut by the cap starts with no read position', async () => {
-    unreads([{ scope: 'c41', server: 's', last_read: 1, latest: 2 }], true)
+    unreads(
+      [
+        {
+          scope: 'c41',
+          server: 's',
+          last_read: 1,
+          latest: 2,
+          pings: 0,
+          pings_until: 0,
+          thread_pings: [],
+        },
+      ],
+      true
+    )
     dispatch({ type: 'banned', username: 'dave' })
     await until(() => 'c41' in st().reads)
     dispatch(live(49, 700))

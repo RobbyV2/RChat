@@ -56,6 +56,7 @@ test('inbox watermarks and delayed responses belong to their requesting session'
   const marked: InboxUntil[] = []
   b.api.inboxReadAll = async until => {
     marked.push(until)
+    return { ok: true }
   }
   a.api.inbox = () => pending.promise
   b.api.inbox = async () => ({ items: [], next: null, until: bound(2) })

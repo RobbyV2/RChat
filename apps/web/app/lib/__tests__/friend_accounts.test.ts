@@ -90,10 +90,10 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
   expect(state().onlineFriends.list).toEqual([friend])
   expect(state().incomingRequests.list).toEqual([])
   expect(state().friendCounts.incoming).toBe(0)
-  const removed = Promise.withResolvers<unknown>()
+  const removed = Promise.withResolvers<{ ok: boolean }>()
   owner.api.removeFriend = () => removed.promise
   const removing = state().removeFriend(peer)
-  removed.resolve({})
+  removed.resolve({ ok: true })
   await removing
   expect(state().friends.list).toEqual([])
   expect(state().onlineFriends.list).toEqual([])
@@ -108,7 +108,9 @@ test('parked owner reconciles HTTP mutations without events or changes to the sh
       friendCounts: { incoming: +incoming, outgoing: +!incoming },
     })
     const held = Promise.withResolvers<{ user: typeof peer; blocked_at: number }>()
-    owner.api.denyFriend = owner.api.cancelFriendRequest = owner.api.block = () => held.promise
+    owner.api.block = () => held.promise
+    owner.api.denyFriend = owner.api.cancelFriendRequest = () =>
+      held.promise.then(() => ({ ok: true }))
     const pending =
       op === 'block'
         ? state().blockUser('bob')
@@ -132,7 +134,7 @@ test('held accept respects echoed events, later removal, and a replacement sessi
   const owner = testAccount('alice')
   const state = owner.store.getState
   owner.api.friendSummary = async () => ({ incoming: 0, outgoing: 0, pings: 0, pings_until: 0 })
-  owner.api.removeFriend = async () => ({})
+  owner.api.removeFriend = async () => ({ ok: true })
   for (const after of ['echo', 'remove', 'session'] as const) {
     owner.store.setState({
       friends: page([]),
@@ -169,7 +171,7 @@ test('a newer outgoing request survives an old cancel reply and an old count res
   const outgoing = { ...request, incoming: false }
   const summary = { incoming: 0, outgoing: 1, pings: 0, pings_until: 0 }
   const stale = Promise.withResolvers<typeof summary>()
-  const held = Promise.withResolvers<unknown>()
+  const held = Promise.withResolvers<{ ok: boolean }>()
   owner.store.setState({
     outgoingRequests: page([outgoing]),
     friendCounts: { incoming: 0, outgoing: 1 },
@@ -181,7 +183,7 @@ test('a newer outgoing request survives an old cancel reply and an old count res
   owner.api.friendSummary = async () => summary
   const replacement = { ...outgoing, created_at: 4 }
   state().applyWsEvent({ type: 'friend_request_added', username: 'alice', request: replacement })
-  held.resolve({})
+  held.resolve({ ok: true })
   await cancel
   stale.resolve({ ...summary, outgoing: 0 })
   await stale.promise

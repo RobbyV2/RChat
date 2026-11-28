@@ -360,7 +360,19 @@ describe('selection store', () => {
   })
 
   test('select all then older rows load selected, with the server estimate', async () => {
-    routes.push([/bulk_delete$/, () => ({ total: 4210, deletable: 2000, others: 2210 })])
+    routes.push([
+      /bulk_delete$/,
+      () => ({
+        total: 4210,
+        deletable: 2000,
+        others: 2210,
+        missing: 0,
+        deleted: 0,
+        ids: [],
+        job: null,
+        upto: null,
+      }),
+    ])
     st().startSelection('c1', general[0])
     st().selectAllMessages()
     await tick()
@@ -374,7 +386,16 @@ describe('selection store', () => {
   test('mixed permissions: the confirm counts and only own ids are sent', async () => {
     routes.push([
       /bulk_delete$/,
-      () => ({ total: 2, deletable: 2, others: 0, missing: 0, deleted: 2, ids: [3, 1], job: null }),
+      () => ({
+        total: 2,
+        deletable: 2,
+        others: 0,
+        missing: 0,
+        deleted: 2,
+        ids: [3, 1],
+        job: null,
+        upto: null,
+      }),
     ])
     st().startSelection('c1')
     for (const m of general) st().toggleSelect('c1', m)
@@ -418,8 +439,26 @@ describe('selection store', () => {
       /bulk_delete$/,
       body =>
         (body as { dry_run?: boolean }).dry_run
-          ? { total: 50, deletable: 40, others: 10, upto: 60 }
-          : { total: 50, deletable: 40, others: 10, missing: 0, deleted: 0, ids: [], job: job() },
+          ? {
+              total: 50,
+              deletable: 40,
+              others: 10,
+              upto: 60,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: null,
+            }
+          : {
+              total: 50,
+              deletable: 40,
+              others: 10,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: job(),
+              upto: null,
+            },
     ])
     st().startSelection('c1')
     st().selectAllMessages()
@@ -461,8 +500,26 @@ describe('selection store', () => {
       /bulk_delete$/,
       body =>
         (body as { dry_run?: boolean }).dry_run
-          ? { total: 37, deletable: 37, others: 0, upto: 90 }
-          : { total: 37, deletable: 37, others: 0, missing: 0, deleted: 0, ids: [], job: job() },
+          ? {
+              total: 37,
+              deletable: 37,
+              others: 0,
+              upto: 90,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: null,
+            }
+          : {
+              total: 37,
+              deletable: 37,
+              others: 0,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: job(),
+              upto: null,
+            },
     ])
     st().startSelection('c1')
     st().toggleSelect('c1', general[1])
@@ -536,8 +593,26 @@ describe('selection store', () => {
             job: null,
           }
         return b.dry_run
-          ? { total: 5, deletable: 5, others: 0, upto: 9 }
-          : { total: 5, deletable: 5, others: 0, missing: 0, deleted: 0, ids: [], job: job() }
+          ? {
+              total: 5,
+              deletable: 5,
+              others: 0,
+              upto: 9,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: null,
+            }
+          : {
+              total: 5,
+              deletable: 5,
+              others: 0,
+              missing: 0,
+              deleted: 0,
+              ids: [],
+              job: job(),
+              upto: null,
+            }
       },
     ])
     st().startSelection('c1')

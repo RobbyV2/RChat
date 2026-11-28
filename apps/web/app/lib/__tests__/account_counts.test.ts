@@ -92,7 +92,15 @@ test('parked polling counts only its qualified account and discards a response a
   const row = () =>
     Response.json({
       items: [
-        { scope: 'd1', server: null, latest, last_read: 0, pings: latest, pings_until: latest },
+        {
+          scope: 'd1',
+          server: null,
+          latest,
+          last_read: 0,
+          pings: latest,
+          pings_until: latest,
+          thread_pings: [],
+        },
       ],
       more: false,
     })
@@ -152,6 +160,7 @@ test('parked polls retain peer badges, incoming requests, concurrent clears and 
     pings: 1,
     pings_until: 3,
     group_pings: [{ message_id: 3, kinds: ['everyone'] }],
+    thread_pings: [],
   }
   let batch = Promise.withResolvers<Response>()
   globalThis.fetch = Object.assign(

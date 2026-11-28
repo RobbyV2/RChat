@@ -279,7 +279,15 @@ describe('unreads load', () => {
                 pings_until: 4,
                 thread_pings: [{ root_id: 3, pings: 1, pings_until: 2 }],
               },
-              { scope: 'd4', server: null, last_read: 1, latest: 3, pings: 0 },
+              {
+                scope: 'd4',
+                server: null,
+                last_read: 1,
+                latest: 3,
+                pings: 0,
+                pings_until: 0,
+                thread_pings: [],
+              },
             ],
             more: false,
           }

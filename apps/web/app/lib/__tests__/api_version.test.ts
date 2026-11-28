@@ -4,6 +4,7 @@ import { InstanceConnection, endpointsFrom, fetchInstance, type Endpoints } from
 import { InstanceRegistry } from '../client/instance_registry'
 import type { InstanceInfo } from '../types'
 import { writeJson } from '../api/masks'
+import { msg } from './fixtures'
 
 const g = globalThis as { WebSocket?: unknown }
 const real = { fetch: globalThis.fetch, WebSocket: g.WebSocket }
@@ -58,6 +59,7 @@ const instance = (origin: string, versions: string[] | undefined, seen: string[]
       const rest = url.pathname.replace(/^\/api(\/v1)?/, '')
       if (rest === '/instance' || url.pathname === '/.well-known/rchat')
         return jsonReply(doc(origin, versions))
+      if (rest === '/channels/1/messages') return new Response(writeJson(msg(9)))
       return jsonReply({ ok: true, at: url.pathname })
     }
     if (method !== 'GET') return new Response('Method Not Allowed', { status: 405 })

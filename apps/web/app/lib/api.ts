@@ -21,24 +21,19 @@ import type {
   ScheduledPage,
   Friend,
   FriendRequest,
-  FriendSummary,
   InboxFilter,
   InboxPage,
   InboxSource,
   InboxUntil,
   AvatarKind,
-  Category,
   CategoryStyle,
-  Channel,
   ChannelKind,
   ChannelPerm,
   ChannelPermInput,
   DmSummary,
-  IceServers,
   InstanceInfo,
   ReAuthBody,
   SealJob,
-  Separator,
   SeparatorStyle,
   ExchangeRequest,
   ExchangeResponse,
@@ -48,7 +43,6 @@ import type {
   MemberHit,
   Message,
   MessageLocation,
-  Poll,
   PollKind,
   PollVoter,
   ThreadItem,
@@ -70,7 +64,6 @@ import type {
   SiteSettingsPatch,
   GifPage,
   RichEmbed,
-  Unread,
   UserRef,
 } from './types'
 import type { UploadExpiry } from './upload_expiry'
@@ -81,7 +74,7 @@ import type { Page } from './lists'
 import type { UnreadCount } from './unread_banner'
 import { retrySeconds } from './rate_limit'
 import { TO_REQUEST, type Secret as Sealed } from './secret'
-import type { Privacy, Relation, RequestStatus } from './friends'
+import type { Privacy } from './friends'
 import type { Secret } from './password'
 import { time } from './platform/time'
 import { readJson, writeJson } from './api/masks'
@@ -843,7 +836,7 @@ export const endpoints = (c: ApiClient) => ({
       undefined,
       password ? { 'X-Invite-Password': seg(password) } : {}
     ),
-  inviteByCode: (code: string) => c.req<Invite>('GET', `/invite_codes/${seg(code)}`),
+  inviteByCode: (code: string) => c.call(ops.get_invite_code, { path: { code } }),
   standingInvite: (name: string) => c.call(ops.get_standing_invite, { path: { name } }),
   renewInvite: (name: string) => c.call(ops.make_standing_invite, { path: { name } }),
   revokeInvite: (name: string) => c.call(ops.delete_standing_invite, { path: { name } }),
@@ -950,8 +943,8 @@ export const endpoints = (c: ApiClient) => ({
   createCategory: (server: string, name: string) =>
     c.call(ops.create_category, { path: { name: server }, body: { name } }),
   renameCategory: (id: number, name: string, style?: CategoryStyle) =>
-    c.req<Category>('PATCH', `/categories/${id}`, { name, ...(style ? { style } : {}) }),
-  deleteCategory: (id: number) => c.req<unknown>('DELETE', `/categories/${id}`),
+    c.call(ops.rename_category, { path: { id }, body: { name, ...(style ? { style } : {}) } }),
+  deleteCategory: (id: number) => c.call(ops.delete_category, { path: { id } }),
   createSeparator: (
     server: string,
     label: string,
@@ -967,8 +960,8 @@ export const endpoints = (c: ApiClient) => ({
       },
     }),
   editSeparator: (id: number, patch: { label?: string; style?: SeparatorStyle }) =>
-    c.req<Separator>('PATCH', `/separators/${id}`, patch),
-  deleteSeparator: (id: number) => c.req<unknown>('DELETE', `/separators/${id}`),
+    c.call(ops.update_separator, { path: { id }, body: patch }),
+  deleteSeparator: (id: number) => c.call(ops.delete_separator, { path: { id } }),
   reorderLayout: (server: string, order: LayoutOrder & { version: number }) =>
     c.call(ops.reorder_layout, { path: { name: server }, body: order }),
   updateChannel: (
@@ -982,8 +975,8 @@ export const endpoints = (c: ApiClient) => ({
       restrict_send?: boolean
       topic?: string | null
     }
-  ) => c.req<Channel>('PATCH', `/channels/${id}`, patch),
-  deleteChannel: (id: number) => c.req<unknown>('DELETE', `/channels/${id}`),
+  ) => c.call(ops.update_channel, { path: { id }, body: patch }),
+  deleteChannel: (id: number) => c.call(ops.delete_channel, { path: { id } }),
   kickMember: (server: string, username: string, reason?: string) =>
     c.req<unknown>('POST', `/servers/${seg(server)}/kick`, { username }, reasonHeader(reason)),
   banMember: (
@@ -1086,7 +1079,7 @@ export const endpoints = (c: ApiClient) => ({
   channelPerms: (id: number, cursor: string | null = null) =>
     c.page<ChannelPerm>(withCursor(`/channels/${id}/perms`, cursor)),
   setChannelPerm: (id: number, perm: ChannelPermInput) =>
-    c.req<unknown>('PUT', `/channels/${id}/perms`, perm),
+    c.call(ops.set_channel_perm, { path: { id }, body: perm }),
   setEveryonePerms: (server: string, perms: bigint, mask?: bigint) =>
     c.call(ops.set_everyone_perms, {
       path: { name: server },
@@ -1117,77 +1110,72 @@ export const endpoints = (c: ApiClient) => ({
       },
     }),
   clearChannelPerm: (id: number, subject: string) =>
-    c.req<unknown>('DELETE', `/channels/${id}/perms/${seg(subject)}`),
+    c.call(ops.clear_channel_perm, { path: { id, subject } }),
   categoryPerms: (id: number, cursor: string | null = null) =>
     c.page<ChannelPerm>(withCursor(`/categories/${id}/perms`, cursor)),
   setCategoryPerm: (id: number, rule: { subject: string; allow: bigint; deny: bigint }) =>
-    c.req<unknown>('PUT', `/categories/${id}/perms`, rule),
+    c.call(ops.set_category_perm, { path: { id }, body: rule }),
   clearCategoryPerm: (id: number, subject: string) =>
-    c.req<unknown>('DELETE', `/categories/${id}/perms/${seg(subject)}`),
+    c.call(ops.clear_category_perm, { path: { id, subject } }),
   // `confirm`: even when the category's rules let someone in who could not see or send there.
   syncChannelPerms: (id: number, confirm: boolean) =>
-    c.req<unknown>('POST', `/channels/${id}/perms/sync`, { confirm }),
+    c.call(ops.sync_channel_perms, { path: { id }, body: { confirm } }),
   channelMessages: (id: number, page: PageOpts = {}) =>
     c.req<Message[]>('GET', `/channels/${id}/messages${pageQuery(page)}`),
   sendChannelMessage: (id: number, content: string, opts: SendOpts = {}) =>
-    c.req<Message>('POST', `/channels/${id}/messages`, { content, ...opts }),
+    c.call(ops.send_channel_message, { path: { id }, body: { content, ...opts } }),
   listDms: (cursor: string | null, limit: number, query: DmQuery = DEFAULT_DM_QUERY) =>
     c.page<DmSummary>(withCursor(`/dms?limit=${limit}${queryParams(query)}`, cursor)),
   dmsById: (ids: number[]) => c.req<DmSummary[]>('GET', `/dms?ids=${ids.join(',')}`),
-  openDm: (username: string) => c.req<DmSummary>('POST', '/dms', { username }),
-  closeDm: (id: number) => c.req<unknown>('POST', `/dms/${id}/close`),
-  setDmSeal: (id: number, on: boolean) => c.req<unknown>('PUT', `/dms/${id}/seal`, { on }),
+  openDm: (username: string) => c.call(ops.open_dm, { body: { username } }),
+  closeDm: (id: number) => c.call(ops.close_dm, { path: { id } }),
+  setDmSeal: (id: number, on: boolean) => c.call(ops.put_dm_seal, { path: { id }, body: { on } }),
   startSealJob: (place: string, direction: SealJob['direction'], reauth: ReAuthBody) =>
-    c.req<SealJob>('POST', '/seal_jobs', { place, direction, reauth }),
-  sealJob: (id: number) => c.req<SealJob>('GET', `/seal_jobs/${id}`),
+    c.call(ops.start_job, { body: { place, direction, reauth } }),
+  sealJob: (id: number) => c.call(ops.get_job, { path: { id } }),
   sealJobs: (place: string) =>
     c.req<SealJob[]>('GET', `/seal_jobs?place=${encodeURIComponent(place)}`),
   blocks: (cursor: string | null, q: string) =>
     c.page<BlockedUser>(withCursor(`/blocks?limit=50&q=${seg(q)}`, cursor)),
-  blockedUsernames: () => c.req<string[]>('GET', '/blocks/usernames'),
-  block: (username: string) => c.req<BlockedUser>('POST', '/blocks', { username }),
-  unblock: (username: string) => c.req<unknown>('DELETE', `/blocks/${seg(username)}`),
+  blockedUsernames: () => c.call(ops.blocked_usernames, {}),
+  block: (username: string) => c.call(ops.block_user, { body: { username } }),
+  unblock: (username: string) => c.call(ops.unblock_user, { path: { username } }),
   friends: (cursor: string | null, q: string, online = false) =>
     c.page<Friend>(
       withCursor(`/friends?limit=50&q=${seg(q)}${online ? '&online=true' : ''}`, cursor)
     ),
   friendRequests: (incoming: boolean, cursor: string | null) =>
     c.page<FriendRequest>(withCursor(`/friends/requests?limit=50&incoming=${incoming}`, cursor)),
-  friendSummary: () => c.req<FriendSummary>('GET', '/friends/summary'),
-  friendsSeen: (until: number) => c.req<unknown>('POST', '/friends/seen', { pings_until: until }),
+  friendSummary: () => c.call(ops.summary, {}),
+  friendsSeen: (until: number) => c.call(ops.mark_seen, { body: { pings_until: until } }),
   inbox: (query: InboxQuery, cursor: string | null) =>
     c.req<InboxPage>('GET', withCursor(`/inbox?${inboxParams(query)}`, cursor)),
-  inboxRead: (source: InboxSource, id: number) =>
-    c.req<unknown>('POST', '/inbox/read', { source, id }),
+  inboxRead: (source: InboxSource, id: number) => c.call(ops.read_item, { body: { source, id } }),
   inboxReadAll: (until: InboxUntil, query: InboxQuery) =>
-    c.req<unknown>('POST', '/inbox/read_all', {
-      until,
-      kind: query.kind,
-      server: query.server,
-      dms: query.dms || undefined,
+    c.call(ops.read_all, {
+      body: {
+        until,
+        kind: query.kind,
+        server: query.server,
+        dms: query.dms || undefined,
+      },
     }),
-  sendFriendRequest: (username: string) =>
-    c.req<{ status: RequestStatus; user: UserRef }>('POST', '/friends/requests', { username }),
-  cancelFriendRequest: (username: string) =>
-    c.req<unknown>('DELETE', `/friends/requests/${seg(username)}`),
-  acceptFriend: (username: string) =>
-    c.req<Friend>('POST', `/friends/requests/${seg(username)}/accept`),
-  denyFriend: (username: string) =>
-    c.req<unknown>('POST', `/friends/requests/${seg(username)}/deny`),
-  friendship: (username: string) =>
-    c.req<{ status: Relation }>('GET', `/users/${seg(username)}/friendship`),
-  removeFriend: (username: string) =>
-    c.req<unknown>('DELETE', `/users/${seg(username)}/friendship`),
+  sendFriendRequest: (username: string) => c.call(ops.send_request, { body: { username } }),
+  cancelFriendRequest: (username: string) => c.call(ops.cancel_request, { path: { username } }),
+  acceptFriend: (username: string) => c.call(ops.accept_request, { path: { username } }),
+  denyFriend: (username: string) => c.call(ops.deny_request, { path: { username } }),
+  friendship: (username: string) => c.call(ops.friendship, { path: { username } }),
+  removeFriend: (username: string) => c.call(ops.remove_friend, { path: { username } }),
   privacy: () => c.call(ops.get_privacy, {}),
   setPrivacy: (patch: Partial<Privacy>) => c.call(ops.patch_privacy, { body: patch }),
   dmMessages: (id: number, page: PageOpts = {}) =>
     c.req<Message[]>('GET', `/dms/${id}/messages${pageQuery(page)}`),
   sendDmMessage: (id: number, content: string, opts: SendOpts = {}) =>
-    c.req<Message>('POST', `/dms/${id}/messages`, { content, ...opts }),
-  deleteMessage: (id: number) => c.req<unknown>('DELETE', `/messages/${id}`),
-  bulkDelete: (req: BulkDeleteReq) => c.req<BulkDeleteResp>('POST', '/messages/bulk_delete', req),
-  bulkJobs: () => c.req<BulkJob[]>('GET', '/messages/bulk_delete/jobs'),
-  cancelBulkJob: (id: number) => c.req<BulkJob>('DELETE', `/messages/bulk_delete/jobs/${id}`),
+    c.call(ops.send_dm_message, { path: { id }, body: { content, ...opts } }),
+  deleteMessage: (id: number) => c.call(ops.delete_message, { path: { id } }),
+  bulkDelete: (req: BulkDeleteReq) => c.call(ops.bulk_delete, { body: req }),
+  bulkJobs: () => c.call(ops.list_jobs, {}),
+  cancelBulkJob: (id: number) => c.call(ops.cancel_job, { path: { id } }),
   listScheduled: (q: ScheduledQuery = {}) =>
     c.req<ScheduledPage>('GET', `/me/scheduled${scheduledParams(q)}`),
   createScheduled: (req: ScheduleReq) => c.call(ops.create_scheduled, { body: req }),
@@ -1197,13 +1185,16 @@ export const endpoints = (c: ApiClient) => ({
   deleteScheduled: (id: number) => c.call(ops.delete_scheduled, { path: { id } }),
   // `alt`: a new description of the message's image (null removes it); left out keeps it.
   editMessage: (id: number, content: string, alt?: string | null, embeds?: RichEmbed[]) =>
-    c.req<Message>('PATCH', `/messages/${id}`, {
-      content,
-      ...(alt === undefined ? {} : { media_alt: alt }),
-      ...(embeds === undefined ? {} : { embeds }),
+    c.call(ops.edit_message, {
+      path: { id },
+      body: {
+        content,
+        ...(alt === undefined ? {} : { media_alt: alt }),
+        ...(embeds === undefined ? {} : { embeds }),
+      },
     }),
-  deleteMedia: (id: number) => c.req<unknown>('DELETE', `/messages/${id}/media`),
-  messageLocation: (id: number) => c.req<MessageLocation>('GET', `/messages/${id}/location`),
+  deleteMedia: (id: number) => c.call(ops.delete_media, { path: { id } }),
+  messageLocation: (id: number) => c.call(ops.message_lookup, { path: { id } }),
   messagePlace: (id: number) =>
     c.req<
       Pick<MessageLocation, 'server' | 'channel_id' | 'dm_id' | 'thread_root_id'> & {
@@ -1212,27 +1203,26 @@ export const endpoints = (c: ApiClient) => ({
       }
     >('GET', `/messages/${id}/location?preview=false`),
   messageLocations: (ids: number[], expected?: Record<number, string>) =>
-    c.req<MessageLocation[]>('POST', '/messages/locations', { ids, expected }),
-  pinMessage: (id: number) => c.req<unknown>('PUT', `/messages/${id}/pin`),
-  unpinMessage: (id: number) => c.req<unknown>('DELETE', `/messages/${id}/pin`),
-  channelPins: (id: number) => c.req<Message[]>('GET', `/channels/${id}/pins`),
-  dmPins: (id: number) => c.req<Message[]>('GET', `/dms/${id}/pins`),
+    c.call(ops.message_locations, { body: { ids, expected } }),
+  pinMessage: (id: number) => c.call(ops.pin_message, { path: { id } }),
+  unpinMessage: (id: number) => c.call(ops.unpin_message, { path: { id } }),
+  channelPins: (id: number) => c.call(ops.channel_pins, { path: { id } }),
+  dmPins: (id: number) => c.call(ops.dm_pins, { path: { id } }),
   deleteEmbed: (id: number, ord: number, banner: boolean) =>
     c.req<unknown>('DELETE', `/messages/${id}/embeds/${ord}${banner ? '?banner=1' : ''}`),
-  addReaction: (id: number, emoji: string) =>
-    c.req<unknown>('PUT', `/messages/${id}/reactions/${seg(emoji)}`),
+  addReaction: (id: number, emoji: string) => c.call(ops.add_reaction, { path: { id, emoji } }),
   removeReaction: (id: number, emoji: string) =>
-    c.req<unknown>('DELETE', `/messages/${id}/reactions/${seg(emoji)}`),
+    c.call(ops.remove_reaction, { path: { id, emoji } }),
   reactors: (id: number, emoji: string) =>
     c.req<UserRef[]>('GET', `/messages/${id}/reactions/${seg(emoji)}?limit=100`),
-  poll: (id: number) => c.req<Poll>('GET', `/polls/${id}`),
+  poll: (id: number) => c.call(ops.get_poll, { path: { id } }),
   vote: (id: number, body: { options?: number[]; value?: number }) =>
-    c.req<Poll>('PUT', `/polls/${id}/vote`, body),
-  retractVote: (id: number) => c.req<Poll>('DELETE', `/polls/${id}/vote`),
+    c.call(ops.vote, { path: { id }, body }),
+  retractVote: (id: number) => c.call(ops.retract_vote, { path: { id } }),
   addPollOption: (id: number, text: string, emoji: string | null) =>
-    c.req<Poll>('POST', `/polls/${id}/options`, { text, emoji }),
-  closePoll: (id: number) => c.req<Poll>('POST', `/polls/${id}/close`),
-  reopenPoll: (id: number) => c.req<Poll>('POST', `/polls/${id}/reopen`),
+    c.call(ops.add_option, { path: { id }, body: { text, emoji } }),
+  closePoll: (id: number) => c.call(ops.close_poll, { path: { id } }),
+  reopenPoll: (id: number) => c.call(ops.reopen_poll, { path: { id } }),
   pollVoters: (id: number, option: number | null, cursor: string | null) =>
     c.page<PollVoter>(
       withCursor(
@@ -1247,7 +1237,7 @@ export const endpoints = (c: ApiClient) => ({
   threadMessages: (id: number, page: PageOpts = {}) =>
     c.req<Message[]>('GET', `/messages/${id}/thread${pageQuery(page)}`),
   sendThreadMessage: (id: number, content: string, opts: SendOpts = {}) =>
-    c.req<Message>('POST', `/messages/${id}/thread`, { content, ...opts }),
+    c.call(ops.send_thread_message, { path: { id }, body: { content, ...opts } }),
   search: (params: SearchParams, signal?: AbortSignal) => {
     const qs = new URLSearchParams()
     for (const [k, v] of Object.entries(params)) {
@@ -1256,7 +1246,7 @@ export const endpoints = (c: ApiClient) => ({
     }
     return c.page<SearchResult>(`/search?${qs.toString()}`, signal)
   },
-  getUnreads: () => c.req<{ items: Unread[]; more: boolean }>('GET', '/unreads'),
+  getUnreads: () => c.call(ops.unreads, {}),
   getUnreadCount: (scope: string, after: number) =>
     c.req<UnreadCount>('GET', `/unreads/${encodeURIComponent(scope)}?after=${after}`),
   postRead: (scope: string, last_read: number, keepalive = false, pings_until?: number) =>
@@ -1293,8 +1283,7 @@ export const endpoints = (c: ApiClient) => ({
   removeAnnouncement: (id: string) => c.req('DELETE', `/admin/announcements/${seg(id)}`),
   adminOverview: () => c.call(ops.admin_overview, {}),
   adminConfig: () => c.call(ops.admin_config, {}),
-  pauseGuestPosting: (messageId: number) =>
-    c.req<unknown>('POST', `/messages/${messageId}/pause-guest`),
+  pauseGuestPosting: (messageId: number) => c.call(ops.pause, { path: { id: messageId } }),
   adminEncryption: () => c.call(ops.admin_encryption, {}),
   adminRequireEncryption: (on: boolean) => c.call(ops.admin_require_encryption, { body: { on } }),
   adminConfirmCopies: (confirmed: boolean) =>
@@ -1345,7 +1334,7 @@ export const endpoints = (c: ApiClient) => ({
   instance: (cache?: RequestCache) => c.discovery(undefined, cache),
   identityAssertion: (aud: string, nonce?: string) =>
     c.call(ops.assertion, { body: { aud, nonce } }),
-  p2pIce: () => c.req<IceServers>('GET', '/p2p/ice'),
+  p2pIce: () => c.call(ops.ice, {}),
   p2pBinding: (ik: string, ts: number, proof: string) =>
     c.call(ops.p2p_binding, { body: { ik, ts, proof } }),
 })
