@@ -875,33 +875,7 @@ pub(crate) async fn throttle_attempt(
     t: i64,
 ) -> Result<(), ApiError> {
     let day = (t / 86400).to_string();
-    let mut tx = db.begin().await?;
-    crate::db::light(db, &mut tx).await?;
-    let (mut admitted, mut locked) = (true, false);
-    for row in rows {
-        let counted = sqlx::query(
-            "INSERT INTO login_attempts(username, day, count, last_at) VALUES($1, $2, 1, $3) ON CONFLICT(username) DO UPDATE SET count = CASE WHEN login_attempts.day = excluded.day THEN login_attempts.count + 1 ELSE 1 END, day = excluded.day, last_at = excluded.last_at WHERE login_attempts.day <> excluded.day OR excluded.last_at - login_attempts.last_at >= 3 RETURNING count",
-        )
-        .bind(row.as_ref())
-        .bind(&day)
-        .bind(t)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let count: i64 = match &counted {
-            Some(r) => r.try_get(0)?,
-            None => sqlx::query("SELECT count FROM login_attempts WHERE username = $1")
-                .bind(row.as_ref())
-                .fetch_one(&mut *tx)
-                .await?
-                .try_get(0)?,
-        };
-        admitted &= counted.is_some();
-        locked |= count > 1000;
-    }
-    match admitted {
-        true => tx.commit().await?,
-        false => tx.rollback().await?,
-    }
+    let (admitted, locked) = crate::db::touch::count_attempts(db, rows, &day, t).await?;
     match (locked, admitted) {
         (true, _) => Err(ApiError::locked_at(
             StatusCode::LOCKED,

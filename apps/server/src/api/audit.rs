@@ -13,7 +13,7 @@ use crate::api::{
     ApiError, ApiErrorBody, Authed, Paged, UserRef, cursor_int, decode_cursor, encode_cursor,
     placeholders, user_from, user_refs,
 };
-use crate::db::{Db, PURGE_BATCH, now};
+use crate::db::{Db, now};
 use crate::state::AppState;
 
 /// Most entries per page.
@@ -826,23 +826,7 @@ pub(crate) async fn forget_user(conn: &mut AnyConnection, username: &str) -> sql
 
 /// Deletes the log of a server that is being purged, in batches.
 pub(crate) async fn purge_server(db: &Db, server: &str) -> sqlx::Result<u64> {
-    let mut total = 0;
-    loop {
-        let mut tx = db.begin().await?;
-        crate::db::no_statement_limit(&mut tx).await?;
-        let n = sqlx::query("DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE server = $1 LIMIT $2)")
-            .bind(server)
-            .bind(PURGE_BATCH)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        tx.commit().await?;
-        total += n;
-        if n < PURGE_BATCH as u64 {
-            return Ok(total);
-        }
-        tokio::task::yield_now().await;
-    }
+    crate::db::purge::audit_of(db, server).await
 }
 
 /// What an entry was done to.

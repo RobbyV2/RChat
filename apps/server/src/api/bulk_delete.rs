@@ -880,8 +880,7 @@ async fn delete_ids(
         picked.push(pick(db, user, *id, m, &mut tally).await?);
     }
     let audit_at = audit_place(db, place.channel().map(|c| c.id())).await?;
-    let mut tx = db.begin().await?;
-    crate::db::no_statement_limit(&mut tx).await?;
+    let mut tx = crate::db::purge::begin(db, crate::db::purge::Long::BulkDelete).await?;
     let gone = delete_rows(&mut tx, &picked).await?;
     let gone_ids: HashSet<i64> = gone.iter().map(|(id, _)| *id).collect();
     audit_counts(&picked, &gone_ids, &mut tally);
@@ -1341,8 +1340,7 @@ async fn step(state: &AppState, id: i64) -> Result<bool, ApiError> {
         }
     }
     let audit_at = audit_place(db, channel_id).await?;
-    let mut tx = db.begin().await?;
-    crate::db::no_statement_limit(&mut tx).await?;
+    let mut tx = crate::db::purge::begin(db, crate::db::purge::Long::BulkDelete).await?;
     // Takes the job row first: a cancel or purge that got there first ends the batch here, and
     // the tally is read under the lock, so a concurrent runner or purge never loses an update.
     let Some(locked) = sqlx::query("UPDATE bulk_delete_jobs SET claimed_at = $1 WHERE id = $2 AND status = 'running' RETURNING authors, audit_id")

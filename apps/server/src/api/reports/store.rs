@@ -15,7 +15,7 @@ use crate::api::{
     ApiError, LIST_PAGE, Paged, decode_cursor, encode_cursor, instance_audit, user_from, user_refs,
 };
 use crate::crypt::copies::{Opener, Sealer};
-use crate::db::{Db, PURGE_BATCH, delete_batched};
+use crate::db::{Db, delete_batched};
 
 /// How many reports `forget_user` reads at a time.
 const FORGET_BATCH: i64 = 200;
@@ -802,23 +802,7 @@ const PACE_KEEP: i64 = 7 * 86400;
 /// to the instance stay: they keep `server_name`, and the foreign key empties their `server`
 /// when the server row goes.
 pub(crate) async fn purge_server(db: &Db, server: &str) -> sqlx::Result<u64> {
-    let mut total = 0;
-    loop {
-        let mut tx = db.begin().await?;
-        crate::db::no_statement_limit(&mut tx).await?;
-        let n = sqlx::query("DELETE FROM reports WHERE id IN (SELECT id FROM reports WHERE kind = 'server' AND server = $1 LIMIT $2)")
-            .bind(server)
-            .bind(PURGE_BATCH)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        tx.commit().await?;
-        total += n;
-        if n < PURGE_BATCH as u64 {
-            return Ok(total);
-        }
-        tokio::task::yield_now().await;
-    }
+    crate::db::purge::reports_of(db, server).await
 }
 
 /// Takes the account `username` out of stored JSON: every object that names it as `username`

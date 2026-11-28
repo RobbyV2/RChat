@@ -1784,8 +1784,7 @@ async fn run_purge(state: &AppState, kind: PurgeKind, key: &str) -> sqlx::Result
             .await?;
             crate::api::audit::purge_server(&state.db, key).await?;
             reports::purge_server(&state.db, key).await?;
-            let mut tx = state.db.begin().await?;
-            crate::db::no_statement_limit(&mut tx).await?;
+            let mut tx = crate::db::purge::begin(&state.db, crate::db::purge::Long::Purge).await?;
             sqlx::query("DELETE FROM servers WHERE name = $1 AND password_hash = $2")
                 .bind(key)
                 .bind(PURGING_HASH)
@@ -1807,8 +1806,7 @@ async fn run_purge(state: &AppState, kind: PurgeKind, key: &str) -> sqlx::Result
                 key,
             )
             .await?;
-            let mut tx = state.db.begin().await?;
-            crate::db::no_statement_limit(&mut tx).await?;
+            let mut tx = crate::db::purge::begin(&state.db, crate::db::purge::Long::Purge).await?;
             sqlx::query("UPDATE users SET password_hash = password_hash WHERE username = $1")
                 .bind(key)
                 .execute(&mut *tx)

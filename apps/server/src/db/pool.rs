@@ -59,7 +59,7 @@ impl LightCommits {
 /// read mark, a last-used time, a login attempt count): on Postgres its commit does not wait
 /// for the disk, unless `DATABASE_LIGHT_COMMITS=sync`. Never for messages, moderation,
 /// accounts, settings or anything audited.
-pub async fn light(db: &Db, tx: &mut AnyConnection) -> sqlx::Result<()> {
+pub(in crate::db) async fn light(db: &Db, tx: &mut AnyConnection) -> sqlx::Result<()> {
     let sync = SYNC_LIGHT
         .lock()
         .is_ok_and(|sync| sync.contains(&pool_key(db)));
@@ -658,7 +658,7 @@ async fn open_reader(url: &str, max: u32, acquire_timeout_secs: u64) -> anyhow::
 
 /// Lifts `DATABASE_STATEMENT_TIMEOUT_SECS` for the transaction `tx`: the schema init, purges,
 /// sweeps and bulk delete batches may run longer than a request. Does nothing on SQLite.
-pub async fn no_statement_limit(tx: &mut AnyConnection) -> sqlx::Result<()> {
+pub(in crate::db) async fn no_statement_limit(tx: &mut AnyConnection) -> sqlx::Result<()> {
     if tx.backend_name() == "PostgreSQL" {
         sqlx::query("SET LOCAL statement_timeout = 0")
             .execute(&mut *tx)

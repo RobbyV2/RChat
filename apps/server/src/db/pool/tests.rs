@@ -163,76 +163,6 @@ fn the_stored_secrets_are_read_in_one_place() {
     }
 }
 
-/// The name of the function a line declares.
-fn declared(line: &str) -> Option<&str> {
-    let at = line.find("fn ")?;
-    let before = &line[..at];
-    if !before.trim().is_empty()
-        && !before
-            .split_whitespace()
-            .all(|word| word.starts_with("pub") || word == "async" || word == "const")
-    {
-        return None;
-    }
-    let name = &line[at + 3..];
-    Some(&name[..name.find(['(', '<'])?])
-}
-
-/// The (file, function) of every call of `name` outside tests and outside `name` itself.
-fn callers(name: &str) -> Vec<(String, String)> {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    sources(&src, &src, &mut files);
-    assert!(
-        files.len() > 50,
-        "the scan reads the sources: {}",
-        files.len()
-    );
-    let call = format!("{name}(");
-    let mut callers = Vec::new();
-    for (file, code) in &files {
-        let mut function = "";
-        for line in code.lines() {
-            if let Some(declared) = declared(line) {
-                function = declared;
-            }
-            let calls = line.match_indices(&call).any(|(at, _)| {
-                !line[..at]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
-            });
-            if calls && function != name {
-                callers.push((file.clone(), function.to_string()));
-            }
-        }
-    }
-    callers.sort();
-    callers.dedup();
-    callers
-}
-
-fn named(callers: &[(String, String)]) -> Vec<(&str, &str)> {
-    callers
-        .iter()
-        .map(|(file, function)| (file.as_str(), function.as_str()))
-        .collect()
-}
-
-#[test]
-fn only_bookkeeping_uses_light_commits() {
-    assert_eq!(
-        named(&callers("light")),
-        [
-            ("api/auth.rs", "throttle_attempt"),
-            ("api/messages.rs", "read_scope"),
-            ("db/touch.rs", "flush_grant_touches"),
-            ("db/touch.rs", "flush_token_touches"),
-            ("db/touch.rs", "touch_interaction"),
-        ]
-    );
-}
-
 fn limited(secs: u64) -> DbOptions {
     DbOptions {
         limits: Limits {
@@ -366,20 +296,7 @@ async fn statement_limit(conn: &mut AnyConnection) -> String {
 }
 
 #[tokio::test]
-async fn init_purges_and_builds_have_no_statement_limit() {
-    assert_eq!(
-        named(&callers("no_statement_limit")),
-        [
-            ("api/admin.rs", "run_purge"),
-            ("api/audit.rs", "purge_server"),
-            ("api/bulk_delete.rs", "delete_ids"),
-            ("api/bulk_delete.rs", "step"),
-            ("api/reports/store.rs", "purge_server"),
-            ("db/pool.rs", "open_with"),
-            ("db/sweep.rs", "delete_batched"),
-            ("db/sweep.rs", "purge_messages"),
-        ]
-    );
+async fn a_long_transaction_runs_without_the_statement_limit() {
     assert!(include_str!("../indexes.rs").contains("\"SET statement_timeout = 0\""));
     let Some(pg) = pg_temp("no_statement_limit").await else {
         return;

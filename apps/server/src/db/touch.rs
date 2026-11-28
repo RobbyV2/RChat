@@ -33,6 +33,72 @@ fn recently_touched(db: &Db, server: &str, username: &str) -> bool {
 
 /// Forgets what this process noted about `db`, when its server stops: its recent interactions
 /// and the grant uses still queued. Another database may open at the same address.
+/// Counts one login or recovery attempt under each of `rows` on `day` at `t`, in one light
+/// transaction committed only when every row had no attempt in the last 3 seconds. Whether it
+/// was admitted, and whether a row passed 1000 attempts today.
+pub(crate) async fn count_attempts(
+    db: &Db,
+    rows: &[impl AsRef<str>],
+    day: &str,
+    t: i64,
+) -> sqlx::Result<(bool, bool)> {
+    let mut tx = db.begin().await?;
+    light(db, &mut tx).await?;
+    let (mut admitted, mut locked) = (true, false);
+    for row in rows {
+        let counted = sqlx::query(
+            "INSERT INTO login_attempts(username, day, count, last_at) VALUES($1, $2, 1, $3) ON CONFLICT(username) DO UPDATE SET count = CASE WHEN login_attempts.day = excluded.day THEN login_attempts.count + 1 ELSE 1 END, day = excluded.day, last_at = excluded.last_at WHERE login_attempts.day <> excluded.day OR excluded.last_at - login_attempts.last_at >= 3 RETURNING count",
+        )
+        .bind(row.as_ref())
+        .bind(day)
+        .bind(t)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let count: i64 = match &counted {
+            Some(r) => sqlx::Row::try_get(r, 0)?,
+            None => sqlx::Row::try_get(
+                &sqlx::query("SELECT count FROM login_attempts WHERE username = $1")
+                    .bind(row.as_ref())
+                    .fetch_one(&mut *tx)
+                    .await?,
+                0,
+            )?,
+        };
+        admitted &= counted.is_some();
+        locked |= count > 1000;
+    }
+    match admitted {
+        true => tx.commit().await?,
+        false => tx.rollback().await?,
+    }
+    Ok((admitted, locked))
+}
+
+/// Moves the read mark of `username` in `scope` to `last_read` unless it is past it already, in
+/// a light transaction. The stored mark.
+pub(crate) async fn store_read(
+    db: &Db,
+    username: &str,
+    scope: &str,
+    last_read: i64,
+) -> sqlx::Result<i64> {
+    let mut tx = db.begin().await?;
+    light(db, &mut tx).await?;
+    let stored = sqlx::Row::try_get(
+        &sqlx::query(
+            "INSERT INTO read_state(username, scope, last_read) VALUES($1, $2, $3) ON CONFLICT(username, scope) DO UPDATE SET last_read = CASE WHEN excluded.last_read > read_state.last_read THEN excluded.last_read ELSE read_state.last_read END RETURNING last_read",
+        )
+        .bind(username)
+        .bind(scope)
+        .bind(last_read)
+        .fetch_one(&mut *tx)
+        .await?,
+        0,
+    )?;
+    tx.commit().await?;
+    Ok(stored)
+}
+
 pub fn forget(db: &Db) {
     let key = pool_key(db);
     if let Ok(mut touched) = TOUCHED.lock() {

@@ -5,12 +5,13 @@ pub(crate) mod content;
 mod indexes;
 mod migrate;
 mod pool;
+pub(crate) mod purge;
 pub(crate) mod replica;
 mod schema;
 mod secrets;
 pub(crate) mod status;
 mod sweep;
-mod touch;
+pub(crate) mod touch;
 
 use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
@@ -32,8 +33,8 @@ pub(crate) use pool::temp_db_path;
 pub(crate) use pool::writer;
 pub use pool::{
     ConnectionBudget, Db, DbOptions, LightCommits, close, connection_budget, default_pool,
-    has_accounts, is_sqlite, light, no_statement_limit, open, open_with, opened_limits, reader,
-    ring, sqlite_file, stored_schema_version, take_config_start, writer_connections,
+    has_accounts, is_sqlite, open, open_with, opened_limits, reader, ring, sqlite_file,
+    stored_schema_version, take_config_start, writer_connections,
 };
 #[cfg(test)]
 pub(crate) use pool::{
