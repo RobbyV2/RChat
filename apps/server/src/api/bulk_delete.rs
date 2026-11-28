@@ -424,10 +424,7 @@ fn audit_entry(
     total: i64,
     scope: &str,
 ) -> audit::Entry {
-    let actor = match tally.staff {
-        true => audit::Actor::Staff,
-        false => audit::Actor::User(username.to_string()),
-    };
+    let actor = audit::Actor::recorded(username, tally.staff);
     let (authors, more) = tally.details();
     let mut details = audit::Details::new()
         .channel(&place.channel)
@@ -482,7 +479,7 @@ async fn pick(
     tally: &mut Tally,
 ) -> Result<Picked, ApiError> {
     let audit = moderated(db, id, message, user, true).await?;
-    if let Some((_, audit::Actor::Staff, _)) = &audit {
+    if audit.as_ref().is_some_and(|(_, actor, _)| actor.is_staff()) {
         tally.staff = true;
     }
     Ok(Picked {

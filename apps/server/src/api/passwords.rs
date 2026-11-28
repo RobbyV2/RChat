@@ -574,10 +574,7 @@ pub(crate) async fn create_password(
     };
     rare::take(&state, Rare::ServerPassword, Some(&user))?;
     let actor = right.actor().clone();
-    let created_by = match &actor {
-        Actor::Staff => None,
-        Actor::User(name) => Some(name.clone()),
-    };
+    let created_by = actor.named().map(str::to_string);
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
     let sql = format!(
@@ -862,10 +859,7 @@ pub(crate) async fn make_standing_invite(
         .await?
         .actor()
         .clone();
-    let created_by = match &actor {
-        Actor::Staff => None,
-        Actor::User(name) => Some(name.clone()),
-    };
+    let created_by = actor.named().map(str::to_string);
     let t = state.clock.unix();
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;

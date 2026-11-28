@@ -5,9 +5,7 @@ use serde_json::{Value, json};
 use sqlx::Row;
 
 use crate::api::access::perms::Perm;
-use crate::api::audit::{
-    self, Action, Actor, Entry, REASON_INVALID, REASON_TOO_LONG, parse_reason,
-};
+use crate::api::audit::{self, Action, Entry, REASON_INVALID, REASON_TOO_LONG, parse_reason};
 use crate::api::test_util::{done, temp_state};
 use crate::config::{AppConfig, Roles};
 use crate::db::Db;
@@ -308,7 +306,11 @@ async fn audit_entries_keep_the_reason_a_request_gives() {
         Some("hello".to_string()),
         audit::record(
             &mut tx,
-            Entry::new("club", &Actor::User("bob".to_string()), Action::MemberJoin),
+            Entry::new(
+                "club",
+                &crate::api::audit::Actor::test_user("bob"),
+                Action::MemberJoin,
+            ),
         ),
     )
     .await

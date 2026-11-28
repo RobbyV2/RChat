@@ -314,25 +314,65 @@ impl Action {
     }
 }
 
-/// Who did it. Site admins acting through their instance powers are `Staff` and never named.
+/// Who did it. Site admins acting through their instance powers are the unnamed staff. Only
+/// the code that decides an action makes one: the gate (`Actor::of` takes its `Decided`), the
+/// site admin's `Staff` handle, a member's own act, and a job's stored decision.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Actor {
+pub struct Actor(Who);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Who {
     User(String),
     Staff,
 }
 
 impl Actor {
-    pub fn of(user: &crate::db::User, staff: bool) -> Actor {
+    pub fn of(user: &crate::db::User, staff: bool, _: &crate::api::access::Decided) -> Actor {
         match staff {
-            true => Actor::Staff,
-            false => Actor::User(user.username.clone()),
+            true => Actor(Who::Staff),
+            false => Actor(Who::User(user.username.clone())),
         }
+    }
+
+    /// The site admin acting through instance powers.
+    pub fn staff(_: crate::db::Staff<'_>) -> Actor {
+        Actor(Who::Staff)
+    }
+
+    /// A job's actor as its row stored it when the request that started it was decided.
+    pub fn recorded(username: &str, staff: bool) -> Actor {
+        match staff {
+            true => Actor(Who::Staff),
+            false => Actor(Who::User(username.to_string())),
+        }
+    }
+
+    /// The name the entry shows, `None` for the unnamed staff.
+    pub fn named(&self) -> Option<&str> {
+        match &self.0 {
+            Who::User(name) => Some(name),
+            Who::Staff => None,
+        }
+    }
+
+    pub fn is_staff(&self) -> bool {
+        self.0 == Who::Staff
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_user(name: &str) -> Actor {
+        Actor(Who::User(name.to_string()))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_staff() -> Actor {
+        Actor(Who::Staff)
     }
 
     /// `Staff` when the action only passed through instance powers.
     pub fn staff_if(self, bypassed: bool) -> Actor {
         match bypassed {
-            true => Actor::Staff,
+            true => Actor(Who::Staff),
             false => self,
         }
     }
@@ -647,9 +687,9 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         Some(Target { kind, id, name }) => (Some(kind), id, name),
         None => (None, None, None),
     };
-    let (actor, staff) = match actor {
-        Actor::User(name) => (Some(name), 0i64),
-        Actor::Staff => (None, 1),
+    let (actor, staff) = match &actor.0 {
+        Who::User(name) => (Some(name), 0i64),
+        Who::Staff => (None, 1),
     };
     let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id")
         .bind(server)
@@ -680,7 +720,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
 /// `entry`, for an action that is logged as it goes, keeping the reason it was written with. The
 /// actor only ever turns into Staff, so a name `forget_user` removed never comes back.
 pub(crate) async fn rewrite(conn: &mut AnyConnection, id: i64, entry: Entry) -> sqlx::Result<()> {
-    let staff = i64::from(matches!(entry.actor, Actor::Staff));
+    let staff = i64::from(entry.actor.is_staff());
     let mut map = entry.details.map;
     if !map.contains_key("reason")
         && entry.action.takes_reason()
@@ -1162,6 +1202,19 @@ mod tests {
     use serde::de::DeserializeOwned;
 
     use super::*;
+
+    #[test]
+    fn actors_name_only_who_acted_as_themselves() {
+        let root = crate::api::test_util::mem_user("root", true);
+        let staff = Actor::staff(root.staff().expect("staff"));
+        assert!(staff.is_staff());
+        assert_eq!(staff.named(), None);
+        let bob = Actor::recorded("bob", false);
+        assert_eq!((bob.is_staff(), bob.named()), (false, Some("bob")));
+        assert_eq!(bob.clone().staff_if(true), Actor::recorded("bob", true));
+        assert_eq!(bob.clone().staff_if(false), bob);
+        assert_eq!(Actor::recorded("root", true).named(), None);
+    }
     use crate::api::access::perms::Perm;
     use crate::api::categories::{
         create_category, delete_category, layout_version, rename_category, reorder_layout,
@@ -1764,12 +1817,8 @@ mod tests {
             .expect("delete");
         record(
             &mut tx,
-            Entry::new(
-                "club",
-                &Actor::User("alice".to_string()),
-                Action::MemberKick,
-            )
-            .target(Target::user("bob")),
+            Entry::new("club", &Actor::test_user("alice"), Action::MemberKick)
+                .target(Target::user("bob")),
         )
         .await
         .expect("record");
@@ -1940,8 +1989,8 @@ mod tests {
         let (state, path, general) = club("audit_filters").await;
         let db = &state.db;
         let mut conn = db.acquire().await.expect("conn");
-        let alice = Actor::User("alice".to_string());
-        let bob = Actor::User("bob".to_string());
+        let alice = Actor::test_user("alice");
+        let bob = Actor::test_user("bob");
         for i in 0..60i64 {
             let (actor, action) = match i % 3 {
                 0 => (&alice, Action::MemberKick),
@@ -2089,7 +2138,7 @@ mod tests {
         let secret = id_of(db, "INSERT INTO channels(server, name, created_at, restrict_view) VALUES('club', 'secret', 0, 1) RETURNING id").await;
         let hidden = channel_ref(db, secret).await.expect("q").expect("secret");
         let open = channel_ref(db, general).await.expect("q").expect("general");
-        let alice = Actor::User("alice".to_string());
+        let alice = Actor::test_user("alice");
         let mut conn = db.acquire().await.expect("conn");
         for i in 0..60 {
             let named = ChannelRef {

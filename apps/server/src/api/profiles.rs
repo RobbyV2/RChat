@@ -708,12 +708,11 @@ async fn own(state: &AppState, user: &User, name: &str) -> Result<(User, ServerA
     Ok((opened(&state.db, &user).await?, access))
 }
 
-/// Applies `change` to the stored profile of `user` in `key` as it is under the membership row
+/// Applies `change` to the stored profile of the member of `right` as it is under the membership row
 /// lock, refused while a moderator's lock runs, logs a name change and tells the server.
 async fn save(
     state: &AppState,
     right: &ProfileRight,
-    user: &User,
     change: impl FnOnce(Stored) -> Stored,
 ) -> Result<Stored, ApiError> {
     let (key, username) = (right.server(), right.username());
@@ -728,17 +727,13 @@ async fn save(
     if before.look.name != next.look.name {
         audit::record(
             &mut tx,
-            Entry::new(
-                key,
-                &audit::Actor::of(user, false),
-                audit::Action::MemberProfileName,
-            )
-            .target(Target::user(username))
-            .details(
-                Details::new()
-                    .set("old", before.look.name.clone())
-                    .set("new", next.look.name.clone()),
-            ),
+            Entry::new(key, &right.actor(), audit::Action::MemberProfileName)
+                .target(Target::user(username))
+                .details(
+                    Details::new()
+                        .set("old", before.look.name.clone())
+                        .set("new", next.look.name.clone()),
+                ),
         )
         .await?;
     }
@@ -868,7 +863,7 @@ pub(crate) async fn patch_profile(
         }
         None => None,
     };
-    let saved = save(&state, &right, &user, |mut next| {
+    let saved = save(&state, &right, |mut next| {
         if let Some(name) = new_name {
             next.look.name = name;
         }
@@ -920,7 +915,7 @@ pub(crate) async fn delete_profile(
     let (user, access) = own(&state, &user, &name).await?;
     let right = access.change_profile(&state.db).await?;
     let key = access.name().to_string();
-    let saved = save(&state, &right, &user, |_| Stored::default()).await?;
+    let saved = save(&state, &right, |_| Stored::default()).await?;
     Ok(Json(answer(
         &user,
         saved,
@@ -934,11 +929,10 @@ pub(crate) async fn delete_profile(
 async fn set_picture(
     state: &AppState,
     right: &ProfileRight,
-    user: &User,
     id: Option<String>,
 ) -> Result<Stored, ApiError> {
     let mut replaced = None;
-    let saved = save(state, right, user, |mut next| {
+    let saved = save(state, right, |mut next| {
         replaced = std::mem::replace(&mut next.look.avatar_image, id.clone());
         next
     })
@@ -1003,7 +997,7 @@ pub(crate) async fn put_profile_avatar(
     let id = crate::api::avatars::store(&state.db, &mut tx, &user.username, Some(&key), &picture)
         .await?;
     tx.commit().await?;
-    let saved = set_picture(&state, &right, &user, Some(id)).await?;
+    let saved = set_picture(&state, &right, Some(id)).await?;
     Ok(Json(answer(
         &user,
         saved,
@@ -1040,7 +1034,7 @@ pub(crate) async fn delete_profile_avatar(
     let (user, access) = own(&state, &user, &name).await?;
     let right = access.change_profile(&state.db).await?;
     let key = access.name().to_string();
-    let saved = set_picture(&state, &right, &user, None).await?;
+    let saved = set_picture(&state, &right, None).await?;
     Ok(Json(answer(
         &user,
         saved,
@@ -2373,15 +2367,10 @@ mod tests {
         reset_in(state, "carol", "bob", json!({"fields": ["bio"]}))
             .await
             .unwrap_or_else(|e| panic!("reset: {}", e.1));
-        let saved = save(
-            state,
-            &right(state, "club", &bob).await,
-            &bob,
-            |mut next| {
-                next.banner_color = Some("#000000".to_string());
-                next
-            },
-        )
+        let saved = save(state, &right(state, "club", &bob).await, |mut next| {
+            next.banner_color = Some("#000000".to_string());
+            next
+        })
         .await
         .unwrap_or_else(|e| panic!("save: {}", e.1));
         assert_eq!(
@@ -2399,22 +2388,17 @@ mod tests {
         )
         .await
         .unwrap_or_else(|e| panic!("lock: {}", e.1));
-        let res = save(
-            state,
-            &right(state, "club", &bob).await,
-            &bob,
-            |mut next| {
-                next.look.name = seen.look.name.clone();
-                next.bio = Some("new".to_string());
-                next
-            },
-        )
+        let res = save(state, &right(state, "club", &bob).await, |mut next| {
+            next.look.name = seen.look.name.clone();
+            next.bio = Some("new".to_string());
+            next
+        })
         .await;
         assert_eq!(
             refusal(res),
             (403, "A moderator locked your server profile".to_string())
         );
-        let res = save(state, &right(state, "club", &bob).await, &bob, |_| {
+        let res = save(state, &right(state, "club", &bob).await, |_| {
             Stored::default()
         })
         .await;
@@ -2474,7 +2458,7 @@ mod tests {
                 .expect("open")
                 .is_none()
         );
-        let res = save(state, &held, &mem_user("bob", false), |mut next| {
+        let res = save(state, &held, |mut next| {
             next.bio = Some("still here".to_string());
             next
         })

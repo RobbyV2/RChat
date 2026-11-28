@@ -60,6 +60,9 @@ pub const NOT_FOUND: &str = "Not found";
 /// The gate's decision that the caller gets a reason-less denial. Only this module makes one.
 pub struct Denial(());
 
+/// The gate's decision of who an action is logged as. Only this module makes one.
+pub struct Decided(());
+
 pub const BANNED: &str = "You are banned from this server";
 pub const TIMED_OUT: &str = "You are timed out in this server";
 
@@ -116,6 +119,11 @@ pub struct ProfileRight {
 impl ProfileRight {
     pub fn server(&self) -> &str {
         &self.server
+    }
+
+    /// The member, named, for their own change.
+    pub fn actor(&self) -> Actor {
+        Actor::recorded(&self.username, false)
     }
 
     pub fn username(&self) -> &str {
@@ -1175,21 +1183,27 @@ impl ServerAccess {
         perm: Perm,
     ) -> Result<Actor, ApiError> {
         let Some(user) = &self.user else {
-            return Ok(Actor::Staff);
+            return Ok(Actor::recorded("", true));
         };
         let staff = self.via == Via::Staff
             || (user.staff().is_some()
                 && self.member_perms(db, &user.username).await? & perm as i64 == 0);
-        Ok(Actor::of(user, staff))
+        Ok(Actor::of(user, staff, &Decided(())))
     }
 
     /// Who an action on a channel's messages is logged as: the viewer, or the unnamed instance
     /// staff when a site admin acts as staff or the action `bypassed` what their membership
     /// allows in that channel.
+    /// `username` named for their own act in this server (joining, giving up their own role),
+    /// where instance powers play no part.
+    pub fn own_act(&self, username: &str) -> Actor {
+        Actor::recorded(username, false)
+    }
+
     pub fn channel_actor(&self, bypassed: bool) -> Actor {
         match &self.user {
-            Some(user) => Actor::of(user, self.via == Via::Staff || bypassed),
-            None => Actor::Staff,
+            Some(user) => Actor::of(user, self.via == Via::Staff || bypassed, &Decided(())),
+            None => Actor::recorded("", true),
         }
     }
 
@@ -3352,10 +3366,7 @@ impl ReportScope {
     /// Who an action in this scope is logged as in the server's audit log: the viewer, or the
     /// unnamed instance staff.
     pub fn actor(&self) -> Actor {
-        match self.staff {
-            true => Actor::Staff,
-            false => Actor::User(self.viewer.clone()),
-        }
+        Actor::recorded(&self.viewer, self.staff)
     }
 
     /// Whether `username` (lowercase) can be given a report of this scope to handle: for a

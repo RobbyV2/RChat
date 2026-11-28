@@ -22,7 +22,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::perms::Perm;
 use crate::api::access::{
-    Proof, ResolvedChannel, ServerAccess, Via, denied, plain_member_perms, resolve_channel,
+    Proof, ResolvedChannel, ServerAccess, denied, plain_member_perms, resolve_channel,
     resolve_message, resolve_server, timed_out_error, webhook_channel,
 };
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
@@ -429,8 +429,7 @@ async fn manager(state: &AppState, user: &User, name: &str) -> Result<ServerAcce
 /// is the unnamed staff.
 async fn manager_actor(db: &Db, access: &ServerAccess, user: &User) -> Result<Actor, ApiError> {
     let plain = plain_member_perms(db, access.name(), &user.username).await?;
-    let staff = access.via() == Via::Staff || (user.staff().is_some() && plain & MANAGE_BITS == 0);
-    Ok(Actor::of(user, staff))
+    Ok(access.channel_actor(user.staff().is_some() && plain & MANAGE_BITS == 0))
 }
 
 /// A change by someone other than a hook's owner that sets what it can receive or do makes
@@ -828,9 +827,9 @@ pub(crate) async fn reset_token(
     let (hook, _) = managed_hook(db, &access, &user, id).await?;
     rare::take(&state, Rare::Webhook, Some(&user))?;
     let actor = manager_actor(db, &access, &user).await?;
-    let owner = match actor {
-        Actor::Staff => None,
-        Actor::User(_) => takeover(db, &access, &user, hook.creator.as_deref()).await?,
+    let owner = match actor.is_staff() {
+        true => None,
+        false => takeover(db, &access, &user, hook.creator.as_deref()).await?,
     };
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);

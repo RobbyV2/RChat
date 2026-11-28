@@ -3255,13 +3255,9 @@ pub(crate) async fn insert_member_locked(
         {
             audit::record(
                 tx,
-                Entry::new(
-                    server,
-                    &audit::Actor::User(username.to_string()),
-                    audit::Action::MemberJoin,
-                )
-                .target(Target::with_id(TargetKind::Password, id, label.as_deref()))
-                .details(Details::new().set("kind", crate::api::passwords::kind_word(kind))),
+                Entry::new(server, &access.own_act(username), audit::Action::MemberJoin)
+                    .target(Target::with_id(TargetKind::Password, id, label.as_deref()))
+                    .details(Details::new().set("kind", crate::api::passwords::kind_word(kind))),
             )
             .await?;
         }
@@ -3966,10 +3962,7 @@ pub(crate) async fn update_server(
     let storage = match seal {
         Some(on) => {
             let sqlite = crate::db::is_sqlite(&state.db);
-            let author = match &actor {
-                audit::Actor::User(name) => name.as_str(),
-                audit::Actor::Staff => "",
-            };
+            let author = actor.named().unwrap_or("");
             crate::api::seal::set_server(&mut tx, sqlite, &new_key, author, on).await?
         }
         None => crate::api::seal::Switched::Same,
@@ -5517,7 +5510,7 @@ pub(crate) async fn transfer_admin(
     .rows_affected();
     let actor = match revoked {
         0 => actor,
-        _ => audit::Actor::of(&user, false),
+        _ => access.own_act(&user.username),
     };
     audit::record(
         &mut tx,

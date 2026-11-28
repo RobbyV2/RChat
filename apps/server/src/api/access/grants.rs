@@ -320,14 +320,23 @@ mod tests {
                 .map(|g| g.actor().clone())
                 .map_err(|e| e.1)
         };
-        assert_eq!(kick("alice", false).await, Ok(Actor::User("alice".into())));
-        assert_eq!(kick("bob", false).await, Ok(Actor::User("bob".into())));
+        assert_eq!(
+            kick("alice", false).await,
+            Ok(crate::api::audit::Actor::test_user("alice"))
+        );
+        assert_eq!(
+            kick("bob", false).await,
+            Ok(crate::api::audit::Actor::test_user("bob"))
+        );
         assert_eq!(kick("carol", false).await, Err("Missing permission".into()));
         assert_eq!(
             kick("dave", false).await,
             Err(crate::api::access::TIMED_OUT.into())
         );
-        assert_eq!(kick("root", true).await, Ok(Actor::Staff));
+        assert_eq!(
+            kick("root", true).await,
+            Ok(crate::api::audit::Actor::test_staff())
+        );
 
         let alice = mem_user("alice", false);
         let access = resolve_server(db, "club", Some(&alice), &Proof::none())
@@ -337,7 +346,11 @@ mod tests {
         let moderated = granted.moderate(db, "carol").await.expect("below alice");
         assert_eq!(
             (moderated.server(), moderated.target(), moderated.actor()),
-            ("club", "carol", &Actor::User("alice".into()))
+            (
+                "club",
+                "carol",
+                &crate::api::audit::Actor::test_user("alice")
+            )
         );
         let bob = mem_user("bob", false);
         let access = resolve_server(db, "club", Some(&bob), &Proof::none())

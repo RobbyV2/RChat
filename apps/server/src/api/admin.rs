@@ -2237,7 +2237,7 @@ pub(crate) async fn delete_message(
             &mut tx,
             crate::api::audit::message_entry(
                 server,
-                &crate::api::audit::Actor::Staff,
+                &crate::api::audit::Actor::staff(admin.staff()),
                 crate::api::audit::Action::MessageDelete,
                 id,
                 scope.scope().author(),
