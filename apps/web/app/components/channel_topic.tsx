@@ -5,14 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Hash, Volume2 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { charCount } from '../lib/rules'
-import {
-  TOPIC_MAX,
-  cleanTopic,
-  topicAnnouncement,
-  topicError,
-  topicLine,
-  topicParts,
-} from '../lib/topic'
+import { TOPIC_MAX, cleanTopic, topicAnnouncement, topicLine, topicParts } from '../lib/topic'
 import type { Channel } from '../lib/types'
 import { MessageLink } from './markdown_message'
 import { Anchored, CloseButton, fieldCls, FieldError, Masked, useOwnServer } from './ui'
@@ -143,17 +136,16 @@ function TopicWindow({
   )
 }
 
+// The topic of a channel as it is edited: `save` keeps it and gives what went wrong, if anything.
 export function TopicEditor({
-  server,
-  channel,
-  refresh,
+  saved,
+  max = TOPIC_MAX,
+  save: keep,
 }: {
-  server: string
-  channel: Channel
-  refresh?: () => void
+  saved: string
+  max?: number
+  save: (topic: string) => Promise<string | null>
 }) {
-  const saved = channel.topic ?? ''
-  const setChannelTopic = useStore(s => s.setChannelTopic)
   const [text, setText] = useState(saved)
   const [seen, setSeen] = useState(saved)
   if (seen !== saved) {
@@ -166,23 +158,21 @@ export function TopicEditor({
   const id = useId()
 
   const count = charCount(cleanTopic(text))
-  const over = count > TOPIC_MAX
+  const over = count > max
   const changed = cleanTopic(text) !== saved
 
   const save = async () => {
-    const invalid = topicError(text)
-    if (invalid) {
-      setError(invalid)
+    if (over) {
+      setError(`Topic must be at most ${max} characters`)
       return
     }
     setBusy(true)
-    const err = await setChannelTopic(server, channel.id, text)
+    const err = await keep(text)
     setBusy(false)
     setError(err)
     if (err) return
     setDone(true)
     setText(cleanTopic(text))
-    refresh?.()
   }
 
   return (
@@ -218,7 +208,7 @@ export function TopicEditor({
           id={`${id}-count`}
           className={`shrink-0 text-xs tabular-nums ${over ? 'text-error' : 'text-on-surface-variant'}`}
         >
-          {count}/{TOPIC_MAX}
+          {count}/{max}
         </span>
       </Row>
       <Row gap="sm" justify="end">

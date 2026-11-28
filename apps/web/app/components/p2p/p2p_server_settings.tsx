@@ -1,6 +1,6 @@
 'use client'
 import { Name, useNameLabels } from '../name'
-import { p2pName, labelWith, roomName } from '../../lib/names'
+import { p2pName, roomName } from '../../lib/names'
 import { PeerActorTag } from '../view_actor'
 import { withP2pIdentity } from '../../lib/client/p2p_react'
 
@@ -9,16 +9,14 @@ import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 import { useAccount } from '../../lib/client/react'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Clock, Crown, Hash, Lock, Trash2, Volume2 } from 'lucide-react'
+import { Crown } from 'lucide-react'
 import { useMask } from '../../lib/store'
 import { type ServerTab } from '../../lib/p2p/app'
 import { OWNER_TEXT } from '../../lib/p2p/flows'
 import { P } from '../../lib/p2p/state'
-import { fieldMax } from '../../lib/p2p/event_v2'
-import { voiceNotice } from '../../lib/p2p/voice'
 import type { ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
-import { fieldCls, Masked } from '../ui'
+import { Masked } from '../ui'
 import { Row, Stack, Surface } from '../layout'
 import { ServerSettingsPage } from '../server_settings_page'
 import { StorageSettings } from '../storage_settings'
@@ -27,12 +25,9 @@ import { inShell } from '../../lib/platform'
 import { MemberAvatar } from './p2p_badge'
 import { ServerColorsField } from '../server_colors_field'
 import { ServerNotices } from './p2p_server_flows'
-import { SettingSwitch } from '../settings_fields'
 import { PlaceProvider } from '../../lib/place/react'
 import { P2pRoom } from '../../lib/place/place'
 import { ServerProfilesMode } from './p2p_server_profile'
-import { ChannelAccess } from './p2p_server_roles'
-import { slowTitle } from '../../lib/slowmode'
 import {
   UPGRADE_CO_OWNERS,
   UPGRADE_CONFIRM,
@@ -46,11 +41,11 @@ import { relativeTime } from '../../lib/timestamps'
 import type { LogPage } from '../../lib/p2p/server/modlog'
 import { usePermissionRules } from '../use_permission_rules'
 import { time } from '../../lib/platform/time'
-import { Button, IconButton } from '../controls'
+import { Button } from '../controls'
 import { sharedSection } from '../settings_sections'
 import { OverviewSection } from '../overview_section'
 import { MemberSearchSection } from '../member_search_section'
-import { P2pChannelMemberList, P2pMemberListSettings } from './p2p_member_list'
+import { P2pMemberListSettings } from './p2p_member_list'
 
 // Settings of a P2P server. Every change is a signed state event that members check against
 // the server's rules; what someone may not change shows read-only.
@@ -227,207 +222,6 @@ function P2pStorage({ v }: { v: ServerView }) {
   )
 }
 
-function Channels({ v }: { v: ServerView }) {
-  const ownerAccount = useAccount()
-
-  const identity = useP2pApp()!
-  const { p2pServer, p2p } = identity
-
-  const edit = can(v, P.ManageChannels)
-  const me = useP2p(s => s.me)
-  const own = useP2p(s => ownsP2pServer(v, s.me))
-  const say = useNameLabels()
-  const [names, setNames] = useState<Record<string, string>>({})
-  const [topics, setTopics] = useState<Record<string, string>>({})
-  const [fresh, setFresh] = useState('')
-  const [kind, setKind] = useState<'text' | 'voice'>('text')
-  const [open, setOpen] = useState<string | null>(null)
-  const texts = v.channels.filter(c => c.kind === 'text')
-  const shown = v.channels.filter(c => c.kind === 'text' || c.kind === 'voice')
-  const [openCat, setOpenCat] = useState<string | null>(null)
-  return (
-    <Stack gap="md">
-      {edit &&
-        v.categories.map(cat => {
-          const synced = v.channels.filter(c => c.cat === cat.id && c.sync).length
-          return (
-            <Surface
-              key={cat.id}
-              data-p2p-category-row={cat.name}
-              pad="md"
-              gap="sm"
-              tone="base"
-              radius="lg"
-            >
-              <Row gap="md" wrap lineGap="2xs">
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                  <Masked text={cat.name} own={ownsP2pServer(v, me)} />
-                </span>
-                <span className="text-xs text-on-surface-variant">
-                  {synced === 1 ? '1 synced channel' : `${synced} synced channels`}
-                </span>
-                <Button
-                  onClick={() => setOpenCat(openCat === cat.id ? null : cat.id)}
-                  aria-expanded={openCat === cat.id}
-                >
-                  Permissions
-                </Button>
-              </Row>
-              {openCat === cat.id && <ChannelAccess v={v} cat={cat} />}
-            </Surface>
-          )
-        })}
-      {edit && !v.textOnlyChannels && !v.readOnly && (
-        <Note>Text-only channels need an upgraded server. An owner upgrades it in Overview.</Note>
-      )}
-      {shown.map(c => {
-        const voice = c.kind === 'voice'
-        const label = voice ? c.name : `#${c.name}`
-        const name = names[c.id] ?? c.name
-        const topic = topics[c.id] ?? c.topic ?? ''
-        const dirty = (name.trim() && name.trim() !== c.name) || topic !== (c.topic ?? '')
-        return (
-          <Surface
-            key={c.id}
-            data-p2p-channel-row={c.name}
-            pad="md"
-            gap="sm"
-            tone="base"
-            radius="lg"
-          >
-            <Row gap="sm">
-              {voice ? (
-                <Volume2 size={16} className="shrink-0 text-on-surface-variant" />
-              ) : (
-                <Hash size={16} className="shrink-0 text-on-surface-variant" />
-              )}
-              {c.restrict_view && (
-                <span
-                  title="Private channel"
-                  aria-label="Private channel"
-                  role="img"
-                  className="flex shrink-0 text-on-surface-variant"
-                >
-                  <Lock size={14} />
-                </span>
-              )}
-              {!!c.slow && !voice && (
-                <span
-                  title={slowTitle(c.slow)}
-                  aria-label={slowTitle(c.slow)}
-                  role="img"
-                  className="flex shrink-0 text-on-surface-variant"
-                >
-                  <Clock size={14} />
-                </span>
-              )}
-              <input
-                value={name}
-                disabled={!edit}
-                maxLength={p2p.limits().server.nameMax}
-                onChange={e => setNames(n => ({ ...n, [c.id]: e.target.value }))}
-                aria-label={`Name of ${label}`}
-                className={`${fieldCls} min-w-0 flex-1`}
-              />
-              {edit && (voice || texts.length > 1) && (
-                <IconButton
-                  icon={Trash2}
-                  label={labelWith`Delete ${say.covered(label, 'this channel', own)}`}
-                  tone="error"
-                  size="sm"
-                  onClick={() =>
-                    ownerAccount.store.getState().askConfirm({
-                      title: 'Delete Channel',
-                      body: voice
-                        ? `Delete ${c.name}?`
-                        : `Delete #${c.name}? Its messages stay on members' devices but can't be opened.`,
-                      confirm: 'Delete',
-                      action: () => void p2pServer.removeChannel(v.id, c.id),
-                    })
-                  }
-                />
-              )}
-            </Row>
-            <input
-              value={topic}
-              disabled={!edit}
-              maxLength={fieldMax(p2p.limits().display.topic)}
-              onChange={e => setTopics(t => ({ ...t, [c.id]: e.target.value }))}
-              placeholder="Topic"
-              aria-label={`Topic of ${label}`}
-              className={fieldCls}
-            />
-            <Row gap="sm" align="stretch" justify="end" wrap>
-              {edit && (
-                <Button
-                  onClick={() => setOpen(open === c.id ? null : c.id)}
-                  aria-expanded={open === c.id}
-                >
-                  Permissions
-                </Button>
-              )}
-              {edit && dirty && (
-                <Button
-                  onClick={() =>
-                    void p2pServer.editChannel(v.id, c.id, { name: name.trim() || c.name, topic })
-                  }
-                >
-                  Save
-                </Button>
-              )}
-            </Row>
-            {edit && !voice && v.textOnlyChannels && (
-              <SettingSwitch
-                label="Text-only channel"
-                hint="Allow messages and links. Block files and rich forwards."
-                value={c.text_only === true}
-                onChange={value => void p2pServer.editChannel(v.id, c.id, { text_only: value })}
-              />
-            )}
-            <P2pChannelMemberList v={v} c={c} />
-            {edit && open === c.id && <ChannelAccess v={v} c={c} />}
-          </Surface>
-        )
-      })}
-      {edit ? (
-        <Row gap="sm" align="stretch">
-          <select
-            value={kind}
-            onChange={e => setKind(e.target.value === 'voice' ? 'voice' : 'text')}
-            aria-label="New channel type"
-            className={fieldCls}
-          >
-            <option value="text">Text</option>
-            <option value="voice">Voice</option>
-          </select>
-          <input
-            value={fresh}
-            maxLength={p2p.limits().server.nameMax}
-            onChange={e => setFresh(e.target.value)}
-            placeholder="new-channel"
-            aria-label="New channel name"
-            className={`${fieldCls} min-w-0 flex-1`}
-          />
-          <Button
-            variant="filled"
-            size="md"
-            disabled={!fresh.trim()}
-            onClick={() => {
-              void p2pServer.addChannel(v.id, fresh, kind)
-              setFresh('')
-            }}
-          >
-            Add channel
-          </Button>
-        </Row>
-      ) : (
-        <Note>Only members with Manage channels can change channels.</Note>
-      )}
-      <Note>{voiceNotice(p2p.limits().voice)}</Note>
-    </Stack>
-  )
-}
-
 // The server's moderation log: who changed what, to whom, why, and what changed, newest first.
 function ModerationLog({ v }: { v: ServerView }) {
   const identity = useP2pApp()!
@@ -556,7 +350,6 @@ function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string })
       {sharedSection(place, tab) ?? (
         <>
           {tab === 'overview' && <Overview key={v.name} v={v} />}
-          {tab === 'channels' && <Channels v={v} />}
           {tab === 'members' && <MemberSearchSection place={place} />}
           {tab === 'modlog' && <ModerationLog v={v} />}
         </>

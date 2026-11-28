@@ -22,7 +22,6 @@ import {
   type ConfirmRequest,
 } from '../lib/store'
 import {
-  NAME_MAX,
   PERM_ITEMS,
   adminMask,
   canGrant,
@@ -36,10 +35,9 @@ import {
 } from '../lib/rules'
 import { goingPublic, protectedDetail, publicDetail } from '../lib/joining'
 import { readableNow, type PublicRead } from '../lib/public_reading'
-import { enterKey } from '../lib/keys'
 import { hasBit } from '../lib/perms'
 import { ALL_PERMS, Perm, hasPerm } from '../lib/types'
-import type { Category, Channel, ConfirmChoice, Member, ServerDetail } from '../lib/types'
+import type { Channel, ConfirmChoice, Member, ServerDetail } from '../lib/types'
 import { UserAvatar } from './user_avatar'
 import { PermChecks, SlowmodeField } from './settings_fields'
 import { passwordName } from './server_access'
@@ -71,32 +69,6 @@ function LockedNote() {
   )
 }
 
-function CategoryControls({
-  server,
-  category,
-  synced,
-}: {
-  server: string
-  category: Category
-  synced: number
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Surface data-category={category.id} pad="sm" gap="xs" tone="plain" radius="lg">
-      <Row gap="md" wrap>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{category.name}</span>
-        <span className="text-xs text-on-surface-variant">
-          {synced === 1 ? '1 synced channel' : `${synced} synced channels`}
-        </span>
-        <Button onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? 'Hide permissions' : 'Permissions'}
-        </Button>
-      </Row>
-      {open && <HostedRules server={server} target={{ category }} />}
-    </Surface>
-  )
-}
-
 function ChannelSlowmode({ channel, refresh }: { channel: Channel; refresh?: () => void }) {
   const {
     lifetime: { inSession },
@@ -107,37 +79,6 @@ function ChannelSlowmode({ channel, refresh }: { channel: Channel; refresh?: () 
       current={channel.slowmode_seconds}
       onApply={n => void setSlowmode(channel.id, n).then(inSession(() => refresh?.()))}
     />
-  )
-}
-
-function CategoryCreator({ server }: { server: string }) {
-  const createCategory = useStore(s => s.createCategory)
-  const [name, setName] = useState('')
-  const trimmed = name.trim()
-  const create = () => {
-    if (!trimmed) return
-    setName('')
-    void createCategory(server, trimmed)
-  }
-  return (
-    <Surface pad="sm" tone="plain" radius="none">
-      <Row gap="sm" wrap>
-        <input
-          value={name}
-          maxLength={NAME_MAX}
-          onChange={e => setName(e.target.value)}
-          onKeyDown={e => {
-            if (enterKey(e)) create()
-          }}
-          placeholder="Category name"
-          aria-label="Category name"
-          className={`${fieldCls} min-w-40 flex-1`}
-        />
-        <Button onClick={create} disabled={!trimmed}>
-          Create category
-        </Button>
-      </Row>
-    </Surface>
   )
 }
 
@@ -223,7 +164,16 @@ export function ChannelControls({
         </Button>
         <Button onClick={() => setOpen(!open)}>{open ? 'Hide permissions' : 'Permissions'}</Button>
       </Row>
-      {topicOpen && <TopicEditor server={server} channel={channel} refresh={refresh} />}
+      {topicOpen && (
+        <TopicEditor
+          saved={channel.topic ?? ''}
+          save={async text => {
+            const err = await store.getState().setChannelTopic(server, channel.id, text)
+            if (err === null) refresh?.()
+            return err
+          }}
+        />
+      )}
       {open && <HostedRules server={server} target={{ channel }} refresh={refresh} />}
     </Surface>
   )
@@ -714,22 +664,6 @@ function Settings({ server, section }: { server: string; section: ServerSettings
     widgets: () => <WidgetSettings server={server} channels={detail.channels} />,
     uploads: () => <ServerUploadExpiry server={server} />,
     profiles: () => <ServerProfilesSetting server={server} />,
-    channels: () => (
-      <>
-        <CategoryCreator server={server} />
-        {(detail.categories ?? []).map(cat => (
-          <CategoryControls
-            key={cat.id}
-            server={server}
-            category={cat}
-            synced={detail.channels.filter(c => c.category_id === cat.id && c.perm_sync).length}
-          />
-        ))}
-        {detail.channels.map(c => (
-          <ChannelControls key={c.id} server={server} channel={c} />
-        ))}
-      </>
-    ),
     members: () => (
       <>
         {canAdmin && (

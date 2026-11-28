@@ -50,6 +50,7 @@ import { home, pinEmptyBook } from './home_instance'
 import { P2pOffSection, P2pSection } from '../../components/p2p/p2p_settings'
 import type { Fwd } from '../p2p/content'
 import { rowActs } from '../place/row_acts'
+import { channelSettings } from '../place/channel_settings'
 import { featureAt, isUnsupported } from '../place/feature'
 import { P2pDm, P2pRoom } from '../place/place'
 import { shownOf } from '../place/shown'
@@ -1524,7 +1525,10 @@ describe('this device’s limits in server forms', () => {
       put.limits({ ...LOCAL, display: { ...LOCAL.display, ...display } })
       return [
         maxOf(render(<ServerInviteDialog room={SRV} />), 'For the book club'),
-        maxOf(render(<ServerSettingsDialog room={SRV} tab="channels" />), 'Topic'),
+        (() => {
+          const here = featureAt(channelSettings, P2pRoom.open(peerApp, SRV))
+          return isUnsupported(here) ? 0 : here.state.get().topicMax
+        })(),
       ]
     }
     try {
