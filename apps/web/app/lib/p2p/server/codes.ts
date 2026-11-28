@@ -442,17 +442,35 @@ const kdfOf = (pw: Record<string, unknown> | null) => {
   return { salt: pw.salt as string, m: pw.m as number, t: pw.t as number, p: pw.p as number }
 }
 
-// Wrong passwords for one room from one identity: after `WRONG_MAX` within `WRONG_MS`, every try
-// is refused until the window passes, whatever the session.
+// Wrong passwords: after `WRONG_MAX` from one identity, or `ROOM_WRONG_MAX` from anyone, for one
+// room within `WRONG_MS`, tries are refused until the window passes, whatever the session. At
+// most `WRONG_KEYS` are remembered; the oldest go first.
 const WRONG_MAX = 5
+const ROOM_WRONG_MAX = 30
 const WRONG_MS = 15 * 60_000
+const WRONG_KEYS = 2000
 const wrongTries = new Map<string, number[]>()
 
-const locked = (key: string, now: number) => {
+const recentTries = (key: string, now: number) => {
   const recent = (wrongTries.get(key) ?? []).filter(t => t > now - WRONG_MS)
   if (recent.length) wrongTries.set(key, recent)
   else wrongTries.delete(key)
-  return recent.length >= WRONG_MAX
+  return recent.length
+}
+
+const locked = (room: string, ik: string, now: number) =>
+  recentTries(`${room}\n${ik}`, now) >= WRONG_MAX || recentTries(`${room}\n`, now) >= ROOM_WRONG_MAX
+
+const noteWrong = (room: string, ik: string, now: number) => {
+  for (const key of [`${room}\n${ik}`, `${room}\n`]) {
+    const kept = [...(wrongTries.get(key) ?? []), now].slice(-ROOM_WRONG_MAX)
+    wrongTries.delete(key)
+    wrongTries.set(key, kept)
+  }
+  for (const key of wrongTries.keys()) {
+    if (wrongTries.size <= WRONG_KEYS) break
+    wrongTries.delete(key)
+  }
 }
 
 // Someone comes with the room's link (`gjoin {room, pw?}`): we let them in by our own reading
@@ -481,10 +499,9 @@ export async function onJoin(cx: ServerCtx, m: Message, s: Session) {
   if (n > cx.local.server.redeems) return s.strike(volume('join'))
   if (!joinAdmits(join.mode, key ? 'password' : 'none'))
     return answer(false, join.mode === 'closed' ? 'closed' : 'unknown')
-  const tries = `${room}\n${r.ik}`
-  if (key && locked(tries, cx.clock.now())) return answer(false, 'busy')
+  if (key && locked(room, r.ik, cx.clock.now())) return answer(false, 'busy')
   if (key && (!join.pw || !keyMatches(key, join.pw))) {
-    wrongTries.set(tries, [...(wrongTries.get(tries) ?? []), cx.clock.now()])
+    noteWrong(room, r.ik, cx.clock.now())
     return answer(false, 'wrong')
   }
   const cur = membershipOf(st, r.ik)
