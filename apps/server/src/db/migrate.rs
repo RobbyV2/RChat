@@ -364,7 +364,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 77: image placeholders of uploads (`media.thumbhash`, `width`, `height`).
 /// 78: the Ban permission, given to everyone who holds Kick (admin masks, roles and stored
 /// @everyone permissions).
-pub const SCHEMA_VERSION: i64 = 78;
+/// 79: the Create invites permission, given to everyone who holds Manage invites.
+pub const SCHEMA_VERSION: i64 = 79;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -403,6 +404,8 @@ pub(super) const PICTURE_LINKS_VERSION: i64 = 76;
 pub(super) const PLACEHOLDERS_VERSION: i64 = 77;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
+/// The schema version whose init gives Create invites to every holder of Manage invites.
+pub(super) const CREATE_INVITES_VERSION: i64 = 79;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
 pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 26] {
@@ -848,6 +851,9 @@ pub(super) async fn init_schema(
     if version < BAN_MEMBERS_VERSION {
         grant_ban_members(conn).await?;
     }
+    if version < CREATE_INVITES_VERSION {
+        grant_create_invites(conn).await?;
+    }
     if stored_setting(conn, BUILTIN_STATE).await?.is_none() {
         let t = now();
         sqlx::query("INSERT INTO servers(name, display_name, creator, created_at, roles_order_confirmed) VALUES('rchat', 'RChat', NULL, $1, 1) ON CONFLICT(name) DO NOTHING")
@@ -975,7 +981,19 @@ async fn grant_change_profile(conn: &mut AnyConnection) -> anyhow::Result<()> {
 /// Kick, so everyone who could ban before still can. An admin with every permission (`perms` 0)
 /// holds it already.
 async fn grant_ban_members(conn: &mut AnyConnection) -> anyhow::Result<()> {
-    let (ban, kick) = (Perm::BanMembers as i64, Perm::Kick as i64);
+    grant_with(conn, Perm::BanMembers, Perm::Kick).await
+}
+
+/// Gives Create invites to every admin permission set, role and stored @everyone permission set
+/// that holds Manage invites, which makes every kind of invite.
+async fn grant_create_invites(conn: &mut AnyConnection) -> anyhow::Result<()> {
+    grant_with(conn, Perm::CreateInvites, Perm::ManageInvites).await
+}
+
+/// Gives `bit` to every admin permission set (but every permission, `perms` 0), role and stored
+/// @everyone permission set that holds `holders`.
+async fn grant_with(conn: &mut AnyConnection, bit: Perm, holders: Perm) -> anyhow::Result<()> {
+    let (given, held) = (bit as i64, holders as i64);
     for (sql, who) in [
         (
             "UPDATE members SET perms = perms | $1 WHERE is_admin <> 0 AND perms <> 0 AND (perms & $2) <> 0 AND (perms & $1) = 0",
@@ -991,13 +1009,17 @@ async fn grant_ban_members(conn: &mut AnyConnection) -> anyhow::Result<()> {
         ),
     ] {
         let n = sqlx::query(sql)
-            .bind(ban)
-            .bind(kick)
+            .bind(given)
+            .bind(held)
             .execute(&mut *conn)
             .await?
             .rows_affected();
         if n > 0 {
-            tracing::info!("gave {n} {who} with Kick the Ban permission");
+            tracing::info!(
+                "gave {n} {who} with {} the {} permission",
+                holders.name(),
+                bit.name()
+            );
         }
     }
     Ok(())

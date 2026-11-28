@@ -28,6 +28,8 @@ const DELEGATED_RIGHTS: i64 = Perm::ManageServer as i64
 const SPLIT_RIGHTS: i64 = Perm::PinMessages as i64 | Perm::BypassSlowmode as i64;
 /// What every holder of Kick gets on upgrade: Ban.
 const BAN_RIGHTS: i64 = Perm::BanMembers as i64;
+/// What every holder of Manage invites gets on upgrade: Create invites.
+const CREATE_RIGHTS: i64 = Perm::CreateInvites as i64;
 
 /// A server start with nothing set in the env, which is what these tests mean by opening a
 /// database. `super::open` is the tool's way in.
@@ -1930,7 +1932,7 @@ async fn group_mentions_are_added_to_an_old_database() {
         assert_eq!(
             count(
                 &db,
-                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS)
+                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS)
             )
             .await,
             1
@@ -2098,7 +2100,7 @@ async fn audit_log_is_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            575 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS
+            575 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_audit_log_%'").await,
@@ -2196,7 +2198,7 @@ async fn timeouts_are_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            639 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS
+            639 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_member_timeouts_until'").await,
@@ -2287,7 +2289,7 @@ async fn webhooks_are_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            767 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS
+            767 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%webhook%'").await,
@@ -3710,7 +3712,7 @@ async fn upgraded_report_perms(db: &Db, mod_perms: i64) {
         ("mod", mod_perms),
         ("chanrole", 1 | Perm::BypassSlowmode as i64),
         ("full", ALL_PERMS),
-        ("settingsrole", 8 | 4096 | 8192),
+        ("settingsrole", 8 | 4096 | 8192 | CREATE_RIGHTS),
         ("rolesadmin", 16 | 16384 | 32768),
     ] {
         assert_eq!(
@@ -9920,6 +9922,94 @@ async fn ban_is_given_to_every_holder_of_kick() {
                 count(&db, "SELECT everyone_perms FROM servers WHERE name = 'open'").await,
                 kick | 131072 | ban,
                 "{round}: @everyone with Kick gets Ban"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND everyone_perms IS NULL").await,
+                1,
+                "{round}"
+            );
+            if round == 0 {
+                let sql = format!("UPDATE members SET perms = {} WHERE username = 'bob'", kick | server);
+                sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                    .execute(&db)
+                    .await
+                    .expect(&sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_invites_is_given_to_every_holder_of_manage_invites() {
+    use crate::api::access::perms::Perm;
+    on_each_database("create_invites_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let (kick, ban) = (Perm::ManageInvites as i64, Perm::CreateInvites as i64);
+        let server = Perm::ManageServer as i64;
+        for sql in [
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)".to_string(),
+            format!("INSERT INTO servers(name, display_name, creator, created_at, everyone_perms) VALUES('open', 'Open', 'alice', 8, {})", kick | 131072),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'alice', 1, 0, 5)".to_string(),
+            format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'bob', 1, {}, 5)", kick | server),
+            format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'carol', 1, {server}, 5)"),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'dave', 0, 0, 6)".to_string(),
+            format!("INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'mods', '#ffffff', {kick}, 2)"),
+            format!("INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'hosts', '#ffffff', {server}, 1)"),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                .execute(&db)
+                .await
+                .expect(&sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::CREATE_INVITES_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let bob = match round {
+                0 => kick | server | ban,
+                _ => kick | server,
+            };
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'bob'").await,
+                bob,
+                "{round}: an admin with Manage invites gets Create invites once"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'alice'").await,
+                0,
+                "{round}: an admin with every permission keeps the empty mask"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'carol'").await,
+                server,
+                "{round}: an admin without Manage invites gets nothing"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'dave'").await,
+                0,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'mods'").await,
+                kick | ban,
+                "{round}: a role with Manage invites gets Create invites"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'hosts'").await,
+                server,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT everyone_perms FROM servers WHERE name = 'open'").await,
+                kick | 131072 | ban,
+                "{round}: @everyone with Manage invites gets Create invites"
             );
             assert_eq!(
                 count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND everyone_perms IS NULL").await,
