@@ -400,7 +400,7 @@ async fn place(
                 badge: None,
             };
             let seen = resolve_user(state, &caller, &username).await?;
-            if seen.user.username == user.username {
+            if seen.user().username == user.username {
                 return Err(myself());
             }
             if to == ReportKind::Server {
@@ -409,8 +409,8 @@ async fn place(
             Ok(Placed {
                 base: Base::User,
                 target_kind: "user",
-                target_key: format!("u:{}", seen.user.username),
-                target_user: Some(seen.user.username.clone()),
+                target_key: format!("u:{}", seen.user().username),
+                target_user: Some(seen.user().username.clone()),
                 server: None,
                 message_id: None,
                 channel_id: None,
@@ -418,7 +418,7 @@ async fn place(
                 dm_id: None,
                 role: None,
                 snapshot: Snapshot {
-                    user: Some(SnapUser::of(&seen.user)),
+                    user: Some(SnapUser::of(seen.user())),
                     ..Snapshot::default()
                 },
             })
@@ -568,8 +568,8 @@ async fn resolve_references(
                 };
                 let seen = resolve_user(state, &caller, name).await.map_err(hide)?;
                 answer.value = json!({
-                    "username": seen.user.username,
-                    "display_name": seen.user.display_name,
+                    "username": seen.user().username,
+                    "display_name": seen.user().display_name,
                 });
             }
             FieldKind::Server => {

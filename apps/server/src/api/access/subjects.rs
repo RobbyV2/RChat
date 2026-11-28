@@ -138,10 +138,24 @@ pub struct Caller<'a> {
 
 /// An account a caller may see.
 pub struct SeenUser {
-    pub user: User,
-    pub seen: Seen,
+    user: User,
+    seen: Seen,
     /// The caller's access to the server it named, when the account is a member there.
-    pub member: Option<ServerAccess>,
+    member: Option<ServerAccess>,
+}
+
+impl SeenUser {
+    pub fn user(&self) -> &User {
+        &self.user
+    }
+
+    pub fn seen(&self) -> &Seen {
+        &self.seen
+    }
+
+    pub fn member(&self) -> Option<&ServerAccess> {
+        self.member.as_ref()
+    }
 }
 
 /// The level that applies to an account: the instance's level without a choice of its own,
@@ -421,10 +435,26 @@ async fn find(state: &AppState, caller: &Caller<'_>, username: &str) -> Result<F
 /// (`seen`), and its membership in the server the caller named and can open (`member`), which
 /// shows whatever the account's level. `not_found()` when neither, as for a name without an
 /// account.
+/// An account as `view_user` lets the caller see it: through a relationship (`seen`), through
+/// a server they share (`member`), or both. Only `view_user` makes one.
 pub struct UserView {
-    pub user: User,
-    pub seen: Option<Seen>,
-    pub member: Option<ServerAccess>,
+    user: User,
+    seen: Option<Seen>,
+    member: Option<ServerAccess>,
+}
+
+impl UserView {
+    pub fn user(&self) -> &User {
+        &self.user
+    }
+
+    pub fn seen(&self) -> Option<&Seen> {
+        self.seen.as_ref()
+    }
+
+    pub fn member(&self) -> Option<&ServerAccess> {
+        self.member.as_ref()
+    }
 }
 
 pub async fn view_user(

@@ -8,7 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::perms::Perm;
 use crate::api::access::subjects::{CANDIDATES_MAX, candidates};
-use crate::api::access::{Caller, Proof, ServerAccess, UserView, not_found, view_user};
+use crate::api::access::{Caller, Proof, ServerAccess, not_found, view_user};
 use crate::api::lookup::{self, LookupClass};
 use crate::api::servers::lookup_text;
 use crate::api::{ApiError, ApiErrorBody, MaybeAuthed, Role, UserRef, require_guest_ok};
@@ -167,12 +167,12 @@ impl From<MemberFacts> for ProfileMember {
 #[derive(Serialize, ToSchema)]
 pub struct UserCard {
     /// The user's public identity and avatar.
-    pub user: UserRef,
+    user: UserRef,
     /// The profile; null when the account does not show it to the caller.
-    pub profile: Option<ProfileFacts>,
+    profile: Option<ProfileFacts>,
     /// Membership in the server given by `server`; null when `server` was omitted, the caller
     /// may not view it, or the user is not a member.
-    pub member: Option<MemberFacts>,
+    member: Option<MemberFacts>,
 }
 
 /// A card as it is sent: the client may keep it, and asks again before each use.
@@ -279,10 +279,11 @@ async fn card_of(
             .get("x-subject-binding")
             .and_then(|v| v.to_str().ok()),
     };
-    let UserView { user, seen, member } = view_user(state, &caller, username).await?;
-    let (member, in_server) = match member {
+    let view = view_user(state, &caller, username).await?;
+    let (user, seen) = (view.user(), view.seen());
+    let (member, in_server) = match view.member() {
         Some(access) => (
-            member_facts(state, &access, &user.username).await?,
+            member_facts(state, access, &user.username).await?,
             Some(access.name().to_string()),
         ),
         None => (None, None),
@@ -295,7 +296,7 @@ async fn card_of(
     };
     let profile = match seen {
         Some(_) => Some(ProfileFacts {
-            bio: crate::crypt::copies::bio_of(&state.db, &user).await?,
+            bio: crate::crypt::copies::bio_of(&state.db, user).await?,
             banner_color: user.banner_color.clone(),
             created_at: user.created_at,
             server_bio,
@@ -305,7 +306,7 @@ async fn card_of(
     };
     match profile.is_some() || member.is_some() {
         true => Ok(UserCard {
-            user: UserRef::from_user(&user),
+            user: UserRef::from_user(user),
             profile,
             member,
         }),
