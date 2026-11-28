@@ -18,7 +18,6 @@ import type {
   AuthResponse,
   BlockedUser,
   BulkJob,
-  ScheduledMessage,
   ScheduledPage,
   Friend,
   FriendRequest,
@@ -38,7 +37,6 @@ import type {
   DmSummary,
   IceServers,
   InstanceInfo,
-  LinkedProvider,
   ReAuthBody,
   SealJob,
   Separator,
@@ -760,9 +758,8 @@ export interface SearchParams {
 }
 
 export const endpoints = (c: ApiClient) => ({
-  register: (body: RegisterRequest) =>
-    c.req<AuthResponse>('POST', '/auth/register', body).then(localAuth),
-  login: (body: LoginRequest) => c.req<AuthResponse>('POST', '/auth/login', body).then(localAuth),
+  register: (body: RegisterRequest) => c.call(ops.register, { body }).then(localAuth),
+  login: (body: LoginRequest) => c.call(ops.login, { body }).then(localAuth),
   logout: (token: Sealed) =>
     c.req<{ ok: boolean; end_session_url?: string | null }>(
       'POST',
@@ -772,7 +769,7 @@ export const endpoints = (c: ApiClient) => ({
       true,
       3000
     ),
-  words: (username: string) => c.req<{ words: string[] }>('GET', `/auth/words/${seg(username)}`),
+  words: (username: string) => c.call(ops.words, { path: { username } }),
   me: (background = false) =>
     c.req<Me>('GET', '/me', undefined, background ? BACKGROUND : {}).then(localMe),
   myServers: (cursor: string | null, limit: number) =>
@@ -784,10 +781,10 @@ export const endpoints = (c: ApiClient) => ({
       .req<ServerSummary[]>('GET', `/me/servers?${names.map(n => `names=${seg(n)}`).join('&')}`)
       .then(list => list.map(localSummary)),
   patchMe: (avatar_kind: AvatarKind, avatar_color?: string, banner_color?: string | null) =>
-    c.req<MeUpdated>('PATCH', '/me', { avatar_kind, avatar_color, banner_color }),
+    c.call(ops.patch_me, { body: { avatar_kind, avatar_color, banner_color } }),
   putAvatar: (file: Blob, crop: AvatarCrop | null) =>
     c.req<MeUpdated>('PUT', `/me/avatar${cropQuery(crop)}`, file),
-  deleteAvatar: () => c.req<MeUpdated>('DELETE', '/me/avatar'),
+  deleteAvatar: () => c.call(ops.delete_my_avatar, {}),
   putServerIcon: (server: string, file: Blob, crop: AvatarCrop | null) =>
     c.req<ServerSummaryLite>('PUT', `/servers/${seg(server)}/icon${cropQuery(crop)}`, file),
   deleteServerIcon: (server: string) =>
@@ -796,29 +793,26 @@ export const endpoints = (c: ApiClient) => ({
     c.req<ServerProfile>('PUT', `/servers/${seg(server)}/profile/avatar${cropQuery(crop)}`, file),
   deleteProfileAvatar: (server: string) =>
     c.req<ServerProfile>('DELETE', `/servers/${seg(server)}/profile/avatar`),
-  setBio: (bio: string | null) => c.req<MeUpdated>('PATCH', '/me', { bio }),
-  setDisplayName: (display_name: string) => c.req<MeUpdated>('PATCH', '/me', { display_name }),
-  setAppearOffline: (appear_offline: boolean) =>
-    c.req<MeUpdated>('PATCH', '/me', { appear_offline }),
+  setBio: (bio: string | null) => c.call(ops.patch_me, { body: { bio } }),
+  setDisplayName: (display_name: string) => c.call(ops.patch_me, { body: { display_name } }),
+  setAppearOffline: (appear_offline: boolean) => c.call(ops.patch_me, { body: { appear_offline } }),
   createConfigShare: (blob: string, expires_in: number) =>
-    c.req<ConfigShare>('POST', '/config_shares', { blob, expires_in }),
-  configShares: () => c.req<ConfigShare[]>('GET', '/config_shares'),
-  configShare: (id: string) => c.req<SharedConfig>('GET', `/config_shares/${seg(id)}`),
-  deleteConfigShare: (id: string) => c.req<{ ok: boolean }>('DELETE', `/config_shares/${seg(id)}`),
-  ssoLinks: () => c.req<LinkedProvider[]>('GET', '/me/sso'),
+    c.call(ops.create_share, { body: { blob, expires_in } }),
+  configShares: () => c.call(ops.list_shares, {}),
+  configShare: (id: string) => c.call(ops.get_share, { path: { id } }),
+  deleteConfigShare: (id: string) => c.call(ops.delete_share, { path: { id } }),
+  ssoLinks: () => c.call(ops.sso_list, {}),
   ssoUnlink: (provider: string) => c.req<{ ok: boolean }>('DELETE', '/me/sso/' + seg(provider)),
   ssoTicket: (body: { provider: string; purpose: 'reauth' | 'link'; reauth?: ReAuthBody }) =>
-    c.req<{ ticket: string }>('POST', '/me/sso/ticket', body),
-  recoveryStatus: () => c.req<{ set: boolean }>('GET', '/me/recovery'),
-  recoveryChallenge: (username: string) =>
-    c.req<{ username: string; nonce: string }>('POST', '/auth/recovery/challenge', { username }),
+    c.call(ops.ticket, { body }),
+  recoveryStatus: () => c.call(ops.recovery_status, {}),
+  recoveryChallenge: (username: string) => c.call(ops.challenge, { body: { username } }),
   setRecovery: (key: string, reauth: ReAuthBody) =>
-    c.req<{ set: boolean }>('PUT', '/me/recovery', { key, reauth }),
-  deleteAccount: (reauth: ReAuthBody) =>
-    c.req<{ delete_at: number }>('POST', '/me/delete', { reauth }),
-  keepAccount: () => c.req<{ ok: boolean }>('DELETE', '/me/delete'),
+    c.call(ops.set_phrase, { body: { key, reauth } }),
+  deleteAccount: (reauth: ReAuthBody) => c.call(ops.request, { body: { reauth } }),
+  keepAccount: () => c.call(ops.cancel, {}),
   changePassword: (current: Secret | undefined, next: Secret, reauth?: ReAuthBody) =>
-    c.req<{ ok: boolean }>('POST', '/me/password', { current, new: next, reauth }),
+    c.call(ops.change_password, { body: { current, new: next, reauth } }),
   userProfile: (username: string, server?: string | null) =>
     c.req<Profile>(
       'GET',
@@ -1194,8 +1188,8 @@ export const endpoints = (c: ApiClient) => ({
     c.req<{ status: Relation }>('GET', `/users/${seg(username)}/friendship`),
   removeFriend: (username: string) =>
     c.req<unknown>('DELETE', `/users/${seg(username)}/friendship`),
-  privacy: () => c.req<unknown>('GET', '/me/privacy'),
-  setPrivacy: (patch: Partial<Privacy>) => c.req<unknown>('PATCH', '/me/privacy', patch),
+  privacy: () => c.call(ops.get_privacy, {}),
+  setPrivacy: (patch: Partial<Privacy>) => c.call(ops.patch_privacy, { body: patch }),
   dmMessages: (id: number, page: PageOpts = {}) =>
     c.req<Message[]>('GET', `/dms/${id}/messages${pageQuery(page)}`),
   sendDmMessage: (id: number, content: string, opts: SendOpts = {}) =>
@@ -1206,11 +1200,11 @@ export const endpoints = (c: ApiClient) => ({
   cancelBulkJob: (id: number) => c.req<BulkJob>('DELETE', `/messages/bulk_delete/jobs/${id}`),
   listScheduled: (q: ScheduledQuery = {}) =>
     c.req<ScheduledPage>('GET', `/me/scheduled${scheduledParams(q)}`),
-  createScheduled: (req: ScheduleReq) => c.req<ScheduledMessage>('POST', '/me/scheduled', req),
+  createScheduled: (req: ScheduleReq) => c.call(ops.create_scheduled, { body: req }),
   patchScheduled: (id: number, patch: ScheduledPatch) =>
-    c.req<ScheduledMessage>('PATCH', `/me/scheduled/${id}`, patch),
-  sendScheduled: (id: number) => c.req<Message>('POST', `/me/scheduled/${id}/send`),
-  deleteScheduled: (id: number) => c.req<unknown>('DELETE', `/me/scheduled/${id}`),
+    c.call(ops.update_scheduled, { path: { id }, body: patch }),
+  sendScheduled: (id: number) => c.call(ops.send_scheduled_now, { path: { id } }),
+  deleteScheduled: (id: number) => c.call(ops.delete_scheduled, { path: { id } }),
   // `alt`: a new description of the message's image (null removes it); left out keeps it.
   editMessage: (id: number, content: string, alt?: string | null, embeds?: RichEmbed[]) =>
     c.req<Message>('PATCH', `/messages/${id}`, {
@@ -1294,7 +1288,7 @@ export const endpoints = (c: ApiClient) => ({
   getSettings: (background = false) =>
     c.req<SiteSettings>('GET', '/settings', undefined, background ? BACKGROUND : {}),
   patchSettings: (body: SiteSettingsPatch) => c.call(ops.admin_patch_settings, { body }),
-  brand: () => c.req<unknown>('GET', '/brand'),
+  brand: () => c.call(ops.get_brand, {}),
   adminPutBrandAsset: (kind: BrandAsset, image: Blob) =>
     c.call(ops.admin_put_brand_asset, { path: { kind }, body: image }),
   adminDeleteBrandAsset: (kind: BrandAsset) =>
@@ -1360,10 +1354,10 @@ export const endpoints = (c: ApiClient) => ({
   banUser: (username: string) => c.call(ops.admin_ban_user, { body: { username } }),
   instance: (cache?: RequestCache) => c.discovery(undefined, cache),
   identityAssertion: (aud: string, nonce?: string) =>
-    c.req<Assertion>('POST', '/identity/assertion', { aud, nonce }),
+    c.call(ops.assertion, { body: { aud, nonce } }),
   p2pIce: () => c.req<IceServers>('GET', '/p2p/ice'),
   p2pBinding: (ik: string, ts: number, proof: string) =>
-    c.req<P2pBinding>('POST', '/identity/p2p_binding', { ik, ts, proof }),
+    c.call(ops.p2p_binding, { body: { ik, ts, proof } }),
 })
 
 export type Api = ApiClient & ReturnType<typeof endpoints>

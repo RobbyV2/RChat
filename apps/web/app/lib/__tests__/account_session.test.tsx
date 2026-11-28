@@ -1,3 +1,4 @@
+import type { Brand } from '../types'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { client } from '../client/client'
@@ -94,8 +95,8 @@ test('message caches, pending requests and menu actions belong to their account'
   const cached = bobRows()
   expect(await aliceRows()).toEqual([first])
   expect(await cached).toEqual([second])
-  const aliceRequest = Promise.withResolvers<unknown>()
-  const bobRequest = Promise.withResolvers<unknown>()
+  const aliceRequest = Promise.withResolvers<Brand>()
+  const bobRequest = Promise.withResolvers<Brand>()
   alice.api.brand = () => aliceRequest.promise
   bob.api.brand = () => bobRequest.promise
   const pending = [alice.store.getState().loadBrand(), bob.store.getState().loadBrand()]
@@ -103,8 +104,8 @@ test('message caches, pending requests and menu actions belong to their account'
   alice.api.reactors = async () => []
   expect(await aliceRows()).toEqual([])
   expect(bobRows()).toBe(cached)
-  aliceRequest.resolve({ instance_name: 'Alice' })
-  bobRequest.resolve({ instance_name: 'Bob' })
+  aliceRequest.resolve({ instance_name: 'Alice' } as Brand)
+  bobRequest.resolve({ instance_name: 'Bob' } as Brand)
   await Promise.all(pending)
   expect(alice.store.getState().brand).toBeNull()
   expect(bob.store.getState().brand?.instance_name).toBe('Bob')

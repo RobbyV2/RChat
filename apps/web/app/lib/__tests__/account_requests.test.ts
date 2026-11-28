@@ -1,3 +1,4 @@
+import type { Brand } from '../types'
 import assert from 'node:assert/strict'
 import { expect, test } from 'bun:test'
 import { endpointsFrom, setMediaCookie } from '../instances'
@@ -150,7 +151,7 @@ test('stale settings cannot update a reset store or start a brand fetch', async 
   let brands = 0
   account.api.brand = async () => {
     brands++
-    return {}
+    return {} as Brand
   }
   const pending = account.store.getState().loadSettings()
   account.store.resetSessionCaches()

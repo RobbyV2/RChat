@@ -68,10 +68,16 @@ describe('bio text', () => {
 
 describe('bio in the store', () => {
   test('saving updates me, and a blank text clears it', async () => {
-    reply = () => new Response(writeJson({ ...user('alice'), banner_color: null, bio: 'Hi' }))
+    reply = () =>
+      new Response(
+        writeJson({ ...user('alice'), banner_color: null, bio: 'Hi', appear_offline: false })
+      )
     expect(await st().setBio('Hi')).toBeNull()
     expect(st().me?.bio).toBe('Hi')
-    reply = () => new Response(writeJson({ ...user('alice'), banner_color: null, bio: null }))
+    reply = () =>
+      new Response(
+        writeJson({ ...user('alice'), banner_color: null, bio: null, appear_offline: false })
+      )
     expect(await st().setBio('   ')).toBeNull()
     expect(await st().setBio('\ufeff')).toBeNull()
     expect(sent).toEqual([{ bio: 'Hi' }, { bio: null }, { bio: '\ufeff' }])
