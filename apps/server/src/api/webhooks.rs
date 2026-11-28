@@ -50,6 +50,7 @@ use crate::crypt::secrets::{HOOK_COLUMN, HOOK_TABLE, Sealer, open_or};
 use crate::db::{AvatarKind, ChannelKind, Db, User, get_user, is_sqlite, lock_server, pepper};
 use crate::limits::bucket::{self, Keyed};
 use crate::net_guard::{self, AllowedHost, Http, Policy};
+use crate::outbound::Value;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
 
@@ -240,12 +241,14 @@ pub fn same(a: &[u8], b: &[u8]) -> bool {
 
 /// `sha256=<hex>` of HMAC-SHA256 under `secret` over `<timestamp>.<body>`.
 pub fn signature(secret: &str, timestamp: i64, body: &[u8]) -> String {
-    format!(
-        "sha256={}",
-        hex::encode(mac(
-            secret.as_bytes(),
-            &[timestamp.to_string().as_bytes(), b".", body]
-        ))
+    format!("sha256={}", hex::encode(signed(secret, timestamp, body)))
+}
+
+/// The HMAC of a delivery under the hook's secret.
+fn signed(secret: &str, timestamp: i64, body: &[u8]) -> Vec<u8> {
+    mac(
+        secret.as_bytes(),
+        &[timestamp.to_string().as_bytes(), b".", body],
     )
 }
 
@@ -3265,14 +3268,25 @@ pub async fn send(
     let Ok(client) = checked.client(left, CONNECT_TIMEOUT.min(left)) else {
         return fail("client error", started);
     };
+    let Some(event) = EVENTS
+        .iter()
+        .chain(&["ping"])
+        .copied()
+        .find(|known| *known == event)
+    else {
+        return fail("request failed", started);
+    };
     let sent = client
         .post(parsed)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::USER_AGENT, USER_AGENT)
-        .header("x-webhook-event", event)
-        .header("x-webhook-delivery", delivery.to_string())
-        .header("x-webhook-timestamp", at.to_string())
-        .header("x-webhook-signature", signature(secret, at, body))
+        .header(header::CONTENT_TYPE, Value::Fixed("application/json"))
+        .header(header::USER_AGENT, Value::Fixed(USER_AGENT))
+        .header("x-webhook-event", Value::Fixed(event))
+        .header("x-webhook-delivery", Value::Number(delivery))
+        .header("x-webhook-timestamp", Value::Number(at))
+        .header(
+            "x-webhook-signature",
+            Value::Digest("sha256=", &signed(secret, at, body)),
+        )
         .body(body.to_vec())
         .send()
         .await;

@@ -160,7 +160,7 @@ enum Known {
 pub struct Kms {
     config: KmsConfig,
     id: String,
-    http: reqwest::Client,
+    http: crate::outbound::Outbound,
     /// What each wrapped key gave here, by its wrapped form, purpose and generation.
     known: Mutex<HashMap<String, Known>>,
 }
@@ -185,12 +185,13 @@ fn bound(purpose: Purpose, generation: i64, id: &str, dek: &[u8]) -> Zeroizing<V
 
 impl Kms {
     pub fn new(config: KmsConfig) -> anyhow::Result<Kms> {
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .connect_timeout(CONNECT)
-            .timeout(TIMEOUT)
-            .build()?;
+        let http = crate::outbound::Outbound::build(
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+                .connect_timeout(CONNECT)
+                .timeout(TIMEOUT),
+        )?;
         Ok(Kms {
             id: format!("{PREFIX}{}", config.key),
             config,
@@ -224,9 +225,15 @@ impl Kms {
         let sent = self
             .http
             .post(format!("{}/{op}/{}", self.config.url, self.config.key))
-            .header("X-Vault-Token", token.as_str())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body.as_str().to_owned())
+            .header(
+                "X-Vault-Token",
+                crate::outbound::Value::Secret(&crate::secret::Secret::new(token.to_string())),
+            )
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                crate::outbound::Value::Fixed("application/json"),
+            )
+            .body(body.as_bytes().to_vec())
             .send()
             .await
             .map_err(|e| self.unreachable(e))?;

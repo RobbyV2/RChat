@@ -1,8 +1,9 @@
 use super::config::ProviderConfig;
 use super::jwt::{Alg, SsoError};
+use crate::outbound::Outbound;
 use jsonwebtoken::DecodingKey;
 use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, KeyOperations, PublicKeyUse};
-use reqwest::{Client, Response};
+use reqwest::Response;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
@@ -80,10 +81,10 @@ pub async fn bounded_json<T: DeserializeOwned>(mut response: Response) -> Result
     serde_json::from_slice(&data).map_err(|_| SsoError::Invalid("invalid provider document"))
 }
 
-async fn fetch<T: DeserializeOwned>(http: &Client, url: &str) -> Result<T, SsoError> {
+async fn fetch<T: DeserializeOwned>(http: &Outbound, url: &str) -> Result<T, SsoError> {
     let response = http
         .get(url)
-        .header("accept", "application/json")
+        .header("accept", crate::outbound::Value::Fixed("application/json"))
         .timeout(FETCH_TIMEOUT)
         .send()
         .await
@@ -170,7 +171,7 @@ impl Provider {
         }
     }
 
-    pub async fn metadata(&self, http: &Client) -> MetadataResult {
+    pub async fn metadata(&self, http: &Outbound) -> MetadataResult {
         let mut cached = self.discovery.lock().await;
         if let Some((until, res)) = cached.as_ref()
             && *until > Instant::now()
@@ -197,7 +198,7 @@ impl Provider {
 
     pub async fn key(
         &self,
-        http: &Client,
+        http: &Outbound,
         alg: Alg,
         kid: Option<&str>,
     ) -> Result<DecodingKey, SsoError> {

@@ -20,7 +20,7 @@ use utoipa::ToSchema;
 pub struct Sso {
     pub config: SsoConfig,
     providers: Vec<Arc<Provider>>,
-    http: OnceLock<reqwest::Client>,
+    http: OnceLock<crate::outbound::Outbound>,
 }
 
 /// Available registration and sign-in methods for this instance.
@@ -57,12 +57,13 @@ impl Sso {
             http: OnceLock::new(),
         }
     }
-    fn client() -> reqwest::Result<reqwest::Client> {
-        reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(provider::FETCH_TIMEOUT)
-            .no_proxy()
-            .build()
+    fn client() -> reqwest::Result<crate::outbound::Outbound> {
+        crate::outbound::Outbound::build(
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(provider::FETCH_TIMEOUT)
+                .no_proxy(),
+        )
     }
     pub fn new(config: SsoConfig) -> anyhow::Result<Self> {
         let providers = config
@@ -89,7 +90,7 @@ impl Sso {
     pub fn provider(&self, id: &str) -> Option<Arc<Provider>> {
         self.providers().find(|p| p.config.id == id).cloned()
     }
-    pub fn http(&self) -> &reqwest::Client {
+    pub fn http(&self) -> &crate::outbound::Outbound {
         self.http
             .get_or_init(|| Self::client().expect("SSO client"))
     }

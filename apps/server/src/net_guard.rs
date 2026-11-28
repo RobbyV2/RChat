@@ -282,7 +282,11 @@ async fn lookup(domain: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
 
 impl Checked {
     /// A client that reaches only the checked addresses, follows no redirects and uses no proxy.
-    pub fn client(&self, timeout: Duration, connect: Duration) -> reqwest::Result<reqwest::Client> {
+    pub fn client(
+        &self,
+        timeout: Duration,
+        connect: Duration,
+    ) -> reqwest::Result<crate::outbound::Outbound> {
         let mut builder = reqwest::Client::builder()
             .redirect(Redirects::none())
             .no_proxy()
@@ -291,7 +295,7 @@ impl Checked {
         if let Some(domain) = &self.domain {
             builder = builder.resolve_to_addrs(domain, &self.addrs);
         }
-        builder.build()
+        crate::outbound::Outbound::build(builder)
     }
 }
 

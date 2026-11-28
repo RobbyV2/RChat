@@ -217,8 +217,14 @@ async fn fetch_from(start: &Url, policy: &Policy) -> anyhow::Result<(&'static st
         let mut resp = checked
             .client(Duration::from_secs(5), Duration::from_secs(5))?
             .get(url.clone())
-            .header("user-agent", "rchat-embed/1.0")
-            .header("accept", "image/png, image/jpeg, image/gif, image/webp")
+            .header(
+                "user-agent",
+                crate::outbound::Value::Fixed("rchat-embed/1.0"),
+            )
+            .header(
+                "accept",
+                crate::outbound::Value::Fixed("image/png, image/jpeg, image/gif, image/webp"),
+            )
             .send()
             .await?;
         if resp.status().is_redirection() {

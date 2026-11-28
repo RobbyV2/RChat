@@ -1,0 +1,100 @@
+//! Requests to other parties (webhook URLs, link targets, other instances, IdPs, the key
+//! service): one client type whose requests take only typed header values, so a name or a
+//! token of this instance's people cannot be put into a header by mistake.
+
+use reqwest::header::HeaderName;
+use serde::Serialize;
+
+use crate::secret::Secret;
+
+/// A client for requests leaving the instance. Its `reqwest` client is never handed out.
+#[derive(Clone)]
+pub struct Outbound(reqwest::Client);
+
+/// A header value that may leave the instance.
+pub enum Value<'a> {
+    /// A text fixed in the code: a user agent, a content type, an event name.
+    Fixed(&'static str),
+    Number(i64),
+    /// A digest, written as `<prefix>` and lowercase hex.
+    Digest(&'static str, &'a [u8]),
+    /// A secret the receiving party holds already (its token, its key).
+    Secret(&'a Secret),
+}
+
+impl Value<'_> {
+    fn text(&self) -> String {
+        match self {
+            Value::Fixed(text) => text.to_string(),
+            Value::Number(n) => n.to_string(),
+            Value::Digest(prefix, bytes) => format!("{prefix}{}", hex::encode(bytes)),
+            Value::Secret(secret) => secret.expose().clone(),
+        }
+    }
+}
+
+impl Outbound {
+    /// The client `builder` makes.
+    pub fn build(builder: reqwest::ClientBuilder) -> reqwest::Result<Outbound> {
+        builder.build().map(Outbound)
+    }
+
+    pub fn get(&self, url: impl reqwest::IntoUrl) -> Request {
+        Request(self.0.get(url))
+    }
+
+    pub fn post(&self, url: impl reqwest::IntoUrl) -> Request {
+        Request(self.0.post(url))
+    }
+}
+
+/// A request being built for another party.
+pub struct Request(reqwest::RequestBuilder);
+
+impl Request {
+    pub fn header(self, name: impl TryInto<HeaderName>, value: Value<'_>) -> Request {
+        let Ok(name) = name.try_into() else {
+            return self;
+        };
+        Request(self.0.header(name, value.text()))
+    }
+
+    /// HTTP basic authentication with the client id this instance was configured with.
+    pub fn basic_auth(self, client_id: &str, secret: &Secret) -> Request {
+        Request(self.0.basic_auth(client_id, Some(secret.expose())))
+    }
+
+    /// The body as bytes: a payload the receiving party was set up to get.
+    pub fn body(self, body: Vec<u8>) -> Request {
+        Request(self.0.body(body))
+    }
+
+    pub fn form<T: Serialize + ?Sized>(self, form: &T) -> Request {
+        Request(self.0.form(form))
+    }
+
+    pub fn timeout(self, timeout: std::time::Duration) -> Request {
+        Request(self.0.timeout(timeout))
+    }
+
+    pub async fn send(self) -> reqwest::Result<reqwest::Response> {
+        self.0.send().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Value;
+    use crate::secret::Secret;
+
+    #[test]
+    fn header_values_are_written_as_their_kind() {
+        assert_eq!(Value::Fixed("rchat-embed/1.0").text(), "rchat-embed/1.0");
+        assert_eq!(Value::Number(-7).text(), "-7");
+        assert_eq!(
+            Value::Digest("sha256=", &[0xab, 0x01]).text(),
+            "sha256=ab01"
+        );
+        assert_eq!(Value::Secret(&Secret::new("t".to_string())).text(), "t");
+    }
+}

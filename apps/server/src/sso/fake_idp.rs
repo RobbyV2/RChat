@@ -413,6 +413,15 @@ mod tests {
         provider::{Provider, bounded_json},
     };
 
+    /// A client for the test's own requests to the provider, which follows no redirects.
+    fn plain() -> reqwest::Client {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .build()
+            .expect("client")
+    }
+
     async fn authorize_fixture(
         idp: &FakeIdp,
         http: &reqwest::Client,
@@ -482,7 +491,7 @@ mod tests {
             let config = idp.provider_config("test");
             let provider = Provider::new(config.clone());
             for failure in ["verifier", "client", "callback", "none"] {
-                let result = authorize_fixture(&idp, http, &callback, &verifier).await;
+                let result = authorize_fixture(&idp, &plain(), &callback, &verifier).await;
                 assert_eq!(result["state"], "state");
                 let code = &result["code"];
                 let mut sent = config.clone();
@@ -491,7 +500,7 @@ mod tests {
                 }
                 let req = exchange(
                     &idp,
-                    http,
+                    &plain(),
                     code,
                     if failure == "verifier" {
                         "wrong"
@@ -524,7 +533,7 @@ mod tests {
                     )
                     .unwrap();
                     assert_eq!(
-                        exchange(&idp, http, code, &verifier, &callback, &config)
+                        exchange(&idp, &plain(), code, &verifier, &callback, &config)
                             .send()
                             .await
                             .unwrap()
@@ -572,12 +581,12 @@ mod tests {
         ] {
             idp.tamper(tamper);
             idp.set_claims(json!({"preferred_username":"birch"}));
-            let res = authorize_fixture(&idp, http, callback, &verifier).await;
+            let res = authorize_fixture(&idp, &plain(), callback, &verifier).await;
             if matches!(tamper, Tamper::IdpError(_)) {
                 assert_eq!(res["error"], "access_denied");
                 continue;
             }
-            let response = exchange(&idp, http, &res["code"], &verifier, callback, &config)
+            let response = exchange(&idp, &plain(), &res["code"], &verifier, callback, &config)
                 .send()
                 .await
                 .unwrap();

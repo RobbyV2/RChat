@@ -56,8 +56,11 @@ async fn fetch_html(start: &Url, policy: &Policy) -> anyhow::Result<Page> {
         let mut resp = checked
             .client(Duration::from_secs(5), Duration::from_secs(5))?
             .get(url.clone())
-            .header("user-agent", "rchat-embed/1.0")
-            .header("accept", "text/html")
+            .header(
+                "user-agent",
+                crate::outbound::Value::Fixed("rchat-embed/1.0"),
+            )
+            .header("accept", crate::outbound::Value::Fixed("text/html"))
             .send()
             .await?;
         if resp.status().is_redirection() {

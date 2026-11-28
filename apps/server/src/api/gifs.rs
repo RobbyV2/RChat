@@ -400,8 +400,11 @@ async fn fetch(config: &GifConfig, url: &Url) -> Result<Vec<u8>, ApiError> {
         )
         .map_err(|e| failed(e.without_url().to_string()))?
         .get(url.clone())
-        .header("user-agent", "rchat-gifs/1.0")
-        .header("accept", "application/json")
+        .header(
+            "user-agent",
+            crate::outbound::Value::Fixed("rchat-gifs/1.0"),
+        )
+        .header("accept", crate::outbound::Value::Fixed("application/json"))
         .send()
         .await
         .map_err(|e| failed(e.without_url().to_string()))?;

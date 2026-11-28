@@ -734,10 +734,10 @@ impl Verifier {
         if let Some(Host::Domain(domain)) = url.host() {
             builder = builder.resolve_to_addrs(domain, &addrs);
         }
-        let client = builder.build().map_err(|e| e.to_string())?;
+        let client = crate::outbound::Outbound::build(builder).map_err(|e| e.to_string())?;
         let mut res = client
             .get(url.clone())
-            .header("accept", "application/json")
+            .header("accept", crate::outbound::Value::Fixed("application/json"))
             .send()
             .await
             .map_err(|e| e.to_string())?;
