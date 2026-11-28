@@ -10,6 +10,7 @@ mod migrate;
 mod pool;
 pub(crate) mod purge;
 pub(crate) mod replica;
+pub(crate) mod roles;
 mod schema;
 mod secrets;
 pub(crate) mod status;

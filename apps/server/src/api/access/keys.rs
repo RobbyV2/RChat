@@ -64,6 +64,11 @@ impl<'a> ServerKey<'a> {
     pub fn name(self) -> &'a str {
         self.0
     }
+
+    #[cfg(test)]
+    pub fn fixture(name: &'a str) -> Self {
+        ServerKey(name)
+    }
 }
 
 impl Type<Any> for ServerKey<'_> {

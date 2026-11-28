@@ -8,6 +8,7 @@ use sqlx::{AnyConnection, Row};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::api::PermMode;
+use crate::api::access::keys::ServerKey;
 use crate::api::access::members::{ListPlace, MemberList, Roster, refusal, seen_authors};
 use crate::api::access::overwrite_sql::private_sql;
 use crate::api::access::perms::{
@@ -50,6 +51,7 @@ use crate::api::{
     page_bounds, placeholders, require_guest_ok, unique_capped, user_from, user_ref, user_refs,
     valid_color,
 };
+use crate::db::roles::{self, LockedRole};
 use crate::db::{ChannelKind, Db, NO_PERMANENT_HASH, User, lock_server, now, shift_member_count};
 use crate::limits::Limits;
 use crate::state::AppState;
@@ -5721,20 +5723,19 @@ async fn bump_roles_version(conn: &mut AnyConnection, server: &str) -> sqlx::Res
 /// Lock the authorized role version and return its other fields for the audit entry.
 async fn lock_role_version(
     conn: &mut AnyConnection,
-    server: &str,
+    server: ServerKey<'_>,
     id: i64,
     authorized: i64,
     mentionable: Option<bool>,
-) -> Result<(String, String, bool), ApiError> {
-    let row = sqlx::query("UPDATE roles SET perms = perms WHERE server = $1 AND id = $2 AND perms = $3 AND ($4 = -1 OR mentionable = $4) RETURNING name, color, mentionable")
-        .bind(server).bind(id).bind(authorized).bind(mentionable.map_or(-1,i64::from))
-        .fetch_optional(conn).await?
-        .ok_or_else(|| ApiError::conflict(StatusCode::CONFLICT, "Role permissions or mention settings changed. Refresh and try again."))?;
-    Ok((
-        row.try_get(0)?,
-        row.try_get(1)?,
-        row.try_get::<i64, _>(2)? != 0,
-    ))
+) -> Result<(LockedRole, String, String, bool), ApiError> {
+    roles::lock_version(conn, server, id, authorized, mentionable)
+        .await?
+        .ok_or_else(|| {
+            ApiError::conflict(
+                StatusCode::CONFLICT,
+                "Role permissions or mention settings changed. Refresh and try again.",
+            )
+        })
 }
 
 async fn require_role(db: &Db, server: &str, id: i64) -> Result<i64, ApiError> {
@@ -6263,8 +6264,8 @@ pub(crate) async fn update_role(
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
-    let (was_name, was_color, was_mentionable) =
-        lock_role_version(&mut tx, &key, id, current, Some(was_on)).await?;
+    let (role, was_name, was_color, was_mentionable) =
+        lock_role_version(&mut tx, access.key(), id, current, Some(was_on)).await?;
     let looks = sqlx::query("SELECT icon, hoist, color_names FROM roles WHERE id = $1")
         .bind(id)
         .fetch_one(&mut *tx)
@@ -6282,50 +6283,27 @@ pub(crate) async fn update_role(
     let actor =
         actor.staff_if(check_locked_role_edit(&mut tx, &access, id, current, adds, also).await?);
     if let Some(bits) = perms {
-        sqlx::query("UPDATE roles SET perms = $1 WHERE id = $2")
-            .bind(bits)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        roles::set_perms(&mut tx, &role, bits).await?;
     }
     let was_perms = current;
     if let Some(role_name) = &role_name {
-        sqlx::query("UPDATE roles SET name = $1 WHERE id = $2")
-            .bind(role_name)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        roles::set_text(&mut tx, &role, roles::Text::Name, role_name).await?;
     }
     if let Some(color) = &color {
-        sqlx::query("UPDATE roles SET color = $1 WHERE id = $2")
-            .bind(color)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        roles::set_text(&mut tx, &role, roles::Text::Color, color).await?;
     }
     if let Some(mentionable) = mentionable {
-        sqlx::query("UPDATE roles SET mentionable = $1 WHERE id = $2")
-            .bind(i64::from(mentionable))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        roles::set_flag(&mut tx, &role, roles::Flag::Mentionable, mentionable).await?;
     }
     if let Some(icon) = icon {
-        sqlx::query("UPDATE roles SET icon = $1 WHERE id = $2")
-            .bind(icon)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        roles::set_icon(&mut tx, &role, icon).await?;
     }
-    for (column, on) in [("hoist", hoist), ("color_names", color_names)] {
+    for (flag, on) in [
+        (roles::Flag::Hoist, hoist),
+        (roles::Flag::ColorNames, color_names),
+    ] {
         if let Some(on) = on {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE roles SET {column} = $1 WHERE id = $2"
-            )))
-            .bind(i64::from(on))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+            roles::set_flag(&mut tx, &role, flag, on).await?;
         }
     }
     let changes = Details::new()
@@ -6629,7 +6607,7 @@ pub(crate) async fn assign_role(
         .staff_if(bypassed);
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, &key).await?;
-    lock_role_version(&mut tx, &key, id, role_perms, None).await?;
+    let (locked, ..) = lock_role_version(&mut tx, access.key(), id, role_perms, None).await?;
     let (mine, own) = access.role_authority_in(&mut tx, Perm::AssignRoles).await?;
     let theirs = access
         .member_perms_in(&mut tx, &target)
@@ -6670,7 +6648,7 @@ pub(crate) async fn assign_role(
         ));
     }
     let actor = actor.staff_if(access.site_admin() && !gives(member, own));
-    let added = grant_role(&mut tx, &key, &target, id).await?;
+    let added = roles::assign(&mut tx, &locked, &target).await?;
     if added > 0 {
         record_role_member(
             &mut tx,
@@ -13576,7 +13554,14 @@ mod tests {
             .unwrap();
         let mut tx = db.begin().await.unwrap();
         assert!(matches!(
-            lock_role_version(&mut tx, "club", id, baseline, Some(false)).await,
+            lock_role_version(
+                &mut tx,
+                ServerKey::fixture("club"),
+                id,
+                baseline,
+                Some(false)
+            )
+            .await,
             Err(ApiError(StatusCode::CONFLICT, _, _))
         ));
         tx.rollback().await.unwrap();
@@ -13602,7 +13587,7 @@ mod tests {
             .await
             .unwrap();
         let mut tx = db.begin().await.unwrap();
-        lock_role_version(&mut tx, "club", id, 0, Some(false))
+        lock_role_version(&mut tx, ServerKey::fixture("club"), id, 0, Some(false))
             .await
             .unwrap();
         assert!(matches!(
@@ -13623,7 +13608,7 @@ mod tests {
         .unwrap();
         let mut tx = db.begin().await.unwrap();
         assert!(matches!(
-            lock_role_version(&mut tx, "club", unassigned, seen, None).await,
+            lock_role_version(&mut tx, ServerKey::fixture("club"), unassigned, seen, None).await,
             Err(ApiError(StatusCode::CONFLICT, _, _))
         ));
         tx.rollback().await.unwrap();
@@ -13654,7 +13639,14 @@ mod tests {
             .unwrap();
         let mut tx = db.begin().await.unwrap();
         assert!(matches!(
-            lock_role_version(&mut tx, "club", id, KICK, Some(seen != 0)).await,
+            lock_role_version(
+                &mut tx,
+                ServerKey::fixture("club"),
+                id,
+                KICK,
+                Some(seen != 0)
+            )
+            .await,
             Err(ApiError(StatusCode::CONFLICT, _, _))
         ));
         tx.rollback().await.unwrap();
