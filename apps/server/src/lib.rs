@@ -17,6 +17,7 @@ pub mod p2p_chain;
 pub mod peerjs;
 pub mod relay;
 pub mod run;
+pub mod secret;
 pub mod server;
 pub mod spoilers;
 pub mod sso;

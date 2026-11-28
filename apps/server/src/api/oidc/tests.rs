@@ -414,7 +414,8 @@ async fn token_auth_follows_config() {
     ] {
         let f = Fixture::new(|idp, p| {
             p.token_auth = mode;
-            p.client_secret = confidential.then(|| crate::config::Secret("test: +/secret".into()));
+            p.client_secret =
+                confidential.then(|| crate::config::Secret::new("test: +/secret".into()));
             idp.set_client_auth(mode, p.client_secret.clone());
         })
         .await;

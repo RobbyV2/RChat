@@ -129,7 +129,7 @@ impl FakeIdp {
             name: "Fixture provider".into(),
             issuer: issuer.clone(),
             client_id: client_id.clone(),
-            client_secret: Some(Secret(random_id())),
+            client_secret: Some(Secret::new(random_id())),
             token_auth: TokenAuth::Basic,
             scopes: vec!["openid".into(), "profile".into()],
             username_claim: "preferred_username".into(),
@@ -270,14 +270,18 @@ fn client_ok(config: &ProviderConfig, headers: &HeaderMap, form: &Exchange) -> b
     match (&config.client_secret, config.token_auth) {
         (None, _) => basic.is_none() && secret.is_none() && id == Some(&config.client_id),
         (Some(s), TokenAuth::Post) => {
-            basic.is_none() && secret == Some(&s.0) && id == Some(&config.client_id)
+            basic.is_none() && secret == Some(s.expose()) && id == Some(&config.client_id)
         }
         (Some(s), TokenAuth::Basic) => {
             let escaped =
                 |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
             let expected = format!(
                 "Basic {}",
-                STANDARD.encode(format!("{}:{}", escaped(&config.client_id), escaped(&s.0)))
+                STANDARD.encode(format!(
+                    "{}:{}",
+                    escaped(&config.client_id),
+                    escaped(s.expose())
+                ))
             );
             id.is_none_or(|id| id == config.client_id)
                 && secret.is_none()
@@ -342,7 +346,11 @@ async fn token(
             URL_SAFE_NO_PAD.encode(claims.to_string())
         ),
         Tamper::Hs256 => {
-            let secret = s.config.client_secret.as_ref().map_or("fixture", |s| &s.0);
+            let secret = s
+                .config
+                .client_secret
+                .as_ref()
+                .map_or("fixture", |s| s.expose());
             encode(
                 &Header::new(Algorithm::HS256),
                 &claims,
@@ -449,8 +457,8 @@ mod tests {
         let mut req = http.post(format!("{}/token", idp.issuer));
         if let Some(secret) = &config.client_secret {
             match config.token_auth {
-                TokenAuth::Basic => req = req.basic_auth(&config.client_id, Some(&secret.0)),
-                TokenAuth::Post => fields.push(("client_secret", &secret.0)),
+                TokenAuth::Basic => req = req.basic_auth(&config.client_id, Some(&secret.expose())),
+                TokenAuth::Post => fields.push(("client_secret", secret.expose())),
             }
         }
         req.form(&fields)
@@ -466,8 +474,8 @@ mod tests {
         let sso = Sso::off();
         let http = sso.http();
         for (auth, secret) in [
-            (TokenAuth::Basic, Some(Secret(random_id()))),
-            (TokenAuth::Post, Some(Secret(random_id()))),
+            (TokenAuth::Basic, Some(Secret::new(random_id()))),
+            (TokenAuth::Post, Some(Secret::new(random_id()))),
             (TokenAuth::Basic, None),
         ] {
             idp.set_client_auth(auth, secret);
@@ -479,7 +487,7 @@ mod tests {
                 let code = &result["code"];
                 let mut sent = config.clone();
                 if failure == "client" {
-                    sent.client_secret = Some(Secret(random_id()));
+                    sent.client_secret = Some(Secret::new(random_id()));
                 }
                 let req = exchange(
                     &idp,

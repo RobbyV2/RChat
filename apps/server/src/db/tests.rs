@@ -4804,7 +4804,7 @@ async fn open_with_uses_the_configured_options() {
             database_read_connections: Some(3),
             ..Default::default()
         },
-        pepper: Some("configured".into()),
+        pepper: Some(crate::secret::Secret::new("configured".into())),
         ring: None,
         signing_key_set: false,
         controls: Some(

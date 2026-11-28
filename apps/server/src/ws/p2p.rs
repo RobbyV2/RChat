@@ -305,7 +305,10 @@ pub(super) async fn p2p_release(
     WsEvent::P2pPeer {
         message_id,
         peer_id: Some(hoster_peer),
-        token: Some(crate::p2p::issue(&state.instance.p2p_secret, &grant)),
+        token: Some(crate::p2p::issue(
+            state.instance.p2p_secret.expose(),
+            &grant,
+        )),
         expires_at: Some(exp),
         error: None,
         relays,

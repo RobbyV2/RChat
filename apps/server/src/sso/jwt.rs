@@ -281,7 +281,7 @@ mod tests {
         let hmac = encode(
             &Header::new(Algorithm::HS256),
             &claims(&idp),
-            &EncodingKey::from_secret(secret.0.as_bytes()),
+            &EncodingKey::from_secret(secret.expose().as_bytes()),
         )
         .unwrap();
         assert!(header(&hmac).is_err());

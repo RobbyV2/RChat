@@ -408,7 +408,7 @@ async fn p2p_peer_ids_go_only_to_readers_of_the_message_with_a_token() {
         let state = state.clone();
         async move { p2p_visible(&state, &mut access, me, "alice").await }
     };
-    let key = crate::p2p::host_key(&state.instance.p2p_secret, "alice", "peer-a");
+    let key = crate::p2p::host_key(state.instance.p2p_secret.expose(), "alice", "peer-a");
     let (peer, granted) = token(ask(Some("bob"), "new").await).expect("bob reads new");
     assert_eq!(peer, "peer-a");
     let grant = crate::p2p::verify(&key, &granted, now()).expect("signed for alice's tab");

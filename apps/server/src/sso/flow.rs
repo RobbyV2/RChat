@@ -477,9 +477,9 @@ async fn complete(
                 let escape = |s: &str| {
                     url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>()
                 };
-                request = request.basic_auth(escape(&cfg.client_id), Some(escape(&secret.0)));
+                request = request.basic_auth(escape(&cfg.client_id), Some(escape(secret.expose())));
             }
-            TokenAuth::Post => form.push(("client_secret", &secret.0)),
+            TokenAuth::Post => form.push(("client_secret", secret.expose())),
         }
     }
     let res = request

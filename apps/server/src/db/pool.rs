@@ -87,7 +87,7 @@ pub(super) fn light_mode(db: &Db) -> &'static str {
 #[derive(Clone, Default)]
 pub struct DbOptions {
     pub limits: Limits,
-    pub pepper: Option<String>,
+    pub pepper: Option<crate::secret::Secret>,
     /// The key ring of a server start, which seals the stored secrets. `None` for a tool that
     /// opens the database without keys: it leaves them as they are.
     pub ring: Option<Arc<Ring>>,
@@ -579,7 +579,7 @@ pub async fn open_with(database_url: Option<&str>, opts: &DbOptions) -> anyhow::
         }
         false => set_fts(&pool, false),
     }
-    let pepper = pepper_with(&pool, pepper.as_deref()).await;
+    let pepper = pepper_with(&pool, pepper.as_ref().map(|s| s.expose().as_str())).await;
     if ring.is_some() {
         pepper?;
     }

@@ -133,14 +133,7 @@ impl Roles {
     }
 }
 
-#[derive(Clone)]
-pub struct Secret(pub String);
-
-impl std::fmt::Debug for Secret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Secret(..)")
-    }
-}
+pub use crate::secret::Secret;
 
 #[derive(Clone)]
 pub struct AppConfig {
@@ -153,8 +146,8 @@ pub struct AppConfig {
     pub database_replica_urls: Option<Secret>,
     pub s3_endpoint: Option<String>,
     pub s3_bucket: Option<String>,
-    pub s3_access_key: Option<String>,
-    pub s3_secret_key: Option<String>,
+    pub s3_access_key: Option<Secret>,
+    pub s3_secret_key: Option<Secret>,
     pub s3_region: Option<String>,
     /// The GIF provider, when `GIF_API_KEY` is set.
     pub gifs: Option<crate::api::gifs::GifConfig>,
@@ -208,9 +201,9 @@ pub struct AppConfig {
 /// Secrets from `NAME` or the file named by `NAME_FILE`.
 #[derive(Clone, Default)]
 pub struct Secrets {
-    pub password_pepper: Option<String>,
-    pub relay_secret: Option<String>,
-    pub p2p_secret: Option<String>,
+    pub password_pepper: Option<Secret>,
+    pub relay_secret: Option<Secret>,
+    pub p2p_secret: Option<Secret>,
 }
 
 impl std::fmt::Debug for Secrets {
@@ -238,11 +231,13 @@ pub(crate) fn test_env(name: &str) -> Option<String> {
 }
 
 /// A secret, `None` (with the reason logged) when its file can't be read.
-fn secret(e: &Env, item: &rchat_settings::Secret) -> Option<String> {
-    e.secret(item).unwrap_or_else(|error| {
-        tracing::error!("{error}");
-        None
-    })
+fn secret(e: &Env, item: &rchat_settings::Secret) -> Option<Secret> {
+    e.secret(item)
+        .unwrap_or_else(|error| {
+            tracing::error!("{error}");
+            None
+        })
+        .map(Secret::new)
 }
 
 /// Prints no secrets: the S3 key, database and Redis URLs (passwords) and fixed ICE servers
@@ -337,11 +332,11 @@ impl AppConfig {
             port: e.get(&st::PORT)?,
             server_proxy_url: e.value(&st::SERVER_PROXY_URL),
             database_url: given(&st::DATABASE_URL),
-            database_replica_urls: given(&st::DATABASE_REPLICA_URLS).map(Secret),
+            database_replica_urls: given(&st::DATABASE_REPLICA_URLS).map(Secret::new),
             s3_endpoint: e.value(&st::S3_ENDPOINT),
             s3_bucket: e.value(&st::S3_BUCKET),
-            s3_access_key: given(&st::S3_ACCESS_KEY),
-            s3_secret_key: given(&st::S3_SECRET_KEY),
+            s3_access_key: given(&st::S3_ACCESS_KEY).map(Secret::new),
+            s3_secret_key: given(&st::S3_SECRET_KEY).map(Secret::new),
             s3_region: e.value(&st::S3_REGION),
             gifs: crate::api::gifs::GifConfig::from_env(&e)?,
             rchat_roles: cli.roles.clone().or_else(|| e.value(&st::RCHAT_ROLES)),
@@ -354,7 +349,7 @@ impl AppConfig {
             public_api_url: e.value(&st::PUBLIC_API_URL),
             public_ws_url: e.value(&st::PUBLIC_WS_URL),
             public_peerjs_url: e.value(&st::PUBLIC_PEERJS_URL),
-            instance_signing_key: given(&st::INSTANCE_SIGNING_KEY).map(Secret),
+            instance_signing_key: given(&st::INSTANCE_SIGNING_KEY).map(Secret::new),
             allowed_hosts: e.value(&st::ALLOWED_HOSTS),
             other_instance_ports: e.value(&st::OTHER_INSTANCE_PORTS),
             peerjs_port: e.opt(&st::PEERJS_PORT)?,
@@ -404,7 +399,7 @@ impl AppConfig {
         config.check_shared_state()?;
         config.proxy_trust =
             ProxyTrust::from_config(config.trust_proxy, config.trusted_proxies.as_deref())?;
-        if let Some(Secret(spec)) = &config.instance_signing_key
+        if let Some(spec) = config.instance_signing_key.as_ref().map(Secret::expose)
             && !spec.trim().is_empty()
         {
             crate::identity::Keyring::parse(spec)
@@ -457,7 +452,7 @@ impl AppConfig {
             signing_key_set: self
                 .instance_signing_key
                 .as_ref()
-                .is_some_and(|Secret(spec)| !spec.trim().is_empty()),
+                .is_some_and(|spec| !spec.expose().trim().is_empty()),
             controls: Some(self.controls.clone()),
             light_commits: self.light_commits,
             web_only: self.roles
@@ -662,7 +657,7 @@ impl AppConfig {
             return Ok(Vec::new());
         };
         let mut urls = Vec::new();
-        for raw in value.0.split(',') {
+        for raw in value.expose().split(',') {
             let url = url::Url::parse(raw.trim())
                 .ok()
                 .filter(|url| url.scheme() == "postgres" && url.host().is_some())
@@ -742,10 +737,7 @@ impl AppConfig {
             api_url: self.public_api_url.clone(),
             ws_url: self.public_ws_url.clone(),
             peerjs_url: self.public_peerjs_url.clone(),
-            signing_key: self
-                .instance_signing_key
-                .as_ref()
-                .map(|Secret(s)| s.clone()),
+            signing_key: self.instance_signing_key.as_ref().cloned(),
             relay_secret: self.secrets.relay_secret.clone(),
             p2p_secret: self.secrets.p2p_secret.clone(),
             allowed_hosts: self.allowed_hosts.clone(),
@@ -773,7 +765,13 @@ impl AppConfig {
                     region: self.s3_region.clone().unwrap_or_else(|| "us-east-1".into()),
                     endpoint: endpoint.clone(),
                 };
-                let creds = Credentials::new(Some(access), Some(secret), None, None, None)?;
+                let creds = Credentials::new(
+                    Some(access.expose()),
+                    Some(secret.expose()),
+                    None,
+                    None,
+                    None,
+                )?;
                 Ok(Some(Arc::from(
                     Bucket::new(bucket, region, creds)?.with_path_style(),
                 )))
@@ -1091,7 +1089,14 @@ mod tests {
         );
         assert_eq!(config.instance_name.as_deref(), Some("My server"));
         assert_eq!(config.limits.upload_budget_mib, 64);
-        assert_eq!(config.secrets.password_pepper.as_deref(), Some("pepper"));
+        assert_eq!(
+            config
+                .secrets
+                .password_pepper
+                .as_ref()
+                .map(|s| s.expose().as_str()),
+            Some("pepper")
+        );
         let unset = map(&[]).unwrap();
         assert_eq!(unset.addr(), "127.0.0.1:3000");
         assert_eq!(unset.roles, Roles::ALL);
@@ -1738,9 +1743,15 @@ mod tests {
             relay_secret,
             p2p_secret,
         } = &config.secrets;
-        assert_eq!(password_pepper.as_deref(), Some("from-file"));
-        assert_eq!(relay_secret.as_deref(), Some("relay"));
-        assert_eq!(p2p_secret.as_deref(), None);
+        assert_eq!(
+            password_pepper.as_ref().map(|s| s.expose().as_str()),
+            Some("from-file")
+        );
+        assert_eq!(
+            relay_secret.as_ref().map(|s| s.expose().as_str()),
+            Some("relay")
+        );
+        assert_eq!(p2p_secret.as_ref().map(|s| s.expose().as_str()), None);
         assert_eq!(
             config.controls,
             ControlSeeds {
@@ -1756,7 +1767,10 @@ mod tests {
         );
         assert_eq!(config.swagger_ui.as_deref(), Some("no"));
         let opts = config.db_options();
-        assert_eq!(opts.pepper.as_deref(), Some("from-file"));
+        assert_eq!(
+            opts.pepper.as_ref().map(|s| s.expose().as_str()),
+            Some("from-file")
+        );
         assert_eq!(
             (opts.limits, opts.controls),
             (config.limits.clone(), Some(config.controls.clone()))
@@ -1862,11 +1876,15 @@ mod tests {
         };
         assert_eq!(read(&[]), None);
         assert_eq!(
-            read(&[("RELAY_SECRET_FILE", path)]).as_deref(),
+            read(&[("RELAY_SECRET_FILE", path)])
+                .as_ref()
+                .map(|s| s.expose().as_str()),
             Some("from-file")
         );
         assert_eq!(
-            read(&[("RELAY_SECRET", "  direct "), ("RELAY_SECRET_FILE", path)]).as_deref(),
+            read(&[("RELAY_SECRET", "  direct "), ("RELAY_SECRET_FILE", path)])
+                .as_ref()
+                .map(|s| s.expose().as_str()),
             Some("direct")
         );
         assert_eq!(

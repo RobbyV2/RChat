@@ -1,3 +1,4 @@
+use crate::secret::Secret;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -25,14 +26,14 @@ pub struct InstanceConfig {
     pub api_url: Option<String>,
     pub ws_url: Option<String>,
     pub peerjs_url: Option<String>,
-    pub signing_key: Option<String>,
+    pub signing_key: Option<Secret>,
     pub allowed_hosts: Option<String>,
     pub other_instance_ports: Option<String>,
     pub peerjs_port: Option<u16>,
     pub proxy_trust: ProxyTrust,
     pub ice: IceConfig,
-    pub relay_secret: Option<String>,
-    pub p2p_secret: Option<String>,
+    pub relay_secret: Option<Secret>,
+    pub p2p_secret: Option<Secret>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,8 +107,8 @@ pub struct Instance {
     pub proxy_trust: ProxyTrust,
     pub stun: Vec<String>,
     pub ice: IceConfig,
-    pub relay_secret: String,
-    pub p2p_secret: String,
+    pub relay_secret: Secret,
+    pub p2p_secret: Secret,
 }
 
 pub fn origin_url(raw: &str, what: &str, schemes: &[&str]) -> anyhow::Result<Url> {
@@ -157,7 +158,7 @@ impl Instance {
             relay_secret,
             p2p_secret,
         } = config;
-        let keys = match signing_key.as_deref().map(str::trim) {
+        let keys = match signing_key.as_ref().map(|k| k.expose().trim()) {
             Some(spec) if !spec.is_empty() => {
                 Keyring::parse(spec).map_err(|e| anyhow::anyhow!("INSTANCE_SIGNING_KEY: {e}"))?
             }
@@ -182,11 +183,11 @@ impl Instance {
             ice: ice.clone(),
             relay_secret: match relay_secret {
                 Some(secret) => secret.clone(),
-                None => secret_setting(db, RELAY_SECRET).await?.to_string(),
+                None => Secret::new(secret_setting(db, RELAY_SECRET).await?.to_string()),
             },
             p2p_secret: match p2p_secret {
                 Some(secret) => secret.clone(),
-                None => secret_setting(db, P2P_SECRET).await?.to_string(),
+                None => Secret::new(secret_setting(db, P2P_SECRET).await?.to_string()),
             },
             id,
             name: name
@@ -228,8 +229,8 @@ impl Instance {
             proxy_trust: ProxyTrust::default(),
             stun: Vec::new(),
             ice: IceConfig::default(),
-            relay_secret: crate::identity::random_id(),
-            p2p_secret: crate::identity::random_id(),
+            relay_secret: Secret::new(crate::identity::random_id()),
+            p2p_secret: Secret::new(crate::identity::random_id()),
         })
     }
 
@@ -295,7 +296,7 @@ impl Instance {
                 credential: None,
             });
         }
-        let cred = crate::relay::issue(&self.relay_secret, user, now);
+        let cred = crate::relay::issue(self.relay_secret.expose(), user, now);
         if let Some(relay) = self.ice.relay.as_ref().filter(|r| r.turn) {
             servers.push(IceServer {
                 urls: vec![format!(

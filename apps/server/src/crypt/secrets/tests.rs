@@ -98,7 +98,7 @@ async fn a_start_seals_the_stored_secrets_and_never_makes_them_again() {
         .await
         .expect("instance");
     assert_eq!(
-        (&instance.relay_secret, &instance.p2p_secret),
+        (instance.relay_secret.expose(), instance.p2p_secret.expose()),
         (&first[2], &first[3])
     );
     close(&db).await;
@@ -196,7 +196,7 @@ async fn a_start_without_the_key_of_the_pepper_is_refused_even_when_lost_keys_ar
     close(&db).await;
 
     let supplied = DbOptions {
-        pepper: Some("from the env".to_owned()),
+        pepper: Some(crate::secret::Secret::new("from the env".to_owned())),
         signing_key_set: true,
         ..started(ring(None, true))
     };
@@ -342,7 +342,7 @@ async fn a_lost_root_key_is_never_replaced_under_its_own_id() {
     close(&db).await;
 
     let lost = |keys: Option<&str>| DbOptions {
-        pepper: Some("from the env".to_owned()),
+        pepper: Some(crate::secret::Secret::new("from the env".to_owned())),
         signing_key_set: true,
         ..started(ring(keys, true))
     };

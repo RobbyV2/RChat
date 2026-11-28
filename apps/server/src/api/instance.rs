@@ -640,7 +640,7 @@ mod tests {
         let custom = Instance::load(
             &reopened,
             &InstanceConfig {
-                signing_key: Some(crate::identity::new_seed()),
+                signing_key: Some(crate::secret::Secret::new(crate::identity::new_seed())),
                 ..Default::default()
             },
         )
@@ -656,7 +656,7 @@ mod tests {
             assert!(Instance::load(&reopened, &config).await.is_err(), "{bad}");
         }
         let config = InstanceConfig {
-            signing_key: Some("not-a-key".to_string()),
+            signing_key: Some(crate::secret::Secret::new("not-a-key".to_string())),
             ..Default::default()
         };
         assert!(Instance::load(&reopened, &config).await.is_err());
@@ -2151,7 +2151,7 @@ mod tests {
         };
         state.instance = Instance::load(&state.db, &config).await.expect("load");
         let secret = state.instance.relay_secret.clone();
-        assert_eq!(secret.len(), 64);
+        assert_eq!(secret.expose().len(), 64);
         let (addr, server) = serve(state.clone()).await;
         let base = format!("http://{addr}");
         let client = reqwest::Client::new();
@@ -2206,12 +2206,15 @@ mod tests {
         let username = turn["username"].as_str().unwrap();
         assert_eq!(
             username,
-            format!("{expires_at}:{}", crate::relay::opaque(&secret, "alice"))
+            format!(
+                "{expires_at}:{}",
+                crate::relay::opaque(secret.expose(), "alice")
+            )
         );
         assert!(!username.contains("alice"));
         assert_eq!(
             turn["credential"].as_str().unwrap(),
-            crate::relay::password(&secret, username)
+            crate::relay::password(secret.expose(), username)
         );
 
         let stun_only = InstanceConfig {

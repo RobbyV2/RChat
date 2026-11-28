@@ -272,7 +272,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         }
     }
     if let Some(settings) = config.relay()? {
-        let relay = Arc::new(Relay::start(&settings, &instance.relay_secret).await?);
+        let relay = Arc::new(Relay::start(&settings, instance.relay_secret.expose()).await?);
         held.relay = Some(Arc::clone(&relay));
         crate::relay::register(&relay);
         info!(

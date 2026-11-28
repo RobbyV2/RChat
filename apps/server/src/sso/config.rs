@@ -123,7 +123,7 @@ impl ProviderConfig {
             client_id: required(&st::OIDC_ID_CLIENT_ID.setting)?,
             client_secret: e
                 .provider_secret(&st::OIDC_ID_CLIENT_SECRET, &id)?
-                .map(Secret),
+                .map(Secret::new),
             scopes,
             name: value(&st::OIDC_ID_NAME.setting).unwrap_or_else(|| id.clone()),
             username_claim: value(&st::OIDC_ID_USERNAME_CLAIM.setting)
@@ -331,7 +331,10 @@ mod tests {
         assert_eq!(authentik.token_auth, TokenAuth::Basic);
         assert!(authentik.client_secret.is_none());
         assert_eq!(okta.token_auth, TokenAuth::Post);
-        assert_eq!(okta.client_secret.as_ref().map(|s| s.0.as_str()), Some("s"));
+        assert_eq!(
+            okta.client_secret.as_ref().map(|s| s.expose().as_str()),
+            Some("s")
+        );
         assert!(config.controls.set.is_empty());
         assert!(config.sso.scim.is_none());
         assert!(config.sso.group_map.0.is_empty());
@@ -522,7 +525,7 @@ mod tests {
             read.providers[0]
                 .client_secret
                 .as_ref()
-                .map(|s| s.0.as_str()),
+                .map(|s| s.expose().as_str()),
             Some("from-file")
         );
         assert!(read.scim.is_none());
@@ -533,7 +536,7 @@ mod tests {
             read.providers[0]
                 .client_secret
                 .as_ref()
-                .map(|s| s.0.as_str()),
+                .map(|s| s.expose().as_str()),
             Some("direct")
         );
         let mut scim_file = base.to_vec();
