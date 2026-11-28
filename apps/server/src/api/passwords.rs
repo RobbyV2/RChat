@@ -27,6 +27,9 @@ use crate::state::AppState;
 use crate::ws::WsEvent;
 
 pub const ACTIVE_MAX: i64 = 50;
+/// Live extra passwords a server may hold before links made with Create invites alone are
+/// refused, so the rest stay for who manages invites.
+pub const MEMBER_SHARE: i64 = 40;
 /// Most stored extra passwords per server, dead ones included. Dead ones are purged 30 days
 /// after they stop working.
 pub const ROWS_MAX: i64 = 500;
@@ -247,6 +250,32 @@ const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, 
 
 const LIVE: &str = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2) AND (max_uses IS NULL OR uses < max_uses)";
 
+/// The answer when the server holds as many live extra passwords as `own` (a link made with
+/// Create invites alone) may fill.
+fn full(own: bool) -> ApiError {
+    match own {
+        true => ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            "This server has as many working invites as members can make",
+            crate::api::error::Cap::ServerPasswords,
+        ),
+        false => ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            FULL,
+            crate::api::error::Cap::ServerPasswords,
+        ),
+    }
+}
+
+/// The answer when a member has as many working links of their own as they may.
+fn member_full() -> ApiError {
+    ApiError::limit(
+        StatusCode::BAD_REQUEST,
+        "You have as many working invites here as you can. Revoke one first",
+        &rchat_settings::items::MEMBER_INVITES_LIVE,
+    )
+}
+
 /// The working invite links `username` made in `server`.
 async fn own_live(db: &Db, server: &str, username: &str, t: i64) -> Result<i64, ApiError> {
     let sql = format!(
@@ -404,8 +433,9 @@ fn expiry(
 /// has at most 50 live extra passwords and keeps at most 500 in all (dead ones are purged 30
 /// days after they stop working). Requires the Manage invites permission, or for a link (`kind`
 /// `link`) Create invites (17179869184, which @everyone may hold). A link made with Create invites
-/// alone needs an expiry, can't open a closed server, and counts against the
-/// `MEMBER_INVITES_LIVE` working links one member has in a server. Not available on the rchat
+/// alone needs an expiry, can't open a closed server, counts against the
+/// `MEMBER_INVITES_LIVE` working links one member has in a server, and is refused once the server
+/// has 40 live extra passwords (the rest stay for who manages invites). Not available on the rchat
 /// server. Strict and general rate-limit buckets.
 /// New server passwords (also a new permanent one through `PATCH /api/v1/servers/{name}`) are rare
 /// requests of one kind: at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY`
@@ -501,11 +531,7 @@ pub(crate) async fn create_password(
         }
         if own_live(db, access.name(), &user.username, t).await? >= state.limits.member_invites_live
         {
-            return Err(ApiError::limit(
-                StatusCode::BAD_REQUEST,
-                "You have as many working invites here as you can. Revoke one first",
-                &rchat_settings::items::MEMBER_INVITES_LIVE,
-            ));
+            return Err(member_full());
         }
     }
     if let Some(max) = max_uses
@@ -516,12 +542,12 @@ pub(crate) async fn create_password(
             "max_uses",
         ));
     }
-    if live_count(db, access.name(), t).await? >= ACTIVE_MAX {
-        return Err(ApiError::limit(
-            StatusCode::BAD_REQUEST,
-            FULL,
-            crate::api::error::Cap::ServerPasswords,
-        ));
+    let room = match right.own_only() {
+        true => MEMBER_SHARE,
+        false => ACTIVE_MAX,
+    };
+    if live_count(db, access.name(), t).await? >= room {
+        return Err(full(right.own_only()));
     }
     if access.is_permanent_password(db, &secret).await? {
         return Err(ApiError::conflict(
@@ -555,7 +581,7 @@ pub(crate) async fn create_password(
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
     let sql = format!(
-        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 RETURNING {COLUMNS}"
+        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 AND ($12 = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'))) RETURNING {COLUMNS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(access.name())
@@ -566,9 +592,11 @@ pub(crate) async fn create_password(
         .bind(t)
         .bind(expires_at)
         .bind(max_uses)
-        .bind(ACTIVE_MAX)
+        .bind(room)
         .bind(ROWS_MAX)
         .bind(&found_by)
+        .bind(i64::from(right.own_only()))
+        .bind(state.limits.member_invites_live)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| match &e {
@@ -580,23 +608,32 @@ pub(crate) async fn create_password(
         })?;
     let Some(row) = row else {
         drop(tx);
-        return Err(
-            match live_count(db, access.name(), t).await? >= ACTIVE_MAX {
-                true => ApiError::limit(
-                    StatusCode::BAD_REQUEST,
-                    FULL,
-                    crate::api::error::Cap::ServerPasswords,
-                ),
-                false => ApiError::limit(
-                    StatusCode::BAD_REQUEST,
-                    "Too many old passwords. They are removed 30 days after they stop working",
-                    crate::api::error::Cap::ServerPasswords,
-                ),
-            },
-        );
+        let own = right.own_only();
+        let closed = sqlx::query("SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'")
+            .bind(access.name())
+            .fetch_optional(db)
+            .await?
+            .is_some();
+        return Err(match () {
+            () if own && closed => {
+                ApiError::conflict(StatusCode::BAD_REQUEST, "Nobody new can join this server")
+            }
+            () if own
+                && own_live(db, access.name(), &user.username, t).await?
+                    >= state.limits.member_invites_live =>
+            {
+                member_full()
+            }
+            () if live_count(db, access.name(), t).await? >= room => full(own),
+            () => ApiError::limit(
+                StatusCode::BAD_REQUEST,
+                "Too many old passwords. They are removed 30 days after they stop working",
+                crate::api::error::Cap::ServerPasswords,
+            ),
+        });
     };
     let info = password_row(&row, t)?;
-    let opened = open_closed(&mut tx, access.name()).await?;
+    let opened = !right.own_only() && open_closed(&mut tx, access.name()).await?;
     audit::record(
         &mut tx,
         Entry::new(access.name(), &actor, Action::PasswordCreate)

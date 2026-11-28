@@ -9737,6 +9737,22 @@ mod tests {
         let _ = revoke("carol", carols.info.id)
             .await
             .expect("the maker revokes their own");
+        for n in 0..crate::api::passwords::MEMBER_SHARE {
+            sqlx::query("INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at) VALUES($1, 'filler', 'x', $2, 'alice', 1)")
+                .bind(&den)
+                .bind(format!("filler-{n}"))
+                .execute(db)
+                .await
+                .expect("filler");
+        }
+        assert_eq!(
+            status(link("carol", hour.clone()).await),
+            Some(StatusCode::BAD_REQUEST),
+            "members' links leave the last slots to who manages invites"
+        );
+        let _ = link("alice", hour.clone())
+            .await
+            .expect("a manager still makes one");
         done(state, path).await;
     }
 
