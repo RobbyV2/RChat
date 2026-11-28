@@ -24,6 +24,11 @@ import {
 } from '../schema'
 import type { ForwardRefExtra, MemberLookExtra, ReasonExtra, UserRefExtra } from './extend'
 
+export interface AccountPassword {
+  password?: string | null
+  words?: string[] | null
+}
+
 export interface AddOptionReq {
   emoji?: string | null
   text: string
@@ -1392,9 +1397,9 @@ export interface P2pAttachment {
 }
 
 export interface PasswordChange {
-  current?: Secret | null
+  current?: AccountPassword | null
   keep_recovery?: boolean | null
-  new: Secret
+  new: AccountPassword
   reauth?: ReAuthBody | null
 }
 
@@ -1648,7 +1653,7 @@ export interface Reason extends ReasonExtra {
 export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys'
 
 export interface RecoverReq {
-  new: Secret
+  new: AccountPassword
   nonce: string
   sig: string
   username: string
@@ -2048,11 +2053,6 @@ export interface SeatAudio {
   deafened: boolean
   muted: boolean
   username: string
-}
-
-export interface Secret {
-  password?: string | null
-  words?: string[] | null
 }
 
 export interface SecretReset {
@@ -3113,6 +3113,7 @@ export type WsEvent = {
 
 // Every schema by name.
 export interface Decoded {
+  AccountPassword: AccountPassword
   AddOptionReq: AddOptionReq
   AddToServerReq: AddToServerReq
   AdminAccount: AdminAccount
@@ -3411,7 +3412,6 @@ export interface Decoded {
   SealedPlaces: SealedPlaces
   SearchResult: SearchResult
   SeatAudio: SeatAudio
-  Secret: Secret
   SecretReset: SecretReset
   SecretsReset: SecretsReset
   SeenReq: SeenReq
@@ -3494,6 +3494,7 @@ export interface Decoded {
 
 // The decoder of every schema, by name.
 export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
+  AccountPassword: ref((): Schema<AccountPassword> => obj({ password: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<AccountPassword>),
   AddOptionReq: ref((): Schema<AddOptionReq> => obj({ emoji: opt(nullable(str())), text: str() }) as Schema<AddOptionReq>),
   AddToServerReq: ref((): Schema<AddToServerReq> => obj({ roles: opt(arr(int())), server: str() }) as Schema<AddToServerReq>),
   AdminAccount: ref((): Schema<AdminAccount> => obj({ created_at: int(), phrase: bool, servers: int(), sessions: int(), sign_in: str(), temporary: orNull(ref(() => decode.TemporaryPassword)), user: ref(() => decode.UserRef) }) as Schema<AdminAccount>),
@@ -3710,7 +3711,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   OutgoingWebhook: ref((): Schema<OutgoingWebhook> => obj({ created_at: int(), creator: orNull(ref(() => decode.UserRef)), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), id: int(), name: str(), url: str(), url_hidden: opt(bool) }) as Schema<OutgoingWebhook>),
   OwnerKept: ref((): Schema<OwnerKept> => obj({ bytes: orNull(int()), full: bool, limit: int() }) as Schema<OwnerKept>),
   P2pAttachment: ref((): Schema<P2pAttachment> => obj({ expires_in_seconds: opt(nullable(int())), filename: str(), mime: str(), p2p_id: str(), sha256: opt(nullable(str())), size: int() }) as Schema<P2pAttachment>),
-  PasswordChange: ref((): Schema<PasswordChange> => obj({ current: opt(nullable(ref(() => decode.Secret))), keep_recovery: opt(nullable(bool)), new: ref(() => decode.Secret), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<PasswordChange>),
+  PasswordChange: ref((): Schema<PasswordChange> => obj({ current: opt(nullable(ref(() => decode.AccountPassword))), keep_recovery: opt(nullable(bool)), new: ref(() => decode.AccountPassword), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<PasswordChange>),
   PasswordKind: ref((): Schema<PasswordKind> => choice('password', 'link', 'standing') as Schema<PasswordKind>),
   PasswordMembers: ref((): Schema<PasswordMembers> => choice('keep', 'remove') as Schema<PasswordMembers>),
   PasswordStatus: ref((): Schema<PasswordStatus> => choice('live', 'expired', 'used_up', 'revoked') as Schema<PasswordStatus>),
@@ -3752,7 +3753,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Readiness: ref((): Schema<Readiness> => obj({ bus: bool, db: bool, ok: bool, sockets: bool }) as Schema<Readiness>),
   Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), field: orNull(str()), kind: ref(() => decode.ReasonKind), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
   ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys') as Schema<ReasonKind>),
-  RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.Secret), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
+  RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.AccountPassword), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
   RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoveryRemove>),
   RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoverySet>),
   RecoveryStatus: ref((): Schema<RecoveryStatus> => obj({ fresh_session: bool, set: bool, set_at: orNull(int()) }) as Schema<RecoveryStatus>),
@@ -3813,7 +3814,6 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SealedPlaces: ref((): Schema<SealedPlaces> => obj({ dms: int(), servers: int() }) as Schema<SealedPlaces>),
   SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: ref(() => decode.Message), server: str() }) as Schema<SearchResult>),
   SeatAudio: ref((): Schema<SeatAudio> => obj({ deafened: bool, muted: bool, username: str() }) as Schema<SeatAudio>),
-  Secret: ref((): Schema<Secret> => obj({ password: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<Secret>),
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),

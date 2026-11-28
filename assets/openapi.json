@@ -33231,6 +33231,29 @@
   },
   "components": {
     "schemas": {
+      "AccountPassword": {
+        "type": "object",
+        "description": "A password: exactly one of `password` or `words`.",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A text password (a new one must not be empty). Omit when using `words`."
+          },
+          "words": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "7 words, case-insensitive and in order. For a new password they must come from\n`GET /api/v1/auth/words/{username}`. Omit when using `password`."
+          }
+        }
+      },
       "AddOptionReq": {
         "type": "object",
         "description": "A new option for a poll that allows adding them.",
@@ -40189,7 +40212,7 @@
           "current": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Secret",
+                "$ref": "#/components/schemas/AccountPassword",
                 "description": "The account's current password or words."
               },
               {
@@ -40205,7 +40228,7 @@
             "description": "`false` also removes the account's backup phrase. Omit or `true` to keep it."
           },
           "new": {
-            "$ref": "#/components/schemas/Secret",
+            "$ref": "#/components/schemas/AccountPassword",
             "description": "The new password or words. Either kind is allowed, regardless of the current one."
           },
           "reauth": {
@@ -41500,7 +41523,7 @@
         ],
         "properties": {
           "new": {
-            "$ref": "#/components/schemas/Secret",
+            "$ref": "#/components/schemas/AccountPassword",
             "description": "The new password or words, with the rules of registration."
           },
           "nonce": {
@@ -43517,29 +43540,6 @@
           },
           "username": {
             "type": "string"
-          }
-        }
-      },
-      "Secret": {
-        "type": "object",
-        "description": "A password: exactly one of `password` or `words`.",
-        "properties": {
-          "password": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "A text password (a new one must not be empty). Omit when using `words`."
-          },
-          "words": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "7 words, case-insensitive and in order. For a new password they must come from\n`GET /api/v1/auth/words/{username}`. Omit when using `password`."
           }
         }
       },

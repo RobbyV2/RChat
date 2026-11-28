@@ -157,6 +157,7 @@ pub struct LoginReq {
 
 /// A password: exactly one of `password` or `words`.
 #[derive(Deserialize, ToSchema)]
+#[schema(as = AccountPassword)]
 pub struct Secret {
     /// A text password (a new one must not be empty). Omit when using `words`.
     pub(crate) password: Option<String>,
