@@ -102,6 +102,14 @@ const android = () => {
     read(properties).replace(/^android\.proguard\.failOnMissingFiles=false\r?\n/m, '')
   )
 
+  const targets = 'library-targets.gradle.kts'
+  copyFileSync(join(overlay, 'android', targets), join(project, targets))
+  const rootBuild = join(project, 'build.gradle.kts')
+  const gradle = read(rootBuild)
+  const applyTargets = `apply(from = "${targets}")`
+  if (!gradle.includes(applyTargets))
+    writeFileSync(rootBuild, `${gradle.trimEnd()}\n\n${applyTargets}\n`)
+
   const activity = findFile(join(app, 'java'), 'MainActivity.kt')
   if (!activity) throw new Error('MainActivity.kt not found')
   const pkg = read(activity)
