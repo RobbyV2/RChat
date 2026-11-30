@@ -1,6 +1,7 @@
 import { flush } from './helpers/test_clock'
-import { describe, expect, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { readdirSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -19,7 +20,9 @@ import {
 } from '../ice'
 import type { IceServers, InstanceIce } from '../types'
 
-const sources = () => {
+type Source = { f: string; src: string }
+
+const readSources = async () => {
   const root = fileURLToPath(new URL('../..', import.meta.url))
   const files: string[] = []
   const walk = (dir: string) => {
@@ -31,10 +34,25 @@ const sources = () => {
     }
   }
   walk(root)
-  return files.map(f => ({ f, src: readFileSync(f, 'utf8') }))
+  const sources: Source[] = []
+  for (let i = 0; i < files.length; i += 32) {
+    const batch = files.slice(i, i + 32)
+    sources.push(
+      ...(await Promise.all(batch.map(async f => ({ f, src: await readFile(f, 'utf8') }))))
+    )
+  }
+  return sources
 }
 
 describe('ICE config', () => {
+  let files: Source[] = []
+  beforeAll(async () => {
+    files = await readSources()
+  })
+  afterAll(() => {
+    files = []
+  })
+
   test('nothing is configured until the instance advertises servers', () => {
     const { cache } = setup(null, [])
     expect(cache.config()).toEqual({ iceServers: [] })
@@ -42,14 +60,13 @@ describe('ICE config', () => {
   })
 
   test('no ICE server URL is written anywhere but ice.ts', () => {
-    const hard = sources().filter(
+    const hard = files.filter(
       ({ f, src }) => !f.endsWith('/ice.ts') && /['"`](?:stun|stuns|turn|turns):/.test(src)
     )
     expect(hard.map(h => h.f)).toEqual([])
   })
 
   test('every peer connection uses the instance ICE config', () => {
-    const files = sources()
     expect(files.length > 20).toBe(true)
     const rel = (f: string) => f.slice(f.lastIndexOf('/') + 1)
     const outside = files.filter(
@@ -84,7 +101,6 @@ describe('ICE config', () => {
   })
 
   test('calls with P2P contacts use the call plan from relays.ts, through the one seam', () => {
-    const files = sources()
     const app = files
       .filter(({ f }) => f.includes('/p2p/app/'))
       .map(({ src }) => src)

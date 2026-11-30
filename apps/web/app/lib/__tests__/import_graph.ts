@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -32,12 +32,17 @@ const resolve = (from: string, spec: string): string | null => {
     join(base, 'index.ts'),
     join(base, 'index.tsx'),
   ])
-    if (existsSync(p) && statSync(p).isFile()) return p
+    if (statSync(p, { throwIfNoEntry: false })?.isFile()) return p
   return null
 }
 
+type Edges = { files: string[]; packages: string[] }
+const imports = new Map<string, Edges>()
+
 // The value imports of a file: relative ones resolved to files, and bare (package) specifiers.
-const edges = (file: string): { files: string[]; packages: string[] } => {
+const edges = (file: string): Edges => {
+  const known = imports.get(file)
+  if (known) return known
   const text = readFileSync(file, 'utf8')
   const files: string[] = []
   const packages: string[] = []
@@ -51,20 +56,22 @@ const edges = (file: string): { files: string[]; packages: string[] } => {
         if (p) files.push(p)
       }
     }
-  return { files, packages }
+  const result = { files, packages }
+  imports.set(file, result)
+  return result
 }
 
 const closure = (entry: string) => {
   const start = join(ROOT, entry)
-  const seen = new Set<string>()
-  const packages = new Set<string>(edges(start).packages)
+  const seen = new Set([start])
+  const packages = new Set<string>()
   const todo = [start]
   while (todo.length) {
-    const f = todo.pop()!
-    for (const p of edges(f).files)
+    const next = edges(todo.pop()!)
+    for (const name of next.packages) packages.add(name)
+    for (const p of next.files)
       if (!seen.has(p)) {
         seen.add(p)
-        for (const x of edges(p).packages) packages.add(x)
         todo.push(p)
       }
   }
