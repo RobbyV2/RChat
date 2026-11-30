@@ -27,6 +27,7 @@ import { defineFeature, featureAt, isUnsupported } from './feature'
 import { built, type Live } from './live'
 import { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
+import { hostedSwitches, roomSwitches } from './features'
 
 // What the row of one message may do and how it stands, whichever place lists it.
 export interface RowFlags {
@@ -137,6 +138,7 @@ interface HostedWhere {
   server: string | null
   channel: number | null
   inDm: boolean
+  threadOn: boolean
   // The list is a thread; `rootId` heads it.
   thread: boolean
   rootId: number | null
@@ -165,8 +167,13 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     canReply: access.quote && canQuote(m),
     canForward: signed && canForward(m),
     thread:
-      !thread && canQuote(m) && access.thread && (m.reply_count > 0 || !member || can.threads)
-        ? 'Reply in thread'
+      !thread &&
+      canQuote(m) &&
+      access.thread &&
+      (m.reply_count > 0 || (w.threadOn && (!member || can.threads)))
+        ? w.threadOn
+          ? 'Reply in thread'
+          : 'View thread'
         : null,
     chip: !thread,
     canDelete: canDelete && !(thread && m.id === w.rootId),
@@ -198,6 +205,8 @@ export const messageFlags = (
     {
       server,
       channel: m.channel_id,
+      threadOn:
+        hostedSwitches(s, server, m.channel_id).part(inDm ? 'dm_threads' : 'threads') !== null,
       inDm,
       thread,
       rootId: thread ? Number(list.slice(1)) : null,
@@ -277,6 +286,8 @@ const hosted = (account: AccountSession): Rows =>
           const where: HostedWhere = {
             server,
             channel,
+            threadOn:
+              hostedSwitches(s, server, channel).part(inDm ? 'dm_threads' : 'threads') !== null,
             inDm,
             thread,
             rootId,
@@ -312,7 +323,7 @@ const hosted = (account: AccountSession): Rows =>
 // What a gate leaves the reader to do with rows: everything, a timeout and an unstarted thread
 // aside.
 const actsUnder = ({ first, then }: GateState) =>
-  first === null && (then === null || then.kind === 'noThreads')
+  first === null && (then === null || then.kind === 'noThreads' || then.kind === 'threadsOff')
 
 // Where a P2P message is listed, and what the reader holds there.
 export interface PeerWhere {
@@ -323,6 +334,7 @@ export interface PeerWhere {
   // A room's list (its moderators delete, its channel says who pins); else a conversation's.
   room: boolean
   mayModerate?: (author: string) => boolean
+  threadOn: boolean
   thread: boolean
   sentTip?: string
 }
@@ -359,7 +371,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     canEdit: can.edit,
     canReply: can.reply,
     canForward: can.forward,
-    thread: w.thread ? null : threadAct(p, write && held.threads),
+    thread: w.thread ? null : threadAct(p, write && held.threads && w.threadOn),
     chip: !w.thread && !p.archived,
     canDelete: act && !at.root && (mine || (w.room && held.manage && !at.timedOut)),
     canTrim: act && (mine || (held.manage && !at.timedOut && w.mayModerate?.(p.sender) === true)),
@@ -415,6 +427,9 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             place.kind === 'p2pDm' ? s.contacts.find(c => c.ik === peerIk) : undefined,
             place.kind === 'p2pDm' && list === 'main' && s.rooms[room]?.peerFull === true,
             maskOf(site),
+            roomSwitches(place.kind === 'p2pDm' ? null : v, site.settings, ch).part(
+              place.kind === 'p2pDm' ? 'dm_threads' : 'threads'
+            ) !== null,
             initial && shown.initial ? shown.initial() : shown.get(),
           ] as const
         },
@@ -429,6 +444,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
           contact,
           peerFull,
           masked,
+          threadOn,
           rows,
         ]): RowsState => {
           const held = mask === null ? CAN_ALL : canOf(mask)
@@ -452,6 +468,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             acts,
             held,
             room: place.kind === 'p2pRoom',
+            threadOn,
             thread: list === 'thread',
             sentTip,
           }

@@ -57,6 +57,8 @@ export interface SiteSettings {
   gifs: boolean
   // Whether messages may include custom embed cards.
   custom_embeds: boolean
+  threads: boolean
+  dm_threads: boolean
   registration: Registration
   // Days; 0 or absent: no cap.
   upload_expiry_max_days?: number

@@ -2790,7 +2790,7 @@
           "Messages"
         ],
         "summary": "Post guest text in a channel",
-        "description": "A first send returns a private session. Present it in X-Guest-Session for later sends.\nPrivate servers also require their live X-Guest-Grant. Guest replies never notify anyone.\nGuests hold what everyone holds in the channel: the first reply of a thread needs Start\nthreads, and without Embed links the message gets no link previews.",
+        "description": "A first send returns a private session. Present it in X-Guest-Session for later sends.\nPrivate servers also require their live X-Guest-Grant. Guest replies never notify anyone.\nGuests hold what everyone holds in the channel: the first reply of a thread needs Start\nthreads, and without Embed links the message gets no link previews. A thread reply also\nrequires threads to be enabled in the channel.",
         "operationId": "guest_chat_post",
         "parameters": [
           {
@@ -2848,7 +2848,7 @@
             "description": "Guest session expired"
           },
           "403": {
-            "description": "Guest posting paused"
+            "description": "Guest posting paused, or threads turned off in the server or channel"
           },
           "404": {
             "description": "Channel unavailable, or the first reply of a thread where everyone may not start threads"
@@ -12005,7 +12005,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Guest posting paused",
+            "description": "Guest posting paused, or threads turned off in the server or channel",
             "content": {
               "application/json": {
                 "schema": {
@@ -12911,7 +12911,7 @@
           "Threads"
         ],
         "summary": "Reply in a thread",
-        "description": "Posts a reply to a top-level channel or DM message and starts the thread if needed. The reply\nis in the channel or DM of the root and has `thread_root_id` set. Requires a bearer token. In\na channel, the profanity filter checks the text when it is on, and it needs membership and\nthe channel's Send messages permission, and the first reply of a thread also its Start threads\npermission; a file also needs Attach files and a poll Create polls, and without Embed links the\nreply gets no link previews. In a DM, it needs being a participant while neither blocked the\nother, and DM text is not checked by the profanity filter. With slow mode, members without\nBypass slow mode in the channel wait `slowmode_seconds` between messages in the channel\n(thread replies count). Emits `message` to clients in the server that can see the channel, or\nto both DM participants. If the text has links, `embeds_resolved` follows when the previews are\nfetched. Each `@username` outside code pings that user if they are a member who can see the\nchannel, or the other DM participant (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` can quote the root or another\nreply of the thread. With `mention_reply` (default), its author gets a `reply` ping instead of\na mention ping. With `forward_of`, the reply is a copy of a message you can read (see\n`SendReq`) and pings nobody. General rate-limit bucket.",
+        "description": "Posts a reply to a top-level channel or DM message and starts the thread if needed. The reply\nis in the channel or DM of the root and has `thread_root_id` set. Requires a bearer token. In\na channel, the profanity filter checks the text when it is on, and it needs membership and\nthe channel's Send messages permission, and the first reply of a thread also its Start threads\npermission; a file also needs Attach files and a poll Create polls, and without Embed links the\nreply gets no link previews. In a DM, it needs being a participant while neither blocked the\nother. Threads must be on in this channel or DM. Existing threads stay readable when off.\nDM text is not checked by the profanity filter. With slow mode, members without\nBypass slow mode in the channel wait `slowmode_seconds` between messages in the channel\n(thread replies count). Emits `message` to clients in the server that can see the channel, or\nto both DM participants. If the text has links, `embeds_resolved` follows when the previews are\nfetched. Each `@username` outside code pings that user if they are a member who can see the\nchannel, or the other DM participant (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` can quote the root or another\nreply of the thread. With `mention_reply` (default), its author gets a `reply` ping instead of\na mention ping. With `forward_of`, the reply is a copy of a message you can read (see\n`SendReq`) and pings nobody. General rate-limit bucket.",
         "operationId": "send_thread_message",
         "parameters": [
           {
@@ -12976,7 +12976,7 @@
             }
           },
           "403": {
-            "description": "Not a member of the server, no permission to send in the channel, or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the server (`Files are turned off in this server`, reason `off_server`, control `attachments`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)",
+            "description": "Threads are turned off in the server or channel, or Not a member of the server, no permission to send in the channel, or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the server (`Files are turned off in this server`, reason `off_server`, control `attachments`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12986,7 +12986,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses",
+            "description": "Threads are turned off on this site or in DMs (reason `off_site`), or `Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses",
             "content": {
               "application/json": {
                 "schema": {
@@ -40409,6 +40409,10 @@
             "$ref": "#/components/schemas/DmCreation",
             "description": "Who may start a direct conversation: `everyone`, `friends` (only with a friend) or\n`nobody`. `POST /api/v1/dms` answers 404 for a conversation it would have to create;\nconversations that exist, and the self DM, keep working."
           },
+          "dm_threads": {
+            "type": "boolean",
+            "description": "Whether threads are writable in direct messages while threads are enabled on the site."
+          },
           "docs": {
             "type": "boolean",
             "description": "The documentation site at `/docs`. While off, every `/docs` page answers 404 with a\npage that says so."
@@ -40553,6 +40557,10 @@
             "type": "integer",
             "format": "int64",
             "description": "How many hours a new temporary password signs in for: 1 to 720, or 0 for no expiry. 72\nby default (`TEMP_PASSWORD_HOURS`). A temporary password keeps the expiry it was issued\nwith."
+          },
+          "threads": {
+            "type": "boolean",
+            "description": "Whether people may start threads or post thread replies. Existing threads stay readable."
           },
           "upload_expiry_max_days": {
             "type": "integer",

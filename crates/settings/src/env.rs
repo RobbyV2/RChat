@@ -289,6 +289,10 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: scheduled messages, which this site sends for people at a time they pick, on or off. Off stops new ones. Scheduled ones still send.",
         ),
         shown(&FEATURE_SCHEDULED_MESSAGES.setting, "on"),
+        n("# Admin page: start threads and post thread replies in servers and direct messages."),
+        shown(&FEATURE_THREADS.setting, "on"),
+        n("# Admin page: allow threads in direct messages while threads are on."),
+        shown(&FEATURE_DM_THREADS.setting, "on"),
         n(
             "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none.",
         ),

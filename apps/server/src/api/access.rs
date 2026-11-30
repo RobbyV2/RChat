@@ -2641,6 +2641,7 @@ impl<'a> SendRight<'a> {
 /// The decision that the viewer may reply in a channel thread now. Only
 /// `ResolvedMessage::thread_right` makes one.
 pub struct ThreadRight<'a> {
+    _on: switches::On<'a, rchat_settings::features::Threads>,
     channel: &'a ResolvedChannel,
     root: i64,
 }
@@ -2755,7 +2756,11 @@ pub enum Dest<'a> {
     Channel(SendRight<'a>),
     Thread(ThreadRight<'a>),
     Dm(DmWrite),
-    DmThread(DmWrite, i64),
+    DmThread(
+        DmWrite,
+        i64,
+        switches::On<'a, rchat_settings::features::DmThreads>,
+    ),
 }
 
 /// A message as a site admin reaches it through instance powers, for the staff tools only.
@@ -3017,11 +3022,20 @@ impl ResolvedMessage {
 
     /// Replying in the thread of this message (`id`) in a channel: its channel's send decision,
     /// and for the first reply the channel's Start threads permission.
-    pub async fn thread_right(&self, db: &Db, id: i64) -> Result<ThreadRight<'_>, ApiError> {
+    pub async fn thread_right<'a>(
+        &'a self,
+        db: &Db,
+        id: i64,
+        switches: &'a switches::Switches,
+    ) -> Result<ThreadRight<'a>, ApiError> {
         let channel = self.thread_channel()?;
         channel.send_gate(db).await?;
         self.thread_start_gate(db, id).await?;
-        Ok(ThreadRight { channel, root: id })
+        Ok(ThreadRight {
+            channel,
+            root: id,
+            _on: switches.on()?,
+        })
     }
 
     /// The first reply in the thread of this message (`id`) needs the channel's Start threads

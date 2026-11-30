@@ -286,26 +286,29 @@ fn server_events_carry_explicit_feature_choices() {
 }
 
 #[test]
-fn older_settings_frames_keep_custom_embeds_enabled() {
+fn older_settings_frames_keep_existing_features_enabled() {
     let vectors: Value = serde_json::from_str(include_str!("wire_vectors.json")).expect("vectors");
     let mut frame: Value =
         serde_json::from_str(vectors["settings_changed"]["bus"].as_str().expect("bus"))
             .expect("settings");
-    frame["settings"]
-        .as_object_mut()
-        .expect("settings")
-        .remove("custom_embeds");
+    let keys = ["custom_embeds", "threads", "dm_threads"];
+    for key in keys {
+        frame["settings"]
+            .as_object_mut()
+            .expect("settings")
+            .remove(key);
+    }
     let old = serde_json::from_value::<WsEvent>(frame.clone()).expect("older settings");
-    assert_eq!(
-        serde_json::to_value(old).expect("client")["settings"]["custom_embeds"],
-        true
-    );
-    frame["settings"]["custom_embeds"] = json!(false);
-    let disabled = serde_json::from_value::<WsEvent>(frame).expect("site choice");
-    assert_eq!(
-        serde_json::to_value(disabled).expect("client")["settings"]["custom_embeds"],
-        false
-    );
+    let client = serde_json::to_value(old).expect("client");
+    for key in keys {
+        assert_eq!(client["settings"][key], true, "{key}");
+        frame["settings"][key] = json!(false);
+    }
+    let disabled = serde_json::from_value::<WsEvent>(frame).expect("site choices");
+    let client = serde_json::to_value(disabled).expect("client");
+    for key in keys {
+        assert_eq!(client["settings"][key], false, "{key}");
+    }
 }
 
 #[test]

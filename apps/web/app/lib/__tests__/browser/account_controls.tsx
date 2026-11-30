@@ -5,6 +5,8 @@ import { MessagePane } from '../../../components/message_pane'
 import ThreadPanel from '../../../components/thread_panel'
 import { ContextMenu } from '../../../components/context_menu'
 import { PaletteHost } from '../../../components/palette'
+import { legacyMask } from '../../channel_perms'
+import { loadPermissionRules } from '../../perms_load'
 import { client } from '../../client/client'
 import { AccountProvider, useLiveSessions } from '../../client/react'
 import { AccountSession } from '../../client/session'
@@ -12,6 +14,8 @@ import { endpointsFrom, InstanceConnection } from '../../instances'
 import { channelTarget } from '../../viewing'
 import { openPollFromPalette } from '../../palette_store'
 import type { BulkJob, Me, Message } from '../../types'
+
+await loadPermissionRules()
 
 const shown = client.shown()
 const owner = new AccountSession(new InstanceConnection(endpointsFrom('https://owner.test', null)))
@@ -101,7 +105,7 @@ for (const account of [shown, owner]) {
         layout_version: 0,
         listed: false,
         members_visible: false,
-        my_perms: 0n,
+        my_perms: legacyMask(false, 0n),
         my_profile: null,
         public_read: null,
         role_limits: { channel_denies: [], channel_grants: [], held_above: [] },
@@ -167,6 +171,19 @@ const controls = {
         ? { scope: sel.scope, ids: [...sel.ids], all: sel.all, ranging: sel.ranging }
         : null
     }),
+  channelThreads(on: boolean) {
+    const server = owner.store.getState().servers.garden
+    owner.store.setState({
+      servers: {
+        garden: {
+          ...server,
+          channels: server.channels.map(channel =>
+            channel.id === 1 ? { ...channel, features: [{ key: 'threads', on }] } : channel
+          ),
+        },
+      },
+    })
+  },
   writable(ownerCanWrite: boolean) {
     for (const account of [shown, owner]) {
       const server = account.store.getState().servers.garden

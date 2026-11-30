@@ -181,6 +181,105 @@ async fn server_switch_refuses_new_schedules_but_keeps_existing_ones() {
 }
 
 #[tokio::test]
+async fn thread_switches_keep_history_and_apply_when_a_scheduled_reply_sends() {
+    use crate::api::MaybeAuthed;
+    use crate::api::messages::{PageQuery, thread_messages};
+
+    let (state, path) = temp_state("thread_switches").await;
+    let db = &state.db;
+    let p = place(&state).await;
+    let alice = user(db, "alice").await;
+    let note = num(
+        db,
+        "INSERT INTO dms(user_a, user_b) VALUES('alice','alice') RETURNING id",
+    )
+    .await;
+    let dm_root = post(&state, "alice", SendTo::Dm(p.dm), "conversation").await;
+    let note_root = post(&state, "alice", SendTo::Dm(note), "note").await;
+    let t = ago(300);
+    let mut drafts = Vec::new();
+    for root in [p.root, dm_root, note_root] {
+        post(&state, "alice", SendTo::Thread(root), "earlier").await;
+        drafts.push(due(&state, json!({"thread_root_id":root}), "later", t).await);
+    }
+    let plain = due(&state, json!({"channel_id":p.general}), "top level", t).await;
+    exec(db, &format!("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES({},'rchat','threads',0)", p.general)).await;
+    exec(db, "UPDATE settings SET value='0' WHERE key='dm_threads'").await;
+    Settings::forget(db);
+    for (root, kind, key, code) in [
+        (p.root, ReasonKind::OffChannel, "threads", 403),
+        (dm_root, ReasonKind::OffSite, "dm_threads", 404),
+        (note_root, ReasonKind::OffSite, "dm_threads", 404),
+    ] {
+        let send = send_to(
+            &state,
+            &alice,
+            SendTo::Thread(root),
+            SendReq::text("now".into(), None),
+            None,
+        )
+        .await;
+        let later = schedule(
+            &state,
+            "alice",
+            json!({"thread_root_id":root,"content":"later","at":t+60}),
+            t,
+        )
+        .await;
+        for err in [
+            refusal(send.err().expect("send refused")),
+            later.expect_err("schedule refused"),
+        ] {
+            assert_eq!(
+                (err.0, err.2.as_ref(), err.3.as_deref()),
+                (code, Some(&kind), Some(key))
+            );
+        }
+        let history = thread_messages(
+            State(state.clone()),
+            MaybeAuthed(Some(alice.clone())),
+            Default::default(),
+            Path(root),
+            Query(PageQuery::default()),
+        )
+        .await
+        .expect("read thread")
+        .0;
+        assert_eq!(
+            history
+                .iter()
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>(),
+            ["earlier"]
+        );
+    }
+    run_due_at(&state, t + 61).await.expect("dispatch");
+    for draft in drafts {
+        assert_eq!(status_of(db, draft.id).await.0, "failed");
+    }
+    assert_eq!(status_of(db, plain.id).await.0, "sent");
+    exec(db, "UPDATE settings SET value='1' WHERE key='dm_threads'").await;
+    Settings::forget(db);
+    post(&state, "alice", SendTo::Thread(dm_root), "resumed").await;
+    exec(db, "UPDATE settings SET value='0' WHERE key='threads'").await;
+    Settings::forget(db);
+    let off = send_to(
+        &state,
+        &alice,
+        SendTo::Thread(note_root),
+        SendReq::text("still closed".into(), None),
+        None,
+    )
+    .await;
+    let error = refusal(off.err().expect("parent site switch"));
+    assert_eq!(
+        (error.2, error.3.as_deref()),
+        (Some(ReasonKind::OffSite), Some("dm_threads"))
+    );
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn scheduled_sends_through_the_send_path_at_its_time() {
     let (state, path) = temp_state("scheduled_sends").await;
     let db = &state.db;

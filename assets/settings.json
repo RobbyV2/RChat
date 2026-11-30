@@ -784,6 +784,52 @@
         "many": "Custom embeds"
       },
       "text_only": true
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "threads",
+      "keywords": ["discussion", "replies"],
+      "label": "Threads",
+      "line": "Start discussions alongside a message.",
+      "off": "Existing threads can be read. Nobody can start one or add replies.",
+      "p2p": {
+        "parts": ["thread"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_THREADS",
+      "subject": {
+        "many": "Threads"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": true,
+      "group": "Messages and files",
+      "key": "dm_threads",
+      "keywords": ["discussion", "replies"],
+      "label": "Threads in DMs",
+      "line": "Start threads and add replies in direct messages.",
+      "off": "Existing threads in direct messages can be read.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "parent": "threads",
+      "server": "no",
+      "site": "FEATURE_DM_THREADS",
+      "subject": {
+        "many": "Threads in DMs"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1416,6 +1462,24 @@
       {
         "env": "FEATURE_SCHEDULED_MESSAGES",
         "name": "FEATURE_SCHEDULED_MESSAGES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: start threads and post thread replies in servers and direct messages."
+      },
+      {
+        "env": "FEATURE_THREADS",
+        "name": "FEATURE_THREADS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: allow threads in direct messages while threads are on."
+      },
+      {
+        "env": "FEATURE_DM_THREADS",
+        "name": "FEATURE_DM_THREADS",
         "set": false,
         "value": "on"
       },
@@ -5103,6 +5167,22 @@
       "max": 4000,
       "min": 1,
       "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_THREADS",
+      "key": "threads",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_DM_THREADS",
+      "key": "dm_threads",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
     },
     {
       "default": "on",

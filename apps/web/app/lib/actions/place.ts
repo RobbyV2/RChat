@@ -2,6 +2,8 @@ import { ask, sendTo } from '../asks'
 // Commands on the open place: its conversation (the open thread, else the channel or DM), the
 // channel, the DM and the server.
 
+import { hostedSwitches } from '../place/features'
+import { messageServer } from '../selectors'
 import { openTimeout } from '../place/moderation'
 import { HostedServer } from '../place/place'
 import {
@@ -255,7 +257,14 @@ const may =
 
 const pollTarget = ({ s, server, channel }: ActionCtx): PollTarget | null => {
   if (!signedIn(s)) return null
-  if (s.panel?.kind === 'thread') return { kind: 'thread', id: s.panel.root.id }
+  if (s.panel?.kind === 'thread') {
+    const root = s.panel.root
+    const dm = root.dm_id !== null
+    const where = dm ? null : (messageServer(s, root) ?? server)
+    return hostedSwitches(s, where, root.channel_id).part(dm ? 'dm_threads' : 'threads')
+      ? { kind: 'thread', id: root.id }
+      : null
+  }
   if (s.view?.kind === 'dm') return { kind: 'dm', id: s.view.dmId }
   if (!channel || channel.kind !== 'text' || server === null) return null
   if (s.servers[server]?.read_only?.includes(channel.id)) return null

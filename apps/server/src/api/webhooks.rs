@@ -1271,6 +1271,7 @@ async fn post(
             if !ok {
                 return Err(ApiError::invalid("Unknown thread", "thread_id"));
             }
+            switches.on::<rchat_settings::features::Threads>()?;
             Place::Thread(root)
         }
         None => Place::Channel(hook.channel_id),
@@ -4478,6 +4479,23 @@ mod tests {
         .expect("thread");
         assert_eq!(thread.thread_root_id, Some(posted.id));
         assert!(thread.reply_to.is_some());
+        exec(db, &format!("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES({}, 'rchat', 'threads', 0)", posted.channel_id.expect("channel"))).await;
+        HOOK_PACE.forget_prefix(&format!("{}\n", crate::db::pool_key(db)));
+        let off = run(
+            &state,
+            &id,
+            &made.token,
+            json!({"content":"later","thread_id":posted.id}),
+        )
+        .await;
+        assert_eq!(
+            code(off),
+            (
+                StatusCode::FORBIDDEN,
+                "Threads are turned off in this channel".into()
+            )
+        );
+
         exec(
             db,
             "UPDATE settings SET value = '1' WHERE key = 'profanity_filter'",

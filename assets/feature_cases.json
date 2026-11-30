@@ -144,5 +144,41 @@
     "want": {
       "guest_voice_enabled": "off site parent"
     }
+  },
+  {
+    "name": "a channel can turn off threads in a server that allows them",
+    "site": {},
+    "server": {},
+    "channel": {
+      "threads": false
+    },
+    "want": {
+      "threads": "off channel switch"
+    }
+  },
+  {
+    "name": "turning off DM threads leaves channel threads on",
+    "site": {
+      "dm_threads": false
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "threads": "on",
+      "dm_threads": "off site switch"
+    }
+  },
+  {
+    "name": "turning off threads on the site also closes DM threads",
+    "site": {
+      "threads": false,
+      "dm_threads": true
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "threads": "off site switch",
+      "dm_threads": "off site parent"
+    }
   }
 ]

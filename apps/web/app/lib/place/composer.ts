@@ -1,5 +1,5 @@
 import type { RChatState } from '../store_types'
-import { hostedSwitches, roomSwitches } from './features'
+import { hostedSwitches, roomSwitches, offHere } from './features'
 import type { AccountSession } from '../client/session'
 import { limitsOf } from '../instance_limits'
 import { chatKey, chatScope, threadKey, threadScope } from '../p2p/app/store'
@@ -21,7 +21,7 @@ import {
 } from '../names'
 import { displayName } from '../p2p/contacts'
 import { TRANSFERRED_TEXT } from '../p2p/flows'
-import { channelCan } from '../selectors'
+import { channelCan, messageServer } from '../selectors'
 import type { RichEmbed, UserRef } from '../types'
 import { viewKey } from '../view'
 import { textOnlyDestination } from '../channel_content'
@@ -269,6 +269,7 @@ export type Gate =
   | { kind: 'guest'; posting: 'off' | 'checking' | 'paused' | 'unavailable' }
   | { kind: 'noSend' }
   | { kind: 'noThreads' }
+  | { kind: 'threadsOff'; line: string }
   // The identity is in use on another device, or this one only reads.
   | { kind: 'elsewhere' }
   | { kind: 'moved'; at: number | null }
@@ -494,8 +495,14 @@ const hosted = (account: AccountSession): Composer => {
         () => {
           const s = initial ? store.getInitialState() : store.getState()
           const v = s.view
-          const server = v?.kind === 'channel' ? v.server : null
           const root = s.panel?.kind === 'thread' ? s.panel.root : null
+          const currentServer = v?.kind === 'channel' ? v.server : null
+          const server =
+            list === 'thread' && root
+              ? root.dm_id !== null
+                ? null
+                : (messageServer(s, root) ?? currentServer)
+              : currentServer
           const channel =
             list === 'thread'
               ? (root?.channel_id ?? null)
@@ -516,6 +523,12 @@ const hosted = (account: AccountSession): Composer => {
             mine?.timed_out_until,
             can === null || can.send,
             can === null || can.threads,
+            list === 'thread' && root
+              ? offHere(
+                  hostedSwitches(s, server, channel),
+                  server === null ? 'dm_threads' : 'threads'
+                )
+              : null,
             list === 'thread' &&
               root !== null &&
               root.reply_count === 0 &&
@@ -533,6 +546,7 @@ const hosted = (account: AccountSession): Composer => {
           until,
           send,
           threads,
+          threadLine,
           unstarted,
         ]): GateState => {
           if (shut !== null)
@@ -546,6 +560,8 @@ const hosted = (account: AccountSession): Composer => {
             }
           if (server !== null && name !== null && !guest && !member)
             return { ...OPEN, first: { kind: 'join', server, name } }
+          if (threadLine !== null && (!guest || posting === 'ready'))
+            return { ...OPEN, then: { kind: 'threadsOff', line: threadLine } }
           if (guest) {
             const kind = posting ?? 'unavailable'
             const first: Gate =
@@ -565,6 +581,11 @@ const hosted = (account: AccountSession): Composer => {
         }
       )
     const getGate = gate(false)
+    const threadOff = () => {
+      if (list !== 'thread') return null
+      const stop = getGate().then
+      return stop?.kind === 'threadsOff' ? stop.line : null
+    }
     const files = (initial: boolean) =>
       built(
         () => {
@@ -643,7 +664,7 @@ const hosted = (account: AccountSession): Composer => {
     const post = (keep?: number | null, relay?: RelayChoice) => {
       const s = store.getState()
       const { key, text } = get()
-      if (key === null) return
+      if (key === null || threadOff() !== null) return
       const sent = outgoing(s.linkPrefs, text)
       const cards = getEmbeds().can ? [...held.get(key)] : []
       if (list === 'thread') s.sendThreadMessage(sent, keep, relay, cards)
@@ -682,6 +703,8 @@ const hosted = (account: AccountSession): Composer => {
         })
       )
     const scheduleAt = async (at: number): Promise<string | null> => {
+      const off = threadOff()
+      if (off !== null) return off
       const st = store.getState()
       const { key, text } = get()
       if (key === null) return null
@@ -770,6 +793,7 @@ const hosted = (account: AccountSession): Composer => {
       },
       forwarded: () => {},
       forward: async showSource => {
+        if (threadOff() !== null) return false
         const { key } = get()
         if (key !== null) store.getState().sendForward(key, showSource ?? undefined)
         return false
@@ -823,6 +847,7 @@ const hosted = (account: AccountSession): Composer => {
         store.getState().cancelReply(key)
       },
       send: askKeep => {
+        if (threadOff() !== null) return
         const s = store.getState()
         const { key, text, max, replying, slowUntil } = get()
         const pending = getFiles().held.length && key !== null ? s.pending[key] : undefined
@@ -1039,6 +1064,9 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           const ch = list === 'thread' ? s.thread?.ch : s.chat?.ch
           const v = place.kind === 'p2pRoom' ? s.servers[room] : undefined
           const t = list === 'thread' && s.thread?.room === room ? s.thread : null
+          const site = initial
+            ? place.account.store.getInitialState()
+            : place.account.store.getState()
           const mask = v && ch ? p2pMask(v, ch) : null
           const peerIk = s.chat?.room === room ? s.chat.peer : s.rooms[room]?.peer
           return [
@@ -1050,6 +1078,12 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             v && ch ? v.channels.find(c => c.id === ch)?.send : undefined,
             t !== null && !t.loading && !t.head?.replies && !t.messages?.length,
             mask === null || canOf(mask).threads,
+            t
+              ? offHere(
+                  roomSwitches(place.kind === 'p2pDm' ? null : v, site.settings, ch ?? null),
+                  place.kind === 'p2pDm' ? 'dm_threads' : 'threads'
+                )
+              : null,
             place.kind === 'p2pDm' ? s.rooms[room] : undefined,
             place.kind === 'p2pDm' ? s.contacts.find(c => c.ik === peerIk) : undefined,
           ] as const
@@ -1063,6 +1097,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           send,
           unstarted,
           threads,
+          threadLine,
           conversation,
           contact,
         ]): GateState => {
@@ -1084,7 +1119,14 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
                   : contact.state !== 'mutual'
                     ? { kind: 'notMutual', name: p2pName(displayName(contact)) }
                     : null
-            return { ...OPEN, first }
+            return {
+              ...OPEN,
+              first,
+              then:
+                first === null && threadLine !== null
+                  ? { kind: 'threadsOff', line: threadLine }
+                  : null,
+            }
           }
           if (!v) return OPEN
           const line = v.readOnly
@@ -1117,13 +1159,20 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
                 ? { kind: 'noSend' }
                 : v.full
                   ? { kind: 'full', line: 'This server reached its storage limit on this device.' }
-                  : unstarted && !threads
-                    ? { kind: 'noThreads' }
-                    : null,
+                  : threadLine !== null
+                    ? { kind: 'threadsOff', line: threadLine }
+                    : unstarted && !threads
+                      ? { kind: 'noThreads' }
+                      : null,
           }
         }
       )
     const getGate = gate(false)
+    const threadOff = () => {
+      if (list !== 'thread') return null
+      const stop = getGate().then
+      return stop?.kind === 'threadsOff' ? stop.line : null
+    }
     const files = (initial: boolean) =>
       built(
         () => {
@@ -1240,6 +1289,8 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         })
       )
     const scheduleAt = async (at: number) => {
+      const off = threadOff()
+      if (off !== null) return off
       const st = useP2p.getState()
       const { key, text } = get()
       if (key === null) return null
@@ -1338,6 +1389,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       },
       forwarded: title => app.p2pHost.toast('Forwarded to', title),
       forward: async showSource => {
+        if (threadOff() !== null) return false
         const { key } = get()
         const { store } = place.account
         const s = store.getState()
@@ -1352,7 +1404,14 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         return !!sent
       },
       state: { get, initial: state(true), subscribe: changed => useP2p.subscribe(changed) },
-      gate: { get: getGate, initial: gate(true), subscribe: changed => useP2p.subscribe(changed) },
+      gate: {
+        get: getGate,
+        initial: gate(true),
+        subscribe: both(
+          changed => useP2p.subscribe(changed),
+          changed => place.account.store.subscribe(changed)
+        ),
+      },
       unblock: () => {},
       openNext: () => {
         const { first } = getGate()
@@ -1365,6 +1424,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       join: async () => {},
       sendAsGuest: async () => {},
       send: () => {
+        if (threadOff() !== null) return
         const { key, text, max, slowUntil } = get()
         const { held: files, stuck } = getFiles()
         const cards = getEmbeds()

@@ -175,6 +175,8 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ),
             ("gifs", "FEATURE_GIFS", false),
             ("custom_embeds", "FEATURE_CUSTOM_EMBEDS", true),
+            ("threads", "FEATURE_THREADS", true),
+            ("dm_threads", "FEATURE_DM_THREADS", true),
         ]
     );
 }

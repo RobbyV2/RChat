@@ -412,6 +412,7 @@ async fn gate(
                     let switches = channel.switches(settings);
                     switches.on::<rchat_settings::features::ScheduledMessages>()?;
                     root.thread_start_gate(db, id).await?;
+                    switches.on::<rchat_settings::features::Threads>()?;
                     Ok(Spot {
                         to,
                         rights: Some(rights),
@@ -423,11 +424,14 @@ async fn gate(
                     })
                 }
                 ThreadHome::Dm { id: dm, users: _ } => {
-                    resolve_dm(db, dm, user).await?.writable(db).await?;
+                    let access = resolve_dm(db, dm, user).await?;
+                    access.writable(db).await?;
+                    let switches = access.switches(settings);
+                    switches.on::<rchat_settings::features::DmThreads>()?;
                     Ok(Spot {
                         to,
                         rights: None,
-                        switches: Switches::site(settings),
+                        switches,
                         server: None,
                         channel_id: None,
                         dm_id: Some(dm),

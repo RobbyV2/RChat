@@ -44,6 +44,8 @@ export const FEATURE_KEYS = [
   "animated_profile_pictures",
   "gifs",
   "custom_embeds",
+  "threads",
+  "dm_threads",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -90,6 +92,8 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   animated_profile_pictures: false,
   gifs: false,
   custom_embeds: true,
+  threads: true,
+  dm_threads: true,
 }
 
 export const PLACE_GROUPS = [
@@ -859,6 +863,44 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     place: "messages",
     keywords: ["cards", "webhooks"],
     p2p: ["emb"],
+    p2pSite: true,
+  },
+  {
+    key: "threads",
+    label: "Threads",
+    subject: "Threads",
+    many: true,
+    line: "Start discussions alongside a message.",
+    off: "Existing threads can be read. Nobody can start one or add replies.",
+    site: "FEATURE_THREADS",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["discussion", "replies"],
+    p2p: ["thread"],
+    p2pSite: true,
+  },
+  {
+    key: "dm_threads",
+    label: "Threads in DMs",
+    subject: "Threads in DMs",
+    many: true,
+    line: "Start threads and add replies in direct messages.",
+    off: "Existing threads in direct messages can be read.",
+    site: "FEATURE_DM_THREADS",
+    server: null,
+    channel: null,
+    parent: "threads",
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: null,
+    keywords: ["discussion", "replies"],
+    p2p: "own_app",
     p2pSite: true,
   },
 ]

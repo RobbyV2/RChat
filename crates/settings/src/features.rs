@@ -591,6 +591,34 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_CUSTOM_EMBEDS, "Messages and files")
     };
+    Threads THREADS = FeatureSwitch {
+        label: "Threads",
+        subject: Subject::Many("Threads"),
+        line: "Start discussions alongside a message.",
+        off_line: Some("Existing threads can be read. Nobody can start one or add replies."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["discussion", "replies"],
+        p2p: P2p::Parts(&[Part::Thread]),
+        p2p_site: true,
+        ..site(&st::FEATURE_THREADS, "Messages and files")
+    };
+    DmThreads DM_THREADS = FeatureSwitch {
+        label: "Threads in DMs",
+        subject: Subject::Many("Threads in DMs"),
+        line: "Start threads and add replies in direct messages.",
+        off_line: Some("Existing threads in direct messages can be read."),
+        parent: Some(&THREADS),
+        dms: Dms::Site,
+        before: true,
+        keywords: &["discussion", "replies"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_DM_THREADS, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

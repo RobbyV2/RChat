@@ -129,8 +129,9 @@ pub(crate) async fn status(
 /// A first send returns a private session. Present it in X-Guest-Session for later sends.
 /// Private servers also require their live X-Guest-Grant. Guest replies never notify anyone.
 /// Guests hold what everyone holds in the channel: the first reply of a thread needs Start
-/// threads, and without Embed links the message gets no link previews.
-#[utoipa::path(post, path = "/api/v1/channels/{id}/guest-messages", operation_id = "guest_chat_post", tag = "Messages", params(("id" = i64, Path, description = "Text channel id")), request_body = GuestText, responses((status = 200, description = "Message sent", body = Posted), (status = 400, description = "Invalid text or reply"), (status = 401, description = "Guest session expired"), (status = 403, description = "Guest posting paused"), (status = 404, description = "Channel unavailable, or the first reply of a thread where everyone may not start threads"), (status = 429, description = "Slow mode, the message rate of the client address (`Sending too fast, try again in a moment`, with `Retry-After`) or request limit")))]
+/// threads, and without Embed links the message gets no link previews. A thread reply also
+/// requires threads to be enabled in the channel.
+#[utoipa::path(post, path = "/api/v1/channels/{id}/guest-messages", operation_id = "guest_chat_post", tag = "Messages", params(("id" = i64, Path, description = "Text channel id")), request_body = GuestText, responses((status = 200, description = "Message sent", body = Posted), (status = 400, description = "Invalid text or reply"), (status = 401, description = "Guest session expired"), (status = 403, description = "Guest posting paused, or threads turned off in the server or channel"), (status = 404, description = "Channel unavailable, or the first reply of a thread where everyone may not start threads"), (status = 429, description = "Slow mode, the message rate of the client address (`Sending too fast, try again in a moment`, with `Retry-After`) or request limit")))]
 pub(crate) async fn post(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -165,6 +166,9 @@ pub(crate) async fn post(
         if root.thread_channel()?.id() != id {
             return Err(not_found());
         }
+        channel
+            .switches(&settings)
+            .on::<rchat_settings::features::Threads>()?;
     }
     if let Some(target) = reply_to {
         let message = super::allowed(resolve_message(db, target, None, &proof).await)?
@@ -290,6 +294,7 @@ impl Stored<'_> {
         let view = overwrite_sql(masks::VIEW, None);
         let send = overwrite_sql(masks::SEND, None);
         let threads = overwrite_sql(held::THREADS, None);
+        let threads_on = "NOT EXISTS(SELECT 1 FROM settings WHERE key='threads' AND value='0') AND NOT EXISTS(SELECT 1 FROM server_features WHERE server=s.name AND feature='threads' AND enabled=0) AND NOT EXISTS(SELECT 1 FROM channel_features WHERE channel_id=c.id AND feature='threads' AND enabled=0)";
         let embed = overwrite_sql(held::EMBED, None);
         let scope = Scope::Channel(self.channel);
         let writer = crate::api::seal::writer_of(db, tx, scope).await?;
@@ -310,7 +315,7 @@ impl Stored<'_> {
             None => "",
         };
         let insert = format!(
-            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} THEN 1 ELSE 0 END{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {view} AND {send} AND ($2 IS NULL OR {threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2)) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
+            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} THEN 1 ELSE 0 END{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {view} AND {send} AND ($2 IS NULL OR (({threads_on}) AND ({threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2)))) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
         );
         let query = sqlx::query(sqlx::AssertSqlSafe(insert))
             .bind(self.channel)
@@ -342,7 +347,7 @@ impl Stored<'_> {
 ///
 /// Moderators with Timeout members can pause this guest and new sessions from its address in
 /// this server for ten minutes.
-#[utoipa::path(post, path = "/api/v1/messages/{id}/pause-guest", tag = "Moderation", params(("id" = i64, Path, description = "Guest message id")), responses((status = 200, description = "Guest posting paused", body = OkResp), (status = 404, description = "Not found")), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/messages/{id}/pause-guest", tag = "Moderation", params(("id" = i64, Path, description = "Guest message id")), responses((status = 200, description = "Guest posting paused, or threads turned off in the server or channel", body = OkResp), (status = 404, description = "Not found")), security(("bearer" = [])))]
 pub(crate) async fn pause(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -926,6 +931,19 @@ mod tests {
                 .expect("the first reply where everyone may start threads");
             assert_eq!(first.message.thread_root_id, Some(root));
             assert!(!first.message.no_previews);
+            exec(db, &format!("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES({general}, 'rchat', 'threads', 0)")).await;
+            let closed = post(serde_json::json!({"content": "closed", "thread_root_id": busy}))
+                .await
+                .err()
+                .expect("closed thread");
+            assert_eq!(
+                (closed.0, closed.1),
+                (403, "Threads are turned off in this channel".into())
+            );
+            post(serde_json::json!({"content":"top level"}))
+                .await
+                .expect("plain guest text");
+
             temp.done(state).await;
         }
     }
@@ -1076,12 +1094,12 @@ mod tests {
             .expect("vault");
         let vault = channel(db, "vault", "general", "text").await;
         let voice = channel(db, "rchat", "lounge", "voice").await;
-        let stored = |channel: i64, server: &'static str, granted: bool| async move {
+        let insert = |channel: i64, server: &'static str, granted: bool, thread_root_id| async move {
             let mut tx = db.begin().await.expect("begin");
             let id = Stored {
                 channel,
                 server,
-                thread_root_id: None,
+                thread_root_id,
                 author: "@guest:00000000000000aa",
                 content: "hello",
                 reply_to: None,
@@ -1098,6 +1116,35 @@ mod tests {
             tx.rollback().await.expect("rollback");
             id.is_some()
         };
+        let stored = |channel, server, granted| insert(channel, server, granted, None);
+        let root = scalar(db, &format!("INSERT INTO messages(channel_id,author,content,created_at) VALUES({general},'member','root',0) RETURNING id")).await;
+        let reply = || insert(general, "rchat", true, Some(root));
+        assert!(reply().await);
+        for (change, undo) in [
+            (
+                "UPDATE settings SET value='0' WHERE key='threads'".to_string(),
+                "UPDATE settings SET value='1' WHERE key='threads'".to_string(),
+            ),
+            (
+                "INSERT INTO server_features(server,feature,enabled) VALUES('rchat','threads',0)"
+                    .into(),
+                "DELETE FROM server_features WHERE server='rchat' AND feature='threads'".into(),
+            ),
+            (
+                format!(
+                    "INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES({general},'rchat','threads',0)"
+                ),
+                format!(
+                    "DELETE FROM channel_features WHERE channel_id={general} AND feature='threads'"
+                ),
+            ),
+        ] {
+            exec(db, &change).await;
+            assert!(!reply().await, "{change}");
+            assert!(stored(general, "rchat", true).await);
+            exec(db, &undo).await;
+        }
+
         assert!(stored(general, "rchat", false).await, "an open channel");
         for (change, undo) in [
             (

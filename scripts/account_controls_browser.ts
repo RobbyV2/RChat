@@ -1,5 +1,6 @@
 // Run with bun scripts/account_controls_browser.ts and Playwright Chromium installed.
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
 const bundle = await Bun.build({
@@ -23,6 +24,11 @@ try {
     const path = new URL(route.request().url()).pathname
     if (path === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript', body: js })
+    if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(path))
+      return route.fulfill({
+        path: fileURLToPath(new URL('../apps/web/public' + path, import.meta.url)),
+        contentType: path.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',
+      })
     if (path !== '/') return route.fulfill({ json: [] })
     return route.fulfill({
       contentType: 'text/html',
@@ -34,6 +40,22 @@ try {
   const messages = page.getByRole('region', { name: 'Messages', exact: true })
   const palette = page.locator('[data-palette-input]')
   await home.locator('[data-palette-button]').waitFor()
+  const thread = page.locator('[data-thread-panel]')
+  const draft = thread.locator('textarea')
+  await draft.fill('For later')
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.evaluate(() => window.accountControls.channelThreads(false))
+    await thread.getByText('Threads are turned off in this channel.', { exact: true }).waitFor()
+    assert.equal(await draft.count(), 0)
+    assert.equal(await thread.getByText('Thread reply', { exact: true }).isVisible(), true)
+    await page.evaluate(() => window.accountControls.channelThreads(true))
+    await draft.waitFor()
+    assert.equal(await draft.inputValue(), 'For later')
+  }
+  await draft.fill('')
+  await page.setViewportSize({ width: 1280, height: 900 })
+
   for (const guard of ['confirm', 'preview', 'viewing'] as const) {
     await page.evaluate(guard => window.accountControls.guard(guard), guard)
     await page.keyboard.press('Control+k')

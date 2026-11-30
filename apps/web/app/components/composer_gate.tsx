@@ -171,6 +171,8 @@ function Bar({ gate, compose, list }: GateProps & { gate: Gate }) {
       return locked(NO_SEND)
     case 'noThreads':
       return locked(NO_THREADS_TEXT)
+    case 'threadsOff':
+      return locked(gate.line)
     case 'elsewhere':
       return (
         <GateNote>

@@ -196,6 +196,7 @@ export const messageActions: Action[] = [
   {
     id: 'message_thread',
     title: 'Reply in thread',
+    label: ctx => unnamed(flags(ctx)?.thread === 'View thread' ? 'View thread' : 'Reply in thread'),
     icon: MessageSquareText,
     ...message,
     order: 130,

@@ -149,6 +149,28 @@ describe('features: a room keeps its feature choices in a register', () => {
     expect(view.hidden(text)).toBeNull()
   })
 
+  test('thread replies follow the channel decision at the time they were sent', () => {
+    const w = world()
+    w.channel('O1', 'c1')
+    const root = w.content('O1', 'msg', { ch: 'c0', body: 'Topic' })
+    const inThread = { ch: 'c0', thread: root.id, body: 'Reply' }
+    const earlier = w.content('O1', 'msg', inThread)
+    w.ok('O1', 'chfeatures', { ch: 'c0', sw: { threads: false } })
+    const stopped = w.content('O1', 'msg', inThread)
+    const top = w.content('O1', 'msg', { ch: 'c0', body: 'New topic' })
+    const open = w.content('O1', 'msg', { ch: 'c1', thread: 'another-root', body: 'Reply' })
+    const frames = [root, earlier, stopped, top, open].map(trimContent).map(trimContent)
+    const view = new ContentView(w.ref.acl, frames)
+    expect(frames.map(msg => view.hidden(msg))).toEqual([
+      null,
+      null,
+      { why: 'off', key: 'threads' },
+      null,
+      null,
+    ])
+    expect(offPart('msg', inThread, roomSwitches({}, { threads: false }, {}))?.key).toBe('threads')
+  })
+
   test('an own send with files is refused while they are off', () => {
     expect(partsOf('msg', { att: [FILE] })).toEqual(['att'])
     expect(partsOf('msg', { fwd: { att: [FILE] } })).toEqual(['att'])

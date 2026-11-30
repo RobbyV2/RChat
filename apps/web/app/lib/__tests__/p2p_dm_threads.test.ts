@@ -1,6 +1,7 @@
 import { waitUntil } from './helpers/test_clock'
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { Hub, makeNode, ManualClock, waitFor } from './p2p_net'
+import type { FeatureChoices } from '../features/state'
 import type { P2pNode } from '../p2p/node'
 import type { P2pStore } from '../p2p/db'
 import {
@@ -37,9 +38,14 @@ interface Peer {
   dms: Dms
 }
 
-const makePeer = async (hub: Hub, name: string, clock: ManualClock): Promise<Peer> => {
+const makePeer = async (
+  hub: Hub,
+  name: string,
+  clock: ManualClock,
+  ownFeatureChoices?: () => FeatureChoices
+): Promise<Peer> => {
   const n = await makeNode(hub, name, { clock })
-  const dms = new Dms({ node: n.node, store: n.store, clock })
+  const dms = new Dms({ node: n.node, store: n.store, clock, ownFeatureChoices })
   live.push({ node: n.node, dms })
   return { ...n, dms }
 }
@@ -53,10 +59,10 @@ const failure = (p: Promise<unknown>) =>
     (e: Error) => e.message
   )
 
-const pair = async () => {
+const pair = async (ownFeatureChoices?: () => FeatureChoices) => {
   const clock = new ManualClock()
   const hub = new Hub()
-  const a = await makePeer(hub, 'Alice', clock)
+  const a = await makePeer(hub, 'Alice', clock, ownFeatureChoices)
   const b = await makePeer(hub, 'Bob', clock)
   await a.node.start()
   await b.node.start()
@@ -76,6 +82,31 @@ const main = async (p: Peer, peer: Peer, room: string) =>
   (await loadMessages(p.store.db, room, p.node.ik, peer.node.ik, { limit: 1000 })).messages
 
 describe('conversation threads', () => {
+  test('one side can read incoming thread replies after turning its own off', async () => {
+    let settings: FeatureChoices = { threads: true, dm_threads: true }
+    const { a, b, room } = await pair(() => settings)
+    const mine = await a.dms.room(room)
+    const root = await a.dms.send(mine, { body: 'Plans' })
+    await eventually(async () => (await main(b, a, room)).length === 1, 'root at Bob')
+    for (settings of [
+      { threads: true, dm_threads: false },
+      { threads: false, dm_threads: true },
+    ]) {
+      expect(await failure(a.dms.send(mine, { body: 'Tomorrow', thread: root }))).toBe(
+        'Threads in DMs are turned off on this site'
+      )
+    }
+    const reply = await b.dms.send(await b.dms.room(room), { body: 'At noon', thread: root })
+    await eventually(
+      async () =>
+        (await loadDmThread(a.store.db, room, root, a.node.ik, b.node.ik))?.messages.some(
+          m => m.id === reply
+        ) === true,
+      'reply at Alice'
+    )
+    expect((await a.dms.send(mine, { body: 'Another topic' })).length).toBeGreaterThan(0)
+  })
+
   test('replies show in their thread, not the conversation, with counts on both sides', async () => {
     const { clock, a, b, room } = await pair()
     const root = await a.dms.send(await a.dms.room(room), { body: 'Plans for Saturday' })

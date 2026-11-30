@@ -181,12 +181,12 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
       }
     ) {
       const target = parseDraftKey(key)
-      if (target?.ch) {
-        const room = useP2p.getState().servers[target.room]
-        const off = offHere(
-          roomSwitches(room, scope.owner.store.getState().settings),
-          'scheduled_messages'
-        )
+      if (target) {
+        const room = target.ch ? useP2p.getState().servers[target.room] : null
+        const switches = roomSwitches(room, scope.owner.store.getState().settings, target.ch)
+        const off =
+          (target.ch && offHere(switches, 'scheduled_messages')) ||
+          (target.thread && offHere(switches, target.ch ? 'threads' : 'dm_threads'))
         if (off) return off
       }
       const { draft = m.body, ...row } = m

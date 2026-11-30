@@ -1013,7 +1013,7 @@ const onMessage = (p: P2pMessage, at = facts()): Target => ({
   m: shown,
   row: peerFlags(
     p,
-    { me: ME, acts: at.acts, held: CAN_ALL, room: at.room, thread: !at.room },
+    { me: ME, acts: at.acts, held: CAN_ALL, room: at.room, threadOn: true, thread: !at.room },
     { timedOut: at.timedOut }
   ),
   chat: {

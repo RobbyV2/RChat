@@ -1245,12 +1245,9 @@ export class Dms {
     return (await this.room(room.id)).id
   }
 
-  private allowCards(cards: readonly RichEmbed[] | undefined) {
-    if (!cards?.length) return
+  private allowFeature(key: 'custom_embeds' | 'dm_threads') {
     const site = this.deps.ownFeatureChoices?.() ?? {}
-    const decision = Switches.of({ site, server: null, channel: null, textOnly: false }).on(
-      'custom_embeds'
-    )
+    const decision = Switches.of({ site, server: null, channel: null, textOnly: false }).on(key)
     if (isOff(decision)) throw new DmError(offText(decision.key, decision.at))
   }
 
@@ -1273,14 +1270,17 @@ export class Dms {
       const gone = root?.redacted || root?.purged
       if (!root || root.room !== room || root.type !== 'msg' || root.thread || gone)
         throw new DmError(THREAD_ROOT_TEXT)
+      this.allowFeature('dm_threads')
       content.thread = msg.thread
     }
     if (msg.reply) content.reply = msg.reply
     if (msg.att?.length) content.att = msg.att
     if (msg.fwd) content.fwd = msg.fwd
     else {
-      this.allowCards(msg.emb)
-      if (msg.emb?.length) content.emb = msg.emb
+      if (msg.emb?.length) {
+        this.allowFeature('custom_embeds')
+        content.emb = msg.emb
+      }
       if (rec && mentionsIn(msg.body, this.mentionNames(rec.peer))) content.mentions = [rec.peer]
     }
     return this.create(room, 'msg', fitForward(content))
@@ -1316,7 +1316,7 @@ export class Dms {
     const r = await this.ownMessage(room, target)
     if (r.sender !== this.me || (r.wire.c as MsgContent | null)?.fwd)
       throw new DmError("You can't edit this message")
-    this.allowCards(emb)
+    if (emb?.length) this.allowFeature('custom_embeds')
     return this.create(room, 'edit', {
       target,
       body,

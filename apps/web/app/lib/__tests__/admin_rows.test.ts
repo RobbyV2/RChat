@@ -54,6 +54,8 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   animated_profile_pictures: true,
   gifs: true,
   custom_embeds: true,
+  threads: true,
+  dm_threads: true,
   registration: true,
   upload_expiry_max_days: true,
   server_joining: true,

@@ -96,6 +96,8 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         animated_profile_pictures: _,
         gifs: _,
         custom_embeds: _,
+        threads: _,
+        dm_threads: _,
         registration,
         upload_expiry_max_days: _,
         server_creation: _,

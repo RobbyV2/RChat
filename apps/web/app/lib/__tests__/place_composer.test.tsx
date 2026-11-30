@@ -623,6 +623,39 @@ placeContract(composer, (kind, world) => {
     expect(requests).toEqual([first, next, next])
   })
 
+  test('turning off threads keeps the conversation open and explains the read-only thread', async () => {
+    const main = gated(() => {})
+    const { ann, room } = world()
+    const here = featureAt(composer, ann.place)
+    if (isUnsupported(here)) throw new Error('missing composer')
+    const thread = here.at('thread')
+    const dm = kind === 'hostedDm' || kind === 'p2pDm'
+    const key = dm ? 'dm_threads' : 'threads'
+    if (kind === 'p2pRoom')
+      ann.app?.useP2p.setState({
+        servers: {
+          [room]: { id: room, me: 'join', members: [], channels: [{ id: 'c1', send: true }] },
+        },
+        thread: { room, ch: 'c1', root: 'r1', loading: false, head: null, messages: [] },
+      } as never)
+    const settings = ann.account.store.getState().settings
+    ann.account.store.setState({ settings: { ...settings, [key]: false } })
+    const line = dm
+      ? 'Threads in DMs are turned off on this site.'
+      : 'Threads are turned off on this site.'
+    expect(thread.gate.get().then).toEqual({ kind: 'threadsOff', line })
+    expect(drawn(thread)).toContain(line)
+    expect(await thread.scheduleAt(9000)).toBe(line)
+    const drafts = () => ann.app?.useP2p.getState().drafts ?? ann.account.store.getState().drafts
+    const before = drafts()
+    expect(Object.values(before)).toContain('in the thread')
+    thread.send(() => {})
+    expect(drafts()).toBe(before)
+    expect(main.gate.get().then).toBeNull()
+    ann.account.store.setState({ settings: { ...settings, [key]: true } })
+    expect(thread.gate.get().then?.kind).not.toBe('threadsOff')
+  })
+
   test('a member who may write has an open composer', () => {
     const main = gated(() => {})
     const gate = main.gate.get()

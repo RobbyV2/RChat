@@ -2125,7 +2125,7 @@ fn placed<'a>(dest: &'a Dest<'a>) -> (Place, PingScope<'a>) {
             PingScope::Channel(right.channel()),
         ),
         Dest::Dm(write) => (Place::Dm(write.id()), PingScope::Dm(write)),
-        Dest::DmThread(write, root) => (Place::Thread(*root), PingScope::Dm(write)),
+        Dest::DmThread(write, root, _) => (Place::Thread(*root), PingScope::Dm(write)),
     }
 }
 
@@ -2134,6 +2134,8 @@ async fn deliver(
     user: &User,
     mut req: SendReq,
     dest: Dest<'_>,
+    settings: &Settings,
+    switches: &Switches,
     claim: Option<&crate::api::scheduled::Claim>,
 ) -> Result<Message, ApiError> {
     let (place, scope) = placed(&dest);
@@ -2163,12 +2165,6 @@ async fn deliver(
         PingScope::Dm(_) => None,
     };
     let lacks = |bits| rights.is_some_and(|held| !held.holds(bits));
-    let settings = Settings::cached(db).await;
-    let switches = match &dest {
-        Dest::Channel(right) => right.channel().switches(&settings),
-        Dest::Thread(right) => right.channel().switches(&settings),
-        Dest::Dm(write) | Dest::DmThread(write, _) => write.switches(&settings),
-    };
     let plain = lacks(held::EMBED) || switches.part::<fs::AssetPreviews>().is_none();
     let (message, quote, previews) = match req.forward_of {
         Some(source) => {
@@ -2217,13 +2213,13 @@ async fn deliver(
             let cards = Cards::member(
                 std::mem::take(&mut req.embeds),
                 rights.as_ref(),
-                &settings,
-                &switches,
+                settings,
+                switches,
             )?;
             let content = std::mem::take(&mut req.content);
             let text = match &dest {
-                Dest::Channel(_) | Dest::Thread(_) => Text::screened(&settings, content)?,
-                Dest::Dm(write) | Dest::DmThread(write, _) => Text::exempt(write, content),
+                Dest::Channel(_) | Dest::Thread(_) => Text::screened(settings, content)?,
+                Dest::Dm(write) | Dest::DmThread(write, _, _) => Text::exempt(write, content),
             };
             let message = insert_message(
                 state,
@@ -2239,7 +2235,7 @@ async fn deliver(
                 cards,
                 plain,
                 claim,
-                &switches,
+                switches,
             )
             .await?;
             (message, quote, false)
@@ -2300,23 +2296,35 @@ pub(crate) async fn send_to(
     let db = &state.db;
     let channel;
     let root;
+    let settings = Settings::cached(db).await;
+    let switches;
     let dest = match to {
         SendTo::Channel(id) => {
             channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
+            switches = channel.switches(&settings);
             Dest::Channel(channel.send_right(db).await?)
         }
         SendTo::Thread(id) => {
             root = resolve_message(db, id, Some(user), &Proof::none()).await?;
             match root.thread_home()? {
-                ThreadHome::Channel(_) => Dest::Thread(root.thread_right(db, id).await?),
+                ThreadHome::Channel(channel) => {
+                    switches = channel.switches(&settings);
+                    Dest::Thread(root.thread_right(db, id, &switches).await?)
+                }
                 ThreadHome::Dm { id: dm, users: _ } => {
-                    Dest::DmThread(resolve_dm(db, dm, user).await?.writable(db).await?, id)
+                    let access = resolve_dm(db, dm, user).await?;
+                    switches = access.switches(&settings);
+                    Dest::DmThread(access.writable(db).await?, id, switches.on()?)
                 }
             }
         }
-        SendTo::Dm(id) => Dest::Dm(resolve_dm(db, id, user).await?.writable(db).await?),
+        SendTo::Dm(id) => {
+            let write = resolve_dm(db, id, user).await?.writable(db).await?;
+            switches = write.switches(&settings);
+            Dest::Dm(write)
+        }
     };
-    deliver(state, user, req, dest, claim).await
+    deliver(state, user, req, dest, &settings, &switches, claim).await
 }
 
 /// Checks `reply_to` for a message `user` would send to `to`, as sending does.
@@ -2809,7 +2817,8 @@ pub(crate) async fn thread_messages(
 /// the channel's Send messages permission, and the first reply of a thread also its Start threads
 /// permission; a file also needs Attach files and a poll Create polls, and without Embed links the
 /// reply gets no link previews. In a DM, it needs being a participant while neither blocked the
-/// other, and DM text is not checked by the profanity filter. With slow mode, members without
+/// other. Threads must be on in this channel or DM. Existing threads stay readable when off.
+/// DM text is not checked by the profanity filter. With slow mode, members without
 /// Bypass slow mode in the channel wait `slowmode_seconds` between messages in the channel
 /// (thread replies count). Emits `message` to clients in the server that can see the channel, or
 /// to both DM participants. If the text has links, `embeds_resolved` follows when the previews are
@@ -2819,7 +2828,7 @@ pub(crate) async fn thread_messages(
 /// reply of the thread. With `mention_reply` (default), its author gets a `reply` ping instead of
 /// a mention ping. With `forward_of`, the reply is a copy of a message you can read (see
 /// `SendReq`) and pings nobody. General rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/messages/{id}/thread", tag = "Threads", params(("id" = i64, Path, description = "Id of the thread's root message")), request_body = SendReq, responses((status = 200, description = "The posted thread reply; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "The root is itself a reply, a call log or a notice (`Threads only start on top-level messages`), blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the server, no permission to send in the channel, or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the server (`Files are turned off in this server`, reason `off_server`, control `attachments`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/messages/{id}/thread", tag = "Threads", params(("id" = i64, Path, description = "Id of the thread's root message")), request_body = SendReq, responses((status = 200, description = "The posted thread reply; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "The root is itself a reply, a call log or a notice (`Threads only start on top-level messages`), blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Threads are turned off in the server or channel, or Not a member of the server, no permission to send in the channel, or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the server (`Files are turned off in this server`, reason `off_server`, control `attachments`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "Threads are turned off on this site or in DMs (reason `off_site`), or `Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_thread_message(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -10031,11 +10040,23 @@ mod tests {
             .await
             .expect("message");
         let access = resolve_dm(db, dm, &alice).await.expect("dm");
+        let settings = Settings::cached(db).await;
+        let switches = channel.switches(&settings);
+        let dm_switches = access.switches(&settings);
         let dests = [
             Dest::Channel(channel.send_right(db).await.expect("send")),
-            Dest::Thread(message.thread_right(db, root).await.expect("thread")),
+            Dest::Thread(
+                message
+                    .thread_right(db, root, &switches)
+                    .await
+                    .expect("thread"),
+            ),
             Dest::Dm(access.writable(db).await.expect("write")),
-            Dest::DmThread(access.writable(db).await.expect("write"), 7),
+            Dest::DmThread(
+                access.writable(db).await.expect("write"),
+                7,
+                dm_switches.on().expect("DM threads"),
+            ),
         ];
         type Filed = (Option<i64>, Option<i64>, Option<i64>, String);
         let got: Vec<Filed> = dests

@@ -1740,6 +1740,12 @@ pub struct Settings {
     /// Whether members and webhooks may post custom embed cards. Existing cards stay readable.
     #[serde(default = "yes")]
     pub custom_embeds: bool,
+    /// Whether people may start threads or post thread replies. Existing threads stay readable.
+    #[serde(default = "yes")]
+    pub threads: bool,
+    /// Whether threads are writable in direct messages while threads are enabled on the site.
+    #[serde(default = "yes")]
+    pub dm_threads: bool,
     /// Who may create an account with a password: `open`, `sso` (only through single
     /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
     /// `password_login` is on.
@@ -1946,6 +1952,8 @@ impl Settings {
         animated_profile_pictures: false,
         gifs: false,
         custom_embeds: false,
+        threads: false,
+        dm_threads: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         server_creation: ServerCreation::Nobody,
@@ -2036,6 +2044,8 @@ impl Settings {
             animated_profile_pictures: feature(Feature::AnimatedProfilePictures),
             gifs: feature(Feature::Gifs),
             custom_embeds: feature(Feature::CustomEmbeds),
+            threads: feature(Feature::Threads),
+            dm_threads: feature(Feature::DmThreads),
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
@@ -2138,6 +2148,8 @@ impl Settings {
             animated_profile_pictures,
             gifs,
             custom_embeds,
+            threads,
+            dm_threads,
             registration: _,
             upload_expiry_max_days: _,
             server_creation: _,
@@ -2190,6 +2202,8 @@ impl Settings {
             "animated_profile_pictures" => animated_profile_pictures,
             "gifs" => gifs,
             "custom_embeds" => custom_embeds,
+            "threads" => threads,
+            "dm_threads" => dm_threads,
             "server_search" => server_search,
             "friend_requests" => friend_requests,
             "public_reading" => public_reading,

@@ -62,6 +62,8 @@ export const ADMIN_ROWS: AdminRow[] = [
   { key: "animated_profile_pictures", env: "FEATURE_ANIMATED_PROFILE_PICTURES", group: "Accounts", under: "profile_pictures", kind: "switch", label: "Animated pictures", line: "Keeps the animation of an animated upload. Turning it off keeps and shows only the first frame." },
   { key: "gifs", env: "FEATURE_GIFS", group: "Messages and files", kind: "switch", label: "GIF picker", line: "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.", keywords: ["gif", "giphy", "klipy"], off: "The picker is hidden here. New GIF links stay as links." },
   { key: "custom_embeds", env: "FEATURE_CUSTOM_EMBEDS", group: "Messages and files", kind: "switch", label: "Custom embeds", line: "Attach cards with text and links to messages.", keywords: ["cards", "webhooks"], off: "Members and webhooks cannot post new cards. Existing cards stay." },
+  { key: "threads", env: "FEATURE_THREADS", group: "Messages and files", kind: "switch", label: "Threads", line: "Start discussions alongside a message.", keywords: ["discussion", "replies"], off: "Existing threads can be read. Nobody can start one or add replies." },
+  { key: "dm_threads", env: "FEATURE_DM_THREADS", group: "Messages and files", under: "threads", kind: "switch", label: "Threads in DMs", line: "Start threads and add replies in direct messages.", keywords: ["discussion", "replies"], off: "Existing threads in direct messages can be read." },
 ]
 
 export const BRAND_ROWS: BrandRow[] = [
@@ -253,6 +255,8 @@ export const CONTROL_KINDS: Record<string, string> = {
   server_profiles: "switch",
   profile_pictures: "switch",
   animated_profile_pictures: "switch",
+  threads: "switch",
+  dm_threads: "switch",
   custom_embeds: "switch",
   gifs: "switch",
   docs: "switch",
