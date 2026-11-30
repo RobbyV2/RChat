@@ -516,7 +516,7 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
   const inVoice = state.channel
   return (
     <Stack gap="sm" align={lg ? 'center' : 'stretch'} place={lg ? undefined : 'w-full'}>
-      {!muted && <TalkButton />}
+      {!muted && <TalkButton showStatus={lg} />}
       <Row gap={lg ? 'md' : 'xs'} place={lg ? undefined : 'w-full'}>
         <CallButton
           icon={muted ? MicOff : Mic}

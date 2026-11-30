@@ -133,7 +133,7 @@ export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAc
 }
 
 // Hold to talk, for touch screens in push to talk.
-export function TalkButton() {
+export function TalkButton({ showStatus = true }: { showStatus?: boolean }) {
   const input = useVoiceInput()
   const talking = useTalking()
   const coarse = useMedia(COARSE_QUERY)
@@ -157,6 +157,7 @@ export function TalkButton() {
         onLostPointerCapture={stop}
         onContextMenu={e => e.preventDefault()}
       />
+      {showStatus && <PttStatus />}
     </Row>
   )
 }
