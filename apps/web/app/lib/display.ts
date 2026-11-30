@@ -36,6 +36,12 @@ export const GAP: Range = { min: 0, max: GAPS.length - 1, step: 1, initial: GAPS
 // What GIFs do while motion is reduced: play, play while pointed at, or show their first frame.
 export const GIF_MODES = ['play', 'hover', 'still'] as const
 export type GifMode = (typeof GIF_MODES)[number]
+export const CHANNEL_TYPING = [
+  { value: 'dots', label: 'Dots' },
+  { value: 'avatars', label: 'Avatars' },
+  { value: 'off', label: 'Off' },
+] as const
+export type ChannelTyping = (typeof CHANNEL_TYPING)[number]['value']
 export const GIF_MODE_CHOICES: readonly { value: GifMode; label: string }[] = [
   { value: 'play', label: 'Play' },
   { value: 'hover', label: 'When pointed at' },
@@ -51,6 +57,7 @@ export interface Display {
   compactAvatars: boolean
   underline: boolean
   mutedUnread: boolean
+  channelTyping: ChannelTyping
   saturation: number
   gifs: GifMode
 }
@@ -63,6 +70,7 @@ export const DISPLAY_DEFAULT: Display = {
   compactAvatars: false,
   underline: true,
   mutedUnread: true,
+  channelTyping: 'dots',
   saturation: SATURATION.initial,
   gifs: 'hover',
 }
@@ -96,6 +104,9 @@ export const parseDisplay = (raw: string | null): Display => {
     compactAvatars: flag(data.compactAvatars, DISPLAY_DEFAULT.compactAvatars),
     underline: flag(data.underline, DISPLAY_DEFAULT.underline),
     mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
+    channelTyping:
+      CHANNEL_TYPING.find(choice => choice.value === data.channelTyping)?.value ??
+      DISPLAY_DEFAULT.channelTyping,
     saturation: clampTo(SATURATION, data.saturation),
     gifs: gifsOf(data.gifs),
   }

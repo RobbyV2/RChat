@@ -1,5 +1,6 @@
 import { client } from './client/client'
 import { defineSetting } from './settings'
+import type { Label } from './label'
 import { jsonObject, jsonOr } from './schema'
 // Typing indicators. Scopes are message keys: `c{channel}`, `t{thread root}`, `d{dm}`.
 // The setting is per account in this browser (`rchat_typing:{username|guest}`); off means
@@ -137,7 +138,10 @@ export const typingText = (names: string[]) =>
     .join('')
 
 // The label of a row's typing dots: who types there, or only how many in streamer mode.
-export const typingTitle = (names: readonly string[], streamer: boolean) => {
+export function typingTitle(names: readonly [], streamer: boolean): ''
+export function typingTitle(names: readonly Label[], streamer: boolean): Label
+export function typingTitle(names: readonly string[], streamer: boolean): string
+export function typingTitle(names: readonly string[], streamer: boolean): string {
   if (!names.length) return ''
   if (streamer)
     return names.length === 1

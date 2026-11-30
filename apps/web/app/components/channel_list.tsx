@@ -28,7 +28,8 @@ import { useDisplay } from '../lib/display_store'
 import { MutedIcon } from './notify_menu'
 import { PingBadge } from './ping_badge'
 import { useLoaded, useServerLooks } from '../lib/place/use_looks'
-import { ChannelEnd } from './typing_indicator'
+import { ChannelRowEnd } from './typing_indicator'
+import type { ChannelTyping } from '../lib/display'
 import { look as moves } from '../lib/motion/play'
 import { labelList, labelWith, notAName, personName } from '../lib/names'
 import type { ShownPerson } from '../lib/people'
@@ -77,15 +78,29 @@ function FoldedVoices({ people, peer }: { people: ShownPerson[]; peer: boolean }
 }
 
 // The people in the hidden voice channels, and the pings, typing or unread dot for hidden text channels.
-function FoldedEnd({ ends, hidden }: { ends: EndingsState; hidden: ChannelEntry[] }) {
+function FoldedEnd({
+  ends,
+  hidden,
+  mode,
+}: {
+  ends: EndingsState
+  hidden: ChannelEntry[]
+  mode: ChannelTyping
+}) {
   const found = hidden.flatMap(c => ends.of.get(c.key) ?? [])
   const pings = found.reduce((n, e) => n + e.pings, 0)
-  const typers = [...new Set(found.flatMap(e => e.typers))]
+  const typers = new Map(found.flatMap(e => e.typers.map(t => [t.who, t] as const)))
   const status =
     pings > 0 ? (
       <PingBadge count={pings} className="ml-auto" />
     ) : (
-      <ChannelEnd typers={typers} pings={0} unread={found.some(e => showChannelUnread(e, false))} />
+      <ChannelRowEnd
+        typers={[...typers.values()]}
+        pings={0}
+        unread={found.some(e => showChannelUnread(e, false))}
+        peer={ends.server === null}
+        mode={mode}
+      />
     )
   const unique = new Map<string, ShownPerson>()
   for (const channel of hidden) {
@@ -209,6 +224,7 @@ export function ChannelList({
 }) {
   const ends = useLive(channels.ends)
   const mutedUnread = useDisplay(s => s.display.mutedUnread)
+  const channelTyping = useDisplay(s => s.display.channelTyping)
   useLoaded(useServerLooks(ends.server), ends.ask)
   const textRow = (c: ChannelEntry) => {
     const end = ends.of.get(c.key)
@@ -232,7 +248,9 @@ export function ChannelList({
         {end && (
           <>
             <MutedIcon scope={end.scope} />
-            <ChannelEnd
+            <ChannelRowEnd
+              mode={channelTyping}
+              peer={ends.server === null}
               typers={end.typers}
               pings={end.pings}
               unread={showChannelUnread(end, mutedUnread)}
@@ -311,7 +329,7 @@ export function ChannelList({
                 <Masked text={category.name} own={state.ownPlace} />
               </span>
               <CategoryLine style={category.style} />
-              {hidden.length > 0 && <FoldedEnd ends={ends} hidden={hidden} />}
+              {hidden.length > 0 && <FoldedEnd ends={ends} hidden={hidden} mode={channelTyping} />}
             </SideRow>
             {state.canManage && (
               <IconButton

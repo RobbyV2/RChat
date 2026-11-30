@@ -33,11 +33,8 @@ export const rowTypers = (
 }
 
 // The members typing in a P2P channel, under their names, leaving out blocked contacts.
-export const p2pRowTypers = (
+export const p2pRowTypers = <T>(
   iks: readonly string[],
   blocked: ReadonlySet<string>,
-  nameOf: (ik: string) => string
-): string[] => {
-  const shown = iks.filter(ik => !blocked.has(ik))
-  return shown.length ? shown.map(nameOf) : NONE
-}
+  show: (ik: string) => T
+): T[] => iks.filter(ik => !blocked.has(ik)).map(show)

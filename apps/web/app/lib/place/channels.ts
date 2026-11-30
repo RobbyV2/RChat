@@ -17,12 +17,13 @@ import {
   serverAdminPerms,
   userRefFor,
 } from '../selectors'
-import { lookKnown, lookOf } from '../server_profile'
+import { eachShownTyper, lookKnown, lookOf } from '../server_profile'
 import { levelOf, mutedOf, type NotifyScope } from '../notify'
 import { channelScope, serverScope } from '../p2p/app'
 import { scopePings } from '../pings'
-import { p2pRowTypers, rowTypers } from '../typing_rows'
-import { Perm, hasPerm, type CategoryStyle, type SeparatorStyle } from '../types'
+import { p2pRowTypers } from '../typing_rows'
+import { channelTarget } from '../viewing'
+import { Perm, hasPerm, type CategoryStyle, type Channel, type SeparatorStyle } from '../types'
 import { loaded as rulesLoaded, mayCreateInvite } from '../perms'
 import { connectedPeerChannel, visibleVoiceUsers } from './voice'
 import { hostedSwitches, roomSwitches } from './features'
@@ -97,8 +98,15 @@ export interface ChannelsState {
   empty: string | null
 }
 
-// The end of a text channel's row: what you have not read there, who types, and whether it is
-// muted.
+// Someone typing in a channel, under the name that channel shows.
+export interface ChannelTyper {
+  who: string
+  name: string
+  // Null when this viewer cannot see member pictures in the channel.
+  person: ShownPerson | null
+}
+
+// The unread, typing and mute state at the end of a text channel's row.
 export interface ChannelEnding {
   // What the notification settings know the channel as.
   scope: NotifyScope
@@ -108,7 +116,7 @@ export interface ChannelEnding {
   pings: number
   // Whether there are unread messages, including in muted channels.
   unread: boolean
-  typers: readonly string[]
+  typers: readonly ChannelTyper[]
 }
 
 export const showChannelUnread = (row: ChannelEnding, showMuted: boolean) =>
@@ -290,6 +298,15 @@ const hosted = (account: AccountSession, server: string): Channels => {
         const detail = s.servers[server]
         const member = s.me?.servers.some(item => item.name === server) ?? false
         const calls = hostedSwitches(s, server).part('calls')
+        const membersVisible = (channel: Channel) =>
+          rulesLoaded() &&
+          hostedMembersHidden({
+            siteOn: s.settings.member_lists !== false,
+            siteAdmin: s.me?.is_site_admin ?? false,
+            member,
+            detail,
+            channel,
+          }) === null
         for (const c of listed ?? []) {
           if (c.kind === 'voice') {
             const users = visibleVoiceUsers(
@@ -299,18 +316,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
               c,
               s.voiceUsers[c.id]
             )
-            if (
-              !users.length ||
-              !calls ||
-              hostedMembersHidden({
-                siteOn: s.settings.member_lists !== false,
-                siteAdmin: s.me?.is_site_admin ?? false,
-                member,
-                detail,
-                channel: c,
-              }) !== null
-            )
-              continue
+            if (!users.length || !calls || !membersVisible(c)) continue
             for (const who of users) if (!lookKnown(s, server, who)) ask.add(who)
             voices.set(
               String(c.id),
@@ -319,15 +325,32 @@ const hosted = (account: AccountSession, server: string): Channels => {
             continue
           }
           const scope: NotifyScope = { kind: 'channel', id: c.id, server }
-          const typing = rowTypers(s, [`c${c.id}`], server)
-          for (const a of typing.ask) ask.add(a)
+          const typing = s.typing[`c${c.id}`]
+          const typers: ChannelTyper[] = []
+          if (
+            s.typingOn &&
+            typing &&
+            account.viewing.canView(
+              channelTarget(s.me?.username ?? null, 'instance', server, c, account.conn)
+            )
+          ) {
+            const pictures = membersVisible(c)
+            const missing = eachShownTyper(s, server, typing, s.blocked, (who, name, look) => {
+              typers.push({
+                who,
+                name,
+                person: pictures ? shownUser(userRefFor(s, who), look) : null,
+              })
+            })
+            if (pictures) for (const who of missing) ask.add(who)
+          }
           of.set(String(c.id), {
             scope,
             muted: scopeMuted(s, scope),
             bold: false,
             pings: scopePings(pings, `c${c.id}`),
             unread: isUnread(s, `c${c.id}`),
-            typers: typing.names,
+            typers,
           })
         }
         return { of, voices, ask: ask.size ? [...ask] : NO_NAMES, server }
@@ -558,6 +581,14 @@ const peer = (app: P2pApp, room: string): Channels => {
       ([listed, chans, typing, contacts, prefs, typingOn, view, me, settings]): EndingsState => {
         const s = initial ? useP2p.getInitialState() : useP2p.getState()
         const calls = roomSwitches(view, settings).part('calls')
+        const membersVisible = (channel: string) =>
+          !!(
+            view?.memberList &&
+            view.me === 'join' &&
+            me &&
+            rulesLoaded() &&
+            p2pMembersHidden(view, me, channel, settings.member_lists !== false) === null
+          )
         const now = app.owner.time.now()
         const blocked = new Set(contacts.filter(c => c.state === 'blocked').map(c => c.ik))
         const whole = mutedOf(prefs, serverScope(room), now)
@@ -566,14 +597,7 @@ const peer = (app: P2pApp, room: string): Channels => {
         for (const c of listed ?? []) {
           if (c.kind === 'voice') {
             const seats = view?.voice?.[c.id]
-            if (
-              view?.me === 'join' &&
-              me &&
-              seats?.length &&
-              calls &&
-              app.peerVisible(s, room, c.id) &&
-              p2pMembersHidden(view, me, c.id, settings.member_lists !== false) === null
-            )
+            if (seats?.length && calls && app.peerVisible(s, room, c.id) && membersVisible(c.id))
               voices.set(
                 c.id,
                 seats.map(seat => app.memberUser(room, seat.ik))
@@ -585,17 +609,23 @@ const peer = (app: P2pApp, room: string): Channels => {
           const scope = channelScope(room, c.id)
           const muted = mutedOf(prefs, scope, now) || whole
           const unread = !!counts?.unread
+          const keys = typing[`${room}/${c.id}`]
+          let typers: ChannelTyper[] = []
+          if (typingOn && keys?.length && app.peerVisible(s, room, c.id)) {
+            const pictures = membersVisible(c.id)
+            typers = p2pRowTypers(keys, blocked, who => ({
+              who,
+              name: app.memberName(room, who),
+              person: pictures ? app.memberUser(room, who) : null,
+            }))
+          }
           of.set(c.id, {
             scope,
             muted,
             bold: unread && !muted,
             pings: counts && levelOf(prefs, scope) !== 'nothing' ? counts.pings : 0,
             unread,
-            typers: typingOn
-              ? p2pRowTypers(typing[`${room}/${c.id}`] ?? NO_NAMES, blocked, ik =>
-                  app.memberName(room, ik)
-                )
-              : NO_NAMES,
+            typers,
           })
         }
         return { of, voices, ask: NO_NAMES, server: null }

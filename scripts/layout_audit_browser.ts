@@ -368,6 +368,46 @@ const SCENES: Record<string, Scene> = {
       await api('DELETE', `/messages/${msg.id}`, undefined, friend)
     }
   },
+  'channel-typing': async (page, s, f) => {
+    const friend = await friendInClub(s)
+    const ctx = await context(browser, f)
+    try {
+      const other = await signIn(ctx, 'audit-friend')
+      await channel(other, s, f)
+      const editor = other.locator('textarea[data-composer]:visible').first()
+      const modes = page.getByRole('radiogroup', { name: 'Typing in the channel list' })
+      for (const mode of ['Dots', 'Avatars', 'Off']) {
+        await editor.fill('')
+        await settings('display')(page, s, f)
+        await modes.getByRole('radio', { name: mode, exact: true }).click()
+        await channel(page, s, f)
+        if (f.phone) await openMenu(page)
+        const row = page.getByRole('button', { name: /^general\b/i }).first()
+        await row.waitFor()
+        await editor.fill(`An unsent ${mode} draft`)
+        await page
+          .locator('[data-typing]')
+          .filter({ hasText: 'audit-friend' })
+          .waitFor({ state: 'attached' })
+        const indicator = row.getByRole('img', { name: 'audit-friend is typing', exact: true })
+        if (mode === 'Off') {
+          if (await indicator.count())
+            throw new Error('The channel row shows typing with its indicator off')
+        } else {
+          await indicator.waitFor()
+          if (((await indicator.getAttribute('data-typing-dots')) !== null) !== (mode === 'Dots'))
+            throw new Error(`The channel row did not show ${mode}`)
+          if (mode === 'Avatars') await indicator.locator('img, svg').first().waitFor()
+        }
+      }
+      await settings('display')(page, s, f)
+      await modes.getByRole('radio', { name: 'Dots' }).click()
+      await channel(page, s, f)
+    } finally {
+      await ctx.close()
+      await friend.leaveIfNew()
+    }
+  },
   'muted-channel': async (page, s, f) => {
     const friend = await friendInClub(s)
     const muted = await api(

@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  CHANNEL_TYPING,
   GAPS,
   GAP_PX,
   GIF_MODE_CHOICES,
@@ -222,6 +223,14 @@ export function DisplaySection() {
           hint="Off underlines links in messages only while pointed at."
           checked={d.underline}
           onClick={() => change({ underline: !d.underline })}
+        />
+      </PageRow>
+      <PageRow id="user_display_channel_typing">
+        <Choice
+          label="Typing in the channel list"
+          value={d.channelTyping}
+          options={CHANNEL_TYPING}
+          onChange={channelTyping => change({ channelTyping })}
         />
       </PageRow>
       <PageRow id="user_display_muted_unread">

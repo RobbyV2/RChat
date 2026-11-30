@@ -17,7 +17,7 @@ import { MutedIcon } from './notify_menu'
 import { KeyAvatar } from './p2p/key_avatar'
 import { AccountChip, ContactShield, PresenceDot, presenceText, useHasChip } from './p2p/p2p_badge'
 import { PingBadge } from './ping_badge'
-import { ChannelEnd, TypingEllipsis } from './typing_indicator'
+import { ChannelEnd, RowTyping } from './typing_indicator'
 import { UserAvatar } from './user_avatar'
 
 export type ConversationPlace = HostedDm | P2pDm
@@ -160,7 +160,7 @@ function Card({ c, active, where }: { c: Conversation; active: boolean; where: '
             </span>
           )}
         </span>
-        {s.typers.length > 0 && <TypingEllipsis names={[...s.typers]} p2p={!!contact} />}
+        {s.typers.length > 0 && <RowTyping names={[...s.typers]} p2p={!!contact} />}
         <PingBadge count={s.pings} />
         {!s.pings && s.unread && !s.typers.length && (
           <span

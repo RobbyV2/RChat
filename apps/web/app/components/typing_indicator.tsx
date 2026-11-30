@@ -14,6 +14,12 @@ import type { ComposerList } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { useCompose } from '../lib/place/use_composer'
 import { Inset, Row } from './layout'
+import type { ShownPerson } from '../lib/people'
+import type { ChannelTyping } from '../lib/display'
+import type { ChannelTyper } from '../lib/place/channels'
+import { AvatarStack } from './controls'
+import { UserAvatar } from './user_avatar'
+import { KeyAvatar } from './p2p/key_avatar'
 
 const DOTS = [0, 1, 2]
 
@@ -28,20 +34,33 @@ function Dots() {
   )
 }
 
-// The dots of a channel or DM row while someone types there; their names are its label.
-export const TypingEllipsis = memo(function TypingEllipsis({
+// The dots or pictures of people typing in a channel or DM row, with one accessible name.
+export const RowTyping = memo(function RowTyping({
   names,
   p2p = false,
+  pictures,
 }: {
   names: readonly string[]
   // The names are P2P contacts'.
   p2p?: boolean
+  pictures?: readonly ShownPerson[]
 }) {
   const say = useNameLabels()
   const title = typingTitle(
     names.map(n => say(p2p ? p2pName(n) : personCalled(n))),
     say.hiding
   )
+  if (pictures?.length)
+    return (
+      <AvatarStack
+        people={pictures}
+        keyOf={person => person.username}
+        label={title}
+        picture={person =>
+          p2p ? <KeyAvatar person={person} size={20} /> : <UserAvatar person={person} size={20} />
+        }
+      />
+    )
   return (
     <span
       role="img"
@@ -61,15 +80,19 @@ export function ChannelEnd({
   typers,
   pings,
   unread,
+  pictures,
+  peer = false,
 }: {
   typers: readonly string[]
   pings: number
   unread: boolean
+  pictures?: readonly ShownPerson[]
+  peer?: boolean
 }) {
   if (typers.length)
     return (
       <Row as="span" gap="xs" place="ml-auto shrink-0">
-        <TypingEllipsis names={typers} />
+        <RowTyping names={typers} p2p={peer} pictures={pictures} />
         <PingBadge count={pings} />
       </Row>
     )
@@ -77,6 +100,27 @@ export function ChannelEnd({
   return unread ? (
     <span title="Unread" aria-hidden className="ml-auto h-2 w-2 shrink-0 rounded-full bg-error" />
   ) : null
+}
+
+export function ChannelRowEnd({
+  typers,
+  mode,
+  peer,
+  pings,
+  unread,
+}: {
+  typers: readonly ChannelTyper[]
+  mode: ChannelTyping
+  peer: boolean
+  pings: number
+  unread: boolean
+}) {
+  const names = mode === 'off' ? [] : typers.map(t => t.name)
+  const pictures =
+    mode === 'avatars' && typers.every(t => t.person !== null)
+      ? typers.flatMap(t => t.person ?? [])
+      : undefined
+  return <ChannelEnd typers={names} pings={pings} unread={unread} peer={peer} pictures={pictures} />
 }
 
 // Who is typing in any of `scopes` of a hosted `server` (null for DMs), under the names the

@@ -261,6 +261,11 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['links', 'accessibility'],
     },
     {
+      id: 'user_display_channel_typing',
+      label: 'Typing in the channel list',
+      keywords: ['typing indicators', 'avatars', 'dots', 'accessibility'],
+    },
+    {
       id: 'user_display_muted_unread',
       label: 'Show unread on muted channels, faded',
       keywords: ['channel list', 'unread dot', 'mute', 'accessibility'],

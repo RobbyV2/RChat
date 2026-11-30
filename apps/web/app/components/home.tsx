@@ -81,7 +81,7 @@ import { InboxButton, InboxPreview, useInboxCount } from './inbox'
 import { PaletteButton } from './palette'
 import { FriendsSection } from './friends'
 import { PingBadge, pingLabel } from './ping_badge'
-import { TypingEllipsis, useHostedTypers } from './typing_indicator'
+import { RowTyping, useHostedTypers } from './typing_indicator'
 import { ServerGlyph } from './server_rail'
 import StatusClock from './status_clock'
 import { UserAvatar } from './user_avatar'
@@ -190,7 +190,7 @@ function DmEnd({ id, unread, pings }: { id: number; unread: boolean; pings: numb
   if (!typers.length) return <UnreadMark unread={unread} pings={pings} />
   return (
     <Row as="span" gap="xs" place="ml-auto shrink-0">
-      <TypingEllipsis names={typers} />
+      <RowTyping names={typers} />
       <PingBadge count={pings} />
     </Row>
   )

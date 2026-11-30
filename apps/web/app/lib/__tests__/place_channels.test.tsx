@@ -165,6 +165,42 @@ placeContract(channels, (kind, world) => {
     expect(html).toContain(hosted ? 'data-typing-dots' : '>2<')
   })
 
+  test('typing pictures use the visible member and follow channel member access', () => {
+    const here = listed()
+    const { ann, room, server } = world()
+    const { store } = ann.account
+    store.setState(s => ({ typingOn: true, settings: { ...s.settings, member_lists: true } }))
+    if (hosted) {
+      const detail = store.getState().servers[server]
+      store.setState({
+        servers: { [server]: { ...detail, hide_members: false, my_perms: VIEW_MEMBERS } },
+        typing: { c2: { bob: { name: 'Bob', until: Number.MAX_SAFE_INTEGER } } },
+      })
+    } else if (ann.app) {
+      const v = ann.app.useP2p.getState().servers[room]
+      ann.app.useP2p.setState({
+        me: 'A',
+        servers: {
+          [room]: {
+            ...v,
+            owners: [],
+            rules: 3,
+            perms: 0,
+            memberList: { hide: false, roles: null, channels: [] },
+          },
+        },
+        serverTyping: { [`${room}/c2`]: ['B'] },
+      })
+    }
+    const typers = () => here.ends.get().of.get(ids[1])!.typers
+    expect(typers().map(t => t.person?.username)).toEqual([hosted ? 'bob' : 'B'])
+    store.setState(s => ({ settings: { ...s.settings, member_lists: false } }))
+    expect(typers().map(t => t.person)).toEqual([null])
+    if (hosted) expect(here.ends.get().ask).not.toContain('bob')
+    store.setState({ typingOn: false })
+    expect(typers()).toEqual([])
+  })
+
   test('a muted channel can show its own unread dot while its folded category stays quiet', () => {
     const here = listed()
     const { ann, room, server } = world()

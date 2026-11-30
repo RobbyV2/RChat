@@ -68,6 +68,7 @@ describe('the stored record', () => {
       compactAvatars: true,
       underline: false,
       mutedUnread: false,
+      channelTyping: 'avatars' as const,
       saturation: 0.4,
       gifs: 'still' as const,
     }
@@ -82,6 +83,7 @@ describe('the stored record', () => {
         text: 6,
         gap: 'huge',
         compact: 'yes',
+        channelTyping: 'unknown',
         compactAvatars: true,
         underline: 0,
         saturation: -1,

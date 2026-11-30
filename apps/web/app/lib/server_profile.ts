@@ -159,14 +159,30 @@ export function shownTypers(
   blocked: Record<string, unknown>
 ): { names: string[]; ask: string[] } {
   const names: string[] = []
+  const ask = eachShownTyper(s, server, here, blocked, (_who, name) => names.push(name))
+  return { names, ask }
+}
+
+// Visits each visible typer with their account key, shown name and server look.
+export function eachShownTyper(
+  s: LookSource,
+  server: string | null | undefined,
+  here: Record<string, { name: string }> | undefined,
+  blocked: Record<string, unknown>,
+  show: (who: string, name: string, look: MemberLook | null) => void
+): string[] {
   const ask: string[] = []
   for (const [username, t] of Object.entries(here ?? {})) {
     if (blocked[username]) continue
-    const name = server ? lookOf(s, { server }, username)?.name : null
-    names.push(name ? nameWithUsername({ username, display_name: name }) : t.name)
+    const look = server ? lookOf(s, { server }, username) : null
+    show(
+      username,
+      look?.name ? nameWithUsername({ username, display_name: look.name }) : t.name,
+      look
+    )
     if (server && !lookKnown(s, server, username)) ask.push(username)
   }
-  return { names, ask }
+  return ask
 }
 
 const picKey = (pic: P2pPic | null | undefined) =>
