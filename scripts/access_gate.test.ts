@@ -21,10 +21,12 @@ const permItem = new RegExp(
 const testModule = /^(pub(\([a-z]+\))? )?mod \w+ \{$/
 
 const rustFiles = (dir: string): string[] =>
-  readdirSync(dir).flatMap(name => {
+  readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const { name } = entry
     const path = join(dir, name)
     if (name === 'tests' || name === 'tests.rs') return []
-    if (statSync(path).isDirectory()) return rustFiles(path)
+    if (entry.isDirectory() || (entry.isSymbolicLink() && statSync(path).isDirectory()))
+      return rustFiles(path)
     return name.endsWith('.rs') ? [path] : []
   })
 
@@ -156,9 +158,10 @@ test('only older history, search, audit and admin list handlers use a database r
   const readers: string[] = []
   for (const path of rustFiles(src)) {
     const file = relative(src, path)
-    const source = code(readFileSync(path, 'utf8'))
+    const source = readFileSync(path, 'utf8')
+    if (!source.includes('replica')) continue
     let handler = ''
-    for (const line of source.split('\n')) {
+    for (const line of code(source).split('\n')) {
       const declaration = line.match(/\bfn\s+(\w+)/)
       if (declaration) handler = declaration[1]
       // The hub has its own in-memory view of remote sessions.
@@ -174,6 +177,6 @@ test('only older history, search, audit and admin list handlers use a database r
     'api/messages.rs::channel_messages',
     'api/messages.rs::dm_messages',
     'api/messages.rs::search_screened',
-    'api/servers.rs::search_servers',
+    'api/servers.rs::find_servers',
   ])
 })
