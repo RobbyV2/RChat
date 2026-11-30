@@ -6,7 +6,7 @@ import { ForwardBar } from '../../components/forwards'
 import { parseForward, forwardValue } from '../forward'
 import { testAccount, testSession } from './test_account'
 import { AccountProvider } from '../client/react'
-import { createPeerFixture } from './peer_fixture'
+import { createPeerFixture, peerServerView } from './peer_fixture'
 import { parseBook } from '../client/book'
 import { client } from '../client/client'
 import type { AccountSession } from '../client/session'
@@ -121,7 +121,6 @@ import { markAllReadItem, registerAppActions } from '../actions'
 
 import { me, memoryStorage, user } from './fixtures'
 import { readText } from './masked_text'
-import { NO_ABOUT } from '../server_about'
 
 beforeAll(registerAppActions)
 pinEmptyBook()
@@ -168,73 +167,27 @@ const contact = (ik: string, name: string, state: Contact['state'] = 'mutual'): 
   lastSeen: null,
 })
 
-const server = (over: Partial<ServerView> = {}): ServerView => ({
-  id: SRV,
-  rules: 4,
-  name: 'Book club',
-  color: null,
-  about: NO_ABOUT,
-  memberList: { hide: false, roles: null, channels: [] },
-  colors: { banner: null, name: null },
-  features: {},
-  join: { mode: 'invite', listed: false, pw: null },
-  pause: null,
-  me: 'join',
-  joining: false,
-  owner: ALICE,
-  owners: [ALICE],
-  perms: 0,
-  rank: [Infinity, ''],
-  roles: [],
-  categories: [],
-  separators: [],
-  everyone: 0,
-  history: 'shared',
-  profiles: 'all',
-  changeProfile: true,
-  profile: {},
-  profileLock: { locked: false },
-  store: { on: false, earlier: false },
-  system: { ch: CH, join: true, leave: true },
-  systemPick: null,
-  channels: [
-    {
-      id: CH,
-      name: 'general',
-      kind: 'text',
-      pos: 0,
-      send: true,
-      exempt: false,
-      perms: 0n,
-      over: {},
-      everyoneSees: true,
-      cat: null,
-      sync: false,
-    },
-  ],
-  members: [],
-  online: 0,
-  joined: 2,
-  chans: {},
-  seq: 0,
-  gap: false,
-  full: false,
-  readOnly: null,
-  voice: {},
-  mods: [],
-  reached: [],
-  reapply: [],
-  joinWait: null,
-  conflict: false,
-  syncing: null,
-  upgraded: false,
-  disputed: false,
-  next: null,
-  prev: null,
-  carry: null,
-  migrateDiff: null,
-  ...over,
-})
+const server = (over: Partial<ServerView> = {}): ServerView =>
+  peerServerView(SRV, ALICE, {
+    system: { ch: CH, join: true, leave: true },
+    channels: [
+      {
+        id: CH,
+        name: 'general',
+        kind: 'text',
+        pos: 0,
+        send: true,
+        exempt: false,
+        perms: 0n,
+        over: {},
+        everyoneSees: true,
+        cat: null,
+        sync: false,
+      },
+    ],
+    joined: 2,
+    ...over,
+  })
 
 const world = (over: Partial<PingWorld> = {}): PingWorld => ({
   readSeq: new Map([

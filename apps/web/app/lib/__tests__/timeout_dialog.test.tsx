@@ -4,8 +4,9 @@ import { PeerTimeoutBadge } from '../../components/timeout_dialog'
 import { MemberCard } from '../../components/p2p/p2p_server_roles'
 import { AccountProvider } from '../client/react'
 import { P } from '../p2p/state'
-import type { ServerView } from '../p2p/server'
-import { createPeerFixture } from './peer_fixture'
+import type { MemberView } from '../p2p/server'
+import { seedPeer } from './helpers/peer_place'
+import { createPeerFixture, peerServerView } from './peer_fixture'
 import { testAccount } from './test_account'
 
 test('the badge of a P2P member shows only while the timeout runs', () => {
@@ -22,22 +23,23 @@ test('the P2P member card shows the badge to those who may time members out, and
   const account = testAccount('mod')
   const peer = createPeerFixture(account, 'mod')
   const card = (me: string, perms: number) => {
-    const member = {
+    const member: MemberView = {
       ik: 'U',
       name: 'Una',
       m: 'join',
       owner: false,
+      online: false,
+      contact: false,
+      below: false,
+      waits: false,
+      myInvite: false,
+      unban: false,
       roles: [],
       top: null,
       timeoutUntil: Date.now() + 60_000,
     }
-    const room = { id: 'room', me: 'join', perms, owners: [], roles: [], channels: [], chans: {} }
-    const state = {
-      me,
-      servers: { room: { ...room, members: [member] } as unknown as ServerView },
-    }
-    peer.useP2p.setState(state)
-    Object.assign(peer.useP2p.getInitialState(), state)
+    const room = peerServerView('room', 'owner', { perms, members: [member] })
+    seedPeer(peer, { me, servers: { room } })
     return renderToStaticMarkup(
       <AccountProvider session={account}>
         <MemberCard room="room" ik="U" />
