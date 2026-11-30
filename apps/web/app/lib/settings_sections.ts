@@ -160,6 +160,19 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['voice and p2p', 'relay only', 'ip address', 'stun', 'turn'],
     },
     {
+      id: 'user_voice_input',
+      label: 'Input mode',
+      line: 'Voice activity or push to talk, and the push to talk keys.',
+      keywords: [
+        'push to talk',
+        'ptt',
+        'voice activity',
+        'microphone',
+        'keybinds',
+        'release delay',
+      ],
+    },
+    {
       id: 'user_relays',
       label: 'Your relays',
       line: 'Your own STUN or TURN servers.',

@@ -79,6 +79,7 @@ import { P2pDmPane } from '../components/p2p/p2p_dm_pane'
 import { P2pChannelPane, P2pMemberList, P2pServerSidebar } from '../components/p2p/p2p_server_view'
 import { P2pThreadPanel } from '../components/p2p/p2p_thread'
 import { P2pSearchPanel } from '../components/p2p/p2p_search'
+import { VoiceKeys } from '../components/voice_input'
 import { plays, playsBehind } from '../lib/motion/play'
 
 function markEntry(account: AccountSession) {
@@ -106,6 +107,8 @@ function markEntry(account: AccountSession) {
   )
     window.history.replaceState(marked, '')
 }
+
+const inCall = () => client.calls.current() !== null
 
 export default function AppShell() {
   const sessions = useLiveSessions()
@@ -200,6 +203,7 @@ export default function AppShell() {
       {ready ? <RecentChats shown={shown} sessions={sessions} /> : <div>Loading RChat</div>}
       <DeviceBadge />
       <TabTitle />
+      <VoiceKeys inCall={inCall} />
       <CallBanner />
       <ExpandedCallPane />
       {sessions.map(session => (

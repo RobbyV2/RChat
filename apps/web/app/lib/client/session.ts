@@ -25,6 +25,7 @@ import { P2pIdentities } from './p2p_identities'
 import { AccountTabLock } from './tab_lock'
 import { KeyScope } from './keys'
 import { time } from '../platform/time'
+import { micGate } from '../mic_gate'
 
 export type AccountId = string
 
@@ -97,9 +98,9 @@ export class AccountSession {
     }
     this.keys = new KeyScope(conn, () => this.username)
     this.ice = createIceCache(conn)
-    this.rtc = createRtc(conn, this.ice)
+    this.rtc = createRtc(conn, this.ice, micGate)
     this.relays = createRelayBook(this.ice)
-    this.files = new P2pManager(conn, this.ice, this.relays)
+    this.files = new P2pManager(conn, this.ice, this.relays, micGate)
     this.media = createMediaSrc(this)
     this.invites = createInviteCache(this)
     this.store = createChatStore(this)

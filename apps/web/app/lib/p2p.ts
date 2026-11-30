@@ -26,6 +26,7 @@ import { cause, logError } from './log'
 import { time } from './platform/time'
 import { sleep, type Cancel } from './clock'
 import { jsonObject, jsonOr } from './schema'
+import { gateMic, type MicGateView } from './mic_gate'
 
 export interface StoredFile {
   name: string
@@ -511,13 +512,15 @@ export class P2pManager {
   localSpeaking = false
   remoteSpeaking = false
   private detector = new SpeakingDetector()
+  private offGate: Cancel | null = null
   onChange: () => void = () => {}
   onError: (message: string) => void = () => {}
 
   constructor(
     private readonly conn: InstanceConnection,
     private readonly iceCache: IceCache,
-    private readonly relays: RelayBook
+    private readonly relays: RelayBook,
+    private readonly gate: MicGateView
   ) {
     this.detector.onSpeak = (id, speaking) => {
       if (id === 'local') this.localSpeaking = speaking
@@ -1616,7 +1619,10 @@ export class P2pManager {
       for (const track of mic.getTracks()) track.stop()
       throw new Error(CANCELED)
     }
-    for (const track of mic.getAudioTracks()) track.enabled = !muted
+    gateMic(mic.getAudioTracks()[0], muted, this.gate)
+    this.offGate = this.gate.subscribe(() =>
+      gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
+    )
     this.muted = muted
     const canvas = document.createElement('canvas')
     canvas.width = 2
@@ -1922,8 +1928,7 @@ export class P2pManager {
 
   setMuted(muted: boolean) {
     this.muted = muted
-    const track = this.local?.getAudioTracks()[0]
-    if (track) track.enabled = !muted
+    gateMic(this.local?.getAudioTracks()[0], muted, this.gate)
     this.sendCam()
     this.onChange()
   }
@@ -1947,6 +1952,8 @@ export class P2pManager {
     this.remoteShareId = null
     this.localSpeaking = false
     this.remoteSpeaking = false
+    this.offGate?.()
+    this.offGate = null
     for (const track of this.local?.getTracks() ?? []) track.stop()
     this.placeholder?.stop()
     this.placeholder = null

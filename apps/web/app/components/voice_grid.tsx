@@ -82,6 +82,7 @@ import { CallDuration, CallType, DirectBadge } from './call_buttons'
 import { COARSE_QUERY, longPress, useMedia } from './context_menu'
 import { Dialog, Masked, useEscape, useOwn } from './ui'
 import { Row, Stack, Surface, Inset } from './layout'
+import { PttStatus, TalkButton } from './voice_input'
 import { ownsP2pServer } from '../lib/p2p/server/types'
 import { ChannelTopic } from './channel_topic'
 import { useNow, usePeerTimeoutEnds } from './timeout_dialog'
@@ -545,54 +546,57 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
   const leave = call.leave
   const inVoice = state.channel
   return (
-    <Row gap={lg ? 'md' : 'xs'} place={lg ? undefined : 'w-full'}>
-      <CallButton
-        icon={muted ? MicOff : Mic}
-        tone={muted ? 'off' : 'idle'}
-        size={lg ? 'lg' : 'bar'}
-        label={micTitle}
-        pressed={muted}
-        disabled={forced || hushed}
-        onClick={toggleMute}
-      />
-      <CallButton
-        icon={deafened ? HeadphoneOff : Headphones}
-        tone={deafened ? 'off' : 'idle'}
-        size={lg ? 'lg' : 'bar'}
-        label={deafened ? 'Undeafen' : 'Deafen (others see you as muted)'}
-        pressed={deafened}
-        onClick={toggleDeafen}
-      />
-      <CallButton
-        icon={camera ? Video : VideoOff}
-        tone={camera ? 'on' : 'idle'}
-        size={lg ? 'lg' : 'bar'}
-        label={camTitle}
-        pressed={camera}
-        disabled={sightless}
-        onClick={() => void toggleCamera()}
-      />
-      {canShareScreen() && (
+    <Stack gap="sm" align={lg ? 'center' : 'stretch'} place={lg ? undefined : 'w-full'}>
+      {!muted && <TalkButton />}
+      <Row gap={lg ? 'md' : 'xs'} place={lg ? undefined : 'w-full'}>
         <CallButton
-          icon={sharing ? ScreenShareOff : ScreenShare}
-          tone={sharing ? 'on' : 'idle'}
+          icon={muted ? MicOff : Mic}
+          tone={muted ? 'off' : 'idle'}
           size={lg ? 'lg' : 'bar'}
-          label={shareTitle}
-          pressed={sharing}
-          disabled={sightless}
-          onClick={() => void toggleShare()}
+          label={micTitle}
+          pressed={muted}
+          disabled={forced || hushed}
+          onClick={toggleMute}
         />
-      )}
-      {lg && (
         <CallButton
-          icon={PhoneOff}
-          tone="danger"
-          size="wide"
-          label={inVoice ? 'Leave voice' : 'Leave call'}
-          onClick={leave}
+          icon={deafened ? HeadphoneOff : Headphones}
+          tone={deafened ? 'off' : 'idle'}
+          size={lg ? 'lg' : 'bar'}
+          label={deafened ? 'Undeafen' : 'Deafen (others see you as muted)'}
+          pressed={deafened}
+          onClick={toggleDeafen}
         />
-      )}
-    </Row>
+        <CallButton
+          icon={camera ? Video : VideoOff}
+          tone={camera ? 'on' : 'idle'}
+          size={lg ? 'lg' : 'bar'}
+          label={camTitle}
+          pressed={camera}
+          disabled={sightless}
+          onClick={() => void toggleCamera()}
+        />
+        {canShareScreen() && (
+          <CallButton
+            icon={sharing ? ScreenShareOff : ScreenShare}
+            tone={sharing ? 'on' : 'idle'}
+            size={lg ? 'lg' : 'bar'}
+            label={shareTitle}
+            pressed={sharing}
+            disabled={sightless}
+            onClick={() => void toggleShare()}
+          />
+        )}
+        {lg && (
+          <CallButton
+            icon={PhoneOff}
+            tone="danger"
+            size="wide"
+            label={inVoice ? 'Leave voice' : 'Leave call'}
+            onClick={leave}
+          />
+        )}
+      </Row>
+    </Stack>
   )
 }
 
@@ -811,9 +815,12 @@ function VoiceDockBody() {
             </span>
             <div className="min-w-0 flex-1">
               {account !== client.shown() && <AccountLabel />}
-              <p className={`truncate text-sm leading-tight font-semibold ${status.cls}`}>
-                {status.label}
-              </p>
+              <Row gap="sm">
+                <p className={`min-w-0 truncate text-sm leading-tight font-semibold ${status.cls}`}>
+                  {status.label}
+                </p>
+                <PttStatus />
+              </Row>
               <span className="flex max-w-full min-w-0 text-xs leading-tight">
                 <LinkButton
                   title={`Go to ${inVoice ? 'voice channel' : 'call'}`}

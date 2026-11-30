@@ -19,6 +19,7 @@ import type { RtcPayload, VoiceMsg } from '../types'
 import type { Session } from '../p2p/session'
 import { keyId, newKeyPair, signCert, signRevocation } from '../p2p/keys'
 import { frameOf, known } from './helpers/frames'
+import { OPEN_GATE } from '../mic_gate'
 
 // Well-formed ids: a room (32 bytes) and a call (16 bytes), b64u.
 const ROOM_X = 'r'.repeat(42) + 'A'
@@ -111,7 +112,11 @@ describe('signaler contract', () => {
 
   test('the instance manager sends rtc_signal through the WS', () => {
     const sent: VoiceMsg[] = []
-    const m = new RtcManager({ send: msg => sent.push(msg), ice: () => ({ iceServers: [] }) })
+    const m = new RtcManager({
+      send: msg => sent.push(msg),
+      ice: () => ({ iceServers: [] }),
+      gate: OPEN_GATE,
+    })
     const s = (m as unknown as { signaler: Signaler }).signaler
     s.send('bob', { dmId: 3 }, { muted: true })
     expect(sent).toEqual([

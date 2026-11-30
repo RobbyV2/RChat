@@ -145,3 +145,12 @@ export const docsViewer = () => viewer
 export const setDocsViewer = (next: DocsViewer) => {
   viewer = next
 }
+
+// A short tick under the finger, where the device has one (Android); nothing elsewhere.
+export const haptic = () => {
+  try {
+    if (typeof navigator !== 'undefined') navigator.vibrate?.(10)
+  } catch {
+    // Vibration is a courtesy; a refusal changes nothing.
+  }
+}

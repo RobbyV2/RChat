@@ -32,6 +32,7 @@ import { restoreStreamer } from '../lib/start'
 import { errorText } from '../lib/store'
 import { WidgetConnection } from '../lib/widget_connection'
 import { ViewingPrompt } from '../components/viewing_prompt'
+import { TalkButton, VoiceKeys } from '../components/voice_input'
 import {
   canView,
   cancelViewing,
@@ -395,6 +396,9 @@ const copyAccess = (fwd: ForwardRef, client: WidgetConnection) => {
   return { open: !!client.metadata && (!target || !!canView(target)), target }
 }
 
+// The widget's keys act only while it is in voice, which they stay mounted for.
+const inWidgetVoice = () => true
+
 export default function WidgetPage() {
   const [, redraw] = useReducer(n => n + 1, 0)
   const [client, setClient] = useState<WidgetConnection | null>(null)
@@ -536,6 +540,8 @@ export default function WidgetPage() {
               </Stack>
               {client.inVoice ? (
                 <Row gap="sm" align="stretch" wrap>
+                  <VoiceKeys inCall={inWidgetVoice} />
+                  {!client.userMuted && <TalkButton />}
                   <Button
                     variant="filled"
                     size="md"

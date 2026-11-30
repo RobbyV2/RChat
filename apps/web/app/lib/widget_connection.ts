@@ -11,6 +11,7 @@ import { parentOrigin, type WidgetMode, type WidgetRoom, type WidgetRoomMetadata
 import { sameSecret, Secret, TO_REQUEST } from './secret'
 import { readToken, writeToken } from './client/credentials'
 import { time } from './platform/time'
+import { micGate } from './mic_gate'
 import { readJson } from './api/masks'
 import { decode, ops } from './api/gen'
 import { arr, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
@@ -65,7 +66,11 @@ export class WidgetConnection {
   private sequence = 0
   private interval: Cancel | null = null
   private ice: RTCConfiguration = { iceServers: [] }
-  readonly rtc = new RtcManager({ send: msg => this.signal(msg), ice: () => this.ice })
+  readonly rtc = new RtcManager({
+    send: msg => this.signal(msg),
+    ice: () => this.ice,
+    gate: micGate,
+  })
   readonly hideSend = new URLSearchParams(location.search).get('send') === 'off'
   metadata: WidgetRoomMetadata | null = null
   room: WidgetRoom | null = null

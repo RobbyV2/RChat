@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { JoinAborted, RtcManager } from '../rtc'
 import type { RtcPayload, VoiceMsg } from '../types'
 import { advance, drain } from './fixtures'
+import { MicGate, OPEN_GATE, type MicGateView } from '../mic_gate'
+import { ManualTime } from '../clock'
+import { DEFAULT_VOICE_INPUT } from '../voice_input'
 
 let ids = 0
 
@@ -343,9 +346,13 @@ const saved = {
 }
 const realError = console.error
 
-function manager(name: string, opts: { connectTimeoutMs?: number; graceMs?: number } = {}) {
+function manager(
+  name: string,
+  opts: { connectTimeoutMs?: number; graceMs?: number; gate?: MicGateView } = {}
+) {
   const m = new RtcManager({
     ice: () => ({ iceServers: [] }),
+    gate: opts.gate ?? OPEN_GATE,
     detector: { ...quiet },
     connectTimeoutMs: opts.connectTimeoutMs ?? 60_000,
     graceMs: opts.graceMs ?? 60_000,
@@ -717,6 +724,30 @@ describe('joins', () => {
     m.sync(['alice', 'zed'])
     await sleep(5)
     expect(sent.every(w => w.channel_id === 2)).toBe(true)
+  })
+})
+
+describe('push to talk', () => {
+  test('the microphone sends only while the gate is open and the person is not muted', async () => {
+    const time = new ManualTime()
+    const gate = new MicGate(time)
+    gate.configure({ ...DEFAULT_VOICE_INPUT, mode: 'ptt', release: 100 })
+    const m = manager('alice', { gate })
+    await m.join('alice', { channelId: 1 })
+    const mic = (m.local as unknown as FakeStream).getTracks()[0]
+    expect(mic.enabled).toBe(false)
+    gate.press('talk', 'Space')
+    expect(mic.enabled).toBe(true)
+    m.setMuted(true)
+    expect(mic.enabled).toBe(false)
+    m.setMuted(false)
+    gate.release('talk', 'Space')
+    expect(mic.enabled).toBe(true)
+    await time.advance(100)
+    expect(mic.enabled).toBe(false)
+    m.leave()
+    gate.press('talk', 'Space')
+    expect(mic.enabled).toBe(false)
   })
 })
 

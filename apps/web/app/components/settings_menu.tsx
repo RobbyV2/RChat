@@ -24,6 +24,7 @@ import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
 
 import { AnnouncementSetting } from './announcements'
+import { VoiceInputSetting } from './voice_input'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -1013,6 +1014,12 @@ function GeneralSection() {
     <Stack gap="2xl">
       <StatusSection />
       <ChatSection />
+      <section>
+        <p className={sectionCls}>Voice and video</p>
+        <PageRow id="user_voice_input">
+          <VoiceInputSetting />
+        </PageRow>
+      </section>
       <ConnectionSection />
       {relays && (
         <PageRow id="user_relays">

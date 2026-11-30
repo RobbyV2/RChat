@@ -38,6 +38,7 @@ import type { RtcPayload, VoiceMsg } from './types'
 import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
+import { gateMic, type MicGateView } from './mic_gate'
 
 export type RtcTarget =
   | { channelId: number; dmId?: undefined; p2pRoom?: undefined; ch?: undefined }
@@ -122,6 +123,8 @@ interface Detector {
 export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => unknown }) & {
   // The instance ICE config or the relay plan resolved for a P2P call.
   ice: () => RTCConfiguration
+  // Push to talk: the microphone sends only while this is open.
+  gate: MicGateView
   detector?: Detector
   connectTimeoutMs?: number
   graceMs?: number
@@ -146,6 +149,8 @@ export class RtcManager {
   private detector: Detector
   private signaler: Signaler
   private readonly ice: () => RTCConfiguration
+  private readonly gate: MicGateView
+  private offGate: Cancel | null = null
   private connectTimeoutMs: number
   private graceMs: number
   private restartDebounceMs: number
@@ -157,6 +162,7 @@ export class RtcManager {
   constructor(opts: RtcOptions) {
     this.signaler = 'signaler' in opts ? opts.signaler : wsSignaler(opts.send)
     this.ice = opts.ice
+    this.gate = opts.gate
     this.detector = opts.detector ?? new SpeakingDetector()
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
     this.graceMs = opts.graceMs ?? RECOVER_GRACE_MS
@@ -210,7 +216,10 @@ export class RtcManager {
       for (const track of local.getTracks()) track.stop()
       throw new JoinAborted()
     }
-    for (const track of local.getAudioTracks()) track.enabled = !muted
+    gateMic(local.getAudioTracks()[0], muted, this.gate)
+    this.offGate = this.gate.subscribe(() =>
+      gateMic(this.local?.getAudioTracks()[0], this.muted, this.gate)
+    )
     this.muted = muted
     this.me = me
     this.sid = newSid()
@@ -228,6 +237,8 @@ export class RtcManager {
 
   leave() {
     this.gen += 1
+    this.offGate?.()
+    this.offGate = null
     this.detector.clear()
     for (const peer of this.peers.values()) this.close(peer)
     this.peers.clear()
@@ -282,8 +293,7 @@ export class RtcManager {
 
   setMuted(muted: boolean) {
     this.muted = muted
-    const track = this.local?.getAudioTracks()[0]
-    if (track) track.enabled = !muted
+    gateMic(this.local?.getAudioTracks()[0], muted, this.gate)
     for (const peer of this.peers.values()) peer.send({ muted })
     this.onChange()
   }
@@ -751,5 +761,9 @@ export class RtcManager {
   }
 }
 
-export const createRtc = (conn: InstanceConnection, ice: IceCache) =>
-  new RtcManager({ signaler: wsSignaler(msg => conn.ws.sendVoice(msg)), ice: () => ice.config() })
+export const createRtc = (conn: InstanceConnection, ice: IceCache, gate: MicGateView) =>
+  new RtcManager({
+    signaler: wsSignaler(msg => conn.ws.sendVoice(msg)),
+    ice: () => ice.config(),
+    gate,
+  })

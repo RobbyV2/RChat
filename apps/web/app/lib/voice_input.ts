@@ -1,0 +1,281 @@
+// How this device sends its voice: open while the microphone hears you, or only while a push to
+// talk key is held, and the keys bound to the voice actions. One setting for every account and P2P
+// identity on the device, read by every call (hosted voice and calls, P2P rooms and calls).
+
+import { isApple } from './format'
+import { arr, bool, choice, int, obj, opt, str, tagged, type Infer } from './schema'
+import { defineSetting, versioned } from './settings'
+
+export const INPUT_MODES = ['activity', 'ptt'] as const
+export type InputMode = (typeof INPUT_MODES)[number]
+
+export const INPUT_MODE_CHOICES: readonly { value: InputMode; label: string }[] = [
+  { value: 'activity', label: 'Voice activity' },
+  { value: 'ptt', label: 'Push to talk' },
+]
+
+// How long the microphone stays open after the last push to talk key is let go.
+export const RELEASE_DELAYS = [20, 100, 250, 500, 1000, 1500, 2000] as const
+export type ReleaseDelay = (typeof RELEASE_DELAYS)[number]
+export const DEFAULT_RELEASE: ReleaseDelay = 20
+
+export const releaseLabel = (ms: ReleaseDelay) => (ms < 1000 ? `${ms} ms` : `${ms / 1000} s`)
+
+export const VOICE_ACTIONS = ['talk'] as const
+export type VoiceAction = (typeof VOICE_ACTIONS)[number]
+
+export const VOICE_ACTION_LABELS: Record<VoiceAction, string> = {
+  talk: 'Push to talk',
+}
+
+// Keys an action holds at most.
+export const MAX_BINDS = 4
+
+const bindSchema = tagged('kind', {
+  key: obj({ code: str({ min: 1, max: 32 }), ctrl: bool, shift: bool, alt: bool, meta: bool }),
+  mouse: obj({ button: int({ min: 0, max: 31 }) }),
+  pad: obj({ button: int({ min: 0, max: 31 }) }),
+})
+
+// A key with the modifiers held with it (a modifier alone is a key of its own, side included),
+// a mouse button, or a gamepad button.
+export type Bind = Infer<typeof bindSchema>
+export type KeyBind = Extract<Bind, { kind: 'key' }>
+
+export type Binds = Readonly<Record<VoiceAction, readonly Bind[]>>
+
+export interface VoiceInput {
+  mode: InputMode
+  release: ReleaseDelay
+  // A short tone when the microphone opens and closes in push to talk.
+  sounds: boolean
+  binds: Binds
+}
+
+export const NO_BINDS: Binds = { talk: [] }
+
+export const DEFAULT_VOICE_INPUT: VoiceInput = {
+  mode: 'activity',
+  release: DEFAULT_RELEASE,
+  sounds: false,
+  binds: NO_BINDS,
+}
+
+const bindList = opt(arr(bindSchema, { max: MAX_BINDS }))
+
+const stored = obj({
+  mode: choice(...INPUT_MODES),
+  release: int({ min: 0, max: 60_000 }),
+  sounds: bool,
+  binds: obj({ talk: bindList }),
+}).map((r): VoiceInput => ({
+  mode: r.mode,
+  release: (RELEASE_DELAYS as readonly number[]).includes(r.release)
+    ? (r.release as ReleaseDelay)
+    : DEFAULT_RELEASE,
+  sounds: r.sounds,
+  binds: { talk: r.binds.talk ?? [] },
+}))
+
+export const VOICE_INPUT = defineSetting<VoiceInput>({
+  scope: 'device',
+  key: () => 'rchat_voice_input',
+  ...versioned(
+    1,
+    stored,
+    v => ({ mode: v.mode, release: v.release, sounds: v.sounds, binds: v.binds }),
+    DEFAULT_VOICE_INPUT
+  ),
+})
+
+export const withMode = (v: VoiceInput, mode: InputMode): VoiceInput => ({ ...v, mode })
+
+// The action's keys with `bind` added (once; the oldest goes past `MAX_BINDS`), and taken off any
+// other action that held it.
+export const addBind = (v: VoiceInput, action: VoiceAction, bind: Bind): VoiceInput => {
+  const binds = Object.fromEntries(
+    VOICE_ACTIONS.map(a => {
+      const rest = v.binds[a].filter(b => !sameBind(b, bind))
+      return [a, a === action ? [...rest, bind].slice(-MAX_BINDS) : rest]
+    })
+  ) as Record<VoiceAction, Bind[]>
+  return { ...v, binds }
+}
+
+export const removeBind = (v: VoiceInput, action: VoiceAction, bind: Bind): VoiceInput => ({
+  ...v,
+  binds: { ...v.binds, [action]: v.binds[action].filter(b => !sameBind(b, bind)) },
+})
+
+export const sameBind = (a: Bind, b: Bind): boolean => {
+  switch (a.kind) {
+    case 'key':
+      return (
+        b.kind === 'key' &&
+        a.code === b.code &&
+        a.ctrl === b.ctrl &&
+        a.shift === b.shift &&
+        a.alt === b.alt &&
+        a.meta === b.meta
+      )
+    case 'mouse':
+    case 'pad':
+      return b.kind === a.kind && a.button === b.button
+  }
+}
+
+// Push to talk asks for a key before it can be used.
+export const needsKey = (v: VoiceInput) => v.mode === 'ptt' && v.binds.talk.length === 0
+
+type Modifier = 'ctrl' | 'shift' | 'alt' | 'meta'
+
+const MODIFIER_CODES: Record<string, Modifier> = {
+  ControlLeft: 'ctrl',
+  ControlRight: 'ctrl',
+  ShiftLeft: 'shift',
+  ShiftRight: 'shift',
+  AltLeft: 'alt',
+  AltRight: 'alt',
+  MetaLeft: 'meta',
+  MetaRight: 'meta',
+  OSLeft: 'meta',
+  OSRight: 'meta',
+}
+
+export const modifierOf = (code: string): Modifier | null => MODIFIER_CODES[code] ?? null
+
+export interface KeyPress {
+  code: string
+  ctrlKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+  metaKey: boolean
+}
+
+const held = (e: KeyPress): Record<Modifier, boolean> => ({
+  ctrl: e.ctrlKey,
+  shift: e.shiftKey,
+  alt: e.altKey,
+  meta: e.metaKey,
+})
+
+// The bind a press makes: the key with the other modifiers held (a modifier's own flag is not
+// counted as held with it).
+export const keyBind = (e: KeyPress): KeyBind => {
+  const own = modifierOf(e.code)
+  const mods = held(e)
+  if (own) mods[own] = false
+  return { kind: 'key', code: e.code, ...mods }
+}
+
+// Whether a key press starts `bind`.
+export const pressStarts = (bind: Bind, e: KeyPress): boolean =>
+  bind.kind === 'key' && sameBind(bind, keyBind(e))
+
+// Whether a key let go ends a held `bind`: its key, or one of the modifiers it needs.
+export const releaseEnds = (bind: Bind, code: string): boolean => {
+  if (bind.kind !== 'key') return false
+  if (bind.code === code) return true
+  const mod = modifierOf(code)
+  return mod !== null && bind[mod]
+}
+
+// Keys that type something into a text field: while one has the focus they stay typing, unless
+// Ctrl, Alt or Cmd is held with them. Modifiers alone, function keys and mouse buttons always act.
+const TYPING =
+  /^(Key[A-Z]|Digit\d|Numpad\w+|Space|Enter|Backspace|Delete|Tab|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|IntlBackslash|IntlRo|IntlYen|Arrow\w+|Home|End|PageUp|PageDown)$/
+
+export const typingKey = (bind: Bind) =>
+  bind.kind === 'key' && !bind.ctrl && !bind.alt && !bind.meta && TYPING.test(bind.code)
+
+const KEY_NAMES: Record<string, string> = {
+  Space: 'Space',
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  CapsLock: 'Caps Lock',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+}
+
+const SIDES = /^(Control|Shift|Alt|Meta|OS)(Left|Right)$/
+
+const keyName = (code: string, apple: boolean) => {
+  const side = SIDES.exec(code)
+  if (side) {
+    const [, mod, at] = side
+    const name =
+      mod === 'Control'
+        ? 'Ctrl'
+        : mod === 'Alt'
+          ? apple
+            ? 'Option'
+            : 'Alt'
+          : mod === 'Shift'
+            ? 'Shift'
+            : apple
+              ? 'Cmd'
+              : 'Win'
+    return `${at} ${name}`
+  }
+  return (
+    KEY_NAMES[code] ??
+    /^Key([A-Z])$/.exec(code)?.[1] ??
+    /^Digit(\d)$/.exec(code)?.[1] ??
+    /^Numpad(.+)$/.exec(code)?.map(n => `Numpad ${n}`)[1] ??
+    code
+  )
+}
+
+// What a bind is called on screen ("Ctrl+Shift+M", "Right Shift", "Mouse 4", "Gamepad 3").
+export const bindLabel = (bind: Bind, apple = isApple()): string => {
+  switch (bind.kind) {
+    case 'key': {
+      const mods = [
+        bind.ctrl && 'Ctrl',
+        bind.alt && (apple ? 'Option' : 'Alt'),
+        bind.shift && 'Shift',
+        bind.meta && (apple ? 'Cmd' : 'Win'),
+      ].filter(Boolean)
+      return [...mods, keyName(bind.code, apple)].join('+')
+    }
+    case 'mouse':
+      return `Mouse ${bind.button + 1}`
+    case 'pad':
+      return `Gamepad ${bind.button + 1}`
+  }
+}
+
+// Taking a new key: a key with what is held makes the bind; a modifier let go with no other key
+// pressed makes that modifier the bind (with the other modifiers still held); Escape alone stops.
+export interface Recording {
+  // A key other than a modifier went down since the last bind.
+  keyed: boolean
+}
+
+export const RECORDING: Recording = { keyed: false }
+
+export type RecordStep =
+  { kind: 'wait'; next: Recording } | { kind: 'bind'; bind: KeyBind } | { kind: 'cancel' }
+
+export const recordKey = (r: Recording, type: 'down' | 'up', e: KeyPress): RecordStep => {
+  const mod = modifierOf(e.code)
+  if (type === 'down') {
+    if (mod) return { kind: 'wait', next: r }
+    if (e.code === 'Escape' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey)
+      return { kind: 'cancel' }
+    return { kind: 'bind', bind: keyBind(e) }
+  }
+  if (mod && !r.keyed) return { kind: 'bind', bind: keyBind(e) }
+  return { kind: 'wait', next: r }
+}

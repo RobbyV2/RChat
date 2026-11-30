@@ -8,6 +8,7 @@ import { Calls, type CallView } from '../calls'
 import type { P2pState } from './store'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
+import { micGate } from '../../mic_gate'
 
 export const CALL_ELSEWHERE = 'Call in another tab.'
 
@@ -98,6 +99,7 @@ export function createCallsPart(
       state.servers?.voice.current()
         ? state.servers.voice.config()
         : (state.calls?.config() ?? { iceServers: [], iceTransportPolicy: 'relay' }),
+    gate: micGate,
   })
 
   const ELSEWHERE_TEXT = 'P2P is open in another tab.'
