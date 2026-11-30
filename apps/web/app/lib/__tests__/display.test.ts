@@ -196,7 +196,7 @@ describe('the early zoom script', () => {
 })
 
 describe('GIFs', () => {
-  test('with full motion every GIF plays; still pictures always draw as they are', () => {
+  test('with full motion every GIF plays, and a picture that never moves always draws', () => {
     for (const mode of ['play', 'hover', 'still'] as const) {
       expect(gifPlays(true, 'full', mode, false)).toBe(true)
       expect(gifPlays(false, 'off', mode, false)).toBe(true)

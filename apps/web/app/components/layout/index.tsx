@@ -256,3 +256,5 @@ export function Dock({
 export function Lift({ by, children }: { by: LiftBy; children: ReactNode }) {
   return <div className={liftLook(by)}>{children}</div>
 }
+
+export { ResizeSplit } from './resize_split'

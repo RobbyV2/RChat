@@ -231,7 +231,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
   display: [
     {
       id: 'user_display_preview',
-      label: 'Display',
+      label: 'Preview',
       line: 'How messages and the app look on this device.',
       keywords: ['appearance', 'accessibility', 'preview'],
     },

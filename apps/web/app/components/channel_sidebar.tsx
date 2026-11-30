@@ -72,7 +72,7 @@ import { ChannelListSkeleton, DmListSkeleton, Held } from './skeletons'
 import { channelTarget } from '../lib/viewing'
 import { look } from '../lib/motion/play'
 
-const base = 'flex h-full w-60 shrink-0 flex-col bg-surface-container-low'
+const base = 'flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-pane-channels'
 
 export function DmRow({
   dm,

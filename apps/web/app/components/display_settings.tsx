@@ -18,7 +18,6 @@ import { COMPACT_TIME, compactTimeCls, groupPadCls } from './grouped_row'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 import { PageRow } from './settings_page'
-import { sectionCls } from './ui'
 import { Choice } from './friends'
 import { useMotionAllowed } from '../lib/motion/use_motion'
 
@@ -149,7 +148,6 @@ export function DisplaySection() {
     <Stack as="section" gap="lg">
       <PageRow id="user_display_preview">
         <Stack gap="sm">
-          <p className={sectionCls}>Display</p>
           <DisplayPreview />
           <p className="text-xs text-on-surface-variant">
             These settings are kept on this device for every account on it.

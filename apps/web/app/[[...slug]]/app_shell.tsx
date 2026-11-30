@@ -1,9 +1,18 @@
 'use client'
+
 import { confirmationHint } from '../lib/provider_confirmation'
 import { watchPagePolicy } from '../lib/client/hosted_policy'
 import { useP2pApp, useP2p } from '../lib/client/p2p_react'
 
-import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Activity,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '../lib/store'
 import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
@@ -73,7 +82,9 @@ import { DrawerClose } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
 import { ConfigLinkPage } from '../components/config_sync'
 import { useEscape } from '../components/ui'
-import { Stack, Surface } from '../components/layout'
+import { ResizeSplit, Stack, Surface } from '../components/layout'
+import { PANE_BOUNDS, paneVars, paneWidth, type Pane } from '../lib/pane_widths'
+import { usePaneWidths } from '../lib/pane_widths_store'
 import { P2pDialogs, P2pHome } from '../components/p2p/p2p_home'
 import { P2pDmPane } from '../components/p2p/p2p_dm_pane'
 import { P2pChannelPane, P2pMemberList, P2pServerSidebar } from '../components/p2p/p2p_server_view'
@@ -357,6 +368,30 @@ function OverlayLayer() {
   )
 }
 
+// Phones: the side panel covers the screen; wider: it sits beside the messages at its width.
+const sidePanelCls =
+  'fixed inset-x-0 top-app z-page h-app bg-surface max-md:safe-x md:relative md:z-auto md:w-pane-panel md:shrink-0 md:border-l md:border-outline-variant'
+
+const PANE_LABELS = {
+  channels: 'Resize channel list',
+  members: 'Resize member list',
+  panel: 'Resize side panel',
+} as const
+
+// The handle on the edge of one of the panes beside the messages.
+function PaneHandle({ pane, edge }: { pane: Pane; edge: 'start' | 'end' }) {
+  const { widths, setWidth } = usePaneWidths()
+  return (
+    <ResizeSplit
+      label={PANE_LABELS[pane]}
+      edge={edge}
+      size={paneWidth(widths, pane)}
+      bounds={PANE_BOUNDS[pane]}
+      onSize={(width, final) => setWidth(pane, width, final)}
+    />
+  )
+}
+
 function Chat() {
   const identity = useP2pApp()
   const p2p = identity?.p2p
@@ -392,6 +427,7 @@ function Chat() {
   )
   const p2pPanel = me !== null ? p2pPanelKind : null
   const [leftOpen, setLeftOpen] = useState(false)
+  const { widths } = usePaneWidths()
   const [rightOpen, setRightOpen] = useState(false)
   const closeLeft = useCallback(() => setLeftOpen(false), [])
   // The member list of a P2P server on wide screens (on by default, like instance servers).
@@ -502,10 +538,14 @@ function Chat() {
   return (
     <div className="flex h-app flex-col overflow-hidden">
       <AnnouncementBanner />
-      <div className="flex min-h-0 flex-1 overflow-hidden safe-x">
-        <div className="hidden h-full md:flex">
+      <div
+        className="flex min-h-0 flex-1 overflow-hidden safe-x"
+        style={paneVars(widths) as CSSProperties}
+      >
+        <div className="relative hidden h-full md:flex">
           <ServerRail />
           {p2pServer ? <P2pServerSidebar /> : (!p2pHome || p2pBeside) && <ChannelSidebar />}
+          {(p2pServer || !p2pHome || p2pBeside) && <PaneHandle pane="channels" edge="end" />}
         </div>
         {p2pServer ? (
           <P2pChannelPane
@@ -535,22 +575,26 @@ function Chat() {
           />
         )}
         {isChannel && !panel && !p2pHome && !p2pServer && (
-          <div className="hidden h-full lg:block">
+          <div className="relative hidden h-full lg:block">
             <MemberSidebar />
+            <PaneHandle pane="members" edge="start" />
           </div>
         )}
         {p2pServer && p2pMembers && !p2pPanel && (
-          <div className="hidden h-full lg:block">
+          <div className="relative hidden h-full lg:block">
             <P2pMemberList />
+            <PaneHandle pane="members" edge="start" />
           </div>
         )}
         {p2pPanel && (
-          <div className="fixed inset-x-0 top-app z-page h-app bg-surface max-md:safe-x md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-outline-variant">
+          <div className={sidePanelCls}>
             {p2pPanel === 'thread' ? <P2pThreadPanel /> : <P2pSearchPanel />}
+            <PaneHandle pane="panel" edge="start" />
           </div>
         )}
         {panel && !p2pPanel && (
-          <div className="fixed inset-x-0 top-app z-page h-app bg-surface max-md:safe-x md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-outline-variant">
+          <div className={sidePanelCls}>
+            <PaneHandle pane="panel" edge="start" />
             {panel.kind === 'thread' ? (
               <ThreadPanel />
             ) : panel.kind === 'search' ? (

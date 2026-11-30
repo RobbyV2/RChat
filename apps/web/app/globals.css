@@ -840,6 +840,25 @@ body {
   font-weight: 500;
 }
 
+/* The widths of the panes beside the messages; the shell sets each account's own. */
+:root {
+  --pane-channels: 240px;
+  --pane-members: 240px;
+  --pane-panel: 320px;
+}
+
+@utility w-pane-channels {
+  width: var(--pane-channels);
+}
+
+@utility w-pane-members {
+  width: var(--pane-members);
+}
+
+@utility w-pane-panel {
+  width: var(--pane-panel);
+}
+
 /* The member list beside a channel. */
 .member-list {
   padding: var(--space-sm);

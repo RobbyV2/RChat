@@ -382,14 +382,14 @@ function P2pServerSidebarBody() {
   const listState = useLive(listed?.state ?? noChannels)
   if (!v || !listed)
     return (
-      <aside className="flex h-full w-60 shrink-0 flex-col bg-surface-container-low">
+      <aside className="flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-pane-channels">
         {room && loading && <ChannelListSkeleton seed={room} header className="min-h-0 flex-1" />}
       </aside>
     )
   return (
     <aside
       data-p2p-sidebar
-      className="flex h-full w-60 shrink-0 flex-col border-r border-dashed border-tertiary/40 bg-surface-container-low"
+      className="flex h-full w-60 shrink-0 flex-col border-r border-dashed border-tertiary/40 bg-surface-container-low md:w-pane-channels"
     >
       <PlaceHeader channels={listed} />
       <PlaceProvider place={place ?? P2pRoom.open(identity, v.id)}>

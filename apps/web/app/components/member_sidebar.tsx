@@ -104,8 +104,10 @@ export function MemberTimeout({ server, username }: { server: string; username: 
   return t ? <TimeoutBadge t={t} compact /> : null
 }
 
-const asideCls = 'member-list h-full w-60 shrink-0 overflow-y-auto bg-surface-container-low'
-const loadingCls = 'member-list h-full w-60 shrink-0 overflow-hidden bg-surface-container-low'
+const asideCls =
+  'member-list h-full w-60 shrink-0 overflow-y-auto bg-surface-container-low lg:w-pane-members'
+const loadingCls =
+  'member-list h-full w-60 shrink-0 overflow-hidden bg-surface-container-low lg:w-pane-members'
 
 // The timer of a row's timeout, until it ends.
 function RowTimeout({ t }: { t: Timeout | null }) {
