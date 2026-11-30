@@ -5038,6 +5038,8 @@ mod tests {
         ("GET", "/users/alice/profile?server={s}", None, &[]),
     ];
 
+    const REMOVED_CARDS: &str = r#"[{"title":"Card"}]"#;
+
     const ID_ROUTES: &[(&str, &str, Option<&str>)] = &[
         ("PATCH", "/channels/{c}", Some("{}")),
         ("DELETE", "/channels/{c}", None),
@@ -5059,6 +5061,7 @@ mod tests {
         ("DELETE", "/messages/{m}", None),
         ("DELETE", "/messages/{m}/media", None),
         ("DELETE", "/messages/{m}/embeds/0", None),
+        ("DELETE", "/messages/{m}/rich_embeds/0", Some(REMOVED_CARDS)),
         ("GET", "/messages/{m}/thread", None),
         ("POST", "/messages/{m}/thread", Some(r#"{"content":"hi"}"#)),
     ];
@@ -5246,6 +5249,7 @@ mod tests {
                     .replace("{username}", "alice")
                     .replace("{emoji}", "%F0%9F%91%8D")
                     .replace("{ord}", "0")
+                    .replace("{index}", "0")
                     .replace("{subject}", "u:alice")
                     .replace("{guest}", "@guest:00000000000000aa");
                 assert!(!filled.contains('{'), "{route}: an unfilled part");
@@ -5254,7 +5258,11 @@ mod tests {
                     true => format!("{filled}?q=al"),
                     false => filled,
                 };
-                let body = matches!(method.as_str(), "post" | "put" | "patch").then_some("{}");
+                let body = match (method.as_str(), route.as_str()) {
+                    ("delete", "/messages/{id}/rich_embeds/{index}") => Some(REMOVED_CARDS),
+                    ("post" | "put" | "patch", _) => Some("{}"),
+                    _ => None,
+                };
                 for token in viewers {
                     let reply = client
                         .call(&method.to_uppercase(), &filled, token, body, &[])
