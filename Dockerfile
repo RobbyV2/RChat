@@ -1,10 +1,9 @@
 # Stage 1: Prepare dependency recipe
 FROM rust:1.99.1-slim-trixie@sha256:1a939748a7cbab172de91a014e3804a97af1394a8c844faa67fce9401c4e40fb AS chef
 RUN cargo install cargo-chef --version 0.1.78 --locked
-RUN cargo install wasm-pack --version 0.15.1 --locked
-COPY scripts/install-wasm-bindgen.sh /tmp/install-wasm-bindgen.sh
+COPY scripts/install-wasm-tools.sh /tmp/install-wasm-tools.sh
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
-    && sh /tmp/install-wasm-bindgen.sh
+    && sh /tmp/install-wasm-tools.sh
 WORKDIR /app
 
 # Stage 2: Generate recipe from workspace

@@ -82,14 +82,7 @@ jobs:
       - run: bun run lint
       # The web tests load the shared permission rules from the built wasm module.
       - run: rustup target add wasm32-unknown-unknown
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: wasm-pack
-        with:
-          path: ~/.cargo/bin/wasm-pack
-          key: wasm-pack-${{ runner.os }}-0.15.1
-      - if: steps.wasm-pack.outputs.cache-hit != 'true'
-        run: cargo install wasm-pack --version 0.15.1 --locked --force
-      - run: bash scripts/install-wasm-bindgen.sh
+      - run: bash scripts/install-wasm-tools.sh
       - run: bun run build:wasm
       # In a new random order each run (scripts/test-ui.sh); a failure prints the seed.
       - run: bun run test:ui
@@ -106,15 +99,7 @@ jobs:
       - uses: ./.github/actions/next-cache
         with:
           mode: hosted
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: wasm-pack
-        with:
-          path: ~/.cargo/bin/wasm-pack
-          key: wasm-pack-${{ runner.os }}-0.15.1
-      - if: steps.wasm-pack.outputs.cache-hit != 'true'
-        run: cargo install wasm-pack --version 0.15.1 --locked --force
-      # wasm-pack would download wasm-bindgen (and wasm-opt) unchecked; no-install uses this one.
-      - run: bash scripts/install-wasm-bindgen.sh
+      - run: bash scripts/install-wasm-tools.sh
       - run: bun run build:wasm
       # The compiled matcher against the Rust fixture, failing if the module is missing.
       - run: bun test app/lib/__tests__/profanity.test.tsx
