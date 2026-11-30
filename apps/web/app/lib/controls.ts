@@ -565,6 +565,9 @@ export const switchTrackLook =
 export const switchThumbLook =
   'size-4.5 items-center justify-center rounded-full bg-outline text-primary group-checked/switch:bg-on-primary'
 
+// A range: a full-width track in the primary color, 44 px high on a coarse pointer.
+export const sliderLook = `w-full min-w-0 accent-primary disabled:opacity-40 ${FOCUS} pointer-coarse:h-11`
+
 // The box one ticks to select a row: it fills the row's leading edge, so the whole edge ticks it.
 export const tickLook = 'group/tick shrink-0 items-start p-3 outline-none'
 export const tickBoxLook =

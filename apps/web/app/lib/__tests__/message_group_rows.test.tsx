@@ -14,6 +14,8 @@ import { shownUser } from '../people'
 import { PeerRow } from './helpers/peer_row'
 import { MessageToolbar } from '../../components/message_toolbar'
 import { msg, user } from './fixtures'
+import { useDisplay } from '../display_store'
+import { DISPLAY_DEFAULT } from '../display'
 
 const AT = 1_800_000_000
 const ms = AT * 1000
@@ -69,10 +71,12 @@ describe('a grouped instance row', () => {
 })
 
 test('rows of one group have no gap between them', () => {
-  expect(groupPadCls(true, true)).toBe('px-(--space-lg) pt-(--space-xs) pb-(--space-xs)')
-  expect(groupPadCls(true, false)).toBe('px-(--space-lg) pt-(--space-xs) pb-(--space-3xs)')
+  expect(groupPadCls(true, true)).toBe(
+    'px-(--space-lg) pt-(--message-group-gap) pb-(--message-group-gap)'
+  )
+  expect(groupPadCls(true, false)).toBe('px-(--space-lg) pt-(--message-group-gap) pb-(--space-3xs)')
   expect(groupPadCls(false, false)).toBe('px-(--space-lg) pt-(--space-3xs) pb-(--space-3xs)')
-  expect(groupPadCls(false, true)).toBe('px-(--space-lg) pt-(--space-3xs) pb-(--space-xs)')
+  expect(groupPadCls(false, true)).toBe('px-(--space-lg) pt-(--space-3xs) pb-(--message-group-gap)')
 })
 
 const barCls = (html: string) =>
@@ -140,7 +144,7 @@ describe('a P2P row', () => {
     const html = p2pRow(true, false)
     expect(srName(html) === null).toBe(true)
     expect(html).toContain('Bobby</span>')
-    expect(html).toContain('px-(--space-lg) pt-(--space-xs) pb-(--space-3xs)')
+    expect(html).toContain('px-(--space-lg) pt-(--message-group-gap) pb-(--space-3xs)')
   })
 
   test('a later one shows the time in the gutter and names the sender for screen readers', () => {
@@ -148,8 +152,26 @@ describe('a P2P row', () => {
     expect(srName(html)).toBe('Bobby')
     expect(html).toContain('data-grouped')
     expect(html).toContain(`>${formatStamp(ms, 't', ms)}</time>`)
-    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--space-xs)')
+    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--message-group-gap)')
     expect(html).toContain('hello there')
+  })
+
+  test('compact, every row of a group shows its time and name on the text line', () => {
+    useDisplay.setState({ display: { ...DISPLAY_DEFAULT, compact: true } })
+    try {
+      for (const first of [true, false]) {
+        const html = p2pRow(first, !first)
+        expect(html).toContain('data-compact')
+        expect(html).not.toContain('data-grouped')
+        expect(html).toContain('Bobby</span>')
+        expect(html).toContain(`>${formatStamp(ms, 't', ms)}</time>`)
+        expect(html).not.toContain('width="36"')
+      }
+      useDisplay.setState({ display: { ...DISPLAY_DEFAULT, compact: true, compactAvatars: true } })
+      expect(p2pRow(true, false)).toContain('width="20"')
+    } finally {
+      useDisplay.setState({ display: DISPLAY_DEFAULT })
+    }
   })
 
   test('the toolbar sits the same on a header row and a grouped one', () => {
@@ -224,7 +246,7 @@ describe('a send on its way to the server', () => {
     const html = outgoingRow('sending', false)
     expect(html).toContain('data-grouped')
     expect(html).toContain('opacity-50')
-    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--space-xs)')
+    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--message-group-gap)')
     expect(srName(html)).toBe('Ally(alice)')
     expect(html).toContain('<span class="sr-only">Sending</span>')
     expect(html.includes('View profile')).toBe(false)
@@ -236,7 +258,7 @@ describe('a send on its way to the server', () => {
     expect(html.includes('data-grouped')).toBe(false)
     expect(html).toContain('View profile')
     expect(html).toContain('>Queued</span>')
-    expect(html).toContain('px-(--space-lg) pt-(--space-xs) pb-(--space-xs)')
+    expect(html).toContain('px-(--space-lg) pt-(--message-group-gap) pb-(--message-group-gap)')
   })
 
   test('a failed one shows its header with Retry and Delete, not dimmed', () => {

@@ -433,6 +433,7 @@ export function MessageLink({ href, children, className, ...props }: React.Compo
           ))}
       ref={self}
       href={href}
+      data-message-link={className === undefined ? '' : undefined}
       target={open ? undefined : '_blank'}
       rel={open ? undefined : 'noreferrer'}
       onAuxClick={e => {
@@ -448,7 +449,7 @@ export function MessageLink({ href, children, className, ...props }: React.Compo
           void action()
         }
       }}
-      className={className ?? 'text-primary underline'}
+      className={className ?? 'text-primary hover:underline'}
     >
       <InLink.Provider value>
         <MaskControl>{children}</MaskControl>
@@ -1467,7 +1468,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   )
   return (
     <OwnLinks.Provider value={own}>
-      <div className="min-w-0 text-sm leading-relaxed break-words">
+      <div className="min-w-0 text-message break-words">
         {!editor && !widget && <PeerCodeButton text={content} peer={!chat.fetches} />}
         {editor ??
           (content.trim() !== '' && !pictureOnly ? (

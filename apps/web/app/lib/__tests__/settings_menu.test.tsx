@@ -82,6 +82,7 @@ describe('settings nav', () => {
       'profile',
       'privacy',
       'general',
+      'display',
       'notifications',
       'palette',
       'sync',
@@ -94,6 +95,7 @@ describe('settings nav', () => {
     expect(entries(guest({ kind: 'settings' }))).toEqual([
       'profile',
       'general',
+      'display',
       'notifications',
       'palette',
       'sync',

@@ -7,6 +7,8 @@ import TitleBar from './components/title_bar'
 import DesktopBridge from './components/desktop_bridge'
 import InstanceLinkPresenter from './components/instance_link_dialog'
 import MobileBridge from './components/mobile_bridge'
+import { DisplayHost } from './components/display_host'
+import { EARLY_ZOOM } from './lib/display'
 
 export const metadata: Metadata = {
   title: 'RChat',
@@ -36,7 +38,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "try{var d=window.__RCHAT_DESKTOP__;if(d&&d.os)document.documentElement.dataset.chrome=d.os}catch(e){}try{var t=localStorage.getItem('rchat_theme')||'dark';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=\"theme-color\"]');if(m)m.setAttribute('content',t==='light'?'#fef7ff':'#141218')}catch(e){}",
+              "try{var d=window.__RCHAT_DESKTOP__;if(d&&d.os)document.documentElement.dataset.chrome=d.os}catch(e){}try{var t=localStorage.getItem('rchat_theme')||'dark';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=\"theme-color\"]');if(m)m.setAttribute('content',t==='light'?'#fef7ff':'#141218')}catch(e){}" +
+              EARLY_ZOOM,
           }}
         />
         <TitleBar />
@@ -46,6 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <DesktopBridge />
         <InstanceLinkPresenter />
         <MobileBridge />
+        <DisplayHost />
         {children}
       </body>
     </html>

@@ -8,7 +8,15 @@ import type { SearchRow } from './settings_search'
 const SLOT_WORDS = SLOTS.map(s => s.label.toLowerCase())
 
 export type SettingsSection =
-  'profile' | 'general' | 'notifications' | 'privacy' | 'p2p' | 'sync' | 'palette' | 'information'
+  | 'profile'
+  | 'general'
+  | 'display'
+  | 'notifications'
+  | 'privacy'
+  | 'p2p'
+  | 'sync'
+  | 'palette'
+  | 'information'
 
 // What a caller may ask for: a section, or `settings`, which stands for General.
 export type SettingsAsk = SettingsSection | 'settings'
@@ -18,6 +26,7 @@ export type SettingsFocus = 'bio' | 'display_name' | 'p2p_limits'
 export const SECTION_LABELS: Record<SettingsSection, string> = {
   profile: 'Profile',
   general: 'General',
+  display: 'Display',
   notifications: 'Notifications',
   privacy: 'Privacy',
   p2p: 'P2P',
@@ -31,6 +40,7 @@ export const SECTION_GROUPS: Record<SettingsSection, string> = {
   profile: 'Your account',
   privacy: 'Your account',
   general: 'App settings',
+  display: 'App settings',
   notifications: 'App settings',
   palette: 'App settings',
   sync: 'App settings',
@@ -49,6 +59,7 @@ export const settingsSections = ({
   'profile',
   ...(signedIn ? (['privacy'] as const) : []),
   'general',
+  'display',
   'notifications',
   'palette',
   'sync',
@@ -202,6 +213,44 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Desktop app',
       keywords: ['close to tray', 'start on login', 'updates', 'weekly builds'],
       desktop: true,
+    },
+  ],
+  display: [
+    {
+      id: 'user_display_preview',
+      label: 'Display',
+      line: 'How messages and the app look on this device.',
+      keywords: ['appearance', 'accessibility', 'preview'],
+    },
+    {
+      id: 'user_display_zoom',
+      label: 'Zoom',
+      keywords: ['scale', 'size', 'bigger', 'smaller', 'accessibility'],
+    },
+    {
+      id: 'user_display_text',
+      label: 'Message text',
+      keywords: ['font size', 'text size', 'accessibility'],
+    },
+    {
+      id: 'user_display_spacing',
+      label: 'Space between message groups',
+      keywords: ['density', 'spacing', 'gap'],
+    },
+    {
+      id: 'user_display_compact',
+      label: 'Compact messages',
+      keywords: ['density', 'compact mode', 'avatars', 'pictures'],
+    },
+    {
+      id: 'user_display_links',
+      label: 'Underline links',
+      keywords: ['links', 'accessibility'],
+    },
+    {
+      id: 'user_display_saturation',
+      label: 'Saturation',
+      keywords: ['color', 'grayscale', 'accessibility'],
     },
   ],
   notifications: [

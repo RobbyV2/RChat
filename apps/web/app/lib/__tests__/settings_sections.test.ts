@@ -18,6 +18,7 @@ describe('settingsSections', () => {
       'profile',
       'privacy',
       'general',
+      'display',
       'notifications',
       'palette',
       'sync',
@@ -30,6 +31,7 @@ describe('settingsSections', () => {
     expect(settingsSections(GUEST)).toEqual([
       'profile',
       'general',
+      'display',
       'notifications',
       'palette',
       'sync',
@@ -42,6 +44,7 @@ describe('settingsSections', () => {
       'profile',
       'privacy',
       'general',
+      'display',
       'notifications',
       'palette',
       'sync',
@@ -100,6 +103,7 @@ describe('nav groups', () => {
     expect(groups).toEqual([
       'Your account',
       'Your account',
+      'App settings',
       'App settings',
       'App settings',
       'App settings',

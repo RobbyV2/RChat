@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ImageUp, Trash2 } from 'lucide-react'
 import {
   AVATAR_ACCEPT,
@@ -13,7 +13,7 @@ import {
   zoomed,
   type AvatarCrop,
 } from '../lib/avatar_images'
-import { Button } from './controls'
+import { Button, Slider } from './controls'
 import { Row, Stack } from './layout'
 import { Dialog, FieldError } from './ui'
 import { useMotionAllowed } from '../lib/motion/use_motion'
@@ -107,7 +107,6 @@ function CropDialog({
   const stage = useRef<HTMLCanvasElement>(null)
   const previews = useRef<(HTMLCanvasElement | null)[]>([])
   const drag = useRef<{ x: number; y: number } | null>(null)
-  const zoomId = useId()
   const most = maxZoom(width, height)
   const moves = useMotionAllowed() === 'full' && ANIMATED_SOURCES.includes(file.type)
   const [src, setSrc] = useState<string | null>(null)
@@ -168,22 +167,15 @@ function CropDialog({
             run()
           }}
         />
-        <Row gap="md" place="w-full">
-          <label htmlFor={zoomId} className="text-sm text-on-surface-variant">
-            Zoom
-          </label>
-          <input
-            id={zoomId}
-            type="range"
-            min={1}
-            max={most}
-            step={0.01}
-            disabled={most <= 1}
-            value={zoomOf(width, height, crop)}
-            onChange={e => zoom(Number(e.target.value))}
-            className="min-w-0 flex-1 accent-primary"
-          />
-        </Row>
+        <Slider
+          label="Zoom"
+          min={1}
+          max={most}
+          step={0.01}
+          disabled={most <= 1}
+          value={zoomOf(width, height, crop)}
+          onChange={zoom}
+        />
         <Row gap="lg" align="end" justify="center" aria-label="Preview" role="group">
           {PREVIEWS.map((side, i) => (
             <Stack key={side} gap="xs" align="center">

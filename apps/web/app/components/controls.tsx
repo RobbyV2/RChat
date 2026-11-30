@@ -9,6 +9,7 @@ import type {
   ReactNode,
   Ref,
 } from 'react'
+import { useId } from 'react'
 import { Check, ChevronRight, Eye, LoaderCircle, type LucideIcon } from 'lucide-react'
 import {
   BUTTON_ICON,
@@ -36,6 +37,7 @@ import {
   rowLook,
   sectionHeadingLook,
   sideRowButtonLook,
+  sliderLook,
   swatchLook,
   switchRowLook,
   switchThumbLook,
@@ -988,6 +990,64 @@ export function SwitchRow<
         </span>
       </span>
     </button>
+  )
+}
+
+// A labelled range: the label, and `shown` (the value as read) at the other end, above the
+// track. `hint` says more under it.
+export function Slider<const L extends string = never, const H extends string = never>({
+  label,
+  shown,
+  hint,
+  value,
+  min,
+  max,
+  step,
+  disabled,
+  onChange,
+}: {
+  label: Said<L>
+  shown?: string
+  hint?: Said<H>
+  value: number
+  min: number
+  max: number
+  step: number
+  disabled?: boolean
+  onChange: (value: number) => void
+}) {
+  const id = useId()
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-baseline justify-between gap-3 text-sm">
+        <label htmlFor={id} className="min-w-0 truncate">
+          {label}
+        </label>
+        {shown !== undefined && (
+          <output htmlFor={id} className="shrink-0 text-on-surface-variant tabular-nums">
+            {shown}
+          </output>
+        )}
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        aria-valuetext={shown}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        onChange={e => onChange(Number(e.target.value))}
+        className={sliderLook}
+      />
+      {hint && (
+        <span id={`${id}-hint`} className="text-xs text-on-surface-variant">
+          {hint}
+        </span>
+      )}
+    </div>
   )
 }
 

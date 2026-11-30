@@ -1,0 +1,192 @@
+import { describe, expect, test } from 'bun:test'
+import {
+  DISPLAY_DEFAULT,
+  EARLY_ZOOM,
+  GAPS,
+  SATURATION,
+  TEXT,
+  ZOOM,
+  clampTo,
+  displayValue,
+  displayVars,
+  messageLook,
+  parseDisplay,
+  percent,
+  saturated,
+  zoomKey,
+  zoomed,
+} from '../display'
+import { hex } from '../theme/color'
+import { hctOf } from '../theme/hct'
+import { conflicts } from '../shortcuts'
+
+const key = (over: Partial<KeyboardEvent>) =>
+  ({ key: '', code: '', ctrlKey: false, metaKey: false, altKey: false, ...over }) as KeyboardEvent
+
+describe('display ranges', () => {
+  test('a value is kept inside its range and on its steps', () => {
+    expect(clampTo(ZOOM, 0.1)).toBe(0.5)
+    expect(clampTo(ZOOM, 9)).toBe(2)
+    expect(clampTo(ZOOM, 1.26)).toBe(1.3)
+    expect(clampTo(ZOOM, 0.7000000001)).toBe(0.7)
+    expect(clampTo(TEXT, 13.4)).toBe(13)
+    expect(clampTo(SATURATION, 0.33)).toBe(0.35)
+  })
+
+  test('what is not a number reads as the initial value', () => {
+    for (const bad of ['1.2', null, undefined, NaN, Infinity, {}, true])
+      expect(clampTo(ZOOM, bad)).toBe(ZOOM.initial)
+  })
+
+  test('zoom steps stop at the ends and reset to 100%', () => {
+    expect(zoomed(1, 'in')).toBe(1.1)
+    expect(zoomed(1, 'out')).toBe(0.9)
+    expect(zoomed(2, 'in')).toBe(2)
+    expect(zoomed(0.5, 'out')).toBe(0.5)
+    expect(zoomed(1.7, 'reset')).toBe(1)
+    expect(percent(1.1)).toBe('110%')
+  })
+})
+
+describe('the stored record', () => {
+  test('nothing stored, text that is not JSON and another version read as the defaults', () => {
+    expect(parseDisplay(null)).toEqual(DISPLAY_DEFAULT)
+    expect(parseDisplay('{')).toEqual(DISPLAY_DEFAULT)
+    expect(parseDisplay('[1]')).toEqual(DISPLAY_DEFAULT)
+    expect(parseDisplay(JSON.stringify({ zoom: 1.5 }))).toEqual(DISPLAY_DEFAULT)
+    expect(parseDisplay(JSON.stringify({ v: 2, zoom: 1.5 }))).toEqual(DISPLAY_DEFAULT)
+  })
+
+  test('a record writes and reads back the same', () => {
+    const d = {
+      zoom: 1.3,
+      text: 18,
+      gap: 'md' as const,
+      compact: true,
+      compactAvatars: true,
+      underline: false,
+      saturation: 0.4,
+    }
+    expect(parseDisplay(displayValue(d))).toEqual(d)
+  })
+
+  test('each field is read on its own: values out of range clamp, a bad field takes its default', () => {
+    const read = parseDisplay(
+      JSON.stringify({
+        v: 1,
+        zoom: 3,
+        text: 6,
+        gap: 'huge',
+        compact: 'yes',
+        compactAvatars: true,
+        underline: 0,
+        saturation: -1,
+        later: 'a field from a newer client',
+      })
+    )
+    expect(read).toEqual({
+      ...DISPLAY_DEFAULT,
+      zoom: 2,
+      text: 12,
+      compactAvatars: true,
+      saturation: 0,
+    })
+  })
+
+  test('the gap is one step of the spacing scale', () => {
+    for (const gap of GAPS) expect(parseDisplay(JSON.stringify({ v: 1, gap })).gap).toBe(gap)
+    expect(displayVars({ ...DISPLAY_DEFAULT, gap: 'none' })['--message-group-gap']).toBe('0px')
+    expect(displayVars({ ...DISPLAY_DEFAULT, gap: 'lg' })['--message-group-gap']).toBe(
+      'var(--space-lg)'
+    )
+  })
+
+  test('message text is in rem, so zoom scales it too', () => {
+    const vars = displayVars({ ...DISPLAY_DEFAULT, zoom: 1.5, text: 20 })
+    expect(vars['--app-zoom']).toBe('1.5')
+    expect(vars['--message-text']).toBe('1.25rem')
+  })
+})
+
+describe('message look', () => {
+  test('cozy rows keep their pictures; compact ones show one only when asked', () => {
+    const d = { compact: false, compactAvatars: false }
+    expect(messageLook(d)).toEqual({ compact: false, avatar: 36 })
+    expect(messageLook(d, true)).toEqual({ compact: false, avatar: 30 })
+    expect(messageLook({ compact: true, compactAvatars: false })).toEqual({
+      compact: true,
+      avatar: null,
+    })
+    expect(messageLook({ compact: true, compactAvatars: true }, true)).toEqual({
+      compact: true,
+      avatar: 20,
+    })
+  })
+})
+
+describe('saturation', () => {
+  test('full saturation leaves the stylesheet colors', () => {
+    expect(saturated('dark', 1)).toEqual({})
+    expect(saturated('light', 1)).toEqual({})
+  })
+
+  test('no saturation grays every color but the error ones', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const colors = saturated(theme, 0)
+      expect(hctOf(hex(colors['--color-primary'])).chroma).toBeLessThan(4)
+      expect(hctOf(hex(colors['--color-surface'])).chroma).toBeLessThan(4)
+      expect(hctOf(hex(colors['--color-error'])).chroma).toBeGreaterThan(15)
+    }
+  })
+
+  test('half saturation sits between', () => {
+    const half = hctOf(hex(saturated('dark', 0.5)['--color-primary'])).chroma
+    const full = hctOf(hex('#d0bcff')).chroma
+    expect(half).toBeGreaterThan(5)
+    expect(half).toBeLessThan(full)
+  })
+})
+
+describe('zoom keys', () => {
+  test('Ctrl zooms elsewhere and Cmd on Apple devices', () => {
+    expect(zoomKey(key({ key: '=', ctrlKey: true }), false)).toBe('in')
+    expect(zoomKey(key({ key: '+', ctrlKey: true }), false)).toBe('in')
+    expect(zoomKey(key({ key: '-', ctrlKey: true }), false)).toBe('out')
+    expect(zoomKey(key({ key: '0', ctrlKey: true }), false)).toBe('reset')
+    expect(zoomKey(key({ key: '=', metaKey: true }), true)).toBe('in')
+    expect(zoomKey(key({ key: '=', metaKey: true }), false)).toBeNull()
+    expect(zoomKey(key({ key: '=', ctrlKey: true }), true)).toBeNull()
+  })
+
+  test('other layouts zoom by the physical key; Alt and plain keys do nothing', () => {
+    expect(zoomKey(key({ key: 'ß', code: 'Minus', ctrlKey: true }), false)).toBe('out')
+    expect(zoomKey(key({ key: '´', code: 'Equal', ctrlKey: true }), false)).toBe('in')
+    expect(zoomKey(key({ key: 'à', code: 'Digit0', ctrlKey: true }), false)).toBe('reset')
+    expect(zoomKey(key({ key: '=', ctrlKey: true, altKey: true }), false)).toBeNull()
+    expect(zoomKey(key({ key: '=' }), false)).toBeNull()
+    expect(zoomKey(key({ key: 'k', ctrlKey: true }), false)).toBeNull()
+  })
+
+  test('the zoom keys are listed and share no keys with another shortcut', () => {
+    expect(conflicts()).toEqual([])
+  })
+})
+
+describe('the early zoom script', () => {
+  const run = (stored: string | null) => {
+    const set: Record<string, string> = {}
+    const storage = { getItem: () => stored }
+    const document = {
+      documentElement: { style: { setProperty: (k: string, v: string) => (set[k] = v) } },
+    }
+    new Function('localStorage', 'document', EARLY_ZOOM)(storage, document)
+    return set
+  }
+
+  test('a kept zoom is on the page before the app starts; anything else is left alone', () => {
+    expect(run(JSON.stringify({ v: 1, zoom: 1.5 }))).toEqual({ '--app-zoom': '1.5' })
+    expect(run(JSON.stringify({ v: 1, zoom: 7 }))).toEqual({})
+    expect(run('{')).toEqual({})
+    expect(run(null)).toEqual({})
+  })
+})

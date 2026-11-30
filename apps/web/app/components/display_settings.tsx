@@ -1,0 +1,232 @@
+'use client'
+
+import { GAPS, GAP_PX, SATURATION, TEXT, ZOOM, percent, type MessageLook } from '../lib/display'
+import { useDisplay, useMessageLook } from '../lib/display_store'
+import { notAName, personCalled } from '../lib/names'
+import { shortcutLabel } from '../lib/shortcuts'
+import { Button, Slider, SwitchRow } from './controls'
+import { COMPACT_TIME, compactTimeCls, groupPadCls } from './grouped_row'
+import { Row, Stack, Surface } from './layout'
+import { Name } from './name'
+import { PageRow } from './settings_page'
+import { sectionCls } from './ui'
+
+interface Sample {
+  who: string
+  initial: string
+  time: string
+  text: string
+  link?: string
+}
+
+const SAMPLES: Sample[][] = [
+  [
+    { who: 'Robin', initial: 'R', time: '9:41', text: 'Are we still on for tonight?' },
+    { who: 'Robin', initial: 'R', time: '9:41', text: 'The notes are at ', link: 'example.com' },
+  ],
+  [{ who: 'Sam', initial: 'S', time: '9:43', text: 'Yes, see you at eight.' }],
+]
+
+function Disc({ initial, size }: { initial: string; size: number }) {
+  return (
+    <span
+      aria-hidden
+      style={{ width: size, height: size }}
+      className="flex shrink-0 items-center justify-center rounded-full bg-tertiary-container text-xs font-medium text-on-tertiary-container"
+    >
+      {initial}
+    </span>
+  )
+}
+
+function SampleText({ sample }: { sample: Sample }) {
+  return (
+    <p className="min-w-0 flex-1 text-message break-words">
+      {sample.text}
+      {sample.link && (
+        <a
+          href="#"
+          data-message-link
+          tabIndex={-1}
+          onClick={e => e.preventDefault()}
+          className="text-primary hover:underline"
+        >
+          {sample.link}
+        </a>
+      )}
+    </p>
+  )
+}
+
+// One sample message, drawn with the message rows' own spacing, text and layout.
+function SampleRow({
+  sample,
+  first,
+  last,
+  look,
+}: {
+  sample: Sample
+  first: boolean
+  last: boolean
+  look: MessageLook
+}) {
+  const name = (
+    <Name of={personCalled(sample.who)} look="shrink-0 text-sm font-medium text-on-surface" />
+  )
+  if (look.compact)
+    return (
+      <div className={groupPadCls(first, last)}>
+        <Row gap="sm" align="baseline">
+          <span className={compactTimeCls}>{sample.time}</span>
+          {look.avatar !== null && <Disc initial={sample.initial} size={look.avatar} />}
+          {name}
+          <SampleText sample={sample} />
+        </Row>
+      </div>
+    )
+  const size = look.avatar ?? COMPACT_TIME
+  return (
+    <div className={groupPadCls(first, last)}>
+      <Row gap="md" align="start">
+        {first ? (
+          <Disc initial={sample.initial} size={size} />
+        ) : (
+          <span aria-hidden className="shrink-0" style={{ width: size }} />
+        )}
+        <Stack gap="none" place="min-w-0 flex-1">
+          {first && (
+            <Row gap="sm" align="baseline">
+              {name}
+              <span className="text-xs text-on-surface-variant">Today at {sample.time}</span>
+            </Row>
+          )}
+          <SampleText sample={sample} />
+        </Stack>
+      </Row>
+    </div>
+  )
+}
+
+function DisplayPreview() {
+  const look = useMessageLook()
+  return (
+    <Surface pad="none" tone="plain" radius="lg" border aria-label="Preview" role="group">
+      {SAMPLES.map((group, g) =>
+        group.map((sample, i) => (
+          <SampleRow
+            key={`${g}-${i}`}
+            sample={sample}
+            first={i === 0}
+            last={i === group.length - 1}
+            look={look}
+          />
+        ))
+      )}
+    </Surface>
+  )
+}
+
+const zoomHint = () =>
+  `${shortcutLabel('Mod+=')} and ${shortcutLabel('Mod+-')} zoom, ${shortcutLabel('Mod+0')} resets.`
+
+// This device's Display settings, the same for every account on it.
+export function DisplaySection() {
+  const d = useDisplay(s => s.display)
+  const change = useDisplay(s => s.change)
+  const gap = GAPS.indexOf(d.gap)
+  return (
+    <Stack as="section" gap="lg">
+      <PageRow id="user_display_preview">
+        <Stack gap="sm">
+          <p className={sectionCls}>Display</p>
+          <DisplayPreview />
+          <p className="text-xs text-on-surface-variant">
+            These settings are kept on this device for every account on it.
+          </p>
+        </Stack>
+      </PageRow>
+      <PageRow id="user_display_zoom">
+        <Stack gap="sm">
+          <Slider
+            label="Zoom"
+            shown={percent(d.zoom)}
+            hint={notAName(zoomHint())}
+            min={ZOOM.min}
+            max={ZOOM.max}
+            step={ZOOM.step}
+            value={d.zoom}
+            onChange={zoom => change({ zoom })}
+          />
+          <Row gap="sm">
+            <Button
+              size="sm"
+              variant="tonal"
+              disabled={d.zoom === ZOOM.initial}
+              onClick={() => change({ zoom: ZOOM.initial })}
+            >
+              Reset zoom
+            </Button>
+          </Row>
+        </Stack>
+      </PageRow>
+      <PageRow id="user_display_text">
+        <Slider
+          label="Message text"
+          shown={`${d.text} px`}
+          min={TEXT.min}
+          max={TEXT.max}
+          step={TEXT.step}
+          value={d.text}
+          onChange={text => change({ text })}
+        />
+      </PageRow>
+      <PageRow id="user_display_spacing">
+        <Slider
+          label="Space between message groups"
+          shown={`${GAP_PX[d.gap]} px`}
+          min={0}
+          max={GAPS.length - 1}
+          step={1}
+          value={gap}
+          onChange={i => change({ gap: GAPS[i] })}
+        />
+      </PageRow>
+      <PageRow id="user_display_compact">
+        <Stack gap="none">
+          <SwitchRow
+            label="Compact messages"
+            hint="The time and name sit on the line of every message."
+            checked={d.compact}
+            onClick={() => change({ compact: !d.compact })}
+          />
+          <SwitchRow
+            label="Pictures in compact messages"
+            checked={d.compactAvatars}
+            disabled={!d.compact}
+            onClick={() => change({ compactAvatars: !d.compactAvatars })}
+          />
+        </Stack>
+      </PageRow>
+      <PageRow id="user_display_links">
+        <SwitchRow
+          label="Underline links"
+          hint="Off underlines links in messages only while pointed at."
+          checked={d.underline}
+          onClick={() => change({ underline: !d.underline })}
+        />
+      </PageRow>
+      <PageRow id="user_display_saturation">
+        <Slider
+          label="Saturation"
+          shown={percent(d.saturation)}
+          hint="Lower makes the app's colors grayer. Error colors stay."
+          min={SATURATION.min}
+          max={SATURATION.max}
+          step={SATURATION.step}
+          value={d.saturation}
+          onChange={saturation => change({ saturation })}
+        />
+      </PageRow>
+    </Stack>
+  )
+}

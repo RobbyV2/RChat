@@ -11,7 +11,7 @@ import type { Message } from '../lib/types'
 import { isWebhookAuthor } from '../lib/webhooks'
 import { longPress } from './context_menu'
 import { ForwardCard, forwardAction } from './forwards'
-import { groupPadCls, gutterTimeCls } from './grouped_row'
+import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterTimeCls } from './grouped_row'
 import { Inset, Row } from './layout'
 import { MarkdownMessage } from './markdown_message'
 import { Name } from './name'
@@ -33,12 +33,62 @@ import { UnreadDivider } from './unread_banner'
 import { UserAvatar } from './user_avatar'
 import { WebhookBadge } from './webhooks'
 import { plays, playsOn } from '../lib/motion/play'
+import { useMessageLook } from '../lib/display_store'
 
 // A row rises as its message arrives and fades as it is deleted.
 const ARRIVES = plays('message.arrive', plays('message.remove'))
 
 export const avatarTriggerCls =
   'block cursor-pointer rounded-full outline-offset-2 hover:opacity-85 focus-visible:outline-2 focus-visible:outline-primary'
+
+// The author's picture: their profile opens from it, or a P2P key's avatar.
+function FacePicture({ face, size }: { face: Face; size: number }) {
+  const { who } = face
+  if (who.kind === 'key') return <KeyAvatar person={who.person} size={size} />
+  return (
+    <ProfileButton
+      user={who.person}
+      server={who.server}
+      focusable={false}
+      shape="round"
+      title="View profile"
+      place="flex"
+    >
+      <UserAvatar person={who.person} size={size} />
+    </ProfileButton>
+  )
+}
+
+// The author's name, role icon and badges, and `meta` (the time) after them.
+function FaceLine({ face, meta }: { face: Face; meta: ReactNode }) {
+  const { who, name, color, icon } = face
+  if (who.kind === 'key')
+    return (
+      <>
+        <Name of={name} color={color} look="min-w-0 truncate text-sm font-medium" />
+        <RoleIcon emoji={icon?.emoji} role={icon?.role} />
+        {meta}
+      </>
+    )
+  return (
+    <>
+      <ProfileButton user={who.person} server={who.server}>
+        <Name
+          of={name}
+          withUsername
+          fit
+          link
+          color={color}
+          place="min-w-0"
+          look="truncate text-sm font-medium"
+        />
+      </ProfileButton>
+      <RoleIcon emoji={icon?.emoji} role={icon?.role} />
+      {isWebhookAuthor(who.person.username) && <WebhookBadge />}
+      {meta}
+    </>
+  )
+}
 
 // Avatar on the left; name and `meta` (the time) above `children` on the right.
 export function AuthorRow({
@@ -52,57 +102,48 @@ export function AuthorRow({
   meta: ReactNode
   children: ReactNode
 }) {
-  const { who, name, color, icon } = face
-  if (who.kind === 'key')
-    return (
-      <Row gap="md" align="stretch">
-        <div className="shrink-0">
-          <KeyAvatar person={who.person} size={size} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <Row gap="sm" align="baseline" wrap>
-            <Name of={name} color={color} look="min-w-0 truncate text-sm font-medium" />
-            <RoleIcon emoji={icon?.emoji} role={icon?.role} />
-            {meta}
-          </Row>
-          {children}
-        </div>
-      </Row>
-    )
-  const { person: author, server } = who
   return (
     <Row gap="md" align="stretch">
       <div className="shrink-0">
-        <ProfileButton
-          user={author}
-          server={server}
-          focusable={false}
-          shape="round"
-          title="View profile"
-          place="flex"
-        >
-          <UserAvatar person={author} size={size} />
-        </ProfileButton>
+        <FacePicture face={face} size={size} />
       </div>
       <div className="min-w-0 flex-1">
         <Row gap="sm" align="baseline" wrap place="min-w-0">
-          <ProfileButton user={author} server={server}>
-            <Name
-              of={name}
-              withUsername
-              fit
-              link
-              color={color}
-              place="min-w-0"
-              look="truncate text-sm font-medium"
-            />
-          </ProfileButton>
-          <RoleIcon emoji={icon?.emoji} role={icon?.role} />
-          {isWebhookAuthor(author.username) && <WebhookBadge />}
-          {meta}
+          <FaceLine face={face} meta={meta} />
         </Row>
         {children}
       </div>
+    </Row>
+  )
+}
+
+// A compact row: the time, a small picture when asked for, and the name on the text's first
+// line, for every message of a group.
+export function CompactRow({
+  face,
+  ts,
+  avatar,
+  meta,
+  children,
+}: {
+  face: Face
+  ts: number
+  avatar: number | null
+  meta: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <Row gap="sm" align="baseline" data-compact>
+      <ShortTime ts={ts} className={compactTimeCls} />
+      {avatar !== null && (
+        <span className="shrink-0 self-start">
+          <FacePicture face={face} size={avatar} />
+        </span>
+      )}
+      <Row gap="sm" align="baseline" place="min-w-0 max-w-1/2 shrink-0">
+        <FaceLine face={face} meta={meta} />
+      </Row>
+      <div className="min-w-0 flex-1">{children}</div>
     </Row>
   )
 }
@@ -265,6 +306,18 @@ function Sent({ m, sent, sentTip, canRetry, canDrop, on }: RowProps) {
   )
 }
 
+function Late({ at }: { at: number }) {
+  return (
+    <span
+      data-late
+      title={`Sent ${new Date(at).toLocaleString()}`}
+      className="shrink-0 text-2xs text-on-surface-variant italic"
+    >
+      sent earlier, arrived later
+    </span>
+  )
+}
+
 // One message of a list, in a hosted channel or DM, a P2P room or conversation, or a thread of
 // any of them.
 export const MessageRow = memo(function MessageRow(props: RowProps) {
@@ -273,7 +326,8 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   const quoteColor = useNameColor(m.reply_to?.author)
   const { inThread = false, local = false, chip = false, canTrim = false, editing } = props
   const { canReact, canDelete } = props
-  const size = inThread ? 30 : 36
+  const look = useMessageLook(inThread)
+  const size = look.avatar ?? 0
   const actions: ToolbarAction[] = []
   if (props.canEdit && !editing) actions.push(editAction(() => on.edit(m)))
   if (props.canReply && canQuote(m)) actions.push(replyAction(() => on.reply(m)))
@@ -344,28 +398,34 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         {m.reply_to && (
           <ReplyPreview
             quote={m.reply_to}
-            avatar={size}
+            avatar={look.compact ? COMPACT_TIME : size}
             color={quoteColor}
             local={local}
             onJump={on.jump}
           />
         )}
-        {first ? (
+        {look.compact ? (
+          <CompactRow
+            face={face}
+            ts={m.created_at}
+            avatar={look.avatar}
+            meta={
+              <>
+                {props.lateAt !== undefined && <Late at={props.lateAt} />}
+                {status}
+              </>
+            }
+          >
+            {body}
+          </CompactRow>
+        ) : first ? (
           <AuthorRow
             face={face}
             size={size}
             meta={
               <>
                 {timeMeta(m.created_at)}
-                {props.lateAt !== undefined && (
-                  <span
-                    data-late
-                    title={`Sent ${new Date(props.lateAt).toLocaleString()}`}
-                    className="shrink-0 text-2xs text-on-surface-variant italic"
-                  >
-                    sent earlier, arrived later
-                  </span>
-                )}
+                {props.lateAt !== undefined && <Late at={props.lateAt} />}
                 {status}
               </>
             }

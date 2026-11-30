@@ -254,6 +254,27 @@
   background: var(--color-surface-container-lowest);
 }
 
+/* The app's zoom (Display settings): every rem size follows the root font size. */
+html {
+  font-size: calc(var(--app-zoom, 1) * 100%);
+}
+
+/* Message text and the space between message groups (Display settings). */
+:root {
+  --message-text: 0.875rem;
+  --message-line: calc(var(--message-text) * 1.625);
+  --message-group-gap: var(--space-xs);
+}
+
+@utility text-message {
+  font-size: var(--message-text);
+  line-height: var(--message-line);
+}
+
+:root:not([data-links='plain']) a[data-message-link] {
+  text-decoration-line: underline;
+}
+
 html,
 body {
   height: 100%;
@@ -859,7 +880,7 @@ body {
 
 /* One line of message text, for what stands in the gutter beside it. */
 @utility h-row-line {
-  height: 22.75px;
+  height: var(--message-line);
 }
 
 @utility top-emoji-shift {

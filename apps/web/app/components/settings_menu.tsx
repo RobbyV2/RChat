@@ -35,6 +35,7 @@ import {
   Pencil,
   RefreshCw,
   ShieldCheck,
+  Monitor,
   SlidersHorizontal,
   UserRound,
   type LucideIcon,
@@ -85,6 +86,7 @@ import { DocsEntry } from './docs_entry'
 import { DesktopSection } from './desktop_settings'
 import { BlockedUsersSection } from './blocking'
 import { PaletteSettingsSection } from './palette_settings'
+import { DisplaySection } from './display_settings'
 import { Choice, PrivacyChoices } from './friends'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
@@ -1229,6 +1231,7 @@ const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   profile: UserRound,
   privacy: ShieldCheck,
   general: SlidersHorizontal,
+  display: Monitor,
   notifications: Bell,
   palette: Command,
   sync: RefreshCw,
@@ -1242,6 +1245,8 @@ function SectionBody({ section }: { section: SettingsSection }) {
       return <ProfileSection />
     case 'general':
       return <GeneralSection />
+    case 'display':
+      return <DisplaySection />
     case 'notifications':
       return (
         <PageRow id="user_notifications">
