@@ -1,4 +1,4 @@
-import { mergedSwitches, switchMap } from '../../features/register'
+import { readSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
 import { LOCAL } from '../limits'
 import { roomExtras, type RoomExtras } from '../../profile_fields'
@@ -919,13 +919,10 @@ export abstract class View {
         featuresOk(ix.ev[x], ix.rec[x].local.facts) &&
         !this.metaDenied(x, SERVER)
     )
-    const r = this.register(ws)
-    return (
-      r &&
-      mergedSwitches(
-        ix.ev[r.win].c,
-        r.maxes.map(m => ix.ev[m].c)
-      )
+    return readSwitches(
+      ws,
+      n => ix.ev[n].c,
+      rows => this.register(rows)
     )
   }
   // ProfileReset(T): the live `profile_reset` writes naming T whose Authority holds in their

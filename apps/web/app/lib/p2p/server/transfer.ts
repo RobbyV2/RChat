@@ -36,6 +36,7 @@ import type { Message } from '../frames'
 import { keyId } from '../keys'
 import type { Session } from '../session'
 import { channelsOf, knownChannel, knownSettings, membershipOf, EVERYONE, nameOf } from '../state'
+import { switchPages } from '../../features/register'
 import { separatorContent } from './categories'
 import type { ServerCtx } from './context'
 import { SYNC_TEXT, OLD_GONE_TEXT, ServerError, type Migrated } from './types'
@@ -61,6 +62,7 @@ export interface CarryRegister {
   keys: (s: Carried) => string[]
   content: (s: Carried, k: string, roles: Record<string, string>) => Record<string, unknown>
   has: (cur: Summary, k: string) => boolean
+  featureValue?: (cur: Summary, key: string) => AclContent | null | undefined
   afterRoles?: true
 }
 
@@ -141,12 +143,15 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     s => s.colors,
     cur => cur.colors !== null
   ),
-  once(
-    'features',
-    'features',
-    s => s.features,
-    cur => cur.features !== null
-  ),
+  {
+    ...once(
+      'features',
+      'features',
+      s => s.features,
+      cur => cur.features !== null
+    ),
+    featureValue: cur => cur.features,
+  },
   once(
     'join_mode',
     'j',
@@ -533,7 +538,28 @@ export async function carryOver(cx: ServerCtx, to: string) {
         },
       ])
     const register = (reg: CarryRegister) => {
-      for (const k of reg.keys(s))
+      for (const k of reg.keys(s)) {
+        const value = reg.featureValue
+        if (value) {
+          const pages = switchPages(reg.content(s, k, carry.roles))
+          if (pages.length > 1) {
+            for (const [i, page] of pages.entries()) {
+              steps.push([
+                `${reg.step(k)}:${i}`,
+                async () => {
+                  const saved = (value(cur(), k)?.sw ?? {}) as Record<string, unknown>
+                  const sw = Object.fromEntries(
+                    Object.entries(page.sw as Record<string, boolean>).filter(
+                      ([key]) => !Object.hasOwn(saved, key)
+                    )
+                  )
+                  if (Object.keys(sw).length) await cx.emit(to, reg.type, () => ({ ...page, sw }))
+                },
+              ])
+            }
+            continue
+          }
+        }
         steps.push([
           reg.step(k),
           async () => {
@@ -541,6 +567,7 @@ export async function carryOver(cx: ServerCtx, to: string) {
               await cx.emit(to, reg.type, () => reg.content(s, k, carry.roles))
           },
         ])
+      }
     }
     for (const reg of CARRY_REGISTERS) if (!reg.afterRoles) register(reg)
     if (s.settings)

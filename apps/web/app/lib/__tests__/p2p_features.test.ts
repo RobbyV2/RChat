@@ -5,7 +5,13 @@ import { KICK, SERVER } from '../p2p/acl/rules'
 import { trimContent, type Carried } from '../p2p/acl_room'
 import { ContentView } from '../p2p/acl/visibility'
 import { CARRY_REGISTERS } from '../p2p/server/transfer'
-import { mergedSwitches, resolvedChoices, switchMap, switchesContent } from '../features/register'
+import {
+  mergedSwitches,
+  resolvedChoices,
+  switchMap,
+  switchPages,
+  switchesContent,
+} from '../features/register'
 import { offPart, partsOf, roomSwitches } from '../features/parts'
 import { loadPerms } from './helpers/perms'
 
@@ -88,9 +94,33 @@ describe('features: a room keeps its feature choices in a register', () => {
     expect(result).toEqual(resolvedChoices(mergedSwitches(b, [b, a])))
     expect(result?.attachments).toBe(false)
     expect(Object.keys(result ?? {})).toHaveLength(255)
-    expect(() => switchesContent({ sw: result }, { extra: true })).toThrow(
-      'too many feature choices'
+    const change = switchesContent({ sw: result }, { attachments: true })
+    expect(switchMap(change)).toEqual({ attachments: true })
+    const w = world()
+    const manager = role(w, 4, SERVER)
+    join(w, 'A1')
+    const common = w.ok('O1', 'assign', { to: 'A', role: manager })
+    w.ok('O1', 'features', a, { ap: [common.id] })
+    w.ok('A1', 'features', b, { ap: [common.id] })
+    expect(choices(w)).toEqual(result)
+    w.ok('O1', 'features', change)
+    expect(choices(w)).toEqual({ ...result, attachments: true })
+    const after = w.ok('O1', 'features', switchesContent({ sw: choices(w) }, { calls: false }))
+    w.ok('A1', 'features', { sw_delta: true, sw: { attachments: false } }, { ap: [after.id] })
+    w.ok(
+      'O1',
+      'features',
+      { sw_delta: true, sw: { attachments: true, calls: true } },
+      { ap: [after.id] }
     )
+    expect(choices(w)).toEqual({ ...result, attachments: false, calls: true })
+    const copy = world()
+    const pages = switchPages({ sw: choices(w) })
+    for (const page of pages) {
+      expect(switchMap(page)).not.toBeNull()
+      copy.ok('O1', 'features', page)
+    }
+    expect(choices(copy)).toEqual(choices(w))
   })
 
   test('a write keeps every choice it does not change', () => {
