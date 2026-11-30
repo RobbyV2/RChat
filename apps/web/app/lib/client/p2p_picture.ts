@@ -18,7 +18,11 @@ function useP2pFileUrl(file: P2pFile | null): string | null {
   const h = file?.h ?? null
   const bytes = file?.size ?? 0
   const state = useP2p(s => (h ? s.files[h]?.state : undefined))
-  const [url, setUrl] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState<{
+    identity: typeof identity
+    h: string
+    url: string
+  } | null>(null)
   useEffect(() => {
     if (identity && h) identity.p2pFiles.watch({ h, size: bytes })
   }, [identity, h, bytes])
@@ -26,15 +30,20 @@ function useP2pFileUrl(file: P2pFile | null): string | null {
     if (identity && h && state === 'none') void identity.p2pFiles.fetchPicture({ h, size: bytes })
   }, [identity, h, bytes, state])
   useEffect(() => {
-    if (!identity || !h || state !== 'done') return setUrl(null)
+    if (!identity || !h || state !== 'done') return
     let live = true
-    void identity.p2pFiles.pictureUrl(h).then(made => live && setUrl(made))
+    void identity.p2pFiles.pictureUrl(h).then(url => {
+      if (live) setLoaded(url ? { identity, h, url } : null)
+    })
     return () => {
       live = false
       identity.p2pFiles.unusePicture(h)
+      setLoaded(null)
     }
   }, [identity, h, state])
-  return h ? url : null
+  return state === 'done' && loaded && loaded.identity === identity && loaded.h === h
+    ? loaded.url
+    : null
 }
 
 // The address of the picture this device draws for the P2P identity `ik` at `size` CSS pixels;

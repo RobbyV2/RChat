@@ -81,6 +81,7 @@ const placeOf = (s: RChatState, t: Target): Place => {
     case 'home':
     case 'dm_list':
     case 'timestamp':
+    case 'picture':
     case 'file':
     case 'composer':
     case 'scheduled':
@@ -137,6 +138,7 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'header':
       return s.profile?.user ?? null
     case 'voice_guest':
+    case 'picture':
     case 'file':
     case 'composer':
     case 'scheduled':
@@ -184,6 +186,7 @@ const listOf = (s: RChatState, t: Target) => {
     case 'home':
     case 'dm_list':
     case 'timestamp':
+    case 'picture':
     case 'file':
     case 'composer':
     case 'scheduled':
@@ -303,6 +306,7 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
       const e = held.message.embeds.find(x => x.ord === t.ord)
       return e ? { ...t, message: held.message, banner: t.banner && !e.banner_removed } : null
     }
+    case 'picture':
     case 'none':
     case 'selection':
     case 'server':

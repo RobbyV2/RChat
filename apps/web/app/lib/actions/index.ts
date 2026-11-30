@@ -5,6 +5,7 @@ import { channelActions } from './channel'
 import { ctxFor } from './ctx'
 import { dmActions, dmListActions } from './dm'
 import { fileActions } from './file'
+import { pictureActions } from './picture'
 import { folderActions } from './folder'
 import { friendActions } from './friends'
 import { railAccountActions } from './rail_account'
@@ -49,6 +50,7 @@ export const registerAppActions = () => {
     messageActions,
     embedActions,
     fileActions,
+    pictureActions,
     serverActions,
     roleActions,
     channelActions,

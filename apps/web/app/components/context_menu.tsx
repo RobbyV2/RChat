@@ -1,6 +1,7 @@
 'use client'
 
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
+import { createPortal } from 'react-dom'
 import type { Cancel } from '../lib/clock'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
@@ -643,6 +644,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
       onClose={close}
       onMouseDown={close}
       onContextMenu={e => {
+        if (e.defaultPrevented) return
         e.preventDefault()
         close()
       }}
@@ -687,5 +689,7 @@ export function ContextMenu() {
   }, [menu, coarse])
 
   if (!menu) return null
-  return <OpenMenu key={menuId(menu)} menu={menu} coarse={coarse} />
+  const panel = <OpenMenu key={menuId(menu)} menu={menu} coarse={coarse} />
+  // An anchored profile or picker may already be mounted under the body.
+  return typeof document === 'undefined' ? panel : createPortal(panel, document.body)
 }

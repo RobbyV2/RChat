@@ -1,6 +1,7 @@
 'use client'
 
 import { StillFrame, useGifPlays } from './media_motion'
+import { createPortal } from 'react-dom'
 import { animatedName } from '../lib/display'
 import {
   createContext,
@@ -44,7 +45,12 @@ import {
   atFit,
   copyFrom,
   counterText,
-  createShelf,
+  shelfOf,
+  type LightboxAct,
+  type LightboxEntry as Entry,
+  type LightboxItem,
+  type LightboxScope,
+  type LightboxShelf,
   detailText,
   doubleTap,
   FIT,
@@ -67,9 +73,6 @@ import {
   type Move,
   type OpenGallery,
   type Point,
-  type Shelf,
-  type ShelfEntry,
-  type ShelfScope,
   type Tap,
   type View,
 } from '../lib/media_lightbox'
@@ -89,53 +92,7 @@ import { useCopied } from '../lib/use_copied'
 import { IconButton, MediaButton } from './controls'
 import { notAName, type Said, unnamed } from '../lib/names'
 
-// An image as the viewer shows it. `src` is the address its message shows it from, held while it
-// is on screen; `w` and `h` the size its sender gave, until the image tells its own; `placeholder`
-// a small preview to show while it loads. `alt` is the attachment's description (`altText`).
-export interface LightboxItem {
-  src: string
-  name: string
-  own: boolean
-  fileMask: boolean
-  size: number | null
-  w?: number
-  h?: number
-  placeholder?: string | null
-  alt: string | null
-}
-
-// A list whose images open with the others of their message group. `forward` gives what the
-// viewer's Forward button runs for a message, read when called, or null where it may not.
-// `subscribe` and `version` follow the list as it renders, so the viewer's buttons do too.
-export interface LightboxScope extends ShelfScope {
-  forward: (message: MessageKey) => ((x: number, y: number) => void) | null
-  subscribe: (listener: () => void) => () => void
-  version: () => number
-}
-
-// What the viewer reads of an image on screen as it is now: its menu, its own button, and its
-// bytes for an address whose pixels the page may not read (`readsPixels`).
-export interface LightboxAct {
-  menu: FileMenu
-  button: () => HTMLButtonElement | null
-  bytes: (() => Promise<Blob>) | null
-}
-
-export type LightboxShelf = Shelf<LightboxItem, LightboxAct, LightboxScope>
-type Entry = ShelfEntry<LightboxItem, LightboxAct, LightboxScope>
-
-const shelves = new WeakMap<AccountSession, LightboxShelf>()
-
-// The images `acct` shows now, and the viewer open over them. Only `ViewableImage` puts images
-// here, so what the viewer can show is what messages show.
-const shelfOf = (acct: AccountSession): LightboxShelf => {
-  let shelf = shelves.get(acct)
-  if (!shelf) {
-    shelf = createShelf<LightboxItem, LightboxAct, LightboxScope>()
-    shelves.set(acct, shelf)
-  }
-  return shelf
-}
+export type { LightboxAct, LightboxItem, LightboxScope, LightboxShelf } from '../lib/media_lightbox'
 
 const ScopeContext = createContext<LightboxScope | null>(null)
 
@@ -332,7 +289,10 @@ export function MediaLightbox() {
     else shelf.entry(was.from)?.act()?.button()?.focus({ preventScroll: true })
   }, [open, shelf])
   if (!open || !entry) return null
-  return <LightboxView shelf={shelf} open={open} entry={entry} />
+  const viewer = <LightboxView shelf={shelf} open={open} entry={entry} />
+  return entry.item.picture && typeof document !== 'undefined'
+    ? createPortal(viewer, document.body)
+    : viewer
 }
 
 const useBox = (ref: RefObject<HTMLElement | null>) => {
@@ -713,6 +673,7 @@ export function LightboxView({
     () => imgRef.current,
     entry.act()?.bytes ?? null
   )
+  if (item.picture) platform.copyImage = menu?.copyImage
   const openMenu = useFileMenu({
     name: shown,
     verb,
@@ -825,7 +786,7 @@ export function LightboxView({
           ref={playsBehind('lightbox')}
           aria-hidden
           data-lightbox-blur=""
-          className="pointer-events-none fixed inset-x-0 top-app z-lightbox h-app backdrop-blur-md"
+          className={`pointer-events-none fixed inset-x-0 top-app ${item.picture ? 'z-top' : 'z-lightbox'} h-app backdrop-blur-md`}
         />
       )}
       <div
@@ -843,7 +804,7 @@ export function LightboxView({
           const keyed = e.clientX === 0 && e.clientY === 0
           openMenu?.(keyed ? r.left + r.width / 2 : e.clientX, keyed ? r.top : e.clientY)
         }}
-        className={`fixed inset-x-0 top-app z-lightbox flex h-app flex-col text-on-surface outline-none ${
+        className={`fixed inset-x-0 top-app ${item.picture ? 'z-top' : 'z-lightbox'} flex h-app flex-col text-on-surface outline-none ${
           blurs ? 'bg-scrim/80' : 'bg-scrim/85'
         }`}
       >

@@ -13,9 +13,12 @@ export type ShareResult = 'shared' | 'cancelled' | 'failed'
 export interface Sharing {
   // Resolves false when the platform refused (no permission, insecure context).
   copyText: (text: string) => Promise<boolean>
-  // Copies an image (its bytes, now or to come, or a decoded image the page shows) as PNG; false
-  // when the platform refused or can't. `canCopyImage`: whether it can work here at all.
-  copyImage: (image: Blob | HTMLImageElement | Promise<Blob>) => Promise<boolean>
+  // A standard PNG for every receiver. For a profile picture also supply the original bytes
+  // to receivers that accept rich images, including the animation when one was selected.
+  copyImage: (
+    image: Blob | HTMLImageElement | Promise<Blob>,
+    original?: 'still' | 'animated'
+  ) => Promise<boolean>
   canCopyImage: () => boolean
   // Opens an image the page shows (`src`) on its own, outside the app's page;
   // `canOpenOriginal` says whether that address opens here.

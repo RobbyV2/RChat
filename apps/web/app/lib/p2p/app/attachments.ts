@@ -116,6 +116,13 @@ export function createAttachmentsPart(
 
   const cleanMime = (t: string) => (/^[\x21-\x7e]{1,127}$/.test(t) ? t : 'application/octet-stream')
 
+  const pictureBlob = async (h: string) => {
+    const s = parts.dms.dbNow()
+    const blob = s ? await assemble(s.db, h).catch(() => null) : null
+    const known = [...AVATAR_IMAGES.types, ANIMATION_TYPE].includes(blob?.type ?? '')
+    return blob && known && (await imageFits(blob)) ? blob : null
+  }
+
   const p2pFiles = {
     // A tile is shown: keep its state current and ask who has it.
     watch(att: Pick<Attachment, 'h' | 'size'>) {
@@ -179,12 +186,50 @@ export function createAttachmentsPart(
     // have. Each call is one avatar using it until `unusePicture`.
     pictureUrl(h: string): Promise<string | null> {
       return pictureUrls.use(h, async () => {
-        const s = parts.dms.dbNow()
-        const blob = s ? await assemble(s.db, h).catch(() => null) : null
-        const known = [...AVATAR_IMAGES.types, ANIMATION_TYPE].includes(blob?.type ?? '')
-        if (!blob || !known || !(await imageFits(blob))) return null
-        return URL.createObjectURL(blob)
+        const blob = await pictureBlob(h)
+        return blob ? URL.createObjectURL(blob) : null
       })
+    },
+
+    // An explicit View, Copy or Save waits for verified bytes. Starting a bulk download only
+    // schedules the transfer; the completed record appears later, after its last block.
+    async readPicture(file: P2pFile): Promise<Blob | null> {
+      const current = parts.dms.currentSession()
+      const blob = await pictureBlob(file.h)
+      if (!current()) return null
+      if (blob) return blob
+      const d = state.dms
+      if (!d || p2pHost.textOnly()) return null
+      sizes.set(file.h, file.size)
+      await d.blobs.download(file)
+      if (!current()) return null
+      const signal = scope.resetSignal()
+      const ready = Promise.withResolvers<boolean>()
+      const stop = () => ready.resolve(false)
+      const idle = () => time().after(state.limits.bulk.stallMs, stop)
+      let cancel = idle()
+      let got = 0
+      const check = () => {
+        const view = useP2p.getState().files[file.h]
+        if (!current() || view?.state === 'failed' || view?.state === 'removed') return stop()
+        if (view?.state === 'done') return ready.resolve(true)
+        if (view && view.got > got) {
+          got = view.got
+          cancel()
+          cancel = idle()
+        }
+      }
+      const off = useP2p.subscribe(check)
+      signal.addEventListener('abort', stop, { once: true })
+      try {
+        await refreshFile(file.h)
+        check()
+        return (await ready.promise) && current() ? await pictureBlob(file.h) : null
+      } finally {
+        off()
+        cancel()
+        signal.removeEventListener('abort', stop)
+      }
     },
 
     unusePicture: (h: string) => pictureUrls.unuse(h),
@@ -361,6 +406,7 @@ export function createAttachmentsPart(
     sizes.clear()
     big.clear()
     urls.clear()
+    pictureUrls.clear()
   })
   return { scheduleFile, fitAttachments, TOO_MANY_FILES, FILES_MAX_TEXT, PREPARING_TEXT, p2pFiles }
 }

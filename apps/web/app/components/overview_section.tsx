@@ -98,6 +98,10 @@ function Body({ about }: { about: PlaceAbout }) {
           s.picture
             ? {
                 glyph: <Glyph glyph={s.glyph} />,
+                subject:
+                  s.glyph.kind === 'hosted'
+                    ? { kind: 'server', server: s.glyph.server }
+                    : { kind: 'room', room: s.glyph.seed },
                 source: {
                   ...s.picture,
                   upload: (file, crop) => about.upload(file, crop),

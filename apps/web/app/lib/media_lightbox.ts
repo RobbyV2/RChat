@@ -2,6 +2,7 @@
 // in order), the shelf of images on screen that it opens from, and how the shown image is zoomed,
 // panned and turned. No DOM.
 
+import type { AccountSession } from './client/session'
 import { fmtSize } from './bytes'
 import type { FileMenu } from './file_card'
 import type { GroupPlace } from './message_groups'
@@ -216,6 +217,52 @@ export function createShelf<T extends object, A, S extends ShelfScope = ShelfSco
 export type Shelf<T extends object, A, S extends ShelfScope = ShelfScope> = ReturnType<
   typeof createShelf<T, A, S>
 >
+
+export interface LightboxItem {
+  src: string
+  // A profile or server picture keeps its original bytes for copying in the viewer too.
+  picture?: true
+  name: string
+  own: boolean
+  fileMask: boolean
+  size: number | null
+  w?: number
+  h?: number
+  placeholder?: string | null
+  alt: string | null
+}
+
+// A list whose images open with the others of their message group. `forward` gives what the
+// viewer's Forward button runs for a message, read when called, or null where it may not.
+// `subscribe` and `version` follow the list as it renders, so the viewer's buttons do too.
+export interface LightboxScope extends ShelfScope {
+  forward: (message: MessageKey) => ((x: number, y: number) => void) | null
+  subscribe: (listener: () => void) => () => void
+  version: () => number
+}
+
+// What the viewer reads of an image on screen as it is now: its menu, its own button, and its
+// bytes for an address whose pixels the page may not read (`readsPixels`).
+export interface LightboxAct {
+  menu: FileMenu
+  button: () => HTMLButtonElement | null
+  bytes: (() => Promise<Blob>) | null
+}
+
+export type LightboxShelf = Shelf<LightboxItem, LightboxAct, LightboxScope>
+export type LightboxEntry = ShelfEntry<LightboxItem, LightboxAct, LightboxScope>
+
+const shelves = new WeakMap<AccountSession, LightboxShelf>()
+
+// The images this account can open together and its current viewer.
+export const shelfOf = (acct: AccountSession): LightboxShelf => {
+  let shelf = shelves.get(acct)
+  if (!shelf) {
+    shelf = createShelf<LightboxItem, LightboxAct, LightboxScope>()
+    shelves.set(acct, shelf)
+  }
+  return shelf
+}
 
 export interface Box {
   w: number

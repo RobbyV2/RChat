@@ -55,6 +55,7 @@ import { PeerTimeoutBadge } from '../timeout_dialog'
 import { MemberAvatar } from './p2p_badge'
 import { P2pRoom } from '../../lib/place/place'
 import { ProfileVoice } from '../profile_voice'
+import { PictureMenu } from '../picture_menu'
 
 // Roles and channel permissions of a P2P server: the role editor (drag order,
 // names, colors, permission toggles), a member's roles (menu and card), and a channel's
@@ -140,7 +141,9 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
         />
       )}
       <Row gap="sm">
-        <MemberAvatar members={v.members} ik={m.ik} size={40} />
+        <PictureMenu subject={{ kind: 'peer', room, ik }}>
+          <MemberAvatar members={v.members} ik={m.ik} size={40} />
+        </PictureMenu>
         <span className="flex min-w-0 flex-1 flex-col">
           <Name
             of={p2pName(m.name, self)}

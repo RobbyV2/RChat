@@ -1,5 +1,8 @@
 'use client'
 
+import { PictureMenu } from './picture_menu'
+import type { PictureSubject } from '../lib/original_picture'
+
 import { Covered } from './covered'
 import { Name, NameArea } from './name'
 import { serverCalled } from '../lib/names'
@@ -132,7 +135,7 @@ export function AboutEditor({
   onSave: (change: AboutChange) => Promise<unknown>
   // The server's uploaded picture, set and removed at once: where it is kept, and the icon as
   // it shows now with the picture over it. Left out for who may not change it.
-  picture?: { source: PictureSource; glyph: ReactNode }
+  picture?: { source: PictureSource; glyph: ReactNode; subject: PictureSubject }
 }) {
   const [text, setText] = useState(about.text ?? '')
   const [icon, setIcon] = useState<ServerIconKind>(about.icon)
@@ -191,13 +194,15 @@ export function AboutEditor({
           <PictureField
             source={picture.source}
             avatar={
-              <span
-                aria-label="Picture preview"
-                role="img"
-                className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-surface-container-highest text-lg font-semibold text-on-surface"
-              >
-                {picture.glyph}
-              </span>
+              <PictureMenu subject={picture.subject}>
+                <span
+                  aria-label="Picture preview"
+                  role="img"
+                  className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-surface-container-highest text-lg font-semibold text-on-surface"
+                >
+                  {picture.glyph}
+                </span>
+              </PictureMenu>
             }
             note="Shown over the icon. The icon shows while it loads and where pictures are hidden."
           />

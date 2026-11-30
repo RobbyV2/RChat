@@ -80,15 +80,38 @@ export const canCopyImage = () =>
 
 // The clipboard item is made at once and its bytes follow, so a browser that asks for a recent
 // click sees the one that copied.
-export const copyImage = async (image: Blob | HTMLImageElement | Promise<Blob>) => {
+export const copyImage: Sharing['copyImage'] = async (image, original) => {
   if (!canCopyImage()) {
     if (image instanceof Promise) image.catch(() => {})
     return false
   }
-  const png = Promise.resolve(image).then(asPng)
-  png.catch(() => {})
+  const formats: Record<string, Promise<Blob>> = { 'image/png': Promise.resolve(image).then(asPng) }
+  if (original) {
+    const bytes = Promise.resolve(image).then(blob => {
+      if (!(blob instanceof Blob) || !['image/png', 'image/jpeg', 'image/gif'].includes(blob.type))
+        throw new Error('Unsupported picture')
+      return blob
+    })
+    formats['text/html'] = bytes.then(
+      blob =>
+        new Promise<Blob>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onerror = () => reject(reader.error)
+          reader.onload = () =>
+            resolve(
+              new Blob(['<img src="', String(reader.result), '" alt="">'], { type: 'text/html' })
+            )
+          reader.readAsDataURL(blob)
+        })
+    )
+    if (original === 'animated') {
+      if (ClipboardItem.supports?.('image/gif')) formats['image/gif'] = bytes
+      else if (ClipboardItem.supports?.('web image/gif')) formats['web image/gif'] = bytes
+    }
+  }
+  for (const value of Object.values(formats)) value.catch(() => {})
   try {
-    await nav()!.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    await nav()!.clipboard.write([new ClipboardItem(formats)])
     return true
   } catch {
     return false

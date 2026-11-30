@@ -1,5 +1,7 @@
 'use client'
+
 import { PersonalNote } from '../personal_note'
+import { PictureMenu } from '../picture_menu'
 import { Covered } from '../covered'
 import { Name, NameInput } from '../name'
 import { p2pKey, p2pName, notAName, labelList, unnamed, type Label } from '../../lib/names'
@@ -708,7 +710,9 @@ function ContactDialog({ ik }: { ik: string }) {
       <Stack gap="lg">
         <Row gap="md">
           <span className="relative">
-            <KeyAvatar person={identityPerson(c.ik, 'contact')} size={48} />
+            <PictureMenu subject={{ kind: 'peer', ik }}>
+              <KeyAvatar person={identityPerson(c.ik, 'contact')} size={48} />
+            </PictureMenu>
             <PresenceDot presence={presence} />
           </span>
           <div className="min-w-0">

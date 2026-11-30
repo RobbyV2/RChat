@@ -38,6 +38,7 @@ import { Refreshed, useAccountRequest } from './loaded'
 import { formatQualified, isHomeHost } from '../lib/qualified'
 import { InstanceChip } from './instance_badge'
 import { ProfileVoice } from './profile_voice'
+import { PictureMenu } from './picture_menu'
 import {
   memberState,
   myPerms,
@@ -507,7 +508,9 @@ function CardBody({
               <Lift by="3xl">
                 <Row gap="sm" align="end" justify="between">
                   <Surface as="span" pad="xs" tone="high" radius="full" place="relative shrink-0">
-                    <UserAvatar person={placed} size={80} animate />
+                    <PictureMenu subject={{ kind: 'user', user, server }}>
+                      <UserAvatar person={placed} size={80} animate />
+                    </PictureMenu>
                     {member && (
                       <span
                         title={member.online ? 'Online' : 'Offline'}
