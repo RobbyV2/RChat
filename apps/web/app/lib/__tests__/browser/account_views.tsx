@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { HostedServer } from '../../place/place'
 import { createRoot } from 'react-dom/client'
 import { VoiceGrid } from '../../../components/voice_grid'
 import { profileKey, rememberProfile } from '../../profile'
@@ -109,7 +110,7 @@ function Views() {
     <AccountProvider session={session}>
       <button onClick={() => setSession(shown)}>Switch account</button>
       <ProfileOpener />
-      <VoiceGrid channelId={1} />
+      <VoiceGrid place={HostedServer.open(session, 'club')} channel="1" />
       <ServerUploadExpiry key={session.renderKey} server="club" />
     </AccountProvider>
   )

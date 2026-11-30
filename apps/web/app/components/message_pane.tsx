@@ -60,6 +60,7 @@ import { useLoadedPeople } from '../lib/place/use_looks'
 import { useMessages } from '../lib/place/use_messages'
 import { PinsButton, PinsWindow } from './pins'
 import { ListedRow } from './listed_row'
+import { HostedDm, HostedServer } from '../lib/place/place'
 import { useRowHandlers } from './row_handlers'
 import { useFileDrop } from './file_drop'
 import { useRowFlags } from './row_flags'
@@ -525,7 +526,11 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
       {shut && view?.kind === 'channel' ? (
         <StaffShut channel={view.channelId} />
       ) : isVoice && view?.kind === 'channel' ? (
-        <VoiceGrid key={`c${view.channelId}`} channelId={view.channelId} />
+        <VoiceGrid
+          key={`c${view.channelId}`}
+          place={HostedServer.open(acct, view.server)}
+          channel={String(view.channelId)}
+        />
       ) : (
         <>
           {dm && dmCall && (
@@ -534,7 +539,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
                 callShare ? 'h-dvh-70' : 'h-dvh-45'
               }`}
             >
-              <VoiceGrid key={`d${dm.id}`} dmId={dm.id} />
+              <VoiceGrid key={`d${dm.id}`} place={HostedDm.open(acct, dm.id)} />
             </div>
           )}
           {wide && <SelectionBar scope={scope} sheet={false} />}

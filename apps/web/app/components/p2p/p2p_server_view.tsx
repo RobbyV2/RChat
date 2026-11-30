@@ -625,7 +625,11 @@ function P2pChannelPaneBody({
         className="flex min-w-0 flex-1 flex-col bg-surface"
       >
         {header}
-        <VoiceGrid key={`v${v.id}${voiceCh.id}`} p2pRoom={v.id} p2pCh={voiceCh.id} />
+        <VoiceGrid
+          key={`v${v.id}${voiceCh.id}`}
+          place={P2pRoom.open(identity, v.id)}
+          channel={voiceCh.id}
+        />
       </main>
     )
 

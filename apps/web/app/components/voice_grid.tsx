@@ -1,6 +1,6 @@
 'use client'
 import { Covered } from './covered'
-import { handleName, p2pName, roomName, serverName, labelWith } from '../lib/names'
+import { p2pName, roomName, serverName, labelWith } from '../lib/names'
 import { asAccount, shownUser } from '../lib/people'
 import { personName } from '../lib/names'
 import { Name, useNameLabels } from './name'
@@ -9,7 +9,6 @@ import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 import {
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -38,8 +37,9 @@ import {
   Volume2,
   VolumeOff,
 } from 'lucide-react'
-import { claimApp } from '../lib/client/calls'
+import { claimApp, type CallPlace } from '../lib/client/calls'
 import { call as callFeature, type Call, type CallState } from '../lib/place/call'
+import { stage as stageFeature, type Stage as StageOf } from '../lib/place/stage'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import { useLive } from '../lib/place/react'
 import { client } from '../lib/client/client'
@@ -49,17 +49,8 @@ import { pastFit, voiceNotice, type VoiceUser } from '../lib/p2p/voice'
 import { displayName } from '../lib/p2p/contacts'
 import { AccountLabel } from './instance_badge'
 import { KeyAvatar, P2pBadge } from './p2p/p2p_badge'
-import { userRefFor, useStore, voiceMutedIn } from '../lib/store'
-import { voiceHushedIn } from '../lib/selectors'
-import { shownIn } from '../lib/server_profile'
-import { accountPrompt } from '../lib/features'
-import {
-  STAFF_MUTED,
-  audibleStreams,
-  guestVoiceOff,
-  isGuestName,
-  voiceSelf,
-} from '../lib/guest_voice'
+import { userRefFor, useStore } from '../lib/store'
+import { STAFF_MUTED, audibleStreams, isGuestName } from '../lib/guest_voice'
 import { useGuestMenu, useGuestMenuOpen } from './guest_voice_menu'
 import { bannerColor, cachedProfile, profileKey } from '../lib/profile'
 import {
@@ -90,14 +81,10 @@ import {
   NO_CONNECT,
   NO_SPEAK,
   NO_VIDEO,
-  shownMedia,
-  timedOutIn,
   TIMED_OUT_CAMERA,
   TIMED_OUT_MIC,
   TIMED_OUT_SHARE,
 } from '../lib/timeouts'
-import { useChannelCan } from '../lib/place/use_rights'
-import { useHostedServer, useP2pRoom } from '../lib/place/react'
 import { useStable } from '../lib/stable_key'
 import { time } from '../lib/platform/time'
 import type { Cancel } from '../lib/clock'
@@ -247,21 +234,6 @@ function AudioUnblock() {
       </Button>
     </div>
   )
-}
-
-// The members of P2P room `room` a timeout mutes, by this device's clock.
-function usePeerSilenced(room: string | undefined): string[] {
-  const members = useP2p(s => (room === undefined ? undefined : s.servers[room]?.members))
-  const now = useNow(timedOutIn(members).length > 0)
-  const key = timedOutIn(members, now).join('\n')
-  return useMemo(() => (key === '' ? [] : key.split('\n')), [key])
-}
-
-const NO_NAMES: string[] = []
-// The members of a P2P voice channel whose audio nobody plays: they hold no Speak there.
-const unheardIn = (users: readonly VoiceUser[] | undefined): string[] => {
-  const out = (users ?? []).filter(u => u.silenced).map(u => u.ik)
-  return out.length ? out : NO_NAMES
 }
 
 function VoiceAudio() {
@@ -656,7 +628,7 @@ const QUALITY: Record<LinkQuality, { label: string; cls: string; Icon: typeof Si
 
 // How far a P2P voice mesh goes, past `voice.fitAudio` people (`fitVideo` with video). Joining
 // is never blocked.
-export function MeshNotice({ users, at }: { users: VoiceUser[]; at: 'stage' | 'dock' }) {
+export function MeshNotice({ users, at }: { users: readonly VoiceUser[]; at: 'stage' | 'dock' }) {
   const identity = useP2pApp()
   const p2pApp = identity?.p2p
 
@@ -757,11 +729,13 @@ export function ExpandedCallPane() {
 }
 
 function PeerCallPane() {
-  const { roomCall, roomVoice } = useCallMedia()
-  if (!roomCall && !roomVoice) return null
+  const { roomVoice } = useCallMedia()
+  const claim = useCallClaim()
+  const place = claim?.place
+  if (!place || (place.kind !== 'p2pRoom' && place.kind !== 'p2pDm')) return null
   return (
     <div className="flex h-dvh-60 min-h-52">
-      <VoiceGrid p2pRoom={roomVoice?.room ?? roomCall?.room} p2pCh={roomVoice?.ch} />
+      <VoiceGrid place={place} channel={roomVoice?.ch ?? null} />
     </div>
   )
 }
@@ -996,121 +970,25 @@ function SharePill() {
 }
 
 export function VoiceGrid({
-  channelId,
-  dmId,
-  p2pRoom,
-  p2pCh,
+  place,
+  channel = null,
 }: {
-  channelId?: number
-  dmId?: number
-  p2pRoom?: string
-  // A voice channel of the P2P server `p2pRoom`.
-  p2pCh?: string
+  place: CallPlace
+  channel?: string | null
 }) {
-  const identity = useP2pApp()
-  const callRtc = identity?.callRtc
-  const p2pUser = identity?.p2pUser
-  const memberUser = identity?.memberUser
-  const p2pVoice = identity?.p2pVoice
+  const here = featureAt(stageFeature, place)
+  return isUnsupported(here) ? null : <Stage stage={here.at(channel)} />
+}
 
-  const { rtc, files: p2p, store, lifetime } = useAccount()
-  useStore(s => s.rtcTick)
-  useStore(s => s.members)
-  useStore(s => s.memberInfo)
-  useStore(s => s.dms)
+function Stage({ stage }: { stage: StageOf }) {
+  const { store, lifetime } = useAccount()
   const me = useStore(s => s.me)
-  const mine = useStore(voiceSelf)
-  const ask = useStore(s => accountPrompt(s.settings))
-  const voice = useStore(s => s.voice)
-  const call = useStore(s => s.call)
-  const selfAudio = useStore(s => s.selfAudio)
-  const roomUsers = useStore(s => (channelId !== undefined ? s.voiceUsers[channelId] : undefined))
-  const roomAudio = useStore(s => (channelId !== undefined ? s.voiceAudio[channelId] : undefined))
-  const listed = useStore(s => voiceMutedIn(s, channelId ?? null))
-  const peers = usePeerSilenced(p2pCh === undefined ? undefined : p2pRoom)
-  const hushed = useStore(s => voiceHushedIn(s, channelId ?? null))
-  const view = useStore(s => s.view)
-  const joinVoice = useStore(s => s.joinVoice)
-  const server = channelId !== undefined && view?.kind === 'channel' ? view.server : null
-  const channel = useStore(s =>
-    server !== null && channelId !== undefined
-      ? s.servers[server]?.channels.find(c => c.id === channelId)
-      : undefined
-  )
-  const shut = useStore(s => (server === null ? null : guestVoiceOff(s, server)))
   const coarse = useMedia(COARSE_QUERY)
-  const contactCall = useP2p(s => s.call)
-  const myIk = useP2p(s => s.me)
-  const myP2pName = useP2p(s => s.name)
-  const peerName = useP2p(s =>
-    p2pRoom !== undefined && s.call?.room === p2pRoom ? contactNameOf(s, s.call.peer) : ''
-  )
-  const serverVoice = useP2p(s => s.voice)
-  const p2pElsewhere = useP2p(s => s.reader || s.elsewhere)
-  const sv = useP2p(s =>
-    p2pRoom !== undefined && p2pCh !== undefined ? s.servers[p2pRoom] : undefined
-  )
-  const forVoice =
-    p2pRoom !== undefined && p2pCh !== undefined ? { room: p2pRoom, ch: p2pCh } : null
-  const voiceUsers = (p2pCh !== undefined && sv?.voice[p2pCh]) || NO_USERS
-  const silenced = forVoice ? [...peers, ...unheardIn(voiceUsers)] : listed
-  const unseen = forVoice ? voiceUsers.filter(u => u.unseen).map(u => u.ik) : NO_NAMES
-  const hostedHere = useHostedServer(forVoice ? null : server)
-  const peerHere = useP2pRoom(forVoice?.room ?? null)
-  const here = useChannelCan(peerHere ?? hostedHere, forVoice ? forVoice.ch : (channelId ?? null))
-
-  const forRoom =
-    !forVoice && p2pRoom !== undefined && contactCall?.room === p2pRoom && !voice && !call
-      ? contactCall
-      : null
-  const forDm = dmId !== undefined && call?.dmId === dmId ? call : null
-  const p2pKind = forDm?.kind === 'p2p'
-  const mgr = (forRoom || forVoice ? callRtc : null) ?? rtc
-  const self = forRoom || forVoice ? (myIk ?? '') : (mine ?? undefined)
-  const joined =
-    channelId !== undefined
-      ? voice?.channelId === channelId
-      : forVoice
-        ? !voice &&
-          !call &&
-          serverVoice?.room === forVoice.room &&
-          serverVoice.ch === forVoice.ch &&
-          !!callRtc?.active()
-        : forRoom
-          ? !!callRtc?.active() && (forRoom.dir === 'out' || forRoom.state === 'active')
-          : (p2pKind ? p2p.mediaActive() : rtc.active()) && call?.dmId === dmId && !voice
-  const users =
-    channelId !== undefined
-      ? (roomUsers ?? [])
-      : forVoice
-        ? voiceUsers.map(u => u.ik)
-        : forRoom
-          ? forRoom.state === 'active'
-            ? [self ?? '', forRoom.peer]
-            : forRoom.dir === 'out'
-              ? [self ?? '']
-              : []
-          : forDm
-            ? forDm.state === 'active'
-              ? forDm.dmUsers
-              : forDm.dmUsers.filter(u => u === me?.username)
-            : []
-  const pendingOther = forRoom
-    ? forRoom.state === 'ringing' && forRoom.dir === 'out'
-      ? forRoom.peer
-      : undefined
-    : forDm?.state === 'ringing'
-      ? forDm.dmUsers.find(u => u !== me?.username)
-      : undefined
-  const state = store.getState()
-  const refFor = (u: string): UserRef =>
-    forVoice && memberUser
-      ? u === self
-        ? { ...memberUser(forVoice.room, u), display_name: myP2pName || 'You' }
-        : memberUser(forVoice.room, u)
-      : forRoom && p2pUser
-        ? p2pUser(u, u === self ? myP2pName || 'You' : peerName)
-        : shownIn(state, server, userRefFor(state, u)).user
+  const st = useLive(stage.state)
+  const { joined, self, users, local, server } = st
+  const now = useNow(st.timeouts.some(t => t.until > time().now()))
+  const silenced = [...st.silenced, ...st.timeouts.filter(t => t.until > now).map(t => t.who)]
+  const { hushed, unseen, selfAudio } = st
 
   const tint = (user: UserRef) =>
     bannerColor(
@@ -1120,9 +998,8 @@ export function VoiceGrid({
         : cachedProfile(profileKey(user.username, server), lifetime.sessionMark())?.banner_color
     )
 
-  const p2pIdentity = forRoom !== null || forVoice !== null
   const people: TileData[] = users.map(u => {
-    const user = refFor(u)
+    const user = stage.user(u)
     const base = {
       key: u,
       user,
@@ -1130,62 +1007,29 @@ export function VoiceGrid({
       tint: tint(user),
       screen: false,
       shareId: null,
-      local: p2pIdentity,
-      own: p2pIdentity ? u === self : undefined,
+      local,
+      own: local ? u === self : undefined,
     }
     const quiet = silenced.includes(u) || hushed.includes(u)
-    const seat = forVoice ? voiceUsers.find(v => v.ik === u) : undefined
     const status = (own: boolean, live: { muted: boolean } | null) =>
       voiceStatus({
         self: own,
         selfAudio,
         live,
-        roster: channelId !== undefined ? (roomAudio?.[u] ?? null) : (seat ?? null),
+        roster: st.roster(u),
         forced: hushed.includes(u) ? 'staff' : silenced.includes(u) ? 'timeout' : null,
       })
-    if (joined && u === self)
-      return {
-        ...base,
-        stream: p2pKind ? p2p.camView : mgr.local,
-        hasVideo: p2pKind ? p2p.camOn : mgr.videoTrack !== null,
-        status: status(true, null),
-        speaking: p2pKind ? p2p.localSpeaking : mgr.isSpeaking(u) && !quiet,
-        mirror: p2pKind ? p2p.camOn : mgr.videoTrack !== null,
-      }
-    if (p2pKind)
-      return {
-        ...base,
-        stream: joined ? p2p.remote : null,
-        hasVideo: joined && p2p.remoteCamOn,
-        status: status(false, joined ? { muted: p2p.remoteMuted } : null),
-        speaking: joined && p2p.remoteSpeaking,
-        mirror: false,
-      }
-    const peer = joined ? mgr.peer(u) : undefined
-    return {
-      ...base,
-      stream: peer?.stream ?? null,
-      hasVideo: shownMedia(peer, silenced.includes(u) || unseen.includes(u)).cam,
-      status: status(false, peer ? { muted: peer.muted } : null),
-      speaking: joined && mgr.isSpeaking(u) && !quiet,
-      mirror: false,
+    if (joined && u === self) {
+      const media = stage.own(quiet)
+      return { ...base, ...media, status: status(true, null) }
     }
+    const media = stage.seat(u, quiet, silenced.includes(u) || unseen.includes(u))
+    return { ...base, ...media, status: status(false, media.live) }
   })
   const screenOf = (t: TileData): TileData | null => {
     if (!joined) return null
     const u = t.user.username
-    const share =
-      u === self
-        ? p2pKind
-          ? { stream: p2p.screenView, id: p2p.shareId }
-          : { stream: mgr.screenStream, id: mgr.shareId }
-        : p2pKind
-          ? { stream: p2p.remoteScreenOn ? p2p.remoteScreen : null, id: p2p.remoteShareId }
-          : (() => {
-              const peer = mgr.peer(u)
-              const shown = shownMedia(peer, silenced.includes(u) || unseen.includes(u)).screen
-              return { stream: shown ? (peer?.screen ?? null) : null, id: peer?.shareId ?? null }
-            })()
+    const share = stage.share(u, u === self, silenced.includes(u) || unseen.includes(u))
     if (!share.stream || share.id === null) return null
     return {
       ...t,
@@ -1199,12 +1043,12 @@ export function VoiceGrid({
     }
   }
   const tiles = stageTiles(people, screenOf)
-  if (pendingOther) {
-    const user = refFor(pendingOther)
+  if (st.pending !== null) {
+    const user = stage.user(st.pending)
     tiles.push({
-      local: forRoom !== null,
-      own: forRoom !== null ? false : undefined,
-      key: pendingOther,
+      local,
+      own: local ? false : undefined,
+      key: st.pending,
       user,
       stream: null,
       hasVideo: false,
@@ -1217,6 +1061,7 @@ export function VoiceGrid({
       shareId: null,
     })
   }
+  const head = st.head
 
   const [focusRaw, setFocus] = useState<string | null>(null)
   const focus = keepFocus(
@@ -1260,7 +1105,6 @@ export function VoiceGrid({
   const fit = fitGrid(tiles.length, box.width, box.height, GAP)
   const focused = focus === null ? undefined : tiles.find(t => t.key === focus)
   const others = tiles.filter(t => t.key !== focus)
-  const dm = dmId !== undefined ? state.dms.find(d => d.id === dmId) : undefined
 
   const tile = (t: TileData, mode: 'grid' | 'focus' | 'strip') => (
     <Tile
@@ -1287,63 +1131,61 @@ export function VoiceGrid({
         idle ? 'cursor-none' : ''
       }`}
     >
-      {forRoom && (
+      {head?.kind === 'contact' && (
         <StageHeader
-          active={forRoom.state === 'active'}
-          name={peerName}
-          video={forRoom.video}
-          since={forRoom.since === null ? null : Math.floor(forRoom.since / 1000)}
+          active={head.active}
+          name={head.name}
+          video={head.video}
+          since={head.since}
           badge={<P2pBadge />}
         />
       )}
-      {dmId !== undefined && forDm && (
+      {head?.kind === 'dm' && (
         <Surface pad="lg" inset="bar" tone="plain" radius="none" place="shrink-0">
           <div className="text-xs text-on-surface-variant">
             <Row gap="sm">
               <span
                 aria-hidden
                 className={`h-2 w-2 shrink-0 rounded-full ${
-                  forDm.state === 'active'
-                    ? 'bg-status-green'
-                    : `bg-status-yellow ${FUNCTIONAL.pulseSafe}`
+                  head.active ? 'bg-status-green' : `bg-status-yellow ${FUNCTIONAL.pulseSafe}`
                 }`}
               />
               <Row as="span" gap="2xs">
-                {forDm.state === 'active' ? 'In call with' : 'Calling'}
+                {head.active ? 'In call with' : 'Calling'}
                 <Name
-                  of={dm ? personName(asAccount(dm.other, 'call')) : handleName(pendingOther ?? '')}
+                  of={head.name}
                   withUsername
-                  after={forDm.state === 'ringing' ? '…' : null}
+                  after={head.active ? null : '…'}
                   look="truncate font-medium text-on-surface"
                 />
               </Row>
               <span aria-hidden>·</span>
-              <span className="shrink-0">{forDm.video ? 'Video call' : 'Voice call'}</span>
-              {p2pKind && <DirectBadge />}
-              {forDm.state === 'active' && forDm.since !== null && (
+              <span className="shrink-0">{head.video ? 'Video call' : 'Voice call'}</span>
+              {head.direct && <DirectBadge />}
+              {head.active && head.since !== null && (
                 <span
                   title="Call length"
                   className="ml-auto shrink-0 font-medium text-on-surface tabular-nums"
                 >
-                  <CallDuration from={forDm.since} />
+                  <CallDuration from={head.since} />
                 </span>
               )}
             </Row>
           </div>
         </Surface>
       )}
-      {channel?.topic && (
+      {st.topic?.topic && (
         <Surface pad="lg" inset="bar" tone="plain" radius="none" align="start" place="shrink-0">
-          <ChannelTopic channel={channel} variant="voice" />
+          <ChannelTopic channel={st.topic} variant="voice" />
         </Surface>
       )}
-      {forVoice && <MeshNotice users={voiceUsers} at="stage" />}
+      {st.mesh && <MeshNotice users={st.mesh} at="stage" />}
       {joined && <SharePill />}
       <div
         ref={area}
         {...playsOnly('call.tile')}
         className={`voice-stage min-h-0 flex-1 overflow-y-auto ${
-          joined || channelId !== undefined || forVoice ? 'voice-stage-clear' : ''
+          st.clear ? 'voice-stage-clear' : ''
         }`}
       >
         {focused ? (
@@ -1370,15 +1212,7 @@ export function VoiceGrid({
         ) : (
           <Stack gap="2xs" align="center" justify="center" place="h-full">
             <p className="text-center text-lg font-semibold text-on-surface">No one is here yet</p>
-            <p className="text-center text-sm text-on-surface-variant">
-              {mine === null && !forVoice
-                ? `${ask} to join voice.`
-                : shut !== null && !forVoice
-                  ? `${shut}.`
-                  : forVoice && p2pElsewhere
-                    ? 'P2P is open in another tab.'
-                    : 'Join to start talking.'}
-            </p>
+            <p className="text-center text-sm text-on-surface-variant">{st.empty}</p>
           </Stack>
         )}
       </div>
@@ -1393,13 +1227,28 @@ export function VoiceGrid({
         <div ref={bar} className="pointer-events-auto" onFocus={wake}>
           {joined ? (
             <CallControls />
-          ) : forVoice ? (
-            !p2pElsewhere && (
+          ) : st.join.kind === 'shut' ? (
+            tiles.length > 0 && (
+              <Surface
+                as="p"
+                pad="lg"
+                inset="chip"
+                tone="high"
+                radius="full"
+                elevation={1}
+                text="sm"
+                ink="muted"
+              >
+                {st.join.line}
+              </Surface>
+            )
+          ) : (
+            st.join.kind === 'join' && (
               <Button
-                data-p2p-voice-join
-                disabled={!here.connect}
-                title={here.connect ? undefined : NO_CONNECT}
-                onClick={() => void p2pVoice?.join(forVoice.room, forVoice.ch)}
+                data-voice-join
+                disabled={!st.join.can}
+                title={st.join.can ? undefined : NO_CONNECT}
+                onClick={stage.join}
                 place="shrink-0"
                 variant="accept"
                 size="md"
@@ -1408,39 +1257,6 @@ export function VoiceGrid({
                 Join voice
               </Button>
             )
-          ) : (
-            channelId !== undefined &&
-            mine !== null &&
-            (shut !== null ? (
-              tiles.length > 0 && (
-                <Surface
-                  as="p"
-                  pad="lg"
-                  inset="chip"
-                  tone="high"
-                  radius="full"
-                  elevation={1}
-                  text="sm"
-                  ink="muted"
-                >
-                  {shut}
-                </Surface>
-              )
-            ) : (
-              <Button
-                disabled={!here.connect}
-                title={here.connect ? undefined : NO_CONNECT}
-                onClick={() => {
-                  if (view?.kind === 'channel') void joinVoice(view.server, channelId)
-                }}
-                place="shrink-0"
-                variant="accept"
-                size="md"
-                icon={Phone}
-              >
-                Join voice
-              </Button>
-            ))
           )}
         </div>
       </Inset>

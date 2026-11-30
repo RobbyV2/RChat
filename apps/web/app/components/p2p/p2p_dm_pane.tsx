@@ -219,7 +219,7 @@ function P2pDmPaneBody({ onBack, onMenu }: { onBack?: () => void; onMenu: () => 
           data-p2p-stage
           className={`flex shrink-0 flex-col overflow-hidden ${callShare ? 'h-dvh-70' : 'h-dvh-45'}`}
         >
-          <VoiceGrid key={`p${chat.room}`} p2pRoom={chat.room} />
+          <VoiceGrid key={`p${chat.room}`} place={P2pDm.open(identity, chat.room)} />
         </div>
       )}
     </>
