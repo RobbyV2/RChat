@@ -117,10 +117,16 @@
     }
     const info = window.__RCHAT_DESKTOP__
     if (!info) throw new Error('no desktop info')
-    if (document.documentElement.dataset.chrome !== info.os) throw new Error('no window chrome')
-    await wait('title bar', () => document.querySelector('[data-tauri-drag-region]'))
+    const titleBar = await wait('visible desktop title bar', () => {
+      const bar = document.querySelector('[data-tauri-drag-region]')
+      return (
+        document.documentElement.dataset.chrome === info.os &&
+        bar?.getBoundingClientRect().height > 0 &&
+        bar
+      )
+    })
     if (info.os !== 'macos')
-      await wait('window buttons', () => document.querySelector('button[aria-label="Close"]'))
+      await wait('window buttons', () => titleBar.querySelector('button[aria-label="Close"]'))
 
     const settings = await wait('chat settings button', () =>
       document.querySelector('button[title="Settings"]')

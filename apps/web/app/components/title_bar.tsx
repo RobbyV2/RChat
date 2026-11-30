@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { desktopInfo, inShell, type DesktopOs } from '../lib/platform'
 import { Inset } from './layout'
 import { WindowButton } from './controls'
@@ -109,8 +109,9 @@ export default function TitleBar() {
   const [os, setOs] = useState<DesktopOs | null>(null)
   const [win, setWin] = useState<Win | null>(null)
   const title = useTitle()
-  useEffect(() => {
+  useLayoutEffect(() => {
     const info = desktopInfo()
+    if (info) document.documentElement.dataset.chrome = info.os
     setOs(info?.os ?? null)
     if (info && inShell()) void loadWindow().then(setWin, () => {})
   }, [])
