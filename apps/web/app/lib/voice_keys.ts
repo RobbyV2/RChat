@@ -3,39 +3,88 @@
 import { micGate, type MicGate } from './mic_gate'
 import {
   VOICE_INPUT,
+  actionsFor,
+  isHold,
   pressStarts,
   releaseEnds,
   typingKey,
   type Bind,
   type KeyPress,
+  type PressAction,
   type VoiceInput,
 } from './voice_input'
 
 const sourceOf = (bind: Bind) => JSON.stringify(bind)
 
-// Feeds a key going down or up to the gate. `typing`: a text field has the focus, so keys that
-// type stay typing. True when a bound key was taken.
-export const voiceKey = (
+// What a press of a bound key asks for, once per press. Null outside a call: nothing is taken.
+export type VoiceAct = ((action: PressAction) => void) | null
+
+// Holds or lets go of the hold actions and runs the press actions that `starts` or `ends`.
+const feed = (
   gate: MicGate,
   type: 'down' | 'up',
-  e: KeyPress,
-  typing: boolean
+  starts: (bind: Bind) => boolean,
+  ends: (bind: Bind) => boolean,
+  act: VoiceAct,
+  repeat = false
 ): boolean => {
   const input = gate.settings()
-  if (input.mode !== 'ptt') return false
   let taken = false
-  for (const bind of input.binds.talk) {
-    if (type === 'down') {
-      if (!pressStarts(bind, e) || (typing && typingKey(bind))) continue
-      gate.press('talk', sourceOf(bind))
-      taken = true
-    } else if (releaseEnds(bind, e.code) && gate.holding('talk')) {
-      gate.release('talk', sourceOf(bind))
-      taken = true
+  for (const action of actionsFor(input.mode)) {
+    for (const bind of input.binds[action]) {
+      if (isHold(action)) {
+        if (type === 'down' && starts(bind)) {
+          gate.press(action, sourceOf(bind))
+          taken = true
+        } else if (type === 'up' && ends(bind) && gate.holding(action)) {
+          gate.release(action, sourceOf(bind))
+          taken = true
+        }
+      } else if (act && starts(bind)) {
+        if (type === 'down' && !repeat) act(action)
+        taken = true
+      }
     }
   }
   return taken
 }
+
+// Feeds a key going down or up. `typing`: a text field has the focus, so keys that type stay
+// typing. True when a bound key was taken.
+export const voiceKey = (
+  gate: MicGate,
+  type: 'down' | 'up',
+  e: KeyPress,
+  typing: boolean,
+  act: VoiceAct
+): boolean =>
+  feed(
+    gate,
+    type,
+    bind => pressStarts(bind, e) && !(typing && typingKey(bind)),
+    bind => releaseEnds(bind, e.code),
+    act,
+    e.repeat
+  )
+
+// Feeds a gamepad button going down or up.
+export const voicePad = (gate: MicGate, button: number, down: boolean, act: VoiceAct) => {
+  const is = (bind: Bind) => bind.kind === 'pad' && bind.button === button
+  feed(gate, down ? 'down' : 'up', is, is, act)
+}
+
+// The buttons of every gamepad held now.
+export const padButtons = (pads: readonly (Gamepad | null)[]): Set<number> => {
+  const held = new Set<number>()
+  for (const pad of pads)
+    pad?.buttons.forEach((b, i) => {
+      if (b.pressed) held.add(i)
+    })
+  return held
+}
+
+export const usesPad = (input: VoiceInput) =>
+  actionsFor(input.mode).some(a => input.binds[a].some(b => b.kind === 'pad'))
 
 const TEXT_INPUTS = new Set([
   'text',

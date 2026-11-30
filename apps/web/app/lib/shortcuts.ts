@@ -22,6 +22,8 @@ export const SHORTCUTS: Shortcut[] = [
   ),
   { keys: 'Mod+Shift+L', action: 'Switch account', where: 'anywhere' },
   { keys: 'Mod+K', action: 'Open the command palette', where: 'anywhere' },
+  { keys: 'Mod+Shift+M', action: 'Mute or unmute in a call', where: 'anywhere' },
+  { keys: 'Mod+Shift+D', action: 'Deafen or undeafen in a call', where: 'anywhere' },
   { keys: 'Mod+=', action: 'Zoom in', where: 'anywhere' },
   { keys: 'Mod+-', action: 'Zoom out', where: 'anywhere' },
   { keys: 'Mod+0', action: 'Reset zoom', where: 'anywhere' },

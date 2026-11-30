@@ -1,11 +1,21 @@
 'use client'
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Plus, X } from 'lucide-react'
 import { micGate } from '../lib/mic_gate'
-import { haptic, inShell } from '../lib/platform'
+import { haptic, inShell, time } from '../lib/platform'
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
-import { loadVoiceInput, pttTone, saveVoiceInput, typesText, voiceKey } from '../lib/voice_keys'
+import {
+  loadVoiceInput,
+  padButtons,
+  pttTone,
+  saveVoiceInput,
+  typesText,
+  usesPad,
+  voiceKey,
+  voicePad,
+  type VoiceAct,
+} from '../lib/voice_keys'
 import {
   INPUT_MODE_CHOICES,
   MAX_BINDS,
@@ -18,8 +28,12 @@ import {
   releaseLabel,
   removeBind,
   withMode,
+  VOICE_ACTION_LABELS,
+  actionsFor,
+  type Bind,
   type Recording,
   type ReleaseDelay,
+  type VoiceAction,
   type VoiceInput,
 } from '../lib/voice_input'
 import { Button, CallButton, Chip, IconButton } from './controls'
@@ -27,8 +41,11 @@ import { notAName } from '../lib/names'
 import { Choice } from './friends'
 import { Row, Stack } from './layout'
 import { SettingNotes, SettingSwitch } from './settings_fields'
+import { sectionCls } from './ui'
 
 const subscribe = (fn: () => void) => micGate.subscribe(fn)
+
+const PAD_POLL_MS = 25
 
 export const useVoiceInput = (): VoiceInput =>
   useSyncExternalStore(
@@ -45,15 +62,26 @@ export const useTalking = (): boolean =>
     () => false
   )
 
-// The voice keys of this page: push to talk while the page has the focus. Losing the focus or
-// hiding the page lets go of every key, so the microphone never stays open. `inCall`: a call holds
-// the microphone, so the keys are taken from the page.
-export function VoiceKeys({ inCall }: { inCall: () => boolean }) {
+// The voice keys of this page, while it has the focus: keys and gamepad buttons. Losing the focus
+// or hiding the page lets go of every key, so the microphone never stays open. `act` runs the press
+// actions of the call there is, and is null outside one (then no key is taken from the page).
+export function VoiceKeys({ act }: { act: () => VoiceAct }) {
   useEffect(() => {
     loadVoiceInput()
+    const inCall = () => act() !== null
     const key = (type: 'down' | 'up') => (e: KeyboardEvent) => {
-      if (voiceKey(micGate, type, e, typesText(e.target)) && inCall()) e.preventDefault()
+      const now = act()
+      if (voiceKey(micGate, type, e, typesText(e.target), now) && now) e.preventDefault()
     }
+    let pads = new Set<number>()
+    const stopPads = time().every(PAD_POLL_MS, () => {
+      if (!usesPad(micGate.settings()) || typeof navigator.getGamepads !== 'function') return
+      const now = padButtons(navigator.getGamepads())
+      const run = act()
+      for (const b of now) if (!pads.has(b)) voicePad(micGate, b, true, run)
+      for (const b of pads) if (!now.has(b)) voicePad(micGate, b, false, run)
+      pads = now
+    })
     const down = key('down')
     const up = key('up')
     const away = () => micGate.releaseAll()
@@ -74,6 +102,7 @@ export function VoiceKeys({ inCall }: { inCall: () => boolean }) {
     document.addEventListener('visibilitychange', hidden)
     return () => {
       off()
+      stopPads()
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
       window.removeEventListener('blur', away)
@@ -81,7 +110,7 @@ export function VoiceKeys({ inCall }: { inCall: () => boolean }) {
       document.removeEventListener('visibilitychange', hidden)
       away()
     }
-  }, [inCall])
+  }, [act])
   return null
 }
 
@@ -132,14 +161,10 @@ export function PttStatus() {
 
 const DELAY_CHOICES = RELEASE_DELAYS.map(ms => ({ value: String(ms), label: releaseLabel(ms) }))
 
-// Takes the next key pressed (Escape stops) and hands it over.
-function KeyRecorder({
-  onBind,
-  onStop,
-}: {
-  onBind: (input: VoiceInput) => void
-  onStop: () => void
-}) {
+// Takes the next key or gamepad button pressed (Escape stops) and hands over its bind.
+function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop: () => void }) {
+  const done = useRef({ onBind, onStop })
+  done.current = { onBind, onStop }
   useEffect(() => {
     let state: Recording = RECORDING
     const step = (type: 'down' | 'up') => (e: KeyboardEvent) => {
@@ -151,40 +176,99 @@ function KeyRecorder({
           state = next.next
           return
         case 'cancel':
-          onStop()
+          done.current.onStop()
           return
         case 'bind':
-          onBind(addBind(micGate.settings(), 'talk', next.bind))
-          onStop()
+          done.current.onBind(next.bind)
+          done.current.onStop()
       }
     }
+    const pads = () =>
+      typeof navigator.getGamepads === 'function' ? padButtons(navigator.getGamepads()) : new Set()
+    const before = pads()
+    const stopPads = time().every(PAD_POLL_MS, () => {
+      const fresh = [...pads()].find(b => !before.has(b))
+      if (fresh === undefined) return
+      done.current.onBind({ kind: 'pad', button: fresh as number })
+      done.current.onStop()
+    })
     const down = step('down')
     const up = step('up')
+    const stop = () => done.current.onStop()
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
-    window.addEventListener('blur', onStop)
+    window.addEventListener('blur', stop)
     return () => {
+      stopPads()
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
-      window.removeEventListener('blur', onStop)
+      window.removeEventListener('blur', stop)
     }
-  }, [onBind, onStop])
+  }, [])
   return (
     <p role="status" className="text-sm text-primary">
-      Press a key. Escape cancels.
+      Press a key or a gamepad button. Escape cancels.
     </p>
   )
 }
 
-// Voice and video on this device: how the microphone sends, and the push to talk keys.
+// One action's keys: each with a remove button, and a button that takes another.
+function ActionKeys({
+  action,
+  input,
+  recording,
+  onRecord,
+  save,
+}: {
+  action: VoiceAction
+  input: VoiceInput
+  recording: boolean
+  onRecord: (action: VoiceAction | null) => void
+  save: (input: VoiceInput) => void
+}) {
+  const binds = input.binds[action]
+  const label = VOICE_ACTION_LABELS[action]
+  return (
+    <Stack gap="xs">
+      <p className="text-sm text-on-surface">{label}</p>
+      <Row gap="sm" wrap>
+        {binds.map(bind => (
+          <Chip key={JSON.stringify(bind)} on as="toggle" plain>
+            <Row gap="2xs">
+              <kbd className="font-mono text-sm">{bindLabel(bind)}</kbd>
+              <IconButton
+                icon={X}
+                size="xs"
+                label={notAName(`Remove ${bindLabel(bind)} from ${label}`)}
+                onClick={() => save(removeBind(input, action, bind))}
+              />
+            </Row>
+          </Chip>
+        ))}
+        {binds.length < MAX_BINDS && !recording && (
+          <Button variant="tonal" icon={Plus} onClick={() => onRecord(action)}>
+            {action === 'talk' && binds.length === 0 ? 'Set a push to talk key' : 'Add a key'}
+          </Button>
+        )}
+      </Row>
+      {recording && (
+        <KeyRecorder
+          onBind={bind => save(addBind(micGate.settings(), action, bind))}
+          onStop={() => onRecord(null)}
+        />
+      )}
+    </Stack>
+  )
+}
+
+// Voice and video on this device: how the microphone sends, and the keys of the voice actions.
 export function VoiceInputSetting() {
   const input = useVoiceInput()
   const coarse = useMedia(COARSE_QUERY)
-  const [recording, setRecording] = useState(false)
+  const [recording, setRecording] = useState<VoiceAction | null>(null)
   useEffect(() => loadVoiceInput(), [])
   const save = (next: VoiceInput) => saveVoiceInput(next)
   const ptt = input.mode === 'ptt'
-  const binds = input.binds.talk
   return (
     <Stack gap="md">
       <Choice
@@ -193,43 +277,16 @@ export function VoiceInputSetting() {
         options={INPUT_MODE_CHOICES}
         onChange={mode => {
           save(withMode(input, mode))
-          if (mode === 'ptt' && input.binds.talk.length === 0 && !coarse) setRecording(true)
+          if (mode === 'ptt' && input.binds.talk.length === 0 && !coarse) setRecording('talk')
         }}
       />
       {ptt && (
         <SettingNotes>
-          <p className="text-sm text-on-surface">Push to talk keys</p>
-          <Row gap="sm" wrap>
-            {binds.map(bind => (
-              <Chip key={JSON.stringify(bind)} on as="toggle" plain>
-                <Row gap="2xs">
-                  <kbd className="font-mono text-sm">{bindLabel(bind)}</kbd>
-                  <IconButton
-                    icon={X}
-                    size="xs"
-                    label={notAName(`Remove ${bindLabel(bind)}`)}
-                    onClick={() => save(removeBind(input, 'talk', bind))}
-                  />
-                </Row>
-              </Chip>
-            ))}
-            {binds.length < MAX_BINDS && !recording && (
-              <Button variant="tonal" icon={Plus} onClick={() => setRecording(true)}>
-                {binds.length === 0 ? 'Set a push to talk key' : 'Add a key'}
-              </Button>
-            )}
-          </Row>
-          {recording && <KeyRecorder onBind={save} onStop={() => setRecording(false)} />}
-          {binds.length === 0 && !recording && (
+          {needsKey(input) && recording !== 'talk' && (
             <p className="text-xs text-on-surface-variant">
               {coarse
                 ? 'Hold the talk button in the call to speak.'
                 : 'Set a push to talk key. Until then, nothing you say is sent.'}
-            </p>
-          )}
-          {!inShell() && (
-            <p className="text-xs text-on-surface-variant">
-              Push to talk works while this tab has the focus.
             </p>
           )}
           <Choice
@@ -245,6 +302,25 @@ export function VoiceInputSetting() {
           />
         </SettingNotes>
       )}
+      <SettingNotes>
+        <p className={sectionCls}>Voice keybinds</p>
+        {actionsFor(input.mode).map(action => (
+          <ActionKeys
+            key={action}
+            action={action}
+            input={input}
+            recording={recording === action}
+            onRecord={setRecording}
+            save={save}
+          />
+        ))}
+        <p className="text-xs text-on-surface-variant">
+          {inShell()
+            ? 'The keys work while the app has the focus.'
+            : 'The keys work while this tab has the focus.'}{' '}
+          A key that types is ignored while you type in a text field.
+        </p>
+      </SettingNotes>
     </Stack>
   )
 }

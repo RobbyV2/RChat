@@ -4,7 +4,16 @@ import { Name } from '../components/name'
 import { Button, IconButton } from '../components/controls'
 import { asAccount } from '../lib/people'
 import { useAccount } from '../lib/client/react'
-import { useContext, useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
 import { Reply } from 'lucide-react'
 import { openActionMenu } from '../lib/actions/menu'
 import { defineAction } from '../lib/actions/registry'
@@ -33,6 +42,7 @@ import { errorText } from '../lib/store'
 import { WidgetConnection } from '../lib/widget_connection'
 import { ViewingPrompt } from '../components/viewing_prompt'
 import { TalkButton, VoiceKeys } from '../components/voice_input'
+import type { VoiceAct } from '../lib/voice_keys'
 import {
   canView,
   cancelViewing,
@@ -396,8 +406,14 @@ const copyAccess = (fwd: ForwardRef, client: WidgetConnection) => {
   return { open: !!client.metadata && (!target || !!canView(target)), target }
 }
 
-// The widget's keys act only while it is in voice, which they stay mounted for.
-const inWidgetVoice = () => true
+// The voice keys while the widget is in voice: mute and leave (it has no deafen or camera).
+function WidgetVoiceKeys({ client }: { client: WidgetConnection }) {
+  const act = useCallback(
+    (): VoiceAct => (client.inVoice ? action => client.voiceAction(action) : null),
+    [client]
+  )
+  return <VoiceKeys act={act} />
+}
 
 export default function WidgetPage() {
   const [, redraw] = useReducer(n => n + 1, 0)
@@ -540,7 +556,7 @@ export default function WidgetPage() {
               </Stack>
               {client.inVoice ? (
                 <Row gap="sm" align="stretch" wrap>
-                  <VoiceKeys inCall={inWidgetVoice} />
+                  <WidgetVoiceKeys client={client} />
                   {!client.userMuted && <TalkButton />}
                   <Button
                     variant="filled"

@@ -12,6 +12,7 @@ import { sameSecret, Secret, TO_REQUEST } from './secret'
 import { readToken, writeToken } from './client/credentials'
 import { time } from './platform/time'
 import { micGate } from './mic_gate'
+import type { PressAction } from './voice_input'
 import { readJson } from './api/masks'
 import { decode, ops } from './api/gen'
 import { arr, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
@@ -479,6 +480,19 @@ export class WidgetConnection {
       ws.close()
     }
   }
+  // A press of a voice key: the widget mutes and leaves; it has no deafen or camera.
+  voiceAction(action: PressAction) {
+    switch (action) {
+      case 'toggleMute':
+        return this.mute()
+      case 'disconnect':
+        return this.leave()
+      case 'toggleDeafen':
+      case 'toggleCamera':
+        return
+    }
+  }
+
   leave() {
     this.closeSocket()
     this.release()

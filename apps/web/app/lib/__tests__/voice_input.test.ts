@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { ManualTime } from '../clock'
 import { MicGate } from '../mic_gate'
+import { runCallAction } from '../voice_actions'
+import { voiceKey, voicePad, padButtons } from '../voice_keys'
 import {
   DEFAULT_VOICE_INPUT,
   RECORDING,
   VOICE_INPUT,
+  actionsFor,
   addBind,
+  defaultBinds,
   bindLabel,
   keyBind,
   needsKey,
@@ -192,5 +196,86 @@ describe('taking a key', () => {
   test('Escape stops, unless held with a modifier', () => {
     expect(recordKey(RECORDING, 'down', press('Escape')).kind).toBe('cancel')
     expect(recordKey(RECORDING, 'down', press('Escape', { ctrlKey: true })).kind).toBe('bind')
+  })
+})
+
+describe('voice keybinds', () => {
+  const activity = (): MicGate => {
+    const gate = new MicGate(new ManualTime())
+    gate.configure(addBind(DEFAULT_VOICE_INPUT, 'mute', keyBind(press('F13'))))
+    return gate
+  }
+
+  test('toggle mute and deafen start on Ctrl+Shift+M and D, Cmd on Apple devices', () => {
+    expect(defaultBinds(false).toggleMute.map(b => bindLabel(b, false))).toEqual(['Ctrl+Shift+M'])
+    expect(defaultBinds(true).toggleDeafen.map(b => bindLabel(b, true))).toEqual(['Shift+Cmd+D'])
+    expect(defaultBinds(false).talk).toEqual([])
+  })
+
+  test("a setting saved before an action existed keeps that action's default keys", () => {
+    const raw = JSON.stringify({
+      v: 1,
+      mode: 'ptt',
+      release: 20,
+      sounds: false,
+      binds: { talk: [] },
+    })
+    const read = VOICE_INPUT.decode(raw)
+    expect(read.binds.toggleMute).toEqual(DEFAULT_VOICE_INPUT.binds.toggleMute)
+    const cleared = removeBind(read, 'toggleMute', read.binds.toggleMute[0])
+    expect(VOICE_INPUT.decode(VOICE_INPUT.encode(cleared)).binds.toggleMute).toEqual([])
+  })
+
+  test('each mode offers its own hold action', () => {
+    expect(actionsFor('ptt')).not.toContain('mute')
+    expect(actionsFor('activity')).not.toContain('talk')
+  })
+
+  test('push to mute closes the gate while held, in voice activity', () => {
+    const gate = activity()
+    voiceKey(gate, 'down', press('F13'), false, null)
+    expect(gate.open()).toBe(false)
+    voiceKey(gate, 'up', press('F13'), false, null)
+    expect(gate.open()).toBe(true)
+  })
+
+  test('a press action runs once per press, only in a call', () => {
+    const gate = activity()
+    const ran: string[] = []
+    const act = (a: string) => void ran.push(a)
+    const m = press('KeyM', { ctrlKey: true, shiftKey: true })
+    const bind = gate.settings().binds.toggleMute[0]
+    if (bind.kind === 'key' && bind.meta) m.metaKey = true
+    if (bind.kind === 'key' && bind.meta) m.ctrlKey = false
+    expect(voiceKey(gate, 'down', m, false, act)).toBe(true)
+    expect(voiceKey(gate, 'down', { ...m, repeat: true }, false, act)).toBe(true)
+    expect(ran).toEqual(['toggleMute'])
+    expect(voiceKey(gate, 'down', m, false, null)).toBe(false)
+  })
+
+  test('gamepad buttons hold and press', () => {
+    const time = new ManualTime()
+    const gate = new MicGate(time)
+    gate.configure(addBind(ptt(), 'talk', { kind: 'pad', button: 2 }))
+    voicePad(gate, 2, true, null)
+    expect(gate.open()).toBe(true)
+    voicePad(gate, 2, false, null)
+    time.advance(20)
+    expect(gate.open()).toBe(false)
+    const pad = { buttons: [{ pressed: false }, { pressed: true }] } as unknown as Gamepad
+    expect([...padButtons([null, pad])]).toEqual([1])
+  })
+
+  test('the call does what a press asks', () => {
+    const done: string[] = []
+    const c = {
+      toggleMute: () => void done.push('mute'),
+      toggleDeafen: () => void done.push('deafen'),
+      toggleCamera: async () => void done.push('camera'),
+      leave: () => void done.push('leave'),
+    }
+    for (const a of ['toggleMute', 'toggleDeafen', 'toggleCamera', 'disconnect'] as const)
+      runCallAction(c, a)
+    expect(done).toEqual(['mute', 'deafen', 'camera', 'leave'])
   })
 })

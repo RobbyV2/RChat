@@ -21,12 +21,34 @@ export const DEFAULT_RELEASE: ReleaseDelay = 20
 
 export const releaseLabel = (ms: ReleaseDelay) => (ms < 1000 ? `${ms} ms` : `${ms / 1000} s`)
 
-export const VOICE_ACTIONS = ['talk'] as const
+export const VOICE_ACTIONS = [
+  'talk',
+  'mute',
+  'toggleMute',
+  'toggleDeafen',
+  'toggleCamera',
+  'disconnect',
+] as const
 export type VoiceAction = (typeof VOICE_ACTIONS)[number]
+
+// Actions that last while their key is held; the others happen once per press.
+export type HoldAction = Extract<VoiceAction, 'talk' | 'mute'>
+export type PressAction = Exclude<VoiceAction, HoldAction>
+
+export const isHold = (a: VoiceAction): a is HoldAction => a === 'talk' || a === 'mute'
 
 export const VOICE_ACTION_LABELS: Record<VoiceAction, string> = {
   talk: 'Push to talk',
+  mute: 'Push to mute',
+  toggleMute: 'Toggle mute',
+  toggleDeafen: 'Toggle deafen',
+  toggleCamera: 'Toggle camera',
+  disconnect: 'Disconnect',
 }
+
+// The actions a mode offers: push to talk in push to talk, push to mute in voice activity.
+export const actionsFor = (mode: InputMode): readonly VoiceAction[] =>
+  VOICE_ACTIONS.filter(a => (mode === 'ptt' ? a !== 'mute' : a !== 'talk'))
 
 // Keys an action holds at most.
 export const MAX_BINDS = 4
@@ -52,29 +74,60 @@ export interface VoiceInput {
   binds: Binds
 }
 
-export const NO_BINDS: Binds = { talk: [] }
+const modKey = (code: string, apple: boolean): KeyBind => ({
+  kind: 'key',
+  code,
+  ctrl: !apple,
+  shift: true,
+  alt: false,
+  meta: apple,
+})
+
+// Toggle mute is Ctrl+Shift+M and toggle deafen Ctrl+Shift+D (Cmd on Apple devices); the rest start
+// unbound.
+export const defaultBinds = (apple = isApple()): Binds => ({
+  talk: [],
+  mute: [],
+  toggleMute: [modKey('KeyM', apple)],
+  toggleDeafen: [modKey('KeyD', apple)],
+  toggleCamera: [],
+  disconnect: [],
+})
 
 export const DEFAULT_VOICE_INPUT: VoiceInput = {
   mode: 'activity',
   release: DEFAULT_RELEASE,
   sounds: false,
-  binds: NO_BINDS,
+  binds: defaultBinds(),
 }
 
 const bindList = opt(arr(bindSchema, { max: MAX_BINDS }))
+
+// An action a stored setting does not name keeps its default keys.
+const fillBinds = (saved: Partial<Record<VoiceAction, readonly Bind[] | undefined>>): Binds => {
+  const base = defaultBinds()
+  return Object.fromEntries(VOICE_ACTIONS.map(a => [a, saved[a] ?? base[a]])) as Binds
+}
 
 const stored = obj({
   mode: choice(...INPUT_MODES),
   release: int({ min: 0, max: 60_000 }),
   sounds: bool,
-  binds: obj({ talk: bindList }),
+  binds: obj({
+    talk: bindList,
+    mute: bindList,
+    toggleMute: bindList,
+    toggleDeafen: bindList,
+    toggleCamera: bindList,
+    disconnect: bindList,
+  }),
 }).map((r): VoiceInput => ({
   mode: r.mode,
   release: (RELEASE_DELAYS as readonly number[]).includes(r.release)
     ? (r.release as ReleaseDelay)
     : DEFAULT_RELEASE,
   sounds: r.sounds,
-  binds: { talk: r.binds.talk ?? [] },
+  binds: fillBinds(r.binds),
 }))
 
 export const VOICE_INPUT = defineSetting<VoiceInput>({
@@ -146,6 +199,8 @@ export const modifierOf = (code: string): Modifier | null => MODIFIER_CODES[code
 
 export interface KeyPress {
   code: string
+  // Held down long enough for the keyboard to send it again.
+  repeat?: boolean
   ctrlKey: boolean
   shiftKey: boolean
   altKey: boolean

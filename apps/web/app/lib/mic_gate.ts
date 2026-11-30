@@ -1,9 +1,10 @@
 // The one gate in front of the microphone of every call on this device. In voice activity it stays
-// open; in push to talk it opens while a push to talk key is held and closes `release` ms after the
-// last one is let go. Several keys bound to one action hold it until the last is let go.
+// open, except while a push to mute key is held; in push to talk it opens while a push to talk key
+// is held and closes `release` ms after the last one is let go. Several keys bound to one action
+// hold it until the last is let go.
 
 import type { Cancel, Scheduler } from './clock'
-import type { VoiceAction, VoiceInput } from './voice_input'
+import type { HoldAction, VoiceInput } from './voice_input'
 import { DEFAULT_VOICE_INPUT } from './voice_input'
 import { time } from './platform/time'
 
@@ -23,7 +24,7 @@ export const gateMic = (track: MediaStreamTrack | undefined, muted: boolean, gat
 
 export class MicGate implements MicGateView {
   private input: VoiceInput = DEFAULT_VOICE_INPUT
-  private held = new Map<VoiceAction, Set<string>>()
+  private held = new Map<HoldAction, Set<string>>()
   private closing: Cancel | null = null
   private listeners = new Set<() => void>()
 
@@ -45,14 +46,14 @@ export class MicGate implements MicGateView {
   }
 
   open(): boolean {
-    return this.input.mode !== 'ptt' || this.talking()
+    return this.input.mode === 'ptt' ? this.talking() : !this.holding('mute')
   }
 
-  holding(action: VoiceAction): boolean {
+  holding(action: HoldAction): boolean {
     return (this.held.get(action)?.size ?? 0) > 0
   }
 
-  press(action: VoiceAction, source: string) {
+  press(action: HoldAction, source: string) {
     const set = this.held.get(action) ?? new Set<string>()
     if (set.has(source)) return
     set.add(source)
@@ -61,7 +62,7 @@ export class MicGate implements MicGateView {
     this.changed()
   }
 
-  release(action: VoiceAction, source: string) {
+  release(action: HoldAction, source: string) {
     const set = this.held.get(action)
     if (!set?.delete(source) || set.size > 0) return
     if (action === 'talk' && this.input.mode === 'ptt') {
