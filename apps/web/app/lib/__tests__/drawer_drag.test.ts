@@ -28,7 +28,7 @@ test('the release distance is relative to the drawer and follows the platform', 
   expect(releaseDrawer(drag, 160, true, 260)).toBe('left')
 })
 
-test('a recent fling finishes a short drag, and holding still cancels its speed', () => {
+test('a recent fling finishes a short drag, and pausing before release cancels its speed', () => {
   const right = drawerDrag(startDrawerDrag(start, null), { x: 100, y: 64, time: 80 }, both)!
   expect(right.side).toBe('right')
   expect(releaseDrawer(right, 300, false, 80)).toBe('right')

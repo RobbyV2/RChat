@@ -8,6 +8,7 @@ import {
   Activity,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -70,7 +71,8 @@ import { TabTitle } from '../components/tab_title'
 import ThreadPanel from '../components/thread_panel'
 import SearchPanel from '../components/search_panel'
 import FriendsPanel, { AddFriendsDialog } from '../components/friends'
-import { InboxHost, useTotalInboxCount } from '../components/inbox'
+import { InboxHost, InboxPanel, useTotalInboxCount } from '../components/inbox'
+import { PhoneNavigation, PhoneYou, usePhonePage } from '../components/phone_navigation'
 import { PaletteHost } from '../components/palette'
 import { MotionHost } from '../components/motion_host'
 import { usePaletteUi } from '../lib/palette_store'
@@ -435,6 +437,9 @@ function Chat() {
   const drawer = opened?.side
   const closeDrawer = useCallback(() => setOpened(null), [])
   const narrow = useMedia('(width < 48rem)')
+  const phoneId = useId()
+  const phone = usePhonePage(p2pHome || p2pServer ? (identity?.localId ?? null) : null)
+  const page = narrow ? phone.page : 'home'
   const singleColumnMembers = useMedia('(width < 64rem)')
   const { widths } = usePaneWidths()
   // The member list of a P2P server on wide screens (on by default, like instance servers).
@@ -509,6 +514,7 @@ function Chat() {
   }, [])
   const swipe = useDrawerSwipe(
     narrow &&
+      page === 'home' &&
       !!(me || guest) &&
       !dialog &&
       !confirming &&
@@ -558,12 +564,19 @@ function Chat() {
   const openRight = (event?: MouseEvent<HTMLElement>) => openDrawer('right', event)
 
   return (
-    <div className="flex h-app flex-col overflow-hidden">
+    <div
+      data-phone-shell
+      ref={swipe.root}
+      className="flex h-app flex-col overflow-hidden safe-x"
+      style={paneVars(widths) as CSSProperties}
+    >
       <AnnouncementBanner />
+      {narrow && <PhoneNavigation id={phoneId} page={page} show={phone.show} />}
       <div
-        ref={swipe.root}
-        className="flex min-h-0 flex-1 overflow-hidden safe-x"
-        style={paneVars(widths) as CSSProperties}
+        id={`${phoneId}-panel-home`}
+        role={narrow ? 'tabpanel' : undefined}
+        aria-labelledby={narrow ? `${phoneId}-home` : undefined}
+        className={`min-h-0 flex-1 overflow-hidden ${page === 'home' ? 'flex' : 'hidden'}`}
       >
         <div className="relative hidden h-full md:flex">
           <ServerRail />
@@ -615,34 +628,48 @@ function Chat() {
             )}
           </div>
         )}
-        {shownDrawer && (
-          <Drawer
-            side={shownDrawer}
-            active={drawer === shownDrawer}
-            dragging={swipe.preview !== null}
-            label={shownDrawer === 'left' ? 'Navigation' : 'Members'}
-            opener={opened?.opener ?? null}
-            onClose={closeDrawer}
-          >
-            {shownDrawer === 'left' ? (
-              <DrawerClose.Provider value={closeDrawer}>
-                <ServerRail />
-                {p2pServer ? <P2pServerSidebar /> : (!p2pHome || p2pBeside) && <ChannelSidebar />}
-              </DrawerClose.Provider>
-            ) : p2pServer ? (
-              <P2pMemberList />
-            ) : (
-              <MemberSidebar />
-            )}
-          </Drawer>
-        )}
-        <AdminHost />
-        <InboxHost />
-        <PaletteHost />
-        <MotionHost />
-        <ViewingPrompt />
-        <P2pDialogs />
       </div>
+      {narrow &&
+        (['inbox', 'you'] as const).map(tab => (
+          <div
+            key={tab}
+            id={`${phoneId}-panel-${tab}`}
+            role="tabpanel"
+            hidden={page !== tab}
+            aria-labelledby={`${phoneId}-${tab}`}
+            className="min-h-0 flex-1 overflow-hidden"
+          >
+            {page === tab &&
+              (tab === 'inbox' ? <InboxPanel afterJump={phone.returnFromInbox} /> : <PhoneYou />)}
+          </div>
+        ))}
+      {shownDrawer && (
+        <Drawer
+          side={shownDrawer}
+          active={drawer === shownDrawer}
+          dragging={swipe.preview !== null}
+          label={shownDrawer === 'left' ? 'Navigation' : 'Members'}
+          opener={opened?.opener ?? null}
+          onClose={closeDrawer}
+        >
+          {shownDrawer === 'left' ? (
+            <DrawerClose.Provider value={closeDrawer}>
+              <ServerRail />
+              {p2pServer ? <P2pServerSidebar /> : (!p2pHome || p2pBeside) && <ChannelSidebar />}
+            </DrawerClose.Provider>
+          ) : p2pServer ? (
+            <P2pMemberList />
+          ) : (
+            <MemberSidebar />
+          )}
+        </Drawer>
+      )}
+      <AdminHost />
+      <InboxHost />
+      <PaletteHost />
+      <MotionHost />
+      <ViewingPrompt />
+      <P2pDialogs />
       <InvitePage />
       <ConfigLinkPage />
     </div>

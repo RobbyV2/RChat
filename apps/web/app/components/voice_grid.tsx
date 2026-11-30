@@ -718,24 +718,26 @@ export function ExpandedCallPane() {
     <Dialog
       layer="page"
       full
-      title={call.place.kind === 'p2pRoom' ? 'Voice channel' : 'Call'}
+      title={
+        call.place.kind === 'p2pRoom' || call.place.kind === 'hostedServer'
+          ? 'Voice channel'
+          : 'Call'
+      }
       onClose={client.calls.collapse}
     >
       <CallOwner>
-        <PeerCallPane />
+        <ExpandedStage place={call.place} />
       </CallOwner>
     </Dialog>
   )
 }
 
-function PeerCallPane() {
-  const { roomVoice } = useCallMedia()
-  const claim = useCallClaim()
-  const place = claim?.place
-  if (!place || (place.kind !== 'p2pRoom' && place.kind !== 'p2pDm')) return null
+function ExpandedStage({ place }: { place: CallPlace }) {
+  const hosted = useStore(s => (place.kind === 'hostedServer' ? s.voice?.channelId : null))
+  const peer = useP2p(s => (place.kind === 'p2pRoom' ? s.voice?.ch : null))
   return (
     <div className="flex h-dvh-60 min-h-52">
-      <VoiceGrid place={place} channel={roomVoice?.ch ?? null} />
+      <VoiceGrid place={place} channel={hosted != null ? String(hosted) : (peer ?? null)} />
     </div>
   )
 }

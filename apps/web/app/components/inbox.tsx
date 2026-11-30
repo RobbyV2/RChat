@@ -293,7 +293,13 @@ function EntryRow({
 // The inbox: Unread and All tabs, kind and place filters, newest first. Self-contained, so a
 // page can embed it; `onClose` adds a close button and is called after jumping to an item
 // (`jumped`).
-export function InboxPanel({ onClose }: { onClose?: (jumped: boolean) => void }) {
+export function InboxPanel({
+  onClose,
+  afterJump,
+}: {
+  onClose?: (jumped: boolean) => void
+  afterJump?: () => void
+}) {
   const [view, setView] = useState<InboxView>(DEFAULT_VIEW)
   const inbox = useInbox(view)
   const list = useLoad(inbox.list)
@@ -438,7 +444,10 @@ export function InboxPanel({ onClose }: { onClose?: (jumped: boolean) => void })
                     key={e.key}
                     adapter={inbox.adapterOf(e.adapter)}
                     entry={e}
-                    onOpen={entry => inbox.open(entry, onClose)}
+                    onOpen={entry => {
+                      const opened = inbox.open(entry, onClose)
+                      if (afterJump) void Promise.resolve(opened).then(afterJump)
+                    }}
                     onRead={inbox.read}
                   />
                 ))}

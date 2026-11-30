@@ -24,7 +24,7 @@ export function routeOwnerFor(account: AccountSession): RouteOwner | null {
   return { username, host: account.conn.host }
 }
 
-export function accountHistoryState(account: AccountSession, previous: unknown) {
+export function accountHistoryState<T>(account: AccountSession, previous: T) {
   const username = usernameOf(account)
   if (username === undefined) return previous
   const fields = previous !== null && typeof previous === 'object' ? previous : {}

@@ -261,6 +261,128 @@ const SCENES: Record<string, Scene> = {
     if (await page.locator('[data-drawer-panel]').count())
       throw new Error('A drawer took the gesture while text was selected')
   },
+  'phone-navigation': async (page, s, f) => {
+    await channel(page, s, f)
+    const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+    if (!f.phone) {
+      if (await nav.count()) throw new Error('Phone navigation was visible on desktop')
+      return 'skip'
+    }
+    await nav.waitFor({ timeout: 3000 })
+    const tab = (name: string) => nav.getByRole('tab', { name, exact: true })
+    const selected = (name: string) => nav.getByRole('tab', { name, selected: true }).waitFor()
+    const editor = page.locator('[data-composer]:visible').first()
+    const device = await page.context().newCDPSession(page)
+    try {
+      await device.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 34 } })
+      const home = await tab('Home').boundingBox()
+      if (!home || home.y + home.height > f.height - 34)
+        throw new Error('A phone tab overlaps the home indicator')
+      const margin = await editor.evaluate(
+        el => getComputedStyle(el.closest('[data-app-dock]')!).marginBottom
+      )
+      if (parseFloat(margin) >= 34)
+        throw new Error('The composer counted the bottom safe area twice')
+    } finally {
+      await device.send('Emulation.setSafeAreaInsetsOverride', { insets: {} })
+      await device.detach()
+    }
+    await editor.fill('Unsent navigation draft')
+    await nav.waitFor({ state: 'hidden' })
+    await editor.blur()
+    await nav.waitFor()
+    if (await nav.getByRole('button', { name: 'Call' }).count())
+      throw new Error('Call was offered before joining a call')
+    const url = page.url()
+    for (const button of await nav.getByRole('tab').all()) {
+      const box = await button.boundingBox()
+      if (!box || box.width < 44 || box.height < 44)
+        throw new Error('A phone tab was smaller than 44px')
+    }
+    await tab('Inbox').click()
+    await selected('Inbox')
+    await page.getByRole('tablist', { name: 'Inbox', exact: true }).waitFor()
+    await page.keyboard.press('ArrowRight')
+    await selected('You')
+    await page.getByRole('heading', { name: 'You' }).waitFor()
+    await page.getByRole('button', { name: 'Your profile' }).click()
+    await page.getByRole('dialog').waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Accounts', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Switch account' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor()
+    await page.keyboard.press('Escape')
+    if (page.url() !== url) throw new Error('Opening a phone page changed the channel address')
+    await page.goBack()
+    await selected('Inbox')
+    await page.goForward()
+    await selected('You')
+    await tab('Home').click()
+    await selected('Home')
+    await editor.waitFor()
+    if ((await editor.inputValue()) !== 'Unsent navigation draft')
+      throw new Error('Home did not restore the channel draft')
+    await editor.fill('')
+    await editor.blur()
+    await page.goBack()
+    await selected('You')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await selected('You')
+    await tab('Home').click()
+    await page.getByText('Audit hello', { exact: true }).first().waitFor()
+  },
+  'phone-inbox-jump': async (page, s, f) => {
+    if (!f.phone) return 'skip'
+    await channel(page, s, f)
+    const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+    const friend = await account('audit-friend')
+    const dm = await api('POST', '/dms', { username: 'audit-owner' }, friend)
+    const body = `@audit-owner phone inbox ${f.theme}`
+    const msg = await api('POST', `/dms/${dm.id}/messages`, { content: body }, friend)
+    try {
+      const inbox = nav.getByRole('tab', { name: /Inbox/ })
+      await inbox.locator('[data-ping-badge]').waitFor()
+      await inbox.click()
+      await page.locator('[data-inbox-item]').filter({ hasText: body }).first().click()
+      await page.waitForURL(url => url.pathname.endsWith(`/dm/${dm.id}/`))
+      await nav.getByRole('tab', { name: 'Home', selected: true }).waitFor()
+      await page.goBack()
+      await nav.getByRole('tab', { name: /Inbox/, selected: true }).waitFor()
+      await nav.getByRole('tab', { name: 'Home', exact: true }).click()
+    } finally {
+      await api('DELETE', `/messages/${msg.id}`, undefined, friend)
+    }
+  },
+  'phone-call': async (page, s, f) => {
+    if (!f.phone) return 'skip'
+    await page.context().grantPermissions(['microphone'], { origin: BASE })
+    const voice = await api(
+      'POST',
+      `/servers/${s.club}/channels`,
+      { name: `phone-voice-${f.theme}`, kind: 'voice' },
+      s.token
+    )
+    try {
+      await channel(page, s, f)
+      await openMenu(page)
+      await page
+        .getByRole('button', { name: `Join voice channel ${voice.name}`, exact: true })
+        .click()
+      const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+      await nav.getByRole('tab', { name: 'You', exact: true }).click()
+      const call = nav.getByRole('button', { name: 'Call', exact: true })
+      await call.click()
+      const dialog = page.getByRole('dialog', { name: 'Voice channel', exact: true })
+      await dialog.getByRole('button', { name: 'Leave voice' }).click({ timeout: 5000 })
+      await call.waitFor({ state: 'detached' })
+      await nav.getByRole('tab', { name: 'You', selected: true }).waitFor()
+      await channel(page, s, f)
+    } finally {
+      await api('DELETE', `/channels/${voice.id}`, undefined, s.token)
+    }
+  },
   settings: settings(),
   ...Object.fromEntries(
     ['general', 'notifications', 'privacy', 'palette', 'sync', 'p2p'].map(section => [
@@ -500,7 +622,9 @@ async function signIn(ctx: BrowserContext) {
 }
 
 const s = await seed()
-const browser = await chromium.launch()
+const browser = await chromium.launch({
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+})
 let faults = 0
 try {
   for (const f of FRAMES) {
@@ -526,7 +650,9 @@ try {
         )
       } catch (e) {
         faults++
-        console.log(`FAIL ${tag}: could not open (${String(e).split('\n')[0]})`)
+        console.log(
+          `FAIL ${tag}: could not open (${String(e).trim().split('\n').slice(0, 4).join('\n')})`
+        )
       }
     }
     await ctx.close()

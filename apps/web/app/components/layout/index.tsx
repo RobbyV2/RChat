@@ -246,7 +246,7 @@ export function Dock({
   children: ReactNode
 }) {
   return (
-    <div {...rest} {...still} className={`flex ${dockLook(gap)}`}>
+    <div {...rest} {...still} data-app-dock className={`flex ${dockLook(gap)}`}>
       {children}
     </div>
   )

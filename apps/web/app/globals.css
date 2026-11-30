@@ -1225,6 +1225,19 @@ body {
 }
 
 @custom-variant keyboard (&:where([data-keyboard], [data-keyboard] *));
+
+[data-phone-shell]:has([data-composer]:focus) [data-phone-nav] {
+  display: none;
+}
+
+[data-phone-nav] button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+[data-phone-shell]:has([data-phone-nav]):not(:has([data-composer]:focus)) [data-app-dock] {
+  margin-bottom: var(--space-md);
+}
 @custom-variant pressed (&[aria-pressed='true']);
 @custom-variant expanded (&[aria-expanded='true'][aria-haspopup]);
 @custom-variant current (&:is([aria-current='true'], [aria-current='page']));

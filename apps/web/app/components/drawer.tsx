@@ -133,6 +133,7 @@ export function useDrawerSwipe(
       if (
         settling ||
         !(e.target instanceof Element) ||
+        e.target.closest('[data-phone-nav]') ||
         blocked() ||
         takesOwnGesture(e.target, host, scrolled, e.timeStamp)
       )

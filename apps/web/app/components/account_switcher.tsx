@@ -55,21 +55,23 @@ function useRows() {
 const NARROW = '(max-width: 767px)'
 const keyOf = (row: SwitcherRow) => JSON.stringify([row.origin, row.username, row.local])
 
+export function useActiveSwitcherRow() {
+  const model = useRows()
+  const group = model.groups.find(g => g.rows.some(r => r.active))
+  return { group, row: group?.rows.find(r => r.active), otherBadge: model.otherBadge }
+}
+
 export function AccountSwitcherTile() {
   const account = useAccount()
-  const model = useRows()
+  const { group, row, otherBadge } = useActiveSwitcherRow()
   const label = useNameLabels()
-  const group = model.groups.find(g => g.rows.some(r => r.active))
-  const row = group?.rows.find(r => r.active)
   if (!row || !group) return <RailInstance />
   const acting = label.line(
     'Switch account',
     () =>
       labelWith`Acting as ${label(accountLabel(row.display))} on ${label(instanceName(group.name))} (${label(instanceAddress(group.host))}).`
   )
-  const title = model.otherBadge
-    ? labelWith`${acting} ${model.otherBadge} mentions on other accounts`
-    : acting
+  const title = otherBadge ? labelWith`${acting} ${otherBadge} mentions on other accounts` : acting
   return (
     <div className="w-16">
       <CardButton
@@ -87,7 +89,7 @@ export function AccountSwitcherTile() {
           <span className="absolute -right-2 -bottom-1">
             <InstanceTag origin={group.origin} name={group.name} />
           </span>
-          {model.otherBadge > 0 && (
+          {otherBadge > 0 && (
             <Inset
               as="span"
               pad="2xs"
@@ -95,7 +97,7 @@ export function AccountSwitcherTile() {
               look="rounded-full bg-danger text-3xs font-bold text-on-danger"
               place="absolute -left-2 -top-1"
             >
-              {model.otherBadge}
+              {otherBadge}
             </Inset>
           )}
         </span>

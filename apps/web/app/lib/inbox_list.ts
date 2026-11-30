@@ -36,7 +36,7 @@ export interface InboxLoads {
   // Fetches every source's first page again and merges it in front of what is loaded.
   reload(): void
   loadMore(): void
-  open(entry: InboxEntry, onClose?: (jumped: boolean) => void): void
+  open(entry: InboxEntry, onClose?: (jumped: boolean) => void): void | Promise<void>
   read(entry: InboxEntry): void
   readAll(): void
   // Until when a lower badge count is this list's own doing.
@@ -170,7 +170,7 @@ export const inboxLoads = (
         void adapter.markRead(entry).catch(reload)
       }
       onClose?.(true)
-      void adapter.open(entry)
+      return adapter.open(entry)
     },
     read: entry => {
       const adapter = adapterOf(entry.adapter)
