@@ -84,7 +84,8 @@ describe('link preview images', () => {
     expect(html.includes('<img')).toBe(false)
   })
 
-  test('a lone GIF link shows only the GIF, with its badge', () => {
+  test('a site with GIFs enabled shows a lone GIF link with its badge', () => {
+    Object.assign(initial, { settings: { ...initial.settings, gifs: true } })
     const url = 'https://media.example/cat.gif'
     const gif = {
       ...embed('/api/messages/5/embeds/0/image?v=0123456789abcdef'),
@@ -103,6 +104,14 @@ describe('link preview images', () => {
     )
     expect(said).toContain('look')
     expect(said).toContain('data-picture-link="gif"')
+
+    Object.assign(initial, { settings: { ...initial.settings, gifs: false } })
+    const disabled = renderToStaticMarkup(
+      <MarkdownMessage message={msg(5, { content: url, embeds: [gif] })} />
+    )
+    expect(disabled).toContain(`>${url}<`)
+    expect(disabled).not.toContain('data-picture-link')
+    expect(disabled).not.toContain('/embeds/0/image')
   })
 
   const file = (filename: string): MessageMedia => ({
