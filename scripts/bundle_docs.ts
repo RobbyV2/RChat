@@ -3,16 +3,14 @@
 // or `--built` reuses docs/dist. Compressed copies stay out: the apps carry the plain files.
 
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { bundled } from '../docs/scripts/finish'
 
 const root = join(import.meta.dir, '..')
 
 export const skipped = (env: Record<string, string | undefined>) =>
   env.DOCS_BUILD?.trim().toLowerCase() === 'off'
-
-// Whether a file of the built site goes into the app.
-export const bundled = (path: string) => !/\.(gz|br)$/.test(path)
 
 export function bundleDocs(
   args = process.argv.slice(2),
@@ -22,19 +20,27 @@ export function bundleDocs(
   const site = join(root, 'docs/dist')
   if (skipped(env)) return 'skipped'
   if (!existsSync(out)) throw new Error('apps/web/out is missing: build the static app first')
-  if (!args.includes('--built')) {
-    const built = spawnSync('bun', ['run', 'build:docs'], {
-      cwd: root,
-      stdio: 'inherit',
-      env: { ...env, PUBLIC_URL: '' },
-    })
-    if (built.status !== 0) throw new Error('bun run build:docs failed')
+  const stage = mkdtempSync(join(out, '.docs-'))
+  try {
+    if (args.includes('--built')) {
+      if (!existsSync(join(site, 'index.html'))) throw new Error('docs/dist holds no built site')
+      cpSync(site, stage, { recursive: true, filter: bundled })
+    } else {
+      const built = spawnSync('bun', ['run', 'build:docs'], {
+        cwd: root,
+        stdio: 'inherit',
+        env: { ...env, PUBLIC_URL: '', RCHAT_BUNDLED_DOCS_DIR: stage },
+      })
+      if (built.status !== 0 || !existsSync(join(stage, 'index.html')))
+        throw new Error('bun run build:docs failed')
+    }
+    const target = join(out, 'docs')
+    rmSync(target, { recursive: true, force: true })
+    renameSync(stage, target)
+    return 'bundled'
+  } finally {
+    rmSync(stage, { recursive: true, force: true })
   }
-  if (!existsSync(join(site, 'index.html'))) throw new Error('docs/dist holds no built site')
-  const target = join(out, 'docs')
-  rmSync(target, { recursive: true, force: true })
-  cpSync(site, target, { recursive: true, filter: bundled })
-  return 'bundled'
 }
 
 if (import.meta.main) console.log(`Docs ${bundleDocs()}.`)

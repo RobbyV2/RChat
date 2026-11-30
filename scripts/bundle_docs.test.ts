@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bundled, skipped } from './bundle_docs'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
+import { bundled, finish, scriptHash } from '../docs/scripts/finish'
+import { skipped } from './bundle_docs'
 
 const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
@@ -17,6 +20,29 @@ describe('docs in the static app', () => {
     expect(bundled('/x/docs/dist/_astro/page.js')).toBe(true)
     expect(bundled('/x/docs/dist/index.html.gz')).toBe(false)
     expect(bundled('/x/docs/dist/index.html.br')).toBe(false)
+  })
+
+  test('hosted and bundled docs keep the same page and script hashes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rchat-bundled-docs-'))
+    try {
+      const script = 'let a = 1'
+      const html = `<script>${script}</script>${'page '.repeat(300)}`
+      const page = join(dir, 'index.html')
+      const hashes = join(dir, 'script-hashes.txt')
+      writeFileSync(page, html)
+      finish(dir)
+      expect(readFileSync(hashes, 'utf8')).toBe(`${scriptHash(script)}\n`)
+      expect(brotliDecompressSync(readFileSync(`${page}.br`)).toString()).toBe(html)
+      expect(gunzipSync(readFileSync(`${page}.gz`)).toString()).toBe(html)
+
+      finish(dir, { precompress: false })
+      expect(readFileSync(page, 'utf8')).toBe(html)
+      expect(readFileSync(hashes, 'utf8')).toBe(`${scriptHash(script)}\n`)
+      expect(existsSync(`${page}.br`)).toBe(false)
+      expect(existsSync(`${page}.gz`)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test('the client build and the app builds bundle them', () => {

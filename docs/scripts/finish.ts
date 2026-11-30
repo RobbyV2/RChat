@@ -3,7 +3,7 @@
 // gzip and brotli copies of its text files, which the instance sends to browsers that take them.
 
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 
@@ -37,14 +37,18 @@ const files = (dir: string): string[] =>
 export const COMPRESSED = /\.(html|js|mjs|css|json|svg|txt|xml)$/
 const SMALLEST = 1024
 
-export function finish(dist = join(import.meta.dir, '..', 'dist')) {
+export const bundled = (path: string) => !/\.(gz|br)$/.test(path)
+
+export function finish(dist = join(import.meta.dir, '..', 'dist'), { precompress = true } = {}) {
   const hashes = new Set<string>()
   for (const path of files(dist)) {
+    if (!precompress && !bundled(path)) unlinkSync(path)
     if (path.endsWith('.html'))
       for (const script of inlineScripts(readFileSync(path, 'utf8'))) hashes.add(scriptHash(script))
   }
   const sorted = [...hashes].sort()
   writeFileSync(join(dist, 'script-hashes.txt'), sorted.map(h => `${h}\n`).join(''))
+  if (!precompress) return sorted
   for (const path of files(dist)) {
     if (!COMPRESSED.test(path)) continue
     const data = readFileSync(path)
@@ -58,4 +62,7 @@ export function finish(dist = join(import.meta.dir, '..', 'dist')) {
   return sorted
 }
 
-if (import.meta.main) finish()
+if (import.meta.main) {
+  const appDir = process.env.RCHAT_BUNDLED_DOCS_DIR
+  finish(appDir || undefined, { precompress: !appDir })
+}

@@ -1,5 +1,6 @@
 import { sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import process from 'node:process'
+import { fileURLToPath, URL } from 'node:url'
 import { build } from 'bun'
 import { satteri } from '@astrojs/markdown-satteri'
 import starlight from '@astrojs/starlight'
@@ -35,6 +36,7 @@ const liveBrowser = {
 export default defineConfig({
   site,
   base: '/docs',
+  outDir: process.env.RCHAT_BUNDLED_DOCS_DIR || './dist',
   image: { service: passthroughImageService() },
   build: { inlineStylesheets: 'never', concurrency: 4 },
   devToolbar: { enabled: false },
