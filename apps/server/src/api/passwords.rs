@@ -1,3 +1,5 @@
+pub(crate) mod codes;
+
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -60,10 +62,13 @@ pub enum PasswordKind {
 /// An invite link: its code and the path of the link on this instance.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct InviteLinkInfo {
-    /// The code. It is the whole link: whoever has it can join while it works.
+    /// The invite code, or the server name for its name link.
     #[schema(example = "k7m2p9xq4tzr")]
     pub code: String,
-    /// The path of the link on this instance, `/i/{code}/`.
+    /// True when the server managers chose the code.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom: bool,
+    /// The path of the link, `/i/{code}/` or `/invite/{name}/` for a name link.
     #[schema(example = "/i/k7m2p9xq4tzr/")]
     pub path: String,
 }
@@ -71,6 +76,7 @@ pub struct InviteLinkInfo {
 impl InviteLinkInfo {
     pub fn of(code: String) -> InviteLinkInfo {
         InviteLinkInfo {
+            custom: false,
             path: format!("/i/{code}/"),
             code,
         }
@@ -85,7 +91,10 @@ pub fn new_code() -> String {
 /// `raw` as an invite code, trimmed and in lowercase; `None` when it can't be one.
 pub fn clean_code(raw: &str) -> Option<String> {
     let code = raw.trim().to_lowercase();
-    ((6..=32).contains(&code.len()) && code.bytes().all(|b| ALPHABET.contains(&b))).then_some(code)
+    if (6..=32).contains(&code.len()) && code.bytes().all(|b| ALPHABET.contains(&b)) {
+        return Some(code);
+    }
+    rchat_place::invites::custom_code(&code).ok()
 }
 
 /// `live` passwords let new people join; `expired`, `used_up` and `revoked` ones no longer do.
@@ -885,27 +894,66 @@ pub(crate) async fn joined_with(
         .transpose()
 }
 
-/// The live invite link of `server`, if it has one.
-pub(crate) async fn standing_code(db: &Db, server: &str) -> Result<Option<String>, ApiError> {
-    Ok(sqlx::query("SELECT code FROM server_passwords WHERE server = $1 AND code IS NOT NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1")
-        .bind(server)
-        .fetch_optional(db)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()?)
+const CUSTOM_LABEL: &str = "Custom code";
+
+fn name_link(name: &str) -> InviteLinkInfo {
+    const PATH_NAME: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_');
+    let encoded = percent_encoding::utf8_percent_encode(name, PATH_NAME);
+    InviteLinkInfo {
+        code: name.to_owned(),
+        custom: false,
+        path: format!("/invite/{encoded}/"),
+    }
 }
 
-/// A new invite link for a server, its keys worked out before any lock is taken.
+fn code_taken() -> ApiError {
+    ApiError::conflict(StatusCode::CONFLICT, "That code is taken")
+}
+
+async fn standing_link_on(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    mode: JoinMode,
+) -> Result<Option<InviteLinkInfo>, ApiError> {
+    if mode == JoinMode::Closed {
+        return Ok(None);
+    }
+    let row: Option<(String, Option<String>)> = sqlx::query_as("SELECT code,label FROM server_passwords WHERE server=$1 AND code IS NOT NULL AND revoked_at IS NULL ORDER BY id DESC LIMIT 1")
+        .bind(server).fetch_optional(conn).await?;
+    Ok(match row {
+        Some((code, label)) => Some(InviteLinkInfo {
+            custom: label.as_deref() == Some(CUSTOM_LABEL),
+            ..InviteLinkInfo::of(code)
+        }),
+        None if mode == JoinMode::Name => Some(name_link(server)),
+        None => None,
+    })
+}
+
+/// A new invite link for a server, with its two lookup keys.
 pub(crate) struct NewLink {
     code: String,
     lookup: String,
     found_by: String,
+    custom: bool,
 }
 
 impl NewLink {
     pub(crate) async fn make(db: &Db, server: &str) -> Result<NewLink, ApiError> {
-        let code = new_code();
+        Self::with_code(db, server, new_code(), false).await
+    }
+
+    async fn with_code(
+        db: &Db,
+        server: &str,
+        code: String,
+        custom: bool,
+    ) -> Result<Self, ApiError> {
         Ok(NewLink {
+            custom,
             lookup: password_lookup(db, server, &code).await?,
             found_by: code_lookup(db, &code).await?,
             code,
@@ -913,12 +961,48 @@ impl NewLink {
     }
 
     pub(crate) fn info(&self) -> InviteLinkInfo {
-        InviteLinkInfo::of(self.code.clone())
+        InviteLinkInfo {
+            custom: self.custom,
+            ..InviteLinkInfo::of(self.code.clone())
+        }
     }
 
     /// Stores it as the invite link of `server`, within the caps of live and stored passwords.
     /// `None` when they are reached.
     pub(crate) async fn insert(
+        &mut self,
+        db: &Db,
+        conn: &mut sqlx::AnyConnection,
+        limits: &crate::limits::Limits,
+        server: &str,
+        created_by: Option<&str>,
+        t: i64,
+    ) -> Result<Option<i64>, ApiError> {
+        for attempt in 0..2 {
+            if let Some(id) = self.try_insert(conn, limits, server, created_by, t).await? {
+                return Ok(Some(id));
+            }
+            let collided = sqlx::query(
+                "SELECT 1 FROM server_passwords WHERE code_lookup=$1 OR (server=$2 AND lookup=$3)",
+            )
+            .bind(&self.found_by)
+            .bind(server)
+            .bind(&self.lookup)
+            .fetch_optional(&mut *conn)
+            .await?
+            .is_some();
+            if !collided {
+                return Ok(None);
+            }
+            if self.custom || attempt == 1 {
+                return Err(code_taken());
+            }
+            *self = Self::make(db, server).await?;
+        }
+        unreachable!("both insert attempts return")
+    }
+
+    async fn try_insert(
         &self,
         conn: &mut sqlx::AnyConnection,
         limits: &crate::limits::Limits,
@@ -926,7 +1010,7 @@ impl NewLink {
         created_by: Option<&str>,
         t: i64,
     ) -> Result<Option<i64>, ApiError> {
-        Ok(sqlx::query("INSERT INTO server_passwords(server, hash, lookup, created_by, created_at, code, code_lookup) SELECT $1, $2, $3, $4, $5, $6, $7 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $5) AND (max_uses IS NULL OR uses < max_uses)) < $8 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $9 RETURNING id")
+        Ok(sqlx::query("INSERT INTO server_passwords(server, hash, lookup, created_by, created_at, code, code_lookup, label) SELECT $1, $2, $3, $4, $5, $6, $7, $10 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $5) AND (max_uses IS NULL OR uses < max_uses)) < $8 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $9 ON CONFLICT DO NOTHING RETURNING id")
             .bind(server)
             .bind(NO_EXTRA_HASH)
             .bind(&self.lookup)
@@ -936,6 +1020,7 @@ impl NewLink {
             .bind(&self.found_by)
             .bind(limits.server_invites_live)
             .bind(limits.server_invites_stored)
+            .bind(self.custom.then_some(CUSTOM_LABEL))
             .fetch_optional(&mut *conn)
             .await?
             .map(|r| r.try_get(0))
@@ -982,7 +1067,7 @@ async fn end_standing(
 /// Get the invite link
 ///
 /// Returns the server's invite link, which any member may share: its code and the path of the
-/// link (`/i/{code}/`), or `null` when the server has none. A server people join with an invite
+/// link (`/i/{code}/`, or `/invite/{name}/` for a name server with no code), or `null` when the server has none. A server people join with an invite
 /// gets one when it is made, unless it was made without; its managers replace or remove it with
 /// `POST` and `DELETE` on this path. Requires a bearer token and membership. General rate-limit
 /// bucket.
@@ -1007,18 +1092,19 @@ pub(crate) async fn get_standing_invite(
 ) -> Result<Json<Option<InviteLinkInfo>>, ApiError> {
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
     access.require_member()?;
+    if super::servers::is_builtin(&state.db, access.name()).await {
+        return Ok(Json(None));
+    }
+    let mut conn = state.db.acquire().await?;
     Ok(Json(
-        standing_code(&state.db, access.name())
-            .await?
-            .map(InviteLinkInfo::of),
+        standing_link_on(&mut conn, access.name(), access.lite().join_mode).await?,
     ))
 }
 
 /// Make a new invite link
 ///
 /// Gives the server a new invite link and revokes the one before: whoever joined with the old
-/// one stays, and the guest grants it gave end. A closed server opens to invites. Only for
-/// servers people join with an invite or a password. Requires the Manage invites permission. Not
+/// one stays, and the guest grants it gave end. A closed server opens to invites. A name server may also have a link. Requires the Manage invites permission. Not
 /// available on the rchat server. Emits `server_updated` to the server. Strict and general
 /// rate-limit buckets. New invite links count with new server passwords as rare requests: at
 /// most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per
@@ -1045,14 +1131,8 @@ pub(crate) async fn make_standing_invite(
 ) -> Result<Json<InviteLinkInfo>, ApiError> {
     let access = manage(&state, &user, &name).await?;
     rare::check(&state, Rare::ServerPassword, Some(&user))?;
-    if !access.lite().has_password {
-        return Err(ApiError::invalid(
-            "Anyone can join this server by its name",
-            "join_mode",
-        ));
-    }
     let db = &state.db;
-    let link = NewLink::make(db, access.name()).await?;
+    let mut link = NewLink::make(db, access.name()).await?;
     rare::take(&state, Rare::ServerPassword, Some(&user))?;
     let actor = access
         .grant::<grants::ManageInvites>(db)
@@ -1066,6 +1146,7 @@ pub(crate) async fn make_standing_invite(
     end_standing(&mut tx, access.name(), &actor, t).await?;
     let Some(id) = link
         .insert(
+            db,
             &mut tx,
             &state.limits,
             access.name(),
@@ -1331,24 +1412,112 @@ pub(crate) async fn invited_by(
     Ok(out)
 }
 
-/// Revokes every extra password of `server` and ends the guest grants issued through them
-/// (the server became public, or its lowercase name changed).
-pub(crate) async fn revoke_all(
+/// Stop the passwords that do not carry into the new join mode. A name server can keep a
+/// custom server link, while closing ends every link.
+pub(crate) async fn revoke_for_mode(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     server: &str,
+    keep_custom: bool,
 ) -> Result<(), ApiError> {
-    sqlx::query(
-        "UPDATE server_passwords SET revoked_at = $1 WHERE server = $2 AND revoked_at IS NULL",
-    )
-    .bind(now())
-    .bind(server)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query("DELETE FROM guest_grants WHERE server = $1 AND password_id IS NOT NULL")
-        .bind(server)
-        .execute(&mut **tx)
-        .await?;
+    sqlx::query("UPDATE server_passwords SET revoked_at=$1 WHERE server=$2 AND revoked_at IS NULL AND ($3=0 OR code IS NULL OR COALESCE(label,'') <> $4)")
+        .bind(now()).bind(server).bind(i64::from(keep_custom)).bind(CUSTOM_LABEL).execute(&mut **tx).await?;
+    clear_revoked_grants(tx, server).await
+}
+
+async fn clear_revoked_grants(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM guest_grants WHERE server=$1 AND password_id IN (SELECT id FROM server_passwords WHERE server=$1 AND revoked_at IS NOT NULL)")
+        .bind(server).execute(conn).await?;
     Ok(())
+}
+
+/// Compute Argon2 keys before taking the server write lock. Rows created concurrently are
+/// picked up under the lock; revocation between reading a row and renaming never restores it.
+pub(crate) struct RenameLinks {
+    known: HashMap<i64, String>,
+    salt: [u8; 16],
+}
+
+const STORED_CODES: &str = "SELECT id, code, link_code, link_code_sealed FROM server_passwords WHERE server=$1 AND revoked_at IS NULL AND (code IS NOT NULL OR link_code <> '' OR link_code_sealed IS NOT NULL)";
+
+async fn renamed_lookup(
+    db: &Db,
+    conn: &mut sqlx::AnyConnection,
+    salt: [u8; 16],
+    row: &sqlx::any::AnyRow,
+) -> Result<String, ApiError> {
+    let code: Option<String> = row.try_get(1)?;
+    let id: i64 = row.try_get(0)?;
+    let member_code;
+    let source = match code.as_deref() {
+        Some(value) => value,
+        None => {
+            member_code = crate::crypt::secrets::open_or_on(
+                &crate::db::ring(db),
+                conn,
+                crate::crypt::secrets::LINK_TABLE,
+                crate::crypt::secrets::LINK_COLUMN,
+                &id.to_string(),
+                row.try_get(3)?,
+                row.try_get(2)?,
+            )
+            .await
+            .map_err(ApiError::internal)?;
+            &member_code
+        }
+    };
+    crate::api::auth::derive_key(source, salt).await
+}
+
+impl RenameLinks {
+    pub(crate) async fn prepare(db: &Db, old: &str, new_name: &str) -> Result<Self, ApiError> {
+        let salt = super::access::password_salt(db, new_name).await?;
+        let mut known = HashMap::new();
+        let mut conn = db.acquire().await?;
+        for row in sqlx::query(STORED_CODES)
+            .bind(old)
+            .fetch_all(&mut *conn)
+            .await?
+        {
+            known.insert(
+                row.try_get(0)?,
+                renamed_lookup(db, &mut conn, salt, &row).await?,
+            );
+        }
+        Ok(Self { known, salt })
+    }
+
+    pub(crate) async fn apply(
+        mut self,
+        db: &Db,
+        conn: &mut sqlx::AnyConnection,
+        name: &str,
+    ) -> Result<(), ApiError> {
+        sqlx::query("UPDATE server_passwords SET revoked_at=$1 WHERE server=$2 AND revoked_at IS NULL AND code IS NULL AND link_code='' AND link_code_sealed IS NULL")
+            .bind(now()).bind(name).execute(&mut *conn).await?;
+        for row in sqlx::query(STORED_CODES)
+            .bind(name)
+            .fetch_all(&mut *conn)
+            .await?
+        {
+            let id: i64 = row.try_get(0)?;
+            let lookup = match self.known.remove(&id) {
+                Some(value) => value,
+                None => renamed_lookup(db, conn, self.salt, &row).await?,
+            };
+            sqlx::query("UPDATE server_passwords SET lookup='retired:' || CAST(id AS TEXT) WHERE server=$1 AND lookup=$2 AND id<>$3 AND revoked_at IS NOT NULL")
+                .bind(name).bind(&lookup).bind(id).execute(&mut *conn).await?;
+            sqlx::query("UPDATE server_passwords SET lookup=$1 WHERE server=$2 AND id=$3")
+                .bind(&lookup)
+                .bind(name)
+                .bind(id)
+                .execute(&mut *conn)
+                .await?;
+        }
+        clear_revoked_grants(conn, name).await
+    }
 }
 
 /// The extra password each of `names` joined `server` with, when it is still listed.

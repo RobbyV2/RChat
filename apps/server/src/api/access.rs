@@ -289,13 +289,17 @@ async fn check_password(given: &str, hash: Option<&str>) -> Result<bool, ApiErro
 /// of HMAC-SHA256 under the instance pepper of the lowercase server name, hex-encoded. A
 /// matching row is the proof of the password. Works the same for names that do not exist.
 pub async fn password_lookup(db: &Db, server: &str, password: &str) -> Result<String, ApiError> {
+    derive_key(password, password_salt(db, server).await?).await
+}
+
+pub(super) async fn password_salt(db: &Db, server: &str) -> Result<[u8; 16], ApiError> {
     let pepper = crate::db::pepper(db).await?;
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&pepper)
         .map_err(|e| ApiError::from(anyhow::anyhow!(e)))?;
     mac.update(server.to_lowercase().as_bytes());
     let mut salt = [0u8; 16];
     salt.copy_from_slice(&mac.finalize().into_bytes()[..16]);
-    derive_key(password, salt).await
+    Ok(salt)
 }
 
 /// The instance-wide key of an invite code: HMAC-SHA256 of the code under the instance pepper,

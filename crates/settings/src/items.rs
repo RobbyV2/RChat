@@ -166,6 +166,8 @@ settings! {
     P2P_ATTACHMENTS: Switch = switch(true).live("p2p_attachments");
     SERVER_CREATION: Choice = choice(&["everyone", "nobody", "some"], "everyone").live("server_creation");
     SERVER_CREATORS: Form = names().live("server_creators").private();
+    FEATURE_VANITY_LINKS: Switch = switch(true).live("vanity_links");
+    VANITY_CODES_BLOCKED: Form = names().live("vanity_codes_blocked").private();
     SERVER_JOINING: Choice = choice(&["everyone", "invites", "nobody"], "everyone").live("server_joining");
     SERVER_SEARCH: Switch = switch(true).live("server_search");
     PUBLIC_READING: Switch = switch(true).live("public_reading");

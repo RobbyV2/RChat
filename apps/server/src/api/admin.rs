@@ -298,6 +298,10 @@ pub struct SettingsPatch {
     widgets: Option<bool>,
     /// Sending from widgets, and Quick join.
     widget_chat: Option<bool>,
+    /// Server managers may choose a custom code for their server link.
+    vanity_links: Option<bool>,
+    /// Custom invite codes unavailable to server managers, with optional trailing *.
+    vanity_codes_blocked: Option<Vec<String>>,
     /// Site permission for servers to opt in to guest chat.
     guest_chat_enabled: Option<bool>,
     /// Site permission for servers to opt in to guest voice.
@@ -517,6 +521,8 @@ pub(crate) async fn patch_settings(
         instance_reports,
         widgets,
         widget_chat,
+        vanity_links,
+        vanity_codes_blocked,
         guest_chat_enabled,
         guest_voice_enabled,
         widget_read_links,
@@ -630,6 +636,24 @@ pub(crate) async fn patch_settings(
         }
         None => None,
     };
+    let blocked_codes = vanity_codes_blocked
+        .map(|entries| {
+            let key = "vanity_codes_blocked";
+            if entries
+                .iter()
+                .any(|entry| entry.trim().is_empty() || entry.contains(','))
+            {
+                return Err(ApiError::invalid(
+                    "Enter one invite code or prefix per entry",
+                    key,
+                ));
+            }
+            Control::find(key)
+                .ok_or_else(not_found)?
+                .parse(&entries.join(","))
+                .map_err(|why| ApiError::invalid(why, key))
+        })
+        .transpose()?;
     let defaults = match default_servers {
         Some(entries) => {
             let stored = match entries
@@ -662,6 +686,7 @@ pub(crate) async fn patch_settings(
         Feature::InstanceReports => instance_reports,
         Feature::Widgets => widgets,
         Feature::WidgetChat => widget_chat,
+        Feature::VanityLinks => vanity_links,
         Feature::GuestChat => guest_chat_enabled,
         Feature::GuestVoice => guest_voice_enabled,
         Feature::WidgetReadLinks => widget_read_links,
@@ -713,6 +738,7 @@ pub(crate) async fn patch_settings(
         .chain(registration.map(|r| (Registration::KEY, r.as_str().to_string())))
         .chain(upload_expiry_max_days.map(|d| (upload_expiry::CAP_KEY, d.to_string())))
         .chain(server_creation.map(|c| (ServerCreation::KEY, c.as_str().to_string())))
+        .chain(blocked_codes.map(|list| ("vanity_codes_blocked", list)))
         .chain(creators.map(|list| (SERVER_CREATORS, list)))
         .chain(defaults.map(|list| (DEFAULT_SERVERS, list)))
         .chain(server_joining.map(|j| (ServerJoining::KEY, j.as_str().to_string())))

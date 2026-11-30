@@ -148,7 +148,7 @@ pub struct CreatedServer {
     /// The server (its fields appear at the top level).
     #[serde(flatten)]
     pub server: ServerDetail,
-    /// The invite link of a new `invite` server, unless `standing_link` was `false`; `null`
+    /// The invite link of a new `invite` or `password` server, unless `standing_link` was `false`; `null`
     /// otherwise.
     pub invite: Option<crate::api::passwords::InviteLinkInfo>,
 }
@@ -2331,15 +2331,14 @@ async fn check_new_server(
         return Err(ApiError::invalid(LISTED_BY_NAME, "listed"));
     }
     let standing = match (mode, standing_link) {
-        (JoinMode::Invite, Some(made)) => made,
-        (JoinMode::Invite, None) => true,
-        (JoinMode::Name | JoinMode::Password | JoinMode::Closed, Some(true)) => {
+        (JoinMode::Invite | JoinMode::Password, made) => made.unwrap_or(true),
+        (JoinMode::Name | JoinMode::Closed, Some(true)) => {
             return Err(ApiError::invalid(
-                "Only invite servers have an invite link",
+                "Only invite and password servers start with a standing link",
                 "standing_link",
             ));
         }
-        (JoinMode::Name | JoinMode::Password | JoinMode::Closed, _) => false,
+        (JoinMode::Name | JoinMode::Closed, _) => false,
     };
     if let Some(choice) = upload_expiry {
         let cap = Settings::cached(db).await.upload_expiry_max_days;
@@ -2422,7 +2421,7 @@ async fn found_server(
     let expiry_by = upload_expiry
         .filter(|choice| crate::api::upload_expiry::extends(choice.ttl(0)))
         .map(|_| member);
-    let link = match standing {
+    let mut link = match standing {
         true => Some(crate::api::passwords::NewLink::make(&state.db, &key).await?),
         false => None,
     };
@@ -2468,8 +2467,8 @@ async fn found_server(
             .execute(&mut *tx)
             .await?;
     }
-    if let Some(link) = &link {
-        link.insert(&mut tx, &state.limits, &key, Some(member), t)
+    if let Some(link) = &mut link {
+        link.insert(&state.db, &mut tx, &state.limits, &key, Some(member), t)
             .await?;
     }
     if let Founder::Owner { owner, by } = founder {
@@ -3864,6 +3863,11 @@ pub(crate) async fn update_server(
         Some(_) => access.has_permanent_password(&state.db).await?,
         None => false,
     };
+    let rename_links = if key != new_key && !closing {
+        Some(crate::api::passwords::RenameLinks::prepare(&state.db, &key, &new_key).await?)
+    } else {
+        None
+    };
     let mut tx = state.db.begin().await?;
     rename_live(&mut tx, &key, &new_key, &display, password_hash.as_ref()).await?;
     if new_key != key {
@@ -3959,8 +3963,11 @@ pub(crate) async fn update_server(
             .await?;
     }
     let passwords_revoked = public_now || closing || new_key != key;
-    if passwords_revoked {
-        crate::api::passwords::revoke_all(&mut tx, &new_key).await?;
+    if public_now || closing {
+        crate::api::passwords::revoke_for_mode(&mut tx, &new_key, !closing).await?;
+    }
+    if let Some(links) = rename_links {
+        links.apply(&state.db, &mut tx, &new_key).await?;
     }
     let join_mode = match mode_after {
         Some(mode) => mode,
@@ -10533,6 +10540,153 @@ mod tests {
             )
             .await,
             0
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn custom_codes_follow_their_server_and_reservations() {
+        use crate::api::passwords::{
+            codes::{admin_set_invite_code, remove_invite_code, set_invite_code},
+            create_password, get_standing_invite,
+        };
+        use crate::api::test_util::site_sets;
+        let (state, path) = temp_state("custom_invites").await;
+        for name in ["alice", "bob", "root"] {
+            add_user(&state.db, name, name).await;
+        }
+        let _ = make_server(&state, "club").await.expect("club");
+        let _ = make_server(&state, "other").await.expect("other");
+        let code_body = |code: &str| {
+            Json(serde_json::from_value(serde_json::json!({"code":code})).expect("body"))
+        };
+        let set = |name: &str, who: &str, code: &str| {
+            set_invite_code(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                Path(name.into()),
+                code_body(code),
+            )
+        };
+        let shown = |name: &str| {
+            get_standing_invite(
+                State(state.clone()),
+                Authed(mem_user("alice", false)),
+                Path(name.into()),
+            )
+        };
+        let card = |code: &str| {
+            get_invite_code(
+                State(state.clone()),
+                MaybeAuthed(None),
+                HeaderMap::new(),
+                Path(code.into()),
+            )
+        };
+        assert_eq!(
+            shown("club")
+                .await
+                .expect("default")
+                .0
+                .expect("name link")
+                .path,
+            "/invite/club/"
+        );
+        assert_eq!(
+            status(set("club", "bob", "friends").await),
+            Some(StatusCode::FORBIDDEN)
+        );
+        for raw in ["bad--code", "support", "aa"] {
+            let err = set("club", "alice", raw).await.expect_err("format");
+            assert_eq!(err.status(), StatusCode::BAD_REQUEST);
+        }
+        site_sets(
+            &state,
+            serde_json::json!({"vanity_codes_blocked":["staff*","reserved-word"]}),
+        )
+        .await;
+        for code in ["staff", "staff-two", "reserved-word"] {
+            assert_eq!(
+                status(set("club", "alice", code).await),
+                Some(StatusCode::CONFLICT)
+            );
+        }
+        let first = set("club", "alice", "  GTA-Modding  ")
+            .await
+            .expect("custom")
+            .0;
+        assert!(first.custom);
+        assert_eq!(first.path, "/i/gta-modding/");
+        assert_eq!(
+            card("gta-modding").await.expect("card").0.server.name,
+            "club"
+        );
+        let _ = set("club", "alice", "coffee-2").await.expect("replace");
+        assert_eq!(
+            status(card("gta-modding").await),
+            Some(StatusCode::NOT_FOUND)
+        );
+        assert_eq!(
+            status(set("other", "alice", "gta-modding").await),
+            Some(StatusCode::CONFLICT)
+        );
+        let _ = set("club", "alice", "gta-modding")
+            .await
+            .expect("own old code");
+        // A regular member link also keeps its code when the server is renamed.
+        let member_link = create_password(
+            State(state.clone()),
+            Authed(mem_user("alice", false)),
+            Path("club".into()),
+            Json(serde_json::from_value(serde_json::json!({"kind":"link"})).expect("body")),
+        )
+        .await
+        .expect("member link")
+        .0
+        .password;
+        rename(&state, "club", "old-club").await.expect("rename");
+        for code in ["gta-modding", &member_link] {
+            assert_eq!(
+                card(code).await.expect("renamed card").0.server.name,
+                "old-club"
+            );
+        }
+        let normal = remove_invite_code(
+            State(state.clone()),
+            Authed(mem_user("alice", false)),
+            Path("old-club".into()),
+        )
+        .await
+        .expect("reset")
+        .0;
+        assert_eq!(normal.path, "/invite/old-club/");
+        assert!(!normal.custom);
+        let special = admin_set_invite_code(
+            State(state.clone()),
+            Authed(mem_user("root", true)),
+            Path("other".into()),
+            code_body("staff-club"),
+        )
+        .await
+        .expect("reserved assignment")
+        .0;
+        assert_eq!(special.code, "staff-club");
+        assert_eq!(
+            count(
+                &state.db,
+                "SELECT COUNT(*) FROM instance_audit WHERE action='staff.invite_code'"
+            )
+            .await,
+            1
+        );
+        site_sets(&state, serde_json::json!({"vanity_links":false})).await;
+        let disabled = set("other", "alice", "another-code")
+            .await
+            .expect_err("disabled");
+        assert_eq!(disabled.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            disabled.reason().and_then(|r| r.control.as_deref()),
+            Some("vanity_links")
         );
         done(state, path).await;
     }

@@ -2,6 +2,12 @@
 
 import type { ReactNode } from 'react'
 import { isHosted, type HostedServer, type P2pRoom } from '../lib/place/place'
+import { useLive } from '../lib/place/react'
+import { featureAt, isUnsupported } from '../lib/place/feature'
+import { joining } from '../lib/place/joining'
+import { copyText } from '../lib/clipboard'
+import { Button } from './controls'
+import { fieldCls } from './ui'
 import { BanList } from './ban_list'
 import { RolesSection } from './roles_section'
 import { ChannelsSection } from './channels_section'
@@ -28,11 +34,55 @@ function AccessSection({ place }: { place: SettingsPlace }) {
   )
 }
 
+function RoomServerLink({ place }: { place: P2pRoom }) {
+  const cap = featureAt(joining, place)
+  if (isUnsupported(cap)) return null
+  return <RoomLink place={place} state={cap} />
+}
+
+function RoomLink({
+  place,
+  state,
+}: {
+  place: P2pRoom
+  state: import('../lib/place/joining').Joining
+}) {
+  const view = useLive(state.state)
+  return (
+    <Stack gap="xs">
+      {view.link && (
+        <>
+          <label>
+            Server link
+            <input aria-label="Server link" className={fieldCls} readOnly value={view.link} />
+          </label>
+          <Button
+            onClick={() => {
+              if (view.link) void copyText(view.link, 'Copied', place.account)
+            }}
+          >
+            Copy link
+          </Button>
+        </>
+      )}
+      <label>
+        Custom code
+        <input aria-label="Custom code" className={fieldCls} disabled />
+      </label>
+      <p className="text-xs text-on-surface-variant">Custom codes need a hosted server.</p>
+    </Stack>
+  )
+}
+
 // The invites of a place, and on a hosted server its standing link or code.
 function InvitesSection({ place }: { place: SettingsPlace }) {
   return (
     <Stack gap="xl" data-invites-section>
-      {isHosted(place) && <HostedInviteLinks server={place.server} />}
+      {isHosted(place) ? (
+        <HostedInviteLinks server={place.server} />
+      ) : (
+        <RoomServerLink place={place} />
+      )}
       <InviteList place={place} />
     </Stack>
   )

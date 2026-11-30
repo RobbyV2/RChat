@@ -129,6 +129,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
         table,
         [
             ("password_login", "AUTH_PASSWORD_LOGIN", true),
+            ("vanity_links", "FEATURE_VANITY_LINKS", true),
             ("guests_enabled", "GUESTS_ENABLED", true),
             ("guest_chat_enabled", "GUEST_CHAT_ENABLED", false),
             ("guest_voice_enabled", "GUEST_VOICE_ENABLED", false),

@@ -24,6 +24,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   asset_uploads: true,
   p2p_attachments: true,
   guests_enabled: true,
+  vanity_links: true,
   guest_chat_enabled: true,
   guest_voice_enabled: true,
   outgoing_webhooks: true,

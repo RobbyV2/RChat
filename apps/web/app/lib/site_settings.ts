@@ -21,6 +21,7 @@ export interface SiteSettings {
   // A server that doesn't send it has P2P attachments on.
   p2p_attachments: boolean
   guests_enabled: boolean
+  vanity_links?: boolean
   // Absent on servers before webhooks: off.
   outgoing_webhooks?: boolean
   // The feature switches; siteSettings fills them in for older servers.
@@ -104,6 +105,7 @@ export type SiteSettingsPatch = Partial<Omit<SiteSettings, 'profanity_targets'>>
   // Lists only the site admin reads, in the config view: who "some" means for creating
   // servers (usernames and server:role entries), and the servers new accounts join.
   server_creators?: string[]
+  vanity_codes_blocked?: string[]
   default_servers?: string[]
   // The brand, which everyone reads in `Brand`.
   instance_name?: string

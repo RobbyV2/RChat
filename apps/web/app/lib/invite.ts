@@ -49,8 +49,8 @@ export const autoStep = (status: InviteStatus, guest: boolean): 'open' | 'stop' 
 
 export const invitePath = (server: string) => `/invite/${strictEncode(server)}/`
 
-// Invite codes use lowercase letters and digits that can't be mistaken for each other.
-const CODE = /^[2-9a-hjkmnp-z]{6,32}$/
+// Route syntax also admits custom codes. The issuer checks which codes can be assigned.
+const CODE = /^(?=.{3,32}$)[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 export const isCode = (raw: string) => CODE.test(raw)
 
@@ -75,8 +75,12 @@ export const shareLink = (
   link: InviteLinkInfo | null | undefined,
   origin: string
 ) => {
-  if (!sharedByCode(mode)) return inviteUrl(server, null, origin)
-  return link ? codeUrl(link.code, origin) : null
+  if (mode === 'closed') return null
+  if (link)
+    return link.path.startsWith('/invite/')
+      ? inviteUrl(server, null, origin)
+      : codeUrl(link.code, origin)
+  return sharedByCode(mode) ? null : inviteUrl(server, null, origin)
 }
 
 export const inviteUrl = (server: string, password: string | null | undefined, origin: string) => {

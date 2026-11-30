@@ -5,6 +5,7 @@ import type { FeatureItem } from './item'
 
 export const FEATURE_KEYS = [
   "password_login",
+  "vanity_links",
   "guests_enabled",
   "guest_chat_enabled",
   "guest_voice_enabled",
@@ -50,6 +51,7 @@ export type FeatureKey = (typeof FEATURE_KEYS)[number]
 // How each reads on an instance that sends no value for it.
 export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   password_login: true,
+  vanity_links: false,
   guests_enabled: true,
   guest_chat_enabled: false,
   guest_voice_enabled: false,
@@ -115,6 +117,25 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     group: "Accounts",
     place: null,
     keywords: ["login", "log in"],
+    p2p: "no",
+    p2pSite: false,
+  },
+  {
+    key: "vanity_links",
+    label: "Custom invite links",
+    subject: "Custom invite links",
+    many: true,
+    line: "Server managers can give their server link a custom code.",
+    off: null,
+    site: "FEATURE_VANITY_LINKS",
+    server: null,
+    channel: null,
+    parent: null,
+    dms: false,
+    textOnly: false,
+    group: "Servers",
+    place: null,
+    keywords: [],
     p2p: "no",
     p2pSite: false,
   },

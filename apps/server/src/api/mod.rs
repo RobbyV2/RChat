@@ -1646,6 +1646,9 @@ pub struct Settings {
     /// Sending from widgets, and Quick join.
     #[serde(default = "yes")]
     pub widget_chat: bool,
+    /// Server managers may choose a custom code for their server link.
+    #[serde(default = "yes")]
+    pub vanity_links: bool,
     /// Site permission for servers to opt in to guest chat.
     #[serde(default)]
     pub guest_chat_enabled: bool,
@@ -1918,6 +1921,7 @@ impl Settings {
         instance_reports: false,
         widgets: false,
         widget_chat: false,
+        vanity_links: false,
         guest_chat_enabled: false,
         guest_voice_enabled: false,
         widget_read_links: false,
@@ -2007,6 +2011,7 @@ impl Settings {
             instance_reports: feature(Feature::InstanceReports),
             widgets: feature(Feature::Widgets),
             widget_chat: feature(Feature::WidgetChat),
+            vanity_links: feature(Feature::VanityLinks),
             guest_chat_enabled: feature(Feature::GuestChat),
             guest_voice_enabled: feature(Feature::GuestVoice),
             widget_read_links: feature(Feature::WidgetReadLinks),
@@ -2108,6 +2113,7 @@ impl Settings {
             instance_reports,
             widgets,
             widget_chat,
+            vanity_links,
             guest_chat_enabled,
             guest_voice_enabled,
             widget_read_links,
@@ -2159,6 +2165,7 @@ impl Settings {
             "instance_reports" => instance_reports,
             "widgets" => widgets,
             "widget_chat" => widget_chat,
+            "vanity_links" => vanity_links,
             "guest_chat_enabled" => guest_chat_enabled,
             "guest_voice_enabled" => guest_voice_enabled,
             "widget_read_links" => widget_read_links,
@@ -2842,6 +2849,10 @@ fn api_routes(
             post(passwords::revoke_links_of),
         )
         .route(
+            "/servers/{name}/invite/code",
+            put(passwords::codes::set_invite_code).delete(passwords::codes::remove_invite_code),
+        )
+        .route(
             "/servers/{name}/invite",
             get(passwords::get_standing_invite).delete(passwords::delete_standing_invite),
         )
@@ -3152,6 +3163,10 @@ fn api_routes(
         .route("/admin/overview", get(admin::overview))
         .route("/admin/users", get(admin::list_users))
         .route("/admin/servers", get(admin::list_servers))
+        .route(
+            "/admin/servers/{name}/invite_code",
+            put(passwords::codes::admin_set_invite_code),
+        )
         .route("/admin/servers/{name}", delete(admin::delete_server))
         .route(
             "/admin/users/{username}",

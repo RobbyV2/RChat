@@ -71,6 +71,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         instance_reports: _,
         widgets: _,
         widget_chat: _,
+        vanity_links: _,
         guest_chat_enabled: _,
         guest_voice_enabled: _,
         widget_read_links: _,

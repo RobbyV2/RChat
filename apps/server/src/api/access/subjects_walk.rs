@@ -11,7 +11,6 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use sqlx::Row;
-use utoipa::OpenApi;
 
 use crate::api::access::subjects::checks_run;
 use crate::api::openapi::ApiDoc;
@@ -763,7 +762,8 @@ async fn set(db: &Db, key: &str, value: &str) {
     crate::api::Settings::forget(db);
 }
 
-/// Every walked route; the reports route once per recipient and target kind its body lists.
+/// Every walked route, including staff-only routes found in the client's full API document.
+/// The reports route is walked once per recipient and target kind its body lists.
 fn walked(doc: &Value) -> Vec<Route> {
     let skip = allowlisted();
     let mut out = Vec::new();
@@ -894,7 +894,7 @@ async fn lookups_answer_unrelated_and_missing_subjects_alike() {
     let state = state.with_limits(Arc::new(wide()));
     let db = state.db.clone();
     let (zed, missing) = world(&db).await;
-    let doc = serde_json::to_value(ApiDoc::openapi()).expect("doc");
+    let doc = serde_json::to_value(ApiDoc::full()).expect("doc");
     let routes = walked(&doc);
     assert!(routes.len() > 60, "{} routes walked", routes.len());
     let (base, server) = serve(&state).await;
@@ -1016,7 +1016,7 @@ async fn by_name_routes_in_your_own_server_answer_alike() {
         };
         sides.push((in_own(&zed), in_own(&missing)));
     }
-    let doc = serde_json::to_value(ApiDoc::openapi()).expect("doc");
+    let doc = serde_json::to_value(ApiDoc::full()).expect("doc");
     let routes: Vec<_> = walked(&doc).into_iter().filter(|r| r.by_user).collect();
     assert!(routes.len() > 15, "{} by-name routes", routes.len());
     let (base, server) = serve(&state).await;
@@ -1153,7 +1153,7 @@ async fn reports_name_their_targets_alike_at_the_default_limits() {
     exec(&db, "INSERT INTO servers(name, display_name, creator, password_hash, created_at) VALUES('side', 'side', 'vic', 'hash', 0)").await;
     add_member(&db, "side", "vic", 1, 0, 1).await;
     add_member(&db, "side", "alice", 0, 0, 2).await;
-    let doc = serde_json::to_value(ApiDoc::openapi()).expect("doc");
+    let doc = serde_json::to_value(ApiDoc::full()).expect("doc");
     let (report, reports_path) = REPORTS.split_once(' ').expect("method and path");
     let fills: Vec<(ReportKind, TargetKind)> = walked(&doc)
         .into_iter()

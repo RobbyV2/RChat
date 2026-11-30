@@ -3,7 +3,8 @@
 
 import { ask, sendTo } from '../asks'
 import { Bell, BellOff, CheckCheck, Flag, Inbox, UserPlus } from 'lucide-react'
-import { inviteUrl, sharedByCode, shareLink } from '../invite'
+import { inviteUrl, shareLink } from '../invite'
+import { isBuiltin } from '../admin_servers'
 import { muteEnd, mutedText } from '../notify'
 import { copyText } from '../clipboard'
 import { myPerms, previewServer, serverNames, serversMarkTargets } from '../store'
@@ -108,13 +109,20 @@ export const serverActions: Action[] = [
     title: 'Copy invite link',
     ...onServer,
     order: 900,
-    available: ctx => railServer(ctx) !== null,
+    available: ctx => {
+      const server = railServer(ctx)
+      return (
+        server !== null &&
+        !isBuiltin(server, ctx.s.settings) &&
+        ctx.s.servers[server]?.join_mode !== 'closed'
+      )
+    },
     run: ctx => {
       const server = railServer(ctx)
       if (!server) return
       const mode = ctx.acct.store.getState().servers[server]?.join_mode
       const copied = (url: string) => void copyText(url, COPIED, ctx.acct)
-      if (!sharedByCode(mode)) return copied(inviteUrl(server, null, ctx.acct.shareOrigin))
+      if (!ctx.s.me && mode === 'name') return copied(inviteUrl(server, null, ctx.acct.shareOrigin))
       void sendTo(ctx.acct, ask.standingInvite(server)).then(
         ctx.acct.lifetime.inSession(link => {
           const url = shareLink(server, mode, link, ctx.acct.shareOrigin)

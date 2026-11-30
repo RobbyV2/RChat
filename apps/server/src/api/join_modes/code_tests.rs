@@ -139,7 +139,10 @@ fn codes_are_twelve_clear_characters_found_case_blind() {
         crate::api::passwords::clean_code(&format!(" {} ", code.to_uppercase())).as_deref(),
         Some(code.as_str())
     );
-    for bad in ["", "abc", "../etc/passwd", "k7m2p9xq4tz0", &"k".repeat(33)] {
+    for raw in ["abc", "gta-modding", "k7m2p9xq4tz0"] {
+        assert_eq!(crate::api::passwords::clean_code(raw).as_deref(), Some(raw));
+    }
+    for bad in ["", "ab", "../etc/passwd", "a--b", &"k".repeat(33)] {
         assert_eq!(crate::api::passwords::clean_code(bad), None, "{bad}");
     }
 }
@@ -570,7 +573,7 @@ async fn members_share_the_invite_link_and_managers_replace_it() {
 }
 
 #[tokio::test]
-async fn invite_links_are_only_for_servers_people_join_with_an_invite_or_password() {
+async fn server_links_follow_the_join_mode() {
     let (state, path) = temp_state("codes_modes").await;
     let state = crate::api::rare::tests::unlimited(state);
     let (open, link) = made(&state, json!({"name": "Open"})).await;
@@ -584,7 +587,7 @@ async fn invite_links_are_only_for_servers_people_join_with_an_invite_or_passwor
     assert_eq!(
         answer(refused),
         format!(
-            "400 Bad Request Only invite servers have an invite link {:?}",
+            "400 Bad Request Only invite and password servers start with a standing link {:?}",
             Some(crate::api::Reason {
                 kind: crate::api::ReasonKind::Invalid,
                 control: None,
@@ -601,9 +604,10 @@ async fn invite_links_are_only_for_servers_people_join_with_an_invite_or_passwor
         Path(open.clone()),
     )
     .await;
-    assert!(
-        answer(reset).starts_with("400 Bad Request Anyone can join this server by its name"),
-        "a name server needs no link"
+    let code = reset.expect("a name server may have a code").0.code;
+    assert_eq!(
+        card(&state, None, &code).await.expect("card").server.name,
+        open
     );
     let (shut, none) = made(&state, json!({"name": "Shut", "join": "closed"})).await;
     assert!(none.is_none());
@@ -621,12 +625,12 @@ async fn invite_links_are_only_for_servers_people_join_with_an_invite_or_passwor
     card(&state, Some("bob"), &opened.0.code)
         .await
         .expect("card");
-    let (vault, none) = made(
+    let (vault, first) = made(
         &state,
         json!({"name": "Vault", "join": "password", "password": "long enough"}),
     )
     .await;
-    assert!(none.is_none());
+    assert!(first.is_some());
     add_member(&state.db, &vault, "bob", 0, 0, 1).await;
     let link = make_standing_invite(
         State(state.clone()),

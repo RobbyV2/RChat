@@ -20,6 +20,24 @@
       "text_only": false
     },
     {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "vanity_links",
+      "keywords": [],
+      "label": "Custom invite links",
+      "line": "Server managers can give their server link a custom code.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_VANITY_LINKS",
+      "subject": {
+        "many": "Custom invite links"
+      },
+      "text_only": false
+    },
+    {
       "before": true,
       "channel": "no",
       "dms": false,
@@ -2284,6 +2302,24 @@
       {
         "env": "SERVER_CREATORS",
         "name": "SERVER_CREATORS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: custom codes for server invite links, on or off."
+      },
+      {
+        "env": "FEATURE_VANITY_LINKS",
+        "name": "FEATURE_VANITY_LINKS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: a comma list of blocked invite codes and prefixes ending in *, up to 500."
+      },
+      {
+        "env": "VANITY_CODES_BLOCKED",
+        "name": "VANITY_CODES_BLOCKED",
         "set": false,
         "value": ""
       },
@@ -4698,6 +4734,22 @@
       "default": "",
       "env": "SERVER_CREATORS",
       "key": "server_creators",
+      "kind": "names",
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_VANITY_LINKS",
+      "key": "vanity_links",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "",
+      "env": "VANITY_CODES_BLOCKED",
+      "key": "vanity_codes_blocked",
       "kind": "names",
       "public": false,
       "scope": "live"

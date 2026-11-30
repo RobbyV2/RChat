@@ -259,6 +259,12 @@ features! {
         before: true,
         ..site(&st::AUTH_PASSWORD_LOGIN, "Accounts")
     };
+    VanityLinks VANITY_LINKS = FeatureSwitch {
+        label: "Custom invite links",
+        subject: Subject::Many("Custom invite links"),
+        line: "Server managers can give their server link a custom code.",
+        ..site(&st::FEATURE_VANITY_LINKS, "Servers")
+    };
     GuestsEnabled GUESTS = FeatureSwitch {
         label: "Guests",
         subject: Subject::Many("Guests"),

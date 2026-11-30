@@ -452,17 +452,10 @@ describe('invite codes', () => {
     expect(targetPath({ server: 'club', password: 'pw' })).toBe('/invite/club/')
   })
 
-  test('codes use letters and digits that read clearly', () => {
-    expect(isCode('k7m2p9xq4tzr')).toBe(true)
-    for (const bad of [
-      '',
-      'abc',
-      'k7m2p9xq4tz0',
-      'k7m2p9xq4tzl',
-      'K7M2P9',
-      'k7m2-p9x',
-      'x'.repeat(33),
-    ])
+  test('routes generated and custom codes', () => {
+    for (const code of ['k7m2p9xq4tzr', 'abc', 'gta-modding', 'gta0', 'all-letters'])
+      expect(isCode(code)).toBe(true)
+    for (const bad of ['', 'ab', '-abc', 'abc-', 'abc--42', 'abc/42', 'K7M2P9', 'x'.repeat(33)])
       expect(isCode(bad)).toBe(false)
   })
 
@@ -475,7 +468,7 @@ describe('invite codes', () => {
     expect(parseInvite(`${ORIGIN}/i/K7M2P9XQ4TZR`, ORIGIN)?.code).toBe('k7m2p9xq4tzr')
     expect(parseInvite('/i/k7m2p9xq4tzr/', ORIGIN)?.code).toBe('k7m2p9xq4tzr')
     expect(parseInvite('https://other.example/i/k7m2p9xq4tzr/', ORIGIN)).toBeNull()
-    for (const bad of ['/i/', '/i/k7m2p9xq4tzr/more', '/i/no%20code/', '/i/0000000000/'])
+    for (const bad of ['/i/', '/i/k7m2p9xq4tzr/more', '/i/no%20code/', '/i/000--000/'])
       expect(parseInvite(bad, ORIGIN)).toBeNull()
     expect(parseInvite(`${ORIGIN}/invite/club/`, ORIGIN)).toEqual({
       server: 'club',
@@ -523,6 +516,9 @@ describe('shareLink', () => {
     expect(shareLink('club', 'password', undefined, ORIGIN)).toBe(`${ORIGIN}/invite/club/`)
     expect(shareLink('club', undefined, undefined, ORIGIN)).toBe(`${ORIGIN}/invite/club/`)
     const link = { code: 'k7m2p9xq4tzr', path: '/i/k7m2p9xq4tzr/' }
+    expect(
+      shareLink('club', 'name', { code: 'gta-modding', path: '/i/gta-modding/' }, ORIGIN)
+    ).toBe(ORIGIN + '/i/gta-modding/')
     expect(shareLink('x2y3z4w5v6', 'invite', link, ORIGIN)).toBe(`${ORIGIN}/i/k7m2p9xq4tzr/`)
     expect(shareLink('x2y3z4w5v6', 'invite', null, ORIGIN)).toBeNull()
     expect(shareLink('x2y3z4w5v6', 'closed', null, ORIGIN)).toBeNull()

@@ -797,6 +797,11 @@ export const endpoints = (c: ApiClient) => ({
           headers: inviteHeaders(password),
         }),
   inviteByCode: (code: string) => c.call(ops.get_invite_code, { path: { code } }),
+  setInviteCode: (name: string, code: string) =>
+    c.call(ops.set_invite_code, { path: { name }, body: { code } }),
+  removeInviteCode: (name: string) => c.call(ops.remove_invite_code, { path: { name } }),
+  adminSetInviteCode: (name: string, code: string) =>
+    c.call(ops.admin_set_invite_code, { path: { name }, body: { code } }),
   standingInvite: (name: string) => c.call(ops.get_standing_invite, { path: { name } }),
   renewInvite: (name: string) => c.call(ops.make_standing_invite, { path: { name } }),
   revokeInvite: (name: string) => c.call(ops.delete_standing_invite, { path: { name } }),

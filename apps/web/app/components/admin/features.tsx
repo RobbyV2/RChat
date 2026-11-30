@@ -14,7 +14,14 @@ import {
   type AdminRow,
   type RowOption,
 } from '../../lib/admin_rows'
-import { P2P_KEYS, addCreator, listOf, p2pAll, removeEntry } from '../../lib/admin_servers'
+import {
+  P2P_KEYS,
+  addCodePattern,
+  addCreator,
+  listOf,
+  p2pAll,
+  removeEntry,
+} from '../../lib/admin_servers'
 import {
   PROFANITY_TARGETS,
   profanityTargetLocked,
@@ -252,6 +259,7 @@ function SwitchControl({ row }: { row: SwitchRow }) {
 
 // A list of usernames and server:role entries, which only the config view carries.
 function NamesControl({ row }: { row: AdminRow }) {
+  const codes = row.key === 'vanity_codes_blocked'
   const control = useControl(row.key)
   const updateSettings = useStore(s => s.updateSettings)
   const [text, setText] = useState('')
@@ -270,7 +278,9 @@ function NamesControl({ row }: { row: AdminRow }) {
       ) : (
         <>
           {list.length === 0 ? (
-            <p className="text-xs text-on-surface-variant">Nobody is on the list.</p>
+            <p className="text-xs text-on-surface-variant">
+              {codes ? 'No codes are blocked.' : 'Nobody is on the list.'}
+            </p>
           ) : (
             <Row as="ul" gap="xs" wrap>
               {list.map((entry, i) => (
@@ -307,7 +317,7 @@ function NamesControl({ row }: { row: AdminRow }) {
             gap="sm"
             onSubmit={e => {
               e.preventDefault()
-              const edit = addCreator(list, text)
+              const edit = codes ? addCodePattern(list, text) : addCreator(list, text)
               setError(edit.error)
               if (edit.error !== null) return
               setText('')
@@ -321,8 +331,8 @@ function NamesControl({ row }: { row: AdminRow }) {
                 setError(null)
                 setText(e.target.value)
               }}
-              placeholder="Username or server:role"
-              aria-label="Add a person or role"
+              placeholder={codes ? 'Code or prefix*' : 'Username or server:role'}
+              aria-label={codes ? 'Add a blocked invite code' : 'Add a person or role'}
               className={`${fieldCls} disabled:opacity-50`}
             />
             <Button type="submit" disabled={pinned} place="shrink-0">

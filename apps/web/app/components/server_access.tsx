@@ -1,6 +1,6 @@
 'use client'
 
-import { ask, asked, sendTo } from '../lib/asks'
+import { ask, sendTo } from '../lib/asks'
 import { Name, NameInput } from './name'
 import { handleName, type Said, notAName, unnamed } from '../lib/names'
 import { useEffect, useId, useState } from 'react'
@@ -9,7 +9,9 @@ import { readLocal, writeLocal } from '../lib/instances'
 import { errorText, useStore } from '../lib/store'
 import { Loaded, useAccountSource } from './loaded'
 import { useAccount } from '../lib/client/react'
-import { codeUrl, inviteUrl, sharedByCode } from '../lib/invite'
+import { inviteUrl, shareLink } from '../lib/invite'
+import { customCode } from '../lib/invite_rules'
+import { isBuiltin } from '../lib/admin_servers'
 import { passwordDone, passwordPrompt } from '../lib/rules'
 import {
   choiceOf,
@@ -56,6 +58,7 @@ import {
 } from '../lib/passwords'
 import type {
   CreatedPassword,
+  InviteLinkInfo,
   NewPassword,
   PasswordStatus,
   ServerPassword,
@@ -849,25 +852,100 @@ function AccessBody({
   )
 }
 
-function StandingInvite({ server, manage }: { server: string; manage: boolean }) {
-  const { shareOrigin } = useAccount()
-  const mode = useStore(s => s.servers[server]?.join_mode)
-  const [load, source] = useAccountSource(
-    () =>
-      asked(ask.standingInvite(server), invite =>
-        invite ? codeUrl(invite.code, shareOrigin) : null
-      ),
-    [server, mode, shareOrigin]
+export function CustomCodeField({
+  server,
+  current,
+  admin = false,
+  onChange,
+}: {
+  server: string
+  current?: string
+  admin?: boolean
+  onChange?: (link: InviteLinkInfo) => void
+}) {
+  const owner = useAccount()
+  const [text, setText] = useState(current ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const checked = text.trim() ? customCode(text) : null
+  const update = async (remove: boolean) => {
+    if (!remove && (!checked || !('code' in checked))) return
+    setBusy(true)
+    setError(null)
+    try {
+      const result = remove
+        ? await sendTo(owner, ask.removeInviteCode(server))
+        : await sendTo(
+            owner,
+            admin ? ask.adminSetInviteCode(server, text) : ask.setInviteCode(server, text)
+          )
+      setText(result.custom ? result.code : '')
+      onChange?.(result)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Stack gap="xs">
+      <label className="text-sm">
+        Custom code
+        <Row gap="xs">
+          <span>/i/</span>
+          <input
+            aria-label="Custom code"
+            className={fieldCls}
+            value={text}
+            onChange={e => {
+              setText(e.target.value)
+              setError(null)
+            }}
+          />
+        </Row>
+      </label>
+      {checked && 'why' in checked && (
+        <p className="text-xs text-on-surface-variant">{checked.text}</p>
+      )}
+      <Row gap="xs" wrap>
+        <Button
+          disabled={busy || !checked || !('code' in checked) || checked.code === current}
+          onClick={() => void update(false)}
+        >
+          Save
+        </Button>
+        {current && !admin && (
+          <Button disabled={busy} onClick={() => void update(true)}>
+            Remove
+          </Button>
+        )}
+      </Row>
+      <FieldError message={error} />
+    </Stack>
   )
+}
+
+function StandingInvite({
+  server,
+  manage,
+  custom,
+}: {
+  server: string
+  manage: boolean
+  custom: boolean
+}) {
+  const mode = useStore(s => s.servers[server]?.join_mode)
+  const [load, source] = useAccountSource(() => ask.standingInvite(server), [server, mode])
   return (
     <>
-      <p className={sectionCls}>Invite link</p>
-      <Loaded load={load} skeleton={null} what="the invite link">
-        {link => (
+      <p className={sectionCls}>Server link</p>
+      <Loaded load={load} skeleton={null} what="the server link">
+        {info => (
           <StandingLink
             server={server}
             manage={manage}
-            link={link}
+            custom={custom}
+            info={info}
             onChange={next => source.change(() => next)}
           />
         )}
@@ -879,16 +957,19 @@ function StandingInvite({ server, manage }: { server: string; manage: boolean })
 function StandingLink({
   server,
   manage,
-  link,
+  info,
+  custom,
   onChange,
 }: {
   server: string
   manage: boolean
-  link: string | null
-  onChange: (link: string | null) => void
+  info: InviteLinkInfo | null
+  custom: boolean
+  onChange: (link: InviteLinkInfo | null) => void
 }) {
   const account = useAccount()
-  const { shareOrigin } = account
+  const mode = useStore(s => s.servers[server]?.join_mode)
+  const link = shareLink(server, mode, info, account.shareOrigin)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -903,7 +984,7 @@ function StandingLink({
         onChange(null)
       } else {
         const invite = await sendTo(account, ask.renewInvite(server))
-        onChange(codeUrl(invite.code, shareOrigin))
+        onChange(invite)
       }
     } catch (err) {
       setError(errorText(err))
@@ -934,12 +1015,20 @@ function StandingLink({
             {link ? 'Replace link' : 'Create invite link'}
           </Button>
         )}
-        {manage && link && (
+        {manage && info?.path.startsWith('/i/') && (
           <Button variant="danger" disabled={busy} onClick={() => request(true)}>
             Revoke link
           </Button>
         )}
       </Row>
+      {custom && (
+        <CustomCodeField
+          key={info?.code}
+          server={server}
+          current={info?.custom ? info.code : undefined}
+          onChange={onChange}
+        />
+      )}
       <FieldError message={error} />
     </Stack>
   )
@@ -999,15 +1088,15 @@ function InviteLinkField({ server, hasPassword }: { server: string; hasPassword:
 export function HostedInviteLinks({ server }: { server: string }) {
   const detail = useStore(s => s.servers[server])
   const canInvites = useStore(s => hasPerm(serverAdminPerms(s, server), Perm.ManageInvites))
-  if (!detail) return null
+  const custom = useStore(
+    s => s.settings.vanity_links === true && hasPerm(serverAdminPerms(s, server), Perm.ManageServer)
+  )
+  const builtin = useStore(s => isBuiltin(server, s.settings))
+  if (!detail || builtin || detail.join_mode === 'closed') return null
   return (
     <>
-      {!sharedByCode(detail.join_mode) && (
-        <InviteLinkField server={server} hasPassword={detail.has_password} />
-      )}
-      {(sharedByCode(detail.join_mode) || (canInvites && detail.has_password)) && (
-        <StandingInvite key={server} server={server} manage={canInvites} />
-      )}
+      <StandingInvite key={server} server={server} manage={canInvites} custom={custom} />
+      {detail.join_mode === 'password' && <InviteLinkField server={server} hasPassword />}
     </>
   )
 }

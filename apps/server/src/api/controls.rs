@@ -164,6 +164,7 @@ impl Control {
                 .filter(|n| (min..=max).contains(n))
                 .map(|n| n.to_string())
                 .ok_or_else(|| format!("expected {min} to {max}")),
+            Kind::Names if self.key == "vanity_codes_blocked" => parse_code_patterns(raw),
             Kind::Names => parse_names(raw).ok_or_else(|| {
                 format!("expected up to {NAMES_MAX} usernames or server:role entries")
             }),
@@ -374,6 +375,36 @@ fn parse_names(list: &str) -> Option<String> {
         }
     }
     Some(kept.join(","))
+}
+
+/// The private list of exact codes and prefixes the site reserves.
+fn parse_code_patterns(list: &str) -> Result<String, String> {
+    let mut kept = Vec::new();
+    for raw in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let pattern = raw.to_ascii_lowercase();
+        let prefix = pattern.strip_suffix('*');
+        let valid = match prefix {
+            Some(word) => {
+                word.len() <= rchat_place::invites::CODE_MAX
+                    && !word.starts_with('-')
+                    && !word.contains("--")
+                    && word
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            }
+            None => rchat_place::invites::custom_code(&pattern).is_ok(),
+        };
+        if !valid {
+            return Err("Enter an invite code or a prefix ending in *".into());
+        }
+        if !kept.contains(&pattern) {
+            kept.push(pattern);
+        }
+        if kept.len() > NAMES_MAX {
+            return Err(format!("The list holds up to {NAMES_MAX} codes"));
+        }
+    }
+    Ok(kept.join(","))
 }
 
 /// The most servers the list of default servers holds.
@@ -1140,6 +1171,9 @@ mod tests {
                 Kind::Choice(words) => super::any_of(words),
                 Kind::Targets => "all, none, or a list".to_string(),
                 Kind::Number { min, max } => format!("{min} to {max}"),
+                Kind::Names if c.key == "vanity_codes_blocked" => {
+                    "prefixes ending in *".to_string()
+                }
                 Kind::Names => "server:role".to_string(),
                 Kind::Forms | Kind::Links | Kind::Suggestions => "JSON".to_string(),
                 Kind::Servers => "none".to_string(),

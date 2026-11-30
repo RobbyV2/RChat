@@ -608,6 +608,12 @@ pub const BLOCKS: &[&[Line]] = &[
             r##"# Admin page: who "some" means, a comma list of usernames and server:role entries (for example alice,lobby:Staff), up to 500."##,
         ),
         shown(&SERVER_CREATORS.setting, ""),
+        n("# Admin page: custom codes for server invite links, on or off."),
+        shown(&FEATURE_VANITY_LINKS.setting, "on"),
+        n(
+            "# Admin page: a comma list of blocked invite codes and prefixes ending in *, up to 500.",
+        ),
+        shown(&VANITY_CODES_BLOCKED.setting, ""),
         n(
             "# Admin page: how people join servers, everyone, invites or nobody. invites needs a server password or a ticket. Members stay.",
         ),

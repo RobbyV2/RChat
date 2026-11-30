@@ -10,6 +10,7 @@ pub enum Feature {
     InstanceReports,
     Widgets,
     WidgetChat,
+    VanityLinks,
     GuestChat,
     GuestVoice,
     WidgetReadLinks,
@@ -37,11 +38,12 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 28] = [
+    pub const ALL: [Feature; 29] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
         Feature::WidgetChat,
+        Feature::VanityLinks,
         Feature::GuestChat,
         Feature::GuestVoice,
         Feature::WidgetReadLinks,
@@ -75,6 +77,7 @@ impl Feature {
             Feature::InstanceReports => &fs::INSTANCE_REPORTS,
             Feature::Widgets => &fs::WIDGETS,
             Feature::WidgetChat => &fs::WIDGET_CHAT,
+            Feature::VanityLinks => &fs::VANITY_LINKS,
             Feature::GuestChat => &fs::GUEST_CHAT,
             Feature::GuestVoice => &fs::GUEST_VOICE,
             Feature::WidgetReadLinks => &fs::WIDGET_READ_LINKS,

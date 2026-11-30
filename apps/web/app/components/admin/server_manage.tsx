@@ -1,4 +1,5 @@
 'use client'
+import { CustomCodeField } from '../server_access'
 import { ask, sendTo } from '../../lib/asks'
 import { Name, NameInput } from '../name'
 import { personCalled, notAName } from '../../lib/names'
@@ -75,6 +76,7 @@ function NameForm({
 // Everything a server's managers can change, for the site admin.
 export function ServerManage({ name, onCollapse }: { name: string; onCollapse: () => void }) {
   const ownerSession = useAccount()
+  const custom = useStore(s => s.settings.vanity_links === true)
   const setError = useStore(s => s.setError)
   const renameServer = useStore(s => s.renameServer)
   const createChannel = useStore(s => s.createChannel)
@@ -134,6 +136,7 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
         </p>
       ) : (
         <>
+          {custom && detail.join_mode !== 'closed' && <CustomCodeField server={name} admin />}
           <ServerPasswordField
             server={name}
             hasPassword={detail.has_password}

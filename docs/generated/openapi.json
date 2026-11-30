@@ -18795,7 +18795,7 @@
           "Servers"
         ],
         "summary": "Get the invite link",
-        "description": "Returns the server's invite link, which any member may share: its code and the path of the\nlink (`/i/{code}/`), or `null` when the server has none. A server people join with an invite\ngets one when it is made, unless it was made without; its managers replace or remove it with\n`POST` and `DELETE` on this path. Requires a bearer token and membership. General rate-limit\nbucket.",
+        "description": "Returns the server's invite link, which any member may share: its code and the path of the\nlink (`/i/{code}/`, or `/invite/{name}/` for a name server with no code), or `null` when the server has none. A server people join with an invite\ngets one when it is made, unless it was made without; its managers replace or remove it with\n`POST` and `DELETE` on this path. Requires a bearer token and membership. General rate-limit\nbucket.",
         "operationId": "get_standing_invite",
         "parameters": [
           {
@@ -18888,7 +18888,7 @@
           "Servers"
         ],
         "summary": "Make a new invite link",
-        "description": "Gives the server a new invite link and revokes the one before: whoever joined with the old\none stays, and the guest grants it gave end. A closed server opens to invites. Only for\nservers people join with an invite or a password. Requires the Manage invites permission. Not\navailable on the rchat server. Emits `server_updated` to the server. Strict and general\nrate-limit buckets. New invite links count with new server passwords as rare requests: at\nmost `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per\naccount by default.",
+        "description": "Gives the server a new invite link and revokes the one before: whoever joined with the old\none stays, and the guest grants it gave end. A closed server opens to invites. A name server may also have a link. Requires the Manage invites permission. Not\navailable on the rchat server. Emits `server_updated` to the server. Strict and general\nrate-limit buckets. New invite links count with new server passwords as rare requests: at\nmost `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per\naccount by default.",
         "operationId": "make_standing_invite",
         "parameters": [
           {
@@ -19068,6 +19068,238 @@
           },
           "429": {
             "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/invite/code": {
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Set the server's custom invite code",
+        "description": "Requires Manage server and the Custom invite links site switch. Each code belongs to one\nserver on the site. A new code replaces the server link and ends grants issued through the\nold link. Invite, password and name servers can set codes; a closed or built-in server cannot.",
+        "operationId": "set_invite_code",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new server link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteLinkInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid code or a closed server; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Manage server required, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown server or custom invite links are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "That code is taken or blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Remove the server's custom invite code",
+        "description": "Requires Manage server. Name servers return to their name link; password and invite servers\nreceive a random code. A link that already uses the default is kept.",
+        "operationId": "remove_invite_code",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The default server link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteLinkInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "This server is closed; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign-in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Manage server required, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown server or custom invite links are off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -31671,7 +31903,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/InviteLinkInfo",
-                    "description": "The invite link of a new `invite` server, unless `standing_link` was `false`; `null`\notherwise."
+                    "description": "The invite link of a new `invite` or `password` server, unless `standing_link` was `false`; `null`\notherwise."
                   },
                   {
                     "type": "null"
@@ -31682,6 +31914,19 @@
           }
         ],
         "description": "A new server, with its invite link."
+      },
+      "CustomCode": {
+        "type": "object",
+        "description": "The custom code to use for a server's public invite link.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Three to 32 letters, digits and single internal dashes."
+          }
+        }
       },
       "DeleteAccount": {
         "type": "object",
@@ -33730,12 +33975,16 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "The code. It is the whole link: whoever has it can join while it works.",
+            "description": "The invite code, or the server name for its name link.",
             "example": "k7m2p9xq4tzr"
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "True when the server managers chose the code."
           },
           "path": {
             "type": "string",
-            "description": "The path of the link on this instance, `/i/{code}/`.",
+            "description": "The path of the link, `/i/{code}/` or `/invite/{name}/` for a name link.",
             "example": "/i/k7m2p9xq4tzr/"
           }
         }
@@ -40309,6 +40558,10 @@
             "type": "integer",
             "format": "int64",
             "description": "Longest upload expiry a server may choose, in days: 1 to 365, or 0 for no cap (servers\nmay then also keep files until they are removed). Longer choices are shortened to it.\n0 by default (`UPLOAD_EXPIRY_MAX_DAYS`)."
+          },
+          "vanity_links": {
+            "type": "boolean",
+            "description": "Server managers may choose a custom code for their server link."
           },
           "widget_bridge": {
             "type": "boolean",

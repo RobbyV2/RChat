@@ -585,6 +585,8 @@ export function sentence(entry: AuditEntry): Part[] {
       return serverFeatures(entry, actor)
     case 'access.mode':
       return accessMode(entry, actor)
+    case 'access.invite_code':
+      return [...actor, t(' changed the server invite code')]
     case 'access.invites_pause':
       return [...actor, t(' paused invites')]
     case 'access.invites_resume':

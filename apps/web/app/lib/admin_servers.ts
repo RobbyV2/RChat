@@ -63,6 +63,24 @@ export const addCreator = (list: string[], entry: string): ListEdit => {
   return { list: [...list, text], error: null }
 }
 
+// Add an exact code or a prefix to the site's private list.
+export const addCodePattern = (list: string[], input: string): ListEdit => {
+  const value = input.trim().toLowerCase()
+  const prefix = value.endsWith('*')
+  const word = prefix ? value.slice(0, -1) : value
+  if (
+    word.length > 32 ||
+    (prefix
+      ? !/^(?:[a-z0-9]+(?:-[a-z0-9]+)*-?)?$/.test(word)
+      : word.length < 3 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(word))
+  )
+    return refused(list, 'Enter an invite code or a prefix ending in *.')
+  if (list.includes(value)) return refused(list, 'That entry is already on the list.')
+  if (list.length >= CREATORS_MAX)
+    return refused(list, `The list holds up to ${CREATORS_MAX} entries.`)
+  return { list: [...list, value], error: null }
+}
+
 // The list with the entry at `index` one place up (`by` -1) or down (1).
 export const moveEntry = (list: string[], index: number, by: -1 | 1): string[] => {
   const to = index + by

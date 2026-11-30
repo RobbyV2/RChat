@@ -262,6 +262,15 @@ pub const ROWS: &[Row] = &[
             note: None,
         },
     ),
+    feature(&features::VANITY_LINKS),
+    row(
+        &VANITY_CODES_BLOCKED.setting,
+        under("Servers", "vanity_links"),
+        "Blocked invite codes",
+        "Codes nobody can take. End with * to block every code that starts with it.",
+        &["custom", "reserved"],
+        View::Names,
+    ),
     feature(&features::PUBLIC_READING),
     feature(&features::SERVER_SEARCH),
     row(
