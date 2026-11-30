@@ -1,5 +1,5 @@
-// How this device draws the app: zoom, message text and spacing, compact messages, links and
-// color saturation. One record for every account and P2P identity on the device, kept through
+// How this device draws the app: zoom, message text and spacing, compact messages, links, color
+// saturation and GIFs while motion is reduced. One record for every account and P2P identity on the device, kept through
 // `writeLocal` as `{ v: 1, ...fields }`. Every field is read on its own and clamped to its range,
 // so a value from another client or an older range never breaks the rest.
 
@@ -33,6 +33,15 @@ export const GAP_PX: Record<Gap, number> = {
 }
 export const GAP: Range = { min: 0, max: GAPS.length - 1, step: 1, initial: GAPS.indexOf('xs') }
 
+// What GIFs do while motion is reduced: play, play while pointed at, or show their first frame.
+export const GIF_MODES = ['play', 'hover', 'still'] as const
+export type GifMode = (typeof GIF_MODES)[number]
+export const GIF_MODE_CHOICES: readonly { value: GifMode; label: string }[] = [
+  { value: 'play', label: 'Play' },
+  { value: 'hover', label: 'When pointed at' },
+  { value: 'still', label: 'Never' },
+]
+
 export interface Display {
   zoom: number
   // Message text in px at 100% zoom.
@@ -42,6 +51,7 @@ export interface Display {
   compactAvatars: boolean
   underline: boolean
   saturation: number
+  gifs: GifMode
 }
 
 export const DISPLAY_DEFAULT: Display = {
@@ -52,6 +62,7 @@ export const DISPLAY_DEFAULT: Display = {
   compactAvatars: false,
   underline: true,
   saturation: SATURATION.initial,
+  gifs: 'hover',
 }
 
 const decimals = (step: number) => (String(step).split('.')[1] ?? '').length
@@ -65,6 +76,9 @@ export const clampTo = (range: Range, n: unknown): number => {
 }
 
 const flag = (x: unknown, fallback: boolean) => (typeof x === 'boolean' ? x : fallback)
+
+const gifsOf = (x: unknown): GifMode =>
+  (GIF_MODES as readonly unknown[]).includes(x) ? (x as GifMode) : DISPLAY_DEFAULT.gifs
 
 const gapOf = (x: unknown): Gap =>
   (GAPS as readonly unknown[]).includes(x) ? (x as Gap) : DISPLAY_DEFAULT.gap
@@ -80,6 +94,7 @@ export const parseDisplay = (raw: string | null): Display => {
     compactAvatars: flag(data.compactAvatars, DISPLAY_DEFAULT.compactAvatars),
     underline: flag(data.underline, DISPLAY_DEFAULT.underline),
     saturation: clampTo(SATURATION, data.saturation),
+    gifs: gifsOf(data.gifs),
   }
 }
 
@@ -122,6 +137,18 @@ export const displayVars = (d: Display): Record<string, string> => ({
   '--message-text': `${d.text / 16}rem`,
   '--message-group-gap': d.gap === 'none' ? '0px' : `var(--space-${d.gap})`,
 })
+
+// Whether a picture plays: still ones always, animated ones with full motion, and otherwise as
+// the GIF choice says.
+export const gifPlays = (
+  animated: boolean,
+  motion: 'off' | 'reduced' | 'full',
+  mode: GifMode,
+  pointed: boolean
+) => !animated || motion === 'full' || mode === 'play' || (mode === 'hover' && pointed)
+
+// A file that may move, by its name.
+export const animatedName = (name: string) => /\.gif$/i.test(name)
 
 // The theme's colors at `saturation`, made by the theme generator with every palette's chroma
 // scaled (the error colors keep theirs); nothing at full saturation, where the stylesheet's

@@ -1,5 +1,7 @@
 'use client'
 
+import { StillFrame, useGifPlays } from './media_motion'
+import { animatedName } from '../lib/display'
 import {
   createContext,
   useContext,
@@ -247,6 +249,7 @@ export function ViewableImage({
   const key = useId()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
+  const gif = useGifPlays(animatedName(item.name))
   const shown = useMask(item.own, item.fileMask)(item.name)
   const altMask = useMask(item.own)
   const alt = item.alt === null ? null : altMask(item.alt)
@@ -282,7 +285,7 @@ export function ViewableImage({
       data-image-attachment=""
       className="msg-part w-fit max-w-full"
     >
-      <span className="relative block w-fit max-w-full">
+      <span {...gif.point} className="relative block w-fit max-w-full">
         <MediaButton ref={buttonRef} onClick={view} zoom label={notAName(`Open ${shown}`)}>
           <img
             ref={imgRef}
@@ -292,8 +295,9 @@ export function ViewableImage({
             height={height}
             onLoad={() => setShows(item.src)}
             onError={() => setShows(null)}
-            className={className}
+            className={gif.plays ? className : `${className} invisible`}
           />
+          <StillFrame img={imgRef} shown={!gif.plays} look={className} />
         </MediaButton>
         <AltBadge alt={item.alt} own={item.own} />
       </span>

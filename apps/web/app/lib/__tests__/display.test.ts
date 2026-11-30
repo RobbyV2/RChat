@@ -6,7 +6,9 @@ import {
   SATURATION,
   TEXT,
   ZOOM,
+  animatedName,
   clampTo,
+  gifPlays,
   displayValue,
   displayVars,
   messageLook,
@@ -66,6 +68,7 @@ describe('the stored record', () => {
       compactAvatars: true,
       underline: false,
       saturation: 0.4,
+      gifs: 'still' as const,
     }
     expect(parseDisplay(displayValue(d))).toEqual(d)
   })
@@ -81,6 +84,7 @@ describe('the stored record', () => {
         compactAvatars: true,
         underline: 0,
         saturation: -1,
+        gifs: 'sometimes',
         later: 'a field from a newer client',
       })
     )
@@ -188,5 +192,34 @@ describe('the early zoom script', () => {
     expect(run(JSON.stringify({ v: 1, zoom: 7 }))).toEqual({})
     expect(run('{')).toEqual({})
     expect(run(null)).toEqual({})
+  })
+})
+
+describe('GIFs', () => {
+  test('with full motion every GIF plays; still pictures always draw as they are', () => {
+    for (const mode of ['play', 'hover', 'still'] as const) {
+      expect(gifPlays(true, 'full', mode, false)).toBe(true)
+      expect(gifPlays(false, 'off', mode, false)).toBe(true)
+    }
+  })
+
+  test('with motion reduced or off, the choice decides', () => {
+    for (const motion of ['reduced', 'off'] as const) {
+      expect(gifPlays(true, motion, 'play', false)).toBe(true)
+      expect(gifPlays(true, motion, 'hover', false)).toBe(false)
+      expect(gifPlays(true, motion, 'hover', true)).toBe(true)
+      expect(gifPlays(true, motion, 'still', true)).toBe(false)
+    }
+  })
+
+  test('a GIF file is one by its name', () => {
+    expect(animatedName('party.GIF')).toBe(true)
+    expect(animatedName('party.gif.png')).toBe(false)
+    expect(animatedName('photo.jpg')).toBe(false)
+  })
+
+  test('the choice defaults to playing when pointed at', () => {
+    expect(DISPLAY_DEFAULT.gifs).toBe('hover')
+    expect(parseDisplay(JSON.stringify({ v: 1, gifs: 'still' })).gifs).toBe('still')
   })
 })

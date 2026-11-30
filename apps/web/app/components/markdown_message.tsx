@@ -1,5 +1,6 @@
 'use client'
 
+import { StillFrame, useGifPlays } from './media_motion'
 import { IconButton, IconLink, CardButton, Hotspot, MediaButton, Pill } from './controls'
 import { ask, mediaUrlOf, sendTo } from '../lib/asks'
 import { Name, useNameLabel, useNameLabels } from './name'
@@ -1190,23 +1191,30 @@ function EmbedCard({
     openActionMenu(x, y, { kind: 'embed', message, ord, banner: path !== null }, undefined, acct)
   const theme = useStore(s => s.theme)
   const accent = previewAccent(embed, theme)
+  const picture = useRef<HTMLImageElement>(null)
+  const gif = useGifPlays(embed.media_kind === 'gif')
 
   if (embed.media_kind)
     return (
       <div
         {...(canDelete ? longPress(menu) : {})}
+        {...gif.point}
         data-picture-link={embed.media_kind}
         className="msg-part group/embed relative w-fit max-w-md"
       >
         {src && broken !== src ? (
-          <img
-            src={src}
-            alt=""
-            referrerPolicy="no-referrer"
-            loading="lazy"
-            onError={() => setBroken(src)}
-            className="max-h-80 max-w-full rounded-md"
-          />
+          <>
+            <img
+              ref={picture}
+              src={src}
+              alt=""
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              onError={() => setBroken(src)}
+              className={`max-h-80 max-w-full rounded-md${gif.plays ? '' : ' invisible'}`}
+            />
+            <StillFrame img={picture} shown={!gif.plays} look="rounded-md" />
+          </>
         ) : (
           <MessageLink href={url} className="text-sm break-all text-primary hover:underline">
             {url}

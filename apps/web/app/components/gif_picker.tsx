@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { ask, asked, previewUrlOf, sendTo } from '../lib/asks'
 import { useAccount } from '../lib/client/react'
@@ -10,6 +10,7 @@ import { Button, MediaButton } from './controls'
 import { Grid, Inset, Row, Stack } from './layout'
 import { Loaded, useAccountRequest } from './loaded'
 import { fieldCls } from './ui'
+import { StillFrame, useGifPlays } from './media_motion'
 
 // The address of a GIF's preview on the account's instance.
 const previewOf = (account: ReturnType<typeof useAccount>, gif: Gif) =>
@@ -18,22 +19,27 @@ const previewOf = (account: ReturnType<typeof useAccount>, gif: Gif) =>
 function Tile({ gif, onPick }: { gif: Gif; onPick: (gif: Gif) => void }) {
   const account = useAccount()
   const label = gif.title.trim() || 'GIF'
+  const picture = useRef<HTMLImageElement>(null)
+  const motion = useGifPlays(true)
   return (
     <MediaButton
+      {...motion.point}
       data-gif={gif.id}
       title={notAName(label)}
       label={notAName(label)}
       onClick={() => onPick(gif)}
     >
       <img
+        ref={picture}
         src={previewOf(account, gif)}
         alt=""
         width={gif.width}
         height={gif.height}
         loading="lazy"
         referrerPolicy="no-referrer"
-        className="h-auto w-full bg-surface-container-highest object-cover"
+        className={`h-auto w-full bg-surface-container-highest object-cover${motion.plays ? '' : ' invisible'}`}
       />
+      <StillFrame img={picture} shown={!motion.plays} look="object-cover" />
     </MediaButton>
   )
 }

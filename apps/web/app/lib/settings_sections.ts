@@ -265,6 +265,11 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Saturation',
       keywords: ['color', 'grayscale', 'accessibility'],
     },
+    {
+      id: 'user_display_gifs',
+      label: 'GIFs while motion is reduced',
+      keywords: ['gif', 'autoplay', 'animation', 'reduced motion', 'accessibility'],
+    },
   ],
   notifications: [
     {

@@ -1,6 +1,15 @@
 'use client'
 
-import { GAPS, GAP_PX, SATURATION, TEXT, ZOOM, percent, type MessageLook } from '../lib/display'
+import {
+  GAPS,
+  GAP_PX,
+  GIF_MODE_CHOICES,
+  SATURATION,
+  TEXT,
+  ZOOM,
+  percent,
+  type MessageLook,
+} from '../lib/display'
 import { useDisplay, useMessageLook } from '../lib/display_store'
 import { notAName, personCalled } from '../lib/names'
 import { shortcutLabel } from '../lib/shortcuts'
@@ -10,6 +19,8 @@ import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
 import { PageRow } from './settings_page'
 import { sectionCls } from './ui'
+import { Choice } from './friends'
+import { useMotionAllowed } from '../lib/motion/use_motion'
 
 interface Sample {
   who: string
@@ -227,6 +238,30 @@ export function DisplaySection() {
           onChange={saturation => change({ saturation })}
         />
       </PageRow>
+      <PageRow id="user_display_gifs">
+        <GifChoice />
+      </PageRow>
+    </Stack>
+  )
+}
+
+function GifChoice() {
+  const mode = useDisplay(s => s.display.gifs)
+  const change = useDisplay(s => s.change)
+  const full = useMotionAllowed() === 'full'
+  return (
+    <Stack gap="sm">
+      <Choice
+        label="GIFs while motion is reduced"
+        value={mode}
+        options={GIF_MODE_CHOICES}
+        onChange={gifs => change({ gifs })}
+      />
+      <p className="text-xs text-on-surface-variant">
+        {full
+          ? 'Motion is not reduced now, so GIFs play. Set Motion to Reduced under Animations, or reduce motion on your device.'
+          : 'GIFs in messages and the GIF picker. An opened GIF always plays.'}
+      </p>
     </Stack>
   )
 }

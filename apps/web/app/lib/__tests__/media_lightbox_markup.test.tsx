@@ -99,6 +99,25 @@ describe('images in messages', () => {
     expect(html.includes('target="_blank"')).toBe(false)
   })
 
+  test('with motion reduced a GIF shows its first frame over the hidden picture; others play', () => {
+    previews()
+    Object.assign(initial, { anim: { ...initial.anim, motion: 'still' } })
+    const gif = renderToStaticMarkup(
+      <MarkdownMessage message={msg(8, { media: media({ id: 'f8', filename: 'party.gif' }) })} />
+    )
+    expect(gif).toContain('data-still')
+    expect(/<img [^>]*class="[^"]*invisible/.test(gif)).toBe(true)
+    const png = renderToStaticMarkup(
+      <MarkdownMessage message={msg(9, { media: media({ id: 'f9', filename: 'pic.png' }) })} />
+    )
+    expect(png.includes('data-still')).toBe(false)
+    Object.assign(initial, { anim: { ...initial.anim, motion: 'always' } })
+    const moving = renderToStaticMarkup(
+      <MarkdownMessage message={msg(8, { media: media({ id: 'f8', filename: 'party.gif' }) })} />
+    )
+    expect(moving.includes('data-still')).toBe(false)
+  })
+
   test('only an image a message shows can enter the viewer', () => {
     previews()
     const hosted = (over: Parameters<typeof media>[0]) =>
