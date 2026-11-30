@@ -55,47 +55,52 @@ prod mode="ask": deps
 # API-only mode
 
 # Run API-only development (Rust API server only)
-api:
-  cd {{ROOT}} && APP_MODE=api-only {{DOTENVX}} cargo run --bin server
+[continue]
+api: deps
+  cd {{ROOT}} && APP_MODE=api-only exec bun scripts/full_stack.ts api
 
 # Run API server in release mode
-api-release:
-  cd {{ROOT}} && APP_MODE=api-only {{DOTENVX}} cargo run --bin server --release
+[continue]
+api-release: deps
+  cd {{ROOT}} && APP_MODE=api-only exec bun scripts/full_stack.ts api-release
 
 # Frontend only
 
 # Run Next.js dev server only
+[continue]
 frontend: deps build-wasm-dev
-  cd {{ROOT}} && APP_MODE=api-only {{DOTENVX}} bun run dev
+  cd {{ROOT}} && APP_MODE=api-only exec bun scripts/full_stack.ts frontend
 
 # Run Next.js production server
+[continue]
 frontend-prod: deps
-  cd {{ROOT}} && {{DOTENVX}} bun run start
+  cd {{ROOT}} && exec bun scripts/full_stack.ts frontend-prod
 
 # Docs
 
 # Usage: just src docs, just src docs 4400
 [doc("Build the documentation site and preview it at http://localhost:4321/docs/")]
+[continue]
 docs port="4321": deps
   #!/usr/bin/env bash
   set -euo pipefail
   cd "{{ROOT}}"
   bun run build:docs
   echo "Docs at http://localhost:{{port}}/docs/"
-  bun run --cwd docs preview --host 127.0.0.1 --port {{port}}
+  cd docs
+  ASTRO_TELEMETRY_DISABLED=1 exec sh "{{ROOT}}/scripts/foreground.sh" bun --bun astro preview --ignore-lock --host 127.0.0.1 --port {{port}}
 
 # Static mode: frontend only, with a remote api-only server
 
 # Usage: just src static https://api.example.com
 [doc("Preview the static build locally against a remote API")]
-static api_url: deps build-wasm
+[continue]
+static api_url: (build-static api_url)
   #!/usr/bin/env bash
   set -euo pipefail
   cd "{{ROOT}}"
-  STATIC_EXPORT=true NEXT_PUBLIC_API_URL={{api_url}} bun run build
-  cp apps/web/out/index.html apps/web/out/404.html
   echo "Serving apps/web/out/ at http://localhost:{{env_var_or_default('PORT', '3001')}} (API: {{api_url}})"
-  bunx serve apps/web/out -l {{env_var_or_default('PORT', '3001')}} -s
+  exec sh scripts/foreground.sh bunx --no-install vite preview apps/web --outDir out --host "${FRONTEND_HOST:-${HOST:-0.0.0.0}}" --port "${PORT:-3001}" --strictPort
 
 # Run production (assumes already built)
 [continue]
@@ -110,5 +115,6 @@ start-prod: deps
   exec bun scripts/full_stack.ts prod "{{CARGO_TARGET}}/release/server"
 
 # Serve the client-only app with SPA fallback
-client: deps build-client
-  cd {{ROOT}} && bunx serve apps/web/out -s -l "${PORT:-3000}"
+[continue]
+client: build-client
+  cd {{ROOT}} && exec sh scripts/foreground.sh bunx --no-install vite preview apps/web --outDir out --host "${FRONTEND_HOST:-${HOST:-0.0.0.0}}" --port "${PORT:-3000}" --strictPort

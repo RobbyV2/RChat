@@ -7,11 +7,16 @@ import { createInterface } from 'node:readline'
 import { wanted } from '../deploy/peer/server.mjs'
 
 const [mode, server] = process.argv.slice(2)
-if (mode !== 'dev' && !(mode === 'prod' && server)) throw Error('Expected dev or prod <server>')
+const apiOnly = mode === 'api' || mode === 'api-release'
+const webOnly = mode === 'frontend' || mode === 'frontend-prod'
+if (!apiOnly && !webOnly && mode !== 'dev' && !(mode === 'prod' && server))
+  throw Error('Expected dev, prod <server>, api, api-release, frontend or frontend-prod')
 // The Next.js convention probes several optional files. Errors in an existing file are fatal.
 config({ convention: 'nextjs', strict: true, quiet: true, ignore: ['MISSING_ENV_FILE'] })
 const web = join(import.meta.dir, '../apps/web')
-const host = process.env.FRONTEND_HOST || '127.0.0.1'
+const devWeb = mode === 'dev' || mode === 'frontend'
+const defaultHost = webOnly ? (devWeb ? 'localhost' : '0.0.0.0') : '127.0.0.1'
+const host = process.env.FRONTEND_HOST || (webOnly && process.env.HOST) || defaultHost
 const windows = process.platform === 'win32'
 const jobs: { pid: number; exited: Promise<number> }[] = []
 const interrupted = Promise.withResolvers<number>()
@@ -59,7 +64,7 @@ function stop(signal: NodeJS.Signals) {
 }
 
 try {
-  if (mode === 'dev') {
+  if (devWeb) {
     start(
       'WEB',
       [
@@ -71,17 +76,22 @@ try {
       ],
       web
     )
-    start('RUST', ['cargo', 'run', '--bin', 'server'])
-  } else {
+  } else if (!apiOnly) {
     start(
       'WEB',
       [process.execPath, join(web, '.next/standalone/apps/web/server.js')],
       process.cwd(),
       { ...process.env, HOSTNAME: host }
     )
-    start('RUST', [server])
   }
-  if (wanted(process.env)) start('PEER', [process.execPath, 'deploy/peer/server.mjs'])
+  if (mode === 'prod') start('RUST', [server])
+  else if (!webOnly) {
+    const args = ['cargo', 'run', '--bin', 'server']
+    if (mode === 'api-release') args.push('--release')
+    start('RUST', args)
+  }
+  if ((mode === 'dev' || mode === 'prod') && wanted(process.env))
+    start('PEER', [process.execPath, 'deploy/peer/server.mjs'])
   process.exitCode = await Promise.race([interrupted.promise, ...jobs.map(job => job.exited)])
 } finally {
   stop('SIGTERM')
