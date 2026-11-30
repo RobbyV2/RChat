@@ -11,6 +11,7 @@ import { canForward } from './forward'
 import { messageLinkUrl } from './message_links'
 import { canPin, isPinned } from './pins'
 import { chunked } from './reads'
+import { copyText } from './clipboard'
 import { sharing } from './platform'
 import { channelCan, messageServer, outranksMember } from './selectors'
 import {
@@ -441,9 +442,7 @@ export const selectionSlice = (d: SelectionDeps) => {
     copySelectionText: () => {
       const picked = pickedMessages(get())
       if (!picked.length) return
-      void sharing()
-        .copyText(plainText(picked, stamp))
-        .then(ok => (ok ? d.toast(`Copied ${plural(picked.length, 'message')}`) : undefined))
+      void copyText(plainText(picked, stamp), `Copied ${plural(picked.length, 'message')}`, acct)
     },
 
     copySelectionLinks: () => {
@@ -452,9 +451,7 @@ export const selectionSlice = (d: SelectionDeps) => {
         .map(m => messageLinkUrl(m, messageServer(s, m), acct.shareOrigin))
         .filter((l): l is string => !!l)
       if (!links.length) return
-      void sharing()
-        .copyText(links.join('\n'))
-        .then(ok => (ok ? d.toast(`Copied ${plural(links.length, 'link')}`) : undefined))
+      void copyText(links.join('\n'), `Copied ${plural(links.length, 'link')}`, acct)
     },
 
     forwardSelection: () => {

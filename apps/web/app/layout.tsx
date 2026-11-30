@@ -8,6 +8,7 @@ import DesktopBridge from './components/desktop_bridge'
 import InstanceLinkPresenter from './components/instance_link_dialog'
 import MobileBridge from './components/mobile_bridge'
 import { DisplayHost } from './components/display_host'
+import { ActionToasts } from './components/action_toasts'
 import { EARLY_ZOOM } from './lib/display'
 
 export const metadata: Metadata = {
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <InstanceLinkPresenter />
         <MobileBridge />
         <DisplayHost />
+        <ActionToasts />
         {children}
       </body>
     </html>

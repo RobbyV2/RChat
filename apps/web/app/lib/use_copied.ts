@@ -9,5 +9,5 @@ export function useCopied() {
     const id = time().after(1500, () => setCopied(false))
     return () => id()
   }, [copied])
-  return [copied, () => setCopied(true)] as const
+  return [copied, (ok = true) => setCopied(ok)] as const
 }

@@ -2,11 +2,9 @@
 
 import { Copy, Download, ExternalLink, Images, Link, Maximize2, Trash2, X } from 'lucide-react'
 import { EXTRAS, type FileExtra } from '../file_card'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import type { Action, ActionCtx } from './types'
 import { unnamed } from '../names'
-
-const copy = (text: string) => void sharing().copyText(text)
 
 const cardOf = ({ target }: ActionCtx) => (target.kind === 'file' ? target.now() : null)
 
@@ -68,7 +66,7 @@ export const fileActions: Action[] = [
     available: ctx => !!cardOf(ctx)?.link,
     run: ctx => {
       const link = cardOf(ctx)?.link
-      if (link) copy(link)
+      if (link) void copyText(link)
     },
   },
   {
@@ -98,7 +96,7 @@ export const fileActions: Action[] = [
     available: ctx => cardOf(ctx) !== null,
     run: ctx => {
       const card = cardOf(ctx)
-      if (card) copy(card.name)
+      if (card) void copyText(card.name)
     },
   },
   {

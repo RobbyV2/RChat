@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
-import { chromium } from 'playwright-core'
+import { chromium, type Locator } from 'playwright-core'
+import type { ConfigShare } from '../apps/web/app/lib/api/gen'
 
 const local = (path: string) => fileURLToPath(new URL('../' + path, import.meta.url))
 const bundle = await Bun.build({
@@ -19,6 +20,22 @@ const { css } = await postcss([tailwind({ base: local('apps/web') })]).process(
   { from: stylePath }
 )
 const example = local('apps/web/public/app-examples/field-notes.json')
+const hold = async (target: Locator, held: Locator) => {
+  await target.scrollIntoViewIfNeeded()
+  const box = await target.boundingBox()
+  assert(box)
+  const touch = await target.page().context().newCDPSession(target.page())
+  try {
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    })
+    await held.waitFor()
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await touch.detach()
+  }
+}
 const browser = await chromium.launch()
 try {
   for (const viewport of [
@@ -30,9 +47,16 @@ try {
       const errors: Error[] = []
       page.on('pageerror', error => errors.push(error))
       page.setDefaultTimeout(5000)
+      // Loading the bundled app is separate from waiting for an overlay to respond.
+      page.setDefaultNavigationTimeout(30_000)
       let blob: string | null = null
       const calls: (string | undefined)[][] = []
-      const link = { id: 'AbC123xyz789', expires_at: Math.floor(Date.now() / 1000) + 3600 }
+      const created = Math.floor(Date.now() / 1000)
+      const link: ConfigShare = {
+        id: 'AbC123xyz789',
+        created_at: created,
+        expires_at: created + 3600,
+      }
       await page.route('**/*', async route => {
         const req = route.request()
         const url = new URL(req.url())
@@ -127,12 +151,37 @@ try {
       assert.equal(await page.getByLabel('Config link', { exact: true }).inputValue(), share)
       assert.equal(await page.locator('[data-qr]').getAttribute('data-qr'), share)
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-      await page
+      const copyLink = page
         .getByRole('listitem')
         .filter({ hasText: link.id })
         .getByRole('button', { name: 'Copy link' })
-        .click()
+      await copyLink.click()
+      await page
+        .getByRole('status')
+        .filter({ hasText: /^Copied$/ })
+        .first()
+        .waitFor()
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), share)
+      await page.evaluate(async () => {
+        await navigator.clipboard.writeText('previous')
+        Object.defineProperty(navigator.clipboard, 'writeText', {
+          configurable: true,
+          value: undefined,
+        })
+      })
+      await copyLink.click()
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), share)
+      assert.equal(await copyLink.evaluate(el => el === document.activeElement), true)
+      await page.evaluate(() => {
+        document.execCommand = () => false
+      })
+      await copyLink.click()
+      await page.getByRole('alert').filter({ hasText: "Couldn't copy." }).waitFor()
+      assert.equal(await copyLink.getAttribute('title'), 'Copy link')
+      await page.evaluate(() => {
+        Reflect.deleteProperty(navigator.clipboard, 'writeText')
+        Reflect.deleteProperty(document, 'execCommand')
+      })
       await page.getByLabel('Config string to import').fill(share)
       await button('Preview').click()
       await page.getByRole('list', { name: 'What will change' }).waitFor()
@@ -160,17 +209,7 @@ try {
       const shown = page.getByRole('region', { name: 'Shown account overlays' })
       const tile = owner.getByTitle('Garden', { exact: true })
       if (viewport.width < 500) {
-        await tile.scrollIntoViewIfNeeded()
-        const box = await tile.boundingBox()
-        assert(box)
-        const touch = await page.context().newCDPSession(page)
-        await touch.send('Input.dispatchTouchEvent', {
-          type: 'touchStart',
-          touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-        })
-        await page.waitForFunction(() => document.querySelector('[data-lifted]') !== null)
-        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await touch.detach()
+        await hold(tile, owner.locator('[data-lifted]'))
       } else {
         await tile.click({ button: 'right' })
       }
@@ -181,7 +220,9 @@ try {
       else await previews.click()
       await owner.getByRole('dialog', { name: 'App previews' }).waitFor()
       assert.equal(await shown.getByRole('dialog', { name: 'App previews' }).count(), 0)
-      await page.getByLabel('Choose app definition').setInputFiles(example)
+      const picker = page.waitForEvent('filechooser')
+      await owner.getByRole('button', { name: 'Choose app definition' }).click()
+      await (await picker).setFiles(example)
       const consent = page.getByRole('dialog', { name: 'Open this app?' })
       await consent.getByRole('button', { name: 'Open', exact: true }).click()
       await page.getByRole('region', { name: 'App: Field notes' }).waitFor()
@@ -230,10 +271,11 @@ try {
       await handoff.getByRole('button', { name: 'Cancel' }).click()
 
       const options = dm.getByRole('button', { name: 'Call options', exact: true })
-      if (viewport.width < 500) await options.tap()
+      const route = owner.getByRole('menuitemradio', { name: 'Through server' })
+      if (viewport.width < 500)
+        await hold(dm.getByRole('button', { name: 'Call', exact: true }), route)
       else if (colorScheme === 'dark') await options.click()
       else await options.press('Enter')
-      const route = owner.getByRole('menuitemradio', { name: 'Through server' })
       if (viewport.width < 500) await route.tap()
       else if (colorScheme === 'dark') await route.click()
       else await route.press('Enter')

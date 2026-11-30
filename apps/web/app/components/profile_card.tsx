@@ -82,7 +82,7 @@ import { TimeoutBadge, useMemberTimeout } from './timeout_dialog'
 import { WebhookProfile } from './webhooks'
 import { isWebhookAuthor } from '../lib/webhooks'
 import { time } from '../lib/platform/time'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 
 export function Badge({ tone, children }: { tone: 'primary' | 'tertiary'; children: string }) {
   const cls =
@@ -476,11 +476,7 @@ function CardBody({
   }
 
   const copyId = () => {
-    void sharing()
-      .copyText(username)
-      .then(ok => {
-        if (ok) flashCopied()
-      })
+    void copyText(username).then(flashCopied)
   }
 
   const send = () => {

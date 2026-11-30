@@ -26,7 +26,7 @@ import {
   type Values,
 } from '../lib/openapi'
 import { holdEscape } from '../lib/palette_store'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 import { useStore } from '../lib/store'
 import { CodeBlock } from './code_block'
 import { SettingSwitch } from './settings_fields'
@@ -345,9 +345,7 @@ function CurlButton({ op, values }: { op: Operation; values: Values }) {
     const url = requestUrl(new URL(apiBaseOf(account), window.location.href).href, request)
     if (!url) return
     const token = withToken ? (store.getState().token?.reveal(TO_SCREEN) ?? null) : null
-    void sharing()
-      .copyText(toCurl(url, request, token))
-      .then(ok => (ok ? flash() : store.getState().setError('Could not copy to the clipboard')))
+    void copyText(toCurl(url, request, token)).then(flash)
   }
   return (
     <Stack gap="sm">

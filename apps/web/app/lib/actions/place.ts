@@ -1,5 +1,4 @@
 import { ask, sendTo } from '../asks'
-import { client } from '../client/client'
 // Commands on the open place: its conversation (the open thread, else the channel or DM), the
 // channel, the DM and the server.
 
@@ -41,7 +40,7 @@ import {
 } from '../notify'
 import { openPollFromPalette } from '../palette_store'
 import { askEmbed } from '../place/embed_ask'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import type { PollTarget } from '../polls_store'
 import { dayEndTs } from '../search'
 import { Ended } from '../slices/ctx'
@@ -64,17 +63,6 @@ import type { Action, ActionCtx, ArgChoice, ArgStep, Scope, Target } from './typ
 import { labelsOf, markedLabelsOf } from './ctx'
 import { time } from '../platform/time'
 import { unnamed, labelWith, personCalled, type Label, type Said, notAName } from '../names'
-
-const copy = (text: string, done: string, acct = client.shown()) =>
-  void sharing()
-    .copyText(text)
-    .then(
-      acct.lifetime.inSession(ok =>
-        ok
-          ? acct.store.getState().showToast(done)
-          : acct.store.getState().setError('Could not copy to the clipboard')
-      )
-    )
 
 const ownServerOf = ({ s, server }: ActionCtx) =>
   server !== null &&
@@ -359,7 +347,7 @@ export const placeActions: Action[] = [
     keywords: ['share', 'url'],
     available: ({ s }) => s.view !== null,
     run: ({ acct, s }) => {
-      if (s.view) copy(`${acct.shareOrigin}${viewPath(s.view)}`, 'Link copied', acct)
+      if (s.view) void copyText(`${acct.shareOrigin}${viewPath(s.view)}`, 'Link copied', acct)
     },
   },
   {

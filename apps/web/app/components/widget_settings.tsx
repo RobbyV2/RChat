@@ -2,7 +2,7 @@
 import { ask, sendTo } from '../lib/asks'
 import { useAccount } from '../lib/client/react'
 import { useMemo, useState } from 'react'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 import { useStore, errorText } from '../lib/store'
 import type { Channel } from '../lib/types'
 import {
@@ -225,9 +225,7 @@ function WidgetForm({
           <Row gap="sm" wrap>
             <Button
               onClick={async () =>
-                setMessage(
-                  (await sharing().copyText(code)) ? 'Copied' : 'Select the embed code to copy it.'
-                )
+                setMessage((await copyText(code)) ? 'Copied' : 'Select the embed code to copy it.')
               }
             >
               Copy embed code

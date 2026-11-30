@@ -21,7 +21,7 @@ import {
 } from '../../lib/admin_accounts'
 import { listOf } from '../../lib/admin_servers'
 import { useAccount } from '../../lib/client/react'
-import { sharing } from '../../lib/platform'
+import { copyText } from '../../lib/clipboard'
 import { errorText, useStore } from '../../lib/store'
 import type { AccountServer, AddedServer, IssuedPassword, ServerSummaryLite } from '../../lib/types'
 import { Button, Chip, IconButton, ListRow } from '../controls'
@@ -78,7 +78,7 @@ export function PasswordReveal({
                 label={copied ? 'Copied' : 'Copy the password'}
                 size="lg"
                 data-icon-only
-                onClick={() => void sharing().copyText(issued.temp_password).then(flash)}
+                onClick={() => void copyText(issued.temp_password).then(flash)}
               />
             </Row>
           </Surface>
@@ -100,9 +100,7 @@ export function PasswordReveal({
         <Button
           size="md"
           onClick={() =>
-            void sharing()
-              .copyText(signInDetails(address, username, issued.temp_password))
-              .then(flashDetails)
+            void copyText(signInDetails(address, username, issued.temp_password)).then(flashDetails)
           }
         >
           {detailsCopied ? 'Copied' : 'Copy sign-in details'}

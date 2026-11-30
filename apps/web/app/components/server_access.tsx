@@ -68,7 +68,7 @@ import { Button, IconButton } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { Chips, Dialog, FieldError, fieldCls, sectionCls } from './ui'
 import { time } from '../lib/platform/time'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
 
 const UNTITLED = 'Untitled password'
@@ -131,12 +131,7 @@ function CopyButton<const L extends string>({
         size="sm"
         disabled={off}
         onClick={() => {
-          if (text)
-            void sharing()
-              .copyText(text)
-              .then(ok => {
-                if (ok) flashCopied()
-              })
+          if (text) void copyText(text).then(flashCopied)
         }}
         place="disabled:pointer-events-none"
       />
@@ -930,16 +925,7 @@ function StandingLink({
       {link && <input readOnly value={link} aria-label="Invite link" className={fieldCls} />}
       <Row gap="sm" wrap>
         {link && (
-          <Button
-            onClick={() =>
-              void sharing()
-                .copyText(link)
-                .then(ok => {
-                  if (ok) setCopied(true)
-                  else setError("Couldn't copy the link.")
-                })
-            }
-          >
+          <Button onClick={() => void copyText(link).then(setCopied)}>
             {copied ? 'Copied' : 'Copy link'}
           </Button>
         )}
@@ -962,7 +948,6 @@ function StandingLink({
 function InviteLinkField({ server, hasPassword }: { server: string; hasPassword: boolean }) {
   const [password, setPassword] = useState('')
   const [copied, setCopied] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const { shareOrigin } = useAccount()
   const link = inviteUrl(server, hasPassword ? password : null, shareOrigin)
   const withPassword = hasPassword && password.trim() !== ''
@@ -981,20 +966,11 @@ function InviteLinkField({ server, hasPassword }: { server: string; hasPassword:
           <Button
             variant="filled"
             size="md"
-            onClick={() => {
-              setError(null)
-              void sharing()
-                .copyText(link)
-                .then(ok => {
-                  if (ok) setCopied(link)
-                  else setError("Couldn't copy the link.")
-                })
-            }}
+            onClick={() => void copyText(link).then(ok => setCopied(ok ? link : null))}
           >
             {copied === link ? 'Copied' : 'Copy'}
           </Button>
         </Row>
-        <FieldError message={error} />
         {hasPassword && (
           <input
             type="password"

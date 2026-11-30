@@ -29,7 +29,7 @@ import { locatedNow } from '../forward_locate'
 import { hostedPill } from '../forward_pill'
 import { messageLinkUrl } from '../message_links'
 import { openMessageLink } from '../link_open'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import { pollClosed, votersShown } from '../polls'
 import { selectable } from '../selection'
 import { canDeleteIn } from '../selection_store'
@@ -45,8 +45,6 @@ import { HostedServer } from '../place/place'
 import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
 import { unnamed } from '../names'
-
-const copy = (text: string) => void sharing().copyText(text)
 
 // The author, or in a channel someone with Manage messages, may close and reopen. Nobody while
 // timed out in the poll's server.
@@ -316,7 +314,7 @@ export const messageActions: Action[] = [
     ...message,
     order: 900,
     available: ctx => copiesAll(ctx) && !!ctx.message?.content.trim(),
-    run: withMessage(m => copy(m.content)),
+    run: withMessage(m => void copyText(m.content)),
   },
   {
     id: 'message_copy_link',
@@ -327,7 +325,7 @@ export const messageActions: Action[] = [
     available: ctx => copiesAll(ctx) && !!ctx.message && linkOf(ctx, ctx.message) !== null,
     run: withMessage((m, _list, ctx) => {
       const link = linkOf(ctx, m)
-      if (link) copy(link)
+      if (link) void copyText(link)
     }),
   },
   {
@@ -337,7 +335,7 @@ export const messageActions: Action[] = [
     ...message,
     order: 920,
     available: copiesAll,
-    run: withMessage(m => copy(messageStampToken(m.created_at))),
+    run: withMessage(m => void copyText(messageStampToken(m.created_at))),
   },
   {
     id: 'message_copy_id',
@@ -346,7 +344,7 @@ export const messageActions: Action[] = [
     ...message,
     order: 930,
     available: ctx => onMessage(ctx) !== null,
-    run: withMessage(m => copy(String(m.id))),
+    run: withMessage(m => void copyText(String(m.id))),
   },
   {
     id: 'message_copy_webhook_id',
@@ -355,7 +353,7 @@ export const messageActions: Action[] = [
     ...message,
     order: 940,
     available: ctx => copiesAll(ctx) && !!ctx.message && isWebhookMessage(ctx.message),
-    run: withMessage(m => copy(String(webhookIdOf(m.author.username) ?? ''))),
+    run: withMessage(m => void copyText(String(webhookIdOf(m.author.username) ?? ''))),
   },
 ]
 
@@ -426,7 +424,7 @@ export const embedActions: Action[] = [
     targets: ['link'],
     available: ({ target }) => target.kind === 'link',
     run: ({ target }) => {
-      if (target.kind === 'link') copy(target.href)
+      if (target.kind === 'link') void copyText(target.href)
     },
   },
   {
@@ -437,7 +435,7 @@ export const embedActions: Action[] = [
     targets: ['timestamp'],
     available: ({ target }) => target.kind === 'timestamp',
     run: ({ target }) => {
-      if (target.kind === 'timestamp') copy(target.token)
+      if (target.kind === 'timestamp') void copyText(target.token)
     },
   },
   {

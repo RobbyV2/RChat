@@ -3,9 +3,9 @@ import { ask, asked, known } from '../lib/asks'
 import { Refreshed, useAccountRequest } from './loaded'
 
 import { IconButton } from './controls'
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { Check, Copy, FileCode, ShieldAlert } from 'lucide-react'
-import { useAccount, useStoreApi } from '../lib/client/react'
+import { useAccount } from '../lib/client/react'
 import { fmtSize } from '../lib/bytes'
 import {
   decodeText,
@@ -18,10 +18,10 @@ import {
   type TextFile,
 } from '../lib/code'
 import { useHighlight, type CodeNode } from '../lib/highlight'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 import { useChat } from '../lib/place/use_chat'
 import { Row, Surface, Inset } from './layout'
-import { time } from '../lib/platform/time'
+import { useCopied } from '../lib/use_copied'
 import { FUNCTIONAL } from '../lib/motion/functional'
 
 const CLASS = /^[a-z][\w-]*$/i
@@ -42,26 +42,14 @@ const toReact = (n: CodeNode, key: number): ReactNode => {
 }
 
 function CopyButton({ text }: { text: string }) {
-  const store = useStoreApi()
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const t = time().after(1500, () => setCopied(false))
-    return () => t()
-  }, [copied])
+  const [copied, flash] = useCopied()
   const label = copied ? 'Copied' : 'Copy code'
   return (
     <IconButton
       icon={copied ? Check : Copy}
       label={label}
       size="sm"
-      onClick={() =>
-        void sharing()
-          .copyText(text)
-          .then(ok =>
-            ok ? setCopied(true) : store.getState().setError('Could not copy to the clipboard')
-          )
-      }
+      onClick={() => void copyText(text).then(flash)}
     />
   )
 }

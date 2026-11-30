@@ -3,10 +3,56 @@ import { time } from './time'
 
 const nav = (): Navigator | null => (typeof navigator === 'undefined' ? null : navigator)
 
+// Older browsers and restricted webviews may still allow copy from a selected field.
+const copyFromField = (text: string) => {
+  if (typeof document === 'undefined' || !document.body || !document.execCommand) return false
+  const previous = document.activeElement
+  const editor =
+    previous instanceof HTMLInputElement || previous instanceof HTMLTextAreaElement
+      ? previous
+      : null
+  const inputStart = editor?.selectionStart
+  const inputEnd = editor?.selectionEnd
+  const direction = editor?.selectionDirection
+  const selection = editor ? null : document.getSelection()
+  const anchor = selection?.anchorNode
+  const focus = selection?.focusNode
+  const start = selection?.anchorOffset ?? 0
+  const end = selection?.focusOffset ?? 0
+  const field = document.createElement('textarea')
+  field.value = text
+  field.readOnly = true
+  field.tabIndex = -1
+  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none'
+  const parent = previous?.closest('dialog[open], [role="dialog"]') ?? document.body
+  parent.appendChild(field)
+  try {
+    field.focus({ preventScroll: true })
+    field.select()
+    return document.execCommand('copy')
+  } finally {
+    field.remove()
+    if (previous instanceof HTMLElement && previous.isConnected)
+      previous.focus({ preventScroll: true })
+    if (editor && inputStart != null && inputEnd != null)
+      editor.setSelectionRange(inputStart, inputEnd, direction ?? undefined)
+    else if (anchor?.isConnected && focus?.isConnected && selection)
+      selection.setBaseAndExtent(anchor, start, focus, end)
+  }
+}
+
 const copyText = async (text: string) => {
   try {
-    await nav()?.clipboard?.writeText(text)
-    return nav()?.clipboard !== undefined
+    const clipboard = nav()?.clipboard
+    if (clipboard?.writeText) {
+      await clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Some browsers expose the API and refuse the write in this context.
+  }
+  try {
+    return copyFromField(text)
   } catch {
     return false
   }

@@ -17,7 +17,7 @@ import { labelWith } from '../lib/names'
 import type { RichEmbed, UserRef } from '../lib/types'
 import { UserAvatar } from './user_avatar'
 import { useCopied } from '../lib/use_copied'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 
 // Always shown next to a webhook's name, whatever name it posted with.
 export function WebhookBadge() {
@@ -214,7 +214,7 @@ export function WebhookProfile({
             <ListRow
               icon={copied ? Check : Copy}
               label={copied ? 'Copied' : 'Copy Webhook ID'}
-              onClick={() => void sharing().copyText(String(id)).then(flash)}
+              onClick={() => void copyText(String(id)).then(flash)}
             />
           )}
         </Stack>

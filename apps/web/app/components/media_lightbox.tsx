@@ -76,6 +76,7 @@ import {
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { beside, plays, playsBehind, playsOn } from '../lib/motion/play'
 import { useSlotBlurs, useSlotPlays } from '../lib/motion/use_motion'
+import { copyText } from '../lib/clipboard'
 import { sharing } from '../lib/platform'
 import { useMask } from '../lib/store'
 import { AltBadge } from './alt_text'
@@ -752,11 +753,7 @@ export function LightboxView({
         <BarButton
           icon={linkCopied ? Check : Link2}
           label="Copy link"
-          onClick={() =>
-            void sharing(acct)
-              .copyText(link)
-              .then(ok => ok && flashLink())
-          }
+          onClick={() => void copyText(link, 'Copied', acct).then(flashLink)}
         />
       )}
     </>

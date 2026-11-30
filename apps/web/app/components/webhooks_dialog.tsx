@@ -21,7 +21,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { errorText, useStore } from '../lib/store'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 import { fullTimeOf, relativeTime } from '../lib/timestamps'
 import type { AvatarKind, Channel, UserRef } from '../lib/types'
 import {
@@ -131,7 +131,7 @@ function SecretBox({
           <IconButton
             icon={copied ? Check : Copy}
             label={copied ? 'Copied' : 'Copy'}
-            onClick={() => void sharing().copyText(value).then(flash)}
+            onClick={() => void copyText(value).then(flash)}
           />
         </Row>
         <p className="text-xs text-on-surface-variant">{note}</p>

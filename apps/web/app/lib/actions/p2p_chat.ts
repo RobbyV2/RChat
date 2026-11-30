@@ -40,7 +40,7 @@ import { p2pPill } from '../forward_pill'
 import { isEventId, readFwdSrc, type Attachment, type Fwd } from '../p2p/content'
 import { displayName } from '../p2p/contacts'
 import { messageActs, type P2pMessage } from '../p2p/dm'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import { displayHost, hostOf, manualRelays } from '../relays'
 import { plainLine } from '../replies'
 import { downloadName } from '../sniff'
@@ -53,8 +53,6 @@ import { markedLabelsOf } from './ctx'
 import { identityActions } from './identity'
 import { unnamed, notAName, p2pName } from '../names'
 export const peerChat = identityActions(identity => {
-  const copy = (text: string) => void sharing().copyText(text)
-
   const seconds = (ms: number) => Math.floor(ms / 1000)
 
   // "Create thread" on a message without replies that we may answer, "View thread" once it has
@@ -464,7 +462,7 @@ export const peerChat = identityActions(identity => {
       },
       run: ctx => {
         const t = rowOf(ctx)
-        if (t) copy(t.p.fwd ? t.p.fwd.body : t.p.body)
+        if (t) void copyText(t.p.fwd ? t.p.fwd.body : t.p.body)
       },
     },
     {
@@ -476,7 +474,7 @@ export const peerChat = identityActions(identity => {
       available: ctx => shownOf(ctx) !== null,
       run: ctx => {
         const t = shownOf(ctx)
-        if (t) copy(messageStampToken(t.m.created_at))
+        if (t) void copyText(messageStampToken(t.m.created_at))
       },
     },
     {
@@ -488,7 +486,7 @@ export const peerChat = identityActions(identity => {
       available: ctx => shownOf(ctx) !== null,
       run: ctx => {
         const t = shownOf(ctx)
-        if (t) copy(t.p.id)
+        if (t) void copyText(t.p.id)
       },
     },
   ]
@@ -588,7 +586,7 @@ export const peerChat = identityActions(identity => {
       },
       run: ctx => {
         const sub = badgeOf(ctx)?.sub
-        if (sub) copy(sub)
+        if (sub) void copyText(sub)
       },
     },
   ]

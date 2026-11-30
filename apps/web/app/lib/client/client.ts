@@ -5,6 +5,7 @@ import { viewPath, type Nav } from '../view'
 import { accountHistoryState, routeOwnerFor } from './account_paths'
 import { createBookStore } from './book_store'
 import { createPaletteControls } from './palette_ui'
+import { createActionToasts } from './action_toasts'
 import { CallGuard, claimApp } from './calls'
 import { createInstanceRegistry } from './instance_registry'
 import { ownInstance, writeLocal } from '../instances'
@@ -133,6 +134,7 @@ function createClient() {
     homeInstance: () => instances.home,
     selectHome: instances.selectHome.bind(instances),
     palette: createPaletteControls(),
+    toasts: createActionToasts(),
     device,
     shown: loadHome,
     shownVersion: () => shownVersion,

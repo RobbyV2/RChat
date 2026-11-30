@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { encode } from 'uqr'
-import { sharing } from '../lib/platform'
+import { copyText } from '../lib/clipboard'
 import { useCopied } from '../lib/use_copied'
 import { IconButton } from './controls'
 import { type Said, unnamed } from '../lib/names'
@@ -63,11 +63,7 @@ export function CopyButton<const L extends string>({
       label={label}
       tooltip={copied ? 'Copied' : unnamed(label)}
       size="sm"
-      onClick={() =>
-        void sharing()
-          .copyText(text)
-          .then(ok => ok && flashCopied())
-      }
+      onClick={() => void copyText(text).then(flashCopied)}
     />
   )
 }

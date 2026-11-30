@@ -78,6 +78,7 @@
   --z-index-top: 50;
   --z-index-palette: 55;
   --z-index-banner: 60;
+  --z-index-toast: 65;
   --z-index-drag: 70;
   --z-index-chrome: 80;
   --shadow-elevation-1: 0 1px 3px 1px rgb(0 0 0 / 0.15), 0 1px 2px rgb(0 0 0 / 0.3);
@@ -1049,6 +1050,26 @@ body {
 .banner-toast [data-view-actor] {
   margin-inline-end: var(--space-xs);
   color: inherit;
+}
+
+/* A toast follows the visible viewport, so an open phone keyboard leaves it above the composer. */
+.action-toasts {
+  position: fixed;
+  z-index: var(--z-index-toast);
+  inset-inline: var(--space-md);
+  top: calc(var(--safe-top) + var(--space-md));
+  pointer-events: none;
+}
+
+.action-toasts button {
+  pointer-events: auto;
+}
+
+@media (width < 40rem) {
+  .action-toasts {
+    top: auto;
+    bottom: calc(max(env(safe-area-inset-bottom), var(--space-sm)) + 4rem);
+  }
 }
 
 /* A row of the channel sidebar as wide as the sidebar inside its side inset. */

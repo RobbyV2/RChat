@@ -18,6 +18,7 @@ import { menuItems, openActionMenu } from '../actions/menu'
 import { paletteCommands } from '../actions/palette'
 import { allActions } from '../actions/registry'
 import type { Target } from '../actions/types'
+import { client } from '../client/client'
 import { fileTarget, type FileMenu } from '../file_card'
 import { setSharing, sharing } from '../platform'
 import { useStore } from '../store'
@@ -28,6 +29,7 @@ const realSharing = sharing()
 beforeAll(registerAppActions)
 afterEach(() => {
   setSharing(realSharing)
+  client.toasts.store.setState([], true)
   useStore.setState({ contextMenu: null, toast: null })
 })
 
@@ -159,6 +161,17 @@ test('the copies go through the platform clipboard, the name as shown', async ()
   for (const label of ['Copy link', 'Copy file name']) row(t, label)?.action?.()
   await drain()
   expect(out).toEqual([LINK, '****.zip'])
+  expect(client.toasts.store.getState()[0]?.text).toBe('Copied')
+})
+
+test('a refused file link copy reports failure without displaying the link', async () => {
+  setSharing({ ...realSharing, copyText: async () => false })
+  row(fixed(card({ link: LINK })), 'Copy link')?.action?.()
+  await drain()
+  expect(client.toasts.store.getState()[0]).toMatchObject({
+    kind: 'fail',
+    text: "Couldn't copy. Your browser blocked it.",
+  })
 })
 
 test("a card's menu opens at the pointer and keeps its target while the card is there", () => {

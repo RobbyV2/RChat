@@ -50,7 +50,7 @@ import {
   subjectNames,
   syncConfirmText,
 } from '../categories'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import { maskOf } from '../store'
 import type { ConfirmRequest } from '../store_types'
 import { muteStep, muteUntil, notifySettings } from './notify'
@@ -61,8 +61,6 @@ import { time } from '../platform/time'
 import { systemChannelAction } from './system_channel'
 import { unnamed, labelWith, p2pName, type Label, type Said, notAName } from '../names'
 export const peerServer = identityActions(identity => {
-  const copy = (text: string) => void sharing().copyText(text)
-
   const can = (v: ServerView, bit: number) => v.me === 'join' && (v.perms & bit) !== 0
 
   const me = () => identity().useP2p.getState().me
@@ -369,7 +367,7 @@ export const peerServer = identityActions(identity => {
       available: ctx => serverOf(ctx) !== null,
       run: ctx => {
         const t = serverOf(ctx)
-        if (t) copy(t.v.id)
+        if (t) void copyText(t.v.id)
       },
     },
     {
@@ -599,7 +597,7 @@ export const peerServer = identityActions(identity => {
       available: ctx => channelOf(ctx) !== null,
       run: ctx => {
         const t = channelOf(ctx)
-        if (t) copy(t.ch.id)
+        if (t) void copyText(t.ch.id)
       },
     },
   ]
@@ -852,7 +850,7 @@ export const peerServer = identityActions(identity => {
       available: ctx => memberOf(ctx) !== null,
       run: ctx => {
         const t = memberOf(ctx)
-        if (t) copy(t.m.ik)
+        if (t) void copyText(t.m.ik)
       },
     },
   ]

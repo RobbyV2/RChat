@@ -5,7 +5,7 @@ import { ask, sendTo } from '../asks'
 import { Bell, BellOff, CheckCheck, Flag, Inbox, UserPlus } from 'lucide-react'
 import { inviteUrl, sharedByCode, shareLink } from '../invite'
 import { muteEnd, mutedText } from '../notify'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import { myPerms, previewServer, serverNames, serversMarkTargets } from '../store'
 import type { RChatState } from '../store_types'
 import { Perm, hasPerm } from '../types'
@@ -18,7 +18,6 @@ import { muteStep, muteUntil, notifySettings } from './notify'
 import type { Action, ActionCtx } from './types'
 import { time } from '../platform/time'
 
-const copy = (text: string) => void sharing().copyText(text)
 const COPIED = 'Invite link copied'
 
 // The rail icon of a server you are in (or keep as a guest).
@@ -109,12 +108,7 @@ export const serverActions: Action[] = [
       const server = railServer(ctx)
       if (!server) return
       const mode = ctx.acct.store.getState().servers[server]?.join_mode
-      const copied = (url: string) =>
-        void sharing()
-          .copyText(url)
-          .then(
-            ctx.acct.lifetime.inSession(ok => ok && ctx.acct.store.getState().showToast(COPIED))
-          )
+      const copied = (url: string) => void copyText(url, COPIED, ctx.acct)
       if (!sharedByCode(mode)) return copied(inviteUrl(server, null, ctx.acct.shareOrigin))
       void sendTo(ctx.acct, ask.standingInvite(server)).then(
         ctx.acct.lifetime.inSession(link => {
@@ -180,7 +174,7 @@ export const serverActions: Action[] = [
     available: ctx => railServer(ctx) !== null,
     run: ctx => {
       const server = railServer(ctx)
-      if (server) copy(server)
+      if (server) void copyText(server)
     },
   },
   {
@@ -215,7 +209,7 @@ export const serverActions: Action[] = [
     available: ctx => previewed(ctx) !== null,
     run: ctx => {
       const server = previewed(ctx)
-      if (server) copy(server)
+      if (server) void copyText(server)
     },
   },
   {

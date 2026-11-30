@@ -5,7 +5,7 @@ import { ask, sendTo } from '../asks'
 import { ArrowDownUp, AtSign, ExternalLink, ListFilter, Lock, PinOff, X } from 'lucide-react'
 import { DM_SORTS, clearDmFilters, dmListPrefs, filtersOn, type DmListPrefs } from '../dm_list'
 import type { NotifyScope } from '../notify'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import type { DmSummary } from '../types'
 import { EARLIER_ACTION, SEAL_LABEL, dmPlace, hostedDmSeal, sealReasonText } from '../sealing'
 import { client } from '../client/client'
@@ -191,7 +191,7 @@ export const dmActions: Action[] = [
     order: 930,
     available: ctx => dmAt(ctx, 'sidebar') !== null,
     run: ({ dm }) => {
-      if (dm) void sharing().copyText(String(dm.id))
+      if (dm) void copyText(String(dm.id))
     },
   },
   {
@@ -202,7 +202,7 @@ export const dmActions: Action[] = [
     order: 940,
     available: ctx => dmAt(ctx, 'sidebar') !== null,
     run: ({ dm }) => {
-      if (dm) void sharing().copyText(dm.other.username)
+      if (dm) void copyText(dm.other.username)
     },
   },
 ]

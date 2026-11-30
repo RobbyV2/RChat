@@ -11,7 +11,7 @@ import {
   layoutOrder,
   orderKeys,
 } from '../categories'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import { canDeleteChannel } from '../rules'
 import { myPerms } from '../store'
 import { Perm, hasPerm } from '../types'
@@ -24,8 +24,6 @@ import { systemChannelAction } from './system_channel'
 import type { Action, ActionCtx } from './types'
 import { markedLabelsOf } from './ctx'
 import { unnamed, notAName } from '../names'
-
-const copy = (text: string) => void sharing().copyText(text)
 
 const channelOf = ({ target }: ActionCtx) => (target.kind === 'channel' ? target : null)
 
@@ -177,7 +175,7 @@ export const channelActions: Action[] = [
     available: ctx => channelOf(ctx) !== null,
     run: ctx => {
       const at = channelOf(ctx)
-      if (at) copy(String(at.channel.id))
+      if (at) void copyText(String(at.channel.id))
     },
   },
   {
@@ -512,7 +510,7 @@ export const channelActions: Action[] = [
     available: ctx => categoryOf(ctx) !== null,
     run: ctx => {
       const at = categoryOf(ctx)
-      if (at) copy(String(at.category.id))
+      if (at) void copyText(String(at.category.id))
     },
   },
 ]

@@ -675,7 +675,7 @@ const RUNS: Record<string, Record<string, unknown[]>> = {
     open_threads: [['openThreads']],
     copy_link_here: [
       ['copyText', 'ORIGIN/s/s/1/'],
-      ['showToast', 'Link copied'],
+      ['actionToast', 'Link copied'],
     ],
     search_channel: [['openSearch']],
     jump_date: [
@@ -754,7 +754,7 @@ const RUNS: Record<string, Record<string, unknown[]>> = {
     mark_read_here: [['markScopesRead', ['d9']]],
     copy_link_here: [
       ['copyText', 'ORIGIN/dm/9/'],
-      ['showToast', 'Link copied'],
+      ['actionToast', 'Link copied'],
     ],
     mute_here: [['muteScope', { kind: 'dm', id: 9 }, 'forever']],
     poll: [['poll', { kind: 'dm', id: 9 }]],
@@ -872,8 +872,11 @@ const runAll = async (make: () => RChatState, want: string[]) => {
       out[id] = 'missing'
       continue
     }
+    const lastToast = client.toasts.store.getState()[0]?.id
     await row.run(sample(row))
     await drain()
+    const toast = client.toasts.store.getState()[0]
+    if (toast && toast.id !== lastToast) calls.push(['actionToast', toast.text])
     const ui = usePaletteUi.getState()
     if (ui.poll) calls.push(['poll', ui.poll.target])
     if (ui.open) calls.push(['palette', ui.text])

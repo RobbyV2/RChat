@@ -6,6 +6,7 @@ import { RelayPrompt } from '../../../components/relay_settings'
 import { CallBanner } from '../../../components/voice_grid'
 import { ConfirmDialog } from '../../../components/server_settings'
 import { ContextMenu } from '../../../components/context_menu'
+import { ActionToasts } from '../../../components/action_toasts'
 import { ServerRail } from '../../../components/server_rail'
 import { ssoActions } from '../../sso_actions'
 import { paletteCtx } from '../../actions/ctx'
@@ -266,6 +267,7 @@ if (location.pathname === '/sso/') {
 } else
   root.render(
     <AccountProvider session={shown}>
+      <ActionToasts />
       <button
         onClick={() => shown.store.getState().openDialog({ kind: 'settings', section: 'p2p' })}
       >

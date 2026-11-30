@@ -20,7 +20,7 @@ import {
   UserX,
   X,
 } from 'lucide-react'
-import { sharing } from '../platform'
+import { copyText } from '../clipboard'
 import { canModerate, canPromote, canRevoke, canTransferTo, memberPerms, rolePerms } from '../rules'
 import {
   changeableRoles,
@@ -93,8 +93,6 @@ const userRef = (u: UserRef): UserRef => ({
   avatar_color: u.avatar_color,
   avatar_image: u.avatar_image,
 })
-
-const copy = (text: string) => void sharing().copyText(text)
 
 // Whether the person is blocked now, or null when the row offers no block.
 const blockable = (ctx: ActionCtx): boolean | null => {
@@ -567,7 +565,7 @@ export const memberActions: Action[] = [
         ? copiesAll(ctx) && !isWebhookMessage(ctx.target.message)
         : signedIn(ctx.s) && person(ctx, 'list', 'interacted', 'friend') !== null,
     run: ({ member }) => {
-      if (member) copy(member.username)
+      if (member) void copyText(member.username)
     },
   },
 ]
