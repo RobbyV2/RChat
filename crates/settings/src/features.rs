@@ -332,7 +332,7 @@ features! {
     AssetUploads ASSET_UPLOADS = FeatureSwitch {
         label: "File uploads",
         subject: Subject::Many("File uploads"),
-        line: "Lets people upload files to this instance.",
+        line: "Lets people upload files to this site.",
         off_line: Some("Files already uploaded stay."),
         keywords: &["attachments"],
         before: true,
@@ -370,7 +370,7 @@ features! {
     Calls CALLS = FeatureSwitch {
         label: "Calls",
         subject: Subject::Many("Calls"),
-        line: "Voice channels and calls through this instance.",
+        line: "Voice channels and calls through this site.",
         off_line: Some(
             "Running calls end and nobody can start one. Voice channels stay. P2P calls follow Peer-to-peer.",
         ),
@@ -416,7 +416,7 @@ features! {
     InstanceReports INSTANCE_REPORTS = FeatureSwitch {
         label: "Instance reports",
         subject: Subject::Many("Instance reports"),
-        line: "Lets people report to this instance.",
+        line: "Lets people report to this site.",
         ..site(&st::FEATURE_INSTANCE_REPORTS, "Safety")
     };
     Widgets WIDGETS = FeatureSwitch {
