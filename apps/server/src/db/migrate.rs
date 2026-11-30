@@ -389,7 +389,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 85: invite links that admit visitors as guests only (`server_passwords.guests_only`).
 /// 86: features turned on or off per channel (`channel_features`).
 /// 87: rich embeds on scheduled messages (`scheduled_messages.embeds`).
-pub const SCHEMA_VERSION: i64 = 87;
+/// 88: the index of plaintext account pictures awaiting site encryption.
+pub const SCHEMA_VERSION: i64 = 88;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -450,10 +451,11 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 26] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 27] {
     [
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_avatar_images_plain_accounts ON avatar_images(id) WHERE server IS NULL AND seal_key IS NULL",
         "CREATE INDEX IF NOT EXISTS idx_users_avatar_image ON users(avatar_image) WHERE avatar_image IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_member_profiles_avatar_image ON member_profiles(avatar_image) WHERE avatar_image IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_scheduled_media ON scheduled_messages(media_id) WHERE media_id IS NOT NULL",

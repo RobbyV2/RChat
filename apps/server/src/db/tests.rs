@@ -9635,6 +9635,7 @@ async fn sealed_pictures_are_added_to_an_old_database() {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
             "INSERT INTO servers(name, display_name, creator, created_at, icon_image) VALUES('club', 'Club', 'alice', 7, 'aa')",
+            "DROP INDEX idx_avatar_images_plain_accounts",
             "DROP INDEX idx_avatar_images_seal_key",
             "ALTER TABLE avatar_images DROP COLUMN seal_key",
         ] {
@@ -9680,6 +9681,39 @@ async fn sealed_pictures_are_added_to_an_old_database() {
                     .await
                     .expect("key");
             }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_plain_account_picture_index_is_added_to_an_old_database() {
+    on_each_database("plain_account_picture_index", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        sqlx::query("DROP INDEX idx_avatar_images_plain_accounts")
+            .execute(&db)
+            .await
+            .expect("drop new index");
+        sqlx::query("INSERT INTO avatar_images(id, owner, mime, s64, s128, s512, created_at) VALUES('aa', 'alice', 'image/png', $1, $1, $1, 5)")
+            .bind(vec![1u8, 2, 3])
+            .execute(&db)
+            .await
+            .expect("old account picture");
+        sqlx::query("UPDATE settings SET value = '87' WHERE key = 'schema_version'")
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(index_count(&db, "idx_avatar_images_plain_accounts").await, 1);
+            let bytes: Vec<u8> = sqlx::query_scalar("SELECT s64 FROM avatar_images WHERE id = 'aa' AND server IS NULL AND seal_key IS NULL")
+                .fetch_one(&db)
+                .await
+                .expect("same account picture");
+            assert_eq!(bytes, [1, 2, 3]);
             close(&db).await;
         }
     })

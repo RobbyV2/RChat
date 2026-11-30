@@ -511,6 +511,9 @@ fn spawn_jobs(state: &AppState, held: &mut Held) {
                 if let Err(e) = crate::api::scheduled::seal_pending(&sealing.db).await {
                     tracing::warn!("the sweep for scheduled messages to encrypt failed: {e}");
                 }
+                if let Err(e) = crate::api::avatars::stored::seal_accounts(&sealing.db).await {
+                    tracing::warn!("the sweep for account pictures to encrypt failed: {e}");
+                }
                 if let Err(e) = crate::api::media::sealed::sweep(&sealing).await {
                     tracing::warn!("the sweep for files to encrypt failed: {e}");
                 }

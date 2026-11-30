@@ -86,6 +86,94 @@ async fn stored(state: &AppState) -> i64 {
 }
 
 #[tokio::test]
+async fn the_site_sweep_seals_earlier_account_pictures_in_batches() {
+    use crate::api::seal::{RequireReq, put_required};
+    use crate::api::test_util::each_db_keyed;
+
+    for (state, temp) in each_db_keyed("account_picture_sweep").await {
+        let db = &state.db;
+        account(&state, "alice").await;
+        let own = upload(&state, "alice").await;
+        let own_before = to_bytes(
+            served(&state, &own, "64", HeaderMap::new())
+                .await
+                .into_body(),
+            usize::MAX,
+        )
+        .await
+        .expect("picture");
+        let pending = || {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM avatar_images WHERE server IS NULL AND seal_key IS NULL",
+            )
+            .fetch_one(db)
+        };
+        for n in 0..20 {
+            sqlx::query("INSERT INTO avatar_images(id, owner, mime, s64, s128, s512, created_at) VALUES($1, 'bob', 'image/png', $2, $2, $2, 5)")
+                .bind(format!("old-{n:02}"))
+                .bind(vec![1u8, 2, 3])
+                .execute(db)
+                .await
+                .expect("old account picture");
+        }
+        sqlx::query("INSERT INTO avatar_images(id, owner, server, mime, s64, s128, s512, created_at) VALUES('old-server', 'alice', 'rchat', 'image/png', $1, $1, $1, 5)")
+            .bind(vec![2u8, 3])
+            .execute(db)
+            .await
+            .expect("old server picture");
+
+        let require = |on| {
+            put_required(
+                State(state.clone()),
+                Authed(mem_user("root", true)),
+                Json(RequireReq { on }),
+            )
+        };
+        stored::seal_accounts(db).await.expect("site is off");
+        assert_eq!(pending().await.expect("earlier account pictures"), 21);
+        let _ = require(true).await.expect("turn on the requirement");
+        stored::seal_accounts(db).await.expect("first batch");
+        assert_eq!(pending().await.expect("one picture still to do"), 1);
+        let _ = require(false).await.expect("turn off the requirement");
+        stored::seal_accounts(db)
+            .await
+            .expect("stop sealing as soon as the site no longer requires it");
+        assert_eq!(
+            pending().await.expect("remaining picture is still plain"),
+            1
+        );
+        let _ = require(true).await.expect("require again");
+        stored::seal_accounts(db).await.expect("resume");
+        stored::seal_accounts(db).await.expect("already finished");
+        assert_eq!(pending().await.expect("no picture left"), 0);
+        assert!(
+            stored::kept(db, "old-server")
+                .await
+                .expect("server picture")
+                .expect("present")
+                .key()
+                .is_none()
+        );
+        let encoded: Vec<u8> = sqlx::query_scalar("SELECT s64 FROM avatar_images WHERE id = $1")
+            .bind(&own)
+            .fetch_one(db)
+            .await
+            .expect("stored file");
+        assert_ne!(encoded.as_slice(), own_before.as_ref());
+        let shown = to_bytes(
+            served(&state, &own, "64", HeaderMap::new())
+                .await
+                .into_body(),
+            usize::MAX,
+        )
+        .await
+        .expect("served picture");
+        assert_eq!(shown, own_before);
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn an_upload_sets_the_picture_and_each_size_is_served_for_good() {
     let (state, path) = temp_state("avatar_upload").await;
     account(&state, "alice").await;

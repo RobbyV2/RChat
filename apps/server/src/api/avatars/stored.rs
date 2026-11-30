@@ -9,7 +9,7 @@ use sqlx::{AnyConnection, Row};
 use crate::api::ApiError;
 use crate::api::seal::{self, Source};
 use crate::crypt::copies::{self, PICTURES};
-use crate::db::Db;
+use crate::db::{Db, is_sqlite};
 
 /// The files of one picture in the order of `PICTURES`: the three stills, then the two
 /// animations, which a picture may lack.
@@ -185,12 +185,33 @@ pub(crate) async fn seal_plain(db: &Db, id: &str, server: Option<&str>) -> Resul
     let Some(row) = kept(db, id).await?.filter(|row| row.key.is_none()) else {
         return Ok(());
     };
-    let mut tx = db.begin().await?;
+    let mut tx = match is_sqlite(db) {
+        true => db.begin_with("BEGIN IMMEDIATE").await?,
+        false => db.begin().await?,
+    };
     let Some(sealer) = seal::copy_sealer_of(db, &mut tx, source(server)).await? else {
         return Ok(());
     };
     row.rewrite(&mut tx, id, &row.files, Some(&sealer)).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+const ACCOUNT_BATCH: i64 = 20;
+
+/// Seals a bounded batch of account pictures when the site requires encryption. The pending
+/// index loses each row as soon as it is sealed, so the next run picks up where this one ended.
+pub(crate) async fn seal_accounts(db: &Db) -> Result<(), ApiError> {
+    let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT id FROM avatar_images WHERE server IS NULL AND seal_key IS NULL AND {} > 0 ORDER BY id LIMIT $1",
+        seal::SITE_SQL
+    )))
+    .bind(ACCOUNT_BATCH)
+    .fetch_all(db)
+    .await?;
+    for id in ids {
+        seal_plain(db, &id, None).await?;
+    }
     Ok(())
 }
 
