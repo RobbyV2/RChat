@@ -3,8 +3,9 @@
 import { Pressable } from './controls'
 
 import type { Person } from '../lib/people'
-import { Name } from './name'
-import { personName, p2pName } from '../lib/names'
+import { Name, useNameLabels } from './name'
+import { usePersonalNote } from './personal_note'
+import { labelWith, personName, p2pName, type NameLabel } from '../lib/names'
 import type { Cancel } from '../lib/clock'
 import { useEffect, useMemo, useState } from 'react'
 import { Crown } from 'lucide-react'
@@ -81,15 +82,18 @@ export const MemberName = ({
   user,
   color,
   icon,
+  titled,
 }: {
   user: Person
   color?: string
   icon?: Look['icon']
+  titled?: NameLabel
 }) => (
   <Row as="span" gap="2xs" place="flex-1">
     <Name
       of={personName(user)}
       withUsername
+      titled={titled}
       fit
       color={color}
       place="min-w-0"
@@ -139,6 +143,13 @@ function MemberRow({
   const acct = useAccount()
   const place = usePlace()
   const { face, look, opens } = entry
+  const note = usePersonalNote(entry.who, face.kind === 'key')
+  const say = useNameLabels()
+  const name = face.kind === 'account' ? personName(face.user) : p2pName(entry.name, entry.own)
+  const title = note.text
+    ? labelWith`${say(name, undefined, true)}
+${say.covered(note.text, 'Personal note', true)}`
+    : undefined
   const identity = place?.kind === 'p2pRoom' ? place.app : undefined
   const menu = (x: number, y: number) => {
     if (entry.menu)
@@ -173,11 +184,12 @@ function MemberRow({
       <Face entry={entry} />
       <span className="flex min-w-0 flex-1 flex-col">
         {face.kind === 'account' ? (
-          <MemberName user={face.user} color={look.color} icon={icon} />
+          <MemberName user={face.user} color={look.color} icon={icon} titled={title} />
         ) : (
           <Row as="span" gap="2xs" place="min-w-0">
             <Name
               of={p2pName(entry.name, entry.own)}
+              titled={title}
               color={look.color}
               look="min-w-0 truncate text-sm"
             />
@@ -212,6 +224,7 @@ function MemberRow({
       user={opens.user}
       server={opens.server}
       data-member={entry.who}
+      title={title}
       {...press}
       shape="row"
     >
@@ -220,6 +233,7 @@ function MemberRow({
   ) : (
     <Pressable
       data-member={entry.who}
+      title={title}
       {...press}
       shape="row"
       aria-haspopup="menu"

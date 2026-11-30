@@ -28,6 +28,7 @@ import {
 } from '../client/credentials'
 import { sameSecret, Secret } from '../secret'
 import { accountStorage } from '../client/keys'
+import { importPersonalNotes } from '../personal_notes'
 import { client } from '../client/client'
 import type { P2pApp } from '../p2p/app/runtime'
 import type { AccountSession } from '../client/session'
@@ -582,6 +583,11 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       } catch {
         failed.push(sectionOf('notify').label)
       }
+    }
+    if (want.has('notes') && doc.notes && me && !guest) {
+      const ik = identity && ownsRail() ? identity.useP2p.getState().ik : null
+      if (!importPersonalNotes(home, me.username, ik, doc.notes))
+        failed.push(sectionOf('notes').label)
     }
     if (want.has('emoji') && doc.emoji && me) saveEmoji(doc.emoji)
     if (want.has('calls') && doc.calls && me) saveCallRoute(doc.calls)

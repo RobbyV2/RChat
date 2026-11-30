@@ -519,6 +519,7 @@ function OpenMenu({ menu, coarse }: { menu: ContextMenuState; coarse: boolean })
     }
     const onKey = (e: KeyboardEvent) => {
       const key = e.key
+      if (key !== 'Escape' && e.target instanceof Element && e.target.closest(EDITABLE)) return
       if (
         !['Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)
       )

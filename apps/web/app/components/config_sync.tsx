@@ -10,7 +10,7 @@ import { accountPath } from '../lib/view'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
 import type { P2pApp } from '../lib/p2p/app/runtime'
 
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useShallow } from 'zustand/react/shallow'
 import { QrCode as QrIcon, Share2, Trash2 } from 'lucide-react'
@@ -66,6 +66,7 @@ import { shellInfo } from '../lib/platform'
 import { P2pExportOption, P2pImport, SlowNote, type PassState } from './p2p/p2p_transfer'
 import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
+import { exportPersonalNotes, noteBook } from '../lib/personal_notes'
 
 const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
 
@@ -99,10 +100,31 @@ function StreamerCover({
 const useConfigSource = (): ConfigSource => {
   const src = useInstanceSource()
   const p2pRail = useP2p(s => s.layout.servers)
+  const account = useAccount()
+  const username = useStore(s => (!s.guest ? s.me?.username : null))
+  const ik = useP2p(s => s.ik)
+  const [notesRevision, setNotesRevision] = useState(0)
+  useEffect(() => {
+    if (!username) return
+    const changed = () => setNotesRevision(version => version + 1)
+    const stopAccount = noteBook(account.conn, username).subscribe(changed)
+    const stopPeer = ik ? noteBook(account.conn, username, ik).subscribe(changed) : undefined
+    return () => {
+      stopAccount()
+      stopPeer?.()
+    }
+  }, [account, username, ik])
+  const notes = useMemo(
+    () => (username ? exportPersonalNotes(account.conn, username, ik) : undefined),
+    [account, username, ik, notesRevision]
+  )
   return useMemo(
-    () =>
-      src.layout && p2pRail.length ? { ...src, layout: { ...src.layout, p2p: p2pRail } } : src,
-    [src, p2pRail]
+    () => ({
+      ...src,
+      ...(notes && { notes }),
+      ...(src.layout && p2pRail.length ? { layout: { ...src.layout, p2p: p2pRail } } : {}),
+    }),
+    [src, p2pRail, notes]
   )
 }
 

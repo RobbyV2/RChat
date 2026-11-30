@@ -4,6 +4,7 @@ import { ask, asked, known as answered } from '../lib/asks'
 import { accountLabel, labelWith, personCalled, serverCalled } from '../lib/names'
 import { recorded } from '../lib/tried'
 import { Name, useNameLabels } from './name'
+import { PersonalNote } from './personal_note'
 
 import { ActorLabel, useActorSuffix, useViewActor } from './view_actor'
 import { useAccount, useStoreApi } from '../lib/client/react'
@@ -75,7 +76,7 @@ import { useLook } from './shown_user'
 import { UserAvatar } from './user_avatar'
 import { Button, IconButton, ListRow, LinkButton, Pressable, type PressableProps } from './controls'
 import { Row, Stack, Surface, Inset, Lift } from './layout'
-import { Anchored, Masked, useOwnServer, fieldCls } from './ui'
+import { Anchored, Dialog, Masked, useOwnServer, fieldCls } from './ui'
 import { useCopied } from '../lib/use_copied'
 import { dmPlaceholder } from '../lib/display_name'
 import { ProfileFriendButton } from './friends'
@@ -333,6 +334,7 @@ function CardBody({
   const timeout = useMemberTimeout(server, username)
   const titleId = useId()
   const [text, setText] = useState('')
+  const [full, setFull] = useState(false)
   const [adding, setAdding] = useState(false)
   const [copied, flashCopied] = useCopied()
   const opened = useRef({ view, dialog })
@@ -552,6 +554,11 @@ function CardBody({
                     {remote && <InstanceChip host={remote} />}
                   </Row>
                 )}
+                {!full && (
+                  <Button variant="text" onClick={() => setFull(true)}>
+                    View full profile
+                  </Button>
+                )}
                 {bio && !hidden && (
                   <Covered
                     what="about"
@@ -561,6 +568,7 @@ function CardBody({
                     <Masked text={bio} own={self} />
                   </Covered>
                 )}
+                <PersonalNote person={username} />
                 {((self && me && !guest) || (self && server && editsProfile)) && (
                   <Row gap="md">
                     {self && me && !guest && (
@@ -803,6 +811,12 @@ function CardBody({
       </>
     )
 
+  if (full)
+    return (
+      <Dialog title="Profile" full onClose={close}>
+        {body(true)}
+      </Dialog>
+    )
   const from = anchors.get(store)
   return (
     <Anchored

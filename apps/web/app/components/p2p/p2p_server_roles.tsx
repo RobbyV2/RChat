@@ -1,4 +1,5 @@
 'use client'
+import { PersonalNote } from '../personal_note'
 import { Covered } from '../covered'
 import { Button, IconButton, CardButton } from '../controls'
 import { Name, useNameLabels } from '../name'
@@ -175,6 +176,7 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
         who={ik}
         close={acct.store.getState().closeContextMenu}
       />
+      <PersonalNote person={ik} peer />
       {m.profileLocked && m.resetProfile && (
         <p data-p2p-member-locked className="text-xs text-on-surface-variant">
           Server profile locked

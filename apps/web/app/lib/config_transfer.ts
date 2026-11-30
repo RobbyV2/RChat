@@ -53,6 +53,7 @@ import { cleanP2pSection, type P2pSection } from './p2p/section'
 import { plainCopy } from './stable_key'
 import { anything, arr, num, obj, parseJson } from './schema'
 import { time } from './platform/time'
+import { cleanPersonalNotes, type PersonalNotes } from './personal_notes'
 
 const CONFIG_VERSION = 1
 export const PREFIX = 'rc1.'
@@ -126,6 +127,7 @@ export interface ConfigDoc {
   profanity?: boolean
   spoilers?: ShowSpoilers
   relays?: RelaysSection
+  notes?: PersonalNotes
   p2p?: P2pSection
 }
 
@@ -142,6 +144,7 @@ export type SectionKey =
   | 'profanity'
   | 'spoilers'
   | 'relays'
+  | 'notes'
 
 export interface Section {
   key: SectionKey
@@ -174,6 +177,7 @@ export const SECTIONS: Section[] = [
   { key: 'spoilers', label: 'Show spoilers', account: false, device: false, link: true },
   // Relay URLs and allowed hosts only. Links are stored on the server, so relays stay out.
   { key: 'relays', label: 'Relays', account: true, device: false, link: false },
+  { key: 'notes', label: 'Personal notes', account: true, device: false, link: false },
 ]
 
 export const sectionOf = (key: SectionKey) => SECTIONS.find(s => s.key === key) as Section
@@ -200,6 +204,7 @@ export interface ConfigSource {
   profanity: boolean | null
   spoilers: ShowSpoilers | null
   relays: RelayPrefs | null
+  notes?: PersonalNotes
 }
 
 const copyEntry = (e: RailEntry): RailEntry =>
@@ -254,6 +259,7 @@ export const buildConfig = (src: ConfigSource, include: ReadonlySet<SectionKey>)
   if (on('profanity') && src.profanity !== null) doc.profanity = src.profanity
   if (on('spoilers') && src.spoilers !== null) doc.spoilers = src.spoilers
   if (on('relays') && src.relays) doc.relays = exportRelays(src.relays)
+  if (on('notes') && src.notes) doc.notes = src.notes
   return doc
 }
 
@@ -396,6 +402,8 @@ export const sanitizeConfig = (data: unknown, now = time().now()): Decoded => {
   if (theme === 'dark' || theme === 'light') doc.theme = theme
   if (typeof streamer === 'boolean') doc.streamer = streamer
   if (typeof appearOffline === 'boolean') doc.appearOffline = appearOffline
+  const notes = cleanPersonalNotes(data.notes)
+  if (notes) doc.notes = notes
   const l = cleanLayout(layout)
   if (l) doc.layout = l
   const n = cleanNotify(notify, now)
@@ -621,6 +629,11 @@ export const describeChanges = (doc: ConfigDoc, src: ConfigSource): Change[] => 
           : d.spoilers === 'always'
             ? 'Always'
             : 'On click'
+      case 'notes': {
+        const count =
+          Object.keys(d.notes?.hosted ?? {}).length + Object.keys(d.notes?.peer?.notes ?? {}).length
+        return `${count} personal ${count === 1 ? 'note' : 'notes'}`
+      }
       case 'relays':
         return d.relays ? relaysText(d.relays) : 'Needs an account'
     }

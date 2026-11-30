@@ -1,4 +1,5 @@
 'use client'
+import { PersonalNote } from '../personal_note'
 import { Covered } from '../covered'
 import { Name, NameInput } from '../name'
 import { p2pKey, p2pName, notAName, labelList, unnamed, type Label } from '../../lib/names'
@@ -742,6 +743,7 @@ function ContactDialog({ ik }: { ik: string }) {
           </span>
           <span className="text-primary">Verify</span>
         </CardButton>
+        <PersonalNote person={ik} peer />
         <BadgeRow ik={c.ik} />
         {notice && (
           <p className="text-sm text-on-surface-variant">
