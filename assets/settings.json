@@ -1466,7 +1466,7 @@
         "value": "on"
       },
       {
-        "note": "# Admin page: start threads and post thread replies in servers and direct messages."
+        "note": "# Admin page: start threads and post thread replies in servers and direct messages, on or off."
       },
       {
         "env": "FEATURE_THREADS",
@@ -1475,7 +1475,7 @@
         "value": "on"
       },
       {
-        "note": "# Admin page: allow threads in direct messages while threads are on."
+        "note": "# Admin page: allow threads in direct messages while threads are on, on or off."
       },
       {
         "env": "FEATURE_DM_THREADS",
@@ -2973,7 +2973,7 @@
         "value": "on"
       },
       {
-        "note": "# Admin page: let members and webhooks post custom embeds."
+        "note": "# Admin page: let members and webhooks post custom embeds, on or off."
       },
       {
         "env": "FEATURE_CUSTOM_EMBEDS",

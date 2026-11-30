@@ -289,9 +289,11 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page: scheduled messages, which this site sends for people at a time they pick, on or off. Off stops new ones. Scheduled ones still send.",
         ),
         shown(&FEATURE_SCHEDULED_MESSAGES.setting, "on"),
-        n("# Admin page: start threads and post thread replies in servers and direct messages."),
+        n(
+            "# Admin page: start threads and post thread replies in servers and direct messages, on or off.",
+        ),
         shown(&FEATURE_THREADS.setting, "on"),
-        n("# Admin page: allow threads in direct messages while threads are on."),
+        n("# Admin page: allow threads in direct messages while threads are on, on or off."),
         shown(&FEATURE_DM_THREADS.setting, "on"),
         n(
             "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none.",
@@ -861,7 +863,7 @@ pub const BLOCKS: &[&[Line]] = &[
         n("# Previews"),
         n("# Admin page: link previews, on or off."),
         shown(&FEATURE_LINK_PREVIEWS.setting, "on"),
-        n("# Admin page: let members and webhooks post custom embeds."),
+        n("# Admin page: let members and webhooks post custom embeds, on or off."),
         shown(&FEATURE_CUSTOM_EMBEDS.setting, "on"),
         n("# Days to keep link previews that no message uses, 1 to 3650."),
         shown(&EMBED_CACHE_DAYS.setting, "30"),
