@@ -155,7 +155,7 @@ describe('app builds', () => {
         .split(/\n {2}(?=[\w-]+:\n)/)
         .slice(1)
       expect(jobs.length).toBeGreaterThan(0)
-      for (const job of jobs.filter(j => j.includes('cargo tauri'))) {
+      for (const job of jobs.filter(j => j.includes('bun run tauri'))) {
         expect(job).toContain('cargo install wasm-pack')
         expect(job).toContain('wasm32-unknown-unknown')
       }
@@ -168,7 +168,7 @@ describe('app builds', () => {
     const sideload = step('Build sideload IPA')
     expect(sideload).not.toContain('if:')
     expect(sideload).toContain('PLATFORM=ios bun ../../../scripts/release.ts tauri-config')
-    expect(sideload).toContain('cargo tauri ios build --ci --no-sign --target aarch64')
+    expect(sideload).toContain('bun run tauri ios build --ci --no-sign --target aarch64')
     expect(sideload).toContain('--build-number "$BUILD_NUMBER"')
     expect(sideload).toContain('../scripts/sideload-ipa.sh "$ipa" "$GITHUB_WORKSPACE/dist/$NAME"')
     expect(sideload).toContain(

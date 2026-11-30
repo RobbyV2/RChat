@@ -1,11 +1,10 @@
 import "../common.just"
 
-# Desktop app (Tauri): needs tauri-cli 2.12.2, wasm-pack and the
-# wasm-bindgen CLI pinned in Cargo.lock (`just src install`)
+# Desktop app (Tauri): `just src install` installs the web and WebAssembly tools.
 
 # Run the desktop app against the Next dev server on 127.0.0.1:1430, with hot reload
 desktop: deps build-wasm-dev
-  cd {{DESKTOP}} && cargo tauri dev
+  cd {{DESKTOP}} && bun run tauri dev
 
 # Usage: just src desktop-build, or just src desktop-build --bundles deb
 # The Tauri beforeBuildCommand builds the wasm and the static export.
@@ -19,8 +18,8 @@ desktop-build *args: deps
     echo "  Arch: sudo pacman -S webkit2gtk-4.1 libsoup3 librsvg"
     exit 1
   fi
-  cd "{{DESKTOP}}" && cargo tauri build {{args}}
+  cd "{{DESKTOP}}" && bun run tauri build {{args}}
 
 # Debug build of the desktop app without bundles, for quick checks
 desktop-debug: deps
-  cd {{DESKTOP}} && cargo tauri build --debug --no-bundle
+  cd {{DESKTOP}} && bun run tauri build --debug --no-bundle

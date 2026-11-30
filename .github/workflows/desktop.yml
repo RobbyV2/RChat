@@ -70,30 +70,20 @@ jobs:
       - if: matrix.os == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev patchelf
       - run: bun install --frozen-lockfile
-      # Keyed by runner image: a tool built on a newer image needs a newer glibc than ubuntu-22.04 has.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: tauri-cli
+      - uses: ./.github/actions/next-cache
         with:
-          path: ~/.cargo/bin/cargo-tauri${{ runner.os == 'Windows' && '.exe' || '' }}
-          key: tauri-cli-${{ matrix.runner }}-2.12.2
-      - if: steps.tauri-cli.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version 2.12.2 --locked --force
+          mode: client
+      # Keyed by runner image: a tool built on a newer image needs a newer glibc than ubuntu-22.04 has.
       # The profanity filter's wasm, built by the Tauri beforeBuildCommand (`bun run build:tauri`).
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: wasm-pack
         with:
           path: ~/.cargo/bin/wasm-pack${{ runner.os == 'Windows' && '.exe' || '' }}
-          key: wasm-pack-${{ matrix.runner }}-0.15.0
+          key: wasm-pack-${{ matrix.runner }}-0.15.1
       - if: steps.wasm-pack.outputs.cache-hit != 'true'
-        run: cargo install wasm-pack --version 0.15.0 --locked --force
+        run: cargo install wasm-pack --version 0.15.1 --locked --force
       # The wasm-bindgen Cargo.lock pins, so wasm-pack does not download one.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: wasm-bindgen
-        with:
-          path: ~/.cargo/bin/wasm-bindgen${{ runner.os == 'Windows' && '.exe' || '' }}
-          key: wasm-bindgen-${{ matrix.runner }}-0.2.129
-      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked --force
+      - run: bash scripts/install-wasm-bindgen.sh
 
       # Signing runs after every third-party setup action. Their post steps (cache saves) still
       # run after the build, so the steps after Collect remove the certificate and key files
@@ -168,7 +158,7 @@ jobs:
           fi
           args=(build --ci --config "$RUNNER_TEMP/tauri.ci.json" --bundles "$BUNDLES")
           if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
-          cargo tauri "${args[@]}"
+          bun run tauri "${args[@]}"
 
       # Tauri's required build has already produced the portable, instance-neutral web client.
       - name: Package static client
@@ -225,7 +215,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-          cargo tauri build --ci --config "$RUNNER_TEMP/tauri.ci.json" --bundles appimage
+          # Reuse the binary and web assets already exercised by the tray smoke test.
+          bun run tauri bundle --ci --config "$RUNNER_TEMP/tauri.ci.json" --bundles appimage
 
       - name: Collect
         env:

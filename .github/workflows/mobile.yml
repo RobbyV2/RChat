@@ -37,7 +37,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools ndk;27.2.12479018
       - run: echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
@@ -49,35 +49,25 @@ jobs:
           key: android
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: tauri-cli
+      - uses: ./.github/actions/next-cache
         with:
-          path: ~/.cargo/bin/cargo-tauri
-          key: tauri-cli-${{ runner.os }}-2.12.2
-      - if: steps.tauri-cli.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version 2.12.2 --locked --force
+          mode: client
       # The profanity filter's wasm, built by the Tauri beforeBuildCommand (`bun run build:tauri`).
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: wasm-pack
         with:
           path: ~/.cargo/bin/wasm-pack
-          key: wasm-pack-${{ runner.os }}-0.15.0
+          key: wasm-pack-${{ runner.os }}-0.15.1
       - if: steps.wasm-pack.outputs.cache-hit != 'true'
-        run: cargo install wasm-pack --version 0.15.0 --locked --force
+        run: cargo install wasm-pack --version 0.15.1 --locked --force
       # The wasm-bindgen Cargo.lock pins, so wasm-pack does not download one.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: wasm-bindgen
-        with:
-          path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-0.2.129
-      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked --force
+      - run: bash scripts/install-wasm-bindgen.sh
       - run: bun apps/desktop/scripts/mobile.ts init android
       - name: Build debug APK
         if: ${{ !inputs.release }}
         working-directory: apps/desktop/src-tauri
         run: |
-          cargo tauri android build --ci --debug --apk --target aarch64 armv7 x86_64
+          bun run tauri android build --ci --debug --apk --target aarch64 armv7 x86_64
           mkdir -p "$GITHUB_WORKSPACE/dist"
           find gen/android/app/build/outputs/apk -name '*.apk' -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
       - name: Build release APK and AAB
@@ -88,7 +78,7 @@ jobs:
           VERSION_CODE: ${{ inputs.build-number }}
         run: |
           bun ../../../scripts/release.ts tauri-config "$RUNNER_TEMP/tauri.ci.json"
-          cargo tauri android build --ci --apk --aab --target aarch64 armv7 x86_64 --config "$RUNNER_TEMP/tauri.ci.json"
+          bun run tauri android build --ci --apk --aab --target aarch64 armv7 x86_64 --config "$RUNNER_TEMP/tauri.ci.json"
       # With the keystore secrets the APK and AAB are signed with the release key. Without them
       # the APK is signed with a key made for this run (it installs, but cannot update a
       # previous install) and no AAB is published, since stores need the real key.
@@ -149,29 +139,19 @@ jobs:
           key: ios
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
-      - run: brew install xcodegen
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: tauri-cli
+      - uses: ./.github/actions/next-cache
         with:
-          path: ~/.cargo/bin/cargo-tauri
-          key: tauri-cli-${{ runner.os }}-2.12.2
-      - if: steps.tauri-cli.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version 2.12.2 --locked --force
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+          mode: client
+      - run: brew install xcodegen
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: wasm-pack
         with:
           path: ~/.cargo/bin/wasm-pack
-          key: wasm-pack-${{ runner.os }}-0.15.0
+          key: wasm-pack-${{ runner.os }}-0.15.1
       - if: steps.wasm-pack.outputs.cache-hit != 'true'
-        run: cargo install wasm-pack --version 0.15.0 --locked --force
+        run: cargo install wasm-pack --version 0.15.1 --locked --force
       # The wasm-bindgen Cargo.lock pins, so wasm-pack does not download one.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: wasm-bindgen
-        with:
-          path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-0.2.129
-      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked --force
+      - run: bash scripts/install-wasm-bindgen.sh
       - run: bun apps/desktop/scripts/mobile.ts init ios
       # Every run makes this one. It is built without signing and then signed ad hoc, which
       # needs no Apple key, so sideloading tools install it.
@@ -183,7 +163,7 @@ jobs:
           NAME: ${{ inputs.release && format('RChat_{0}_ios_sideload.ipa', inputs.version) || 'RChat_sideload.ipa' }}
         run: |
           PLATFORM=ios bun ../../../scripts/release.ts tauri-config "$RUNNER_TEMP/tauri.ios.json"
-          cargo tauri ios build --ci --no-sign --target aarch64 --build-number "$BUILD_NUMBER" --config "$RUNNER_TEMP/tauri.ios.json"
+          bun run tauri ios build --ci --no-sign --target aarch64 --build-number "$BUILD_NUMBER" --config "$RUNNER_TEMP/tauri.ios.json"
           ipa=$(find gen/apple/build -name '*.ipa' | head -n 1)
           mkdir -p "$GITHUB_WORKSPACE/dist"
           ../scripts/sideload-ipa.sh "$ipa" "$GITHUB_WORKSPACE/dist/$NAME"
@@ -236,7 +216,7 @@ jobs:
           IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
           APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
         run: |
-          cargo tauri ios build --ci --target aarch64 --export-method "$EXPORT_METHOD" --build-number "$BUILD_NUMBER" --config "$RUNNER_TEMP/tauri.ios.json"
+          bun run tauri ios build --ci --target aarch64 --export-method "$EXPORT_METHOD" --build-number "$BUILD_NUMBER" --config "$RUNNER_TEMP/tauri.ios.json"
           cp "$(find gen/apple/build -name '*.ipa' | head -n 1)" "$GITHUB_WORKSPACE/dist/RChat_${VERSION}_ios.ipa"
       - run: ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

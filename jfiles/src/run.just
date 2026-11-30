@@ -10,10 +10,10 @@ dev: deps
   echo "Building WASM (dev)..."
   wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && bun scripts/wasm_js.ts --dev
   trap 'kill 0' SIGINT
-  {{DOTENVX}} bash -c 'FRONTEND_HOST=${FRONTEND_HOST:-127.0.0.1} exec bun run dev' 2>&1 | sed 's/^/[WEB] /' &
-  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | sed 's/^/[PEER] /' &
+  {{DOTENVX}} bash -c 'FRONTEND_HOST=${FRONTEND_HOST:-127.0.0.1} exec bun run dev' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
+  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
   sleep 2
-  {{DOTENVX}} cargo run --bin server 2>&1 | sed 's/^/[RUST] /' &
+  {{DOTENVX}} cargo run --bin server 2>&1 | awk '{ print "[RUST] " $0; fflush() }' &
   wait
 
 # Usage: just src prod, just src prod rebuild, just src prod reuse
@@ -68,10 +68,10 @@ prod mode="ask": deps
   fi
   echo "Starting servers..."
   trap 'kill 0' SIGINT
-  {{DOTENVX}} bash -c 'HOSTNAME=${FRONTEND_HOST:-127.0.0.1} exec bun ./apps/web/.next/standalone/apps/web/server.js' 2>&1 | sed 's/^/[WEB] /' &
-  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | sed 's/^/[PEER] /' &
+  {{DOTENVX}} bash -c 'HOSTNAME=${FRONTEND_HOST:-127.0.0.1} exec bun ./apps/web/.next/standalone/apps/web/server.js' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
+  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
   sleep 2
-  {{DOTENVX}} "$server_bin" 2>&1 | sed 's/^/[RUST] /' &
+  {{DOTENVX}} "$server_bin" 2>&1 | awk '{ print "[RUST] " $0; fflush() }' &
   wait
 
 # API-only mode
@@ -87,7 +87,7 @@ api-release:
 # Frontend only
 
 # Run Next.js dev server only
-frontend: deps
+frontend: deps build-wasm-dev
   cd {{ROOT}} && APP_MODE=api-only {{DOTENVX}} bun run dev
 
 # Run Next.js production server
@@ -124,10 +124,10 @@ start-prod: deps
   #!/usr/bin/env bash
   cd "{{ROOT}}"
   trap 'kill 0' SIGINT
-  {{DOTENVX}} bash -c 'HOSTNAME=${FRONTEND_HOST:-127.0.0.1} exec bun ./apps/web/.next/standalone/apps/web/server.js' 2>&1 | sed 's/^/[WEB] /' &
-  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | sed 's/^/[PEER] /' &
+  {{DOTENVX}} bash -c 'HOSTNAME=${FRONTEND_HOST:-127.0.0.1} exec bun ./apps/web/.next/standalone/apps/web/server.js' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
+  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
   sleep 2
-  {{DOTENVX}} "{{CARGO_TARGET}}/release/server" 2>&1 | sed 's/^/[RUST] /' &
+  {{DOTENVX}} "{{CARGO_TARGET}}/release/server" 2>&1 | awk '{ print "[RUST] " $0; fflush() }' &
   wait
 
 # Serve the client-only app with SPA fallback

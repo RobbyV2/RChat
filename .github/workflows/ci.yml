@@ -62,12 +62,14 @@ jobs:
           export LABELS
           scripts/ci-flags.sh | tee -a "$GITHUB_OUTPUT"
 
+  # These build-only jobs can start as soon as their flags are known. Release publishing
+  # has its own required checks in release.yml.
   desktop-smoke:
     concurrency:
       group: ci-heavy-desktop-smoke-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     if: github.event_name != 'pull_request' && needs.flags.outputs.e2e == 'true'
-    needs: [checks, flags]
+    needs: flags
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,29 +80,19 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev xvfb
       - run: bun install --frozen-lockfile
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: tauri-cli
+      - uses: ./.github/actions/next-cache
         with:
-          path: ~/.cargo/bin/cargo-tauri
-          key: tauri-cli-${{ runner.os }}-2.12.2
-      - if: steps.tauri-cli.outputs.cache-hit != 'true'
-        run: cargo install tauri-cli --version 2.12.2 --locked --force
+          mode: client
       # The profanity filter's wasm, built by the Tauri beforeBuildCommand (`bun run build:tauri`).
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: wasm-pack
         with:
           path: ~/.cargo/bin/wasm-pack
-          key: wasm-pack-${{ runner.os }}-0.15.0
+          key: wasm-pack-${{ runner.os }}-0.15.1
       - if: steps.wasm-pack.outputs.cache-hit != 'true'
-        run: cargo install wasm-pack --version 0.15.0 --locked --force
+        run: cargo install wasm-pack --version 0.15.1 --locked --force
       # The wasm-bindgen Cargo.lock pins, so wasm-pack does not download one.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: wasm-bindgen
-        with:
-          path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-0.2.129
-      - if: steps.wasm-bindgen.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked --force
+      - run: bash scripts/install-wasm-bindgen.sh
       - run: cargo build --bin server
       - name: Headless smoke run
         env:
@@ -119,7 +111,7 @@ jobs:
       group: ci-heavy-desktop-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     if: github.event_name != 'pull_request' && needs.flags.outputs.desktop == 'true'
-    needs: [checks, flags]
+    needs: flags
     uses: ./.github/workflows/desktop.yml
 
   mobile:
@@ -127,7 +119,7 @@ jobs:
       group: ci-heavy-mobile-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     if: github.event_name != 'pull_request' && needs.flags.outputs.mobile == 'true'
-    needs: [checks, flags]
+    needs: flags
     uses: ./.github/workflows/mobile.yml
 
   docker:
@@ -135,5 +127,5 @@ jobs:
       group: ci-heavy-docker-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     if: github.event_name != 'pull_request' && needs.flags.outputs.docker == 'true'
-    needs: [checks, flags]
+    needs: flags
     uses: ./.github/workflows/docker.yml

@@ -1,0 +1,29 @@
+name: Cache the web build
+description: Reuse the compiler caches for this platform and web build.
+inputs:
+  mode:
+    description: Hosted server or portable client
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          apps/web/.next/cache/turbopack
+          apps/web/.next/cache/.tsbuildinfo
+        key: next-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ hashFiles('bun.lock', 'apps/web/next.config.js') }}-${{ github.job }}-${{ hashFiles('apps/web/app/**', 'apps/web/proxy.server.ts', 'apps/web/tsconfig.json') }}
+        restore-keys: |
+          next-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ hashFiles('bun.lock', 'apps/web/next.config.js') }}-${{ github.job }}-
+          next-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ hashFiles('bun.lock', 'apps/web/next.config.js') }}-
+    # On a cold runner, generate route types and check the app into the same incremental
+    # cache Next uses. This also catches errors before a native build starts.
+    - shell: bash
+      working-directory: apps/web
+      env:
+        STATIC_EXPORT: ${{ inputs.mode == 'client' }}
+      run: |
+        if [ ! -f .next/cache/.tsbuildinfo ]; then
+          bun run next typegen
+          bun run tsc --noEmit --incremental --tsBuildInfoFile .next/cache/.tsbuildinfo -p .
+        fi

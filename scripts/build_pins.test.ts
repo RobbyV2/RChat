@@ -17,19 +17,25 @@ const builds = [
 describe('wasm builds', () => {
   test('every build that installs wasm-pack installs the wasm-bindgen Cargo.lock pins', () => {
     expect(bindgen).toBeDefined()
+    const installer = read('scripts/install-wasm-bindgen.sh')
+    expect(installer).toContain(`version=${bindgen}\n`)
+    expect(installer).toContain('sha256sum -c -')
     for (const file of builds) {
       const text = read(file)
       const packs = count(text, 'cargo install wasm-pack ')
       expect(packs > 0).toBe(true)
-      expect(count(text, `cargo install wasm-bindgen-cli --version ${bindgen} --locked`)).toBe(
-        packs
-      )
-      if (file.endsWith('.yml'))
-        expect(
-          count(text, `key: wasm-bindgen-\${{ runner.os }}-${bindgen}`) +
-            count(text, `key: wasm-bindgen-\${{ matrix.runner }}-${bindgen}`)
-        ).toBe(packs)
+      const installs =
+        file === 'Dockerfile'
+          ? count(text, '&& sh /tmp/install-wasm-bindgen.sh')
+          : count(text, 'bash scripts/install-wasm-bindgen.sh')
+      expect(installs).toBe(packs)
     }
+  })
+
+  test('both WebAssembly packages ship the project license', () => {
+    const license = read('LICENSE')
+    for (const crate of ['wasm', 'picture-wasm'])
+      expect(read(`crates/${crate}/LICENSE`)).toBe(license)
   })
 
   test('jobs on a matrix runner key their caches by that runner', () => {
@@ -73,8 +79,6 @@ describe('wasm builds', () => {
     expect(read('crates/wasm/Cargo.toml')).toContain(
       '[package.metadata.wasm-pack.profile.release]\nwasm-opt = false\n'
     )
-    expect(read('jfiles/src/justfile')).toContain(
-      `cargo install wasm-bindgen-cli --version ${bindgen} --locked`
-    )
+    expect(read('jfiles/src/justfile')).toContain('bash scripts/install-wasm-bindgen.sh')
   })
 })

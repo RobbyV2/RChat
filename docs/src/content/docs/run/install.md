@@ -21,7 +21,7 @@ just src install
 just src dev
 ```
 
-`just src install` runs `bun install` and installs three Rust tools: `wasm-pack` 0.15.0 and `wasm-bindgen-cli` 0.2.129 for the WebAssembly module, and `tauri-cli` 2.12.2 for the desktop and mobile apps.
+`just src install` installs the JavaScript dependencies, including the Tauri CLI for desktop and mobile. It also installs `wasm-pack` 0.15.1 and `wasm-bindgen` 0.2.129. The installer verifies the published WebAssembly tools before installing them.
 
 `just src dev` builds the WebAssembly module, starts the Next.js dev server on `PORT` (3001), and starts the Rust server on `SERVER_PORT` (3000), which answers the API and passes every other page to Next.js. Open http://localhost:3000. The first account registered there becomes the site admin.
 

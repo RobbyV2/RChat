@@ -30,7 +30,7 @@ build-api:
   cd {{ROOT}} && cargo build --release --bin server
 
 # Build Next.js for production (standalone)
-build-frontend: deps
+build-frontend: deps build-wasm
   cd {{ROOT}} && bun run build
   @echo "Copying static assets for standalone build..."
   cd {{WEB}} && rm -rf .next/standalone/apps/web/.next/static .next/standalone/apps/web/public
@@ -68,7 +68,7 @@ check:
   cd {{ROOT}} && cargo check
 
 # Run every check a commit needs (formatting, lints, types, all tests, build)
-gates: deps
+gates: deps build-wasm
   cd {{ROOT}} && cargo fmt --all --check
   cd {{ROOT}} && cargo clippy --workspace {{DESKTOP_CRATES}} --all-targets -- -D warnings
   cd {{ROOT}} && bunx @taplo/cli@0.7.0 fmt --check $(git ls-files '*.toml')

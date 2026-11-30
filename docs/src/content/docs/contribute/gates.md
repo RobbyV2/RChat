@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-`just src gates` runs these checks from the repository root, in this order:
+`just src gates` runs the following checks from the repository root. It builds the WebAssembly modules the web tests need before running the checks.
 
 ```sh
 cargo fmt --all --check
@@ -20,8 +20,8 @@ bun run test:ui
 bun run build
 ```
 
-The web tests load the WebAssembly module that `bun run build:wasm` writes, so build it once before them. `cargo fmt --all` and `bunx prettier --write <files>` fix the formatting the checks report. The desktop crates (`rchat-desktop`, `tauri-plugin-rchat-share`) build only with the WebKitGTK headers installed, and CI checks them in a job of their own. `bun run build:docs` builds this site, and the `docs` workflow builds it on every push.
+`cargo fmt --all` and `bunx prettier --write <files>` fix the formatting the checks report. The desktop crates (`rchat-desktop`, `tauri-plugin-rchat-share`) build only with the WebKitGTK headers installed, and CI checks them in a job of their own. `bun run build:docs` builds this site, and the `docs` workflow builds it on every push.
 
 ## CI
 
-`.github/workflows/ci.yml` runs the same checks on every push and pull request (`checks.yml`), then the desktop, mobile and Docker builds on pushes to `main`. Commit messages and pull request labels can skip the heavy jobs (`scripts/ci-flags.sh`).
+`.github/workflows/ci.yml` runs the same checks on every push and pull request (`checks.yml`), and starts independent desktop, mobile and Docker builds on pushes to `main` once the job flags are known. Commit messages and pull request labels can skip the heavy jobs (`scripts/ci-flags.sh`).

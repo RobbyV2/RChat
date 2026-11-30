@@ -1,6 +1,6 @@
 // Creates the Android or iOS project in `src-tauri/gen` and applies our changes to it.
 //
-//   bun apps/desktop/scripts/mobile.ts init android|ios   runs `cargo tauri <platform> init`, then patch
+//   bun apps/desktop/scripts/mobile.ts init android|ios   runs `bun run tauri <platform> init`, then patch
 //   bun apps/desktop/scripts/mobile.ts patch android|ios  icons, splash, permissions and insets only
 //
 // The generated projects are never committed; everything that differs from Tauri's template lives
@@ -29,8 +29,8 @@ const background = '#141218'
 const logo = resolve(desktop, '../../assets/rchat_r.png')
 
 const run = (args: string[]) => {
-  const done = spawnSync('cargo', args, { cwd: tauri, stdio: 'inherit' })
-  if (done.status !== 0) throw new Error(`cargo ${args.join(' ')} failed`)
+  const done = spawnSync('bun', ['run', ...args], { cwd: tauri, stdio: 'inherit' })
+  if (done.status !== 0) throw new Error(`bun run ${args.join(' ')} failed`)
 }
 
 const read = (path: string) => readFileSync(path, 'utf8')
@@ -68,7 +68,7 @@ const findFile = (dir: string, name: string): string | null => {
   return null
 }
 
-// `cargo tauri icon` writes straight into the generated projects that exist; the desktop set it
+// `bun run tauri icon` writes straight into the generated projects that exist; the desktop set it
 // also makes goes to a scratch folder next to `icons` and is thrown away.
 const icons = () => {
   const scratch = join(tauri, '.mobile-icons')

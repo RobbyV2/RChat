@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
+import ts from '@typescript/typescript6'
 
 // UI text names the instance (`instanceLabel`) instead of saying "this instance". Comments
 // don't count, nor the admin page's feature rows, which describe the admin's own instance.

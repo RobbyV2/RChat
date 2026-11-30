@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from '@typescript/typescript6'
 
 // The surface a module offers, read from its source: the names it exports (values and types
 // apart), and a class's public members. For tests that a split keeps the surface.

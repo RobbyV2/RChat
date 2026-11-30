@@ -9,7 +9,7 @@ test-wasm:
   cd {{ROOT}} && wasm-pack test --headless --chrome crates/wasm
 
 # Run frontend unit tests in a random order (SEED=<number> runs an order again)
-test-ui: deps
+test-ui: deps build-wasm
   cd {{ROOT}} && bun run test:ui
 
 # Run the release script tests

@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
+import ts from '@typescript/typescript6'
 
 // Who reads the device-local P2P limits (p2p/limits.ts `LOCAL`), found with the type checker over
 // the app's sources (tests left out): every property read whose property is declared in the

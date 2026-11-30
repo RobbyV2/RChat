@@ -23,7 +23,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 if [ "${SMOKE_SKIP_BUILD:-}" != 1 ]; then
-  (cd "$here/../src-tauri" && cargo tauri build --debug --no-bundle --features smoke)
+  (cd "$here/../src-tauri" && bun run tauri build --debug --no-bundle --features smoke)
 fi
 
 {
