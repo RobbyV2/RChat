@@ -1,12 +1,14 @@
 // Records the diagnostics of a deliberately failing operation so the test can assert them.
-export const recordedWarnings = async (f: () => unknown) => {
-  const warn = console.warn
+export const recordedDiagnostics = async (level: 'warn' | 'error', f: () => unknown) => {
+  const previous = console[level]
   const said: unknown[][] = []
-  console.warn = (...a: unknown[]) => void said.push(a)
+  console[level] = (...a: unknown[]) => void said.push(a)
   try {
     await f()
   } finally {
-    console.warn = warn
+    console[level] = previous
   }
   return said
 }
+
+export const recordedWarnings = (f: () => unknown) => recordedDiagnostics('warn', f)

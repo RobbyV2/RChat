@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { resetSessionCaches, roleLook, useStore } from '../store'
 import { Perm, type Member, type Role, type WsEvent } from '../types'
-import { accountBackground, advance, me, member, role, serverDetail, until } from './fixtures'
+import {
+  accountBackground,
+  advance,
+  me,
+  member,
+  role,
+  serverAnswer,
+  serverDetail,
+  until,
+} from './fixtures'
 import { writeJson } from '../api/masks'
 
 const st = () => useStore.getState()
@@ -32,7 +41,7 @@ beforeEach(() => {
     const key = p.get('unhoisted') ? 'rest' : (p.get('role') ?? '')
     if (url.pathname.endsWith('/members') && (p.get('top_hoisted') || p.get('unhoisted')))
       return new Response(writeJson(groups[key] ?? []), { status: 200 })
-    return new Response(writeJson(accountBackground(input) ?? serverDetail('s')), { status: 200 })
+    return new Response(writeJson(accountBackground(input) ?? serverAnswer('s')), { status: 200 })
   }) as typeof fetch
   useStore.setState({
     guest: false,
@@ -165,7 +174,7 @@ describe('role events', () => {
       requests.push(url.pathname)
       await held
       const roles = [ranked(1, 3, { hoist: true }), ranked(2, 2), ranked(3, 1)]
-      const detail = serverDetail('s', { display_name: 'loaded', roles, roles_version: 4 })
+      const detail = serverAnswer('s', { display_name: 'loaded', roles, roles_version: 4 })
       return new Response(writeJson(detail), { status: 200 })
     }) as typeof fetch
     dispatch({ type: 'roles_changed', server: 's' })

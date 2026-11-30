@@ -10,6 +10,7 @@ import {
   member,
   paged,
   role,
+  serverAnswer,
   serverDetail,
   until,
 } from './fixtures'
@@ -197,7 +198,7 @@ describe('the online section', () => {
       }
       if (url.pathname.endsWith('/me/servers')) return json(st().me?.servers ?? [])
       if (url.pathname.endsWith('/me')) return json(st().me)
-      if (url.pathname.endsWith('/servers/s')) return json(st().servers.s)
+      if (url.pathname.endsWith('/servers/s')) return json(serverAnswer('s', st().servers.s))
       return json(accountBackground(url) ?? [])
     }) as typeof fetch
   }

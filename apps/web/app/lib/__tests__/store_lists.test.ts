@@ -1,3 +1,4 @@
+import { recordedDiagnostics } from './helpers/logs'
 import { flush } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { dmsUnread, serverUnread, useStore } from '../store'
@@ -614,11 +615,16 @@ describe('resync after the socket lagged', () => {
         accountBackground(url) ?? (url.pathname.includes('/messages') ? [] : { items: [] })
       )
     }) as typeof fetch
-    dispatch({ type: 'resync' })
-    await advance(300)
+    const diagnostics = await recordedDiagnostics('error', async () => {
+      dispatch({ type: 'resync' })
+      await advance(300)
+    })
     expect(serverNames()).toEqual(['rchat'])
     releaseNames()
     await advance(20)
+    expect(diagnostics).toHaveLength(1)
+    expect(diagnostics[0][0]).toBe('degraded poll')
+    expect(diagnostics[0][1]).toMatchObject({ message: 'Not a member', status: 403 })
     expect(st().view).toEqual({ kind: 'channel', server: 'rchat', channelId: 1 })
     expect(st().servers.club).toBeUndefined()
     expect(st().members.club).toBeUndefined()

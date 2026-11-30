@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { recordedWarnings } from './helpers/logs'
 import { CLOSE_TOO_MANY, WS_MESSAGE_MAX, WsClient, mayConnectEarly, reconnectsAfter } from '../ws'
 import { Secret } from '../secret'
 
@@ -71,13 +72,16 @@ describe('realtime reconnects', () => {
     client.stop()
   })
 
-  test('events are read against their schema; a newer kind and a malformed one are dropped', () => {
+  test('events are read against their schema; a newer kind and a malformed one are dropped', async () => {
     const { client, ws } = openClient()
     const events: string[] = []
     client.onEvent = ev => events.push(ev.type)
-    ws.onmessage?.({ data: '{"type":"a_newer_event","x":1}' })
-    ws.onmessage?.({ data: '{"type":"guest_name","name":5}' })
-    ws.onmessage?.({ data: '{"type":"guest_name","name":"g1","later":true}' })
+    const warnings = await recordedWarnings(() => {
+      ws.onmessage?.({ data: '{"type":"a_newer_event","x":1}' })
+      ws.onmessage?.({ data: '{"type":"guest_name","name":5}' })
+      ws.onmessage?.({ data: '{"type":"guest_name","name":"g1","later":true}' })
+    })
+    expect(warnings).toEqual([['ws event not read']])
     expect(events).toEqual(['guest_name'])
   })
 

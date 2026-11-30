@@ -9,6 +9,7 @@ import {
   drain,
   me,
   msg,
+  serverAnswer,
   serverDetail,
   until,
   user,
@@ -42,7 +43,7 @@ beforeEach(() => {
     const method = init?.method ?? 'GET'
     requests.push({ method, url })
     const body = url.endsWith('/servers/s')
-      ? st().servers.s
+      ? serverAnswer('s', st().servers.s)
       : url.endsWith('/pins')
         ? pinsReply
         : (accountBackground(input) ?? { ok: true })

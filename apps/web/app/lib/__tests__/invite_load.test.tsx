@@ -1,3 +1,4 @@
+import { recordedWarnings } from './helpers/logs'
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -86,10 +87,18 @@ describe('what a refused invite request stands for', () => {
 describe('asking again for an invite that is on screen', () => {
   const shown = here()
 
-  test('a failure that passes keeps the invite', () => {
-    expect(afterRefusal(shown, new ApiError('busy', 503), false)).toBe(shown)
-    expect(afterRefusal(shown, new ApiError('slow down', 429), false)).toBe(shown)
-    expect(afterRefusal(shown, new TypeError('Failed to fetch'), true)).toBe(shown)
+  test('a failure that passes keeps the invite', async () => {
+    const busy = new ApiError('busy', 503)
+    const rate = new ApiError('slow down', 429)
+    const warnings = await recordedWarnings(() => {
+      expect(afterRefusal(shown, busy, false)).toBe(shown)
+      expect(afterRefusal(shown, rate, false)).toBe(shown)
+      expect(afterRefusal(shown, new TypeError('Failed to fetch'), true)).toBe(shown)
+    })
+    expect(warnings).toEqual([
+      ['invite refresh', 'unavailable', busy],
+      ['invite refresh', 'rate', rate],
+    ])
   })
 
   test('an answer about the invite replaces it', () => {
