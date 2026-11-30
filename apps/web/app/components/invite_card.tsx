@@ -1,5 +1,6 @@
 'use client'
 
+import { shallow } from 'zustand/shallow'
 import { asAccount } from '../lib/people'
 import {
   handleName,
@@ -26,9 +27,16 @@ import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { ExternalLink, Globe, Hash, Link2Off, Lock, Paperclip } from 'lucide-react'
 import { background, refusalOf } from '../lib/api_errors'
-import type { InviteAccess } from '../lib/remote_invite'
-import { accountPath } from '../lib/view'
-import { knownLinkOrigin, routeInstanceLink, linkChoice } from '../lib/client/instance_links'
+import { inviteAccount, type InviteAccess } from '../lib/remote_invite'
+import { accountPath, serverPath, viewPath } from '../lib/view'
+import type { AccountSession } from '../lib/client/session'
+import { watchHostedPolicy } from '../lib/client/hosted_policy'
+import {
+  knownLinkOrigin,
+  routeInstanceLink,
+  linkChoice,
+  heldLinkSession,
+} from '../lib/client/instance_links'
 import { client } from '../lib/client/client'
 import { createSavedSession } from '../lib/client/saved_session'
 import { switcherSession } from '../lib/client/switch_actor'
@@ -972,19 +980,7 @@ export function InviteBody({
       : owner
     setBusy(true)
     try {
-      if (target !== owner) {
-        if (!client.show(target, 'none')) return
-        if (!target.store.getState().guest) await target.store.getState().bootstrap()
-      }
-      if (!client.canWritePage(target) || target.store.getState().me) return
-      if (!target.store.getState().guest) await target.store.getState().enterGuest()
-      if (!client.canWritePage(target) || !target.store.getState().guest) return
-      const state = target.store.getState()
-      await state.guestJoinServer(
-        data.server.name,
-        state.guestGrants[data.server.name] ? undefined : (code ?? given ?? undefined),
-        nav
-      )
+      await openGuestServer(owner, target, data.server.name, code ?? given ?? undefined, nav)
     } catch (e) {
       if (!client.canWritePage(target)) return
       if (target === owner) setNote(errorText(e))
@@ -1266,6 +1262,24 @@ export function InviteBody({
   )
 }
 
+async function openGuestServer(
+  source: AccountSession,
+  target: AccountSession,
+  server: string,
+  password: string | undefined,
+  nav: Nav
+) {
+  if (target !== source) {
+    if (!client.show(target, 'none')) return
+    if (!target.store.getState().guest) await target.store.getState().bootstrap()
+  }
+  if (!client.canWritePage(target) || target.store.getState().me) return
+  if (!target.store.getState().guest) await target.store.getState().enterGuest()
+  if (!client.canWritePage(target) || !target.store.getState().guest) return
+  const state = target.store.getState()
+  await state.guestJoinServer(server, state.guestGrants[server] ? undefined : password, nav)
+}
+
 function RemoteOrigin({ host, name }: { host: string; name?: string }) {
   const say = useNameLabels()
   return (
@@ -1286,7 +1300,15 @@ function RemoteOrigin({ host, name }: { host: string; name?: string }) {
 const remoteHost = (invite: RemoteInvite) => hostOf(invite.origin) ?? new URL(invite.origin).host
 
 // The way to the invite on its own site: inside the app for one of these sites, else a new tab.
-function OpenRemote({ invite, site }: { invite: RemoteInvite; site: boolean }) {
+function OpenRemote({
+  invite,
+  site,
+  account,
+}: {
+  invite: RemoteInvite
+  site: boolean
+  account?: AccountSession
+}) {
   const owner = useAccount()
   const say = useNameLabels()
   const host = remoteHost(invite)
@@ -1294,7 +1316,7 @@ function OpenRemote({ invite, site }: { invite: RemoteInvite; site: boolean }) {
   const path = invite.url.slice(invite.origin.length)
   const open = () =>
     internal
-      ? void routeInstanceLink(owner, { origin: invite.origin, path })
+      ? void routeInstanceLink(owner, { origin: invite.origin, path }, account)
       : openMessageLink(owner, remoteInviteUrl(invite), null, false)
   return (
     <Button
@@ -1319,6 +1341,95 @@ function OpenRemote({ invite, site }: { invite: RemoteInvite; site: boolean }) {
   )
 }
 
+function RemoteActions({
+  source,
+  target,
+  invite,
+  data,
+  access,
+}: {
+  source: AccountSession
+  target: AccountSession
+  invite: RemoteInvite
+  data: Invite
+  access: InviteAccess
+}) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const pause = data.server.joins_paused
+  const seconds = Math.floor(time().now() / 1000)
+  const now = useNow(pause?.until && pause.until > seconds ? tickMs(pause.until - seconds) : 60_000)
+  const openInvite = <OpenRemote invite={invite} site account={target} />
+  if (data.status === 'banned')
+    return <p className="text-xs text-on-surface-variant">You are banned from this server.</p>
+  if (
+    pause &&
+    (pause.until == null || pause.until > now) &&
+    (data.guests_only || data.status !== 'member')
+  )
+    return (
+      <p className="text-xs text-on-surface-variant">
+        This server isn&apos;t accepting new members right now.
+      </p>
+    )
+  if (data.status === 'readable' && !data.guests_only) return openInvite
+  const act = async () => {
+    if (busy || !access.current() || client.shown() !== source || !target.store.getState().me)
+      return
+    const mark = source.lifetime.sessionMark()
+    const nav = source.store.navigationMark()
+    const shown = client.shownVersion()
+    const current = () =>
+      access.current() &&
+      client.shown() === source &&
+      client.shownVersion() === shown &&
+      source.store.navigationMark() === nav &&
+      mark === source.lifetime.sessionMark()
+    const pass = invite.code ?? invite.password ?? undefined
+    setBusy(true)
+    setProblem(null)
+    try {
+      if (data.guests_only) {
+        if (!target.store.getState().settings.guests_enabled) return
+        const guest =
+          switcherSession({ origin: invite.origin, username: null }) ??
+          createSavedSession(invite.origin, null)
+        await openGuestServer(source, guest, data.server.name, pass, 'push')
+        return
+      }
+      if (data.status !== 'member')
+        await target.store.getState().joinServer(data.server.name, pass, 'none', data.channel?.id)
+      if (!current()) return
+      const path = data.channel
+        ? viewPath({ kind: 'channel', server: data.server.name, channelId: data.channel.id })
+        : serverPath(data.server.name)
+      await routeInstanceLink(source, { origin: invite.origin, path }, target)
+    } catch (e) {
+      if (current()) setProblem(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (data.guests_only && !target.store.getState().settings.guests_enabled)
+    return (
+      <p className="text-xs text-on-surface-variant">Guest visits are turned off on this site.</p>
+    )
+  return (
+    <Stack gap="xs">
+      <Button variant="filled" size="md" disabled={busy} onClick={() => void act()}>
+        {busy
+          ? 'Opening…'
+          : data.guests_only
+            ? 'Visit as guest'
+            : data.status === 'member'
+              ? 'Go to server'
+              : 'Join'}
+      </Button>
+      <FieldError message={problem} />
+    </Stack>
+  )
+}
+
 const brokenTile = (
   <Tile big={false} tone="bg-surface-container-highest text-on-surface-variant">
     <Link2Off size={22} />
@@ -1330,31 +1441,55 @@ export function RemoteBody({
   view,
   invite,
   access,
+  account,
 }: {
   view: RemoteView
   invite: RemoteInvite
   access?: InviteAccess
+  account?: AccountSession
 }) {
+  const source = useAccount()
   const say = useNameLabels()
   const host = remoteHost(invite)
-  const openBtn = <OpenRemote invite={invite} site={view.kind !== 'foreign'} />
+  const openBtn =
+    account && access && view.kind === 'here' ? (
+      <RemoteActions
+        source={source}
+        target={account}
+        invite={invite}
+        data={view.invite}
+        access={access}
+      />
+    ) : (
+      <OpenRemote invite={invite} site={view.kind !== 'foreign'} account={account} />
+    )
   const where = (
     <RemoteOrigin host={host} name={view.kind === 'foreign' ? undefined : view.info?.name} />
   )
   const body = (): Body => {
-    if (view.kind === 'hidden')
+    if (view.kind === 'hidden' || view.kind === 'locked')
       return {
         icon: (
           <Tile big={false} tone="bg-primary-container text-on-primary-container">
-            <Name of={serverCalled(serverInitial(invite.server))} />
+            {invite.server ? (
+              <Name of={serverCalled(serverInitial(invite.server))} />
+            ) : (
+              <Globe size={22} />
+            )}
           </Tile>
         ),
-        title: <Name of={serverCalled(invite.server)} look="min-w-0 truncate" />,
+        title: invite.server ? (
+          <Name of={serverCalled(invite.server)} look="min-w-0 truncate" />
+        ) : (
+          'Server invite'
+        ),
         sub: (
           <Stack gap="2xs" align="start">
             {where}
             <p className="text-xs text-on-surface-variant">
-              Enter the password to view this invite
+              {view.kind === 'locked'
+                ? 'Sign in to view this invite.'
+                : 'Enter the password to view this invite'}
             </p>
           </Stack>
         ),
@@ -1432,7 +1567,7 @@ export function RemoteBody({
           invite={view.invite}
           big={false}
           host={host}
-          password={invite.password ?? null}
+          password={invite.code ?? invite.password ?? null}
           remote={view.conn}
           access={access}
         />
@@ -1445,12 +1580,15 @@ export function RemoteBody({
 function RemoteLoaded({
   invite,
   onResolved,
+  account,
 }: {
   invite: RemoteInvite
+  account?: AccountSession
   onResolved?: (key: string, ok: boolean) => void
 }) {
-  const owner = useAccount()
-  const { origin, server, password } = invite
+  const source = useAccount()
+  const owner = account ?? source
+  const { origin, server, password, code } = invite
   const key = remoteKey(invite)
   const observer = useMemo(() => owner.invites.watch(origin), [owner, origin])
   const access = useSyncExternalStore(observer.subscribe, observer.snapshot, observer.snapshot)
@@ -1461,21 +1599,79 @@ function RemoteLoaded({
       again = true
       return fetchRemoteInvite(
         owner,
-        { origin, server, password: password ?? null, access },
+        { origin, server, password: password ?? null, access, code },
         fresh,
         site => {
           if (!signal.aborted) onResolved?.(key, site)
         }
       )
     }
-  }, [owner, origin, server, password, access, key, onResolved])
+  }, [owner, origin, server, password, code, access, key, onResolved])
   const load = useRequest(run, [run])
   return (
     <Loaded load={load} what="this invite" hold={false} skeleton={<Skeleton big={false} />}>
-      {view => <RemoteBody view={view} invite={invite} access={access} />}
+      {view => <RemoteBody view={view} invite={invite} access={access} account={account} />}
     </Loaded>
   )
 }
+
+function HeldRemoteCard({
+  owner,
+  invite,
+  users,
+  onResolved,
+}: {
+  owner: AccountSession
+  invite: RemoteInvite
+  users: string[]
+  onResolved?: (key: string, ok: boolean) => void
+}) {
+  const [picked, pick] = useState<string | null>(null)
+  const [target, setTarget] = useState<AccountSession | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const choice = linkChoice(owner, invite.origin).choice
+  const username = inviteAccount(users, picked, choice)
+  useEffect(() => {
+    if (!username) return
+    let mounted = true
+    const session = heldLinkSession(invite.origin, username)
+    if (!session) return
+    const ready = async () => {
+      if (!session.store.getState().me) await session.store.getState().bootstrap(false)
+      if (!mounted) return
+      if (session.store.getState().me?.username === username) setTarget(session)
+      else setProblem('Sign in again to open this invite.')
+    }
+    void ready().catch(e => {
+      if (mounted) setProblem(errorText(e))
+    })
+    return () => {
+      mounted = false
+    }
+  }, [owner, invite.origin, username])
+  if (username && target?.store.getState().me?.username === username)
+    return <RemoteLoaded invite={invite} account={target} onResolved={onResolved} />
+  if (problem) return <FieldError message={problem} />
+  if (username) return <Skeleton big={false} />
+  return (
+    <Button
+      size="md"
+      variant="filled"
+      onClick={() => {
+        void routeInstanceLink(
+          owner,
+          { origin: invite.origin, path: invite.url.slice(invite.origin.length) },
+          null,
+          selected => pick(selected.store.getState().me?.username ?? null)
+        )
+      }}
+    >
+      Choose account
+    </Button>
+  )
+}
+
+const noAccounts: string[] = []
 
 export function RemoteInviteCard({
   invite,
@@ -1488,6 +1684,25 @@ export function RemoteInviteCard({
   const say = useNameLabels()
   const key = remoteKey(invite)
   const owner = useAccount()
+  const watch = useCallback((changed: () => void) => {
+    const off = client.subscribe(changed)
+    const book = client.book.subscribe(changed)
+    const policy = watchHostedPolicy(changed)
+    return () => {
+      off()
+      book()
+      policy()
+    }
+  }, [])
+  const snapshot = useMemo(() => {
+    let users = noAccounts
+    return () => {
+      const next = linkChoice(owner, invite.origin).users
+      if (!shallow(users, next)) users = next
+      return users
+    }
+  }, [owner, invite.origin])
+  const users = useSyncExternalStore(watch, snapshot, () => noAccounts)
   const cache = owner.invites
   const [, refreshRequest] = useState(0)
   const wanted = previews && cache.previewRequested(key)
@@ -1504,7 +1719,15 @@ export function RemoteInviteCard({
       <Heading>
         Invite on <Name of={instanceAddress(host)} look="normal-case" />
       </Heading>
-      {wanted ? (
+      {users.length ? (
+        <HeldRemoteCard
+          key={JSON.stringify([key, users])}
+          invite={invite}
+          owner={owner}
+          users={users}
+          onResolved={onResolved}
+        />
+      ) : wanted ? (
         <RemoteLoaded invite={invite} onResolved={onResolved} />
       ) : (
         <Layout

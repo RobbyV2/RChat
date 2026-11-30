@@ -489,9 +489,13 @@ describe('invite codes', () => {
     ).toBe(false)
   })
 
-  test('code links of other instances get no remote card', () => {
-    const found = findRemoteInvites('https://b.example/i/k7m2p9xq4tzr/', [ORIGIN], () => true)
-    expect(found).toEqual([])
+  test('remote code cards keep distinct links and preview choices', () => {
+    const site = 'https://b.example'
+    const urls = [site + '/i/k7m2p9xq4tzr/', site + '/i/gta-modding/']
+    const found = findRemoteInvites([...urls, urls[1]].join(' '), [ORIGIN], () => true)
+    expect(found.map(remoteInviteUrl)).toEqual(urls)
+    expect(new Set(found.map(remoteKey)).size).toBe(2)
+    expect(findRemoteInvites(urls[1], [ORIGIN], () => false)).toEqual([])
   })
 
   test('history entries and sign-in handoffs keep the code', () => {

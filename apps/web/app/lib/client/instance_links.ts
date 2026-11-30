@@ -86,6 +86,12 @@ function eligibleUsers(origin: string) {
   return [...users]
 }
 
+// Only a signed-in account held for the link's own origin may read its private invite card.
+export function heldLinkSession(origin: string, username: string) {
+  if (!eligibleUsers(origin).includes(username)) return null
+  return switcherSession({ origin, username }) ?? createSavedSession(origin, username)
+}
+
 export function linkChoice(source: AccountSession, origin: string) {
   const users = eligibleUsers(origin)
   const choice = selectLinkOwner(
@@ -178,7 +184,8 @@ async function openTarget(owner: AccountSession, target: InstanceTarget) {
 export async function routeInstanceLink(
   source: AccountSession,
   target: InstanceTarget,
-  selectedAs: AccountSession | null = null
+  selectedAs: AccountSession | null = null,
+  act: (owner: AccountSession, target: InstanceTarget) => Promise<unknown> | void = openTarget
 ) {
   if (client.shown() !== source || !safeNext(target.path)) return
   const route = parseAccountPath(target.path)
@@ -239,7 +246,7 @@ export async function routeInstanceLink(
     )
       return source.store.getState().setError('Sign in again to open this link.')
     if (remember && me) writeLocal(preference(origin), me.username)
-    await openTarget(owner, destination)
+    await act(owner, destination)
   }
   if (explicit !== undefined) {
     if (explicit !== null && users.includes(explicit)) return accept(explicit)

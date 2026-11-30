@@ -152,16 +152,18 @@ describe('an invite on another site', () => {
   })
 
   test('a site that wants a password, and an invite that is gone', async () => {
-    const through = (error: unknown) =>
+    const through = (error: unknown, code?: string) =>
       fetchRemoteInvite(
         owner(() => Promise.resolve(conn)),
-        ask(access(() => Promise.reject(error))),
+        { ...ask(access(() => Promise.reject(error))), code },
         false,
         () => {}
       )
     expect((await through(new ApiError(PASSWORD_REQUIRED, 401))).kind).toBe('hidden')
     expect((await through(new ApiError(ACCESS_DENIED, 404))).kind).toBe('hidden')
     expect((await through(new ApiError('Not found', 404))).kind).toBe('gone')
+    expect((await through(new ApiError(ACCESS_DENIED, 404), 'flower-club')).kind).toBe('gone')
+    expect((await through(new ApiError('Unauthorized', 401), 'flower-club')).kind).toBe('locked')
     const busy = new ApiError('busy', 503)
     expect(await through(busy).catch((error: unknown) => error)).toBe(busy)
   })
@@ -181,6 +183,23 @@ describe('an invite on another site', () => {
     })
     expect(await from(new TypeError('Failed to fetch'))).toEqual({ kind: 'foreign', line: null })
     expect(said).toEqual([false, false])
+  })
+
+  test('a remote code is sent to the selected account as a code, with its original server unknown', async () => {
+    const route: InviteAccess = {
+      current: () => true,
+      read: async (_conn, name, _password, part, _fresh, code) => {
+        expect([name, part, code]).toEqual(['', 'metadata', 'gta-modding'])
+        return invite()
+      },
+    }
+    const data = await fetchRemoteInvite(
+      owner(() => Promise.resolve(conn)),
+      { ...ask(route), server: '', code: 'gta-modding' },
+      false,
+      () => {}
+    )
+    expect(data.kind).toBe('here')
   })
 
   test('an answer for an audience that changed never shows', async () => {

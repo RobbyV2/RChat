@@ -45,6 +45,16 @@ export const bounded = <T>(
   return promise
 }
 
+// A remote card waits for a choice when the site holds several matching accounts.
+export function inviteAccount(
+  users: string[],
+  selected: string | null,
+  choice: { kind: 'add' } | { kind: 'open' | 'choose'; owner: string }
+) {
+  if (selected && users.includes(selected)) return selected
+  return choice.kind === 'open' && users.includes(choice.owner) ? choice.owner : null
+}
+
 export interface InviteAccess {
   current(): boolean
   read(
@@ -52,7 +62,8 @@ export interface InviteAccess {
     server: string,
     password: string | null,
     part: 'metadata' | { revision: string },
-    fresh?: boolean
+    fresh?: boolean,
+    code?: string
   ): Promise<Invite>
 }
 
@@ -109,7 +120,8 @@ export function createInviteCache(account: AccountSession) {
       server: string,
       password: string | null,
       part: 'metadata' | { revision: string },
-      fresh = false
+      fresh = false,
+      code?: string
     ) => {
       if (
         !current() ||
@@ -117,12 +129,15 @@ export function createInviteCache(account: AccountSession) {
         conn.origin !== origin
       )
         throw new Ended()
-      const load = () => sendTo(conn, ask.getInvite(server, password, part))
+      const load = () =>
+        code && part === 'metadata'
+          ? sendTo(conn, ask.inviteByCode(code))
+          : sendTo(conn, ask.getInvite(server, password, part))
       const result =
         !target && part === 'metadata'
           ? await bounded(
               invites,
-              JSON.stringify([origin, server, password]),
+              JSON.stringify([origin, server, password, code]),
               fresh ? 0 : INVITE_TTL,
               load
             )

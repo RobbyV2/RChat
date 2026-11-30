@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import { FAIL_TTL, bounded, previewRequested, requestPreview } from '../remote_invite'
+import {
+  FAIL_TTL,
+  bounded,
+  inviteAccount,
+  previewRequested,
+  requestPreview,
+} from '../remote_invite'
 
 describe('remote invite cache', () => {
   test('failures are cached too, so a non-RChat host is not refetched on every mount', async () => {
@@ -39,4 +45,15 @@ describe('remote invite cache', () => {
     requestPreview('https://b.example\nclub')
     expect(previewRequested('https://b.example\nclub')).toBe(true)
   })
+})
+
+test('a remote invite takes only a held account selected for its site', () => {
+  const users = ['alice', 'bob']
+  const choose = { kind: 'choose' as const, owner: 'alice' }
+  expect(inviteAccount([], null, { kind: 'add' })).toBeNull()
+  expect(inviteAccount(users, null, choose)).toBeNull()
+  expect(inviteAccount(users, 'bob', choose)).toBe('bob')
+  expect(inviteAccount(users, null, { kind: 'open', owner: 'alice' })).toBe('alice')
+  expect(inviteAccount(['alice'], 'bob', { kind: 'open', owner: 'alice' })).toBe('alice')
+  expect(inviteAccount(['alice'], null, { kind: 'open', owner: 'bob' })).toBeNull()
 })

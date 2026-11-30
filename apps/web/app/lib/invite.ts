@@ -208,19 +208,26 @@ export const findRemoteInvites = (
   const out: RemoteInvite[] = []
   for (const url of visibleLinks(text)) {
     const found = parseInviteAt(url, 'http://invalid')
-    if (!found || found.code || local.includes(found.origin) || !allowed(found.origin)) continue
-    if (out.some(o => o.origin === found.origin && o.server === found.server)) continue
+    if (!found || local.includes(found.origin) || !allowed(found.origin)) continue
+    if (out.some(o => o.origin === found.origin && sameInvite(o, found))) continue
     out.push({ ...found, url })
     if (out.length === max) break
   }
   return out
 }
 
-export const remoteKey = ({ origin, server }: { origin: string; server: string }) =>
-  `${origin}\n${server}`
+export const remoteKey = ({
+  origin,
+  server,
+  code,
+}: {
+  origin: string
+  server: string
+  code?: string
+}) => (code ? JSON.stringify([origin, code]) : `${origin}\n${server}`)
 
-export const remoteInviteUrl = ({ origin, server, password }: RemoteInvite) =>
-  inviteUrl(server, password, origin)
+export const remoteInviteUrl = ({ origin, server, password, code }: RemoteInvite) =>
+  code ? codeUrl(code, origin) : inviteUrl(server, password, origin)
 
 export const safeNext = (raw: string | null | undefined) => {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return null

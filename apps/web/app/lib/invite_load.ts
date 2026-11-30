@@ -18,7 +18,10 @@ export type InviteView =
   | { kind: 'locked'; refusal: Refusal }
 
 // The answer a refused invite request stands for. Any other failure is thrown again.
-export const refusedInvite = (error: unknown, byCode: boolean): InviteView => {
+export const refusedInvite = (
+  error: unknown,
+  byCode: boolean
+): Exclude<InviteView, { kind: 'here' }> => {
   if (!byCode && needsPassword(error)) return { kind: 'hidden', denied: null }
   if (!byCode && deniedAccess(error))
     return { kind: 'hidden', denied: error instanceof Error ? error.message : null }
@@ -138,10 +141,12 @@ export const fetchPreview = (
 export type RemoteView =
   | { kind: 'here'; invite: Invite; conn: InstanceConnection; info: InstanceConnection['info'] }
   | { kind: 'hidden'; info: InstanceConnection['info'] }
+  | { kind: 'locked'; info: InstanceConnection['info'] }
   | { kind: 'gone'; info: InstanceConnection['info'] }
   | { kind: 'foreign'; line: string | null }
 
 export interface RemoteAsk {
+  code?: string
   origin: string
   server: string
   password: string | null
@@ -153,7 +158,7 @@ export interface RemoteAsk {
 // failure to ask again.
 export const fetchRemoteInvite = (
   owner: AccountSession,
-  { origin, server, password, access }: RemoteAsk,
+  { origin, server, password, access, code }: RemoteAsk,
   fresh: boolean,
   resolved: (site: boolean) => void
 ): Promise<RemoteView> =>
@@ -161,15 +166,12 @@ export const fetchRemoteInvite = (
     conn => {
       if (!access.current()) return never
       resolved(true)
-      return access.read(conn, server, password, 'metadata', fresh).then(
+      return access.read(conn, server, password, 'metadata', fresh, code).then(
         (invite): RemoteView | Promise<never> =>
           access.current() ? { kind: 'here', invite, conn, info: conn.info } : never,
         (error: unknown): RemoteView | Promise<never> => {
           if (!access.current()) return never
-          if (needsPassword(error) || deniedAccess(error))
-            return { kind: 'hidden', info: conn.info }
-          if (missing(error)) return { kind: 'gone', info: conn.info }
-          throw error
+          return { kind: refusedInvite(error, !!code).kind, info: conn.info }
         }
       )
     },
