@@ -5,8 +5,9 @@
 // padded surfaces, gaps and padding off the spacing scale, centered rows whose children do not
 // share one center line (lib/layout_audit.ts). SCENES=a,b runs only those scenes.
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
-import { auditIssues, describeAudit, type AuditNode } from '../apps/web/app/lib/layout_audit'
-import { describeIssue, layoutIssues, type LayoutNode } from '../apps/web/app/lib/layout_check'
+import { auditIssues, describeAudit } from '../apps/web/app/lib/layout_audit'
+import { describeIssue, layoutIssues } from '../apps/web/app/lib/layout_check'
+import { measure } from './layout_audit_measure'
 
 const BASE = process.argv[2] ?? 'http://127.0.0.1:4670'
 const PASSWORD = 'layout-audit-password-9'
@@ -697,134 +698,28 @@ const SCENES: Record<string, Scene> = {
   ),
 }
 
-// Every visible element, measured for both checkers.
-const measure = (page: Page) =>
-  page.evaluate(() => {
-    const probe = document.createElement('div')
-    probe.style.cssText =
-      'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'
-    document.body.appendChild(probe)
-    const ps = getComputedStyle(probe)
-    const safe = {
-      top: parseFloat(ps.paddingTop) || 0,
-      right: parseFloat(ps.paddingRight) || 0,
-      bottom: parseFloat(ps.paddingBottom) || 0,
-      left: parseFloat(ps.paddingLeft) || 0,
+// A viewport-fixed layer escapes a scrolling pane; a transform makes the same pane contain it.
+async function checkFixedClipping(browser: Awaited<ReturnType<typeof chromium.launch>>) {
+  const page = await browser.newPage({ viewport: { width: 240, height: 180 } })
+  try {
+    await page.setContent(`
+      <div id="pane" style="height:80px;overflow:hidden">
+        <div id="layer" style="position:fixed;inset:0 auto auto 0;width:150px;height:140px"></div>
+      </div>`)
+    for (const contained of [false, true]) {
+      const hittable = await page.evaluate(contained => {
+        document.getElementById('pane')!.style.transform = contained ? 'translateX(0)' : 'none'
+        return document.elementFromPoint(20, 100)?.id === 'layer'
+      }, contained)
+      const { layout, frame } = await measure(page)
+      const clipped = layoutIssues(layout, frame).some(issue => issue.kind === 'clipped')
+      if (clipped !== contained || hittable === contained)
+        throw new Error('The measured clipping of a fixed layer disagrees with its visible bounds')
     }
-    probe.remove()
-    const ids = new Map<Element, number>()
-    const layout: unknown[] = []
-    const audit: unknown[] = []
-    const ownText = (el: Element) =>
-      [...el.childNodes]
-        .filter(n => n.nodeType === 3)
-        .map(n => (n.textContent ?? '').trim())
-        .join(' ')
-        .trim()
-    const describe = (el: Element) => {
-      const tag = el.tagName.toLowerCase()
-      const role = el.getAttribute('role')
-      const name =
-        el.getAttribute('aria-label') ||
-        el.getAttribute('title') ||
-        el.getAttribute('placeholder') ||
-        ''
-      const t = ((el as HTMLElement).innerText || el.textContent || '')
-        .trim()
-        .replace(/\s+/g, ' ')
-        .slice(0, 30)
-      return `${tag}${role ? `[${role}]` : ''}${name ? `(${name.slice(0, 40)})` : ''}${t ? ` "${t}"` : ''}`
-    }
-    const visible = (el: Element) =>
-      el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-    // What only a screen reader gets (clipped to one pixel), with everything in it.
-    const unseen = new WeakSet<Element>()
-    for (const el of document.querySelectorAll('body *')) {
-      if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) continue
-      const cs = getComputedStyle(el)
-      if (cs.display === 'contents' || !visible(el)) continue
-      const r = el.getBoundingClientRect()
-      if (r.width === 0 || r.height === 0) continue
-      if (
-        (el.parentElement && unseen.has(el.parentElement)) ||
-        (cs.position === 'absolute' && r.width <= 1 && r.height <= 1 && cs.overflowX !== 'visible')
-      ) {
-        unseen.add(el)
-        continue
-      }
-      let p = el.parentElement
-      while (p && !ids.has(p)) p = p.parentElement
-      ids.set(el, layout.length)
-      const neg = (v: string) => Math.max(0, -parseFloat(v) || 0)
-      const label = describe(el)
-      layout.push({
-        id: layout.length,
-        parent: p ? ids.get(p) : null,
-        label,
-        box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
-        flow: cs.position !== 'absolute' && cs.position !== 'fixed',
-        inline: cs.display === 'inline',
-        clipX: cs.overflowX !== 'visible',
-        clipY: cs.overflowY !== 'visible',
-        scrollX: cs.overflowX === 'auto' || cs.overflowX === 'scroll',
-        scrollY: cs.overflowY === 'auto' || cs.overflowY === 'scroll',
-        ellipsis: cs.textOverflow === 'ellipsis',
-        content:
-          !!ownText(el) || el.matches('button,input,textarea,select,img,svg,a[href],[role=button]'),
-        bleed: {
-          left: neg(cs.marginLeft),
-          top: neg(cs.marginTop),
-          right: neg(cs.marginRight),
-          bottom: neg(cs.marginBottom),
-        },
-      })
-      if (el.matches('button,input,textarea,select,a,[role=button]')) continue
-      const bg = cs.backgroundColor
-      const painted = bg !== 'transparent' && !/rgba\([^)]*,\s*0\)$/.test(bg)
-      const ringed = ['Top', 'Right', 'Bottom', 'Left'].every(
-        side => parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0
-      )
-      const flex = cs.display === 'flex' || cs.display === 'inline-flex'
-      const grid = cs.display === 'grid' || cs.display === 'inline-grid'
-      const kids = [...el.children].filter(c => {
-        const k = getComputedStyle(c)
-        return visible(c) && k.position !== 'absolute' && k.position !== 'fixed'
-      })
-      const centered =
-        flex && cs.flexDirection === 'row' && cs.alignItems === 'center' && kids.length > 1
-      const gapOf = (v: string) => (v === 'normal' ? 0 : parseFloat(v) || 0)
-      audit.push({
-        label,
-        // A bottom sheet pads its bottom for the home indicator, under its grip.
-        surface: (painted || ringed) && !el.hasAttribute('data-sheet'),
-        padding: {
-          top: parseFloat(cs.paddingTop) || 0,
-          right: parseFloat(cs.paddingRight) || 0,
-          bottom: parseFloat(cs.paddingBottom) || 0,
-          left: parseFloat(cs.paddingLeft) || 0,
-        },
-        gap:
-          (flex || grid) && kids.length > 1
-            ? { row: gapOf(cs.rowGap), column: gapOf(cs.columnGap) }
-            : null,
-        centers:
-          centered && cs.flexWrap === 'nowrap'
-            ? kids.map(c => {
-                const b = c.getBoundingClientRect()
-                return (b.top + b.bottom) / 2
-              })
-            : null,
-        wrapped:
-          centered && cs.flexWrap !== 'nowrap'
-            ? kids.map(c => {
-                const b = c.getBoundingClientRect()
-                return { top: b.top, bottom: b.bottom }
-              })
-            : null,
-      })
-    }
-    return { layout, audit, frame: { width: innerWidth, height: innerHeight, safe } }
-  })
+  } finally {
+    await page.close()
+  }
+}
 
 async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, f: Frame) {
   const ctx = await browser.newContext({
@@ -859,6 +754,7 @@ const browser = await chromium.launch({
 })
 let faults = 0
 try {
+  await checkFixedClipping(browser)
   for (const f of FRAMES) {
     const ctx = await context(browser, f)
     const page = await signIn(ctx)
@@ -873,8 +769,8 @@ try {
         if ((await run(page, s, f)) === 'skip') continue
         const m = await measure(page)
         const found = [
-          ...layoutIssues(m.layout as LayoutNode[], m.frame).map(describeIssue),
-          ...auditIssues(m.audit as AuditNode[]).map(describeAudit),
+          ...layoutIssues(m.layout, m.frame).map(describeIssue),
+          ...auditIssues(m.audit).map(describeAudit),
         ]
         faults += found.length
         console.log(
