@@ -86,6 +86,7 @@ jobs:
       # The profanity filter's wasm, built by the Tauri beforeBuildCommand (`bun run build:tauri`).
       - run: bash scripts/install-wasm-tools.sh
       - run: cargo build --bin server
+      - uses: ./.github/actions/linux-desktop-session
       - name: Headless smoke run
         env:
           APP_MODE: api-only

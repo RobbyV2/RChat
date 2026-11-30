@@ -1,0 +1,14 @@
+name: Start a Linux desktop session
+description: Provide the accessibility bus and media socket used by the WebKit desktop tests.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get install -y at-spi2-core dbus-user-session pipewire
+        uid=$(id -u)
+        sudo systemctl start "user@$uid.service"
+        export XDG_RUNTIME_DIR="/run/user/$uid"
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus" systemctl --user start pipewire.socket
+        pw-cli info 0
+        echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"

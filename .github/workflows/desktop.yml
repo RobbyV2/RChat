@@ -180,6 +180,8 @@ jobs:
           grep -q '^TRAY SMOKE PASS' "$RUNNER_TEMP/tray-smoke.log"
       # Linux: under a session bus with a small StatusNotifierWatcher, which also clicks the tray.
       # The .deb and the .rpm must not depend on a tray library.
+      - uses: ./.github/actions/linux-desktop-session
+        if: matrix.os == 'linux'
       - name: Tray smoke (Linux)
         if: matrix.os == 'linux'
         timeout-minutes: 5
