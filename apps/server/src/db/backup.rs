@@ -88,15 +88,14 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(path: PathBuf) -> anyhow::Result<Scratch> {
-        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let created = {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder
-            .create(&path)
-            .map_err(|e| anyhow::anyhow!("{} can't be made: {e}", path.display()))?;
+            std::fs::DirBuilder::new().mode(0o700).create(&path)
+        };
+        #[cfg(not(unix))]
+        let created = std::fs::create_dir(&path);
+        created.map_err(|e| anyhow::anyhow!("{} can't be made: {e}", path.display()))?;
         Ok(Scratch(path))
     }
 }

@@ -1,5 +1,5 @@
 import UIKit
-import MobileCoreServices
+import UniformTypeIdentifiers
 
 final class ShareViewController: UIViewController {
   private let prompt = UILabel()
@@ -57,9 +57,9 @@ final class ShareViewController: UIViewController {
       return
     }
     let next = providers.dropFirst()
-    let plain = kUTTypePlainText as String, link = kUTTypeURL as String
+    let plain = UTType.plainText.identifier, link = UTType.url.identifier
     let type = p.hasItemConformingToTypeIdentifier(plain) ? plain : link
-    let fileURL = kUTTypeFileURL as String
+    let fileURL = UTType.fileURL.identifier
     if !p.hasItemConformingToTypeIdentifier(fileURL) && p.suggestedName == nil && p.hasItemConformingToTypeIdentifier(type) {
       p.loadItem(forTypeIdentifier: type, options: nil) { item, _ in
         let text = (item as? String) ?? (item as? URL)?.absoluteString
@@ -82,7 +82,7 @@ final class ShareViewController: UIViewController {
         defer { handle.closeFile() }
         let bytes = handle.readData(ofLength: remaining + 1)
         guard bytes.count <= remaining else { throw CocoaError(.fileReadTooLarge) }
-        let mime = UTTypeCopyPreferredTagWithClass(identifier as CFString, kUTTagClassMIMEType)?.takeRetainedValue() as String?
+        let mime = UTType(identifier)?.preferredMIMEType
         var result = payload
         result.files.append(.init(name: String((p.suggestedName ?? url.lastPathComponent).prefix(255)),
                                   mime: mime ?? "", data: bytes.base64EncodedString()))
