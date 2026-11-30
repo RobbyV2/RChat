@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  PERM_ITEMS,
+  ADMIN_PERM_ITEMS,
   PROFANITY_TARGETS,
   adminMask,
   canChangeRole,
@@ -79,7 +79,7 @@ describe('Manage reports', () => {
     expect(memberPerms({ is_admin: true, perms: 0n, role_ids: [] }, [])).toBe(ALL_PERMS)
     expect(adminMask(0n)).toBe(ALL_PERMS)
     expect(adminMask(Perm.Kick | Perm.ManageReports)).toBe(516n)
-    expect(PERM_ITEMS.find(p => p.bit === Perm.ManageReports)).toEqual({
+    expect(ADMIN_PERM_ITEMS.find(p => p.bit === Perm.ManageReports)).toEqual({
       label: 'Manage reports',
       bit: Perm.ManageReports,
       hint: 'See and act on reports in this server',
@@ -92,14 +92,19 @@ describe('Reset server profiles', () => {
     expect(Perm.ManageProfiles).toBe(65536n)
     expect(ALL_PERMS & Perm.ManageProfiles).toBe(Perm.ManageProfiles)
     expect(adminMask(Perm.Kick)).toBe(Perm.Kick)
-    expect(PERM_ITEMS.at(-1)).toEqual({
+    expect(ADMIN_PERM_ITEMS.find(p => p.bit === Perm.ManageProfiles)).toEqual({
       label: 'Reset server profiles',
       bit: Perm.ManageProfiles,
       hint: "Clear and lock other members' server profiles",
     })
-    expect(new Set(PERM_ITEMS.map(p => p.bit)).size).toBe(PERM_ITEMS.length)
-    expect(PERM_ITEMS.reduce((mask, p) => mask | p.bit, 0n)).toBe(ALL_PERMS)
   })
+})
+
+test('the admin editor offers each management permission exactly once', () => {
+  const bits = ADMIN_PERM_ITEMS.map(p => p.bit)
+  expect(new Set(bits).size).toBe(bits.length)
+  expect(bits.reduce((mask, bit) => mask | bit, 0n)).toBe(ALL_PERMS)
+  expect(bits).not.toContain(Perm.CreateInvites)
 })
 
 describe('canModerate', () => {

@@ -72,6 +72,8 @@ export const PERM_ITEMS: { label: string; bit: bigint; hint?: string }[] = [
   },
 ]
 
+export const ADMIN_PERM_ITEMS = PERM_ITEMS.filter(item => hasBit(ALL_PERMS, item.bit))
+
 export const PROFANITY_TARGETS: { key: ProfanityTarget; label: string }[] = [
   { key: 'messages', label: 'Messages' },
   { key: 'links', label: 'Links in messages' },

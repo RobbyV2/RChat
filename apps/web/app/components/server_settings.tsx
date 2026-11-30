@@ -22,7 +22,7 @@ import {
   type ConfirmRequest,
 } from '../lib/store'
 import {
-  PERM_ITEMS,
+  ADMIN_PERM_ITEMS,
   adminMask,
   canGrant,
   canPromote,
@@ -385,7 +385,7 @@ export function AdminPermsEditor({
   return (
     <Stack gap="xs">
       <PermChecks
-        items={PERM_ITEMS}
+        items={ADMIN_PERM_ITEMS}
         value={value}
         allowed={
           limit === undefined
