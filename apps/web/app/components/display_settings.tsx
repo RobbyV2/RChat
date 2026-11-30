@@ -224,6 +224,13 @@ export function DisplaySection() {
           onClick={() => change({ underline: !d.underline })}
         />
       </PageRow>
+      <PageRow id="user_display_muted_unread">
+        <SwitchRow
+          label="Show unread on muted channels, faded"
+          checked={d.mutedUnread}
+          onClick={() => change({ mutedUnread: !d.mutedUnread })}
+        />
+      </PageRow>
       <PageRow id="user_display_saturation">
         <Slider
           label="Saturation"

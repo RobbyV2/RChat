@@ -13,7 +13,7 @@ import {
   badgePings,
   myPerms,
   scopeMuted,
-  scopeUnread,
+  isUnread,
   serverAdminPerms,
   userRefFor,
 } from '../selectors'
@@ -106,9 +106,13 @@ export interface ChannelEnding {
   // The row stands out while something there is unread.
   bold: boolean
   pings: number
+  // Whether there are unread messages, including in muted channels.
   unread: boolean
   typers: readonly string[]
 }
+
+export const showChannelUnread = (row: ChannelEnding, showMuted: boolean) =>
+  row.unread && (!row.muted || showMuted)
 
 export interface EndingsState {
   of: ReadonlyMap<string, ChannelEnding>
@@ -322,7 +326,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
             muted: scopeMuted(s, scope),
             bold: false,
             pings: scopePings(pings, `c${c.id}`),
-            unread: scopeUnread(s, `c${c.id}`),
+            unread: isUnread(s, `c${c.id}`),
             typers: typing.names,
           })
         }
@@ -580,11 +584,11 @@ const peer = (app: P2pApp, room: string): Channels => {
           const counts = chans?.[c.id]
           const scope = channelScope(room, c.id)
           const muted = mutedOf(prefs, scope, now) || whole
-          const unread = !!counts?.unread && !muted
+          const unread = !!counts?.unread
           of.set(c.id, {
             scope,
             muted,
-            bold: unread,
+            bold: unread && !muted,
             pings: counts && levelOf(prefs, scope) !== 'nothing' ? counts.pings : 0,
             unread,
             typers: typingOn

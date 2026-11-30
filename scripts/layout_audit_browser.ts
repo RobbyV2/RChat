@@ -67,6 +67,19 @@ async function seed(): Promise<Seed> {
   return { token, club: club.name, general }
 }
 
+async function friendInClub(s: Seed) {
+  const token = await account('audit-friend')
+  const me = await api('GET', '/me', undefined, token)
+  const member = me.servers.some((server: { name: string }) => server.name === s.club)
+  if (!member) await api('POST', `/servers/${s.club}/join`, {}, token)
+  return {
+    token,
+    leaveIfNew: async () => {
+      if (!member) await api('POST', `/servers/${s.club}/leave`, {}, token)
+    },
+  }
+}
+
 interface Frame {
   name: string
   width: number
@@ -355,11 +368,58 @@ const SCENES: Record<string, Scene> = {
       await api('DELETE', `/messages/${msg.id}`, undefined, friend)
     }
   },
+  'muted-channel': async (page, s, f) => {
+    const friend = await friendInClub(s)
+    const muted = await api(
+      'POST',
+      `/servers/${s.club}/channels`,
+      { name: 'quiet-room', kind: 'text' },
+      s.token
+    )
+    const row = page.getByRole('button', { name: /^quiet-room\b/i })
+    const marker = row.locator('[title="Unread"]')
+    const openList = async () => {
+      await channel(page, s, f)
+      if (f.phone) await openMenu(page)
+      await row.waitFor()
+    }
+    const preference = page.getByRole('switch', {
+      name: 'Show unread on muted channels, faded',
+      exact: true,
+    })
+    try {
+      await openList()
+      await press(page, f, row)
+      await page.getByRole('menuitem', { name: 'Mute Channel', exact: true }).click()
+      await page.getByText('Until I turn it back on', { exact: true }).click()
+      await row.getByRole('img', { name: /muted/i }).waitFor()
+      await api(
+        'POST',
+        `/channels/${muted.id}/messages`,
+        { content: 'An unread message' },
+        friend.token
+      )
+      await marker.waitFor()
+      if (await row.evaluate(el => Number(getComputedStyle(el).opacity) >= 1))
+        throw new Error('Muted unread channel is not faded')
+      await settings('display')(page, s, f)
+      await preference.click()
+      await openList()
+      await marker.waitFor({ state: 'detached' })
+      await settings('display')(page, s, f)
+      if (await preference.isChecked())
+        throw new Error('Muted unread display choice was lost on reload')
+      await preference.click()
+      await openList()
+      await marker.waitFor()
+      await channel(page, s, f)
+    } finally {
+      await api('DELETE', `/channels/${muted.id}`, undefined, s.token)
+      await friend.leaveIfNew()
+    }
+  },
   'folded-voice': async (page, s, f) => {
-    const friend = await account('audit-friend')
-    const me = await api('GET', '/me', undefined, friend)
-    const joined = me.servers.some((server: { name: string }) => server.name === s.club)
-    if (!joined) await api('POST', `/servers/${s.club}/join`, {}, friend)
+    const friend = await friendInClub(s)
     const guest = await context(browser, f)
     const category = await api(
       'POST',
@@ -411,7 +471,7 @@ const SCENES: Record<string, Scene> = {
       await guest.close()
       if (voice) await api('DELETE', `/channels/${voice.id}`, undefined, s.token)
       await api('DELETE', `/categories/${category.id}`, undefined, s.token)
-      if (!joined) await api('POST', `/servers/${s.club}/leave`, {}, friend)
+      await friend.leaveIfNew()
     }
   },
   'phone-call': async (page, s, f) => {

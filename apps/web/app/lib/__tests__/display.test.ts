@@ -67,6 +67,7 @@ describe('the stored record', () => {
       compact: true,
       compactAvatars: true,
       underline: false,
+      mutedUnread: false,
       saturation: 0.4,
       gifs: 'still' as const,
     }

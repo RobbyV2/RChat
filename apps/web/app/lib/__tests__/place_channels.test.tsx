@@ -6,7 +6,8 @@ import { AccountProvider } from '../client/react'
 import type { MemberView, ServerView } from '../p2p/server'
 import { P } from '../p2p/state'
 import { VIEW_MEMBERS } from '../member_list'
-import { channels, unfolded } from '../place/channels'
+import { setMute } from '../notify'
+import { channels, showChannelUnread, unfolded } from '../place/channels'
 import { featureAt, isUnsupported } from '../place/feature'
 import type { RChatState } from '../store_types'
 import type { Channel } from '../types'
@@ -162,6 +163,40 @@ placeContract(channels, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain(hosted ? 'data-typing-dots' : '>2<')
+  })
+
+  test('a muted channel can show its own unread dot while its folded category stays quiet', () => {
+    const here = listed()
+    const { ann, room, server } = world()
+    const { store } = ann.account
+    const scope = here.ends.get().of.get(ids[1])!.scope
+    store.setState(s => ({ notifyPrefs: setMute(s.notifyPrefs, scope, 'forever') }))
+    if (hosted) {
+      store.setState({ reads: { c2: { server, lastRead: 1, latest: 2 } } })
+    } else if (ann.app) {
+      const view = ann.app.useP2p.getState().servers[room]
+      ann.app.useP2p.setState({
+        servers: { [room]: { ...view, chans: { c2: { unread: 1, pings: 0, readSeq: 1 } } } },
+      })
+    }
+    const row = here.ends.get().of.get(ids[1])!
+    expect(row).toMatchObject({ muted: true, bold: false, unread: true, pings: 0 })
+    expect(showChannelUnread(row, true)).toBe(true)
+    expect(showChannelUnread(row, false)).toBe(false)
+    const draw = () => {
+      Object.assign(store.getInitialState(), store.getState())
+      if (ann.app) Object.assign(ann.app.useP2p.getInitialState(), ann.app.useP2p.getState())
+      return renderToStaticMarkup(
+        <AccountProvider session={ann.account}>
+          <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+        </AccountProvider>
+      )
+    }
+    expect(draw()).toContain('title="Unread"')
+    here.setOpen(ids[3], false)
+    expect(draw()).not.toContain('title="Unread"')
+    store.setState(s => ({ notifyPrefs: setMute(s.notifyPrefs, scope, null) }))
+    expect(draw()).toContain('title="Unread"')
   })
 
   test('a folded category shows three voice pictures and the count of other people', () => {

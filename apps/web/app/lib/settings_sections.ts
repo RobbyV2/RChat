@@ -261,6 +261,11 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['links', 'accessibility'],
     },
     {
+      id: 'user_display_muted_unread',
+      label: 'Show unread on muted channels, faded',
+      keywords: ['channel list', 'unread dot', 'mute', 'accessibility'],
+    },
+    {
       id: 'user_display_saturation',
       label: 'Saturation',
       keywords: ['color', 'grayscale', 'accessibility'],

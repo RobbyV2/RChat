@@ -50,6 +50,7 @@ export interface Display {
   compact: boolean
   compactAvatars: boolean
   underline: boolean
+  mutedUnread: boolean
   saturation: number
   gifs: GifMode
 }
@@ -61,6 +62,7 @@ export const DISPLAY_DEFAULT: Display = {
   compact: false,
   compactAvatars: false,
   underline: true,
+  mutedUnread: true,
   saturation: SATURATION.initial,
   gifs: 'hover',
 }
@@ -93,6 +95,7 @@ export const parseDisplay = (raw: string | null): Display => {
     compact: flag(data.compact, DISPLAY_DEFAULT.compact),
     compactAvatars: flag(data.compactAvatars, DISPLAY_DEFAULT.compactAvatars),
     underline: flag(data.underline, DISPLAY_DEFAULT.underline),
+    mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
     saturation: clampTo(SATURATION, data.saturation),
     gifs: gifsOf(data.gifs),
   }

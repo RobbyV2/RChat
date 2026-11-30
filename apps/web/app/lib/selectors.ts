@@ -132,7 +132,7 @@ export const roleLook = (roles: Role[] | undefined, roleIds: number[]): Look =>
 export const roleColor = (roles: Role[] | undefined, roleIds: number[]): string | undefined =>
   roleLook(roles, roleIds).color
 
-const isUnread = (s: RChatState, scope: string): boolean => {
+export const isUnread = (s: RChatState, scope: string): boolean => {
   const r = s.reads[scope]
   return !!r && r.latest > r.lastRead
 }

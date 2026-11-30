@@ -3,6 +3,7 @@
 import type { ReactNode, Ref } from 'react'
 import { ChevronDown, FolderPlus, Hash, Lock, Plus, Volume2 } from 'lucide-react'
 import {
+  showChannelUnread,
   unfolded,
   unfoldedRows,
   type CategoryEntry,
@@ -23,6 +24,7 @@ import { Row, Stack, Surface } from './layout'
 import { Masked, renameFieldCls } from './ui'
 import { enterKey } from '../lib/keys'
 import { useLive } from '../lib/place/react'
+import { useDisplay } from '../lib/display_store'
 import { MutedIcon } from './notify_menu'
 import { PingBadge } from './ping_badge'
 import { useLoaded, useServerLooks } from '../lib/place/use_looks'
@@ -83,7 +85,7 @@ function FoldedEnd({ ends, hidden }: { ends: EndingsState; hidden: ChannelEntry[
     pings > 0 ? (
       <PingBadge count={pings} className="ml-auto" />
     ) : (
-      <ChannelEnd typers={typers} pings={0} unread={found.some(e => e.unread)} />
+      <ChannelEnd typers={typers} pings={0} unread={found.some(e => showChannelUnread(e, false))} />
     )
   const unique = new Map<string, ShownPerson>()
   for (const channel of hidden) {
@@ -206,6 +208,7 @@ export function ChannelList({
   categoryProps?: (category: CategoryEntry) => Record<`data-${string}`, string>
 }) {
   const ends = useLive(channels.ends)
+  const mutedUnread = useDisplay(s => s.display.mutedUnread)
   useLoaded(useServerLooks(ends.server), ends.ask)
   const textRow = (c: ChannelEntry) => {
     const end = ends.of.get(c.key)
@@ -229,7 +232,11 @@ export function ChannelList({
         {end && (
           <>
             <MutedIcon scope={end.scope} />
-            <ChannelEnd typers={end.typers} pings={end.pings} unread={end.unread} />
+            <ChannelEnd
+              typers={end.typers}
+              pings={end.pings}
+              unread={showChannelUnread(end, mutedUnread)}
+            />
           </>
         )}
       </SideRow>
