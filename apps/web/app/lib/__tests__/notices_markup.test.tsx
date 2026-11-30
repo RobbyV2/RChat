@@ -87,13 +87,16 @@ describe('a turned off control', () => {
   })
 
   test('only a refusal about a switch or a permission turns the control off', () => {
-    const off = refused('Off', 403, { kind: 'off_site', control: 'calls' })
+    const off = refused('Calls are turned off on this site', 403, {
+      kind: 'off_site',
+      control: 'calls',
+    })
     const on = html(
       <UnavailableFor refusal={off}>
         <button>Call</button>
       </UnavailableFor>
     )
-    expect(on).toContain('Calls is turned off on this site.')
+    expect(on).toContain('Calls are turned off on this site.')
     const other = html(
       <UnavailableFor refusal={refused('Busy', 503)}>
         <button>Call</button>

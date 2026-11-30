@@ -2584,6 +2584,7 @@ describe('server settings in the settings dialog', () => {
       'channels',
       'invites',
       'access',
+      'features',
       'system',
       'members',
       'bans',
