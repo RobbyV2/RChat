@@ -27,7 +27,7 @@ afterEach(() => {
   setSharing(platform)
 })
 
-test('an oversized hosted animation still opens its smaller animation', async () => {
+test('a missing 512 px hosted animation falls back to the 128 px animation', async () => {
   const paths: string[] = []
   acct.api.authedBlob = async url => {
     paths.push(url.substring(url.indexOf('/avatars/')))
