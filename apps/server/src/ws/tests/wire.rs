@@ -270,6 +270,45 @@ fn every_event_keeps_its_client_and_bus_bytes() {
 }
 
 #[test]
+fn server_events_carry_explicit_feature_choices() {
+    let vectors: Value = serde_json::from_str(include_str!("wire_vectors.json")).expect("vectors");
+    let choices = json!([{"key": "attachments", "on": false}]);
+    for tag in ["server_created", "server_updated", "server_renamed"] {
+        let mut wire: Value =
+            serde_json::from_str(vectors[tag]["bus"].as_str().expect("bus")).expect("frame");
+        wire["server"]["features"] = choices.clone();
+        let event: WsEvent = serde_json::from_value(wire).expect("server event");
+        let bus: Value = serde_json::from_str(&to_bus_json(&event).expect("bus")).expect("frame");
+        let client = serde_json::to_value(event).expect("client");
+        assert_eq!(bus["server"]["features"], choices, "{tag}: bus");
+        assert_eq!(client["server"]["features"], choices, "{tag}: client");
+    }
+}
+
+#[test]
+fn older_settings_frames_keep_custom_embeds_enabled() {
+    let vectors: Value = serde_json::from_str(include_str!("wire_vectors.json")).expect("vectors");
+    let mut frame: Value =
+        serde_json::from_str(vectors["settings_changed"]["bus"].as_str().expect("bus"))
+            .expect("settings");
+    frame["settings"]
+        .as_object_mut()
+        .expect("settings")
+        .remove("custom_embeds");
+    let old = serde_json::from_value::<WsEvent>(frame.clone()).expect("older settings");
+    assert_eq!(
+        serde_json::to_value(old).expect("client")["settings"]["custom_embeds"],
+        true
+    );
+    frame["settings"]["custom_embeds"] = json!(false);
+    let disabled = serde_json::from_value::<WsEvent>(frame).expect("site choice");
+    assert_eq!(
+        serde_json::to_value(disabled).expect("client")["settings"]["custom_embeds"],
+        false
+    );
+}
+
+#[test]
 fn only_channel_events_meet_the_channel_gate() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
     let stored: Value =
