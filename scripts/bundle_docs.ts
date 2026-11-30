@@ -23,7 +23,11 @@ export function bundleDocs(
   if (skipped(env)) return 'skipped'
   if (!existsSync(out)) throw new Error('apps/web/out is missing: build the static app first')
   if (!args.includes('--built')) {
-    const built = spawnSync('bun', ['run', 'build:docs'], { cwd: root, stdio: 'inherit' })
+    const built = spawnSync('bun', ['run', 'build:docs'], {
+      cwd: root,
+      stdio: 'inherit',
+      env: { ...env, PUBLIC_URL: '' },
+    })
     if (built.status !== 0) throw new Error('bun run build:docs failed')
   }
   if (!existsSync(join(site, 'index.html'))) throw new Error('docs/dist holds no built site')

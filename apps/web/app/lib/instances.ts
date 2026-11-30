@@ -558,3 +558,10 @@ export function localOrigins(
   ]
   return all.filter((o, at): o is string => o !== null && all.indexOf(o) === at)
 }
+
+export function savedConnection(origin: string) {
+  const defaults = ownInstance()
+  const info = readKnown()[origin] ?? null
+  const isDefault = origin === defaults?.origin
+  return new InstanceConnection(isDefault ? defaults : endpointsFrom(origin, info), info, isDefault)
+}

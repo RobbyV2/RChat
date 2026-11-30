@@ -6,7 +6,7 @@
 @source './';
 @source '../../../apps/web/app/components/controls.tsx';
 @source '../../../apps/web/app/components/layout';
-@source '../../../apps/web/app/components/share_code.tsx';
+@source '../../../apps/web/app/components/share_controls.tsx';
 @source '../../../apps/web/app/lib/controls.ts';
 @source '../../../apps/web/app/lib/layout';
 

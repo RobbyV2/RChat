@@ -1,4 +1,5 @@
 ---
+import LiveControls from './LiveControls.astro'
 // How to use an instance from an app. Docs an instance serves show its address and docs an app
 // carries list the app's instances; on their own, the docs show this text.
 ---
@@ -10,7 +11,4 @@
 </p>
 <div data-live="connect" class="not-content live-root"></div>
 
-<script>
-  import { mount } from '../live/island'
-  mount()
-</script>
+<LiveControls />

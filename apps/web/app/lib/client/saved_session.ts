@@ -1,12 +1,8 @@
-import { ownInstance, endpointsFrom, InstanceConnection, readKnown } from '../instances'
+import { savedConnection } from '../instances'
 import type { AccountSession } from './session'
 
-export function savedConnection(origin: string) {
-  const defaults = ownInstance()
-  const info = readKnown()[origin] ?? null
-  const isDefault = origin === defaults?.origin
-  return new InstanceConnection(isDefault ? defaults : endpointsFrom(origin, info), info, isDefault)
-}
+export { savedConnection }
+
 export function createSavedSession(origin: string, username?: string | null): AccountSession {
   const conn = savedConnection(origin)
   // Keep the client and wire modules cold-importable without loading the store.

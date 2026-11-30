@@ -1,4 +1,5 @@
 ---
+import LiveControls from './LiveControls.astro'
 // The realtime events an account of the app on this origin receives, live.
 ---
 
@@ -8,7 +9,4 @@
 </p>
 <div data-live="events" class="not-content live-root"></div>
 
-<script>
-  import { mount } from '../live/island'
-  mount()
-</script>
+<LiveControls />

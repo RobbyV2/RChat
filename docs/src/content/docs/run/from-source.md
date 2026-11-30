@@ -21,6 +21,8 @@ Open `http://<HOST>:<SERVER_PORT>`, by default http://localhost:3000. When nothi
 
 `just src build-all` builds the same pieces without starting them, and `just src start-prod` starts the last build. The server binary is at `target/release/server`.
 
+When `PUBLIC_URL` is set for the docs build, the site includes a sitemap for that address. Builds with no fixed public address can be served on any instance.
+
 ## API only
 
 `APP_MODE=api-only` serves the API, realtime connections, P2P signaling and `/docs`, without the web app. `just src api` runs it from source. The release archives `rchat-server_<version>_<platform>` hold this binary for Linux, macOS and Windows as `rchat-server`, which takes the same commands as `server`.

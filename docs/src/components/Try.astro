@@ -1,4 +1,5 @@
 ---
+import LiveControls from './LiveControls.astro'
 // A request: shown as curl, and runnable as an account of the app on this origin.
 import { Code } from '@astrojs/starlight/components'
 
@@ -30,7 +31,4 @@ const props = JSON.stringify({ method, path, body, effect, picks })
 </p>
 <div data-live="try" data-props={props} class="not-content live-root"></div>
 
-<script>
-  import { mount } from '../live/island'
-  mount()
-</script>
+<LiveControls />

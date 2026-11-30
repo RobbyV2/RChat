@@ -1,9 +1,10 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { Button } from '../../../apps/web/app/components/controls'
 import { Row, Stack, Surface } from '../../../apps/web/app/components/layout'
-import { CopyButton, QrCode } from '../../../apps/web/app/components/share_code'
+import { CopyControl, QrCode } from '../../../apps/web/app/components/share_controls'
+import { sharing } from '../../../apps/web/app/lib/platform'
 import { askApp, askAppWindow } from '../../../apps/web/app/lib/app_requests'
 import { Name, Note, Title } from './parts'
 import { useLive } from './store'
@@ -32,12 +33,21 @@ function Steps({ web }: { web: boolean }) {
 
 // An address to copy or scan, with `beside` next to its code.
 function Address({ address, beside }: { address: string; beside?: ReactNode }) {
+  const [copyFailed, setCopyFailed] = useState(false)
+  const copy = async (text: string) => {
+    const ok = await sharing()
+      .copyText(text)
+      .catch(() => false)
+    setCopyFailed(!ok)
+    return ok
+  }
   return (
     <Stack gap="md">
       <Row gap="sm">
         <code className="streamer text-sm break-all">{address}</code>
-        <CopyButton text={address} label="Copy address" />
+        <CopyControl text={address} label="Copy address" copy={copy} />
       </Row>
+      {copyFailed && <p role="status">Couldn’t copy the address. Select and copy it manually.</p>}
       <Row gap="lg" wrap align="start">
         <div className="streamer">
           <QrCode text={address} label="QR code of the address" size="sm" />
