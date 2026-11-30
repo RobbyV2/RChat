@@ -79,10 +79,11 @@ import { MissedDialog, ScheduledDialog } from '../components/scheduled'
 import { CallBanner, ExpandedCallPane } from '../components/voice_grid'
 import { AnnouncementBanner } from '../components/announcements'
 import { Banners } from '../components/banners'
-import { DrawerClose } from '../components/drawer'
+import { DrawerClose, useDrawerSwipe } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
 import { ConfigLinkPage } from '../components/config_sync'
-import { Drawer, type DrawerSide } from '../components/ui'
+import { Drawer } from '../components/ui'
+import type { DrawerSide } from '../lib/drawer_drag'
 import { useMedia } from '../lib/use_media'
 import { Stack, Surface } from '../components/layout'
 import { ResizeSplit } from '../components/layout/resize_split'
@@ -503,6 +504,25 @@ function Chat() {
 
   const paletteOpen = usePaletteUi(s => s.open)
   const adminOpen = useStore(s => s.adminPage !== null)
+  const swipeTo = useCallback((side: DrawerSide | null) => {
+    setOpened(side ? { side, opener: null } : null)
+  }, [])
+  const swipe = useDrawerSwipe(
+    narrow &&
+      !!(me || guest) &&
+      !dialog &&
+      !confirming &&
+      !paletteOpen &&
+      !adminOpen &&
+      !panel &&
+      !p2pPanel &&
+      !invite &&
+      !configLink,
+    membersDrawer,
+    drawer ?? null,
+    swipeTo
+  )
+  const shownDrawer = (drawerAvailable && drawer) || swipe.preview
   useEffect(() => {
     if (dialog || confirming || paletteOpen || adminOpen) closeDrawer()
   }, [dialog, confirming, paletteOpen, adminOpen, closeDrawer])
@@ -541,6 +561,7 @@ function Chat() {
     <div className="flex h-app flex-col overflow-hidden">
       <AnnouncementBanner />
       <div
+        ref={swipe.root}
         className="flex min-h-0 flex-1 overflow-hidden safe-x"
         style={paneVars(widths) as CSSProperties}
       >
@@ -594,14 +615,16 @@ function Chat() {
             )}
           </div>
         )}
-        {drawer && drawerAvailable && (
+        {shownDrawer && (
           <Drawer
-            side={drawer}
-            label={drawer === 'left' ? 'Navigation' : 'Members'}
-            opener={opened.opener}
+            side={shownDrawer}
+            active={drawer === shownDrawer}
+            dragging={swipe.preview !== null}
+            label={shownDrawer === 'left' ? 'Navigation' : 'Members'}
+            opener={opened?.opener ?? null}
             onClose={closeDrawer}
           >
-            {drawer === 'left' ? (
+            {shownDrawer === 'left' ? (
               <DrawerClose.Provider value={closeDrawer}>
                 <ServerRail />
                 {p2pServer ? <P2pServerSidebar /> : (!p2pHome || p2pBeside) && <ChannelSidebar />}

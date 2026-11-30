@@ -114,6 +114,27 @@ const press = async (page: Page, f: Frame, target: ReturnType<Page['locator']>) 
   await settle(page)
 }
 
+async function swipe(
+  page: Page,
+  x: number,
+  endX: number,
+  y: number,
+  halfway?: () => Promise<void>
+) {
+  const cdp = await page.context().newCDPSession(page)
+  const send = (type: 'touchStart' | 'touchMove', at: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: at, y }] })
+  try {
+    await send('touchStart', x)
+    await send('touchMove', (x + endX) / 2)
+    await halfway?.()
+    await send('touchMove', endX)
+  } finally {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+  }
+}
+
 const settings =
   (section?: string): Scene =>
   async (page, s) => {
@@ -180,6 +201,65 @@ const SCENES: Record<string, Scene> = {
         throw new Error(`${label} did not return focus to its button`)
     }
     await openMenu(page)
+  },
+  'drawer-swipe': async (page, s, f) => {
+    if (!f.phone) return 'skip'
+    await channel(page, s, f)
+    const y = f.height / 2
+    for (const [x, endX, label] of [
+      [100, 350, 'Navigation'],
+      [290, 40, 'Members'],
+    ] as const) {
+      const panel = page.locator('[data-drawer-panel]')
+      await swipe(page, x, endX, y, async () => {
+        await panel.waitFor({ state: 'attached', timeout: 3000 })
+        const box = await panel.boundingBox()
+        if (!box) throw new Error(`The ${label} drawer did not follow the swipe`)
+        const visible = Math.min(box.x + box.width, f.width) - Math.max(box.x, 0)
+        if (Math.abs(visible - Math.abs(endX - x) / 2) > 3)
+          throw new Error(`The ${label} drawer exposed ${visible}px halfway through the swipe`)
+      })
+      await page.getByRole('dialog', { name: label, exact: true }).waitFor()
+      await swipe(page, endX, x, y)
+      await panel.waitFor({ state: 'detached' })
+    }
+    const code = 'wide_code_line_'.repeat(16)
+    const msg = await api(
+      'POST',
+      `/channels/${s.general}/messages`,
+      { content: ['```', code, '```'].join('\n') },
+      s.token
+    )
+    try {
+      const block = page.locator('pre').filter({ hasText: code }).last()
+      await block.scrollIntoViewIfNeeded()
+      const bounds = await block.boundingBox()
+      if (!bounds) throw new Error('The code block did not render')
+      const line = bounds.y + bounds.height / 2
+      await swipe(page, bounds.x + bounds.width * 0.8, bounds.x + bounds.width * 0.2, line)
+      await page.waitForFunction(
+        () => Array.from(document.querySelectorAll('pre')).some(el => el.scrollLeft > 0),
+        undefined,
+        { timeout: 3000 }
+      )
+      if (await page.locator('[data-drawer-panel]').count())
+        throw new Error('Swiping code opened a drawer')
+    } finally {
+      await api('DELETE', `/messages/${msg.id}`, undefined, s.token)
+    }
+    await page
+      .getByText('Audit hello', { exact: true })
+      .first()
+      .evaluate(el => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const selected = document.getSelection()
+        selected?.removeAllRanges()
+        selected?.addRange(range)
+      })
+    await swipe(page, 100, 350, y)
+    if (await page.locator('[data-drawer-panel]').count())
+      throw new Error('A drawer took the gesture while text was selected')
   },
   settings: settings(),
   ...Object.fromEntries(

@@ -28,7 +28,8 @@ import { layerCovered, type EscapeLayer } from '../lib/escape_layers'
 import { dialogBlurs, dialogLayout, type DialogChrome, type DialogSize } from '../lib/dialog_size'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { originAt } from '../lib/motion/origin'
-import { plays, playsBehind } from '../lib/motion/play'
+import { plays, playsBehind, still } from '../lib/motion/play'
+import type { DrawerSide } from '../lib/drawer_drag'
 import type { PlaySlot } from '../lib/motion/slots'
 import { useSlotBlurs } from '../lib/motion/use_motion'
 import { maskOutsideCode, maskRuns } from '../lib/profanity'
@@ -530,25 +531,27 @@ function keepTabInside(
   }
 }
 
-export type DrawerSide = 'left' | 'right'
-
 export function Drawer({
   side,
   label,
   opener,
+  active = true,
+  dragging = false,
   onClose,
   children,
 }: {
   side: DrawerSide
   label: string
   opener: HTMLElement | null
+  active?: boolean
+  dragging?: boolean
   onClose: () => void
   children: ReactNode
 }) {
   const root = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const panel = root.current
-    if (!panel) return
+    if (!panel || !active) return
     const before = opener ?? document.activeElement
     panel.focus({ preventScroll: true })
     const tab = (e: KeyboardEvent) => {
@@ -565,9 +568,9 @@ export function Drawer({
       )
         before.focus({ preventScroll: true })
     }
-  }, [opener])
+  }, [opener, active])
   useEscape(e => {
-    if (root.current && !layerAbove(root.current) && !e.defaultPrevented) {
+    if (active && root.current && !layerAbove(root.current) && !e.defaultPrevented) {
       e.preventDefault()
       onClose()
     }
@@ -578,11 +581,19 @@ export function Drawer({
       ? 'left-0 bg-surface-container-lowest safe-l-0'
       : 'right-0 bg-surface-container-low safe-r-0'
   return (
-    <Overlay layer="page" data-drawer={side} slot={slot} onClose={onClose}>
+    <Overlay
+      layer="page"
+      data-drawer={side}
+      slot={slot}
+      onClose={onClose}
+      {...(dragging ? still : {})}
+    >
       <div
         ref={plays(slot, root)}
-        role="dialog"
-        aria-modal="true"
+        data-drawer-panel
+        role={active ? 'dialog' : undefined}
+        inert={!active}
+        aria-modal={active || undefined}
         aria-label={label}
         tabIndex={-1}
         className={`absolute inset-y-0 flex max-w-full shadow-elevation-3 outline-none ${place}`}
