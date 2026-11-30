@@ -2,7 +2,18 @@ import { flush } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { dmsUnread, serverUnread, useStore } from '../store'
 import type { DmSummary, Message, ServerSummary, WsEvent } from '../types'
-import { advance, me, member, msg, paged, serverAnswer, textChannel, until, user } from './fixtures'
+import {
+  accountBackground,
+  advance,
+  me,
+  member,
+  msg,
+  paged,
+  serverAnswer,
+  textChannel,
+  until,
+  user,
+} from './fixtures'
 import { emptyLayout, layoutServers } from '../nav_layout'
 import { writeJson } from '../api/masks'
 
@@ -25,7 +36,7 @@ let requests: string[] = []
 const serve = (body: unknown) => {
   globalThis.fetch = (async (input: string | URL | Request) => {
     requests.push(String(input))
-    return new Response(writeJson(body), { status: 200 })
+    return new Response(writeJson(accountBackground(input) ?? body), { status: 200 })
   }) as typeof fetch
 }
 
@@ -599,7 +610,9 @@ describe('resync after the socket lagged', () => {
         return json(me('alice', { servers: [srv('rchat')], servers_more: false }))
       if (url.pathname.includes('/servers/club')) return json({ error: 'Not a member' }, 403)
       if (url.pathname.endsWith('/servers/rchat')) return json(rchat)
-      return json(url.pathname.includes('/messages') ? [] : { items: [] })
+      return json(
+        accountBackground(url) ?? (url.pathname.includes('/messages') ? [] : { items: [] })
+      )
     }) as typeof fetch
     dispatch({ type: 'resync' })
     await advance(300)
@@ -637,7 +650,7 @@ describe('resync after the socket lagged', () => {
         : url.pathname.endsWith('/me')
           ? me('alice', { servers: [srv('rchat')] })
           : { items: [] }
-      return new Response(writeJson(body), { status: 200 })
+      return new Response(writeJson(accountBackground(input) ?? body), { status: 200 })
     }) as typeof fetch
     dispatch({ type: 'resync' })
     await advance(320)
@@ -667,7 +680,7 @@ describe('resync after the socket lagged', () => {
         : url.pathname.endsWith('/me')
           ? me('alice', { servers: [srv('rchat'), srv('club')] })
           : { items: [] }
-      return new Response(writeJson(body), { status: 200 })
+      return new Response(writeJson(accountBackground(input) ?? body), { status: 200 })
     }) as typeof fetch
     dispatch({ type: 'resync' })
     await advance(300)
@@ -698,7 +711,7 @@ describe('resync after the socket lagged', () => {
               servers_more: true,
             })
           : { items: [] }
-      return new Response(writeJson(body), { status: 200 })
+      return new Response(writeJson(accountBackground(input) ?? body), { status: 200 })
     }) as typeof fetch
     dispatch({ type: 'resync' })
     dispatch({ type: 'resync' })

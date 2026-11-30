@@ -2,7 +2,17 @@ import { flush } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { useStore } from '../store'
 import type { Message, WsEvent } from '../types'
-import { textChannel, advance, drain, me, msg, serverDetail, until, user } from './fixtures'
+import {
+  accountBackground,
+  textChannel,
+  advance,
+  drain,
+  me,
+  msg,
+  serverDetail,
+  until,
+  user,
+} from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -35,7 +45,7 @@ beforeEach(() => {
       ? st().servers.s
       : url.endsWith('/pins')
         ? pinsReply
-        : { ok: true }
+        : (accountBackground(input) ?? { ok: true })
     return new Response(writeJson(body), { status: 200 })
   }) as typeof fetch
   useStore.setState({

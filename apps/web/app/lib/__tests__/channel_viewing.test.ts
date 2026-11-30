@@ -1,3 +1,4 @@
+import { recordedWarnings } from './helpers/logs'
 import { writeJson } from '../api/masks'
 import { flush } from './helpers/test_clock'
 import {
@@ -85,39 +86,44 @@ test('local marks and remembered choices are isolated by account, server, transp
 })
 
 test('cancel, open, and re-hide work in a tab with blocked storage', async () => {
-  const storage = globalThis.localStorage
-  Object.assign(globalThis, {
-    localStorage: {
-      getItem() {
-        throw Error('denied')
+  const diagnostics = await recordedWarnings(async () => {
+    const storage = globalThis.localStorage
+    Object.assign(globalThis, {
+      localStorage: {
+        getItem() {
+          throw Error('denied')
+        },
+        setItem() {
+          throw Error('denied')
+        },
+        removeItem() {
+          throw Error('denied')
+        },
       },
-      setItem() {
-        throw Error('denied')
-      },
-      removeItem() {
-        throw Error('denied')
-      },
-    },
-  })
-  try {
-    const target = channelTarget('reader', 'instance', 'garden', {
-      id: 5,
-      name: 'voice',
-      sensitive: true,
     })
-    const cancelled = requestViewing(target)
-    answerPrompt(defaultViewing, false, false)
-    expect(!!(await cancelled)).toBe(false)
-    const opening = requestViewing(target)
-    answerPrompt(defaultViewing, true, true)
-    expect(!!(await opening)).toBe(true)
-    leaveVisit()
-    expect(!!canView(target)).toBe(true)
-    forgetViewing(target)
-    expect(!!canView(target)).toBe(false)
-  } finally {
-    Object.assign(globalThis, { localStorage: storage })
-  }
+    try {
+      const target = channelTarget('reader', 'instance', 'garden', {
+        id: 5,
+        name: 'voice',
+        sensitive: true,
+      })
+      const cancelled = requestViewing(target)
+      answerPrompt(defaultViewing, false, false)
+      expect(!!(await cancelled)).toBe(false)
+      const opening = requestViewing(target)
+      answerPrompt(defaultViewing, true, true)
+      expect(!!(await opening)).toBe(true)
+      leaveVisit()
+      expect(!!canView(target)).toBe(true)
+      forgetViewing(target)
+      expect(!!canView(target)).toBe(false)
+    } finally {
+      Object.assign(globalThis, { localStorage: storage })
+    }
+  })
+  expect(diagnostics.map(([message]) => message)).toEqual(
+    Array(2).fill('localStorage write failed')
+  )
 })
 
 test('a live label rejects delayed history and suppresses subsequent messages and notifications', async () => {

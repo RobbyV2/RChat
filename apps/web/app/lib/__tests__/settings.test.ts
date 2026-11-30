@@ -1,3 +1,4 @@
+import { recordedWarnings } from './helpers/logs'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { bool, choice, obj } from '../schema'
 import { defineSetting, readLocal, versioned, writeLocal } from '../settings'
@@ -86,16 +87,21 @@ describe('a defined setting', () => {
     expect(typing.read(own, 'ann')).toBe(false)
   })
 
-  test('reads its fallback and refuses the write when the storage throws', () => {
-    const broken = () => {
-      throw new Error('blocked')
-    }
-    use({ getItem: broken, setItem: broken, removeItem: broken })
-    expect(typing.read(own, 'ann')).toBe(true)
-    expect(typing.write(own, false, 'ann')).toBe(false)
-    expect(typing.clear(own, 'ann')).toBe(false)
-    expect(readLocal('anything')).toBeNull()
-    expect(writeLocal('anything', '1')).toBe(false)
+  test('reads its fallback and refuses the write when the storage throws', async () => {
+    const diagnostics = await recordedWarnings(async () => {
+      const broken = () => {
+        throw new Error('blocked')
+      }
+      use({ getItem: broken, setItem: broken, removeItem: broken })
+      expect(typing.read(own, 'ann')).toBe(true)
+      expect(typing.write(own, false, 'ann')).toBe(false)
+      expect(typing.clear(own, 'ann')).toBe(false)
+      expect(readLocal('anything')).toBeNull()
+      expect(writeLocal('anything', '1')).toBe(false)
+    })
+    expect(diagnostics.map(([message]) => message)).toEqual(
+      Array(3).fill('localStorage write failed')
+    )
   })
 
   test('reads its fallback where there is no storage at all', () => {

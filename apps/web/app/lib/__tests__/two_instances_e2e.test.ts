@@ -5,7 +5,7 @@ import { removeP2pDb } from '../p2p/db'
 import { PeerTransport } from '../p2p/transport'
 import { scopePingCount } from '../store'
 import type { WsEvent } from '../types'
-import { drain, me, memoryStorage, msg, user } from './fixtures'
+import { accountBackground, drain, me, memoryStorage, msg, user } from './fixtures'
 import { Hub, waitFor } from './p2p_net'
 import { writeJson } from '../api/masks'
 
@@ -110,7 +110,7 @@ test('two instances bootstrap the same username and route messages, badges and p
           )
         }
         if (path === '/unreads') return Response.json({ items: [], more: false })
-        return Response.json([])
+        return Response.json(accountBackground(path) ?? [])
       },
     })
     for (const a of accounts) {

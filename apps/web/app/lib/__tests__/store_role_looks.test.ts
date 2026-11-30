@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { resetSessionCaches, roleLook, useStore } from '../store'
 import { Perm, type Member, type Role, type WsEvent } from '../types'
-import { advance, me, member, role, serverDetail, until } from './fixtures'
+import { accountBackground, advance, me, member, role, serverDetail, until } from './fixtures'
 import { writeJson } from '../api/masks'
 
 const st = () => useStore.getState()
@@ -32,7 +32,7 @@ beforeEach(() => {
     const key = p.get('unhoisted') ? 'rest' : (p.get('role') ?? '')
     if (url.pathname.endsWith('/members') && (p.get('top_hoisted') || p.get('unhoisted')))
       return new Response(writeJson(groups[key] ?? []), { status: 200 })
-    return new Response(writeJson(serverDetail('s')), { status: 200 })
+    return new Response(writeJson(accountBackground(input) ?? serverDetail('s')), { status: 200 })
   }) as typeof fetch
   useStore.setState({
     guest: false,

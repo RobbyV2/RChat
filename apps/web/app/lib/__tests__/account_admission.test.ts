@@ -3,7 +3,7 @@ import { addAccount, addIdentity, parseBook, addInstance } from '../client/book'
 import { client } from '../client/client'
 import { accountStorage } from '../client/keys'
 import { testAccount } from './test_account'
-import { me, memoryStorage } from './fixtures'
+import { accountBackground, me, memoryStorage } from './fixtures'
 import { plain } from './helpers/secret'
 
 test('the last slot is checked at commit and signed-out rows retain their identities', async () => {
@@ -46,7 +46,8 @@ test('the last slot is checked at commit and signed-out rows retain their identi
     expect(conn.store.getState().token).toBeNull()
     expect(memoryStorage.getItem(keys.token('new-user'))).toBeNull()
     expect(starts).toBe(0)
-    conn.api.send = async () => Response.json({ token: 'existing-test', user: me('a0') })
+    conn.api.send = async (_, path) =>
+      Response.json(accountBackground(path) ?? { token: 'existing-test', user: me('a0') })
     await conn.store.getState().login({ username: 'a0', password: 'fixture' })
     expect(plain(conn.store.getState().token)).toBe('existing-test')
     conn.store.getState().logout()

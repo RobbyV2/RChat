@@ -5,7 +5,7 @@ import { home } from './home_instance'
 import { blockedLabel, blockedRuns, blockedSet, matchesBlockQuery, withoutTypers } from '../blocks'
 import { typerNames } from '../typing'
 import type { BlockedUser, WsEvent } from '../types'
-import { me, memoryStorage, msg, user } from './fixtures'
+import { accountBackground, me, memoryStorage, msg, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -35,7 +35,9 @@ beforeEach(() => {
       body: init?.body as string | undefined,
     })
     const hit = routes.find(([re]) => re.test(url))
-    return new Response(writeJson(hit ? hit[1] : []), { status: hit?.[2] ?? 200 })
+    return new Response(writeJson(hit ? hit[1] : (accountBackground(input) ?? [])), {
+      status: hit?.[2] ?? 200,
+    })
   }) as typeof fetch
   Object.assign(globalThis, { localStorage: memoryStorage })
   g.window = {

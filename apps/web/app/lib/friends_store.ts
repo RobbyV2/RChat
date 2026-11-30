@@ -127,8 +127,9 @@ export const friendsSlice = (d: FriendsDeps) => {
       sum = await api.friendSummary()
     } catch (e) {
       // The counts stay as they were, and the friends panel says so.
+      if (asked !== summaryAsked || at !== sessionMark()) return
       background('loading the friend summary failed')(e)
-      if (asked === summaryAsked && at === sessionMark()) load.refused(e)
+      load.refused(e)
       return
     }
     if (asked !== summaryAsked || at !== sessionMark()) return

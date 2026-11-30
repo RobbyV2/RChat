@@ -1,3 +1,4 @@
+import { recordedWarnings } from './helpers/logs'
 import { testClock, type ManualTime } from './helpers/test_clock'
 import { describe, expect, test, beforeEach } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -101,19 +102,6 @@ const fail = (): never => {
 }
 
 const failing = (): StorageLike => ({ getItem: fail, setItem: fail, removeItem: fail })
-
-// Runs `f` with console warnings kept off the test output, and returns them.
-const quietly = async (f: () => unknown) => {
-  const warn = console.warn
-  const said: unknown[][] = []
-  console.warn = (...a: unknown[]) => void said.push(a)
-  try {
-    await f()
-  } finally {
-    console.warn = warn
-  }
-  return said
-}
 
 // Runs `f` with the global `name` set to `value` (a getter when `value` is a function), then
 // puts back what was there.
@@ -451,7 +439,7 @@ describe('runtime instance resolution', () => {
     const store = failing()
     expect(savedHome('https://page.example', store)).toBe('https://page.example')
     expect(readKnown(store)).toEqual({})
-    const said = await quietly(() =>
+    const said = await recordedWarnings(() =>
       rememberInstance('https://a.example', at('https://a.example'), store)
     )
     expect(said.map(a => a[0])).toEqual(['localStorage write failed'])
@@ -459,7 +447,7 @@ describe('runtime instance resolution', () => {
   })
 
   test('a local write reports false when storage throws or cannot be reached', async () => {
-    const said = await quietly(async () => {
+    const said = await recordedWarnings(async () => {
       await withGlobal('localStorage', failing(), () => {
         expect(writeLocal('rchat_theme', 'light')).toBe(false)
         expect(writeLocal('rchat_theme', null)).toBe(false)
@@ -498,7 +486,7 @@ describe('runtime instance resolution', () => {
       {},
       undefined,
     ]
-    const said = await quietly(async () => {
+    const said = await recordedWarnings(async () => {
       for (const window of windows)
         await withGlobal('window', window, () => {
           expect(sessionStore.getItem('rchat_p2p_home')).toBeNull()

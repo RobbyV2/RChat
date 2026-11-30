@@ -654,7 +654,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     try {
       names = await api.blockedUsernames()
     } catch (e) {
-      return recorded('blocked names')(refused(e))
+      if (at === sessionMark()) return recorded('blocked names')(refused(e))
     }
     if (at !== sessionMark() || !Array.isArray(names)) return
     setBlocked(blockedSet(names.filter((n): n is string => typeof n === 'string')))

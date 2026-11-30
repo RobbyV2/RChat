@@ -3,7 +3,7 @@ import { dmView, folderLabel, railOrder, railServers, useStore } from '../store'
 import { emptyLayout, type Folder, type Layout } from '../nav_layout'
 import { home } from './home_instance'
 import type { DmSummary, ServerSummary, WsEvent } from '../types'
-import { me, memoryStorage, msg, serverDetail, until, user } from './fixtures'
+import { accountBackground, me, memoryStorage, msg, serverDetail, until, user } from './fixtures'
 import { Secret } from '../secret'
 import { plain } from './helpers/secret'
 import { writeJson } from '../api/masks'
@@ -49,8 +49,10 @@ const saved = (key: string): Layout | null => {
 
 const realFetch = globalThis.fetch
 const serve = (body: unknown) => {
-  globalThis.fetch = (async () =>
-    new Response(writeJson(body), { status: 200 })) as unknown as typeof fetch
+  globalThis.fetch = (async (input: string | URL | Request) =>
+    new Response(writeJson(accountBackground(input) ?? body), {
+      status: 200,
+    })) as unknown as typeof fetch
 }
 
 beforeEach(() => {
@@ -410,9 +412,15 @@ describe('self dm pin', () => {
     })
     serve(dm(8, 'alice', true))
     globalThis.fetch = (async (input: string | URL | Request) =>
-      new Response(writeJson(String(input).includes('/messages') ? [] : dm(8, 'alice', true)), {
-        status: 200,
-      })) as unknown as typeof fetch
+      new Response(
+        writeJson(
+          accountBackground(input) ??
+            (String(input).includes('/messages') ? [] : dm(8, 'alice', true))
+        ),
+        {
+          status: 200,
+        }
+      )) as unknown as typeof fetch
     await st().startDm('alice')
     expect(pinned()).toEqual([8, 3])
     expect(recent()).toEqual([2])

@@ -1,6 +1,6 @@
 import { activeClock, flush } from './helpers/test_clock'
 import { jest } from 'bun:test'
-import type { LogoutResp } from '../api/gen'
+import type { FriendSummary, LogoutResp, ScheduledPage } from '../api/gen'
 import type {
   Brand,
   Channel,
@@ -316,3 +316,25 @@ export const brandAnswer = (over: Partial<Brand> = {}): Brand => ({
   suggestions: {},
   ...over,
 })
+
+// The ancillary GETs a signed-in account makes when it starts or resyncs. A test's
+// explicit route answers take precedence over these empty, valid server responses.
+export function accountBackground(input: string | URL | Request) {
+  const path = new URL(
+    typeof input === 'string' || input instanceof URL ? input : input.url,
+    'http://localhost'
+  ).pathname
+  switch (path.replace(/^\/api(?:\/v1)?(?=\/)/, '')) {
+    case '/friends/summary':
+      return { incoming: 0, outgoing: 0, pings: 0, pings_until: 0 } satisfies FriendSummary
+    case '/me/scheduled':
+      return { items: [], next: null, waiting: 0, failed: 0 } satisfies ScheduledPage
+    case '/blocks/usernames':
+    case '/messages/bulk_delete/jobs':
+      return []
+    case '/brand':
+      return brandAnswer()
+    default:
+      return undefined
+  }
+}

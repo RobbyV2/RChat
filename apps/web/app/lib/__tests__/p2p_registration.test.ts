@@ -4,7 +4,7 @@ import type { ConfigDoc } from '../config_transfer'
 import { client } from '../client/client'
 import { identityScopeKey } from '../p2p/app/host'
 import type { AlertInput } from '../notices'
-import { logoutAnswer, me, memoryStorage } from './fixtures'
+import { accountBackground, logoutAnswer, me, memoryStorage } from './fixtures'
 import { testAccount } from './test_account'
 
 test('guest sign-in opens saved identity slots only after settings allow P2P', async () => {
@@ -13,7 +13,7 @@ test('guest sign-in opens saved identity slots only after settings allow P2P', a
   const settings = account.store.getState().settings
   const fetch = globalThis.fetch
   memoryStorage.setItem(key, '["work","work","main",null,"bad/id"]')
-  globalThis.fetch = (async () => Response.json([])) as typeof fetch
+  globalThis.fetch = (async input => Response.json(accountBackground(input) ?? [])) as typeof fetch
   try {
     account.conn.ws.start = () => {}
     account.api.send = async (_, path) =>

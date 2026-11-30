@@ -496,6 +496,7 @@ export const selectionSlice = (d: SelectionDeps) => {
   }
 
   const loadJobs = async () => {
+    const at = sessionMark()
     const load = ownLoad(set, 'bulk_jobs')
     try {
       const jobs = await live(api.bulkJobs())
@@ -504,6 +505,7 @@ export const selectionSlice = (d: SelectionDeps) => {
       load.came()
     } catch (e) {
       // The jobs stay as they were, and the bar of a running delete says so.
+      if (at !== sessionMark()) return
       background('loading bulk jobs failed')(e)
       load.refused(e)
     }

@@ -18,7 +18,7 @@ import { ctxFor } from '../actions/ctx'
 import { registerAppActions } from '../actions/index'
 import { itemFor } from '../actions/menu'
 import type { Friend, FriendRequest, Ping, Profile, UserRef, WsEvent } from '../types'
-import { me, memoryStorage, msg, until, user } from './fixtures'
+import { accountBackground, me, memoryStorage, msg, until, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -72,7 +72,11 @@ beforeEach(() => {
       body: init?.body as string | undefined,
     })
     const hit = routes.find(([re]) => re.test(url))
-    const answer = hit ? hit[1] : /\/friends\/seen$/.test(url) ? { ok: true } : []
+    const answer = hit
+      ? hit[1]
+      : /\/friends\/seen$/.test(url)
+        ? { ok: true }
+        : (accountBackground(input) ?? [])
     return new Response(writeJson(answer), { status: hit?.[2] ?? 200 })
   }) as typeof fetch
   Object.assign(globalThis, { localStorage: memoryStorage })

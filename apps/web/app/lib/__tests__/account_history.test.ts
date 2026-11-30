@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { openAccountNotice } from '../client/notice_owner'
 import { ApiError } from '../api'
-import { me, memoryStorage } from './fixtures'
+import { accountBackground, me, memoryStorage } from './fixtures'
 import { accountPath } from '../view'
 import { routeOwnerFor } from '../client/account_paths'
 import { client } from '../client/client'
@@ -149,7 +149,8 @@ test('a new login retires the previous history nonce after bootstrap expires bef
     }
     reload.conn.ws.start = () => {}
     await reload.store.getState().bootstrap()
-    reload.api.send = async () => Response.json({ token: 'new', user: me('reader') })
+    reload.api.send = async (_, path) =>
+      Response.json(accountBackground(path) ?? { token: 'new', user: me('reader') })
     await reload.store.getState().login({ username: 'reader', password: 'password' })
     expect(plain(reload.store.getState().token)).toBe('new')
     history.replaceState(oldEntry, '', '/invite/club/')

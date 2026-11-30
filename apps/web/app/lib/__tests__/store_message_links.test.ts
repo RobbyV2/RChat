@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { useStore, resetSessionCaches } from '../store'
 import type { MessageLocation, WsEvent } from '../types'
 import { home, installPrimaryAccount } from './home_instance'
-import { advance, me, memoryStorage, msg, serverDetail, user } from './fixtures'
+import { accountBackground, advance, me, memoryStorage, msg, serverDetail, user } from './fixtures'
 import { Secret } from '../secret'
 import { plain } from './helpers/secret'
 import { writeJson } from '../api/masks'
@@ -111,7 +111,7 @@ beforeEach(() => {
       pages.push(url)
       return new Response(writeJson([dmReply]), { status: 200 })
     }
-    return new Response(writeJson([]), { status: 200 })
+    return new Response(writeJson(accountBackground(input) ?? []), { status: 200 })
   }) as typeof fetch
   useStore.setState({
     me: me('bob', {

@@ -54,7 +54,7 @@ import { PlaceProvider } from '../place/react'
 import { peerPlace } from './helpers/peer_place'
 import type { Message } from '../types'
 import { ownsP2pServer } from '../p2p/server/types'
-import { embed, me, media, memoryStorage, msg, user } from './fixtures'
+import { accountBackground, embed, me, media, memoryStorage, msg, user } from './fixtures'
 import { readText } from './masked_text'
 import samples from './fixtures/profanity.json'
 import { writeJson } from '../api/masks'
@@ -734,8 +734,8 @@ describe('in messages', () => {
     }
     g.document = { cookie: '' }
     const signIn = async (username: string) => {
-      g.fetch = (async () =>
-        new Response(writeJson({ token: 'tok', user: me(username) }), {
+      g.fetch = (async (input: string | URL | Request) =>
+        new Response(writeJson(accountBackground(input) ?? { token: 'tok', user: me(username) }), {
           status: 200,
         })) as unknown as typeof fetch
       useStore.setState({ me: null })

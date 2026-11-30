@@ -94,8 +94,9 @@ export const scheduledSlice = (d: ScheduledDeps) => {
       load.came()
     } catch (e) {
       // The counts stay unknown, and the scheduled messages dialog says so.
+      if (at !== sessionMark()) return
       background('loading scheduled counts failed')(e)
-      if (at === sessionMark()) load.refused(e)
+      load.refused(e)
     }
   }
 

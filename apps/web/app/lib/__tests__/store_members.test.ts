@@ -3,7 +3,16 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { memberOf, serverAdminPerms, useStore, resetSessionCaches } from '../store'
 import { Perm, type Member, type WsEvent } from '../types'
 import { PRESENCE_LOG_MAX, byCodePoint, onlineRows, onlineSection, onlineTotals } from '../presence'
-import { advance, me, member, paged, role, serverDetail, until } from './fixtures'
+import {
+  accountBackground,
+  advance,
+  me,
+  member,
+  paged,
+  role,
+  serverDetail,
+  until,
+} from './fixtures'
 import { home } from './home_instance'
 import { writeJson } from '../api/masks'
 
@@ -33,7 +42,7 @@ beforeEach(() => {
     const url = String(input)
     requests.push(url)
     const found = asked(url).flatMap(n => (directory[n] ? [directory[n]] : []))
-    return new Response(writeJson(found), { status: 200 })
+    return new Response(writeJson(accountBackground(input) ?? found), { status: 200 })
   }) as typeof fetch
   useStore.setState({
     guest: false,
@@ -189,7 +198,7 @@ describe('the online section', () => {
       if (url.pathname.endsWith('/me/servers')) return json(st().me?.servers ?? [])
       if (url.pathname.endsWith('/me')) return json(st().me)
       if (url.pathname.endsWith('/servers/s')) return json(st().servers.s)
-      return json([])
+      return json(accountBackground(url) ?? [])
     }) as typeof fetch
   }
   const lists = () => requests.filter(r => r.includes('/servers/s/members?limit='))

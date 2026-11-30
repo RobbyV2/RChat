@@ -33,6 +33,7 @@ import { emptyLayout, layoutKey } from '../nav_layout'
 import { exportBackoff } from '../selection_store'
 import type { BulkJob, Message, Poll, Profile, VoiceMsg } from '../types'
 import {
+  accountBackground,
   advance,
   embed as embedOf,
   me,
@@ -140,10 +141,9 @@ const answer: Reply = (who, method, path, body) => {
   const line = `${method} ${path}`
   if (line === 'GET /me') return me(who, { servers: [summary] })
   if (line === 'GET /unreads') return { items: [], more: false }
-  if (line === 'GET /friends/summary') return { incoming: 0, outgoing: 0, pings: 0 }
   if (line === 'GET /servers/s') return serverAnswer('s', { channels: [channel] })
   if (line.startsWith('GET /me/servers?names=')) return [summary]
-  return []
+  return (method === 'GET' ? accountBackground(path) : undefined) ?? []
 }
 
 const signedIn = (name: string, over: Partial<RChatState> = {}) => {
@@ -1350,7 +1350,9 @@ describe('reads, friends, selection and polls', () => {
       timers: true,
       next: 'alice',
       reply: (who, method, path) =>
-        path === '/friends/summary' ? { incoming: 3, outgoing: 1, pings: 0 } : undefined,
+        path === '/friends/summary'
+          ? { incoming: 3, outgoing: 1, pings: 0, pings_until: 0 }
+          : undefined,
       keys: ['friendCounts', 'pings'],
     }))
 

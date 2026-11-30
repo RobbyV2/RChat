@@ -1,3 +1,4 @@
+import { recordedWarnings } from './helpers/logs'
 import { testClock, type ManualTime } from './helpers/test_clock'
 import { client } from '../client/client'
 import type { AccountSession } from '../client/session'
@@ -24,7 +25,16 @@ import { home, pinEmptyBook } from './home_instance'
 import { fakeNotifier } from './fake_notifier'
 import { alertBody, context, headline, type Piece } from '../notices'
 import type { Ping, WsEvent } from '../types'
-import { dmWith, me, media, memoryStorage, msg, serverAnswer, user } from './fixtures'
+import {
+  accountBackground,
+  dmWith,
+  me,
+  media,
+  memoryStorage,
+  msg,
+  serverAnswer,
+  user,
+} from './fixtures'
 
 import { keyId, newKeyPair } from '../p2p/keys'
 import { Secret } from '../secret'
@@ -121,7 +131,8 @@ beforeEach(() => {
     location: { pathname: '/', href: 'http://x/', origin: 'http://x', protocol: 'http:' },
     history: { state: null, pushState: () => {}, replaceState: () => {} },
   }
-  globalThis.fetch = (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch
+  globalThis.fetch = (async (input: string | URL | Request) =>
+    Response.json(accountBackground(input) ?? [])) as unknown as typeof fetch
   globalThis.WebSocket = DeadSocket as unknown as typeof WebSocket
   settingsBefore = st().settings
   useStore.setState({
@@ -770,31 +781,36 @@ describe('desktop notifications', () => {
     }
   })
 
-  test('storage-restricted browsers can notify for their shown account', () => {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
-    let shown = true
-    const restricted = new AccountTabLock(
-      () => shown,
-      () => undefined
+  test('storage-restricted browsers can notify for their shown account', async () => {
+    const diagnostics = await recordedWarnings(async () => {
+      const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+      let shown = true
+      const restricted = new AccountTabLock(
+        () => shown,
+        () => undefined
+      )
+      const events: number[] = []
+      try {
+        Object.defineProperty(globalThis, 'localStorage', {
+          configurable: true,
+          get() {
+            throw new DOMException('Denied', 'SecurityError')
+          },
+        })
+        restricted.start(home.origin, 'bob')
+        restricted.whenHolder(home.origin, 'bob', () => events.push(1))
+        shown = false
+        restricted.whenHolder(home.origin, 'bob', () => events.push(2))
+        expect(events).toEqual([1])
+      } finally {
+        restricted.stop()
+        if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
+        else Reflect.deleteProperty(globalThis, 'localStorage')
+      }
+    })
+    expect(diagnostics.map(([message]) => message)).toEqual(
+      Array(1).fill('localStorage write failed')
     )
-    const events: number[] = []
-    try {
-      Object.defineProperty(globalThis, 'localStorage', {
-        configurable: true,
-        get() {
-          throw new DOMException('Denied', 'SecurityError')
-        },
-      })
-      restricted.start(home.origin, 'bob')
-      restricted.whenHolder(home.origin, 'bob', () => events.push(1))
-      shown = false
-      restricted.whenHolder(home.origin, 'bob', () => events.push(2))
-      expect(events).toEqual([1])
-    } finally {
-      restricted.stop()
-      if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
-      else Reflect.deleteProperty(globalThis, 'localStorage')
-    }
   })
 
   test('an outstanding notification cannot navigate a replacement session', () => {
@@ -1004,7 +1020,7 @@ describe('membership', () => {
             : u.includes('/dms?ids=')
               ? [dmWith(4, user('alice'))]
               : []
-      return new Response(writeJson(body), { status: 200 })
+      return new Response(writeJson(accountBackground(u) ?? body), { status: 200 })
     }) as unknown as typeof fetch
     useStore.setState({ me: null, dms: [], servers: {}, reads: {} })
     const { start } = home.ws

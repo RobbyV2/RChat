@@ -6,7 +6,7 @@ import { AccountManager } from '../client/account_manager'
 import { accountStorage, peerStorage } from '../client/keys'
 import { addAccount, addInstance, parseBook } from '../client/book'
 import { client } from '../client/client'
-import { memoryStorage, msg, me, drain } from './fixtures'
+import { accountBackground, memoryStorage, msg, me, drain } from './fixtures'
 import { testAccount } from './test_account'
 import type { AccountSession } from '../client/session'
 import { Secret } from '../secret'
@@ -211,7 +211,7 @@ test('reconciliation creates pinned sessions, keeps a guest distinct, and ignore
         arrived.resolve()
         return pending.promise
       }
-      return Response.json({})
+      return Response.json(accountBackground(input) ?? {})
     }) as typeof fetch
     const manager = new AccountManager({
       book: () => book,
@@ -339,7 +339,7 @@ test('a shown account retires its credential and resumes only the newest replace
         requested.push(bearer)
         return bearer === 'Bearer stale' ? stale.promise : newest.promise
       }
-      return Response.json({})
+      return Response.json(accountBackground(input) ?? {})
     }) as typeof fetch
     const manager = new AccountManager({
       book: () => book,

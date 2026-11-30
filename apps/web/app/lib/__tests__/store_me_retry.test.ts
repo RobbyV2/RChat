@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { getHomeSession, useStore } from '../store'
-import { advance, drain, logoutAnswer, me, memoryStorage } from './fixtures'
+import { accountBackground, advance, drain, logoutAnswer, me, memoryStorage } from './fixtures'
 import { plain } from './helpers/secret'
 import { writeJson } from '../api/masks'
 
@@ -61,7 +61,7 @@ beforeEach(() => {
         return new Response(writeJson({ error: 'Try again soon' }), { status: answer })
       return new Response(writeJson(me('bob')), { status: 200 })
     }
-    return new Response(writeJson([]), { status: 200 })
+    return new Response(writeJson(accountBackground(input) ?? []), { status: 200 })
   }) as typeof fetch
   useStore.setState({ me: null, token: null, guest: false, authExpired: false, bootError: null })
 })
