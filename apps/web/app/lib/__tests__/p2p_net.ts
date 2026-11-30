@@ -1,3 +1,4 @@
+import { setImmediate as nextTask } from 'node:timers/promises'
 import { flush, waitUntil } from './helpers/test_clock'
 import 'fake-indexeddb/auto'
 import { own } from './helpers/fixture'
@@ -103,20 +104,29 @@ export class ManualClock implements Clock {
 
 // WebCrypto finishes on other threads, at no fixed number of turns of the event loop.
 let inFlight = 0
+let completed = 0
 for (const name of ['encrypt', 'decrypt', 'digest', 'sign', 'verify', 'importKey'] as const) {
   const real = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<unknown>
   const counted = (...args: unknown[]) => {
     inFlight += 1
-    return real(...args).finally(() => void (inFlight -= 1))
+    return real(...args).finally(() => {
+      inFlight -= 1
+      completed += 1
+    })
   }
   Object.defineProperty(crypto.subtle, name, { value: counted, configurable: true, writable: true })
 }
 
 // Runs `rounds` turns of the event loop after the last WebCrypto call has finished.
 export const settle = async (rounds = 30) => {
-  for (let i = 0; i < rounds; i += 1) {
-    await flush()
-    if (inFlight > 0) i = -1
+  let remaining = rounds
+  let lastCompletion = completed
+  while (remaining > 0) {
+    // Give due timers a turn at both ends. IndexedDB dispatches its requests as immediate tasks.
+    if (remaining === rounds || remaining === 1) await flush()
+    else await nextTask()
+    remaining = inFlight || completed !== lastCompletion ? rounds : remaining - 1
+    lastCompletion = completed
   }
 }
 
