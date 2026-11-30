@@ -1168,7 +1168,13 @@ test('each message row runs its action', async () => {
       ],
     ],
     ['Copy Text', [['copy', 'm11']]],
-    ['Copy Message Link', [['copy', 'https://x.test/s/s/1/11/']]],
+    [
+      'Copy Message Link',
+      [
+        ['copyPlaceClip', '/s/s/1/11/', bobs, undefined],
+        ['copy', 'https://x.test/s/s/1/11/'],
+      ],
+    ],
     ['Copy Timestamp', [['copy', `<t:${T0 + 11}:F>`]]],
     ['Copy Message ID', [['copy', '11']]],
     ['Copy User ID', [['copy', 'bob']]],
@@ -1201,7 +1207,13 @@ test('each message row runs its action', async () => {
     ['Ban site-wide', [['openDialog', { kind: 'ban_confirm', username: 'bob' }]]],
   ])
   expect(await effects([row(at(dmBob), 'Copy Message Link')!])).toEqual([
-    ['Copy Message Link', [['copy', 'https://x.test/dm/9/41/']]],
+    [
+      'Copy Message Link',
+      [
+        ['copyPlaceClip', '/dm/9/41/', dmBob, undefined],
+        ['copy', 'https://x.test/dm/9/41/'],
+      ],
+    ],
   ])
   state({ thread: root })
   expect(await effects(items(inThread(ownReply)).slice(0, 2))).toEqual([
@@ -1212,7 +1224,13 @@ test('each message row runs its action', async () => {
     ['Select Message', [['startSelection', 't30', ownReply]]],
   ])
   expect(await effects([row(inThread(ownReply), 'Copy Message Link')!])).toEqual([
-    ['Copy Message Link', [['copy', 'https://x.test/s/s/1/t/30/31/']]],
+    [
+      'Copy Message Link',
+      [
+        ['copyPlaceClip', '/s/s/1/t/30/31/', ownReply, undefined],
+        ['copy', 'https://x.test/s/s/1/t/30/31/'],
+      ],
+    ],
   ])
 })
 

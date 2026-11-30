@@ -678,6 +678,7 @@ const RUNS: Record<string, Record<string, unknown[]>> = {
     pins: [['openPins']],
     open_threads: [['openThreads']],
     copy_link_here: [
+      ['copyPlaceClip', '/s/s/1/'],
       ['copyText', 'ORIGIN/s/s/1/'],
       ['actionToast', 'Link copied'],
     ],
@@ -757,6 +758,7 @@ const RUNS: Record<string, Record<string, unknown[]>> = {
   dmState: {
     mark_read_here: [['markScopesRead', ['d9']]],
     copy_link_here: [
+      ['copyPlaceClip', '/dm/9/'],
       ['copyText', 'ORIGIN/dm/9/'],
       ['actionToast', 'Link copied'],
     ],
