@@ -71,6 +71,7 @@ export function TextComposer({
         <Inset row pad="md" inset="bar" gap="sm" align="end">
           <textarea
             ref={inputRef}
+            data-composer="text"
             aria-label={label}
             placeholder={label}
             rows={1}

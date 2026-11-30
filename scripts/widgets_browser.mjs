@@ -164,6 +164,8 @@ try {
     new RegExp(host)
   )
   const browserOptions = {
+    // Full Chromium honors both outcomes of a cross-origin microphone permission request.
+    channel: 'chromium',
     executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--use-fake-device-for-media-stream'],
   }
@@ -674,6 +676,7 @@ try {
   await streamerPalette.getByRole('option', { name: /Turn on streamer mode/i }).click()
   await on(managerPage, 'Server settings').filter({ visible: true }).first().click()
   const settings = managerPage.getByRole('dialog')
+  await settings.locator('[data-settings-section="widgets"]').click()
   await settings.getByLabel('Widget', { exact: true }).selectOption(chat.id)
   await on(settings, 'Preview widget').click()
   const preview = managerPage.frameLocator('iframe[title="Widget preview"]')
@@ -1258,12 +1261,16 @@ try {
     features: [{ name: 'display-mode', value: 'standalone' }],
   })
   await screen.goto(base + '/s/' + server + '/' + text + '/')
+  const phoneNav = screen.getByRole('navigation', { name: 'Phone navigation', includeHidden: true })
   for (const enabled of [true, false]) {
     await config({ guest_chat_opt_in: enabled })
     const bar = screen.locator(enabled ? '[data-guest-editor]' : '[data-guest-notice]').first()
     await bar.waitFor()
     for (const keyboard of [false, true]) {
-      if (enabled && keyboard) await bar.getByRole('textbox').focus()
+      if (enabled && keyboard) {
+        await bar.getByRole('textbox').focus()
+        assert.equal(await phoneNav.isVisible(), false)
+      }
       await screen.evaluate(open => {
         const viewport = window.visualViewport
         Object.defineProperty(viewport, 'height', {
@@ -1276,14 +1283,19 @@ try {
         open => document.documentElement.hasAttribute('data-keyboard') === open,
         keyboard
       )
-      const gap = await bar.evaluate(
-        (el, enabled) =>
-          parseFloat(
-            enabled ? getComputedStyle(el).paddingBottom : getComputedStyle(el).marginBottom
-          ),
-        enabled
-      )
-      assert.equal(gap, keyboard ? 12 : 34)
+      const gap = await bar.evaluate(el => {
+        const dock = el.closest('[data-app-dock]')
+        if (!dock) throw new Error('Missing guest composer dock')
+        return parseFloat(getComputedStyle(dock).marginBottom)
+      })
+      assert.equal(await phoneNav.isVisible(), !keyboard)
+      assert.equal(gap, 12)
+      if (!keyboard) {
+        assert.equal(
+          await phoneNav.evaluate(el => parseFloat(getComputedStyle(el).paddingBottom)),
+          34
+        )
+      }
     }
     if (enabled) {
       const field = bar.getByRole('textbox')
