@@ -3,7 +3,8 @@
 // Runs after wasm-pack (`bun run build:wasm`). The modules to convert are the arguments, or
 // the builds in the cargo target directory: the release ones, or the dev ones with `--dev`.
 import { $ } from 'bun'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
@@ -23,12 +24,33 @@ const builtModules = async (profile: string) => {
 
 const bin = (tool: string) => join(root, 'node_modules', '.bin', tool)
 
-const convert = async (source: string) => {
+const hash = (content: string | Uint8Array) => createHash('sha256').update(content).digest('hex')
+
+const convert = async (source: string, tools: string) => {
   const name = basename(source, '.wasm')
+  const file = join(root, 'apps', 'web', 'public', 'wasm', `${name}_js.js`)
+  const bytes = readFileSync(source)
+  const stamp = `// RChat wasm-js ${hash(JSON.stringify([name, tools, hash(bytes)]))} `
+  const target = Bun.file(file)
+  if (await target.exists()) {
+    const contents = await target.text()
+    const line = contents.indexOf('\n')
+    if (
+      contents.startsWith(stamp) &&
+      contents.slice(stamp.length, line) === hash(contents.slice(line + 1))
+    ) {
+      console.log(`up to date: ${file}`)
+      return
+    }
+  }
   const work = mkdtempSync(join(tmpdir(), 'wasm-js-'))
+  // Replace the complete output in one operation, even if another build is interrupted.
+  const temporary = `${file}.${randomUUID()}.tmp`
   try {
-    // The converter takes one table and the first wasm feature set: lower what Rust emits beyond
-    // it, and drop the feature list so wasm-bindgen adds no second table.
+    const input = join(work, 'source.wasm')
+    writeFileSync(input, bytes)
+    // Lower Rust's instructions, then validate the result with the MVP feature set. The
+    // lowered module advertises its own features so bindgen uses a single table for wasm2js.
     const lowered = join(work, 'lowered.wasm')
     const lowering = [
       '--llvm-nontrapping-fptoint-lowering',
@@ -36,10 +58,12 @@ const convert = async (source: string) => {
       '--signext-lowering',
       '--strip-target-features',
     ]
-    await $`${bin('wasm-opt')} ${lowering} ${source} -o ${lowered}`.quiet()
-    await $`wasm-bindgen --target bundler --out-dir ${work} --out-name ${name} ${lowered}`.quiet()
+    await $`${bin('wasm-opt')} ${lowering} ${input} -o ${lowered}`
+    const portable = join(work, 'portable.wasm')
+    await $`${bin('wasm-opt')} --mvp-features --enable-mutable-globals --emit-target-features ${lowered} -o ${portable}`
+    await $`wasm-bindgen --target bundler --out-dir ${work} --out-name ${name} ${portable}`
     const converted = `${name}_bg.wasm.js`
-    await $`${bin('wasm2js')} -O ${join(work, `${name}_bg.wasm`)} -o ${join(work, converted)}`.quiet()
+    await $`${bin('wasm2js')} -O ${join(work, `${name}_bg.wasm`)} -o ${join(work, converted)}`
     const entry = join(work, `${name}.js`)
     writeFileSync(
       entry,
@@ -62,9 +86,11 @@ const convert = async (source: string) => {
     )
       throw new Error('the glue caches memory views in a form this script does not know')
     const file = join(root, 'apps', 'web', 'public', 'wasm', `${name}_js.js`)
-    await Bun.write(file, bundled)
+    await Bun.write(temporary, `${stamp}${hash(bundled)}\n${bundled}`)
+    renameSync(temporary, file)
     console.log(`wrote ${file}`)
   } finally {
+    rmSync(temporary, { force: true })
     rmSync(work, { recursive: true, force: true })
   }
 }
@@ -74,5 +100,11 @@ if (import.meta.main) {
   const dev = args.includes('--dev')
   const given = args.filter(arg => arg !== '--dev')
   const sources = given.length > 0 ? given : await builtModules(dev ? 'debug' : 'release')
-  for (const source of sources) await convert(source)
+  const tools = JSON.stringify([
+    hash(readFileSync(import.meta.path)),
+    Bun.revision,
+    (await $`wasm-bindgen --version`.text()).trim(),
+    hash(readFileSync(join(root, 'node_modules', 'binaryen', 'package.json'))),
+  ])
+  for (const source of sources) await convert(source, tools)
 }
