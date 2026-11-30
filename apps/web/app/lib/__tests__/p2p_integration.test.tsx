@@ -1515,6 +1515,36 @@ describe('account chips', () => {
   })
 })
 
+test('a download uses the large-file threshold of the identity that requested it', () => {
+  const account = testAccount('bob')
+  const main = createPeerFixture(account, 'bob')
+  const work = account.identities.add('work')
+  const mib = 1024 * 1024
+  const file = {
+    h: 'file',
+    size: 2 * mib,
+    blocks: 32,
+    name: 'notes.bin',
+    mime: 'application/octet-stream',
+  }
+  const downloaded: string[] = []
+  for (const [app, bigFile] of [
+    [main, 3 * mib],
+    [work, mib],
+  ] as const) {
+    app.put.limits({ ...LOCAL, files: { ...LOCAL.files, bigFile } })
+    app.p2pFiles.download = async () => {
+      downloaded.push(app.localId)
+    }
+    peerChat.forIdentity(app).startDownload(file)
+  }
+  expect(downloaded).toEqual(['main'])
+  const confirm = account.store.getState().confirm
+  expect(confirm?.title).toBe('Download a large file')
+  confirm?.action('')
+  expect(downloaded).toEqual(['main', 'work'])
+})
+
 describe('this device’s limits in server forms', () => {
   const maxOf = (html: string, placeholder: string) =>
     Number(
@@ -2102,6 +2132,15 @@ describe('P2P in the palette index', () => {
       expect(first.key).not.toBe(second.key)
       expect(a.inbox.count!()).toBe(1)
       expect(b.inbox.count!()).toBe(1)
+      const pings = Array.from({ length: 25 }, (_, i) => ping(String(i), { at: NOW - i }))
+      for (const [identity, pageSize] of [
+        [a, 10],
+        [b, 12],
+      ] as const) {
+        identity.app.put.limits({ ...LOCAL, inbox: { ...LOCAL.inbox, pageSize } })
+        identity.app.p2pPings.read = async () => ({ list: pings, readSeq: new Map() })
+        expect((await identity.inbox.load(DEFAULT_VIEW, null)).entries).toHaveLength(pageSize)
+      }
       const docs = (app: typeof a.app) => paletteIndex()!.docsIn(p2pBucket(ROOM, null, app))
       const [da] = docs(a.app)
       const [db] = docs(b.app)

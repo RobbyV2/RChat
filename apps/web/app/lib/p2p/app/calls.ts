@@ -91,7 +91,7 @@ export function createCallsPart(
   // signaled over the sessions and with the ICE plan of the call or channel (relays.ts), so relay
   // only and the relay prompt work as in instance P2P calls.
   const dmSwitches = () => roomSwitches(null, scope.owner.store.getState().settings)
-  const callRtc = new RtcManager({
+  const callRtc: RtcManager = new RtcManager({
     mediaFor: target =>
       target.p2pRoom !== undefined && target.ch !== undefined && state.servers
         ? state.servers.voice.mediaChoices(target.p2pRoom, target.ch)
