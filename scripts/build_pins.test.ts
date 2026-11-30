@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
 
 const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
@@ -66,12 +68,39 @@ describe('wasm builds', () => {
     expect(checks.split('bun run build:wasm').length - 1).toBe(2)
   })
 
-  test('source installs replace any stale tool with its locked version', () => {
-    const installs = read('scripts/install-wasm-tools.sh')
-      .split('\n')
-      .filter(line => line.includes('cargo install '))
-    expect(installs.length).toBe(2)
-    for (const line of installs) expect(line).toContain('--locked --force')
+  test('unavailable releases build the pinned tools from source and damaged downloads fail verification', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rchat-wasm-tools-'))
+    const script = join(import.meta.dir, 'install-wasm-tools.sh')
+    const env = { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, CARGO_HOME: dir }
+    const tool = (name: string, body: string) =>
+      writeFileSync(join(dir, name), `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 })
+    try {
+      tool('rustc', "echo 'host: x86_64-unknown-linux-gnu'")
+      tool('curl', 'exit 22')
+      tool(
+        'cargo',
+        `echo "$@" >> "$CARGO_HOME/installs"
+for name in wasm-pack wasm-bindgen wasm-bindgen-test-runner wasm2es6js; do
+  printf '#!/bin/sh\\nexit 0\\n' > "$CARGO_HOME/bin/$name"
+  chmod 755 "$CARGO_HOME/bin/$name"
+done`
+      )
+      const run = () => spawnSync('sh', [script], { env, encoding: 'utf8' })
+      expect(run().status).toBe(0)
+      const pack = read('scripts/install-wasm-tools.sh').match(/^pack_version=(.+)$/m)?.[1]
+      const installs = readFileSync(join(dir, 'installs'), 'utf8').trim().split('\n')
+      expect(installs).toEqual([
+        `install wasm-pack --version ${pack} --locked --force --root ${dir}`,
+        `install wasm-bindgen-cli --version ${bindgen} --locked --force --root ${dir}`,
+      ])
+
+      rmSync(join(dir, 'bin'), { recursive: true })
+      tool('curl', 'while [ "$1" != -o ]; do shift; done\nprintf damaged > "$2"')
+      expect(run().status).not.toBe(0)
+      expect(readFileSync(join(dir, 'installs'), 'utf8').trim().split('\n')).toEqual(installs)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test('no build runs wasm-opt, and local setups install the pinned wasm-bindgen', () => {

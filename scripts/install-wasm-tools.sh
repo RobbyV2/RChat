@@ -9,16 +9,25 @@ ext=''
 case "$host" in *-windows-*) ext=.exe ;; esac
 mkdir -p "$bin"
 
+install_source() {
+  cargo install "$1" --version "$2" --locked --force --root "${bin%/bin}"
+}
+
 # Each release ships a directory named for its archive. Install the main binary last
 # so an interruption while replacing the test runner is retried on the next install.
 install_archive() (
-  project=$1 tag=$2 target=$3 digest=$4
-  shift 4
+  project=$1 tag=$2 target=$3 digest=$4 crate=$5
+  shift 5
   archive="$project-$tag-$target"
   work=$(mktemp -d "$bin/.$project.XXXXXX")
   trap 'rm -rf "$work"' EXIT
-  curl --fail --silent --show-error --location --retry 3 -o "$work/tools.tgz" \
-    "https://github.com/wasm-bindgen/$project/releases/download/$tag/$archive.tar.gz"
+  if ! curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+    --header 'Cache-Control: no-cache' --connect-timeout 20 --max-time 180 -o "$work/tools.tgz" \
+    "https://github.com/wasm-bindgen/$project/releases/download/$tag/$archive.tar.gz"; then
+    echo "Could not download $archive. Building $crate ${tag#v} from source." >&2
+    install_source "$crate" "${tag#v}"
+    exit
+  fi
   if command -v sha256sum >/dev/null 2>&1; then
     (cd "$work" && echo "$digest  tools.tgz" | sha256sum -c -)
   else
@@ -46,9 +55,9 @@ install_pack() {
     x86_64-apple-darwin) digest=9387715ad345a1fe58751d60c80f49d9139957540728bafd0668d005a37cef62 ;;
     x86_64-pc-windows-msvc) digest=80afe1f95aaa3f7442917c4457c8316bd1a383c1f27eb0e40601ff3ee3217583 ;;
     x86_64-unknown-linux-musl) digest=410101009739b9d01c7d5affaaad6e9c9a24b4cba6791a4805db8e89b9bf7af2 ;;
-    *) cargo install wasm-pack --version "$pack_version" --locked --force; return ;;
+    *) install_source wasm-pack "$pack_version"; return ;;
   esac
-  install_archive wasm-pack "v$pack_version" "$target" "$digest" wasm-pack
+  install_archive wasm-pack "v$pack_version" "$target" "$digest" wasm-pack wasm-pack
   "$bin/wasm-pack$ext" --version
 }
 
@@ -69,9 +78,9 @@ install_bindgen() {
     x86_64-apple-darwin) digest=7e028879a68ec53dae14048b55cc5215f6df75b17a9c1426fac8fa086d3202fd ;;
     x86_64-pc-windows-msvc) digest=79e348c169d0c10c0b287647f1e753d0985353ca96800bc29be8f4261baf13e6 ;;
     x86_64-unknown-linux-musl) digest=82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e ;;
-    *) cargo install wasm-bindgen-cli --version "$bindgen_version" --locked --force; return ;;
+    *) install_source wasm-bindgen-cli "$bindgen_version"; return ;;
   esac
-  install_archive wasm-bindgen "$bindgen_version" "$target" "$digest" wasm-bindgen-test-runner wasm2es6js wasm-bindgen
+  install_archive wasm-bindgen "$bindgen_version" "$target" "$digest" wasm-bindgen-cli wasm-bindgen-test-runner wasm2es6js wasm-bindgen
   "$bin/wasm-bindgen$ext" --version
 }
 
