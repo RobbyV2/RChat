@@ -2031,6 +2031,7 @@ export interface ScheduleReq {
   channel_id?: number | null
   content: string
   dm_id?: number | null
+  embeds?: RichEmbed[]
   media_alt?: string | null
   media_id?: string | null
   media_spoiler?: boolean | null
@@ -2053,6 +2054,7 @@ export interface ScheduledMessage {
   content: string
   created_at: number
   dm_id: number | null
+  embeds?: RichEmbed[]
   error: string | null
   id: number
   media: ScheduledMedia | null
@@ -3920,9 +3922,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RotationView: ref((): Schema<RotationView> => obj({ done: int(), ended: bool, left: int(), purposes: arr(str()), steps: int(), waiting: bool }) as Schema<RotationView>),
   RunoffRound: ref((): Schema<RunoffRound> => obj({ counts: arr(ref(() => decode.OptionCount)), eliminated: orNull(int()), exhausted: int() }) as Schema<RunoffRound>),
   Schedule: ref((): Schema<Schedule> => obj({ ends_at: int(), message: str(), starts_at: int() }) as Schema<Schedule>),
-  ScheduleReq: ref((): Schema<ScheduleReq> => obj({ at: int(), channel_id: opt(nullable(int())), content: str(), dm_id: opt(nullable(int())), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<ScheduleReq>),
+  ScheduleReq: ref((): Schema<ScheduleReq> => obj({ at: int(), channel_id: opt(nullable(int())), content: str(), dm_id: opt(nullable(int())), embeds: opt(arr(ref(() => decode.RichEmbed))), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<ScheduleReq>),
   ScheduledMedia: ref((): Schema<ScheduledMedia> => obj({ alt: orNull(str()), filename: str(), id: str(), spoiler: bool }) as Schema<ScheduledMedia>),
-  ScheduledMessage: ref((): Schema<ScheduledMessage> => obj({ at: int(), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), error: orNull(str()), id: int(), media: orNull(ref(() => decode.ScheduledMedia)), mention_reply: bool, next_at: int(), place: orNull(ref(() => decode.ScheduledPlace)), poll: orNull(ref(() => decode.PollReq)), reply_to: orNull(int()), scope: str(), status: ref(() => decode.ScheduledStatus), thread_root_id: orNull(int()), updated_at: int() }) as Schema<ScheduledMessage>),
+  ScheduledMessage: ref((): Schema<ScheduledMessage> => obj({ at: int(), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), embeds: opt(arr(ref(() => decode.RichEmbed))), error: orNull(str()), id: int(), media: orNull(ref(() => decode.ScheduledMedia)), mention_reply: bool, next_at: int(), place: orNull(ref(() => decode.ScheduledPlace)), poll: orNull(ref(() => decode.PollReq)), reply_to: orNull(int()), scope: str(), status: ref(() => decode.ScheduledStatus), thread_root_id: orNull(int()), updated_at: int() }) as Schema<ScheduledMessage>),
   ScheduledPage: ref((): Schema<ScheduledPage> => obj({ failed: int(), items: arr(ref(() => decode.ScheduledMessage)), next: orNull(str()), waiting: int() }) as Schema<ScheduledPage>),
   ScheduledPatch: ref((): Schema<ScheduledPatch> => obj({ at: opt(nullable(int())), content: opt(nullable(str())), remove_reply: opt(bool), resume: opt(bool) }) as Schema<ScheduledPatch>),
   ScheduledPlace: ref((): Schema<ScheduledPlace> => obj({ channel_name: orNull(str()), dm_user: orNull(ref(() => decode.UserRef)), server: orNull(str()), server_name: orNull(str()) }) as Schema<ScheduledPlace>),

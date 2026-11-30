@@ -8,11 +8,14 @@ use sqlx::Row;
 use sqlx::any::AnyRow;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api::access::perms::ChannelAccess;
+use crate::api::access::switches::Switches;
 use crate::api::access::{
     Proof, TIMED_OUT, ThreadHome, not_found, resolve_channel, resolve_dm, resolve_message,
 };
 use crate::api::features::Feature;
 use crate::api::messages::{SendReq, SendTo, check_reply, send_to};
+use crate::api::rich_embeds::{Cards, RichEmbed, parse_embeds};
 use crate::api::{
     ApiError, ApiErrorBody, Authed, Message, OkResp, ProfanityTarget, Settings, UserRef, allowed,
     check_len, check_profanity, cursor_int, decode_cursor, encode_cursor, ok, user_from, user_refs,
@@ -148,6 +151,9 @@ pub struct ScheduledMessage {
     #[serde(default)]
     #[schema(value_type = Option<crate::api::polls::PollReq>)]
     pub poll: Option<serde_json::Value>,
+    /// The rich embeds attached to the draft.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub embeds: Vec<RichEmbed>,
     /// When it is sent (unix seconds), as you picked it.
     pub at: i64,
     /// When the server looks at it next (unix seconds): `at`, or later while slow mode holds it
@@ -197,8 +203,8 @@ pub struct ScheduleReq {
     #[serde(default = "yes")]
     #[schema(default = true)]
     pub(crate) mention_reply: bool,
-    /// Its text, at most `limits.message_chars` characters: not blank, unless it carries a file
-    /// or a poll.
+    /// Its text, at most `limits.message_chars` characters. A draft with a file, a poll or rich
+    /// embeds may leave it blank.
     #[schema(example = "Standup in 5 minutes")]
     pub(crate) content: String,
     /// A file of yours from `POST /api/v1/media` to send with it, as `SendReq.media_id`. It is
@@ -215,6 +221,10 @@ pub struct ScheduleReq {
     #[serde(default)]
     #[schema(value_type = Option<crate::api::polls::PollReq>)]
     pub(crate) poll: Option<serde_json::Value>,
+    /// Rich embeds, checked like a normal message now and again at delivery.
+    /// A draft with cards may have blank text. A poll cannot include cards.
+    #[serde(default)]
+    pub(crate) embeds: Vec<RichEmbed>,
     /// When to send it (unix seconds): at least 60 seconds and at most 365 days from now.
     pub(crate) at: i64,
 }
@@ -222,7 +232,8 @@ pub struct ScheduleReq {
 /// Changes to a scheduled message. Fields left out stay.
 #[derive(Deserialize, ToSchema)]
 pub struct ScheduledPatch {
-    /// New text: not blank, at most `limits.message_chars` characters.
+    /// New text, at most `limits.message_chars` characters. A draft that carries a file or rich
+    /// embeds may leave it blank.
     #[serde(default)]
     pub(crate) content: Option<String>,
     /// A new time (unix seconds), as for scheduling. A failed or paused message waits again.
@@ -360,6 +371,8 @@ fn already_sent() -> ApiError {
 /// A place the access gate let the caller schedule into. Only `gate` makes one.
 struct Spot {
     to: SendTo,
+    rights: Option<ChannelAccess>,
+    switches: Switches,
     server: Option<String>,
     channel_id: Option<i64>,
     dm_id: Option<i64>,
@@ -368,16 +381,23 @@ struct Spot {
 
 /// Resolves `to` for `user` through the gate of sending, without slow mode, which applies when
 /// the message is sent.
-async fn gate(db: &Db, user: &User, to: SendTo, settings: &Settings) -> Result<Spot, ApiError> {
+async fn gate(
+    db: &Db,
+    user: &User,
+    to: SendTo,
+    settings: &Settings,
+    cards: bool,
+) -> Result<Spot, ApiError> {
     match to {
         SendTo::Channel(id) => {
             let channel = resolve_channel(db, id, Some(user), &Proof::none()).await?;
-            channel.schedule_gate(db).await?;
-            channel
-                .switches(settings)
-                .on::<rchat_settings::features::ScheduledMessages>()?;
+            let rights = channel.schedule_gate(db, cards).await?;
+            let switches = channel.switches(settings);
+            switches.on::<rchat_settings::features::ScheduledMessages>()?;
             Ok(Spot {
                 to,
+                rights: Some(rights),
+                switches,
                 server: Some(channel.server().name().to_string()),
                 channel_id: Some(id),
                 dm_id: None,
@@ -388,13 +408,14 @@ async fn gate(db: &Db, user: &User, to: SendTo, settings: &Settings) -> Result<S
             let root = resolve_message(db, id, Some(user), &Proof::none()).await?;
             match root.thread_home()? {
                 ThreadHome::Channel(channel) => {
-                    channel.schedule_gate(db).await?;
-                    channel
-                        .switches(settings)
-                        .on::<rchat_settings::features::ScheduledMessages>()?;
+                    let rights = channel.schedule_gate(db, cards).await?;
+                    let switches = channel.switches(settings);
+                    switches.on::<rchat_settings::features::ScheduledMessages>()?;
                     root.thread_start_gate(db, id).await?;
                     Ok(Spot {
                         to,
+                        rights: Some(rights),
+                        switches,
                         server: Some(channel.server().name().to_string()),
                         channel_id: Some(channel.id()),
                         dm_id: None,
@@ -405,6 +426,8 @@ async fn gate(db: &Db, user: &User, to: SendTo, settings: &Settings) -> Result<S
                     resolve_dm(db, dm, user).await?.writable(db).await?;
                     Ok(Spot {
                         to,
+                        rights: None,
+                        switches: Switches::site(settings),
                         server: None,
                         channel_id: None,
                         dm_id: Some(dm),
@@ -417,6 +440,8 @@ async fn gate(db: &Db, user: &User, to: SendTo, settings: &Settings) -> Result<S
             resolve_dm(db, id, user).await?.writable(db).await?;
             Ok(Spot {
                 to,
+                rights: None,
+                switches: Switches::site(settings),
                 server: None,
                 channel_id: None,
                 dm_id: Some(id),
@@ -455,7 +480,7 @@ struct Entry {
     updated_at: i64,
 }
 
-const ROW_COLS: &str = "id, username, channel_id, dm_id, thread_root_id, reply_to, mention_reply, content, due_at, next_at, status, error, attempts, created_at, updated_at, body, media_id, media_spoiler, media_name, media_alt, poll";
+const ROW_COLS: &str = "id, username, channel_id, dm_id, thread_root_id, reply_to, mention_reply, content, due_at, next_at, status, error, attempts, created_at, updated_at, body, media_id, media_spoiler, media_name, media_alt, poll, embeds";
 const BODY_AT: usize = 15;
 
 /// A stored row; `None` for one whose status this build doesn't know, which is never listed
@@ -474,6 +499,7 @@ fn row_from(r: &AnyRow, texts: &Texts) -> sqlx::Result<Option<Entry>> {
         media_name: r.try_get(18)?,
         media_alt: r.try_get(19)?,
         poll: r.try_get(20)?,
+        embeds: r.try_get(21)?,
     };
     let content = texts.open(
         id,
@@ -529,6 +555,7 @@ impl Entry {
             media_name: _,
             media_alt,
             poll,
+            embeds,
         } = self.content.read()?.clone();
         Some(SendReq {
             mention_reply: self.mention_reply,
@@ -536,6 +563,12 @@ impl Entry {
             media_spoiler: self.media_id.as_ref().map(|_| self.media_spoiler),
             media_alt,
             poll: poll.and_then(|json| serde_json::from_str(&json).ok()),
+            embeds: embeds
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .ok()?
+                .unwrap_or_default(),
             ..SendReq::text(content, self.reply_to)
         })
     }
@@ -546,6 +579,7 @@ impl Entry {
             media_name,
             media_alt,
             poll,
+            embeds,
         } = self.content.shown();
         Some(ScheduledMessage {
             id: self.id,
@@ -563,6 +597,7 @@ impl Entry {
                 alt: media_alt,
             }),
             poll: poll.and_then(|json| serde_json::from_str(&json).ok()),
+            embeds: parse_embeds(embeds.as_deref()),
             at: self.due_at,
             next_at: self.next_at,
             status: self.status.shown()?,
@@ -629,7 +664,7 @@ fn check_at(at: i64, t: i64) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Checks new text; `carried`: the row has a file or a poll, so the text may be blank.
+/// Checks new text. A file, poll or rich embed lets the row have blank text.
 fn check_content(state: &AppState, content: &str, carried: bool) -> Result<(), ApiError> {
     if content.trim().is_empty() && !carried {
         return Err(ApiError::invalid("Message is empty", "content"));
@@ -903,7 +938,8 @@ pub(crate) async fn list(
 
 /// Schedule a message
 ///
-/// Stores a text message this site sends for you at `at`, in a channel, a thread or a DM. The
+/// Stores a message to send for you at `at` in a channel, a thread or a DM. Rich embeds use
+/// the same validation, profanity filter and Embed links permission as an immediate message. The
 /// place is checked as for sending (membership, the channel's Send messages permission and, for
 /// the first reply of a thread, Start threads; timeouts; a DM's participants and blocks), but
 /// slow mode only applies when it is sent. In channels and threads the profanity filter checks
@@ -939,6 +975,7 @@ pub(crate) async fn create_at(
         media_spoiler,
         media_alt,
         poll,
+        embeds,
         at,
     } = req;
     let db = &state.db;
@@ -951,20 +988,28 @@ pub(crate) async fn create_at(
         ));
     }
     check_at(at, t)?;
-    check_content(state, &content, media_id.is_some() || poll.is_some())?;
+    check_content(
+        state,
+        &content,
+        media_id.is_some() || poll.is_some() || !embeds.is_empty(),
+    )?;
     let to = match (channel_id, dm_id, thread_root_id) {
         (Some(id), None, None) => SendTo::Channel(id),
         (None, Some(id), None) => SendTo::Dm(id),
         (None, None, Some(id)) => SendTo::Thread(id),
         (_, _, _) => return Err(ApiError::invalid(ONE_PLACE, "place")),
     };
-    let spot = gate(db, user, to, &settings).await?;
+    let spot = gate(db, user, to, &settings, !embeds.is_empty()).await?;
+    let cards = Cards::member(embeds, spot.rights.as_ref(), &settings, &spot.switches)?;
     check_reply(db, user, spot.to, reply_to).await?;
     if spot.channel_id.is_some() {
         check_profanity(db, ProfanityTarget::Messages, &content).await?;
     }
     let in_channel = spot.channel_id.is_some();
     let poll = match poll {
+        Some(_) if !cards.is_empty() => {
+            return Err(ApiError::invalid("Polls cannot have embeds", "poll"));
+        }
         Some(_) if media_id.is_some() => {
             return Err(ApiError::invalid("Polls cannot have attachments", "poll"));
         }
@@ -987,6 +1032,7 @@ pub(crate) async fn create_at(
         media_name: None,
         media_alt,
         poll,
+        embeds: cards.stored_form(),
     };
     let file = media_id.map(|id| (id, media_spoiler.unwrap_or(false)));
     let id = insert(
@@ -1019,11 +1065,11 @@ async fn insert(
     t: i64,
 ) -> Result<i64, ApiError> {
     let Spot {
-        to: _,
         server,
         channel_id,
         dm_id,
         thread_root_id,
+        ..
     } = spot;
     let mut tx = write_tx(&state.db).await?;
     room_for(&mut tx, state, &user.username).await?;
@@ -1105,7 +1151,11 @@ pub(crate) async fn patch_at(
     let row = own_row(db, user, id).await?;
     changeable(&row)?;
     if let Some(content) = &content {
-        check_content(state, content, row.media_id.is_some())?;
+        let cards = row
+            .content
+            .read()
+            .is_some_and(|draft| draft.embeds.is_some());
+        check_content(state, content, row.media_id.is_some() || cards)?;
         if row.channel_id.is_some() {
             check_profanity(db, ProfanityTarget::Messages, content).await?;
         }

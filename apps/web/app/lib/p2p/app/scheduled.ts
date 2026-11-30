@@ -1,4 +1,6 @@
 import { type ScheduledItem, type ScheduledLabel, whenText } from '../../scheduled'
+import { embedLabel, readEmbeds, sentBody, wireEmbed } from '../../rich_embeds'
+import type { RichEmbed } from '../../types'
 import type { Attachment } from '../content'
 import type { P2pStore, ScheduledRecord } from '../db'
 import { DeviceSchedule, parseDraftKey, ScheduleError } from '../scheduled'
@@ -44,6 +46,7 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
     place: r.key,
     body: r.body,
     files: (r.att ?? []).map(a => a.name),
+    ...(r.emb?.length ? { embeds: r.emb.map(embedLabel) } : {}),
     poll: null,
     reply: r.reply ?? null,
     at: r.at,
@@ -64,9 +67,18 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
   }
 
   // Our own `msg` events in the draft key's place, newest first: one with `body` since `since`.
-  const sentSince = async (s: P2pStore, me: string, key: string, body: string, since: number) => {
+  const sentSince = async (
+    s: P2pStore,
+    me: string,
+    key: string,
+    body: string,
+    since: number,
+    emb?: RichEmbed[]
+  ) => {
     const t = parseDraftKey(key)
     if (!t) return false
+    const text = sentBody(body, emb ?? [])
+    const cards = JSON.stringify((emb ?? []).map(wireEmbed))
     const range = IDBKeyRange.bound([t.room, me, ''], [t.room, me, '￿'])
     let cursor = await s.db
       .transaction('events')
@@ -74,9 +86,16 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
       .openCursor(range, 'prev')
     for (let n = 0; cursor && n < SENT_LOOK; n += 1) {
       const r = cursor.value
-      const c = r.wire.c as { body?: unknown } | null
+      const c = r.wire.c as { body?: unknown; emb?: unknown } | null
       const place = (r.chan ?? null) === t.ch && (r.thread ?? null) === t.thread
-      if (r.type === 'msg' && r.receivedAt >= since && place && c?.body === body) return true
+      if (
+        r.type === 'msg' &&
+        r.receivedAt >= since &&
+        place &&
+        c?.body === text &&
+        JSON.stringify(readEmbeds(c.emb).map(wireEmbed)) === cards
+      )
+        return true
       cursor = await cursor.continue()
     }
     return false
@@ -101,8 +120,8 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
     if (state.scheduled) return
     const sch = new DeviceSchedule({
       db: s.db,
-      post: (key, body, reply, att) => parts.dms.p2pDm.post(key, body, { reply, att }),
-      sentSince: (key, body, since) => sentSince(s, me, key, body, since),
+      post: (key, body, reply, att, emb) => parts.dms.p2pDm.post(key, body, { reply, att, emb }),
+      sentSince: (key, body, since, emb) => sentSince(s, me, key, body, since, emb),
       onChange: publish,
     })
     put.scheduled(sch)
@@ -152,7 +171,14 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
     // draft (still `draft`, as typed) and the reply bar clear.
     async add(
       key: string,
-      m: { body: string; reply?: string; at: number; draft?: string; att?: Attachment[] }
+      m: {
+        body: string
+        reply?: string
+        at: number
+        draft?: string
+        att?: Attachment[]
+        emb?: RichEmbed[]
+      }
     ) {
       const target = parseDraftKey(key)
       if (target?.ch) {

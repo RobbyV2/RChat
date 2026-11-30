@@ -85,6 +85,7 @@ const rig = () => {
           ? { id: req.media_id, filename: 'cat.png', spoiler: !!req.media_spoiler, alt: null }
           : null,
         poll: req.poll ?? null,
+        ...(req.embeds ? { embeds: req.embeds } : {}),
       })
     },
     uploadMedia: async (file: File, place: string | null) => {
@@ -141,7 +142,7 @@ describe('hosted scheduled messages', () => {
     expect(r.calls.listed.length).toBe(2)
   })
 
-  test('a file being attached is uploaded for its place and goes with the row', async () => {
+  test('a file and rich cards go with a scheduled draft in its place', async () => {
     const r = rig()
     const file = new File(['x'], 'cat.png', { type: 'image/png' })
     r.set({
@@ -149,11 +150,15 @@ describe('hosted scheduled messages', () => {
       replying: {},
       pending: { c3: { file, spoiler: true, mode: 'server', scope: 'c3', alt: ' a cat ' } },
     })
-    expect(await r.slice.actions.scheduleDraft('c3', 2_000_000)).toBeNull()
+    const cards = [{ title: 'Lunch menu' }]
+    expect(await r.slice.actions.scheduleDraft('c3', 2_000_000, undefined, cards)).toBeNull()
+    expect(r.calls.created[0].embeds).toEqual(cards)
+    expect(r.get().scheduled.items['h:9'].embeds).toEqual(['Lunch menu'])
     expect(r.calls.uploaded).toEqual([['cat.png', 'c:3']])
     const { at: _at, reply_to: _reply, mention_reply: _mention, ...sent } = r.calls.created[0]
     expect(sent).toEqual({
       channel_id: 3,
+      embeds: cards,
       content: '',
       media_id: 'f00d',
       media_spoiler: true,

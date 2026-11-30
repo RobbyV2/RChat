@@ -653,7 +653,8 @@ export interface RChatState {
   scheduleDraft: (
     key: string,
     at: number,
-    shape?: (text: string) => string
+    shape?: (text: string) => string,
+    embeds?: readonly RichEmbed[]
   ) => Promise<string | null>
   editScheduled: (key: string, content: string) => Promise<string | null>
   removeScheduledReply: (key: string) => Promise<string | null>

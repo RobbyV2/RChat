@@ -215,6 +215,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("media", "thumbhash TEXT"),
     ("media", "width {INT}"),
     ("media", "height {INT}"),
+    ("scheduled_messages", "embeds TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -387,7 +388,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 84: features turned on or off per server (`server_features`).
 /// 85: invite links that admit visitors as guests only (`server_passwords.guests_only`).
 /// 86: features turned on or off per channel (`channel_features`).
-pub const SCHEMA_VERSION: i64 = 86;
+/// 87: rich embeds on scheduled messages (`scheduled_messages.embeds`).
+pub const SCHEMA_VERSION: i64 = 87;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

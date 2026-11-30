@@ -2434,8 +2434,14 @@ impl ResolvedChannel {
 
     /// Whether the viewer may schedule a message here for later: `send_gate` without slow mode,
     /// which applies when the message is sent.
-    pub(crate) async fn schedule_gate(&self, db: &Db) -> Result<(), ApiError> {
-        self.send_rights(db).await.map(|_| ())
+    pub(crate) async fn schedule_gate(
+        &self,
+        db: &Db,
+        cards: bool,
+    ) -> Result<ChannelAccess, ApiError> {
+        self.send_rights(db).await?;
+        self.allow_payload(cards)?;
+        self.member_rights(db).await
     }
 
     /// Sending here now: the decision `deliver` takes.

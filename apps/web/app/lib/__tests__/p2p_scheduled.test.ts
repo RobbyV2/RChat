@@ -1,3 +1,4 @@
+import type { RichEmbed } from '../types'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { ManualClock, settle } from './p2p_net'
 import { b64u, randomBytes } from '../p2p/canonical'
@@ -34,7 +35,7 @@ interface Rig {
   store: P2pStore
   sch: DeviceSchedule
   clock: ManualClock
-  posts: { key: string; body: string; reply?: string; att?: Attachment[] }[]
+  posts: { key: string; body: string; reply?: string; att?: Attachment[]; emb?: RichEmbed[] }[]
   // What the next sends do, in order; a send past the list goes through.
   next: (() => Promise<string>)[]
   rows: () => Promise<ScheduledRecord[]>
@@ -48,8 +49,14 @@ const rig = async (over: Partial<ScheduleDeps> = {}, start = true): Promise<Rig>
   const sch = new DeviceSchedule({
     db: store.db,
     clock,
-    post: async (key, body, reply, att) => {
-      posts.push({ key, body, ...(reply ? { reply } : {}), ...(att ? { att } : {}) })
+    post: async (key, body, reply, att, emb) => {
+      posts.push({
+        key,
+        body,
+        ...(reply ? { reply } : {}),
+        ...(att ? { att } : {}),
+        ...(emb ? { emb } : {}),
+      })
       const step = next.shift()
       return step ? step() : 'event'
     },
@@ -392,6 +399,21 @@ describe('scheduled messages of sealed rooms', () => {
     expect(r.posts.filter(x => x.key === 'room/ch')).toEqual([
       { key: 'room/ch', body: 'quieter words', reply: EVENT },
     ])
+    expect(await raw(r)).toEqual([])
+  })
+
+  test('a card-only draft stays sealed, can keep blank text, and reaches the sender on time', async () => {
+    const r = await rig()
+    await r.store.sealing.setRoom('room', true)
+    const emb = [{ title: 'Private scheduled card' }]
+    const draft = await r.sch.add('room', { body: '', emb, at: r.clock.now() + 5 * MIN })
+    await r.sch.edit(draft.id, '')
+    const rows = await raw(r)
+    expect(rows.every(isSealedScheduled)).toBe(true)
+    expect(rows.some(row => holds(row, 'Private scheduled card'))).toBe(false)
+    expect(r.sch.list()[0]?.emb).toEqual(emb)
+    await r.clock.advance(5 * MIN)
+    expect(r.posts).toEqual([{ key: 'room', body: '', emb }])
     expect(await raw(r)).toEqual([])
   })
 

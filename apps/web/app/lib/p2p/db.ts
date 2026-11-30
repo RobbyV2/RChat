@@ -1,3 +1,4 @@
+import type { RichEmbed } from '../types'
 import type { Attachment } from './content'
 import { time } from '../platform/time'
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb'
@@ -368,6 +369,7 @@ export interface ScheduledRecord {
   reply?: string
   // Files kept on this device that go with it.
   att?: Attachment[]
+  emb?: RichEmbed[]
   at: number
   next: number
   created: number
@@ -379,7 +381,9 @@ export interface ScheduledRecord {
 
 // A scheduled message of a room or DM that stores its events sealed, as stored: its body and
 // reply and files are in the device record `box` (scheduled_rows.ts).
-export type SealedScheduled = Omit<ScheduledRecord, 'body' | 'reply' | 'att'> & { box: Uint8Array }
+export type SealedScheduled = Omit<ScheduledRecord, 'body' | 'reply' | 'att' | 'emb'> & {
+  box: Uint8Array
+}
 
 export type StoredScheduled = ScheduledRecord | SealedScheduled
 

@@ -346,6 +346,7 @@ fn scheduled_sample() -> crate::api::scheduled::ScheduledMessage {
         content: s("later"),
         media: None,
         poll: None,
+        embeds: Vec::new(),
         at: 100,
         next_at: 100,
         status: crate::api::scheduled::ScheduledStatus::Waiting,

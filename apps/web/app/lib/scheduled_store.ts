@@ -9,6 +9,7 @@ import type { PollReq, ScheduleReq } from './api'
 import { uploadPlace } from './attachments'
 import { limitsOf, tooLargeText } from './instance_limits'
 import type { PollTarget } from './polls_store'
+import { wireEmbed } from './rich_embeds'
 import type { Cancel } from './clock'
 import {
   applyHosted,
@@ -19,7 +20,7 @@ import {
   whenText,
 } from './scheduled'
 import type { RChatState } from './store_types'
-import type { ScheduledPage, WsEvent } from './types'
+import type { RichEmbed, ScheduledPage, WsEvent } from './types'
 
 type SetState = (partial: Partial<RChatState> | ((s: RChatState) => Partial<RChatState>)) => void
 
@@ -160,7 +161,8 @@ export const scheduledSlice = (d: ScheduledDeps) => {
     scheduleDraft: async (
       key: string,
       at: number,
-      shape: (text: string) => string = t => t
+      shape: (text: string) => string = t => t,
+      embeds: readonly RichEmbed[] = []
     ): Promise<string | null> => {
       const place = hostedTarget(key)
       const s = get()
@@ -176,6 +178,7 @@ export const scheduledSlice = (d: ScheduledDeps) => {
               ...place,
               content,
               ...(pending ? await uploaded(pending) : {}),
+              ...(embeds.length ? { embeds: embeds.map(wireEmbed) } : {}),
               reply_to: reply?.message.id,
               mention_reply: reply ? reply.mention : undefined,
               at: Math.ceil(at / 1000),

@@ -297,7 +297,7 @@ function ScheduledRowView({
     getText: () => text,
     setText,
     save: () => {
-      if (!text.trim() && !item.files.length) return
+      if (!text.trim() && !item.files.length && !item.embeds?.length) return
       void ops.edit(item.key, text).then(e => {
         setError(e)
         if (!e) onEdit(null)
@@ -618,7 +618,7 @@ export function MissedDialog() {
         <p className="text-sm">Send the message you scheduled for {whenText(one.at, now)} now?</p>
         <Surface pad="sm" gap="3xs" tone="base">
           <p className="truncate text-sm">
-            <Masked text={previewText(one.body)} />
+            <Masked text={previewText(summaryOf(one))} />
           </p>
           <p className="truncate text-xs text-on-surface-variant">
             <PlaceLine label={one.label} />

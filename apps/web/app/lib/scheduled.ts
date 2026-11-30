@@ -2,6 +2,7 @@
 // device sends P2P ones while the app runs (`device`). Presets, checks, list state and the words
 // the menus, chip and lists show.
 
+import { embedLabel } from './rich_embeds'
 import type { ScheduledMessage, WsEvent } from './types'
 
 export const SCHEDULE_MIN_MS = 60_000
@@ -133,6 +134,7 @@ export interface ScheduledItem {
   body: string
   // The names of the files it carries, and the question of its poll.
   files: string[]
+  embeds?: string[]
   poll: string | null
   // A hosted message id as text, or a P2P event id.
   reply: string | null
@@ -182,10 +184,10 @@ export const chipTitle = (c: { waiting: number; unsent: number }) => {
 export const PAUSED_TEXT = 'Paused when you were signed out everywhere'
 
 // What a row shows of its message: the text, else its poll or its files.
-export const summaryOf = (i: Pick<ScheduledItem, 'body' | 'files' | 'poll'>): string => {
+export const summaryOf = (i: Pick<ScheduledItem, 'body' | 'files' | 'embeds' | 'poll'>): string => {
   if (i.body.trim()) return i.body
   if (i.poll !== null) return `Poll: ${i.poll}`
-  return i.files.join(', ')
+  return [...i.files, ...(i.embeds ?? [])].join(', ')
 }
 
 export const stateText = (i: ScheduledItem): string | null => {
@@ -240,6 +242,7 @@ export const fromHosted = (row: ScheduledMessage): ScheduledItem => ({
   place: hostedPlace(row),
   body: row.content,
   files: row.media ? [row.media.filename] : [],
+  ...(row.embeds?.length ? { embeds: row.embeds.map(embedLabel) } : {}),
   poll: row.poll?.question ?? null,
   reply: row.reply_to === null ? null : String(row.reply_to),
   at: row.at * 1000,
@@ -309,6 +312,7 @@ export interface ScheduledOps {
 
 // What Send later says it can't take from a draft right now.
 export const BLOCKED = {
+  cards: "You can't send embeds here",
   text: "Send later can't take a forward or a file shared from this device",
   empty: 'Type a message first',
   long: 'Message is too long',
@@ -323,13 +327,16 @@ export const laterBlocked = (d: {
   text: string
   rich: boolean
   files?: boolean
+  cards?: boolean
+  canEmbed?: boolean
   tooLong: boolean
   on: boolean
   cap: number
   waiting: number
 }): string | null => {
   if (d.rich) return BLOCKED.text
-  if (!d.text.trim() && !d.files) return BLOCKED.empty
+  if (d.cards && d.canEmbed === false) return BLOCKED.cards
+  if (!d.text.trim() && !d.files && !d.cards) return BLOCKED.empty
   if (d.tooLong) return BLOCKED.long
   if (!d.on) return BLOCKED.off
   if (d.cap > 0 && d.waiting >= d.cap) return BLOCKED.full(d.cap)

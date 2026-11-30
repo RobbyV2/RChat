@@ -1579,6 +1579,33 @@ async fn scheduled_messages_get_file_and_poll_columns() {
     }).await;
 }
 
+#[tokio::test]
+async fn scheduled_cards_upgrade_preserves_the_earlier_drafts() {
+    on_each_database("scheduled_cards_upgrade", |url| async move {
+        let db = super::open(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE scheduled_messages DROP COLUMN embeds",
+            "INSERT INTO scheduled_messages(username, content, due_at, next_at, created_at, updated_at) VALUES('alice', 'later', 100, 100, 5, 5)",
+            "UPDATE settings SET value='86' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for round in 0..2 {
+            let db = super::open(Some(&url)).await.expect("reopen");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM scheduled_messages WHERE content = 'later' AND embeds IS NULL").await, 1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM scheduled_messages WHERE embeds IS NOT NULL").await, round);
+            if round == 0 {
+                sqlx::query("INSERT INTO scheduled_messages(username, content, embeds, due_at, next_at, created_at, updated_at) VALUES('alice', '', $1, 200, 200, 6, 6)")
+                    .bind(r#"[{"title":"Card"}]"#)
+                    .execute(&db).await.expect("draft with card");
+            }
+            close(&db).await;
+        }
+    }).await;
+}
+
 #[test]
 fn column_placeholders_fill_per_database() {
     let filled = |col: &str, sqlite: bool| match sqlite {

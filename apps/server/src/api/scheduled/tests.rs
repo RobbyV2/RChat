@@ -1837,3 +1837,125 @@ async fn a_sealed_place_stores_no_plain_file_name_description_or_poll() {
         temp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn scheduled_cards_stay_sealed_and_use_the_message_permissions_at_delivery() {
+    for (state, temp) in crate::api::test_util::each_db_keyed("scheduled_cards").await {
+        let db = &state.db;
+        let Place { general, dm, root } = place(&state).await;
+        seal_places(&state, dm).await;
+        let t = now();
+        let cards = json!([{"title":"Private card"},{"title":"Second card"}]);
+        let mut ids = Vec::new();
+        for target in [
+            json!({"dm_id":dm}),
+            json!({"thread_root_id":root}),
+            json!({"channel_id":general}),
+        ] {
+            let saved = due(
+                &state,
+                json!({
+                    "dm_id": target.get("dm_id"), "thread_root_id": target.get("thread_root_id"),
+                    "channel_id": target.get("channel_id"), "embeds": cards
+                }),
+                "",
+                t,
+            )
+            .await;
+            assert_eq!(saved.embeds.len(), 2);
+            ids.push(saved.id);
+        }
+        assert_eq!(
+            num(db, "SELECT COUNT(*) FROM scheduled_messages WHERE body IS NOT NULL AND embeds IS NULL AND content = ''").await,
+            3
+        );
+        assert_eq!(
+            unseal_pending(db, &crate::api::seal::jobs::Target::All)
+                .await
+                .map_err(refusal)
+                .expect("unseal"),
+            3
+        );
+        assert_eq!(
+            num(db, "SELECT COUNT(*) FROM scheduled_messages WHERE body IS NULL AND embeds LIKE '%Private card%' AND poll IS NULL").await,
+            3
+        );
+        assert_eq!(seal_pending(db).await.map_err(refusal).expect("seal"), 3);
+        run_due_at(&state, t + 60).await.expect("due");
+        for id in ids {
+            let (status, _, sent) = status_of(db, id).await;
+            assert_eq!(status, "sent");
+            let m = crate::api::messages::load_broadcast(db, sent.expect("message id"))
+                .await
+                .expect("load")
+                .expect("message");
+            assert_eq!(
+                m.rich_embeds
+                    .iter()
+                    .map(|e| e.title.as_deref())
+                    .collect::<Vec<_>>(),
+                [Some("Private card"), Some("Second card")]
+            );
+        }
+        let switched = due(
+            &state,
+            json!({"thread_root_id":root, "embeds":cards}),
+            "",
+            t,
+        )
+        .await;
+        crate::db::NewUser::plain("moderator").add(db).await;
+        add_member(db, "rchat", "moderator", 1, 0, 1).await;
+        let admin = user(db, "moderator").await;
+        let toggle = |on| {
+            crate::api::place_features::update_channel_features(
+                State(state.clone()),
+                Authed(admin.clone()),
+                Path(general),
+                Json(
+                    serde_json::from_value(json!({"features":{"custom_embeds":on}}))
+                        .expect("feature choice"),
+                ),
+            )
+        };
+        let _ = toggle(false).await.expect("turn off custom embeds");
+        let why = schedule(
+            &state,
+            "alice",
+            json!({"channel_id":general, "content":"new", "embeds":cards, "at":t + 60}),
+            t,
+        )
+        .await
+        .expect_err("channel switch");
+        assert_eq!(
+            (why.0, why.2, why.3.as_deref()),
+            (403, Some(ReasonKind::OffChannel), Some("custom_embeds"))
+        );
+        run_due_at(&state, t + 60)
+            .await
+            .expect("changed before delivery");
+        let (status, _, sent) = status_of(db, switched.id).await;
+        assert_eq!(status, "failed");
+        assert!(sent.is_none());
+        let _ = toggle(true).await.expect("allow embeds again");
+
+        let late = due(&state, json!({"channel_id":general, "embeds":cards}), "", t).await;
+        sqlx::query("UPDATE channels SET text_only = 1 WHERE id = $1")
+            .bind(general)
+            .execute(db)
+            .await
+            .expect("text only");
+        run_due_at(&state, t + 60).await.expect("due");
+        assert_eq!(status_of(db, late.id).await.0, "failed");
+        let blocked = schedule(
+            &state,
+            "alice",
+            json!({"channel_id":general,"content":"","embeds":cards,"at":t+60}),
+            t,
+        )
+        .await
+        .expect_err("text only");
+        assert_eq!(blocked.0, 400);
+        temp.done(state).await;
+    }
+}

@@ -193,6 +193,7 @@ export interface ScheduleReq {
   media_spoiler?: boolean
   media_alt?: string
   poll?: PollReq
+  embeds?: RichEmbed[]
   at: number
 }
 

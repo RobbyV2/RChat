@@ -50,6 +50,7 @@ import { ownsP2pServer } from '../p2p/server/types'
 import type { OwnLoad } from '../own_loads'
 import type { PollTarget } from '../polls_store'
 import {
+  BLOCKED,
   laterBlocked,
   type ComposerDraft,
   type ScheduledItem,
@@ -685,8 +686,15 @@ const hosted = (account: AccountSession): Composer => {
       const { key, text } = get()
       if (key === null) return null
       const links = (t: string) => outgoing(store.getState().linkPrefs, t)
+      const cards = held.get(key)
+      if (cards.length && !getEmbeds().can) return BLOCKED.cards
+      const schedule = async () => {
+        const error = await st.scheduleDraft(key, at, links, cards)
+        if (error === null && cards.length && held.get(key) === cards) held.set(key, [])
+        return error
+      }
       const go = () =>
-        void st.scheduleDraft(key, at, links).then(e => {
+        void schedule().then(e => {
           if (e) store.getState().showToast(e)
         })
       if (hasInviteCode(text)) {
@@ -698,7 +706,7 @@ const hosted = (account: AccountSession): Composer => {
         })
         return null
       }
-      return st.scheduleDraft(key, at, links)
+      return schedule()
     }
     const forwardTo = (initial: boolean) =>
       built(
@@ -879,11 +887,9 @@ const hosted = (account: AccountSession): Composer => {
           reply: reply ? { id: String(reply.message.id), mention: reply.mention } : null,
           blocked: laterBlocked({
             text,
-            rich:
-              st.forwardClip !== null ||
-              ui.busy ||
-              st.pending[key]?.mode === 'p2p' ||
-              held.get(key).length > 0,
+            rich: st.forwardClip !== null || ui.busy || st.pending[key]?.mode === 'p2p',
+            cards: held.get(key).length > 0,
+            canEmbed: getEmbeds().can,
             files: !!st.pending[key],
             tooLong: charCount(text) > max,
             on:
@@ -894,7 +900,8 @@ const hosted = (account: AccountSession): Composer => {
             waiting: st.scheduled.counts?.waiting ?? 0,
           }),
           schedule: async at => {
-            await scheduleAt(at)
+            const error = await scheduleAt(at)
+            if (error) store.getState().showToast(error)
           },
           pick: ui.pick,
         }
@@ -1239,9 +1246,19 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       const reply = st.replying?.room === key ? st.replying.id : undefined
       const body = outgoing(place.account.store.getState().linkPrefs, text)
       // The files being attached stay on this device until the message is sent.
+      const cards = cardsHeld.get(key)
+      if (cards.length && !getEmbeds().can) return BLOCKED.cards
       const att = await app.p2pFiles.stage(key, body)
       if (att === null) return null
-      const error = await app.p2pScheduled.add(key, { body, reply, at, draft: text, att })
+      const error = await app.p2pScheduled.add(key, {
+        body,
+        reply,
+        at,
+        draft: text,
+        att,
+        ...(cards.length ? { emb: [...cards] } : {}),
+      })
+      if (!error && cards.length && cardsHeld.get(key) === cards) cardsHeld.set(key, [])
       if (!error && att.length) app.p2pFiles.clear(key)
       return error
     }
@@ -1384,10 +1401,9 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           blocked: laterBlocked({
             text,
             rich:
-              place.account.store.getState().forwardClip !== null ||
-              ui.busy ||
-              getFiles().stuck ||
-              cardsHeld.get(key).length > 0,
+              place.account.store.getState().forwardClip !== null || ui.busy || getFiles().stuck,
+            cards: cardsHeld.get(key).length > 0,
+            canEmbed: getEmbeds().can,
             files: (st.attaching[key]?.length ?? 0) > 0,
             tooLong: charCount(text) > max || bodyTooLong(text),
             on:

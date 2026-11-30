@@ -581,6 +581,48 @@ placeContract(composer, (kind, world) => {
     expect(main.laterDraft({ pick: () => {}, busy: true })?.blocked).not.toBeNull()
   })
 
+  test('scheduling saves just the selected cards and preserves changes made while it waits', async () => {
+    const here = seat(world(), [])
+    const { ann } = world()
+    const replies: Array<(value: string | null) => void> = []
+    const requests: unknown[] = []
+    const save = (cards: unknown) => {
+      requests.push(cards)
+      return new Promise<string | null>(resolve => replies.push(resolve))
+    }
+    if (hosted)
+      ann.account.store.setState({
+        scheduleDraft: (_key: string, _at: number, _shape: unknown, cards: unknown) => save(cards),
+      } as never)
+    else if (ann.app)
+      Object.assign(ann.app.p2pScheduled, {
+        add: (_key: string, row: { emb?: unknown }) => save(row.emb),
+      })
+    const first = [{ title: 'First' }]
+    const next = [{ title: 'Next' }]
+    here.setEmbeds(first)
+    const wait = here.scheduleAt(9_000)
+    here.setEmbeds(next)
+    await Promise.resolve()
+    expect(requests).toEqual([first])
+    replies.shift()!(null)
+    expect(await wait).toBeNull()
+    expect(here.embeds.get().held).toEqual(next)
+
+    const refused = here.scheduleAt(10_000)
+    await Promise.resolve()
+    replies.shift()!('Try again')
+    expect(await refused).toBe('Try again')
+    expect(here.embeds.get().held).toEqual(next)
+
+    const saved = here.scheduleAt(11_000)
+    await Promise.resolve()
+    replies.shift()!(null)
+    expect(await saved).toBeNull()
+    expect(here.embeds.get().held).toEqual([])
+    expect(requests).toEqual([first, next, next])
+  })
+
   test('a member who may write has an open composer', () => {
     const main = gated(() => {})
     const gate = main.gate.get()

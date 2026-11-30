@@ -14259,7 +14259,7 @@
           "Scheduled messages"
         ],
         "summary": "Schedule a message",
-        "description": "Stores a text message this site sends for you at `at`, in a channel, a thread or a DM. The\nplace is checked as for sending (membership, the channel's Send messages permission and, for\nthe first reply of a thread, Start threads; timeouts; a DM's participants and blocks), but\nslow mode only applies when it is sent. In channels and threads the profanity filter checks\nthe text when it is on. At its time everything is checked again as you: a message that may\nnot be sent then fails with a reason, and one held by slow mode or the message rate waits up\nto an hour past its time. Requires a bearer token. Emits `scheduled_updated` to your own\nconnections. General rate-limit bucket.",
+        "description": "Stores a message to send for you at `at` in a channel, a thread or a DM. Rich embeds use\nthe same validation, profanity filter and Embed links permission as an immediate message. The\nplace is checked as for sending (membership, the channel's Send messages permission and, for\nthe first reply of a thread, Start threads; timeouts; a DM's participants and blocks), but\nslow mode only applies when it is sent. In channels and threads the profanity filter checks\nthe text when it is on. At its time everything is checked again as you: a message that may\nnot be sent then fails with a reason, and one held by slow mode or the message rate waits up\nto an hour past its time. Requires a bearer token. Emits `scheduled_updated` to your own\nconnections. General rate-limit bucket.",
         "operationId": "create_scheduled",
         "parameters": [
           {
@@ -44546,7 +44546,7 @@
           },
           "content": {
             "type": "string",
-            "description": "Its text, at most `limits.message_chars` characters: not blank, unless it carries a file\nor a poll.",
+            "description": "Its text, at most `limits.message_chars` characters. A draft with a file, a poll or rich\nembeds may leave it blank.",
             "example": "Standup in 5 minutes"
           },
           "dm_id": {
@@ -44556,6 +44556,13 @@
             ],
             "format": "int64",
             "description": "A DM conversation to send it in."
+          },
+          "embeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichEmbed"
+            },
+            "description": "Rich embeds, checked like a normal message now and again at delivery.\nA draft with cards may have blank text. A poll cannot include cards."
           },
           "media_alt": {
             "type": [
@@ -44686,6 +44693,13 @@
             ],
             "format": "int64",
             "description": "The DM conversation; for a thread reply in a DM, the root's. `null` in a channel."
+          },
+          "embeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichEmbed"
+            },
+            "description": "The rich embeds attached to the draft."
           },
           "error": {
             "type": [
@@ -44825,7 +44839,7 @@
               "string",
               "null"
             ],
-            "description": "New text: not blank, at most `limits.message_chars` characters."
+            "description": "New text, at most `limits.message_chars` characters. A draft that carries a file or rich\nembeds may leave it blank."
           },
           "remove_reply": {
             "type": "boolean",

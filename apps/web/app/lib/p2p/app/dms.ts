@@ -657,7 +657,11 @@ export function createDmsPart(
 
     // Sends `body` to a draft key's place now, apart from the composer: no sed, no reply bar and
     // no files being attached. The event id; throws why it can't be sent.
-    async post(key: string, body: string, opts: { reply?: string; att?: Attachment[] } = {}) {
+    async post(
+      key: string,
+      body: string,
+      opts: { reply?: string; att?: Attachment[]; emb?: RichEmbed[] } = {}
+    ) {
       const t = targetOf(key)
       const msg = messageFor(t, body, opts)
       if (t.kind === 'dm') {

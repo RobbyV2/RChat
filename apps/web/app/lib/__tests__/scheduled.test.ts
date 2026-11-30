@@ -189,6 +189,9 @@ const item = (over: Partial<ScheduledItem>): ScheduledItem => ({
 describe('what a row shows', () => {
   test('the text, else the poll, else the files', () => {
     expect(summaryOf({ body: 'hi', files: ['a.png'], poll: null })).toBe('hi')
+    expect(summaryOf({ body: '', files: [], embeds: ['Dinner menu'], poll: null })).toBe(
+      'Dinner menu'
+    )
     expect(summaryOf({ body: ' ', files: [], poll: 'Lunch?' })).toBe('Poll: Lunch?')
     expect(summaryOf({ body: '', files: ['a.png', 'b.txt'], poll: null })).toBe('a.png, b.txt')
   })
@@ -315,6 +318,8 @@ describe('send later on a draft', () => {
     expect(laterBlocked({ ...base, rich: true, text: '' })).toBe(BLOCKED.text)
     expect(laterBlocked({ ...base, text: '  ' })).toBe(BLOCKED.empty)
     expect(laterBlocked({ ...base, text: '  ', files: true })).toBeNull()
+    expect(laterBlocked({ ...base, text: '', cards: true, canEmbed: true })).toBeNull()
+    expect(laterBlocked({ ...base, cards: true, canEmbed: false })).toBe(BLOCKED.cards)
     expect(laterBlocked({ ...base, tooLong: true })).toBe(BLOCKED.long)
     expect(laterBlocked({ ...base, on: false })).toBe(BLOCKED.off)
     expect(laterBlocked({ ...base, waiting: 100 })).toBe('You have 100 waiting')

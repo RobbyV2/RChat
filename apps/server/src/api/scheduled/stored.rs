@@ -26,6 +26,7 @@ pub(super) struct Draft {
     pub media_name: Option<String>,
     pub media_alt: Option<String>,
     pub poll: Option<String>,
+    pub embeds: Option<String>,
 }
 
 impl Draft {
@@ -35,10 +36,12 @@ impl Draft {
             media_name,
             media_alt,
             poll,
+            embeds,
         } = self.clone();
         Parts {
             content,
-            embeds: poll,
+            // Older records use this slot for a poll object. Cards occupy it as an array.
+            embeds: poll.or(embeds),
             filename: media_name,
             dropped: None,
             alt: media_alt,
@@ -53,11 +56,16 @@ impl Draft {
             dropped: _,
             alt,
         } = parts;
+        let (poll, embeds) = match embeds {
+            Some(json) if json.trim_start().starts_with('[') => (None, Some(json)),
+            poll => (poll, None),
+        };
         Draft {
             content,
             media_name: filename,
             media_alt: alt,
-            poll: embeds,
+            poll,
+            embeds,
         }
     }
 }
@@ -143,11 +151,12 @@ async fn write(
     plain: &Draft,
     record: Option<Vec<u8>>,
 ) -> sqlx::Result<u64> {
-    sqlx::query("UPDATE scheduled_messages SET content = $1, media_name = $2, media_alt = $3, poll = $4, body = $5 WHERE id = $6")
+    sqlx::query("UPDATE scheduled_messages SET content = $1, media_name = $2, media_alt = $3, poll = $4, embeds = $5, body = $6 WHERE id = $7")
         .bind(&plain.content)
         .bind(&plain.media_name)
         .bind(&plain.media_alt)
         .bind(&plain.poll)
+        .bind(&plain.embeds)
         .bind(record)
         .bind(id)
         .execute(&mut *conn)
@@ -155,13 +164,14 @@ async fn write(
         .map(|r| r.rows_affected())
 }
 
-/// The plain columns of a row read as `content, media_name, media_alt, poll` from column `at`.
-pub(super) fn plain_at(row: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Draft> {
+/// The plain columns of a row read as `content, media_name, media_alt, poll, embeds` from column `at`.
+fn plain_at(row: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Draft> {
     Ok(Draft {
         content: row.try_get(at)?,
         media_name: row.try_get(at + 1)?,
         media_alt: row.try_get(at + 2)?,
         poll: row.try_get(at + 3)?,
+        embeds: row.try_get(at + 4)?,
     })
 }
 
@@ -182,7 +192,7 @@ async fn seal_row(db: &Db, id: i64) -> Result<bool, ApiError> {
         false => " FOR UPDATE",
     };
     let sql = format!(
-        "SELECT channel_id, dm_id, username, content, media_name, media_alt, poll, body FROM scheduled_messages WHERE id = $1 AND body IS NULL AND {PENDING}{lock}"
+        "SELECT channel_id, dm_id, username, content, media_name, media_alt, poll, embeds, body FROM scheduled_messages WHERE id = $1 AND body IS NULL AND {PENDING}{lock}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
@@ -262,7 +272,7 @@ pub(crate) async fn still_sealed(db: &Db, target: &Target) -> Result<i64, ApiErr
 /// not open stays.
 async fn unseal_row(db: &Db, id: i64) -> Result<bool, ApiError> {
     let sql = format!(
-        "SELECT id, channel_id, dm_id, username, content, media_name, media_alt, poll, body FROM scheduled_messages WHERE id = $1 AND body IS NOT NULL AND {PENDING}"
+        "SELECT id, channel_id, dm_id, username, content, media_name, media_alt, poll, embeds, body FROM scheduled_messages WHERE id = $1 AND body IS NOT NULL AND {PENDING}"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
@@ -271,8 +281,8 @@ async fn unseal_row(db: &Db, id: i64) -> Result<bool, ApiError> {
     let Some(row) = rows.first() else {
         return Ok(false);
     };
-    let texts = Texts::of_rows(db, &rows, 8).await?;
-    let record: Vec<u8> = row.try_get(8)?;
+    let texts = Texts::of_rows(db, &rows, 9).await?;
+    let record: Vec<u8> = row.try_get(9)?;
     let author: String = row.try_get(3)?;
     let text = texts.open(
         id,
@@ -284,11 +294,12 @@ async fn unseal_row(db: &Db, id: i64) -> Result<bool, ApiError> {
     let Some(draft) = text.read() else {
         return Ok(false);
     };
-    let written = sqlx::query("UPDATE scheduled_messages SET content = $1, media_name = $2, media_alt = $3, poll = $4, body = NULL WHERE id = $5 AND body = $6")
+    let written = sqlx::query("UPDATE scheduled_messages SET content = $1, media_name = $2, media_alt = $3, poll = $4, embeds = $5, body = NULL WHERE id = $6 AND body = $7")
         .bind(&draft.content)
         .bind(&draft.media_name)
         .bind(&draft.media_alt)
         .bind(&draft.poll)
+        .bind(&draft.embeds)
         .bind(id)
         .bind(record)
         .execute(db)
