@@ -202,7 +202,11 @@ describe('categories in the app', () => {
     const secret = await a.servers.addChannelIn(room, 'secret', team, { restrictView: true })
     expect(overOf(a, room, plans)[bob]).toEqual({ allow: P.ViewChannel, deny: 0 })
     expect(overOf(a, room, secret)).toEqual({})
-    await pump(clock, () => b.servers.view(room)?.categories.length === 1, 'bob sees the category')
+    await pump(
+      clock,
+      () => Boolean(b.servers.sumOf(room).chcats[plans]),
+      'bob receives the placement'
+    )
     const seen = b.servers.view(room)!
     expect(seen.categories[0]).toMatchObject({ id: team, name: 'Team' })
     expect(seen.channels.find(c => c.id === plans)).toMatchObject({ cat: team, sync: true })
