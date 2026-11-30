@@ -277,19 +277,6 @@ pub(crate) async fn status(AuthedSession(session): AuthedSession) -> Json<Recove
     Json(status_of(&session.user))
 }
 
-/// Set or reset the backup phrase
-///
-/// Stores the account key of a new backup phrase, replacing any earlier one. The phrase itself
-/// never reaches the server. Confirm with the account password or words, fresh confirmation from a linked provider, or
-/// a `phrase` proof by the current phrase (purpose `set`, context the new `key`) over a challenge
-/// from `POST /api/v1/auth/recovery/challenge`; `fresh_session` is refused. Every other session of
-/// the account is revoked and its WebSocket connections close; this one stays. Password and phrase
-/// tries share the pace of password changes: one every 3 seconds per session, and 50 wrong ones a
-/// UTC day. Answers 404 while the `backup_phrase` switch of `GET /api/v1/settings` is off. Requires
-/// a bearer token. Strict and general rate-limit buckets.
-/// Setting and removing the backup phrase are rare requests of one kind: at most
-/// `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account by
-/// default. Successful changes count toward the limit. After the limit every try
 /// Stores `key` as the recovery key of `username`, set at `t`. The rows changed.
 async fn store_phrase(
     _phrases: &On<'_, BackupPhrase>,
@@ -309,6 +296,19 @@ async fn store_phrase(
     )
 }
 
+/// Set or reset the backup phrase
+///
+/// Stores the account key of a new backup phrase, replacing any earlier one. The phrase itself
+/// never reaches the server. Confirm with the account password or words, fresh confirmation from a linked provider, or
+/// a `phrase` proof by the current phrase (purpose `set`, context the new `key`) over a challenge
+/// from `POST /api/v1/auth/recovery/challenge`; `fresh_session` is refused. Every other session of
+/// the account is revoked and its WebSocket connections close; this one stays. Password and phrase
+/// tries share the pace of password changes: one every 3 seconds per session, and 50 wrong ones a
+/// UTC day. Answers 404 while the `backup_phrase` switch of `GET /api/v1/settings` is off. Requires
+/// a bearer token. Strict and general rate-limit buckets.
+/// Setting and removing the backup phrase are rare requests of one kind: at most
+/// `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account by
+/// default. Successful changes count toward the limit. After the limit every try
 /// is refused.
 #[utoipa::path(put, path = "/api/v1/me/recovery", tag = "Account", request_body = RecoverySet, responses((status = 200, description = "The new phrase is set. Every other session of the account is revoked and its live connections close", body = RecoveryStatus), (status = 400, description = "`key must be a base64url Ed25519 public key`, or not exactly one way to confirm in `reauth`. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "Missing, unknown or just revoked bearer token (`Unauthorized`), `Wrong password`, `Wrong backup phrase` (no phrase set, a used, expired or foreign nonce, or a wrong signature), or `Confirm with your password` (`fresh_session`)", body = ApiErrorBody), (status = 404, description = "`Not found`: the `backup_phrase` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Less than 3 seconds since this session's last try (JSON `Wait 3 seconds between attempts`), or too many requests in the strict or general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn set_phrase(
