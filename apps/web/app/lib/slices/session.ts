@@ -1,4 +1,6 @@
 import { readyIdentities, runDeletion } from '../account_deletion'
+import { parsePlaceLink } from '../message_links'
+import { openPeerPlace } from '../p2p/place_link'
 import {
   clearConfirmationHint,
   confirmationLoginGuard,
@@ -1313,7 +1315,25 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (readInvite() || readConfigLink() || (!get().me && !get().guest)) return
     const at = sessionMark()
     const ended = () => !ownsPage() || at !== sessionMark() || navigation !== intent
-    const parsed = parsePath(path)
+    const linkPath = path === '/p/' ? path + window.location.hash : path
+    const linked = parsePlaceLink(new URL(linkPath, home.origin).href, [home.origin])
+    if (linked?.kind === 'peer') {
+      const app = acct.identities.viewed()
+      await readsHub.ready()
+      if (ended()) return
+      const opened =
+        app &&
+        (await openPeerPlace(app, linked, () => !ended() && acct.identities.viewed() === app))
+      if (!ended()) {
+        if (!opened) toast("You don't have access to this")
+        syncUrl(get().view, 'replace')
+      }
+      return
+    }
+    const parsed =
+      linked?.kind === 'thread'
+        ? { kind: 'message' as const, id: linked.root, place: linked.place, thread: null }
+        : parsePath(path)
     // Only the site admin has admin paths. For everyone else they are paths nobody knows.
     if (parsed?.kind === 'admin' && get().me?.is_site_admin === true) {
       set({ adminPage: { section: parsed.section, item: parsed.item, row: hashRow() } })
@@ -1353,6 +1373,10 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       })
       if (ended()) return
       if (!opened) toast("You can't open this message")
+      else if (linked?.kind === 'thread') {
+        const root = get().messages['c' + linked.place.channelId]?.find(m => m.id === linked.root)
+        if (root) await get().openThread(root)
+      }
       const now = get().view
       return now ? syncUrl(now, 'replace') : fallback()
     }

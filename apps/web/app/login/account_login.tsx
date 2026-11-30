@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { privatePeerPath } from '../lib/message_links'
 import { Stack, Surface } from '../components/layout'
 import { confirmationHint } from '../lib/provider_confirmation'
 import { canAddInstance, hostedLockMessage } from '../lib/client/hosted_policy'
@@ -16,6 +17,11 @@ export function logoutForLogin(account: AccountSession) {
 
 export function loginHref(next = '/', owner?: RouteOwner | null) {
   const target = accountPath(next, owner)
+  const peer = privatePeerPath(target)
+  if (peer) {
+    const fragment = peer.indexOf('#')
+    return '/login?next=' + encodeURIComponent(peer.slice(0, fragment)) + peer.slice(fragment)
+  }
   return target === '/' ? '/login' : '/login?next=' + encodeURIComponent(target)
 }
 

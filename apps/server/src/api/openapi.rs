@@ -7,10 +7,37 @@ use utoipa::openapi::{ContentBuilder, ObjectBuilder, Ref, RefOr, Required, Respo
 use utoipa::{Modify, OpenApi};
 use utoipa_swagger_ui::SwaggerUi;
 
-use super::oidc::ExchangeDiscriminator;
 use crate::state::AppState;
 
 struct Bearer;
+
+// Give the serde discriminator synthesized by utoipa a description in each tagged variant.
+struct Discriminators;
+impl utoipa::Modify for Discriminators {
+    fn modify(&self, doc: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::Schema;
+        let Some(components) = doc.components.as_mut() else {
+            return;
+        };
+        for (name, about) in [
+            ("ExchangeResp", "Identifies the exchange result."),
+            ("PlaceAddress", "Kind of hosted destination in the URL."),
+            ("LinkRoom", "Kind of room that contains the message."),
+            ("LocatedRoom", "Kind of destination the reader may open."),
+        ] {
+            let Some(RefOr::T(Schema::OneOf(variants))) = components.schemas.get_mut(name) else {
+                continue;
+            };
+            for variant in &mut variants.items {
+                if let RefOr::T(Schema::Object(object)) = variant
+                    && let Some(RefOr::T(Schema::Object(kind))) = object.properties.get_mut("kind")
+                {
+                    kind.description = Some(about.into());
+                }
+            }
+        }
+    }
+}
 
 /// Documents `X-Audit-Reason` on every operation that changes something (the header is read on
 /// those only): the reason is kept with each audit log entry the request writes.
@@ -358,6 +385,9 @@ impl Modify for Bearer {
         super::messages::edit_message,
         super::messages::message_lookup,
         super::messages::message_locations,
+        super::place_locations::place_locations,
+        super::place_locations::channel_location,
+        super::place_locations::server_location,
         super::messages::search,
         super::messages::unreads,
         super::messages::unread_count,
@@ -474,7 +504,7 @@ impl Modify for Bearer {
         super::reports::export::Format
     )),
     servers((url = "/", description = "The instance serving this document")),
-    modifiers(&Bearer, &Busy, &AuditReason, &ExchangeDiscriminator),
+    modifiers(&Bearer, &Busy, &AuditReason, &Discriminators),
     info(
         title = "RChat API",
         version = env!("CARGO_PKG_VERSION"),

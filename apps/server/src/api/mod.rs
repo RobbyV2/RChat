@@ -48,6 +48,7 @@ pub mod passwords;
 pub mod pings;
 pub mod pins;
 pub mod place_features;
+pub mod place_locations;
 pub mod policy;
 pub mod polls;
 pub mod preview_images;
@@ -3133,6 +3134,15 @@ fn api_routes(
         .route("/messages/{id}/media", delete(media::delete_media))
         .route("/messages/{id}/location", get(messages::message_lookup))
         .route("/messages/locations", post(messages::message_locations))
+        .route("/places/locations", post(place_locations::place_locations))
+        .route(
+            "/channels/{id}/location",
+            get(place_locations::channel_location),
+        )
+        .route(
+            "/servers/{name}/location",
+            get(place_locations::server_location),
+        )
         .route("/messages/bulk_delete", post(bulk_delete::bulk_delete))
         .route("/messages/bulk_delete/jobs", get(bulk_delete::list_jobs))
         .route(

@@ -405,6 +405,9 @@ export const consoleFieldLook =
 export const sourcePillLook =
   'mt-2 flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-outline-variant/70 bg-surface-container-high px-2 py-1 text-xs text-on-surface-variant'
 
+// A destination within a line of message text.
+export const placeLinkLook = `inline-flex max-w-full min-w-0 items-center gap-0.5 rounded-md bg-primary-container px-1.5 align-middle text-sm leading-5 font-semibold text-on-primary-container hover-idle:underline ${FOCUS} pointer-coarse:min-h-11 pointer-coarse:min-w-11`
+
 // A place named in that pill.
 export const sourcePlaceLook =
   'flex min-w-0 items-center gap-1 rounded-sm font-semibold text-on-surface'

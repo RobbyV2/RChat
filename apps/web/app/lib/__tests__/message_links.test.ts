@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test'
-import { cardLabel, findMessageLinks, messageLinkUrl, parseMessageLink } from '../message_links'
+import {
+  cardLabel,
+  findMessageLinks,
+  findPlaceLinks,
+  messageLinkUrl,
+  parseMessageLink,
+  parsePlaceLink,
+  placeLinkPath,
+  placeShareUrl,
+  privatePeerPath,
+} from '../message_links'
 
 const at = (
   over: Partial<{ channel_id: number | null; dm_id: number | null; thread_root_id: number | null }>
@@ -99,4 +109,80 @@ describe('cardLabel', () => {
       forwarded: true,
     })
   })
+})
+
+describe('place links', () => {
+  const root = 'https://chat.example'
+  const read = (path: string) => parsePlaceLink(root + path, [root])
+  const room = 'A'.repeat(43)
+  const event = 'B'.repeat(42) + 'A'
+
+  test('a server, channel, thread and DM have shareable paths', () => {
+    for (const [path, target] of [
+      ['/s/club/', { kind: 'server', server: 'club' }],
+      ['/s/club/2/', { kind: 'channel', server: 'club', channelId: 2 }],
+      [
+        '/s/club/2/t/6/',
+        { kind: 'thread', place: { kind: 'channel', server: 'club', channelId: 2 }, root: 6 },
+      ],
+      ['/dm/4/', { kind: 'dm', dmId: 4 }],
+      [
+        '/s/club/2/t/6/9/',
+        {
+          kind: 'message',
+          place: { kind: 'channel', server: 'club', channelId: 2 },
+          thread: 6,
+          id: 9,
+        },
+      ],
+    ] as const) {
+      expect(read(path)).toEqual(target)
+      expect(placeLinkPath(target)).toBe(path)
+    }
+  })
+
+  test('a peer place carries opaque ids, including a direct conversation event', () => {
+    for (const [ch, ev, suffix] of [
+      [null, null, ''],
+      ['chan-1', null, 'chan-1/'],
+      ['chan-1', event, `chan-1/${event}/`],
+      [null, event, `@dm/${event}/`],
+      ['@dm', event, `%40dm/${event}/`],
+    ] as const) {
+      const target = { kind: 'peer', room, ch, event: ev } as const
+      const path = `/p/${room}/${suffix}`
+      expect(placeLinkPath(target)).toBe(path)
+      expect(read(path)).toEqual(target)
+    }
+    expect(read('/p/label/a/')).toBeNull()
+    expect(read(`/p/${room}/a/short/`)).toBeNull()
+  })
+
+  test('the account, origin, id bounds and ten visible links limit what is resolved', () => {
+    expect(read('/@alice@elsewhere/s/private/')).toBeNull()
+    expect(parsePlaceLink('https://elsewhere/s/private/', [root])).toBeNull()
+    expect(read('/s/club/9007199254740992/')).toBeNull()
+    expect(read('/s/club/0/')).toBeNull()
+    expect(read('/s/club/2/t/0/')).toBeNull()
+    expect(read('/admin/')).toBeNull()
+    const urls = Array.from({ length: 12 }, (_, i) => root + '/s/club/' + (i + 1) + '/')
+    expect(
+      findPlaceLinks(['`' + root + '/s/secret/`', ...urls].join(' '), [root]).map(l => l.href)
+    ).toEqual(urls.slice(0, 10))
+  })
+})
+
+test('copied peer room, channel and event travel in the private fragment across sign-in', () => {
+  const room = 'A'.repeat(43),
+    event = 'B'.repeat(42) + 'A'
+  const target = { kind: 'peer' as const, room, ch: 'meeting room', event }
+  const href = placeShareUrl(origin, target)
+  const url = new URL(href)
+  expect(url.pathname).toBe('/p/')
+  expect(url.search).toBe('')
+  expect(parsePlaceLink(href, [origin])).toEqual(target)
+  expect(privatePeerPath('/@jo@chat.example' + placeLinkPath(target))).toBe(
+    '/@jo@chat.example' + url.pathname + url.hash
+  )
+  expect(privatePeerPath('/s/project/3/')).toBeNull()
 })

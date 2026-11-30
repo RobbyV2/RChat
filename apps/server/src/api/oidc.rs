@@ -357,28 +357,6 @@ pub enum ExchangeResp {
     },
 }
 
-/// Describe the discriminator that utoipa synthesizes from the serde tag.
-pub(crate) struct ExchangeDiscriminator;
-
-impl utoipa::Modify for ExchangeDiscriminator {
-    fn modify(&self, doc: &mut utoipa::openapi::OpenApi) {
-        use utoipa::openapi::{RefOr, Schema};
-        let schema = doc
-            .components
-            .as_mut()
-            .and_then(|c| c.schemas.get_mut("ExchangeResp"));
-        if let Some(RefOr::T(Schema::OneOf(variants))) = schema {
-            for variant in &mut variants.items {
-                if let RefOr::T(Schema::Object(object)) = variant
-                    && let Some(RefOr::T(Schema::Object(kind))) = object.properties.get_mut("kind")
-                {
-                    kind.description = Some("Identifies the exchange result.".into());
-                }
-            }
-        }
-    }
-}
-
 /// Exchange the single-use code with the original verifier.
 ///
 /// Unknown, expired, consumed, and mismatched codes give the same error. Session tokens appear only in the JSON response.

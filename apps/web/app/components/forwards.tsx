@@ -62,6 +62,9 @@ import { WebhookBadge } from './webhooks'
 import { isWebhookAuthor } from '../lib/webhooks'
 import { useInstanceLabel } from './instance_badge'
 import { ServerGlyph } from './server_rail'
+import { P2pServerGlyph } from './p2p/p2p_server_glyph'
+import type { LocatedServer } from '../lib/api/gen'
+import type { P2pPic } from '../lib/p2p/pictures'
 import { useStableSelector } from '../lib/stable_key'
 import type { P2pState } from '../lib/p2p/app/store'
 import { Row, Stack, Surface } from './layout'
@@ -295,7 +298,17 @@ function P2pInitial({ name, own }: { name: string; own: boolean }) {
   return <Name of={serverCalled(serverInitial(mask(name)))} />
 }
 
-function PillGlyph({ server, own }: { server: PlaceNames['server']; own: boolean }) {
+export function PillGlyph({
+  server,
+  own,
+  picture,
+  peerPicture,
+}: {
+  server: PlaceNames['server']
+  own: boolean
+  picture?: LocatedServer
+  peerPicture?: P2pPic | null
+}) {
   return (
     <span
       aria-hidden
@@ -306,9 +319,11 @@ function PillGlyph({ server, own }: { server: PlaceNames['server']; own: boolean
       }`}
     >
       {server.p2p ? (
-        <P2pInitial name={server.name} own={own} />
+        <P2pServerGlyph pic={peerPicture ?? undefined}>
+          <P2pInitial name={server.name} own={own} />
+        </P2pServerGlyph>
       ) : (
-        <ServerGlyph name={server.key} displayName={server.name} />
+        <ServerGlyph name={server.key} displayName={server.name} look={picture} />
       )}
     </span>
   )

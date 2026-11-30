@@ -175,3 +175,46 @@ test('separate launches consume once, with expiry, ticket count and aggregate ca
   await Promise.all([a.lifetime, c.lifetime])
   expect((await post(form('next'))).res.status).toBe(303)
 })
+
+test('opening an installed peer path fetches the shell and suppresses its referrer', async () => {
+  const handles = new Map<string, (event: unknown) => void>()
+  const requests: [string, RequestInit][] = []
+  const misses: string[] = []
+  runInNewContext(source, {
+    self: {
+      location: new URL(origin),
+      Headers,
+      addEventListener: (key: string, fn: (event: unknown) => void) => handles.set(key, fn),
+    },
+    URL,
+    Response,
+    caches: {
+      open: async () => ({
+        match: async (path: string) => {
+          misses.push(path)
+          return undefined
+        },
+      }),
+    },
+    fetch: async (path: string, init: RequestInit) => {
+      requests.push([path, init])
+      return new Response('<html>RChat</html>', { headers: { 'Content-Type': 'text/html' } })
+    },
+  })
+  let response!: Promise<Response>
+  handles.get('fetch')?.({
+    request: {
+      url: origin + '/@sam@rchat.test/p/private-room/private-channel/private-event/',
+      method: 'GET',
+      mode: 'navigate',
+    },
+    respondWith: (pending: Promise<Response>) => {
+      response = pending
+    },
+  })
+  const res = await response
+  expect(await res.text()).toContain('RChat')
+  expect(res.headers.get('referrer-policy')).toBe('no-referrer')
+  expect(requests).toEqual([[origin + '/', { referrerPolicy: 'no-referrer' }]])
+  expect(misses).toEqual([origin + '/'])
+})

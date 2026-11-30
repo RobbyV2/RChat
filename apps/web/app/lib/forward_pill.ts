@@ -28,6 +28,14 @@ export interface PlaceNames {
   channel: { id: string | number; name: string } | null
 }
 
+// Only a resolved server or channel supplies the names displayed by a place or a forward.
+export const placeNames = (
+  key: string,
+  display: string,
+  p2p: boolean,
+  channel: PlaceNames['channel'] = null
+): PlaceNames => ({ server: { key, name: display, p2p }, channel })
+
 // The viewer's own names of a place, from their own store; null when it doesn't list them.
 export type NamesOf = (place: Extract<PillPlace, { kind: 'channel' | 'room' }>) => PlaceNames | null
 
@@ -93,10 +101,7 @@ export const hostedNames =
     const d = s.servers[place.server]
     const c = d?.channels.find(x => x.id === place.channelId)
     return d && c
-      ? {
-          server: { key: place.server, name: d.display_name, p2p: false },
-          channel: { id: c.id, name: c.name },
-        }
+      ? placeNames(place.server, d.display_name, false, { id: c.id, name: c.name })
       : null
   }
 
@@ -218,10 +223,7 @@ export const p2pNames =
     const v = servers[place.room]
     const c = place.ch === null ? null : v?.channels.find(x => x.id === place.ch)
     return v && c !== undefined
-      ? {
-          server: { key: place.room, name: v.name, p2p: true },
-          channel: c && { id: c.id, name: c.name },
-        }
+      ? placeNames(place.room, v.name, true, c && { id: c.id, name: c.name })
       : null
   }
 

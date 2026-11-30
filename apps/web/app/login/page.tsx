@@ -4,7 +4,7 @@ import { Name } from '../components/name'
 import { Button } from '../components/controls'
 import { Row, Stack, Surface } from '../components/layout'
 import { watchPagePolicy } from '../lib/client/hosted_policy'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AccountProvider, useAccount, useStore } from '../lib/client/react'
 import { client } from '../lib/client/client'
@@ -13,6 +13,7 @@ import type { AccountSession } from '../lib/client/session'
 import { accountPath, parseAccountPath, type RouteOwner } from '../lib/view'
 import { confirmationHint } from '../lib/provider_confirmation'
 import { safeNext } from '../lib/invite'
+import { privatePeerPath } from '../lib/message_links'
 import { awaitingInstance } from '../lib/instances'
 import { shellInfo } from '../lib/platform'
 import { UnavailableAccount } from './account_login'
@@ -33,7 +34,9 @@ export default function LoginPage() {
   useEffect(() => {
     const resolve = () => {
       const requested = safeNext(new URLSearchParams(window.location.search).get('next'))
-      const next = requested ?? '/'
+      const next = requested
+        ? (privatePeerPath(requested + window.location.hash) ?? requested)
+        : '/'
       const route = parseAccountPath(next)
       const account = requested
         ? selectPageAccount(next.split(/[?#]/, 1)[0], window.history.state)
@@ -64,6 +67,15 @@ export default function LoginPage() {
 function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) {
   const account = useAccount()
   const router = useRouter()
+  const returnTo = useCallback(
+    (path: string) => {
+      // The browser keeps a peer fragment local while it returns from authentication.
+      const peer = privatePeerPath(path)
+      if (peer) window.location.replace(peer)
+      else router.replace(path)
+    },
+    [router]
+  )
   const info = useStore(s => s.instance)
   const authed = useStore(s => !!s.token || s.guest)
   const allowed = useAddingAllowed()
@@ -91,8 +103,8 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
   }, [account])
   useEffect(() => {
     if (authed && client.canWritePage(account) && !adding)
-      router.replace(accountPath(next, parseAccountPath(next)?.owner ?? routeOwnerFor(account)))
-  }, [authed, account, adding, next, owner, router])
+      returnTo(accountPath(next, parseAccountPath(next)?.owner ?? routeOwnerFor(account)))
+  }, [authed, account, adding, next, owner, returnTo])
   return (
     <div className="flex min-h-app flex-col items-center safe-x-3 sm:safe-x-4">
       <Surface as="header" tone="plain" radius="none" pad="sm" place="w-full shrink-0">
@@ -147,7 +159,7 @@ function LoginForm({ next, owner }: { next: string; owner: RouteOwner | null }) 
                     !client.show(signedIn, 'none')
                   )
                     return
-                  router.replace(accountPath(next, routeOwnerFor(signedIn)))
+                  returnTo(accountPath(next, routeOwnerFor(signedIn)))
                 }}
               />
             </>

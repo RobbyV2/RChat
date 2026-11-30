@@ -2454,7 +2454,15 @@ async fn locate_message(
             resolved.scope()
         }
     };
-    let msg = scope;
+    location_of(db, scope, expected).await
+}
+
+pub(super) async fn location_of(
+    db: &Db,
+    msg: &super::access::MsgScope,
+    expected: Option<&str>,
+) -> Result<MessageLocation, ApiError> {
+    let id = msg.id();
     let (channel_id, dm_id, thread_root_id, kind, author, media_id, server) = (
         msg.channel_id(),
         msg.dm_id(),
@@ -2614,6 +2622,22 @@ static LOCATE_BATCHES: std::sync::LazyLock<Keyed> = std::sync::LazyLock::new(|| 
     )
 });
 
+pub(super) fn charge_location_batch(state: &AppState, user: Option<&User>) -> Result<(), ApiError> {
+    let caller = match (user, crate::api::budget::client()) {
+        (Some(user), _) => format!("u:{}", user.username),
+        (None, Some(ip)) => format!("g:{}", crate::api::budget::group(ip)),
+        (None, None) => "g:".to_string(),
+    };
+    if !LOCATE_BATCHES.take(
+        &format!("{}\n{caller}", pool_key(&state.db)),
+        1.0,
+        Instant::now(),
+    ) {
+        return Err(slow_down());
+    }
+    Ok(())
+}
+
 /// Messages to locate.
 #[derive(Deserialize, ToSchema)]
 pub struct LocateBatchReq {
@@ -2665,18 +2689,7 @@ pub(crate) async fn locations(
         return Err(ApiError::invalid("Too many messages", "ids"));
     }
     require_guest_ok(db, user).await?;
-    let caller = match (user, crate::api::budget::client()) {
-        (Some(user), _) => format!("u:{}", user.username),
-        (None, Some(ip)) => format!("g:{}", crate::api::budget::group(ip)),
-        (None, None) => "g:".to_string(),
-    };
-    if !LOCATE_BATCHES.take(
-        &format!("{}\n{caller}", pool_key(&state.db)),
-        1.0,
-        Instant::now(),
-    ) {
-        return Err(slow_down());
-    }
+    charge_location_batch(state, user)?;
     let mut seen = std::collections::HashSet::with_capacity(ids.len());
     let mut found = Vec::with_capacity(ids.len());
     for id in ids {

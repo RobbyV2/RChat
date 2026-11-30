@@ -1,4 +1,6 @@
 import { deepLinkTarget } from '../deep_links'
+import { parsePlaceLink } from '../message_links'
+import { openPeerPlace } from '../p2p/place_link'
 import { localOrigins, ownInstance, readLocal, writeLocal } from '../instances'
 import { parseInvite, parseInviteAt, safeNext } from '../invite'
 import { hostOf } from '../qualified'
@@ -51,7 +53,11 @@ export function messageInstanceTarget(owner: AccountSession, href: string): Inst
   if (url.username || url.password || !/^https?:$/.test(url.protocol)) return null
   const path = url.pathname + url.search + url.hash
   const route = parseAccountPath(path)
-  if (!route || (!parseInvite(route.path, url.origin) && parsePath(route.path)?.kind !== 'message'))
+  if (
+    !route ||
+    (!parseInvite(route.path, url.origin) &&
+      !parsePlaceLink(new URL(route.path, url.origin).href, [url.origin]))
+  )
     return null
   if (knownLinkOrigin(url.origin)) return { origin: url.origin, path }
   return localOrigins(owner.conn).includes(url.origin) ? { origin: owner.conn.origin, path } : null
@@ -111,6 +117,7 @@ async function openTarget(owner: AccountSession, target: InstanceTarget) {
   const state = owner.store.getState()
   const invite = parseInvite(target.path, target.origin)
   const route = parsePath(target.path)
+  const linked = parsePlaceLink(new URL(target.path, target.origin).href, [target.origin])
   const page = accountPath(target.path, routeOwnerFor(owner))
   if (typeof window !== 'undefined' && /^\/login\/?$/.test(window.location.pathname)) {
     window.history.pushState(accountHistoryState(owner, null), '', page)
@@ -133,9 +140,31 @@ async function openTarget(owner: AccountSession, target: InstanceTarget) {
         peer.p2p.closeHome()
     })
   try {
-    await openAccountNotice(owner, () => {
+    await openAccountNotice(owner, async () => {
       if (!allowsAccountOrigin(target.origin)) return false
       if (invite) return state.openInvite(invite.server, invite.password, invite.code, target.path)
+      if (linked?.kind === 'peer') {
+        const app = owner.identities.viewed()
+        if (app && (await openPeerPlace(app, linked, () => owner.identities.viewed() === app)))
+          return true
+        state.setError("You don't have access to this")
+        return false
+      }
+      if (linked?.kind === 'thread') {
+        const mark = owner.lifetime.sessionMark()
+        await state.openMessage(linked.root, 'push', linked.place, null)
+        const now = owner.store.getState()
+        if (
+          mark !== owner.lifetime.sessionMark() ||
+          now.view?.kind !== 'channel' ||
+          now.view.server !== linked.place.server ||
+          now.view.channelId !== linked.place.channelId
+        )
+          return false
+        const root = now.messages['c' + linked.place.channelId]?.find(m => m.id === linked.root)
+        if (root) await now.openThread(root)
+        return !!root
+      }
       switch (route?.kind) {
         case 'message':
           return state.openMessage(route.id, 'push', route.place, route.thread)

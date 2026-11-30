@@ -1,0 +1,489 @@
+//! Locations mentioned in messages are resolved for the reader's membership in each place.
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::HeaderMap;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::access::{
+    Proof, ResolvedChannel, ServerAccess, not_found, resolve_channel, resolve_dm, resolve_message,
+    resolve_server,
+};
+use super::messages::{MessageLocation, charge_location_batch, location_of};
+use super::server_about::IconKind;
+use super::{ApiError, ApiErrorBody, MaybeAuthed, require_guest_ok};
+use crate::db::{Db, User};
+use crate::state::AppState;
+
+/// The place in a hosted message URL. Its claimed room must match the readable message.
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LinkRoom {
+    /// A server channel.
+    Channel {
+        /// Canonical server name from the destination URL.
+        server: String,
+        /// Numeric channel id.
+        channel_id: i64,
+    },
+    /// A direct conversation.
+    Dm {
+        /// Numeric direct conversation id.
+        dm_id: i64,
+    },
+}
+
+/// A hosted place named in a message. Peer-to-peer destinations are resolved on the reader's device.
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PlaceAddress {
+    /// A server.
+    Server {
+        /// Canonical server name from the destination URL.
+        server: String,
+    },
+    /// A channel in the named server.
+    Channel {
+        /// Canonical server name from the destination URL.
+        server: String,
+        /// Numeric channel id.
+        channel_id: i64,
+    },
+    /// A direct conversation the reader participates in.
+    Dm {
+        /// Numeric direct conversation id.
+        dm_id: i64,
+    },
+    /// A thread rooted at the given message.
+    Thread {
+        /// Canonical server name from the destination URL.
+        server: String,
+        /// Numeric channel id.
+        channel_id: i64,
+        /// Message that started the thread.
+        root: i64,
+        /// The reader has consented to a preview from this specific sensitive channel.
+        #[serde(default)]
+        show_sensitive: bool,
+    },
+    /// A message in the named room and, for a reply, in the indicated thread.
+    Message {
+        /// The channel or direct conversation in the URL.
+        place: LinkRoom,
+        /// Numeric target message id.
+        id: i64,
+        /// Root message id for a thread reply.
+        thread_root_id: Option<i64>,
+        /// The reader has consented to a preview from this specific sensitive channel.
+        #[serde(default)]
+        show_sensitive: bool,
+    },
+}
+
+/// The name and picture of a server the viewer may open.
+#[derive(Serialize, ToSchema)]
+pub struct LocatedServer {
+    /// Canonical name used in its address.
+    pub name: String,
+    /// Server name as its owner displays it.
+    pub display_name: String,
+    /// Fallback icon when no picture is present.
+    pub icon_kind: IconKind,
+    /// Id of the server's uploaded picture, when present.
+    pub icon_image: Option<String>,
+}
+
+impl From<&ServerAccess> for LocatedServer {
+    fn from(access: &ServerAccess) -> Self {
+        let s = access.lite();
+        Self {
+            name: s.name.clone(),
+            display_name: s.display_name.clone(),
+            icon_kind: s.icon_kind,
+            icon_image: s.icon_image.clone(),
+        }
+    }
+}
+
+/// One accessible place. The supplied message preview can also fill the card beneath a message link.
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LocatedRoom {
+    /// A server without a target channel.
+    Server {
+        /// The server this viewer can read.
+        server: LocatedServer,
+    },
+    /// A channel and its controlling server. A sensitive channel opens through its viewing prompt.
+    Channel {
+        /// The server this viewer can read.
+        server: LocatedServer,
+        /// Numeric channel id.
+        channel_id: i64,
+        /// Channel name from the readable destination.
+        channel_name: String,
+        /// The channel requires a viewing choice on the device.
+        sensitive: bool,
+    },
+    /// The other participant in a private conversation.
+    Dm {
+        /// Numeric direct conversation id.
+        dm_id: i64,
+        /// Username of the other participant.
+        username: String,
+    },
+}
+
+impl LocatedRoom {
+    fn channel(c: &ResolvedChannel) -> Self {
+        Self::Channel {
+            server: LocatedServer::from(c.server()),
+            channel_id: c.id(),
+            channel_name: c.name().to_owned(),
+            sensitive: c.sensitive(),
+        }
+    }
+    fn dm(id: i64, users: &[String], viewer: Option<&User>) -> Result<Self, ApiError> {
+        let me = viewer.ok_or_else(not_found)?;
+        let other = users
+            .iter()
+            .find(|name| **name != me.username)
+            .ok_or_else(not_found)?;
+        Ok(Self::Dm {
+            dm_id: id,
+            username: other.clone(),
+        })
+    }
+}
+
+/// Names always come from the resolved destination.
+#[derive(Serialize, ToSchema)]
+pub struct PlaceLocation {
+    /// The server, channel or direct conversation.
+    pub room: LocatedRoom,
+    /// A message preview for a message or thread link. A sensitive channel omits its preview until the caller requests it after consent. For a thread the preview is its root.
+    pub message: Option<MessageLocation>,
+}
+
+async fn lookup(
+    db: &Db,
+    viewer: Option<&User>,
+    proof: &Proof<'_>,
+    address: PlaceAddress,
+) -> Result<PlaceLocation, ApiError> {
+    let (room, message) = match address {
+        PlaceAddress::Server { server } => {
+            let access = resolve_server(db, &server, viewer, proof).await?;
+            (
+                LocatedRoom::Server {
+                    server: LocatedServer::from(&access),
+                },
+                None,
+            )
+        }
+        PlaceAddress::Channel { server, channel_id } => {
+            let ch = resolve_channel(db, channel_id, viewer, proof).await?;
+            if ch.server().name() != server {
+                return Err(not_found());
+            }
+            (LocatedRoom::channel(&ch), None)
+        }
+        PlaceAddress::Dm { dm_id } => {
+            let dm = resolve_dm(db, dm_id, viewer.ok_or_else(not_found)?).await?;
+            (LocatedRoom::dm(dm_id, dm.users(), viewer)?, None)
+        }
+        PlaceAddress::Thread {
+            server,
+            channel_id,
+            root,
+            show_sensitive,
+        } => {
+            let m = resolve_message(db, root, viewer, proof).await?;
+            let ch = m.thread_channel()?;
+            if ch.id() != channel_id || ch.server().name() != server {
+                return Err(not_found());
+            }
+            (
+                LocatedRoom::channel(ch),
+                if !ch.sensitive() || show_sensitive {
+                    Some(location_of(db, m.scope(), None).await?)
+                } else {
+                    None
+                },
+            )
+        }
+        PlaceAddress::Message {
+            place,
+            id,
+            thread_root_id,
+            show_sensitive,
+        } => {
+            let m = resolve_message(db, id, viewer, proof).await?;
+            let scope = m.scope();
+            if scope.thread_root_id() != thread_root_id {
+                return Err(not_found());
+            }
+            let room = match place {
+                LinkRoom::Channel { server, channel_id } => {
+                    let ch = m.channel().ok_or_else(not_found)?;
+                    if ch.id() != channel_id || ch.server().name() != server {
+                        return Err(not_found());
+                    }
+                    LocatedRoom::channel(ch)
+                }
+                LinkRoom::Dm { dm_id } if scope.dm_id() == Some(dm_id) => {
+                    LocatedRoom::dm(dm_id, scope.dm_users().ok_or_else(not_found)?, viewer)?
+                }
+                LinkRoom::Dm { .. } => return Err(not_found()),
+            };
+            let include = !matches!(
+                &room,
+                LocatedRoom::Channel {
+                    sensitive: true,
+                    ..
+                }
+            ) || show_sensitive;
+            (
+                room,
+                if include {
+                    Some(location_of(db, scope, None).await?)
+                } else {
+                    None
+                },
+            )
+        }
+    };
+    Ok(PlaceLocation { room, message })
+}
+
+fn hide_refusal(error: ApiError) -> ApiError {
+    if error.status().is_client_error() {
+        not_found()
+    } else {
+        error
+    }
+}
+
+/// Locate places mentioned in a message
+///
+/// Resolves up to ten destinations for the current account or guest. Each result has the same position
+/// as its input. Unreadable, missing and mismatched places give the same null entry. Instance powers
+/// do not reveal a link a plain member could not read. Shares the message-location batch budget.
+#[utoipa::path(post, path = "/api/v1/places/locations", tag = "Messages", request_body = Vec<PlaceAddress>, responses((status = 200, description = "Readable places, with null for every inaccessible place", body = Vec<Option<PlaceLocation>>), (status = 400, description = "The list exceeds ten places", body = ApiErrorBody), (status = 401, description = "Guest access is disabled", body = ApiErrorBody), (status = 429, description = "Too many lookup batches", body = ApiErrorBody)), security((), ("bearer" = [])))]
+pub(crate) async fn place_locations(
+    State(state): State<AppState>,
+    MaybeAuthed(viewer): MaybeAuthed,
+    headers: HeaderMap,
+    Json(targets): Json<Vec<PlaceAddress>>,
+) -> Result<Json<Vec<Option<PlaceLocation>>>, ApiError> {
+    let db = state.read();
+    let viewer = viewer.as_ref().map(User::plain);
+    require_guest_ok(&db, viewer.as_ref()).await?;
+    if targets.len() > 10 {
+        return Err(ApiError::invalid("Too many places", "places"));
+    }
+    charge_location_batch(&state, viewer.as_ref())?;
+    let proof = Proof::headers(&headers, &state.limits);
+    let mut places = Vec::with_capacity(targets.len());
+    for target in targets {
+        match lookup(&db, viewer.as_ref(), &proof, target).await {
+            Ok(found) => places.push(Some(found)),
+            Err(e) if e.status().is_client_error() => places.push(None),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(Json(places))
+}
+
+/// Locate a readable channel
+///
+/// Returns the channel's own name and its server's name and picture. Missing channels and channels
+/// outside the reader's ordinary membership have identical responses.
+#[utoipa::path(get, path = "/api/v1/channels/{id}/location", tag = "Channels", params(("id" = i64, Path, description = "Channel id")), responses((status = 200, description = "Where the channel is", body = LocatedRoom), (status = 401, description = "Guest access is disabled", body = ApiErrorBody), (status = 404, description = "Missing or unreadable channel", body = ApiErrorBody)), security((), ("bearer" = [])))]
+pub(crate) async fn channel_location(
+    State(state): State<AppState>,
+    MaybeAuthed(viewer): MaybeAuthed,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<LocatedRoom>, ApiError> {
+    let db = state.read();
+    let viewer = viewer.as_ref().map(User::plain);
+    require_guest_ok(&db, viewer.as_ref()).await?;
+    let ch = resolve_channel(
+        &db,
+        id,
+        viewer.as_ref(),
+        &Proof::headers(&headers, &state.limits),
+    )
+    .await
+    .map_err(hide_refusal)?;
+    Ok(Json(LocatedRoom::channel(&ch)))
+}
+
+/// Locate a readable server
+///
+/// Uses the reader's membership or guest access. A private server's display name and picture
+/// are returned only when the reader can open it. Missing and unreadable servers give the same 404.
+#[utoipa::path(get, path = "/api/v1/servers/{name}/location", tag = "Servers", params(("name" = String, Path, description = "Canonical server name")), responses((status = 200, description = "The readable server", body = LocatedRoom), (status = 401, description = "Guest access is disabled", body = ApiErrorBody), (status = 404, description = "Missing or unreadable server", body = ApiErrorBody)), security((), ("bearer" = [])))]
+pub(crate) async fn server_location(
+    State(state): State<AppState>,
+    MaybeAuthed(viewer): MaybeAuthed,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Result<Json<LocatedRoom>, ApiError> {
+    let db = state.read();
+    let viewer = viewer.as_ref().map(User::plain);
+    require_guest_ok(&db, viewer.as_ref()).await?;
+    let access = resolve_server(
+        &db,
+        &name,
+        viewer.as_ref(),
+        &Proof::headers(&headers, &state.limits),
+    )
+    .await
+    .map_err(hide_refusal)?;
+    Ok(Json(LocatedRoom::Server {
+        server: LocatedServer::from(&access),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::test_util::{add_member, each_db_keyed, mem_user};
+    use serde_json::json;
+
+    fn addresses(server: &str, channel: i64, dm: i64, message: i64) -> Vec<PlaceAddress> {
+        serde_json::from_value(json!([
+            {"kind":"server","server":server},
+            {"kind":"channel","server":server,"channel_id":channel},
+            {"kind":"thread","server":server,"channel_id":channel,"root":message},
+            {"kind":"message","place":{"kind":"channel","server":server,"channel_id":channel},"id":message,"show_sensitive":true},
+            {"kind":"dm","dm_id":dm},
+            {"kind":"channel","server":"wrong","channel_id":channel},
+            {"kind":"message","place":{"kind":"dm","dm_id":dm},"id":message},
+            {"kind":"message","place":{"kind":"channel","server":server,"channel_id":channel},"id":message,"thread_root_id":message}
+        ])).expect("places")
+    }
+
+    #[tokio::test]
+    async fn only_members_see_private_names_and_the_requested_room_must_match() {
+        for (state, temp) in each_db_keyed("place_link_locations").await {
+            let db = &state.db;
+            for name in ["alice", "bob", "outsider"] {
+                crate::db::NewUser::plain(name).add(db).await;
+            }
+            sqlx::query("INSERT INTO servers(name,display_name,creator,password_hash,created_at) VALUES('club','The Club','alice','private',0)").execute(db).await.expect("server");
+            add_member(db, "club", "alice", 1, 0, 0).await;
+            add_member(db, "club", "bob", 0, 0, 0).await;
+            let ch:i64=sqlx::query_scalar("INSERT INTO channels(server,name,sensitive,created_at) VALUES('club','plans',1,0) RETURNING id").fetch_one(db).await.expect("channel");
+            let dm: i64 = sqlx::query_scalar(
+                "INSERT INTO dms(user_a,user_b) VALUES('alice','bob') RETURNING id",
+            )
+            .fetch_one(db)
+            .await
+            .expect("dm");
+            let mid:i64=sqlx::query_scalar("INSERT INTO messages(channel_id,author,content,created_at) VALUES($1,'bob','Title from the message',1) RETURNING id").bind(ch).fetch_one(db).await.expect("message");
+            let dmid:i64=sqlx::query_scalar("INSERT INTO messages(dm_id,author,content,created_at) VALUES($1,'bob','Private message',1) RETURNING id").bind(dm).fetch_one(db).await.expect("direct message");
+            for (user, allowed) in [
+                (mem_user("alice", false), true),
+                (mem_user("outsider", true), false),
+            ] {
+                let Json(rows) = place_locations(
+                    State(state.clone()),
+                    MaybeAuthed(Some(user.clone())),
+                    HeaderMap::new(),
+                    Json(addresses("club", ch, dm, mid)),
+                )
+                .await
+                .expect("batch");
+                let shown: Vec<bool> = rows.iter().map(Option::is_some).collect();
+                assert_eq!(
+                    shown,
+                    [
+                        allowed, allowed, allowed, allowed, allowed, false, false, false
+                    ]
+                );
+                if allowed {
+                    assert!(rows[2].as_ref().expect("thread").message.is_none());
+                    let item = rows[3].as_ref().expect("readable message");
+                    assert!(
+                        matches!(&item.room,LocatedRoom::Channel{server,channel_name,sensitive:true,..} if server.display_name=="The Club" && channel_name=="plans")
+                    );
+                    assert_eq!(
+                        item.message.as_ref().expect("preview").content,
+                        "Title from the message"
+                    );
+                    assert!(
+                        matches!(&rows[4].as_ref().expect("DM").room,LocatedRoom::Dm{username,..} if username=="bob")
+                    );
+                } else {
+                    for id in [ch, 999999] {
+                        let err = channel_location(
+                            State(state.clone()),
+                            MaybeAuthed(Some(user.clone())),
+                            HeaderMap::new(),
+                            Path(id),
+                        )
+                        .await
+                        .err()
+                        .expect("denial");
+                        assert_eq!(
+                            (err.status().as_u16(), err.error(), err.reason().is_none()),
+                            (404, "Not found", true)
+                        );
+                    }
+                    for name in ["club", "missing-server"] {
+                        let err = server_location(
+                            State(state.clone()),
+                            MaybeAuthed(Some(user.clone())),
+                            HeaderMap::new(),
+                            Path(name.to_owned()),
+                        )
+                        .await
+                        .err()
+                        .expect("denial");
+                        assert_eq!(
+                            (err.status().as_u16(), err.error(), err.reason().is_none()),
+                            (404, "Not found", true)
+                        );
+                    }
+                }
+                let addr = PlaceAddress::Message {
+                    place: LinkRoom::Dm { dm_id: dm },
+                    id: dmid,
+                    show_sensitive: false,
+                    thread_root_id: None,
+                };
+                let Json(rows) = place_locations(
+                    State(state.clone()),
+                    MaybeAuthed(Some(user)),
+                    HeaderMap::new(),
+                    Json(vec![addr]),
+                )
+                .await
+                .expect("dm");
+                assert_eq!(rows[0].is_some(), allowed);
+            }
+            let denied = vec![0; 11]
+                .into_iter()
+                .map(|_| PlaceAddress::Dm { dm_id: 1 })
+                .collect();
+            assert_eq!(
+                place_locations(
+                    State(state.clone()),
+                    MaybeAuthed(Some(mem_user("alice", false))),
+                    HeaderMap::new(),
+                    Json(denied)
+                )
+                .await
+                .err()
+                .expect("cap")
+                .status()
+                .as_u16(),
+                400
+            );
+            temp.done(state).await;
+        }
+    }
+}

@@ -509,9 +509,11 @@ export const embedActions: Action[] = [
     icon: ExternalLink,
     scope: 'message',
     targets: ['link'],
-    available: ({ target }) => target.kind === 'link',
+    available: ({ target }) => target.kind === 'link' && target.openPlace !== null,
     run: ({ acct, target }) => {
-      if (target.kind === 'link') openMessageLink(acct, target.href, target.label, target.own)
+      if (target.kind !== 'link') return
+      if (target.openPlace) void target.openPlace()
+      else openMessageLink(acct, target.href, target.label, target.own)
     },
   },
   {

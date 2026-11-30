@@ -2869,6 +2869,76 @@
         }
       }
     },
+    "/api/v1/channels/{id}/location": {
+      "get": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Locate a readable channel",
+        "description": "Returns the channel's own name and its server's name and picture. Missing channels and channels\noutside the reader's ordinary membership have identical responses.",
+        "operationId": "channel_location",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the channel is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocatedRoom"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Guest access is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or unreadable channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/channels/{id}/messages": {
       "get": {
         "tags": [
@@ -13449,6 +13519,108 @@
         ]
       }
     },
+    "/api/v1/places/locations": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Locate places mentioned in a message",
+        "description": "Resolves up to ten destinations for the current account or guest. Each result has the same position\nas its input. Unreadable, missing and mismatched places give the same null entry. Instance powers\ndo not reveal a link a plain member could not read. Shares the message-location batch budget.",
+        "operationId": "place_locations",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlaceAddress"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Readable places, with null for every inaccessible place",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/PlaceLocation"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The list exceeds ten places; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Guest access is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many lookup batches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/polls/{id}": {
       "get": {
         "tags": [
@@ -20058,6 +20230,75 @@
           }
         },
         "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/location": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Locate a readable server",
+        "description": "Uses the reader's membership or guest access. A private server's display name and picture\nare returned only when the reader can open it. Missing and unreadable servers give the same 404.",
+        "operationId": "server_location",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Canonical server name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The readable server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocatedRoom"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Guest access is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or unreadable server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
           {
             "bearer": []
           }
@@ -34427,6 +34668,60 @@
           }
         }
       },
+      "LinkRoom": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A server channel.",
+            "required": [
+              "server",
+              "channel_id",
+              "kind"
+            ],
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric channel id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of room that contains the message.",
+                "enum": [
+                  "channel"
+                ]
+              },
+              "server": {
+                "type": "string",
+                "description": "Canonical server name from the destination URL."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A direct conversation.",
+            "required": [
+              "dm_id",
+              "kind"
+            ],
+            "properties": {
+              "dm_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric direct conversation id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of room that contains the message.",
+                "enum": [
+                  "dm"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The place in a hosted message URL. Its claimed room must match the readable message."
+      },
       "LinkStop": {
         "type": "string",
         "description": "Why a link doesn't work for now.",
@@ -34493,6 +34788,126 @@
               918,
               920
             ]
+          }
+        }
+      },
+      "LocatedRoom": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A server without a target channel.",
+            "required": [
+              "server",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "Kind of destination the reader may open.",
+                "enum": [
+                  "server"
+                ]
+              },
+              "server": {
+                "$ref": "#/components/schemas/LocatedServer",
+                "description": "The server this viewer can read."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A channel and its controlling server. A sensitive channel opens through its viewing prompt.",
+            "required": [
+              "server",
+              "channel_id",
+              "channel_name",
+              "sensitive",
+              "kind"
+            ],
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric channel id."
+              },
+              "channel_name": {
+                "type": "string",
+                "description": "Channel name from the readable destination."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of destination the reader may open.",
+                "enum": [
+                  "channel"
+                ]
+              },
+              "sensitive": {
+                "type": "boolean",
+                "description": "The channel requires a viewing choice on the device."
+              },
+              "server": {
+                "$ref": "#/components/schemas/LocatedServer",
+                "description": "The server this viewer can read."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The other participant in a private conversation.",
+            "required": [
+              "dm_id",
+              "username",
+              "kind"
+            ],
+            "properties": {
+              "dm_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric direct conversation id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of destination the reader may open.",
+                "enum": [
+                  "dm"
+                ]
+              },
+              "username": {
+                "type": "string",
+                "description": "Username of the other participant."
+              }
+            }
+          }
+        ],
+        "description": "One accessible place. The supplied message preview can also fill the card beneath a message link."
+      },
+      "LocatedServer": {
+        "type": "object",
+        "description": "The name and picture of a server the viewer may open.",
+        "required": [
+          "name",
+          "display_name",
+          "icon_kind"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Server name as its owner displays it."
+          },
+          "icon_image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id of the server's uploaded picture, when present."
+          },
+          "icon_kind": {
+            "$ref": "#/components/schemas/IconKind",
+            "description": "Fallback icon when no picture is present."
+          },
+          "name": {
+            "type": "string",
+            "description": "Canonical name used in its address."
           }
         }
       },
@@ -36424,6 +36839,157 @@
           "friend_accept"
         ]
       },
+      "PlaceAddress": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A server.",
+            "required": [
+              "server",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "Kind of hosted destination in the URL.",
+                "enum": [
+                  "server"
+                ]
+              },
+              "server": {
+                "type": "string",
+                "description": "Canonical server name from the destination URL."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A channel in the named server.",
+            "required": [
+              "server",
+              "channel_id",
+              "kind"
+            ],
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric channel id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of hosted destination in the URL.",
+                "enum": [
+                  "channel"
+                ]
+              },
+              "server": {
+                "type": "string",
+                "description": "Canonical server name from the destination URL."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A direct conversation the reader participates in.",
+            "required": [
+              "dm_id",
+              "kind"
+            ],
+            "properties": {
+              "dm_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric direct conversation id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of hosted destination in the URL.",
+                "enum": [
+                  "dm"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A thread rooted at the given message.",
+            "required": [
+              "server",
+              "channel_id",
+              "root",
+              "kind"
+            ],
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric channel id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of hosted destination in the URL.",
+                "enum": [
+                  "thread"
+                ]
+              },
+              "root": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Message that started the thread."
+              },
+              "server": {
+                "type": "string",
+                "description": "Canonical server name from the destination URL."
+              },
+              "show_sensitive": {
+                "type": "boolean",
+                "description": "The reader has consented to a preview from this specific sensitive channel."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A message in the named room and, for a reply, in the indicated thread.",
+            "required": [
+              "place",
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric target message id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of hosted destination in the URL.",
+                "enum": [
+                  "message"
+                ]
+              },
+              "place": {
+                "$ref": "#/components/schemas/LinkRoom",
+                "description": "The channel or direct conversation in the URL."
+              },
+              "show_sensitive": {
+                "type": "boolean",
+                "description": "The reader has consented to a preview from this specific sensitive channel."
+              },
+              "thread_root_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Root message id for a thread reply."
+              }
+            }
+          }
+        ],
+        "description": "A hosted place named in a message. Peer-to-peer destinations are resolved on the reader's device."
+      },
       "PlaceFeatures": {
         "type": "object",
         "description": "A place's explicit feature choices, after a change.",
@@ -36437,6 +37003,30 @@
               "$ref": "#/components/schemas/FeatureChoice"
             },
             "description": "The place's explicit choices; a feature not listed follows its default."
+          }
+        }
+      },
+      "PlaceLocation": {
+        "type": "object",
+        "description": "Names always come from the resolved destination.",
+        "required": [
+          "room"
+        ],
+        "properties": {
+          "message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageLocation",
+                "description": "A message preview for a message or thread link. A sensitive channel omits its preview until the caller requests it after consent. For a thread the preview is its root."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "room": {
+            "$ref": "#/components/schemas/LocatedRoom",
+            "description": "The server, channel or direct conversation."
           }
         }
       },

@@ -30,6 +30,7 @@ import {
   linkLook,
   mediaButtonLook,
   pillLook,
+  placeLinkLook,
   placed,
   pollChoiceLook,
   pressableLook,
@@ -171,6 +172,26 @@ type AnchorProps = NativeAnchor & {
   'aria-label'?: string
   className: string
   children: ReactNode
+}
+
+// An inline destination with the same shape in its pending, inaccessible and readable states.
+export function PlaceAnchor({
+  href,
+  title,
+  label,
+  children,
+  ...rest
+}: NativeAnchor & {
+  href?: string
+  title: string
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <a {...rest} href={href} title={title} aria-label={label} className={placeLinkLook}>
+      {children}
+    </a>
+  )
 }
 
 // A link that looks like a `Button` (a download, a page). `as` is the link element (the router's

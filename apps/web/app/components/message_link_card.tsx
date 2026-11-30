@@ -2,11 +2,13 @@
 import { routeInstanceLink } from '../lib/client/instance_links'
 import { useAccount } from '../lib/client/react'
 import { createContext, useContext, useEffect, useState } from 'react'
-import { type ViewingTarget } from '../lib/viewing'
+import { channelTarget, type ViewingTarget } from '../lib/viewing'
+import { usePlaceAnswer } from './place_links'
 import { ChartColumn, CornerDownRight, Forward, Phone, Pin } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useForwardAccess } from '../lib/forward_access'
 import { cardLabel } from '../lib/message_links'
+import type { RChatState } from '../lib/store_types'
 import type { ForwardRef, MessageLocation } from '../lib/types'
 import { messagePath, type MessageTarget } from '../lib/view'
 import { MessageTime } from './timestamp'
@@ -57,42 +59,56 @@ export function WidgetMessageLinkCard({
 export function MessageLinkCard({ link }: { link: MessageTarget }) {
   const ownerSession = useAccount()
   const { id } = link
-  const card = useStore(s => s.linkCards[id])
+  const located = usePlaceAnswer(link)
+  const cached = useStore(s => s.linkCards[id])
+  const card = located ? located.location?.message : cached
   ownerSession.viewing.useViewing(s => s.revision)
   const target = link.place
+  const room = located?.location?.room
+  const targetIn = (s: RChatState) =>
+    room?.kind === 'channel'
+      ? channelTarget(
+          s.me?.username ?? null,
+          'instance',
+          room.server.name,
+          { id: room.channel_id, name: room.channel_name, sensitive: room.sensitive },
+          ownerSession.conn
+        )
+      : target.kind === 'channel'
+        ? ownerSession.viewing.instanceTarget(s, target.server, target.channelId)
+        : null
   const access = useStore(s => {
     if (target.kind === 'dm') return 'open'
-    const t = ownerSession.viewing.instanceTarget(s, target.server, target.channelId)
-    return t ? (ownerSession.viewing.canView(t) ? 'open' : 'hidden') : 'unknown'
+    const viewing = targetIn(s)
+    return !viewing ? 'unknown' : ownerSession.viewing.canView(viewing) ? 'open' : 'hidden'
   })
   const allowed = access === 'open'
   const sourceVisible = useStore(s => {
     if (!card || card.dm_id !== null) return true
+    if (located) return allowed
     const t =
       card.server && ownerSession.viewing.instanceTarget(s, card.server, card.channel_id ?? -1)
     return !!t && !!ownerSession.viewing.canView(t)
   })
-  const known = useStore(s => id in s.linkCards)
+  const cachedKnown = useStore(s => id in s.linkCards)
+  const known = located ? located.location !== undefined : cachedKnown
   const forward = useForwardAccess(card, {
     server: card?.server ?? undefined,
     active: allowed && sourceVisible,
   })
   const resolveLinkCard = useStore(s => s.resolveLinkCard)
   useEffect(() => {
+    if (located) return
     if (target.kind === 'channel' && access === 'unknown')
       void ownerSession.store
         .getState()
         .discoverChannels(target.server)
         .catch(() => {})
     if (allowed && !known) resolveLinkCard(id, target)
-  }, [ownerSession, id, known, resolveLinkCard, target, access, allowed])
-  if (access === 'hidden' && target.kind === 'channel' && (!known || card)) {
-    const channel = ownerSession.viewing.instanceTarget(
-      ownerSession.store.getState(),
-      target.server,
-      target.channelId
-    )
-    return channel && <RevealChannelPreview target={channel} />
+  }, [ownerSession, id, known, resolveLinkCard, target, access, allowed, located])
+  if (access === 'hidden' && (located ? room : !known || card)) {
+    const viewing = targetIn(ownerSession.store.getState())
+    return viewing && <RevealChannelPreview target={viewing} />
   }
   return allowed && sourceVisible && card ? (
     <LinkCard

@@ -75,7 +75,13 @@ import {
   remoteKey,
 } from '../lib/invite'
 import { postedUrl, spoileredUrls } from '../lib/embed_links'
-import { findMessageLinks, parseMessageLink } from '../lib/message_links'
+import {
+  findMessageLinks,
+  findPlaceLinks,
+  remarkPlaceLinks,
+  parsePlaceLink,
+} from '../lib/message_links'
+import { InlinePlaceLink, PlaceLinkScope } from './place_links'
 import {
   previewPath,
   useLinkedSrc,
@@ -517,7 +523,17 @@ const components: Components = {
   img: ({ src, alt }) => (
     <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />
   ),
-  a: ({ node, ...props }) => <MessageLink {...props} />,
+  a: ({ node, ...props }) => {
+    const { 'data-place-index': index, ...anchor } = props as typeof props & {
+      'data-place-index'?: string
+    }
+    const fallback = <MessageLink {...anchor} />
+    return index === undefined ? (
+      fallback
+    ) : (
+      <InlinePlaceLink index={Number(index)} fallback={fallback} />
+    )
+  },
   p: ({ node, ...props }) => <p {...props} className="md-p" />,
   ul: ({ node, ...props }) => <ul {...props} className="md-list list-disc" />,
   ol: ({ node, ...props }) => <ol {...props} className="md-list list-decimal" />,
@@ -1533,20 +1549,6 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   const mask = useMask(own)
   const card = useCardText()
   // P2P conversations show no previews: they would ask the instance about what was said.
-  const plugins = useMemo(
-    () => [
-      remarkGfm,
-      remarkSpoiler,
-      remarkStamps,
-      remarkMention(
-        new Set(known ? known.split('\n') : []),
-        new Map(pills ? pills.split('\n').map(line => line.split('\t') as [string, string]) : [])
-      ),
-      ...(edited ? [remarkEdited(edited)] : []),
-      remarkMask(mask),
-    ],
-    [known, pills, edited, mask]
-  )
   const source = useMemo(() => markSpoilers(content), [content])
   const hidden = useMemo(() => spoileredUrls(content), [content])
   const account = useAccount()
@@ -1558,11 +1560,37 @@ export const MarkdownMessage = memo(function MarkdownMessage({
     () => (widget ? [location.origin] : localOrigins(conn, publicUrl)),
     [widget, conn, conn.origin, publicUrl]
   )
+  const placeLinks = useMemo(
+    () => (widget ? [] : findPlaceLinks(content, local)),
+    [widget, content, local]
+  )
+  const plugins = useMemo(
+    () => [
+      remarkGfm,
+      remarkSpoiler,
+      remarkPlaceLinks(placeLinks),
+      remarkStamps,
+      remarkMention(
+        new Set(known ? known.split('\n') : []),
+        new Map(pills ? pills.split('\n').map(line => line.split('\t') as [string, string]) : [])
+      ),
+      ...(edited ? [remarkEdited(edited)] : []),
+      remarkMask(mask),
+    ],
+    [known, pills, edited, mask, placeLinks]
+  )
   const invites = useMemo(() => {
     const found = local.flatMap(origin => findInvites(content, origin))
     return found.filter((i, at) => found.findIndex(o => sameInvite(o, i)) === at).slice(0, 3)
   }, [content, local])
-  const messageLinks = useMemo(() => findMessageLinks(content, local), [content, local])
+  const messageLinks = useMemo(() => {
+    const cards = findMessageLinks(content, local)
+    return widget
+      ? cards
+      : cards.filter(c =>
+          placeLinks.some(({ target }) => target.kind === 'message' && target.id === c.id)
+        )
+  }, [content, local, widget, placeLinks])
   const remotes = useMemo(
     () => findRemoteInvites(content, local, origin => remoteAllowed(origin, conn.origin)),
     [content, local, conn.origin]
@@ -1580,7 +1608,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         if (e.banner_removed && (e.media_kind || e.video)) return false
         if (hidden.includes(e.url)) return false
         if (local.some(origin => parseInvite(e.url, origin) !== null)) return false
-        if (parseMessageLink(e.url, local)) return false
+        if (parsePlaceLink(e.url, local)) return false
         const remote = parseInviteAt(e.url, 'http://invalid')
         return !(remote && remoteOk[remoteKey(remote)])
       }),
@@ -1589,137 +1617,139 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   const pictureOnly = previews && chat.fetches && !edited && pictureLinkOnly(content, links)
   return (
     <OwnLinks.Provider value={own}>
-      <div className="min-w-0 text-message break-words">
-        {!editor && !widget && <PeerCodeButton text={content} peer={!chat.fetches} />}
-        {editor ??
-          (content.trim() !== '' && !pictureOnly ? (
-            <MaskPlain>
-              <MaskedWords>
-                <SpoilerPieces>
-                  <PlainLinks.Provider value={plainLinks}>
-                    <ReactMarkdown
-                      urlTransform={messageUrl}
-                      remarkPlugins={plugins}
-                      components={components}
-                    >
-                      {source}
-                    </ReactMarkdown>
-                  </PlainLinks.Provider>
-                </SpoilerPieces>
-              </MaskedWords>
-            </MaskPlain>
-          ) : (
-            edited && (
-              <p className="md-p">
-                <EditedMark at={edited} />
-              </p>
-            )
-          ))}
-        {message.embeds_hidden && mineCards && !widget && (
-          <p className="msg-part text-xs text-on-surface-variant">
-            Embeds removed.{' '}
-            <LinkButton
-              disabled={!canRestorePreviews}
-              label="Show Embeds"
-              onClick={() => chat.setPreviewsHidden(message, false, event)}
-            >
-              Show
-            </LinkButton>
-          </p>
-        )}
-        {media !== null && (
-          <div className="group/att relative w-fit max-w-full">
-            {!media.removed && attachmentsOff(media) ? (
-              <Row as="p" gap="xs" text="xs" ink="muted" look="msg-part italic">
-                <Ban size={12} className="shrink-0" />
-                {attachmentsOff(media)}
-              </Row>
-            ) : media.kind === 'p2p' && !media.removed ? (
-              <P2pFile media={media} messageId={message.id} remove={remove} />
+      <PlaceLinkScope links={placeLinks} fetches={chat.fetches}>
+        <div className="min-w-0 text-message break-words">
+          {!editor && !widget && <PeerCodeButton text={content} peer={!chat.fetches} />}
+          {editor ??
+            (content.trim() !== '' && !pictureOnly ? (
+              <MaskPlain>
+                <MaskedWords>
+                  <SpoilerPieces>
+                    <PlainLinks.Provider value={plainLinks}>
+                      <ReactMarkdown
+                        urlTransform={messageUrl}
+                        remarkPlugins={plugins}
+                        components={components}
+                      >
+                        {source}
+                      </ReactMarkdown>
+                    </PlainLinks.Provider>
+                  </SpoilerPieces>
+                </MaskedWords>
+              </MaskPlain>
             ) : (
-              <MediaAttachment
-                media={media}
-                own={own}
-                postedAt={message.created_at}
-                remove={remove}
-                messageId={message.id}
-              />
-            )}
-            {remove && (
-              <IconButton
-                icon={X}
-                label="Remove attachment"
-                tone="danger"
-                size="xs"
-                onClick={remove}
-                place="absolute -top-1.5 -right-1.5 opacity-0 group-focus-within/att:opacity-100 group-hover/att:opacity-100 group-has-[[data-video-attachment]]/att:hidden max-md:opacity-100"
-              />
-            )}
-          </div>
-        )}
-        {cardsOf(message).length > 0 && (
-          <RichEmbeds
-            embeds={cardsOf(message)}
-            remove={takesCards ? i => chat.removeEmbed(message, i, event) : undefined}
-            menu={(i, remove) => {
-              const url = safeLink(cardsOf(message)[i]?.url)
-              if (!remove && !url) return null
-              return (x, y) =>
-                openActionMenu(
-                  x,
-                  y,
-                  {
-                    kind: 'rich_embed',
-                    url,
-                    remove,
-                  },
-                  undefined,
-                  account
-                )
-            }}
-            text={card.text}
-            line={card.line}
-            link={(href, className, children) => (
-              <MessageLink href={href} className={className}>
-                {children}
-              </MessageLink>
-            )}
-          />
-        )}
-        {!plainLinks &&
-          chat.fetches &&
-          messageLinks.map(l =>
-            widgetCards ? (
-              <WidgetMessageLinkCard key={l.id} link={l} card={widgetCards.get(l.id)} />
-            ) : (
-              <MessageLinkCard key={l.id} link={l} />
-            )
+              edited && (
+                <p className="md-p">
+                  <EditedMark at={edited} />
+                </p>
+              )
+            ))}
+          {message.embeds_hidden && mineCards && !widget && (
+            <p className="msg-part text-xs text-on-surface-variant">
+              Embeds removed.{' '}
+              <LinkButton
+                disabled={!canRestorePreviews}
+                label="Show Embeds"
+                onClick={() => chat.setPreviewsHidden(message, false, event)}
+              >
+                Show
+              </LinkButton>
+            </p>
           )}
-        {!plainLinks &&
-          chat.fetches &&
-          !widget &&
-          invites.map(i => (
-            <InviteCard
-              key={i.code ?? i.server}
-              variant="embed"
-              server={i.server}
-              password={i.password}
-              code={i.code ?? null}
+          {media !== null && (
+            <div className="group/att relative w-fit max-w-full">
+              {!media.removed && attachmentsOff(media) ? (
+                <Row as="p" gap="xs" text="xs" ink="muted" look="msg-part italic">
+                  <Ban size={12} className="shrink-0" />
+                  {attachmentsOff(media)}
+                </Row>
+              ) : media.kind === 'p2p' && !media.removed ? (
+                <P2pFile media={media} messageId={message.id} remove={remove} />
+              ) : (
+                <MediaAttachment
+                  media={media}
+                  own={own}
+                  postedAt={message.created_at}
+                  remove={remove}
+                  messageId={message.id}
+                />
+              )}
+              {remove && (
+                <IconButton
+                  icon={X}
+                  label="Remove attachment"
+                  tone="danger"
+                  size="xs"
+                  onClick={remove}
+                  place="absolute -top-1.5 -right-1.5 opacity-0 group-focus-within/att:opacity-100 group-hover/att:opacity-100 group-has-[[data-video-attachment]]/att:hidden max-md:opacity-100"
+                />
+              )}
+            </div>
+          )}
+          {cardsOf(message).length > 0 && (
+            <RichEmbeds
+              embeds={cardsOf(message)}
+              remove={takesCards ? i => chat.removeEmbed(message, i, event) : undefined}
+              menu={(i, remove) => {
+                const url = safeLink(cardsOf(message)[i]?.url)
+                if (!remove && !url) return null
+                return (x, y) =>
+                  openActionMenu(
+                    x,
+                    y,
+                    {
+                      kind: 'rich_embed',
+                      url,
+                      remove,
+                    },
+                    undefined,
+                    account
+                  )
+              }}
+              text={card.text}
+              line={card.line}
+              link={(href, className, children) => (
+                <MessageLink href={href} className={className}>
+                  {children}
+                </MessageLink>
+              )}
             />
-          ))}
-        {previews &&
-          chat.fetches &&
-          !widget &&
-          remotes.map(i => (
-            <RemoteInviteCard key={remoteKey(i)} invite={i} onResolved={onResolved} />
-          ))}
-        {previews &&
-          chat.fetches &&
-          links.map(e => (
-            <EmbedCard key={e.ord} embed={e} message={message} canDelete={canDelete} />
-          ))}
-        {previews && hidden.slice(0, 3).map(url => <SpoilerLinkCard key={url} url={url} />)}
-      </div>
+          )}
+          {!plainLinks &&
+            chat.fetches &&
+            messageLinks.map(l =>
+              widgetCards ? (
+                <WidgetMessageLinkCard key={l.id} link={l} card={widgetCards.get(l.id)} />
+              ) : (
+                <MessageLinkCard key={l.id} link={l} />
+              )
+            )}
+          {!plainLinks &&
+            chat.fetches &&
+            !widget &&
+            invites.map(i => (
+              <InviteCard
+                key={i.code ?? i.server}
+                variant="embed"
+                server={i.server}
+                password={i.password}
+                code={i.code ?? null}
+              />
+            ))}
+          {previews &&
+            chat.fetches &&
+            !widget &&
+            remotes.map(i => (
+              <RemoteInviteCard key={remoteKey(i)} invite={i} onResolved={onResolved} />
+            ))}
+          {previews &&
+            chat.fetches &&
+            links.map(e => (
+              <EmbedCard key={e.ord} embed={e} message={message} canDelete={canDelete} />
+            ))}
+          {previews && hidden.slice(0, 3).map(url => <SpoilerLinkCard key={url} url={url} />)}
+        </div>
+      </PlaceLinkScope>
     </OwnLinks.Provider>
   )
 })

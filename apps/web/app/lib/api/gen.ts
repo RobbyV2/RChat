@@ -1117,6 +1117,15 @@ export interface Link {
   url: string
 }
 
+export type LinkRoom = {
+  channel_id: number
+  kind: 'channel'
+  server: string
+} & { dm_id?: never } | {
+  dm_id: number
+  kind: 'dm'
+} & { channel_id?: never; server?: never }
+
 export type LinkStop = 'maker_left' | 'maker_cant_invite'
 
 export interface LinkedProvider {
@@ -1129,6 +1138,28 @@ export interface LinkedProvider {
 export interface LocateBatchReq {
   expected?: Record<string, string>
   ids: number[]
+}
+
+export type LocatedRoom = {
+  kind: 'server'
+  server: LocatedServer
+} & { channel_id?: never; channel_name?: never; dm_id?: never; sensitive?: never; username?: never } | {
+  channel_id: number
+  channel_name: string
+  kind: 'channel'
+  sensitive: boolean
+  server: LocatedServer
+} & { dm_id?: never; username?: never } | {
+  dm_id: number
+  kind: 'dm'
+  username: string
+} & { channel_id?: never; channel_name?: never; sensitive?: never; server?: never }
+
+export interface LocatedServer {
+  display_name: string
+  icon_image: string | null
+  icon_kind: IconKind
+  name: string
 }
 
 export type LocationResult = MessagePlace & { author?: never; content?: never; created_at?: never; forward?: never; forwarded?: never; has_media?: never; id?: never; kind?: never } | MessageLocation & { shown?: never }
@@ -1505,8 +1536,37 @@ export interface Ping {
 
 export type PingKind = 'mention' | 'reply' | 'reaction' | 'friend_request' | 'friend_accept'
 
+export type PlaceAddress = {
+  kind: 'server'
+  server: string
+} & { channel_id?: never; dm_id?: never; id?: never; place?: never; root?: never; show_sensitive?: never; thread_root_id?: never } | {
+  channel_id: number
+  kind: 'channel'
+  server: string
+} & { dm_id?: never; id?: never; place?: never; root?: never; show_sensitive?: never; thread_root_id?: never } | {
+  dm_id: number
+  kind: 'dm'
+} & { channel_id?: never; id?: never; place?: never; root?: never; server?: never; show_sensitive?: never; thread_root_id?: never } | {
+  channel_id: number
+  kind: 'thread'
+  root: number
+  server: string
+  show_sensitive?: boolean
+} & { dm_id?: never; id?: never; place?: never; thread_root_id?: never } | {
+  id: number
+  kind: 'message'
+  place: LinkRoom
+  show_sensitive?: boolean
+  thread_root_id?: number | null
+} & { channel_id?: never; dm_id?: never; root?: never; server?: never }
+
 export interface PlaceFeatures {
   features: FeatureChoice[]
+}
+
+export interface PlaceLocation {
+  message: MessageLocation | null
+  room: LocatedRoom
 }
 
 export interface Poll {
@@ -3403,9 +3463,12 @@ export interface Decoded {
   Level: Level
   Limits: Limits
   Link: Link
+  LinkRoom: LinkRoom
   LinkStop: LinkStop
   LinkedProvider: LinkedProvider
   LocateBatchReq: LocateBatchReq
+  LocatedRoom: LocatedRoom
+  LocatedServer: LocatedServer
   LocationResult: LocationResult
   LoginReq: LoginReq
   LogoutForm: LogoutForm
@@ -3462,7 +3525,9 @@ export interface Decoded {
   PhraseRemoved: PhraseRemoved
   Ping: Ping
   PingKind: PingKind
+  PlaceAddress: PlaceAddress
   PlaceFeatures: PlaceFeatures
+  PlaceLocation: PlaceLocation
   Poll: Poll
   PollKind: PollKind
   PollOption: PollOption
@@ -3816,9 +3881,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
   Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),
+  LinkRoom: ref((): Schema<LinkRoom> => union(obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') })) as Schema<LinkRoom>),
   LinkStop: ref((): Schema<LinkStop> => choice('maker_left', 'maker_cant_invite') as Schema<LinkStop>),
   LinkedProvider: ref((): Schema<LinkedProvider> => obj({ can_unlink: bool, linked_at: int(), name: str(), provider: str() }) as Schema<LinkedProvider>),
   LocateBatchReq: ref((): Schema<LocateBatchReq> => obj({ expected: opt(record(str())), ids: arr(int()) }) as Schema<LocateBatchReq>),
+  LocatedRoom: ref((): Schema<LocatedRoom> => union(obj({ kind: choice('server'), server: ref(() => decode.LocatedServer) }), obj({ channel_id: int(), channel_name: str(), kind: choice('channel'), sensitive: bool, server: ref(() => decode.LocatedServer) }), obj({ dm_id: int(), kind: choice('dm'), username: str() })) as Schema<LocatedRoom>),
+  LocatedServer: ref((): Schema<LocatedServer> => obj({ display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<LocatedServer>),
   LocationResult: ref((): Schema<LocationResult> => union(ref(() => decode.MessagePlace), ref(() => decode.MessageLocation)) as Schema<LocationResult>),
   LoginReq: ref((): Schema<LoginReq> => obj({ password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<LoginReq>),
   LogoutForm: ref((): Schema<LogoutForm> => obj({ logout_token: str() }) as Schema<LogoutForm>),
@@ -3875,7 +3943,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PhraseRemoved: ref((): Schema<PhraseRemoved> => obj({ removed: bool }) as Schema<PhraseRemoved>),
   Ping: ref((): Schema<Ping> => obj({ actor: ref(() => decode.UserRef), created_at: int(), emoji: orNull(str()), excerpt: str(), id: int(), kind: ref(() => decode.PingKind), message_id: int(), scope: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<Ping>),
   PingKind: ref((): Schema<PingKind> => choice('mention', 'reply', 'reaction', 'friend_request', 'friend_accept') as Schema<PingKind>),
+  PlaceAddress: ref((): Schema<PlaceAddress> => union(obj({ kind: choice('server'), server: str() }), obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') }), obj({ channel_id: int(), kind: choice('thread'), root: int(), server: str(), show_sensitive: opt(bool) }), obj({ id: int(), kind: choice('message'), place: ref(() => decode.LinkRoom), show_sensitive: opt(bool), thread_root_id: opt(nullable(int())) })) as Schema<PlaceAddress>),
   PlaceFeatures: ref((): Schema<PlaceFeatures> => obj({ features: arr(ref(() => decode.FeatureChoice)) }) as Schema<PlaceFeatures>),
+  PlaceLocation: ref((): Schema<PlaceLocation> => obj({ message: orNull(ref(() => decode.MessageLocation)), room: ref(() => decode.LocatedRoom) }) as Schema<PlaceLocation>),
   Poll: ref((): Schema<Poll> => obj({ allow_add: bool, allow_change: bool, anonymous: bool, closed: bool, closes_at: orNull(int()), kind: ref(() => decode.PollKind), max_choices: int(), min_choices: int(), mine: orNull(arr(int())), options: arr(ref(() => decode.PollOption)), question: str(), results: orNull(ref(() => decode.PollResults)), scale: orNull(int()), show_results: ref(() => decode.ShowResults), snapshot: opt(bool), voters: int() }) as Schema<Poll>),
   PollKind: ref((): Schema<PollKind> => choice('single', 'multiple', 'ranked', 'rating', 'yes_no') as Schema<PollKind>),
   PollOption: ref((): Schema<PollOption> => obj({ emoji: orNull(str()), id: int(), text: str() }) as Schema<PollOption>),
@@ -4199,6 +4269,7 @@ export const ops = {
   card: op<{ username: string }, { server?: string | null }, never, UserCard, false>({ method: 'GET', path: '/users/{username}/card', ok: ref(() => decode.UserCard), paged: false }),
   challenge: op<never, never, ChallengeReq, Challenge, false>({ method: 'POST', path: '/auth/recovery/challenge', ok: ref(() => decode.Challenge), paged: false }),
   change_password: op<never, never, PasswordChange, OkResp, false>({ method: 'POST', path: '/me/password', ok: ref(() => decode.OkResp), paged: false }),
+  channel_location: op<{ id: number }, never, never, LocatedRoom, false>({ method: 'GET', path: '/channels/{id}/location', ok: ref(() => decode.LocatedRoom), paged: false }),
   channel_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/channels/{id}/messages', ok: arr(ref(() => decode.Message)), paged: false }),
   channel_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/channels/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
   channel_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/channels/{id}/threads', ok: arr(ref(() => decode.ThreadItem)), paged: true }),
@@ -4346,6 +4417,7 @@ export const ops = {
   pause: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/pause-guest', ok: ref(() => decode.OkResp), paged: false }),
   pause_invites: op<{ name: string }, never, PauseInvites, JoinPause, false>({ method: 'PUT', path: '/servers/{name}/invites/pause', ok: ref(() => decode.JoinPause), paged: false }),
   pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
+  place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),
   put_backup: op<{ ik: string }, { version: number }, Blob, BackupEntry, false>({ method: 'PUT', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.BackupEntry), paged: false }),
@@ -4392,6 +4464,7 @@ export const ops = {
   send_thread_message: op<{ id: number }, never, SendReq, Message, false>({ method: 'POST', path: '/messages/{id}/thread', ok: ref(() => decode.Message), paged: false }),
   server_available: op<{ name: string }, never, never, ServerAvailable, false>({ method: 'GET', path: '/servers/{name}/available', ok: ref(() => decode.ServerAvailable), paged: false }),
   server_guest_access: op<{ name: string }, never, GuestAccessReq, GuestGrant, false>({ method: 'POST', path: '/servers/{name}/guest_access', ok: ref(() => decode.GuestGrant), paged: false }),
+  server_location: op<{ name: string }, never, never, LocatedRoom, false>({ method: 'GET', path: '/servers/{name}/location', ok: ref(() => decode.LocatedRoom), paged: false }),
   server_open: op<{ name: string }, never, never, Open, false>({ method: 'GET', path: '/servers/{name}/reports/open', ok: ref(() => decode.Open), paged: false }),
   set_admin_perms: op<{ name: string; username: string }, never, PermsReq, OkResp, false>({ method: 'PATCH', path: '/servers/{name}/admins/{username}/perms', ok: ref(() => decode.OkResp), paged: false }),
   set_category_perm: op<{ id: number }, never, CategoryPermSet, OkResp, false>({ method: 'PUT', path: '/categories/{id}/perms', ok: ref(() => decode.OkResp), paged: false }),
