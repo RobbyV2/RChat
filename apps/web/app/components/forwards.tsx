@@ -8,7 +8,15 @@ import { Covered } from './covered'
 import { asAccount, pictured } from '../lib/people'
 import { labelWith, personName, serverCalled, notAName, unnamed } from '../lib/names'
 import { Name, useNameLabels } from './name'
-import type { ForwardSource } from '../lib/forward'
+import {
+  activeForward,
+  clipMessage,
+  type ForwardClip,
+  type ForwardSource,
+  type LinkClip,
+} from '../lib/forward'
+import { parsePlaceLink, type PlaceTarget } from '../lib/message_links'
+import { InlinePlaceLink, PlaceLinkScope, usePlaceAnswer } from './place_links'
 import type { AccountSession } from '../lib/client/session'
 
 import { useAccount, useStoreApi } from '../lib/client/react'
@@ -23,10 +31,10 @@ import {
   MapPin,
   SendHorizontal,
 } from 'lucide-react'
-import { useMask, useStore } from '../lib/store'
+import { errorText, useMask, useStore } from '../lib/store'
 import { clipAllowed, clipSourceNames, sourceAccess } from '../lib/forward_viewing'
 import { useForwardAccess, useLocated } from '../lib/forward_access'
-import { locateFailed, locateOnce } from '../lib/forward_locate'
+import { locateFailed, locateOnce, locatedNow } from '../lib/forward_locate'
 import { forwardPending, forwardSourceDefault, shownSource } from '../lib/forward'
 import {
   PENDING,
@@ -92,10 +100,9 @@ function usePeerSource(account: AccountSession, source?: ForwardSource) {
   useSyncExternalStore(app?.useP2p.subscribe ?? noSubscription, servers, servers)
 }
 
-export const useForwardClip = () => {
+function useReadableForward(clip: ForwardClip | null) {
   const ownerSession = useAccount()
   ownerSession.viewing.useViewing(s => s.revision)
-  const clip = useStore(s => s.forwardClip)
   usePeerSource(ownerSession, clip?.source)
   usePeerSource(ownerSession, clip?.quoted)
   const allowed = useStore(s => !!clip && clipAllowed(s, clip, ownerSession))
@@ -110,9 +117,31 @@ export const useForwardClip = () => {
           .getState()
           .discoverChannels(origin.server)
           .catch(() => {})
+    const origin = clip?.source
+    if (
+      clip &&
+      origin?.kind === 'channel' &&
+      !origin.server &&
+      sourceAccess(ownerSession.store.getState(), origin, undefined, ownerSession) === 'unknown'
+    ) {
+      void locateOnce(ownerSession, clip.id)
+        .then(() => {
+          const state = ownerSession.store.getState()
+          const found = locatedNow(ownerSession, clip.id)
+          if (
+            clipMessage(state.forwardClip) === clip &&
+            found?.kind === 'channel' &&
+            found.id === origin.id
+          )
+            return state.discoverChannels(found.server)
+        })
+        .catch(() => {})
+    }
   }, [ownerSession, clip, allowed])
   return allowed ? clip : null
 }
+
+export const useForwardClip = () => useReadableForward(useStore(s => activeForward(s.forwardClip)))
 
 const SHOW_SOURCE = "Show where it's from"
 
@@ -125,10 +154,73 @@ const useOwnSource = (account: AccountSession, source?: ForwardSource) => {
   return !!st && ownsP2pServer(st.servers[source.room], st.me)
 }
 
+function ForwardLinkAction({ target, forward }: { target: PlaceTarget; forward: () => void }) {
+  const answer = usePlaceAnswer(target)
+  return answer?.label ? (
+    <Button variant="text" onClick={forward}>
+      Forward
+    </Button>
+  ) : null
+}
+
+export function LinkClipBar({
+  clip,
+  insert,
+  forwardHere = false,
+}: {
+  clip: LinkClip
+  insert: (href: string) => boolean
+  forwardHere?: boolean
+}) {
+  const account = useAccount()
+  const message = useReadableForward(clip.message ?? null)
+  const href = account.shareOrigin + clip.path
+  const links = useMemo(() => {
+    const target = parsePlaceLink(href, [account.shareOrigin])
+    return target ? [{ href, target }] : []
+  }, [account, href])
+  const state = account.store.getState
+  return (
+    <PlaceLinkScope links={links} fetches>
+      <ComposerBar
+        wrapActions
+        closeLabel="Discard copied link"
+        onClose={() => state().clearForward()}
+        actions={
+          <>
+            {forwardHere && message && links[0] && (
+              <ForwardLinkAction
+                target={links[0].target}
+                forward={() => state().forwardCopiedLink()}
+              />
+            )}
+            <Button variant="filled" onClick={() => insert(href)}>
+              Insert
+            </Button>
+          </>
+        }
+      >
+        <Row as="span" gap="sm" data-link-clip>
+          <span className="shrink-0">Link to</span>
+          <InlinePlaceLink index={0} fallback="place" />
+        </Row>
+      </ComposerBar>
+    </PlaceLinkScope>
+  )
+}
+
 // The bar above a composer while the forward clipboard has a message. Send forwards it here. X
 // clears the clipboard. The switch says whether the copy names where it's from.
 // `sent` runs once a copy went out at once.
-export function ForwardBar({ list, sent }: { list: ComposerList; sent?: () => void }) {
+export function ForwardBar({
+  list,
+  sent,
+  insert,
+}: {
+  list: ComposerList
+  sent?: () => void
+  insert?: (href: string) => boolean
+}) {
   const account = useAccount()
   const store = useStoreApi()
   const clip = useForwardClip()
@@ -161,7 +253,7 @@ export function ForwardBar({ list, sent }: { list: ComposerList; sent?: () => vo
   const [, retried] = useReducer((n: number) => n + 1, 0)
   const ownSource = useOwnSource(account, clip?.source)
   const { label: instance } = useInstanceLabel()
-  if (!clip || !to) return null
+  if (!clip) return null
   const own = !clip.p2p && clip.author !== null && clip.author.username === me
   const show = fallback === null ? null : (chosen ?? fallback)
   const known = !hosted || located !== undefined
@@ -176,6 +268,23 @@ export function ForwardBar({ list, sent }: { list: ComposerList; sent?: () => vo
         if (out) sent?.()
       })
     )
+  const insertLink = async () => {
+    if (!insert) return
+    try {
+      const path = await store.getState().forwardLinkPath(clip)
+      if (store.getState().forwardClip !== clip) return
+      if (!path) {
+        store.getState().showToast("Can't open this message")
+        return
+      }
+      if (insert(account.shareOrigin + path)) {
+        const identity = clip.source && 'identity' in clip.source ? clip.source.identity : undefined
+        store.getState().copyPlaceClip(path, clip, identity)
+      }
+    } catch (error) {
+      if (store.getState().forwardClip === clip) store.getState().setError(errorText(error))
+    }
+  }
   const send = () =>
     onInstance && clip.p2p
       ? store.getState().askConfirm({
@@ -189,6 +298,7 @@ export function ForwardBar({ list, sent }: { list: ComposerList; sent?: () => vo
       : go(show)
   return (
     <ComposerBar
+      wrapActions
       onClose={clearForward}
       closeLabel="Discard forward"
       actions={
@@ -206,24 +316,31 @@ export function ForwardBar({ list, sent }: { list: ComposerList; sent?: () => vo
               <span className="@max-sm:hidden">{SHOW_SOURCE}</span>
             </Chip>
           )}
-          <Button
-            variant="filled"
-            icon={SendHorizontal}
-            title={
-              blocked
-                ? 'This channel only accepts text'
-                : pollBlocked
-                  ? notAName(pollBlocked)
-                  : waiting
-                    ? "Checking where it's from"
-                    : 'Forward here'
-            }
-            disabled={busy || blocked || pollBlocked !== null || waiting}
-            onClick={send}
-            place="shrink-0"
-          >
-            Send
-          </Button>
+          {insert && (
+            <Button variant="text" onClick={() => void insertLink()}>
+              Insert link
+            </Button>
+          )}
+          {to && (
+            <Button
+              variant="filled"
+              icon={SendHorizontal}
+              title={
+                blocked
+                  ? 'This channel only accepts text'
+                  : pollBlocked
+                    ? notAName(pollBlocked)
+                    : waiting
+                      ? "Checking where it's from"
+                      : 'Forward here'
+              }
+              disabled={busy || blocked || pollBlocked !== null || waiting}
+              onClick={send}
+              place="shrink-0"
+            >
+              Send
+            </Button>
+          )}
         </>
       }
     >

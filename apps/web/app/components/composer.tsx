@@ -14,7 +14,8 @@ import {
 import { Button, IconButton } from './controls'
 import { PeerCodeButton } from './p2p/peer_code_button'
 import { useActorSuffix, usePlaceActor } from './view_actor'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { insertPlace } from '../lib/insert_place'
 import { ChartColumn, Clock, ShieldAlert } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useAccount } from '../lib/client/react'
@@ -26,7 +27,8 @@ import { SITE_FILTER_NOTE } from '../lib/home'
 import { useHome } from '../lib/home_store'
 import { ReplyBar } from './replies'
 import { ComposerGate, useGate } from './composer_gate'
-import { ForwardBar, useForwardClip } from './forwards'
+import { usePermissionRules } from './use_permission_rules'
+import { ForwardBar, LinkClipBar, useForwardClip } from './forwards'
 import { ComposerField } from './composer_field'
 import { AttachButton, ComposerFiles, pastedFiles } from './composer_files'
 import { useCompose } from '../lib/place/use_composer'
@@ -164,6 +166,7 @@ const placeholderOf = (to: WriteTo, say: NameLabeller): Label =>
 // Where a message is written, in whichever place is around: the conversation on screen, or its
 // open thread.
 export function Composer({ list = 'main' }: { list?: ComposerList }) {
+  usePermissionRules()
   const compose = useCompose(list)
   const { key, text, replying, slowUntil, poll, to, listKey, filtered, peer } = useLive(
     compose.state
@@ -172,6 +175,9 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const { stuck } = useLive(compose.files)
   const later = useLive(compose.later)
   const forwarding = useForwardClip() !== null
+  const forwardTo = useLive(compose.forwardTo)
+  const linkClip = useStore(s => (s.forwardClip?.kind === 'link' ? s.forwardClip : null))
+  const field = useRef<HTMLTextAreaElement>(null)
   const say = useNameLabels()
   const suffix = useActorSuffix(usePlaceActor())
   const [expiryOpen, setExpiryOpen] = useState(false)
@@ -187,10 +193,17 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   if (key === null) return null
 
   const hidden = say.hiding && to.hidden !== null
-  const bar = replying ? (
+  const insertLink = (href: string) =>
+    compose.state.get().key === key && insertPlace(field.current, href, compose.setText)
+  const bar = linkClip ? (
+    <>
+      {replying && <ReplyBar list={list} />}
+      <LinkClipBar clip={linkClip} insert={insertLink} forwardHere={forwardTo !== null} />
+    </>
+  ) : replying ? (
     <ReplyBar list={list} />
   ) : forwarding ? (
-    <ForwardBar list={list} sent={() => compose.forwarded(titleOf(to, say))} />
+    <ForwardBar list={list} insert={insertLink} sent={() => compose.forwarded(titleOf(to, say))} />
   ) : null
 
   return (
@@ -248,6 +261,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
       <ScheduledChip place={key} items={later.items} ops={later.ops} />
       {filtered && <SiteFilterNote />}
       <ComposerField
+        inputRef={field}
         compose={compose}
         listKey={listKey}
         placeholder={

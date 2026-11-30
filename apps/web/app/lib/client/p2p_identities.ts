@@ -1,3 +1,4 @@
+import { clipMessage } from '../forward'
 import { client } from './client'
 import { describeIdentity } from './book'
 import { identityRecords } from './identity_enrollment'
@@ -354,12 +355,14 @@ export class P2pIdentities {
     const covered = this.coversView()
     if (this.viewedId === localId) this.viewedId = 'main'
     const state = this.account.store.getState()
-    const clip = state.forwardClip
+    const copied = state.forwardClip
+    const clip = clipMessage(copied)
     if (
-      clip &&
-      [clip.source, clip.quoted].some(
-        source => source && 'identity' in source && source.identity === localId
-      )
+      (copied?.kind === 'link' && copied.identity === localId) ||
+      (clip &&
+        [clip.source, clip.quoted].some(
+          source => source && 'identity' in source && source.identity === localId
+        ))
     )
       state.clearForward()
     this.entries.delete(localId)

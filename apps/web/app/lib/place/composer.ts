@@ -1,3 +1,4 @@
+import { activeForward } from '../forward'
 import type { RChatState } from '../store_types'
 import { draftSwitches, hostedSwitches, roomSwitches, offHere } from './features'
 import type { AccountSession } from '../client/session'
@@ -865,7 +866,8 @@ const hosted = (account: AccountSession): Composer => {
           )
           return
         }
-        const forwarding = s.forwardClip !== null && clipAllowed(s, s.forwardClip, account)
+        const clip = activeForward(s.forwardClip)
+        const forwarding = clip !== null && clipAllowed(s, clip, account)
         if (
           list === 'main' &&
           !pending &&
@@ -913,7 +915,8 @@ const hosted = (account: AccountSession): Composer => {
           reply: reply ? { id: String(reply.message.id), mention: reply.mention } : null,
           blocked: laterBlocked({
             text,
-            rich: st.forwardClip !== null || ui.busy || st.pending[key]?.mode === 'p2p',
+            rich:
+              activeForward(st.forwardClip) !== null || ui.busy || st.pending[key]?.mode === 'p2p',
             cards: held.get(key).length > 0,
             canEmbed: getEmbeds().can,
             files: !!st.pending[key],
@@ -1403,7 +1406,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const { key } = get()
         const { store } = place.account
         const s = store.getState()
-        const clip = s.forwardClip
+        const clip = activeForward(s.forwardClip)
         if (key === null || !clip || !clipAllowed(s, clip, place.account)) return false
         const names = clipSourceNames(place.account, clip)
         const sent = await p2pDm.forward(
@@ -1471,7 +1474,9 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           blocked: laterBlocked({
             text,
             rich:
-              place.account.store.getState().forwardClip !== null || ui.busy || getFiles().stuck,
+              activeForward(place.account.store.getState().forwardClip) !== null ||
+              ui.busy ||
+              getFiles().stuck,
             cards: cardsHeld.get(key).length > 0,
             canEmbed: getEmbeds().can,
             files: (st.attaching[key]?.length ?? 0) > 0,

@@ -184,16 +184,17 @@ export function ReplyPreview({
   )
 }
 
-// A bar above the composer input. The composer shows one at most. `onClose` runs on X and on
-// Escape.
+// Context for the current draft, with its actions and dismissal.
 export function ComposerBar<const L extends string>({
   children,
   actions,
+  wrapActions = false,
   onClose,
   closeLabel,
 }: {
   children: ReactNode
   actions?: ReactNode
+  wrapActions?: boolean
   onClose: () => void
   closeLabel: Said<L>
 }) {
@@ -210,9 +211,17 @@ export function ComposerBar<const L extends string>({
       ink="muted"
       look="@container min-h-9 rounded-b-none"
     >
-      <div className="min-w-0 flex-1 truncate">{children}</div>
-      {actions}
-      <IconButton icon={X} label={closeLabel} size="sm" onClick={onClose} />
+      <Row gap="sm" justify="end" wrap={wrapActions} place="w-full">
+        <div
+          className={
+            wrapActions ? 'min-w-0 flex-1 truncate @max-sm:basis-full' : 'min-w-0 flex-1 truncate'
+          }
+        >
+          {children}
+        </div>
+        {actions}
+        <IconButton icon={X} label={closeLabel} size="sm" onClick={onClose} />
+      </Row>
     </Surface>
   )
 }

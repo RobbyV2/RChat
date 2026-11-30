@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { useStore } from '../store'
 import {
+  activeForward,
   canForward,
   clipOf,
   forwardKey,
@@ -13,6 +14,7 @@ import {
   p2pDestination,
   p2pForward,
   p2pSourceNames,
+  parseComposerClip,
   parseForward,
   shownSource,
   type ForwardClip,
@@ -144,6 +146,24 @@ describe('forward clipboard', () => {
     expect(long?.snippet.length).toBe(200)
   })
 
+  test('a saved link restores only a matching message and a local place', () => {
+    const path = '/dm/2/7/'
+    const message = { ...clipOf(msg(7, { dm_id: 2, channel_id: null })), path }
+    const clip = { kind: 'link' as const, path, message }
+    expect(parseComposerClip(forwardValue(clip))).toEqual(clip)
+    expect(parseForward(forwardValue(clip))).toBeNull()
+    expect(parseComposerClip(forwardValue({ ...clip, path: '/dm/3/' }))).toEqual({
+      kind: 'link',
+      path: '/dm/3/',
+    })
+    for (const path of ['/login/', 'https://outside.test/dm/3/', '//outside.test/dm/3/'])
+      expect(parseComposerClip(forwardValue({ ...clip, path }))).toBeNull()
+    const room = b64u(new Uint8Array(32).fill(4))
+    const peer = { kind: 'link' as const, path: '/p/' + room + '/', identity: 'work' }
+    expect(parseComposerClip(forwardValue(peer))).toEqual({ ...peer, path: '/p/#/' + room + '/' })
+    expect(parseComposerClip(forwardValue({ ...peer, identity: '../other' }))).toBeNull()
+  })
+
   test('forwardPending sees a queued or failed forward of the same clip', () => {
     const out = (source_id: number) => ({
       msg: msg(-1, {
@@ -170,7 +190,7 @@ describe('forward clipboard in the store', () => {
   test('copying replaces the single item, persists per account and toasts', () => {
     st().copyForward(msg(3, { author: user('bob') }))
     st().copyForward(msg(4, { author: user('carol'), content: 'second' }))
-    expect(st().forwardClip?.id).toBe(4)
+    expect(activeForward(st().forwardClip)?.id).toBe(4)
     expect(st().toast?.text).toBe('Message copied for forwarding')
     const saved = parseForward(storage.get(forwardKey('alice')) ?? null)
     expect(saved?.id).toBe(4)
@@ -185,7 +205,7 @@ describe('forward clipboard in the store', () => {
     expect(storage.has(forwardKey('alice'))).toBe(false)
     storage.set(forwardKey('alice'), forwardValue(clipOf(msg(8))) ?? '')
     st().reloadForward()
-    expect(st().forwardClip?.id).toBe(8)
+    expect(activeForward(st().forwardClip)?.id).toBe(8)
     storage.set(forwardKey('alice'), '{oops')
     st().reloadForward()
     expect(st().forwardClip).toBeNull()
@@ -201,6 +221,26 @@ describe('forward clipboard in the store', () => {
     expect(st().forwardClip).toBeNull()
     expect(parseForward(storage.get(forwardKey('alice')) ?? null)?.id).toBe(3)
     expect(storage.has(forwardKey('bob'))).toBe(false)
+  })
+
+  test('links round-trip per account and remain in memory for a guest', () => {
+    st().copyPlaceClip('/dm/7/')
+    const link = { kind: 'link' as const, path: '/dm/7/' }
+    expect(st().forwardClip).toEqual(link)
+    useStore.setState({ me: me('bob'), forwardClip: null })
+    st().reloadForward()
+    expect(st().forwardClip).toBeNull()
+    st().copyPlaceClip('/dm/8/')
+    useStore.setState({ me: me('alice'), forwardClip: null })
+    st().reloadForward()
+    expect(st().forwardClip).toEqual(link)
+    useStore.setState({ me: null, guest: true, forwardClip: null })
+    st().copyPlaceClip('/dm/9/', msg(9))
+    expect(st().forwardClip).toEqual({ kind: 'link', path: '/dm/9/' })
+    st().clearForward()
+    expect(st().forwardClip).toBeNull()
+    expect([...storage.keys()].sort()).toEqual([forwardKey('alice'), forwardKey('bob')])
+    expect(parseComposerClip(storage.get(forwardKey('alice'))!)).toEqual(link)
   })
 
   test('call logs are never copied', () => {

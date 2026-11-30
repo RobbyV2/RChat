@@ -10,7 +10,7 @@ import type { AccountSession } from '../client/session'
 import { staffAsked, staffViewChannel } from '../staff_view'
 import { type CallRoute, callRouteSetting } from '../call_choice'
 import { type EmojiPrefs, noteUse, setTone, emojiSetting } from '../emoji'
-import { type ForwardClip, forwardValue, forwardSetting } from '../forward'
+import { type ComposerClip, forwardValue, forwardSetting } from '../forward'
 import {
   type Layout,
   addToFolder as addIn,
@@ -322,11 +322,11 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     )
   }
 
-  const saveForward = (clip: ForwardClip | null) => {
+  const saveForward = (clip: ComposerClip | null) => {
     const username = get().me?.username
-    if (!username) return
+    if (!username && !get().guest) return
     set({ forwardClip: clip, forwardShowSource: null })
-    forwardSetting.write(home, clip, username)
+    if (username) forwardSetting.write(home, clip, username)
   }
 
   let toastSeq = 0

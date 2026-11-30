@@ -1,3 +1,4 @@
+import { clipMessage } from './forward'
 import { hostedSwitches, roomSwitches } from './place/features'
 import { locatedNow, type Located } from './forward_locate'
 import {
@@ -124,14 +125,17 @@ export const clipAllowed = (s: RChatState, clip: ForwardClip, account: AccountSe
   (!clip.quoted || sourceAccess(s, clip.quoted, undefined, account) === 'open')
 
 export function clearHiddenForward(account: AccountSession, s = account.store.getState()) {
-  const clip = s.forwardClip
+  const entry = s.forwardClip
+  const clip = clipMessage(entry)
   if (
     clip &&
     [clip.source, clip.quoted].some(
       source => sourceAccess(s, source, undefined, account) === 'hidden'
     )
-  )
-    s.clearForward()
+  ) {
+    if (entry?.kind === 'link') s.copyPlaceClip(entry.path, undefined, entry.identity)
+    else s.clearForward()
+  }
 }
 
 // Only same-server public origins carry a channel label. Other copies can locate their

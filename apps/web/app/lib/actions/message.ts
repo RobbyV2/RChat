@@ -32,6 +32,7 @@ import { isGuestName } from '../guest_voice'
 import { locatedNow } from '../forward_locate'
 import { hostedPill } from '../forward_pill'
 import { messageLinkUrl } from '../message_links'
+import { copyLinkedAddress } from './place_links'
 import { openMessageLink } from '../link_open'
 import { copyText } from '../clipboard'
 import { pollClosed, votersShown } from '../polls'
@@ -356,7 +357,7 @@ export const messageActions: Action[] = [
     available: ctx => copiesAll(ctx) && !!ctx.message && linkOf(ctx, ctx.message) !== null,
     run: withMessage((m, _list, ctx) => {
       const link = linkOf(ctx, m)
-      if (link) void copyText(link)
+      if (link) void copyLinkedAddress(ctx, link)
     }),
   },
   {
@@ -527,8 +528,8 @@ export const embedActions: Action[] = [
     scope: 'message',
     targets: ['link'],
     available: ({ target }) => target.kind === 'link',
-    run: ({ target }) => {
-      if (target.kind === 'link') void copyText(target.href)
+    run: ctx => {
+      if (ctx.target.kind === 'link') void copyLinkedAddress(ctx, ctx.target.href)
     },
   },
   {

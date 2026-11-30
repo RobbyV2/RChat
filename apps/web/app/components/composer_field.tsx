@@ -210,10 +210,10 @@ export function ComposerField({
             e.preventDefault()
         }}
       >
+        <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
         {bar}
         <Inset pad="md" inset="bar" gap="sm" row align="end" place="relative">
           {assist.popups}
-          <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
           {tools}
           <textarea
             ref={setInput}

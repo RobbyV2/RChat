@@ -1,7 +1,7 @@
 import { flush } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { previewServer, useStore } from '../store'
-import { clipOf, forwardKey } from '../forward'
+import { activeForward, clipOf, forwardKey } from '../forward'
 import type { Message } from '../types'
 import { me, memoryStorage, msg, serverAnswer, until, user } from './fixtures'
 import { Secret } from '../secret'
@@ -152,7 +152,7 @@ describe('sending a forward', () => {
       })
     switches(true, true)
     st().copyForward(source)
-    expect(st().forwardClip?.id).toBe(source.id)
+    expect(activeForward(st().forwardClip)?.id).toBe(source.id)
     for (const [from, to] of [
       [false, true],
       [true, false],
@@ -161,7 +161,7 @@ describe('sending a forward', () => {
       st().sendForward('c78')
       await tick()
       expect(posts).toEqual([])
-      expect(st().forwardClip?.id).toBe(source.id)
+      expect(activeForward(st().forwardClip)?.id).toBe(source.id)
     }
     switches(false, true)
     st().clearForward()
@@ -220,7 +220,7 @@ describe('sending a forward', () => {
     st().copyForward(source)
     st().sendForward('c77')
     await tick()
-    expect(st().forwardClip?.id).toBe(40)
+    expect(activeForward(st().forwardClip)?.id).toBe(40)
     expect(st().outbox.c77?.[0]?.status).toBe('failed')
   })
 
@@ -230,7 +230,114 @@ describe('sending a forward', () => {
     useStore.setState({ forwardClip: clipOf(msg(41, { channel_id: 77 })) })
     await tick()
     expect(posts[0]?.url).toBe('/api/dms/3/messages')
-    expect(st().forwardClip?.id).toBe(41)
+    expect(activeForward(st().forwardClip)?.id).toBe(41)
+  })
+})
+
+describe('the shared message and link clipboard', () => {
+  const path = '/s/s/77/40/'
+  test('a copied message link can forward, and a forward can become an address', async () => {
+    st().copyPlaceClip(path, source)
+    const link = st().forwardClip
+    expect(link?.kind === 'link' && link.message?.id).toBe(source.id)
+    expect(activeForward(link)).toBeNull()
+    st().sendForward('c77')
+    expect(posts).toEqual([])
+    useStore.setState({ forwardClip: null })
+    st().reloadForward()
+    st().forwardCopiedLink()
+    const copy = activeForward(st().forwardClip)!
+    expect(copy.id).toBe(source.id)
+    expect(await st().forwardLinkPath(copy)).toBe(path)
+    st().copyPlaceClip(path)
+    expect(await st().forwardLinkPath(copy)).toBeNull()
+    st().clearForward()
+    expect(memoryStorage.getItem(forwardKey('bob'))).toBeNull()
+  })
+
+  test('an older stored forward resolves its original thread address through the viewer', async () => {
+    const clip = clipOf(source, 's')
+    memoryStorage.setItem(forwardKey('bob'), JSON.stringify({ v: 1, clip }))
+    st().reloadForward()
+    const old = activeForward(st().forwardClip)!
+    expect(old.path).toBeUndefined()
+    located = { channel_id: 77, dm_id: null, server: 's', shown: null, thread_root_id: 10 }
+    expect(await st().forwardLinkPath(old)).toBe('/s/s/77/t/10/40/')
+    located = null
+    expect(await st().forwardLinkPath(old)).toBeNull()
+  })
+
+  test('losing permission preserves the address and prevents forwarding', () => {
+    st().copyPlaceClip(path, source)
+    const server = st().servers.s
+    useStore.setState({
+      servers: {
+        s: {
+          ...server,
+          channels: server.channels.map(ch => ({
+            ...ch,
+            features: [{ key: 'forwarding', on: false }],
+          })),
+        },
+      },
+    })
+    st().forwardCopiedLink()
+    expect(st().forwardClip?.kind).toBe('link')
+    st().copyPlaceClip(path, source)
+    expect(st().forwardClip).toEqual({ kind: 'link', path })
+    st().sendForward('c77')
+    expect(posts).toEqual([])
+  })
+
+  test('copying a readable link adds its source only while that link is current', async () => {
+    const older = Promise.withResolvers<Message>()
+    const newer = Promise.withResolvers<Message>()
+    st().copyPlaceClip(path, () => older.promise)
+    const dm = msg(9, { dm_id: 8, channel_id: null })
+    st().copyPlaceClip('/dm/8/9/', () => newer.promise)
+    older.resolve(source)
+    await tick()
+    expect(st().forwardClip).toEqual({ kind: 'link', path: '/dm/8/9/' })
+    newer.resolve(dm)
+    await tick()
+    st().forwardCopiedLink()
+    expect(activeForward(st().forwardClip)?.id).toBe(dm.id)
+  })
+
+  test('a delayed source lookup cannot replace a newer copy or a dismissal', async () => {
+    for (const [i, action] of ['copy', 'dismiss', 'forward'].entries()) {
+      const started = Promise.withResolvers<void>()
+      const answer = Promise.withResolvers<Response>()
+      globalThis.fetch = (async () => {
+        started.resolve()
+        return answer.promise
+      }) as typeof fetch
+      const origin = 5000 + i
+      const quoted = msg(source.id, {
+        channel_id: 77,
+        forward: {
+          author: user('carol'),
+          created_at: 7,
+          source_id: origin,
+          origin: null,
+          dropped: null,
+          origin_channel: null,
+          origin_channel_id: null,
+          origin_server: null,
+          origin_server_channel: null,
+        },
+      })
+      if (action === 'forward') st().copyForward(quoted)
+      else st().copyPlaceClip(path, quoted)
+      await started.promise
+      if (action === 'dismiss') st().clearForward()
+      else st().copyPlaceClip('/dm/8/')
+      answer.resolve(new Response(writeJson({ error: 'Not found' }), { status: 404 }))
+      await tick()
+      expect(st().forwardClip).toEqual(
+        action === 'dismiss' ? null : { kind: 'link', path: '/dm/8/' }
+      )
+    }
   })
 })
 

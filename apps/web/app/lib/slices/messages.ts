@@ -26,7 +26,18 @@ import {
   sourceServer,
 } from '../forward_viewing'
 import { locateOnce, locatedNow } from '../forward_locate'
-import { type ForwardClip, canForward, clipOf, forwardPending } from '../forward'
+import { messageLinkUrl, parsePlaceLink, placeShareUrl } from '../message_links'
+import { peerPlaceLabel } from '../place_link_pill'
+import {
+  type ComposerClip,
+  type ForwardClip,
+  type LinkClip,
+  activeForward,
+  clipPath,
+  canForward,
+  clipOf,
+  forwardPending,
+} from '../forward'
 import { dropGroupMessage } from '../group_pings'
 import { limitsOf, tooLargeText } from '../instance_limits'
 import {
@@ -171,7 +182,7 @@ export interface MessagesDeps {
   persistGuestServers: (list: string[]) => void
   pinSelf: () => void
   readsHub: { more: () => boolean }
-  saveForward: (clip: ForwardClip | null) => void
+  saveForward: (clip: ComposerClip | null) => void
   saveLayout: (next: Layout) => void
   selfDmId: () => number | undefined
   toast: (text: string, name?: string) => void
@@ -1557,6 +1568,45 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     })
   }
 
+  let clipRevision = 0
+
+  const prepareForward = (m: Message, stage: (clip: ForwardClip) => void) => {
+    const state = get()
+    const { me, guest } = state
+    if (!me || guest || !canForward(m)) return
+    const mark = sessionMark()
+    const server = m.channel_id == null ? undefined : sourceServer(state, m.channel_id)
+    const path = messageLinkUrl(m, server ?? null, '')
+    const clip = { ...clipOf(m, server), ...(path ? { path } : {}) }
+    const ready = (quoted?: ForwardClip['source']) => {
+      if (
+        mark !== sessionMark() ||
+        get().me?.username !== me.username ||
+        !sourceForwards(get(), clip.source, acct) ||
+        sourceAccess(get(), clip.source, undefined, acct) === 'hidden' ||
+        (quoted && sourceAccess(get(), quoted, undefined, acct) !== 'open')
+      )
+        return
+      stage(quoted ? { ...clip, quoted } : clip)
+    }
+    const known = quoteSource(state, m)
+    const id = m.forward?.source_id
+    if (!id || known) ready(known)
+    else
+      void locateOnce(acct, id)
+        .then(
+          inSession(async () => {
+            const found = locatedNow(acct, id)
+            if (!found) return
+            const origin = locatedQuote(found)
+            if (origin.kind === 'channel' && origin.server)
+              await get().discoverChannels(origin.server)
+            ready(origin)
+          })
+        )
+        .catch(() => {})
+  }
+
   const trimWindows = () => {
     searching?.abort()
     searching = null
@@ -1602,6 +1652,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     | 'clearForward'
     | 'setForwardShowSource'
     | 'copyForwardClip'
+    | 'copyPlaceClip'
+    | 'forwardLinkPath'
+    | 'forwardCopiedLink'
     | 'alertFrom'
     | 'openPins'
     | 'closePins'
@@ -1756,47 +1809,80 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     cancelReply: key => set(s => ({ replying: keyed(s.replying, key, null) })),
 
     copyForward: m => {
+      const before = get().forwardClip
+      const intent = ++clipRevision
+      prepareForward(m, clip => {
+        if (intent !== clipRevision || get().forwardClip !== before) return
+        saveForward(clip)
+        toast('Message copied for forwarding')
+      })
+    },
+    copyPlaceClip: (address, message, identity) => {
+      const path = clipPath(address)
       const { me, guest } = get()
-      if (!me || guest || !canForward(m)) return
-      const state = get()
-      const clip = clipOf(m, m.channel_id == null ? undefined : sourceServer(state, m.channel_id))
-      const stage = (quoted?: ForwardClip['source']) => {
+      if (!path || (!me && !guest)) return
+      const intent = ++clipRevision
+      const link: LinkClip = { kind: 'link', path, ...(identity ? { identity } : {}) }
+      saveForward(link)
+      if (!me || guest || !message) return
+      const attach = (copy: ForwardClip) => {
+        if (intent === clipRevision && get().forwardClip === link && clipAllowed(get(), copy, acct))
+          saveForward({ ...link, message: { ...copy, path } })
+      }
+      const take = (source: Message | ForwardClip | undefined) => {
+        if (!source || intent !== clipRevision || get().forwardClip !== link) return
+        if ('channel_id' in source) prepareForward(source, attach)
+        else attach(source)
+      }
+      if (typeof message === 'function') void message().then(take, () => {})
+      else take(message)
+    },
+    forwardCopiedLink: () => {
+      const link = get().forwardClip
+      if (link?.kind !== 'link' || !link.message || !clipAllowed(get(), link.message, acct)) return
+      if (link.message.p2p) {
+        const actor = acct.identities.viewed()
+        const place = parsePlaceLink(acct.shareOrigin + link.path, [acct.shareOrigin])
+        if (!actor || place?.kind !== 'peer' || !place.event) return
+        const state = actor.useP2p.getState()
         if (
-          get().me?.username !== me.username ||
-          !sourceForwards(get(), clip.source, acct) ||
-          sourceAccess(get(), clip.source, undefined, acct) === 'hidden' ||
-          (quoted && sourceAccess(get(), quoted, undefined, acct) !== 'open')
+          (place.ch && !actor.peerVisible(state, place.room, place.ch)) ||
+          !peerPlaceLabel(state, place, actor.eventPlace(place.event))
         )
           return
-        saveForward(quoted ? { ...clip, quoted } : clip)
-        toast('Message copied for forwarding')
       }
-      const known = quoteSource(state, m)
-      const id = m.forward?.source_id
-      if (!id || known) stage(known)
-      else
-        void locateOnce(acct, id)
-          .then(
-            inSession(async () => {
-              const found = locatedNow(acct, id)
-              if (!found) return
-              const origin = locatedQuote(found)
-              if (origin.kind === 'channel' && origin.server)
-                await get().discoverChannels(origin.server)
-              stage(origin)
-            })
-          )
-          .catch(() => {})
+      clipRevision++
+      saveForward({ ...link.message, path: link.path })
+    },
+    forwardLinkPath: async clip => {
+      const current = () => get().forwardClip === clip && clipAllowed(get(), clip, acct)
+      if (!current()) return null
+      if (clip.path) return clip.path
+      // Earlier device records contain the source message but may omit its place address.
+      if (clip.p2p) {
+        const actor = acct.identities.get(
+          clip.source && 'identity' in clip.source ? clip.source.identity : undefined
+        )
+        const held = actor && clip.ev ? await actor.locateEvent(clip.ev) : null
+        return held && clip.ev && current()
+          ? placeShareUrl('', { kind: 'peer', room: held.room, ch: held.ch, event: clip.ev })
+          : null
+      }
+      const found = await locateMessage(clip.id)
+      return found && current() ? messageLinkUrl({ ...found, id: clip.id }, found.server, '') : null
+    },
+    clearForward: () => {
+      clipRevision++
+      saveForward(null)
     },
 
-    clearForward: () => saveForward(null),
-
     setForwardShowSource: (key, on) =>
-      set(s => (s.forwardClip ? { forwardShowSource: { key, on } } : {})),
+      set(s => (activeForward(s.forwardClip) ? { forwardShowSource: { key, on } } : {})),
 
     copyForwardClip: clip => {
       const { me, guest } = get()
       if (!me || guest || !clipAllowed(get(), clip, acct)) return
+      clipRevision++
       saveForward(clip)
       toast('Message copied for forwarding')
     },
@@ -1850,7 +1936,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       }),
 
     sendForward: (key, showSource) => {
-      const { me, guest, forwardClip: clip } = get()
+      const { me, guest, forwardClip } = get()
+      const clip = activeForward(forwardClip)
       if (
         !me ||
         guest ||
@@ -1946,7 +2033,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       })
       void sentAs(tempId).then(sent => {
         if (!sent) return
-        if (get().forwardClip?.id === clip.id) saveForward(null)
+        if (get().forwardClip === clip) saveForward(null)
         toast(target.text, target.name)
       })
     },

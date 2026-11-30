@@ -3,7 +3,7 @@ import { flush } from './helpers/test_clock'
 import { peerStorage } from '../client/keys'
 import { peerChat } from '../actions/p2p_chat'
 import { ForwardBar } from '../../components/forwards'
-import { parseForward, forwardValue } from '../forward'
+import { activeForward, clipMessage, parseForward, forwardValue } from '../forward'
 import { testAccount, testSession } from './test_account'
 import { AccountProvider } from '../client/react'
 import { createPeerFixture, peerServerView } from './peer_fixture'
@@ -1119,7 +1119,7 @@ describe('forwarding', () => {
     copy(work, `${SRV}/${CH}#root`)
     expect(state().forwardClip).toBeNull()
     copy(main, `${SRV}/${CH}`)
-    expect(state().forwardClip?.source).toEqual({ kind: 'p2p', room: SRV, ch: CH })
+    expect(activeForward(state().forwardClip)?.source).toEqual({ kind: 'p2p', room: SRV, ch: CH })
     account.viewing.markPersonally(target, false)
     copy(work, `${SRV}/${CH}#root`)
     const clip = parseForward(forwardValue(state().forwardClip))!
@@ -1146,9 +1146,9 @@ describe('forwarding', () => {
     state().sendForward('t1')
     expect(sent).toEqual([message.body])
     copy(main, ROOM)
-    expect(state().forwardClip?.source).toEqual({ kind: 'direct' })
+    expect(activeForward(state().forwardClip)?.source).toEqual({ kind: 'direct' })
     copy(work, ROOM)
-    expect(state().forwardClip?.source).toEqual({ kind: 'direct', identity: 'work' })
+    expect(activeForward(state().forwardClip)?.source).toEqual({ kind: 'direct', identity: 'work' })
     const commands = peerChat.forIdentity(work)
     const wait = Promise.withResolvers<string>()
     const forwarded: string[] = []
@@ -1167,6 +1167,47 @@ describe('forwarding', () => {
     const row = list!.rows[0]
     commands.copyForP2p(message, row.m, 'Alice', ROOM, account)
     peerChat.forIdentity(elsewhere).copyForP2p(message, row.m, 'Alice', ROOM, account)
+    expect(state().forwardClip).toBeNull()
+  })
+
+  test('a peer message link keeps its source identity on reload and drops the copy when covered', () => {
+    const owner = testAccount('bob', 'https://clip-owner.test')
+    createPeerFixture(owner, 'bob')
+    const main = owner.identities.get()!
+    const work = owner.identities.add('work')
+    const room = b64u(new Uint8Array(32).fill(31))
+    const ev = b64u(new Uint8Array(32).fill(32))
+    const row = { ...message, id: ev }
+    const path = '/p/#/' + room + '/' + CH + '/' + ev + '/'
+    for (const app of [main, work])
+      app.useP2p.setState({ servers: { [room]: { ...server(), id: room } } })
+    const key = room + '/' + CH
+    const { rows } = probe(work, [row], key)
+    const clip = peerChat.forIdentity(work).clipForP2p(row, rows[0].m, 'Alice', key, owner)!
+    const state = owner.store.getState
+    state().copyPlaceClip(path, clip, work.localId)
+    owner.store.setState({ forwardClip: null })
+    state().reloadForward()
+    expect(clipMessage(state().forwardClip)?.source).toEqual({
+      kind: 'p2p',
+      room,
+      ch: CH,
+      identity: 'work',
+    })
+    owner.identities.show(main)
+    state().forwardCopiedLink()
+    expect(state().forwardClip?.kind).toBe('link')
+    owner.identities.show(work)
+    work.eventPlace = () => ({ room, ch: CH, sender: ALICE, ts: [NOW], texts: [], atts: [] })
+    state().forwardCopiedLink()
+    expect(activeForward(state().forwardClip)?.ev).toBe(ev)
+    state().copyPlaceClip(path, clip, work.localId)
+    const target = work.peerTarget(work.useP2p.getState(), room, CH)!
+    owner.viewing.markPersonally(target, true)
+    expect(state().forwardClip).toEqual({ kind: 'link', path, identity: 'work' })
+    state().forwardCopiedLink()
+    expect(activeForward(state().forwardClip)).toBeNull()
+    owner.identities.unregister('work')
     expect(state().forwardClip).toBeNull()
   })
 
@@ -1210,9 +1251,13 @@ describe('forwarding', () => {
       expect(sent.map(f => f.name)).toEqual(['Shitlord'])
       // The forward clipboard carries the same name.
       fwdItem.submenu!.find(x => x.label === 'Copy for forwarding')!.action!()
-      expect(accountStore.getState().forwardClip?.author?.display_name).toBe('Shitlord')
+      expect(activeForward(accountStore.getState().forwardClip)?.author?.display_name).toBe(
+        'Shitlord'
+      )
       list.acts.forward(row.m)
-      expect(accountStore.getState().forwardClip?.author?.display_name).toBe('Shitlord')
+      expect(activeForward(accountStore.getState().forwardClip)?.author?.display_name).toBe(
+        'Shitlord'
+      )
     } finally {
       Object.assign(p2pDm, saved)
       Object.assign(g, dom)

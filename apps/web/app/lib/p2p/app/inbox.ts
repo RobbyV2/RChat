@@ -6,7 +6,7 @@ import { displayName } from '../contacts'
 import type { EventRecord, P2pStore } from '../db'
 import { textHash, vouchedFiles, type HeldOriginal } from '../../forward_pill'
 import type { UserRef } from '../../types'
-import { editOf, loadMessages, type P2pMessage } from '../dm'
+import { editOf, loadMessages, messageActs, viewOf, type P2pMessage } from '../dm'
 import type { PingRec, PingText } from '../inbox'
 import { pingAlive, pingText, readPings } from '../ping_log'
 import type { P2pState } from './store'
@@ -129,6 +129,33 @@ export function createInboxPart(
       return null
     }
   }
+  const messageAtLink = async (room: string, ch: string | null, event: string) => {
+    const s = parts.dms.dbNow()
+    const me = parts.dms.meNow()
+    if (!s || !me) return
+    const readable = () => {
+      const st = useP2p.getState()
+      return (
+        parts.dms.dbNow() === s &&
+        (ch === null ? !!st.rooms[room] : parts.viewing.peerVisible(st, room, ch))
+      )
+    }
+    if (!readable()) return
+    const rec = await s.event(event)
+    if (!rec || rec.room !== room || (rec.chan ?? null) !== ch || rec.type !== 'msg') return
+    const peer = useP2p.getState().rooms[room]?.peer
+    const rows =
+      ch === null
+        ? peer && (await viewOf(s.db, room, [rec], me, peer, state.limits.dag.walk))
+        : (
+            await (rec.thread
+              ? state.servers?.loadThreadAround(room, rec.thread, event)
+              : state.servers?.loadAround(room, ch, event))
+          )?.messages
+    const row = rows && rows.find(m => m.id === event)
+    return row && readable() && messageActs(row, false, row.sender === me).forward ? row : undefined
+  }
+
   // What this identity holds of a message, by its event id: a live message in one of its
   // conversations, or in a channel of one of its servers that it sees, with what it says. Read
   // once per id, and again when an edit or a redaction aimed at it (or at an original it copies)
@@ -288,6 +315,7 @@ export function createInboxPart(
     p2pOpenAt,
     channelLoaded,
     p2pRecent,
+    messageAtLink,
     locateEvent,
     eventPlace,
     heldTouched,

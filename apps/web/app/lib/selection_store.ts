@@ -449,11 +449,14 @@ export const selectionSlice = (d: SelectionDeps) => {
 
     copySelectionLinks: () => {
       const s = get()
-      const links = pickedMessages(s)
-        .map(m => messageLinkUrl(m, messageServer(s, m), acct.shareOrigin))
-        .filter((l): l is string => !!l)
+      const links = pickedMessages(s).flatMap(message => {
+        const path = messageLinkUrl(message, messageServer(s, message), '')
+        return path ? [{ path, message }] : []
+      })
       if (!links.length) return
-      void copyText(links.join('\n'), `Copied ${plural(links.length, 'link')}`, acct)
+      if (links.length === 1) s.copyPlaceClip(links[0].path, links[0].message)
+      const urls = links.map(({ path }) => acct.shareOrigin + path)
+      void copyText(urls.join('\n'), `Copied ${plural(links.length, 'link')}`, acct)
     },
 
     forwardSelection: () => {

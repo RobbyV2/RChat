@@ -1,10 +1,13 @@
 'use client'
 import type { NameValue } from '../lib/names'
 import { Name } from './name'
-import { useRef, useState, type Ref } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { errorText } from '../lib/store'
 import { Button, LinkButton } from './controls'
 import { ComposerFrame } from './composer_frame'
+import { LinkClipBar } from './forwards'
+import { insertPlace } from '../lib/insert_place'
+import type { LinkClip } from '../lib/forward'
 import { Inset } from './layout'
 import { composerTextLook } from '../lib/controls'
 
@@ -12,6 +15,7 @@ export function TextComposer({
   send,
   label = 'Message',
   inputRef,
+  linkClip,
   initialText = '',
   onTextChange,
   reply,
@@ -19,12 +23,15 @@ export function TextComposer({
 }: {
   send: (content: string) => Promise<void>
   label?: string
-  inputRef?: Ref<HTMLTextAreaElement>
+  inputRef?: RefObject<HTMLTextAreaElement | null>
+  linkClip?: LinkClip
   initialText?: string
   onTextChange?: (value: string) => void
   reply?: NameValue
   cancelReply?: () => void
 }) {
+  const ownRef = useRef<HTMLTextAreaElement>(null)
+  const field = inputRef ?? ownRef
   const [text, setText] = useState(initialText)
   const change = (value: string) => {
     setText(value)
@@ -60,6 +67,9 @@ export function TextComposer({
       }}
     >
       <ComposerFrame>
+        {linkClip && (
+          <LinkClipBar clip={linkClip} insert={href => insertPlace(field.current, href, change)} />
+        )}
         {reply && (
           <Inset row pad="md" inset="bar" gap="sm" justify="between" text="xs">
             <span className="truncate">
@@ -70,7 +80,7 @@ export function TextComposer({
         )}
         <Inset row pad="md" inset="bar" gap="sm" align="end">
           <textarea
-            ref={inputRef}
+            ref={field}
             data-composer="text"
             aria-label={label}
             placeholder={label}

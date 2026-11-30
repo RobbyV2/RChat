@@ -19,7 +19,7 @@ import type { P2pApp } from './p2p/app/runtime'
 import type { ConfigDoc, SectionKey } from './config_transfer'
 import type { ServerSettingsSection } from './server_settings_sections'
 import type { EmojiPrefs } from './emoji'
-import type { ForwardClip } from './forward'
+import type { ComposerClip, CopiedMessage, ForwardClip } from './forward'
 import type { AlertInput } from './notices'
 import type { OpenInvite } from './invite'
 import type { OlderState, ReadMark } from './lists'
@@ -447,7 +447,7 @@ export interface RChatState {
   noticesPaused: boolean
   drafts: Record<string, string>
   replying: Record<string, Replying>
-  forwardClip: ForwardClip | null
+  forwardClip: ComposerClip | null
   // "Show where it's from" for the clip in one draft (`key`), else its default. Never stored.
   forwardShowSource: { key: string; on: boolean } | null
   // Message link cards by message id; null when the viewer can't read the message.
@@ -672,6 +672,9 @@ export interface RChatState {
   cancelReply: (key: string) => void
   toggleReplyMention: (key: string) => void
   copyForward: (m: Message) => void
+  copyPlaceClip: (path: string, message?: CopiedMessage, identity?: string) => void
+  forwardLinkPath: (clip: ForwardClip) => Promise<string | null>
+  forwardCopiedLink: () => void
   // A message from somewhere else (a P2P conversation) on the forward clipboard.
   copyForwardClip: (clip: ForwardClip) => void
   // A toast and desktop notification raised outside the store (P2P conversations).

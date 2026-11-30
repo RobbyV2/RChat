@@ -5,14 +5,18 @@ import type { RChatState } from './store_types'
 import type { Message, SiteSettings, UserRef } from './types'
 import { defineSetting } from './settings'
 import { jsonObject, jsonOr } from './schema'
+import { parsePlaceLink, placeShareUrl } from './message_links'
 
-// The forward clipboard: one copied message per account, kept until it is sent or dismissed.
+// A copied message and the place whose viewing and forwarding rules apply to it.
 export type ForwardSource =
   | { kind: 'direct'; identity?: string }
   | { kind: 'channel'; id: number; server?: string }
   | { kind: 'p2p'; room: string; ch: string; identity?: string }
 
 export interface ForwardClip {
+  kind?: 'forward'
+  // A local place URL for inserting the link to the copied message.
+  path?: string
   source?: ForwardSource
   quoted?: ForwardSource
   id: number
@@ -29,6 +33,28 @@ export interface ForwardClip {
   // sent (ms, as its author's device signed it).
   ev?: string
   sent_ts?: number
+}
+
+export interface LinkClip {
+  kind: 'link'
+  path: string
+  identity?: string
+  message?: ForwardClip
+}
+
+export type ComposerClip = ForwardClip | LinkClip
+export type CopiedMessage =
+  Message | ForwardClip | (() => Promise<Message | ForwardClip | undefined>)
+export const activeForward = (clip: ComposerClip | null) => (clip?.kind === 'link' ? null : clip)
+export const clipMessage = (clip: ComposerClip | null) =>
+  clip?.kind === 'link' ? (clip.message ?? null) : clip
+
+// Only a place address relative to this account can come back from device storage.
+export function clipPath(path: unknown) {
+  if (typeof path !== 'string' || !path.startsWith('/')) return null
+  const origin = 'https://clip.invalid'
+  const place = parsePlaceLink(origin + path, [origin])
+  return place ? placeShareUrl('', place) : null
 }
 
 export const BODY_MAX = 4000
@@ -88,16 +114,8 @@ const isSource = (value: unknown): value is ForwardSource => {
   )
 }
 
-export function parseForward(raw: string | null): ForwardClip | null {
-  let data: unknown
-  try {
-    data = jsonOr(raw, jsonObject, null)
-  } catch {
-    return null
-  }
-  if (typeof data !== 'object' || data === null) return null
-  const { v, clip } = data as Record<string, unknown>
-  if (v !== 1 || typeof clip !== 'object' || clip === null) return null
+function readForward(clip: unknown): ForwardClip | null {
+  if (typeof clip !== 'object' || clip === null) return null
   const { id, author, snippet, has_media, created_at, body, p2p, source, quoted, ev, sent_ts } =
     clip as Record<string, unknown>
   if (
@@ -114,8 +132,10 @@ export function parseForward(raw: string | null): ForwardClip | null {
     (p2p !== undefined && p2p !== true)
   )
     return null
+  const path = clipPath((clip as Record<string, unknown>).path)
   return {
     source,
+    ...(path ? { path } : {}),
     ...(quoted ? { quoted } : {}),
     ...(typeof body === 'string' ? { body: [...body].slice(0, BODY_MAX).join('') } : {}),
     ...(p2p === true ? { p2p: true } : {}),
@@ -141,13 +161,45 @@ export function parseForward(raw: string | null): ForwardClip | null {
   }
 }
 
-export const forwardValue = (clip: ForwardClip | null) =>
-  clip ? JSON.stringify({ v: 1, clip }) : null
+export function parseComposerClip(raw: string | null): ComposerClip | null {
+  const data = jsonOr(raw, jsonObject, null)
+  if (data?.v === 1) return readForward(data.clip)
+  if (data?.v !== 2) return null
+  const value = data.clip
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('kind' in value) ||
+    value.kind !== 'link' ||
+    !('path' in value)
+  )
+    return null
+  const path = clipPath(value.path)
+  if (!path) return null
+  const identity = 'identity' in value ? value.identity : undefined
+  if (
+    identity !== undefined &&
+    (typeof identity !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(identity))
+  )
+    return null
+  const message = 'message' in value ? readForward(value.message) : null
+  return {
+    kind: 'link',
+    path,
+    ...(identity ? { identity } : {}),
+    ...(message?.path === path ? { message } : {}),
+  }
+}
 
-export const forwardSetting = defineSetting<ForwardClip | null, [string]>({
+export const parseForward = (raw: string | null) => activeForward(parseComposerClip(raw))
+
+export const forwardValue = (clip: ComposerClip | null) =>
+  clip ? JSON.stringify({ v: clip.kind === 'link' ? 2 : 1, clip }) : null
+
+export const forwardSetting = defineSetting<ComposerClip | null, [string]>({
   scope: 'account',
   key: forwardKey,
-  decode: parseForward,
+  decode: parseComposerClip,
   encode: forwardValue,
 })
 

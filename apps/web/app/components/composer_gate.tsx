@@ -129,6 +129,7 @@ function JoinBar({ name, compose }: { name: string; compose: Compose }) {
 function GuestField({ compose, list }: { compose: Compose; list: ComposerList }) {
   const { key, replying } = useLive(compose.state)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const clip = useStore(s => (s.forwardClip?.kind === 'link' ? s.forwardClip : undefined))
   useFocusAsks(compose, inputRef)
   const answered = useAnswered(replying?.to ?? null)
   return (
@@ -136,6 +137,7 @@ function GuestField({ compose, list }: { compose: Compose; list: ComposerList })
       <TextComposer
         key={key}
         inputRef={inputRef}
+        linkClip={clip}
         label={list === 'thread' ? 'Reply in thread' : 'Message as a guest'}
         reply={answered ?? undefined}
         cancelReply={compose.cancelReply}

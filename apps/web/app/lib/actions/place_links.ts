@@ -1,12 +1,85 @@
 import { Link } from 'lucide-react'
+import { ask, sendTo } from '../asks'
 import { copyText } from '../clipboard'
-import { placeShareUrl, type PlaceTarget } from '../message_links'
+import { messageLinkUrl, parsePlaceLink, placeShareUrl, type PlaceTarget } from '../message_links'
+import { peerChat } from './p2p_chat'
 import { isEventId } from '../p2p/content'
+import { asMessage, looseNumber } from '../p2p/shown_message'
 import { previewServer, serverNames } from '../selectors'
 import type { Action, ActionCtx } from './types'
 
-export const copyPlaceLink = (ctx: ActionCtx, place: PlaceTarget) =>
-  copyText(placeShareUrl(ctx.acct.shareOrigin, place), 'Link copied', ctx.acct)
+async function messageAtLink({ acct, identity }: ActionCtx, place: PlaceTarget) {
+  if (place.kind === 'peer' && place.event && !place.thread && identity?.isCurrent()) {
+    const p = await identity.messageAtLink(place.room, place.ch, place.event)
+    if (!p || !identity.isCurrent()) return
+    const name = (who: string) => identity.profileName(who, place.ch ? place.room : undefined)
+    const m = asMessage(
+      p,
+      looseNumber(p),
+      0,
+      who => identity.p2pUser(who, name(who)),
+      identity.useP2p.getState().me ?? ''
+    )
+    const key = place.ch ? place.room + '/' + place.ch : place.room
+    return peerChat.forIdentity(identity).clipForP2p(p, m, name(p.sender), key, acct)
+  }
+  if (place.kind !== 'message') return
+  const session = acct.lifetime.sessionMark()
+  const view = place.place
+  const server = view.kind === 'channel' ? view.server : null
+  if (view.kind === 'channel') {
+    await acct.store.getState().discoverChannels(view.server)
+    const gate = acct.viewing.instanceTarget(acct.store.getState(), view.server, view.channelId)
+    if (session !== acct.lifetime.sessionMark() || !gate || !acct.viewing.canView(gate)) return
+  }
+  const opts = { around: place.id, limit: 1 }
+  const rows = await sendTo(
+    acct,
+    place.thread !== null
+      ? ask.threadMessages(place.thread, opts)
+      : view.kind === 'channel'
+        ? ask.channelMessages(view.channelId, opts)
+        : ask.dmMessages(view.dmId, opts)
+  )
+  if (session !== acct.lifetime.sessionMark()) return
+  const path = placeShareUrl('', place)
+  return rows.find(m => m.id === place.id && messageLinkUrl(m, server, '') === path)
+}
+
+export function copyPlaceLink(ctx: ActionCtx, place: PlaceTarget) {
+  const { target, acct, identity } = ctx
+  const message =
+    target.kind === 'message'
+      ? target.message
+      : target.kind === 'p2p_message' && identity && target.row.canForward
+        ? peerChat
+            .forIdentity(identity)
+            .clipForP2p(
+              target.p,
+              target.m,
+              target.chat.ownName(target.p.sender),
+              target.chat.draftKey,
+              acct
+            )
+        : target.kind === 'link' &&
+            target.openPlace &&
+            (place.kind === 'message' || (place.kind === 'peer' && place.event && !place.thread))
+          ? () => messageAtLink(ctx, place)
+          : undefined
+  acct.store
+    .getState()
+    .copyPlaceClip(
+      placeShareUrl('', place),
+      message,
+      place.kind === 'peer' ? identity?.localId : undefined
+    )
+  return copyText(placeShareUrl(acct.shareOrigin, place), 'Link copied', acct)
+}
+
+export function copyLinkedAddress(ctx: ActionCtx, href: string) {
+  const place = parsePlaceLink(href, [ctx.acct.shareOrigin, ctx.acct.conn.origin])
+  return place ? copyPlaceLink(ctx, place) : copyText(href, 'Link copied', ctx.acct)
+}
 
 type CopyKind = 'server' | 'channel' | 'thread' | 'dm' | 'peer_message'
 

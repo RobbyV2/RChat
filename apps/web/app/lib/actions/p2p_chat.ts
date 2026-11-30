@@ -1,3 +1,4 @@
+import { placeShareUrl } from '../message_links'
 // The menus of P2P conversations, channels and threads: a message, a pin line, the call
 // buttons' chevrons, an account badge and the rail's P2P tile.
 
@@ -80,8 +81,7 @@ export const peerChat = identityActions(identity => {
     return app.isCurrent() && account === app.owner && account.identities.get(app.localId) === app
   }
 
-  const sourceOf = (draftKey: string): ForwardSource => {
-    const [room, ch] = draftKey.split('#')[0].split('/')
+  const sourceOf = (room: string, ch?: string): ForwardSource => {
     const localId = identity().localId
     const slot = localId === 'main' ? {} : { identity: localId }
     return ch ? { kind: 'p2p', room, ch, ...slot } : { kind: 'direct', ...slot }
@@ -89,7 +89,7 @@ export const peerChat = identityActions(identity => {
 
   // Puts a message on the forward clipboard: Send in another conversation forwards it there (a
   // P2P one directly; an instance one after it says the text will be copied there).
-  const copyForP2p = (
+  const clipForP2p = (
     p: P2pMessage,
     m: Message,
     author: string,
@@ -97,7 +97,12 @@ export const peerChat = identityActions(identity => {
     acct = identity().owner
   ) => {
     if (!ownsSource(acct)) return
+    const [room, channel] = draftKey.split('#')[0].split('/')
+    const path = isEventId(p.id)
+      ? placeShareUrl('', { kind: 'peer', room, ch: channel || null, event: p.id })
+      : null
     const clip: ForwardClip = {
+      ...(path ? { path } : {}),
       id: 1 + Math.floor(Math.random() * 2 ** 40),
       author: p.fwd ? (m.forward?.author ?? null) : identity().p2pUser(p.sender, author),
       snippet: plainLine(p.fwd ? p.fwd.body : p.body),
@@ -105,11 +110,22 @@ export const peerChat = identityActions(identity => {
       created_at: p.fwd ? seconds(p.fwd.ts) : m.created_at,
       body: p.fwd ? p.fwd.body : p.body,
       p2p: true,
-      source: sourceOf(draftKey),
+      source: sourceOf(room, channel),
       ...(isEventId(p.id) ? { ev: p.id } : {}),
       sent_ts: p.fwd ? p.fwd.ts : p.sentTs,
     }
-    acct.store.getState().copyForwardClip(clip)
+    return clip
+  }
+
+  const copyForP2p = (
+    p: P2pMessage,
+    m: Message,
+    author: string,
+    draftKey: string,
+    acct = identity().owner
+  ) => {
+    const clip = clipForP2p(p, m, author, draftKey, acct)
+    if (clip) acct.store.getState().copyForwardClip(clip)
   }
 
   // Forwards straight into a P2P conversation with a contact. `author`: the sender's own profile
@@ -122,7 +138,8 @@ export const peerChat = identityActions(identity => {
     acct: AccountSession,
     draftKey: string
   ) => {
-    const source = sourceOf(draftKey)
+    const [room, channel] = draftKey.split('#')[0].split('/')
+    const source = sourceOf(room, channel)
     const allowed = () =>
       ownsSource(acct) &&
       sourceForwards(acct.store.getState(), source, acct) &&
@@ -641,6 +658,13 @@ export const peerChat = identityActions(identity => {
     ...placeActions,
   ]
 
-  return { actions: p2pChatActions, confirmDelete, copyForP2p, forwardTo, startDownload }
+  return {
+    actions: p2pChatActions,
+    confirmDelete,
+    copyForP2p,
+    clipForP2p,
+    forwardTo,
+    startDownload,
+  }
 })
 export const p2pChatActions = peerChat.actions
