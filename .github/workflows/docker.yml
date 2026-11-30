@@ -13,6 +13,11 @@ on:
         type: string
         default: ''
 
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   build:
     strategy:
@@ -38,14 +43,30 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Restore the index and its layers together. An evicted archive is a clean cache miss.
+      - id: layers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rchat-image-cache
+          key: image-${{ env.PLATFORM_PAIR }}-${{ github.sha }}
+          restore-keys: image-${{ env.PLATFORM_PAIR }}-
+      - id: source
+        run: |
+          if [ -f "$RUNNER_TEMP/rchat-image-cache/index.json" ]; then
+            echo "cache=type=local,src=$RUNNER_TEMP/rchat-image-cache" >> "$GITHUB_OUTPUT"
+          fi
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
           outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.image.outputs.name) || 'type=cacheonly' }}
-          cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
-          cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
+          cache-from: ${{ steps.source.outputs.cache }}
+          cache-to: ${{ steps.layers.outputs.cache-hit != 'true' && format('type=local,dest={0}/rchat-image-next,mode=max', runner.temp) || '' }}
+      - if: steps.layers.outputs.cache-hit != 'true'
+        run: |
+          rm -rf "$RUNNER_TEMP/rchat-image-cache"
+          mv "$RUNNER_TEMP/rchat-image-next" "$RUNNER_TEMP/rchat-image-cache"
       - if: inputs.push
         run: |
           mkdir -p /tmp/digests
