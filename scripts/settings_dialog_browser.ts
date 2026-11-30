@@ -232,6 +232,35 @@ try {
   }
 
   {
+    // The manager sees both changes as soon as the server answers, without a socket update.
+    for (const viewport of [DESKTOP, PHONE]) {
+      const { page, errors } = await open(browser, 'server', {
+        viewport,
+        scheme: viewport === PHONE ? 'light' : 'dark',
+      })
+      if (viewport === PHONE) await page.locator('[data-settings-section="invites"]').tap()
+      const controls = page.locator('[data-invite-pause]')
+      const writes: unknown[] = []
+      await page.route('**/servers/garden/invites/pause', async route => {
+        const request = route.request()
+        writes.push([request.method(), request.postDataJSON()])
+        await route.fulfill({ json: request.method() === 'PUT' ? { until: null } : { ok: true } })
+      })
+      await controls.getByLabel('Pause for').selectOption({ label: 'Until I resume' })
+      await controls.getByRole('button', { name: 'Pause invites' }).click()
+      await controls.getByText('Invites are paused until you resume them.').waitFor()
+      await controls.getByRole('button', { name: 'Resume invites' }).click()
+      await controls.getByRole('button', { name: 'Pause invites' }).waitFor()
+      assert.deepEqual(writes, [
+        ['PUT', { hours: null }],
+        ['DELETE', null],
+      ])
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
+  }
+
+  {
     // Returning to a list reads what changed while another section was open and keeps its filters.
     const { page, errors } = await open(browser, 'server')
     const section = (id: string) => page.locator(`[data-settings-section="${id}"]`).click()

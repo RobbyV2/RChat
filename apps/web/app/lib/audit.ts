@@ -564,6 +564,10 @@ export function sentence(entry: AuditEntry): Part[] {
       return systemMessages(entry, actor)
     case 'access.mode':
       return accessMode(entry, actor)
+    case 'access.invites_pause':
+      return [...actor, t(' paused invites')]
+    case 'access.invites_resume':
+      return [...actor, t(' resumed invites')]
     case 'access.password_create':
       return [
         ...actor,

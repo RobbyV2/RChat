@@ -161,6 +161,7 @@ export const applyServerChange = (
       members_visible: server.members_visible ?? detail.members_visible,
       hide_members: server.hide_members ?? detail.hide_members,
       join_mode: server.join_mode ?? detail.join_mode,
+      joins_paused: server.joins_paused,
       listed: server.listed ?? detail.listed,
       profiles_mode: server.profiles_mode ?? detail.profiles_mode,
       description: Object.hasOwn(server, 'description')

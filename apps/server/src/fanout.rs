@@ -1079,6 +1079,7 @@ mod tests {
                 description: None,
                 icon_kind: Default::default(),
                 icon_image: None,
+                joins_paused: None,
             },
         });
         router.deliver(WsEvent::PresenceChanged {
@@ -1132,6 +1133,7 @@ mod tests {
                 description: None,
                 icon_kind: Default::default(),
                 icon_image: None,
+                joins_paused: None,
             },
         });
         router.deliver(WsEvent::ChannelUpdated {

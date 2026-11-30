@@ -10,6 +10,7 @@ import type { ServerAbout } from '../../server_about'
 import type { P2pMemberList } from '../../member_list'
 import type { RoomColors } from '../../server_colors'
 import type { RoomJoin } from '../../join_modes'
+import { INVITES_PAUSED, type RoomPause } from '../../invite_rules'
 import type { Disowned, Reapply } from '../acl_room'
 import { b64u, bytesOf, canonical, fromB64u, randomBytes, utf8 } from '../canonical'
 import { storedSize } from '../dag'
@@ -73,6 +74,7 @@ export const REDEEM_TEXT: Record<string, string> = {
   busy: 'Too many people are joining with this invite right now. Try again in a few minutes.',
   closed: 'This server is closed to new members.',
   used: 'This invite has been used up.',
+  paused: INVITES_PAUSED,
   password: 'This server needs its password.',
   wrong: 'Wrong password.',
 }
@@ -400,6 +402,8 @@ export interface ServerView {
   colors: RoomColors
   // How people join.
   join: RoomJoin
+  // Invites paused (the `joins` register), with when it ends.
+  pause: RoomPause | null
   me: Membership | null
   joining: boolean
   owner: string | null
@@ -597,6 +601,7 @@ export const RESIGN_ACL = [
   'member_list',
   'colors',
   'join_mode',
+  'joins',
   'category',
   'chcat',
   'chsep',

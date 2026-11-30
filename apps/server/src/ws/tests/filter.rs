@@ -248,6 +248,7 @@ fn self_grants_are_recognized() {
             description: None,
             icon_kind: Default::default(),
             icon_image: None,
+            joins_paused: None,
         },
     };
     assert_eq!(

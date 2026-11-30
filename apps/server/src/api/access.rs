@@ -461,6 +461,85 @@ fn real_hash(hash: Option<&str>) -> Option<&str> {
     hash.filter(|h| !h.starts_with('!'))
 }
 
+/// The decision that someone becomes a member of the server `access` opened: made only by
+/// `ServerAccess::join_pass` (someone joining by themselves, refused while invites are paused),
+/// `staff_pass` (a site admin's add) and `managed_pass` (an SSO group join). Every membership
+/// insert takes one.
+pub struct JoinPass<'a> {
+    access: &'a ServerAccess,
+}
+
+impl<'a> JoinPass<'a> {
+    pub fn access(&self) -> &'a ServerAccess {
+        self.access
+    }
+}
+
+/// The decision that a guest grant may be made for the server `access` opened: refused while
+/// invites are paused. Only `ServerAccess::guest_pass` makes one.
+pub struct GuestPass<'a> {
+    access: &'a ServerAccess,
+}
+
+impl<'a> GuestPass<'a> {
+    pub fn access(&self) -> &'a ServerAccess {
+        self.access
+    }
+}
+
+impl ServerAccess {
+    /// Joining by oneself: refused while invites are paused.
+    pub async fn join_pass(
+        &self,
+        conn: &mut AnyConnection,
+        username: &str,
+        t: i64,
+    ) -> Result<JoinPass<'_>, ApiError> {
+        if let Some(pause) = self.pause_locked(conn, t).await?
+            && !self.member_in(conn, username).await?
+        {
+            return Err(pause.refusal());
+        }
+        Ok(JoinPass { access: self })
+    }
+
+    async fn pause_locked(
+        &self,
+        conn: &mut AnyConnection,
+        t: i64,
+    ) -> Result<Option<crate::api::JoinPause>, ApiError> {
+        let (at, until) = sqlx::query_as(
+            "SELECT joins_paused_at, joins_paused_until FROM servers WHERE name = $1",
+        )
+        .bind(self.name())
+        .fetch_one(conn)
+        .await?;
+        Ok(crate::api::JoinPause::active(at, until, t))
+    }
+
+    /// A site admin adds someone, whatever the server's pause says.
+    pub fn staff_pass(&self, _: &crate::db::Staff<'_>) -> JoinPass<'_> {
+        JoinPass { access: self }
+    }
+
+    /// An SSO group join, whatever the server's pause says.
+    pub(crate) fn managed_pass(&self, _: &crate::sso::groups::GroupJoin) -> JoinPass<'_> {
+        JoinPass { access: self }
+    }
+
+    /// A new guest grant: refused while invites are paused.
+    pub async fn guest_pass(
+        &self,
+        conn: &mut AnyConnection,
+        t: i64,
+    ) -> Result<GuestPass<'_>, ApiError> {
+        match self.pause_locked(conn, t).await? {
+            Some(p) => Err(p.refusal()),
+            None => Ok(GuestPass { access: self }),
+        }
+    }
+}
+
 /// The channel an invite link lands in, as the gate decided it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 pub struct Landing {
@@ -742,7 +821,7 @@ pub(crate) fn public_read(row: &AnyRow, idx: usize) -> sqlx::Result<Option<bool>
 }
 
 /// The `servers` columns that `lite_row` reads, in its order.
-pub(crate) const LITE_COLUMNS: &str = "name, display_name, creator, password_hash, banner_color, name_color, public_read, guest_voice_opt_in, members_visible, guest_chat_opt_in, join_mode, listed, profiles_mode, description, icon_kind, seal, seal_forced, hide_members, icon_image";
+pub(crate) const LITE_COLUMNS: &str = "name, display_name, creator, password_hash, banner_color, name_color, public_read, guest_voice_opt_in, members_visible, guest_chat_opt_in, join_mode, listed, profiles_mode, description, icon_kind, seal, seal_forced, hide_members, icon_image, joins_paused_at, joins_paused_until";
 
 /// The summary of a server from the columns of `LITE_COLUMNS` in `row`, starting at `at`. A
 /// server whose join mode the row doesn't say (a server without a permanent password from
@@ -776,6 +855,11 @@ pub(crate) async fn lite_row(db: &Db, row: &AnyRow, at: usize) -> sqlx::Result<S
         seal: crate::api::seal::server_view(db, row.try_get(at + 15)?, row.try_get(at + 16)?).await,
         hide_members: row.try_get::<i64, _>(at + 17)? != 0,
         icon_image: row.try_get(at + 18)?,
+        joins_paused: crate::api::JoinPause::active(
+            row.try_get(at + 19)?,
+            row.try_get(at + 20)?,
+            now(),
+        ),
     })
 }
 
@@ -1873,7 +1957,7 @@ async fn configured_channel(
     rights: ChannelAccess,
 ) -> Result<ResolvedChannel, ApiError> {
     let r = sqlx::query(
-        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, c.text_only FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
+        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
     )
     .bind(id)
     .fetch_optional(db)
@@ -1892,7 +1976,7 @@ async fn configured_channel(
         name: r.try_get(1)?,
         slowmode: r.try_get(2)?,
         sensitive: r.try_get::<i64, _>(3)? != 0,
-        text_only: r.try_get::<i64, _>(23)? != 0,
+        text_only: r.try_get::<i64, _>(25)? != 0,
         rights,
     })
 }

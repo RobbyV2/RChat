@@ -898,6 +898,12 @@ export const colorsOk = aboutOk
 // own at display, a malformed one as the default.
 export const joinModeOk = aboutOk
 
+// joins (invites paused, until when) is a register on the role_meta pattern: admitted, cut and
+// live by the generic rule, with its Authority read only at display. A write counts when its
+// author, in St(w), is an owner or holds Manage server. Read at display, a malformed one as not
+// paused.
+export const joinsOk = aboutOk
+
 const SHORT_ID_MAX = 64
 const shortId = (x: unknown): x is string =>
   typeof x === 'string' && x !== '' && x.length <= SHORT_ID_MAX

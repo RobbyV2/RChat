@@ -247,7 +247,7 @@ fn entries_fit(servers: &[ServerEntry]) -> Result<(), ApiError> {
 /// its result and stops none of the others.
 async fn add_to_servers(
     state: &AppState,
-    admin: &crate::db::User,
+    admin: crate::db::Staff<'_>,
     username: &str,
     servers: Vec<ServerEntry>,
 ) -> Vec<ServerResult> {
@@ -291,7 +291,8 @@ pub(crate) async fn create_account(
     Authed(user): Authed,
     Json(req): Json<NewAccountReq>,
 ) -> Result<Json<CreatedAccount>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
+    let user = admin.user();
     let NewAccountReq {
         username,
         display_name,
@@ -343,7 +344,7 @@ pub(crate) async fn create_account(
         return Err(ApiError::internal("the new account is missing"));
     };
     announce_account(&state, &created, joined).await;
-    let servers = add_to_servers(&state, &user, &key, servers).await;
+    let servers = add_to_servers(&state, admin.staff(), &key, servers).await;
     Ok(Json(CreatedAccount {
         user: UserRef::from_user(&created),
         temp_password,
@@ -374,7 +375,8 @@ pub(crate) async fn add_to_server(
     Path(username): Path<String>,
     Json(req): Json<AddToServerReq>,
 ) -> Result<Json<OkResp>, ApiError> {
-    let user = SiteAdmin::of(user)?.into_user();
+    let admin = SiteAdmin::of(user)?;
+    let user = admin.user();
     let AddToServerReq { server, roles } = req;
     if roles.len() > ROLES_MAX {
         return Err(ApiError::invalid("At most 20 roles in a server", "roles"));
@@ -383,7 +385,8 @@ pub(crate) async fn add_to_server(
         return Err(not_found());
     };
     let key =
-        crate::api::servers::add_for(&state, &user, &server, &target.username, &roles).await?;
+        crate::api::servers::add_for(&state, admin.staff(), &server, &target.username, &roles)
+            .await?;
     crate::api::instance_audit::record(
         &state.db,
         &user.username,

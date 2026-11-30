@@ -1029,6 +1029,10 @@ export type JobStatus = 'running' | 'done' | 'cancelled' | 'failed'
 
 export type JoinMode = 'name' | 'invite' | 'password' | 'closed'
 
+export interface JoinPause {
+  until: number | null
+}
+
 export interface JoinReq {
   password?: string | null
 }
@@ -1440,6 +1444,10 @@ export type PasswordKind = 'password' | 'link' | 'standing'
 export type PasswordMembers = 'keep' | 'remove'
 
 export type PasswordStatus = 'live' | 'expired' | 'used_up' | 'revoked'
+
+export interface PauseInvites {
+  hours: number | null
+}
 
 export type PermMode = 'override' | 'merge'
 
@@ -2182,6 +2190,7 @@ export interface ServerDetail {
   icon_image: string | null
   icon_kind: IconKind
   join_mode: JoinMode
+  joins_paused?: JoinPause
   layout_version: number
   listed: boolean
   member_count: number
@@ -2328,6 +2337,7 @@ export interface ServerSummaryLite {
   icon_image: string | null
   icon_kind?: IconKind
   join_mode?: JoinMode
+  joins_paused?: JoinPause
   listed?: boolean
   members_visible?: boolean
   name: string
@@ -3324,6 +3334,7 @@ export interface Decoded {
   JobState: JobState
   JobStatus: JobStatus
   JoinMode: JoinMode
+  JoinPause: JoinPause
   JoinReq: JoinReq
   JoinedVia: JoinedVia
   KeptSpace: KeptSpace
@@ -3384,6 +3395,7 @@ export interface Decoded {
   PasswordKind: PasswordKind
   PasswordMembers: PasswordMembers
   PasswordStatus: PasswordStatus
+  PauseInvites: PauseInvites
   PermMode: PermMode
   PermSyncReq: PermSyncReq
   PermsReq: PermsReq
@@ -3730,6 +3742,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   JobState: ref((): Schema<JobState> => choice('running', 'done', 'failed') as Schema<JobState>),
   JobStatus: ref((): Schema<JobStatus> => choice('running', 'done', 'cancelled', 'failed') as Schema<JobStatus>),
   JoinMode: ref((): Schema<JoinMode> => choice('name', 'invite', 'password', 'closed') as Schema<JoinMode>),
+  JoinPause: ref((): Schema<JoinPause> => obj({ until: nullable(int()) }) as Schema<JoinPause>),
   JoinReq: ref((): Schema<JoinReq> => obj({ password: opt(nullable(str())) }) as Schema<JoinReq>),
   JoinedVia: ref((): Schema<JoinedVia> => obj({ id: int(), label: orNull(str()) }) as Schema<JoinedVia>),
   KeptSpace: ref((): Schema<KeptSpace> => obj({ bytes: int(), full: bool, limit: int() }) as Schema<KeptSpace>),
@@ -3790,6 +3803,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PasswordKind: ref((): Schema<PasswordKind> => choice('password', 'link', 'standing') as Schema<PasswordKind>),
   PasswordMembers: ref((): Schema<PasswordMembers> => choice('keep', 'remove') as Schema<PasswordMembers>),
   PasswordStatus: ref((): Schema<PasswordStatus> => choice('live', 'expired', 'used_up', 'revoked') as Schema<PasswordStatus>),
+  PauseInvites: ref((): Schema<PauseInvites> => obj({ hours: nullable(int()) }) as Schema<PauseInvites>),
   PermMode: ref((): Schema<PermMode> => choice('override', 'merge') as Schema<PermMode>),
   PermSyncReq: ref((): Schema<PermSyncReq> => obj({ confirm: opt(bool) }) as Schema<PermSyncReq>),
   PermsReq: ref((): Schema<PermsReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<PermsReq>),
@@ -3903,7 +3917,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerAvailable: ref((): Schema<ServerAvailable> => obj({ available: bool }) as Schema<ServerAvailable>),
   ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
-  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
+  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
   ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),
@@ -3915,7 +3929,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerProfilePatch: ref((): Schema<ServerProfilePatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), name: opt(nullable(str())) }) as Schema<ServerProfilePatch>),
   ServerResult: ref((): Schema<ServerResult> => obj({ error: orNull(str()), ok: bool, server: str() }) as Schema<ServerResult>),
   ServerSummary: ref((): Schema<ServerSummary> => obj({ banner_color: orNull(str()), creator: orNull(str()), display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), is_admin: bool, name: str(), name_color: orNull(str()), profiles_mode: ref(() => decode.ProfilesMode), timed_out_remaining: orNull(int()), timed_out_until: orNull(int()) }) as Schema<ServerSummary>),
-  ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), listed: opt(bool), members_visible: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
+  ServerSummaryLite: ref((): Schema<ServerSummaryLite> => obj({ banner_color: orNull(str()), creator: orNull(str()), description: orNull(str()), display_name: str(), guest_chat: opt(bool), guest_voice: opt(bool), has_password: bool, hide_members: opt(bool), icon_image: orNull(str()), icon_kind: opt(ref(() => decode.IconKind)), join_mode: opt(ref(() => decode.JoinMode)), joins_paused: opt(ref(() => decode.JoinPause)), listed: opt(bool), members_visible: opt(bool), name: str(), name_color: orNull(str()), profiles_mode: opt(ref(() => decode.ProfilesMode)), public_read: orNull(bool), seal: ref(() => decode.SealView) }) as Schema<ServerSummaryLite>),
   ServerUpdated: ref((): Schema<ServerUpdated> => merged(ref(() => decode.ServerSummaryLite), obj({ kept: int(), removed: int() })) as Schema<ServerUpdated>),
   Session: ref((): Schema<Session> => obj({ mode: ref(() => decode.Mode), ticket: str() }) as Schema<Session>),
   Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), asset_previews: bool, asset_uploads: bool, backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), friend_requests: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), public_reading: opt(bool), registration: opt(ref(() => decode.Registration)), scheduled_messages: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), sfu: opt(bool), temp_password_hours: opt(int()), upload_expiry_max_days: opt(int()), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
@@ -4262,6 +4276,7 @@ export const ops = {
   patch_profile: op<{ name: string }, never, ServerProfilePatch, ServerProfile, false>({ method: 'PATCH', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
   patch_report: op<{ id: number }, never, ReportPatch, ReportRow, false>({ method: 'PATCH', path: '/reports/{id}', ok: ref(() => decode.ReportRow), paged: false }),
   pause: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/pause-guest', ok: ref(() => decode.OkResp), paged: false }),
+  pause_invites: op<{ name: string }, never, PauseInvites, JoinPause, false>({ method: 'PUT', path: '/servers/{name}/invites/pause', ok: ref(() => decode.JoinPause), paged: false }),
   pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),
@@ -4290,6 +4305,7 @@ export const ops = {
   reset_member_profile: op<{ name: string; username: string }, never, ProfileReset, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/profile/reset', ok: ref(() => decode.OkResp), paged: false }),
   reset_secret: op<{ name: string; id: number }, never, SecretReset, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/secret', ok: ref(() => decode.OutgoingSecret), paged: false }),
   reset_token: op<{ name: string; id: number }, never, never, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks/{id}/token', ok: ref(() => decode.WebhookSecret), paged: false }),
+  resume_invites: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invites/pause', ok: ref(() => decode.OkResp), paged: false }),
   retract_vote: op<{ id: number }, never, never, Poll, false>({ method: 'DELETE', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   revoke_admin: op<{ name: string; username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/admins/{username}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_links_of: op<{ name: string }, never, RevokeLinks, RevokedLinks, false>({ method: 'POST', path: '/servers/{name}/passwords/revoke', ok: ref(() => decode.RevokedLinks), paged: false }),

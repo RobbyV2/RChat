@@ -138,6 +138,7 @@ export class Ix {
   memberListEv: number[] = []
   colorsEv: number[] = []
   joinModeEv: number[] = []
+  joinsEv: number[] = []
   upgradeEv: number[] = []
   channelEv = new Map<string, number[]>()
   chpermEv = new Map<string, number[]>()
@@ -267,6 +268,9 @@ export class Ix {
         break
       case 'join_mode':
         this.joinModeEv.push(i)
+        break
+      case 'joins':
+        this.joinsEv.push(i)
         break
       case 'category':
         if (typeof c.id === 'string') pushM(this.categoryEv, c.id, i)

@@ -176,6 +176,7 @@ export interface Summary {
   memberList: AclContent | null
   colors: AclContent | null
   joinMode: AclContent | null
+  joins: AclContent | null
   codes: Record<string, CodeSum>
   upgraded: boolean
   // Admitted upgrades, and devices with a fork point (evidence against them).
@@ -229,6 +230,7 @@ export const emptySummary = (): Summary => ({
   memberList: null,
   colors: null,
   joinMode: null,
+  joins: null,
   codes: dict(),
   upgraded: false,
   upgrades: [],
@@ -549,6 +551,7 @@ export function buildSummary(
       memberList: F.memberList ?? null,
       colors: F.colors ?? null,
       joinMode: F.joinMode ?? null,
+      joins: F.joins ?? null,
       codes,
       upgraded: F.upgraded.length > 0,
       upgrades: [...F.upgraded],

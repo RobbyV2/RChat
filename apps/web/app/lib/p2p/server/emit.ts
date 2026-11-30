@@ -1,3 +1,4 @@
+import { roomPauseContent, type RoomPause } from '../../invite_rules'
 import { reasonField } from '../../audit_format'
 import { isRecord } from '../../bytes'
 import { deviceCertOk, genesisBundle, genesisSrv } from '../acl/binding'
@@ -430,6 +431,15 @@ export async function setJoinMode(
   if (mode !== 'closed') return
   for (const [ik, m] of Object.entries(cx.sumOf(room).members))
     if (m.m === 'invite') await cx.emit(room, 'uninvite', () => ({ to: ik })).catch(() => {})
+}
+
+// Pauses invites until `until` (ms; null until resumed), or resumes them with `pause` null.
+export async function setJoinsPause(cx: ServerCtx, room: string, pause: RoomPause | null) {
+  const s = cx.sumOf(room)
+  if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
+  await cx.emit(room, 'joins', () =>
+    roomPauseContent(cx.sumOf(room).joins as Record<string, unknown> | null, pause)
+  )
 }
 
 export function setName(cx: ServerCtx, room: string, name: string, color?: number | null) {

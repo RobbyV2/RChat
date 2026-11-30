@@ -173,6 +173,7 @@ async fn reconcile_after_lookup(
     let username = user.username.as_str();
     // Resolve access without occupying a transaction connection. Recheck the source snapshot
     // under the account lock before using these results (also works with a one-connection pool).
+    let join = GroupJoin(());
     let (mut tx, targets, accesses, servers) = loop {
         let groups = effective_groups(db, username).await?;
         let mut targets = BTreeMap::<String, Vec<(&str, Option<&str>)>>::new();
@@ -187,7 +188,6 @@ async fn reconcile_after_lookup(
             }
         }
         let mut accesses = BTreeMap::new();
-        let join = GroupJoin(());
         for server in targets.keys() {
             match access::resolve_server(db, server, Some(&user), &Proof::managed(&join)).await {
                 Ok(access) => {
@@ -273,18 +273,22 @@ async fn reconcile_after_lookup(
         if let Some(access) = accesses.get(&server) {
             desired = desired_grants(&mut tx, &server, &targets[&server]).await?;
             if let Some(&group) = desired.get(&0) {
-                let member =
-                    match servers::insert_member_locked(&mut tx, &state.limits, access, username)
-                        .await
-                    {
-                        Ok(member) => member,
-                        Err(error) if is_membership_limit(&error) => {
-                            admission_error.get_or_insert(error);
-                            desired.clear();
-                            None
-                        }
-                        Err(error) => return Err(error),
-                    };
+                let member = match servers::insert_member_locked(
+                    &mut tx,
+                    &state.limits,
+                    access.managed_pass(&join),
+                    username,
+                )
+                .await
+                {
+                    Ok(member) => member,
+                    Err(error) if is_membership_limit(&error) => {
+                        admission_error.get_or_insert(error);
+                        desired.clear();
+                        None
+                    }
+                    Err(error) => return Err(error),
+                };
                 if let Some(member) = member {
                     remember(&mut tx, username, &server, 0, group).await?;
                     audit(

@@ -10270,3 +10270,35 @@ async fn link_codes_are_added_to_an_old_database() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn an_upgraded_server_stays_open_until_invites_are_paused() {
+    on_each_database("invite_pause_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE servers DROP COLUMN joins_paused_at",
+            "ALTER TABLE servers DROP COLUMN joins_paused_until",
+            "INSERT INTO servers(name, display_name, created_at) VALUES('club', 'Club', 1)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::JOINS_PAUSED_VERSION - 1).to_string())
+            .execute(&db).await.expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            let pause: (Option<i64>, Option<i64>) = sqlx::query_as("SELECT joins_paused_at, joins_paused_until FROM servers WHERE name='club'")
+                .fetch_one(&db).await.expect("preserved server");
+            if round == 0 {
+                assert_eq!(pause, (None, None));
+                sqlx::query("UPDATE servers SET joins_paused_at=5, joins_paused_until=3605 WHERE name='club'")
+                    .execute(&db).await.expect("pause");
+            } else {
+                assert_eq!(pause, (Some(5), Some(3605)));
+            }
+            close(&db).await;
+        }
+    }).await;
+}

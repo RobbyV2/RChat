@@ -17854,6 +17854,16 @@
               }
             }
           },
+          "403": {
+            "description": "New guest grants are paused (`locked`, control `paused`), after access was proven",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`Server not found or wrong password`: the same body for a wrong password and for a name that does not exist",
             "content": {
@@ -18668,6 +18678,238 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/invites/pause": {
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Pause server invites",
+        "description": "Stops new memberships by name, password and invite, and new guest grants. Members and\nexisting guest grants keep their access. Links may still be made during the pause.\nRequires Manage invites. Emits a server update.",
+        "operationId": "pause_invites",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseInvites"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "When the pause ends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinPause"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported number of hours; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage invites, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Resume server invites",
+        "description": "Allows new memberships and guest grants again under the server's join mode.\nRequires Manage invites. Emits a server update.",
+        "operationId": "resume_invites",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invites are open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage invites, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/join": {
       "post": {
         "tags": [
@@ -18745,7 +18987,7 @@
             }
           },
           "403": {
-            "description": "`You are banned from this server`, only after access was proven",
+            "description": "Banned, or new memberships are paused (`locked`, control `paused`), after access was proven",
             "content": {
               "application/json": {
                 "schema": {
@@ -33070,6 +33312,23 @@
           "closed"
         ]
       },
+      "JoinPause": {
+        "type": "object",
+        "description": "A pause of a server's invites.",
+        "required": [
+          "until"
+        ],
+        "properties": {
+          "until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it ends, Unix seconds; `null` until a manager resumes invites."
+          }
+        }
+      },
       "JoinReq": {
         "type": "object",
         "description": "Optional request body for joining a server.",
@@ -35248,6 +35507,23 @@
           "used_up",
           "revoked"
         ]
+      },
+      "PauseInvites": {
+        "type": "object",
+        "description": "How long new memberships and guest grants are paused.",
+        "required": [
+          "hours"
+        ],
+        "properties": {
+          "hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Hours to pause for: 1, 6 or 24. Send null to pause until resumed."
+          }
+        }
       },
       "PermMode": {
         "type": "string",
@@ -38438,6 +38714,10 @@
             "$ref": "#/components/schemas/JoinMode",
             "description": "How people join (see `ServerSummaryLite`). Set with `PATCH /api/v1/servers/{name}`."
           },
+          "joins_paused": {
+            "$ref": "#/components/schemas/JoinPause",
+            "description": "Invites are paused until `until`; absent while they aren't."
+          },
           "layout_version": {
             "type": "integer",
             "format": "int64",
@@ -39222,6 +39502,10 @@
           "join_mode": {
             "$ref": "#/components/schemas/JoinMode",
             "description": "How people join: `name` (anyone who knows its name), `invite` (with an invite link, or\na password the managers made), `password` (its name and its password) or `closed`\n(nobody new). `has_password` is `true` for every mode but `name`."
+          },
+          "joins_paused": {
+            "$ref": "#/components/schemas/JoinPause",
+            "description": "Invites are paused: nobody new joins by themselves, by any way in, until `until`.\nAbsent while they aren't."
           },
           "listed": {
             "type": "boolean",

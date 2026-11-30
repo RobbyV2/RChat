@@ -116,6 +116,7 @@ export function carried(cx: RoomCtx, up: string): Carried | null {
     memberList: F.memberList ?? null,
     colors: F.colors ?? null,
     joinMode: F.joinMode ?? null,
+    joins: F.joins ?? null,
     profileMode: F.profileMode ?? null,
     about: F.about ?? null,
     store: F.store ?? null,

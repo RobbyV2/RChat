@@ -161,6 +161,7 @@ const view: ServerView = {
   memberList: { hide: false, roles: null, channels: [] },
   colors: { banner: null, name: null },
   join: { mode: 'invite', listed: false, pw: null },
+  pause: null,
   me: 'join',
   joining: false,
   owner: 'owner-key',

@@ -25,7 +25,7 @@ import {
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { ExternalLink, Globe, Hash, Link2Off, Lock, Paperclip } from 'lucide-react'
-import { background, statusOf } from '../lib/api_errors'
+import { background, refusalOf } from '../lib/api_errors'
 import type { InviteAccess } from '../lib/remote_invite'
 import { accountPath } from '../lib/view'
 import { knownLinkOrigin, routeInstanceLink, linkChoice } from '../lib/client/instance_links'
@@ -49,6 +49,7 @@ import {
   inviteUrl,
   type RemoteInvite,
 } from '../lib/invite'
+import { INVITES_PAUSED } from '../lib/invite_rules'
 import { channelTarget } from '../lib/viewing'
 import { hostOf, normalizeHost } from '../lib/qualified'
 import { deniedAccess, needsPassword } from '../lib/join_flow'
@@ -866,6 +867,17 @@ export function InviteBody({
   const authed = me !== null || guest
   const status: InviteStatus | null = data ? (joined ? 'member' : data.status) : null
 
+  const ticketEnds = data?.password_expires_at ?? null
+  const pause = data?.server.joins_paused
+  const seconds = Math.floor(time().now() / 1000)
+  const soonestEnd = Math.min(
+    ticketEnds !== null && ticketEnds > seconds ? ticketEnds : Infinity,
+    pause?.until && pause.until > seconds ? pause.until : Infinity
+  )
+  const now = useNow(Number.isFinite(soonestEnd) ? tickMs(soonestEnd - seconds) : 60_000)
+  const paused = !!pause && (pause.until === null || now < pause.until)
+  const pauseBlocksJoin = paused && status !== 'member' && status !== 'banned'
+
   useEffect(() => {
     if (seen.current === joined) return
     seen.current = joined
@@ -887,7 +899,11 @@ export function InviteBody({
       return { ok: true }
     } catch (e) {
       const retry = needsPassword(e) || deniedAccess(e)
-      const banned = !asGuest && statusOf(e) === 403
+      const refused = refusalOf(e)
+      const banned =
+        !asGuest &&
+        refused.status === 403 &&
+        (refused.control === 'ban' || refused.message === 'You are banned from this server')
       const message = needsPassword(e) ? 'Enter the server password' : errorText(e)
       return { ok: false, password: retry, banned, message }
     } finally {
@@ -949,16 +965,12 @@ export function InviteBody({
     if (!autoJoin || !authed || !status || busy) return
     const step = autoStep(status, guest)
     if (step === 'open') go()
-    else if (step === 'stop') consume()
+    else if (step === 'stop' || pauseBlocksJoin) consume()
     else void join(guest)
   })
 
   const btn = big ? 'w-full' : 'shrink-0'
   const fit = big ? 'break-words' : 'truncate'
-  const ticketEnds = data?.password_expires_at ?? null
-  const now = useNow(
-    ticketEnds === null ? 60_000 : tickMs(ticketEnds - Math.floor(time().now() / 1000))
-  )
   const ticketGone = ticketEnds !== null && ticketEnds <= now
   const hidden = !code && (answer.kind === 'hidden' || ticketGone)
   const invalid = (answer.kind === 'gone' || (code !== null && ticketGone)) && !hidden
@@ -1061,48 +1073,60 @@ export function InviteBody({
           <TicketNote invite={data} now={now} center={big} />
         </Stack>
       ),
-      actions: !authed ? (
-        <>
-          <Button variant="filled" size="md" onClick={() => logIn(true)} place={btn}>
-            Log in to join
-          </Button>
-          {guestsEnabled && (
-            <Button size="md" onClick={() => void continueAsGuest()} place={btn}>
-              Continue as guest
+      actions:
+        pauseBlocksJoin && !(status === 'readable' && authed && !guest) ? null : !authed ? (
+          <>
+            <Button variant="filled" size="md" onClick={() => logIn(true)} place={btn}>
+              Log in to join
             </Button>
-          )}
-        </>
-      ) : status === 'member' ? (
-        <Button variant="tonal" size="md" onClick={go} title="You're already a member" place={btn}>
-          Go to server
-        </Button>
-      ) : status === 'banned' ? (
-        <Button
-          variant="tonal"
-          size="md"
-          disabled
-          title="You are banned from this server"
-          place={btn}
-        >
-          Banned
-        </Button>
-      ) : status === 'readable' && !guest ? (
-        <Button variant="filled" size="md" onClick={go} place={btn}>
-          Open
-        </Button>
-      ) : (
-        <Button
-          variant="filled"
-          size="md"
-          disabled={busy}
-          onClick={() => void join(guest)}
-          place={btn}
-        >
-          {busy ? 'Joining…' : 'Join'}
-        </Button>
-      ),
+            {guestsEnabled && (
+              <Button size="md" onClick={() => void continueAsGuest()} place={btn}>
+                Continue as guest
+              </Button>
+            )}
+          </>
+        ) : status === 'member' ? (
+          <Button
+            variant="tonal"
+            size="md"
+            onClick={go}
+            title="You're already a member"
+            place={btn}
+          >
+            Go to server
+          </Button>
+        ) : status === 'banned' ? (
+          <Button
+            variant="tonal"
+            size="md"
+            disabled
+            title="You are banned from this server"
+            place={btn}
+          >
+            Banned
+          </Button>
+        ) : status === 'readable' && !guest ? (
+          <Button variant="filled" size="md" onClick={go} place={btn}>
+            Open
+          </Button>
+        ) : (
+          <Button
+            variant="filled"
+            size="md"
+            disabled={busy}
+            onClick={() => void join(guest)}
+            place={btn}
+          >
+            {busy ? 'Joining…' : 'Join'}
+          </Button>
+        ),
       extra: (
         <>
+          {pauseBlocksJoin && (
+            <p role="status" className="text-sm text-on-surface-variant">
+              {INVITES_PAUSED}
+            </p>
+          )}
           {status === 'banned' && (
             <p role="status" className="text-sm text-error">
               You are banned from this server

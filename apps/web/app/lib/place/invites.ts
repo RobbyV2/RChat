@@ -1,4 +1,4 @@
-import type { ServerPassword } from '../api/gen'
+import type { JoinPause, ServerPassword } from '../api/gen'
 import type { AccountSession } from '../client/session'
 import { ask, sendTo } from '../asks'
 import { codeUrl } from '../invite'
@@ -8,11 +8,12 @@ import type { P2pApp } from '../p2p/app/runtime'
 import { fieldMax } from '../p2p/event_v2'
 import { CODE_DEATH_TEXT, CODE_PAUSED_TEXT, CODE_REVOKE_TEXT } from '../p2p/flows'
 import { time } from '../platform/time'
+import type { Time } from '../clock'
 import { viewCan } from '../p2p/roles'
 import { P } from '../p2p/state'
 import { memberState, myPerms } from '../selectors'
 import type { RChatState } from '../store_types'
-import { inviteChoices, type InviteSide } from '../invite_rules'
+import { inviteChoices, roomPaused, type InviteSide, type RoomPause } from '../invite_rules'
 import { p2pName, personCalled, personName, type NameValue } from '../names'
 import { shownUser } from '../people'
 import { Perm, hasPerm } from '../types'
@@ -74,6 +75,10 @@ export interface InvitesState {
   side: InviteSide
   // The reader sees and revokes everyone's invites.
   manage: boolean
+  // Invites are paused now, until when (ms; null until resumed); null while they aren't.
+  paused: RoomPause | null
+  // The reader may pause and resume them.
+  canPause: boolean
   // The use limits the dialog offers (null: no limit), and the lifetime a new link takes.
   uses: (number | null)[]
   defaultLifetime: number
@@ -103,6 +108,9 @@ export interface Invites {
   send: (key: string, made: Made) => Promise<string | null>
   // Revokes every live invite `maker` made; null once done, else why not.
   revokeAll: (maker: string) => Promise<string | null>
+  // Pauses every way in for `hours` (1, 6 or 24; null until resumed), or resumes.
+  pause: (hours: number | null) => Promise<string | null>
+  resume: () => Promise<string | null>
   // Loads the list while the dialog is open.
   watch: () => () => void
 }
@@ -116,6 +124,10 @@ const REVOKE_HOSTED = 'Nobody can join with it after that.'
 const STOPPED_LEFT = 'Stopped: whoever made it left the server.'
 const STOPPED_MINE = "Stopped: you can't invite people here now."
 const STOPPED_THEIRS = "Stopped: whoever made it can't invite people here now."
+
+// A hosted server's pause as the server says it (Unix seconds), while it holds.
+const pausedOf = (p: { until: number | null } | null | undefined): RoomPause | null =>
+  p ? { until: p.until === null ? null : p.until * 1000 } : null
 
 const choicesOf = (side: InviteSide) => {
   const c = inviteChoices(side)
@@ -175,6 +187,41 @@ const watchedList = <T>(read: () => Promise<T>, empty: T) => {
 export const invitePerms = (s: RChatState, server: string) =>
   myPerms(s, server) | (s.servers[server]?.my_perms ?? 0n)
 
+// Notify each open view when the stored pause ends, including when its server is otherwise idle.
+const withPauseExpiry = (source: Live<InvitesState>, clock: Time): Live<InvitesState> => {
+  const read = (get: () => InvitesState) =>
+    built(
+      () => {
+        const state = get()
+        return [state, roomPaused(state.paused, clock.now())] as const
+      },
+      ([state, paused]) => (paused || !state.paused ? state : { ...state, paused: null })
+    )
+  return {
+    get: read(source.get),
+    initial: read(source.initial ?? source.get),
+    subscribe: changed => {
+      let stopTimer: (() => void) | undefined
+      const schedule = () => {
+        stopTimer?.()
+        const end = source.get().paused?.until
+        const delay = end == null ? 0 : end - clock.now()
+        if (delay > 0) stopTimer = clock.after(Math.min(delay, 2_147_483_647), update)
+      }
+      const update = () => {
+        schedule()
+        changed()
+      }
+      const stop = source.subscribe(update)
+      schedule()
+      return () => {
+        stop()
+        stopTimer?.()
+      }
+    },
+  }
+}
+
 const hosted = (account: AccountSession, server: string): Invites => {
   const { store } = account
   const list = watchedList<{ rows: ServerPassword[]; me: string | null }>(
@@ -185,6 +232,22 @@ const hosted = (account: AccountSession, server: string): Invites => {
     { rows: [], me: null }
   )
   const made = new Map<number, Made>()
+  const changePause = async (write: () => Promise<JoinPause | undefined>) => {
+    const mark = account.lifetime.sessionMark()
+    const before = store.getState().servers[server]?.joins_paused
+    try {
+      const pause = await write()
+      store.setState(s => {
+        const detail = s.servers[server]
+        if (!detail || mark !== account.lifetime.sessionMark() || detail.joins_paused !== before)
+          return s
+        return { servers: { ...s.servers, [server]: { ...detail, joins_paused: pause } } }
+      })
+      return null
+    } catch (e) {
+      return errorOf(e)
+    }
+  }
   const state = (initial: boolean) =>
     built(
       () => {
@@ -206,6 +269,8 @@ const hosted = (account: AccountSession, server: string): Invites => {
           ...choicesOf('hosted'),
           side: 'hosted',
           manage,
+          paused: pausedOf(detail?.joins_paused),
+          canPause: manage && server !== 'rchat',
           line: LINE_HOSTED,
           note: null,
           ownOnly: !manage,
@@ -253,18 +318,21 @@ const hosted = (account: AccountSession, server: string): Invites => {
       }
     )
   return {
-    state: {
-      get: state(false),
-      initial: state(true),
-      subscribe: changed => {
-        const stop = store.subscribe(changed)
-        const off = list.subscribe(changed)
-        return () => {
-          stop()
-          off()
-        }
+    state: withPauseExpiry(
+      {
+        get: state(false),
+        initial: state(true),
+        subscribe: changed => {
+          const stop = store.subscribe(changed)
+          const off = list.subscribe(changed)
+          return () => {
+            stop()
+            off()
+          }
+        },
       },
-    },
+      account.time
+    ),
     create: async ({ ms, uses, label = '', channel = null }) => {
       try {
         const res = await sendTo(
@@ -317,6 +385,12 @@ const hosted = (account: AccountSession, server: string): Invites => {
         return errorOf(e)
       }
     },
+    pause: hours => changePause(() => sendTo(account, ask.pauseInvites(server, hours))),
+    resume: () =>
+      changePause(async () => {
+        await sendTo(account, ask.resumeInvites(server))
+        return undefined
+      }),
     send: async (key, m) => {
       if (m.kind !== 'link') return "Couldn't send the invite."
       try {
@@ -365,6 +439,8 @@ const peer = (app: P2pApp, room: string): Invites => {
           ...choicesOf('p2p'),
           side: 'p2p',
           manage,
+          paused: v?.pause ?? null,
+          canPause: manage,
           line: LINE_P2P,
           note: CODE_DEATH_TEXT,
           ownOnly: false,
@@ -394,18 +470,21 @@ const peer = (app: P2pApp, room: string): Invites => {
       }
     )
   return {
-    state: {
-      get: state(false),
-      initial: state(true),
-      subscribe: changed => {
-        const stop = useP2p.subscribe(changed)
-        const off = list.subscribe(changed)
-        return () => {
-          stop()
-          off()
-        }
+    state: withPauseExpiry(
+      {
+        get: state(false),
+        initial: state(true),
+        subscribe: changed => {
+          const stop = useP2p.subscribe(changed)
+          const off = list.subscribe(changed)
+          return () => {
+            stop()
+            off()
+          }
+        },
       },
-    },
+      time()
+    ),
     create: async ({ ms, uses, label = '', channel = null }) => {
       const ttl = ms ?? inviteChoices('p2p').lifetimes.at(-1)?.secs ?? 0
       const text = await p2pServer.issueCode(room, ms ?? ttl * 1000, label, {
@@ -417,6 +496,8 @@ const peer = (app: P2pApp, room: string): Invites => {
     },
     // The room's dialog invites contacts itself (`add {to}`), so it lists none here.
     targets: () => [],
+    pause: hours => p2pServer.pauseInvites(room, hours),
+    resume: () => p2pServer.resumeInvites(room),
     revokeAll: async maker => {
       const v = useP2p.getState().servers[room]
       const mine = maker === useP2p.getState().me

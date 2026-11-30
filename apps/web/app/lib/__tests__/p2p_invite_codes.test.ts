@@ -36,6 +36,45 @@ describe('codes with a landing and a use limit', () => {
     expect(await refusal(c.servers.redeem(text))).toBe(REDEEM_TEXT.used)
   }, 120_000)
 
+  test('a paused room keeps its members and stops code, server link and contact invites', async () => {
+    await loadPerms(wasmBuild)
+    const hub = new Hub()
+    const clock = new ManualClock()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const c = await makeMember(hub, 'Carol', clock)
+    const room = await a.servers.create('Club')
+    await a.node.addContact(await c.node.myCard())
+    await pump(clock, () => c.node.contact(a.node.ik)?.state === 'incoming', 'contact request')
+    await c.node.accept(a.node.ik)
+    await pump(clock, () => a.node.contact(c.node.ik)?.state === 'mutual', 'mutual contacts')
+    await a.servers.setJoinMode(room, 'name')
+    const link = a.servers.linkText(room)
+    await b.servers.joinByLink(link)
+    await pump(clock, () => b.servers.myMembership(room) === 'join', 'Bob joined')
+    expect(await refusal(b.servers.setJoinsPause(room, { until: null }))).not.toBeNull()
+    await a.servers.setJoinsPause(room, { until: null })
+    const code = await a.servers.issueCode(room, 60 * 60_000)
+    expect(await b.servers.joinByLink(link)).toBe(room)
+    expect(await refusal(c.servers.redeem(code))).toBe(REDEEM_TEXT.paused)
+    expect(await refusal(c.servers.joinByLink(link))).toBe(REDEEM_TEXT.paused)
+    expect(await refusal(a.servers.invite(room, c.node.ik))).toBe(REDEEM_TEXT.paused)
+    await a.servers.setJoinsPause(room, null)
+    expect(a.servers.view(room)?.pause).toBeNull()
+    const end = clock.now() + 6_000
+    await a.servers.setJoinsPause(room, { until: end })
+    expect(await refusal(c.servers.redeem(code))).toBe(REDEEM_TEXT.paused)
+    await clock.advance(6_000)
+    let answer: string | null | undefined
+    const retry = refusal(c.servers.redeem(code)).then(value => {
+      answer = value
+    })
+    await pump(clock, () => answer !== undefined, 'the retry answered', 100)
+    await retry
+    expect(answer).toBeNull()
+    await pump(clock, () => c.servers.myMembership(room) === 'join', 'Carol joined after the pause')
+  }, 120_000)
+
   test('a malformed landing or limit counts as none', () => {
     const odd = parseCode('rci1.' + Buffer.from('{"v":1}').toString('base64url'))
     expect(odd).toBeNull()

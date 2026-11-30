@@ -907,6 +907,9 @@ export const endpoints = (c: ApiClient) => ({
   createPassword: (name: string, body: NewPassword) =>
     c.call(ops.create_password, { path: { name }, body }),
   revokePassword: (name: string, id: number) => c.call(ops.revoke_password, { path: { name, id } }),
+  pauseInvites: (name: string, hours: number | null) =>
+    c.call(ops.pause_invites, { path: { name }, body: { hours } }),
+  resumeInvites: (name: string) => c.call(ops.resume_invites, { path: { name } }),
   revokeLinksOf: (name: string, createdBy: string) =>
     c.call(ops.revoke_links_of, { path: { name }, body: { created_by: createdBy } }),
   systemMessages: (name: string) => c.call(ops.get_system_messages, { path: { name } }),

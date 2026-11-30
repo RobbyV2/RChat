@@ -279,6 +279,23 @@ describe('the invite card', () => {
     expect(html.includes('>Join</button>')).toBe(false)
   })
 
+  test('a pause replaces new join and guest actions until it ends, preserving existing access', () => {
+    const view = (status: Invite['status'], until: number | null): InviteView => ({
+      kind: 'here',
+      invite: invite({ status }, { joins_paused: { until } }),
+    })
+    setBoth({ settings: { ...initial.settings, guests_enabled: true } })
+    const signedOut = card(view('joinable', null))
+    expect(signedOut).toContain('accepting new members right now')
+    expect(signedOut).not.toContain('>Continue as guest</button>')
+    expect(signedOut).not.toContain('>Log in to join</button>')
+    setBoth({ me: me('reader') })
+    expect(card(view('joinable', null))).not.toContain('>Join</button>')
+    expect(card(view('member', null))).toContain('>Go to server</button>')
+    expect(card(view('readable', null))).toContain('>Open</button>')
+    expect(card(view('joinable', 1))).toContain('>Join</button>')
+  })
+
   test('a member goes to the server, and a banned account cannot join', () => {
     setBoth({ me: me('reader') })
     expect(card(here({ status: 'member' }))).toContain('>Go to server</button>')

@@ -14,6 +14,7 @@ import { mayCreateInvite } from '../perms'
 import { invitePerms } from '../place/invites'
 import { openReport, openReports } from '../place/moderation'
 import { HostedServer } from '../place/place'
+import { pauseActions } from './invite_pause'
 import { muteStep, muteUntil, notifySettings } from './notify'
 import type { Action, ActionCtx } from './types'
 import { time } from '../platform/time'
@@ -47,6 +48,10 @@ const onServer = { scope: 'server', targets: ['server'] } as const
 const onFolder = { scope: 'server', targets: ['folder'] } as const
 
 export const serverActions: Action[] = [
+  ...pauseActions('server', 'server', ['server'], ctx => {
+    const server = railServer(ctx)
+    return server ? HostedServer.open(ctx.acct, server) : null
+  }),
   {
     id: 'apps.preview',
     title: 'App previews',

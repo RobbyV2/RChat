@@ -3,6 +3,7 @@
 
 import { askKick, openBan, openReport, openReports, openTimeout } from '../place/moderation'
 import { P2pRoom } from '../place/place'
+import { pauseActions } from './invite_pause'
 import { featureAt, isUnsupported } from '../place/feature'
 import { invites as invitesFeature } from '../place/invites'
 import { viewingActions } from './viewing'
@@ -1272,6 +1273,10 @@ export const peerServer = identityActions(identity => {
 
   const p2pServerActions: Action[] = [
     ...serverActions,
+    ...pauseActions('p2p_server', 'p2p', ['p2p_server'], ctx => {
+      const t = serverOf(ctx)
+      return t ? P2pRoom.open(identity(), t.v.id) : null
+    }),
     ...folderActions,
     ...channelActions,
     ...memberActions,

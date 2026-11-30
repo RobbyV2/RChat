@@ -11,6 +11,7 @@ import type { RChatState } from '../store_types'
 import { Perm } from '../types'
 import { serverDetail, user } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
+import { testClock } from './helpers/test_clock'
 import { loadPerms } from './helpers/perms'
 
 beforeAll(() => loadPerms())
@@ -68,6 +69,14 @@ const seat = (world: ContractWorld, calls: unknown[][], may = true, manage = fal
       },
       revokePassword: async (_s: string, id: number) => void calls.push(['revoke', id]),
       revokeLinksOf: async (_s: string, by: string) => void calls.push(['revokeAll', by]),
+      pauseInvites: async (_s: string, hours: number | null) => {
+        calls.push(['pause', hours])
+        return { until: null }
+      },
+      resumeInvites: async () => {
+        calls.push(['resume'])
+        return { ok: true }
+      },
     })
   } else if (place.kind === 'p2pRoom') {
     const view = {
@@ -95,6 +104,14 @@ const seat = (world: ContractWorld, calls: unknown[][], may = true, manage = fal
         return 'rci1.new'
       },
       revokeCode: async (_r: string, hash: string) => void calls.push(['revoke', hash]),
+      pauseInvites: async (_r: string, hours: number | null) => {
+        calls.push(['pause', hours])
+        return null
+      },
+      resumeInvites: async () => {
+        calls.push(['resume'])
+        return null
+      },
     })
   }
   return featureAt(invites, place)
@@ -129,6 +146,47 @@ placeContract(invites, (kind, world) => {
     closeAgain()
     await flush()
     expect(here.state.get().ready).toBe(false)
+  })
+
+  test('managers pause and resume invites and a clock expiry updates an open view', async () => {
+    const clock = testClock(1_700_000_000_000)
+    const w = world()
+    const calls: unknown[][] = []
+    const here = seat(w, calls, true, true)
+    if (isUnsupported(here)) throw new Error(here.line)
+    expect(here.state.get().canPause).toBe(true)
+    expect(await here.pause(1)).toBeNull()
+    if (hosted) expect(here.state.get().paused).toEqual({ until: null })
+    expect(await here.resume()).toBeNull()
+    if (hosted) expect(here.state.get().paused).toBeNull()
+    expect(calls).toEqual([['pause', 1], ['resume']])
+    const until = clock.now() + HOUR
+    const place = w.ann.place
+    if (place.kind === 'hostedServer') {
+      const store = place.account.store
+      store.setState(s => ({
+        servers: {
+          ...s.servers,
+          [w.server]: { ...s.servers[w.server], joins_paused: { until: until / 1000 } },
+        },
+      }))
+    } else if (place.kind === 'p2pRoom') {
+      place.app.useP2p.setState(s => ({
+        servers: { ...s.servers, [w.room]: { ...s.servers[w.room], pause: { until } } },
+      }))
+    }
+    expect(here.state.get().paused).toEqual({ until })
+    const changes: unknown[] = []
+    const stop = here.state.subscribe(() => changes.push(here.state.get().paused))
+    try {
+      clock.advance(HOUR - 1)
+      expect(here.state.get().paused).toEqual({ until })
+      clock.advance(1)
+      expect(changes).toEqual([null])
+      expect(here.state.get().paused).toBeNull()
+    } finally {
+      stop()
+    }
   })
 
   test('who manages invites sees whose they are and revokes all of one member', async () => {

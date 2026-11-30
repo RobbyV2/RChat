@@ -54,6 +54,7 @@ import { p2pAbout } from '../../server_about'
 import { parseP2pMemberList } from '../../member_list'
 import { parseRoomColors } from '../../server_colors'
 import { parseRoomJoin } from '../../join_modes'
+import { parseRoomPause } from '../../invite_rules'
 import {
   systemRow,
   placeholder,
@@ -232,6 +233,7 @@ export function serverView(
     memberList: parseP2pMemberList(s.memberList),
     colors: parseRoomColors(s.colors),
     join: parseRoomJoin(s.joinMode),
+    pause: parseRoomPause(s.joins),
     me,
     joining: !!r.joining,
     owner: s.creator,

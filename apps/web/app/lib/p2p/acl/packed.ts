@@ -363,6 +363,9 @@ class SnapFacts implements Facts {
   get joinMode() {
     return this.V.joinModeOf()
   }
+  get joins() {
+    return this.V.joinsOf()
+  }
   get profileReset() {
     return this.one('profileReset', () =>
       lazyMap(

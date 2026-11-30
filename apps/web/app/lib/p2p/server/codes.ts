@@ -41,6 +41,7 @@ import {
 } from '../../join_modes'
 import { p2pAbout } from '../../server_about'
 import { listingBy, listingProblem, type ListingFields, type SignedListing } from '../listing'
+import { parseRoomPause, roomPaused } from '../../invite_rules'
 import { clip } from '../rate'
 import { badSignature, malformed, unentitled, volume } from '../strike'
 import { syncPart } from './rt'
@@ -112,6 +113,10 @@ export function codeText(cx: ServerCtx, room: string, secret: string) {
     ...(c?.ch && chn ? { ch: c.ch, chn } : {}),
   })
 }
+
+// Whether the room's invites are paused now, by this device's clock (its `joins` register).
+const paused = (cx: ServerCtx, room: string) =>
+  roomPaused(parseRoomPause(cx.sumOf(room).joins), cx.clock.now())
 
 // Whether the room lets nobody new in (its `join_mode` register).
 const closed = (cx: ServerCtx, room: string) =>
@@ -403,6 +408,7 @@ export async function onRedeem(cx: ServerCtx, m: Message, s: Session) {
     cx.prefer(room, r.ik)
     return answer(true)
   }
+  if (paused(cx, room)) return answer(false, 'paused')
   const map = cx.redeemersOf(room)
   if (!map.has(r.ik)) {
     const perCode = [...map.values()].filter(x => x.code === code.id).length
@@ -582,6 +588,7 @@ export async function onJoin(cx: ServerCtx, m: Message, s: Session) {
     cx.prefer(room, r.ik)
     return answer(true)
   }
+  if (paused(cx, room)) return answer(false, 'paused')
   const map = cx.redeemersOf(room)
   if (!map.has(r.ik) && map.size >= cx.local.server.redeemsPerRoom) return answer(false, 'busy')
   let add = memberOf(st, r.ik)?.adds?.[0]
@@ -617,6 +624,7 @@ export async function invite(cx: ServerCtx, room: string, ik: string) {
   const c = cx.deps.node.contact(ik)
   if (!c || c.state !== 'mutual') throw new ServerError('Only mutual contacts can be invited')
   if (closed(cx, room)) throw new ServerError(CLOSED_TEXT)
+  if (paused(cx, room)) throw new ServerError(REDEEM_TEXT.paused)
   const cur = membershipOf(cx.sumOf(room), ik)
   if (cur === 'join') throw new ServerError('Already a member')
   if (cur === 'ban') throw new ServerError('This contact is banned from the server')

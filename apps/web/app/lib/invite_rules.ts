@@ -8,6 +8,7 @@ import {
   arr,
   choice,
   int,
+  lit,
   nullable,
   num,
   obj,
@@ -78,6 +79,11 @@ export const reusableLink = (rows: readonly OwnLink[], channel: string | null, n
   sharedRules().place_invite_reusable(JSON.stringify(rows), channel ?? undefined, now) ?? null
 
 export const PAUSE_HOURS = [1, 6, 24] as const
+export const PAUSE_CHOICES = [
+  ...PAUSE_HOURS.map(hours => ({ hours, label: hours === 1 ? '1 hour' : `${hours} hours` })),
+  { hours: null, label: 'Until I resume' },
+]
+export const INVITES_PAUSED = "This server isn't accepting new members right now."
 
 // When a pause asked for now ends (null: until resumed), or undefined for hours that are no
 // choice.
@@ -91,6 +97,36 @@ export const pauseUntil = (hours: number | null, now: number): number | null | u
 
 export const invitesPaused = (at: number | null, until: number | null, now: number) =>
   sharedRules().place_invite_paused(at ?? undefined, until ?? undefined, now)
+
+// A pause as a room's `joins` register keeps it: `{p: true, until?}` (ms) paused, else not.
+export interface RoomPause {
+  // Null: until resumed.
+  until: number | null
+}
+
+const PAUSED = obj({ p: lit(true), until: opt(int({ min: 1 })) })
+
+// Unknown register fields are preserved by writers. A malformed pause leaves joining open.
+export const parseRoomPause = (raw: unknown): RoomPause | null => {
+  const result = PAUSED.parse(raw)
+  return result.ok ? { until: result.value.until ?? null } : null
+}
+
+// Whether a room's pause holds at `now` (ms).
+export const roomPaused = (pause: RoomPause | null, now: number) =>
+  pause !== null && invitesPaused(0, pause.until, now)
+
+// The register's content for a pause until `until` (ms; null until resumed), or for resuming,
+// keeping the fields it does not change.
+export const roomPauseContent = (
+  current: Record<string, unknown> | null,
+  pause: RoomPause | null
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = { ...(current ?? {}), p: pause !== null }
+  if (pause && pause.until !== null) out.until = pause.until
+  else delete out.until
+  return out
+}
 
 export type CodeWhy = 'short' | 'long' | 'chars' | 'dashes' | 'reserved'
 

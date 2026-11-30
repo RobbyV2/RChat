@@ -164,6 +164,7 @@
     "setColors",
     "setHistory",
     "setJoinMode",
+    "setJoinsPause",
     "setMemberList",
     "setName",
     "setOverwrite",

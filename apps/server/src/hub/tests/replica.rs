@@ -802,6 +802,7 @@ fn indexes_follow_every_op() {
                     description: None,
                     icon_kind: Default::default(),
                     icon_image: None,
+                    joins_paused: None,
                 },
             },
         },
@@ -1568,6 +1569,7 @@ fn renamed(old_name: &str, name: &str) -> Op {
                 description: None,
                 icon_kind: Default::default(),
                 icon_image: None,
+                joins_paused: None,
             },
         },
     }

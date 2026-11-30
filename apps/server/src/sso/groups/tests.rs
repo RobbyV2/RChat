@@ -54,6 +54,10 @@ async fn sign_in_adds_and_removes_only_managed_grants() {
         seed(&state).await;
         sign_in(&state, &id, None).await.unwrap();
         sqlx::query("INSERT INTO user_roles(server,username,role_id) SELECT server,'alice',id FROM roles WHERE name='Ops'").execute(&state.db).await.unwrap();
+        sqlx::query("UPDATE servers SET joins_paused_at=1 WHERE name='eng'")
+            .execute(&state.db)
+            .await
+            .expect("paused personal joins");
         let mut events = state.hub.subscribe();
         id.groups = vec!["eng".into(), "all".into(), "secret-project".into()];
         sign_in(&state, &id, None).await.unwrap();

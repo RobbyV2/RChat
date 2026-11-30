@@ -16,6 +16,8 @@ import { reusableLink } from '../lib/invite_rules'
 import { HostedServer, type Place } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { time } from '../lib/platform/time'
+import { PAUSE_CHOICES } from '../lib/invite_rules'
+import { untilText } from '../lib/notify'
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
 import { Button } from './controls'
@@ -176,6 +178,7 @@ function InviteRows({ invites }: { invites: Invites }) {
   )
   return (
     <Stack gap="lg">
+      {(state.paused || state.canPause) && <PauseBlock invites={invites} />}
       <Stack gap="sm" data-own-invites>
         <p className={listHeading}>Your links</p>
         {state.ownOnly && <p className="text-xs text-on-surface-variant">{OWN_ONLY_NOTE}</p>}
@@ -231,6 +234,66 @@ function InviteRows({ invites }: { invites: Invites }) {
           )}
         </Stack>
       )}
+    </Stack>
+  )
+}
+
+export const pausedLine = (until: number | null, now: number) =>
+  until === null
+    ? 'Invites are paused until you resume them.'
+    : `Invites are paused ${untilText(until, now)}.`
+
+// Whether invites are paused, and for who may, pausing and resuming them.
+function PauseBlock({ invites }: { invites: Invites }) {
+  const state = useLive(invites.state)
+  const [pick, setPick] = useState(0)
+  const [error, setError] = useState<string | null>(null)
+  const now = time().now()
+  const run = async (step: Promise<string | null>) => setError(await step)
+  return (
+    <Stack gap="sm" data-invite-pause={state.paused ? 'paused' : 'open'}>
+      <p className={listHeading}>Pause invites</p>
+      {state.paused ? (
+        <p className="text-sm text-on-surface" role="status">
+          {pausedLine(state.paused.until, now)}
+        </p>
+      ) : (
+        <p className="text-xs text-on-surface-variant">
+          Nobody new can join while invites are paused. Members stay.
+        </p>
+      )}
+      {state.canPause && (
+        <Row gap="sm" align="end" wrap>
+          {state.paused ? (
+            <Button onClick={() => void run(invites.resume())}>Resume invites</Button>
+          ) : (
+            <>
+              <Stack as="label" gap="2xs">
+                <span className="text-xs text-on-surface-variant">For</span>
+                <select
+                  value={pick}
+                  onChange={e => setPick(Number(e.target.value))}
+                  aria-label="Pause for"
+                  className={fieldCls}
+                >
+                  {PAUSE_CHOICES.map((c, n) => (
+                    <option key={c.label} value={n}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </Stack>
+              <Button
+                variant="danger"
+                onClick={() => void run(invites.pause(PAUSE_CHOICES[pick]?.hours ?? null))}
+              >
+                Pause invites
+              </Button>
+            </>
+          )}
+        </Row>
+      )}
+      <FieldError message={error} />
     </Stack>
   )
 }
@@ -343,6 +406,11 @@ function InviteForm({
           </p>
         ) : (
           <>
+            {state.paused && (
+              <p className="text-sm text-on-surface-variant" role="status">
+                Invites are paused. Links you make work after that.
+              </p>
+            )}
             {shown && <MadeBox made={shown} />}
             {shownRow && (
               <p className="text-xs text-on-surface-variant" data-invite-ends>

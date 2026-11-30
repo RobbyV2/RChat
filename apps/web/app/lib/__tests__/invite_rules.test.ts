@@ -8,7 +8,9 @@ import {
   inviteLanding,
   invitesPaused,
   inviteStopped,
+  parseRoomPause,
   pauseUntil,
+  roomPauseContent,
   reusableLink,
   type InviteSide,
   type MakerState,
@@ -54,6 +56,16 @@ const maker = (c: Cases['stopped'][number]): MakerState =>
   c.maker === 'member' ? { kind: 'member', mayInvite: c.may_invite === true } : { kind: c.maker }
 
 describe('invite rules read the same here and on the server', () => {
+  test('the pause register keeps unknown fields when paused or resumed', () => {
+    const wire = { p: true, until: 123, extra: 'newer client' }
+    expect(parseRoomPause(wire)).toEqual({ until: 123 })
+    expect(parseRoomPause({ p: true })).toEqual({ until: null })
+    expect(parseRoomPause({ p: true, until: 'bad' })).toBeNull()
+    expect(parseRoomPause({ p: false })).toBeNull()
+    expect(roomPauseContent(wire, { until: null })).toEqual({ p: true, extra: 'newer client' })
+    expect(roomPauseContent(wire, null)).toEqual({ p: false, extra: 'newer client' })
+  })
+
   for (const [name, build] of [
     ['wasm', wasmBuild],
     ['js', jsBuild],

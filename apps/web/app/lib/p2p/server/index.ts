@@ -72,6 +72,7 @@ import * as transfer from './transfer'
 import * as codes from './codes'
 import * as reports from './reports'
 import type { ReportStatus } from '../../reports'
+import type { RoomPause } from '../../invite_rules'
 import * as devices from './devices'
 import * as loader from './load'
 import * as storage from './storage'
@@ -1386,6 +1387,10 @@ export class Servers {
   // The header's banner and name colors.
   setColors(room: string, change: RoomColorsChange) {
     return emitter.setColors(ctx(this), room, change)
+  }
+
+  setJoinsPause(room: string, pause: RoomPause | null) {
+    return emitter.setJoinsPause(ctx(this), room, pause)
   }
 
   // How people join, with a new password for a password room.

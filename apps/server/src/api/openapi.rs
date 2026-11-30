@@ -253,6 +253,8 @@ impl Modify for Bearer {
         super::passwords::create_password,
         super::passwords::revoke_password,
         super::passwords::revoke_links_of,
+        super::invites_pause::pause_invites,
+        super::invites_pause::resume_invites,
         super::passwords::get_standing_invite,
         super::passwords::make_standing_invite,
         super::passwords::delete_standing_invite,

@@ -18,6 +18,7 @@ import type { WireV2 } from '../event_v2'
 import { slowChanged } from '../roles'
 import type { RoleMetaPatch } from '../server/roles'
 import type { ReportAbout } from '../server/reports'
+import { parseRoomPause, pauseUntil } from '../../invite_rules'
 import type { ReportStatus } from '../../reports'
 import {
   parseCode,
@@ -108,6 +109,7 @@ export function createServersPart(
       memberList: parseP2pMemberList(sum?.memberList ?? null),
       colors: parseRoomColors(sum?.colors ?? null),
       join: parseRoomJoin(sum?.joinMode ?? null),
+      pause: parseRoomPause(sum?.joins ?? null),
       awaitingAcl: !r.legacy && sum?.rules == null,
       rules: rulesOf(sum?.rules),
       me,
@@ -839,6 +841,13 @@ export function createServersPart(
       withServers(s => s.setMemberList(room, change)),
     setColors: (room: string, change: RoomColorsChange) =>
       withServers(s => s.setColors(room, change)),
+    // Pauses invites for `hours` (1, 6 or 24; null until resumed), or resumes them.
+    pauseInvites: (room: string, hours: number | null) => {
+      const until = pauseUntil(hours, Math.floor(time().now() / 1000))
+      if (until === undefined) return Promise.resolve('Choose a pause duration.')
+      return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
+    },
+    resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
     setJoinMode: (room: string, mode: JoinMode, password?: string, listed?: boolean) =>
       withServers(s => s.setJoinMode(room, mode, password, listed)),
     linkText: (room: string) => withServers(async s => s.linkText(room)),

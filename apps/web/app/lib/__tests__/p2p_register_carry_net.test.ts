@@ -39,6 +39,7 @@ describe('what a room upgrade carries of the registers', () => {
     const s = carried({
       store: { on: true, extra: 1 },
       about: { text: 'hi' },
+      joins: { p: true, extra: 1 },
       profileMode: { mode: 'no_names' },
       memberList: { allow_roles: ['old', 'lost'] },
       categories: { k1: { name: 'Talk', pos: 0 } },
@@ -47,10 +48,11 @@ describe('what a room upgrade carries of the registers', () => {
     } as unknown as Partial<Carried>)
     const steps = CARRY_REGISTERS.flatMap(r => r.keys(s).map(k => r.step(k)))
     expect(new Set(steps).size).toBe(steps.length)
-    expect(steps).toEqual(['store', 'k:k1', 'h:c1', 'profile_mode', 'about', 'l'])
+    expect(steps).toEqual(['store', 'k:k1', 'h:c1', 'profile_mode', 'about', 'jp', 'l'])
     const content = (type: string, k = '') =>
       CARRY_REGISTERS.find(r => r.type === type)!.content(s, k, { old: 'new' })
     expect(content('store')).toEqual({ on: true, earlier: true, extra: 1 })
+    expect(content('joins')).toEqual({ p: true, extra: 1 })
     expect(content('member_list')).toEqual({ allow_roles: ['new'] })
     expect(content('category', 'k1')).toEqual({ id: 'k1', name: 'Talk', pos: 0 })
     expect(CARRY_REGISTERS.find(r => r.type === 'member_list')?.afterRoles).toBe(true)
@@ -114,6 +116,7 @@ describe('what a room upgrade carries of the registers', () => {
     await a.servers.setStore(room, true)
     await a.servers.setAbout(room, { text: 'A club' })
     await a.servers.setProfileMode(room, 'no_names')
+    await a.servers.setJoinsPause(room, { until: null })
     const cat = await a.servers.createCategory(room, 'Talk')
     await a.servers.addChannelIn(room, 'lounge', cat)
     await c.servers.setRoomProfile(room, { bio: 'hello' })
@@ -140,6 +143,7 @@ describe('what a room upgrade carries of the registers', () => {
     expect(s.store).toMatchObject({ on: true, earlier: true })
     expect(s.about).toMatchObject({ text: 'A club' })
     expect(s.profiles).toBe('no_names')
+    expect(a.servers.view(next)?.pause).toEqual({ until: null })
     expect(s.categories[cat]?.name).toBe('Talk')
     expect(s.chcats[chan]).toMatchObject({ cat, sync: true })
     expect(s.members[c.node.ik]?.reset?.lock?.fields).toContain('bio')

@@ -31,6 +31,7 @@ pub mod health;
 pub mod inbox;
 pub mod instance;
 pub mod instance_audit;
+mod invites_pause;
 pub mod join_modes;
 pub mod lookup;
 pub mod media;
@@ -469,6 +470,33 @@ pub struct ServerSummaryLite {
     /// (this is not end-to-end encryption), and whether the site requires it. Set with
     /// `PATCH /api/v1/servers/{name}`. Older servers send nothing, which reads as off.
     pub seal: seal::SealView,
+    /// Invites are paused: nobody new joins by themselves, by any way in, until `until`.
+    /// Absent while they aren't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = JoinPause, required = false)]
+    pub joins_paused: Option<JoinPause>,
+}
+
+/// A pause of a server's invites.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct JoinPause {
+    /// When it ends, Unix seconds; `null` until a manager resumes invites.
+    #[schema(required)]
+    pub until: Option<i64>,
+}
+
+impl JoinPause {
+    fn active(at: Option<i64>, until: Option<i64>, t: i64) -> Option<Self> {
+        rchat_place::invites::paused(at, until, t).then_some(Self { until })
+    }
+
+    fn refusal(&self) -> ApiError {
+        ApiError::locked_by(
+            "This server isn't accepting new members right now",
+            "paused",
+            self.until,
+        )
+    }
 }
 
 /// A channel in a server.
@@ -755,6 +783,10 @@ pub struct JoinedVia {
 /// A server with its channels and roles.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct ServerDetail {
+    /// Invites are paused until `until`; absent while they aren't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = JoinPause, required = false)]
+    pub joins_paused: Option<JoinPause>,
     /// Lowercase server name, the server's unique key used in URLs.
     #[schema(example = "rustaceans")]
     pub name: String,
@@ -2777,6 +2809,10 @@ fn api_routes(
             patch(servers::update_channel).delete(servers::delete_channel),
         )
         .route("/servers/{name}/passwords", get(passwords::list_passwords))
+        .route(
+            "/servers/{name}/invites/pause",
+            put(invites_pause::pause_invites).delete(invites_pause::resume_invites),
+        )
         .route(
             "/servers/{name}/passwords/revoke",
             post(passwords::revoke_links_of),

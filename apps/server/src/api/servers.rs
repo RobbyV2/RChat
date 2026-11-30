@@ -17,9 +17,9 @@ use crate::api::access::perms::{
     perm_columns, perm_row, reflag, row_flags, rule_narrows, update_bits, update_role_bits,
 };
 use crate::api::access::{
-    BANNED, Caller, InviteView, Proof, ResolvedChannel, ServerAccess, Via, acting_on, grants,
-    lifts_ban, ranks, resolve_channel, resolve_invite, resolve_join, resolve_reading,
-    resolve_server, seen_among,
+    BANNED, Caller, GuestPass, InviteView, JoinPass, Proof, ResolvedChannel, ServerAccess, Via,
+    acting_on, grants, lifts_ban, ranks, resolve_channel, resolve_invite, resolve_join,
+    resolve_reading, resolve_server, seen_among,
 };
 use crate::api::admin::{is_fuzzy, like_pattern, name_hit};
 use crate::api::audit::{self, ChannelRef, Details, Entry, Target, TargetKind};
@@ -1345,6 +1345,7 @@ async fn server_detail(
         icon_kind,
         icon_image,
         seal,
+        joins_paused,
     } = access.lite().clone();
     let rows = sqlx::query(
         "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync FROM channels WHERE server = $1 ORDER BY position, id",
@@ -1400,6 +1401,7 @@ async fn server_detail(
     let my_perms = eval::server_bits(&access.standing(db).await?.who, everyone, &HOSTED);
     let (roles_version, roles_order_confirmed) = role_order_state(db, &name).await?;
     Ok(ServerDetail {
+        joins_paused,
         seal,
         name: name.clone(),
         display_name,
@@ -2492,6 +2494,7 @@ async fn found_server(
             icon_kind: IconKind::Letter,
             icon_image: None,
             seal: crate::api::seal::server_view(&state.db, 0, 0).await,
+            joins_paused: None,
         },
     });
     Ok((key, link.map(|link| link.info())))
@@ -2736,6 +2739,7 @@ async fn find_servers(
         (status = 200, description = "Password accepted; returns a guest grant for viewing the server without an account. For a server that people who aren't members may read by its name `grant` is `null` and any `password` is ignored", body = GuestGrant),
         (status = 400, description = "Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", content_type = "text/plain", body = String),
         (status = 401, description = "`Password required`: no `password` was given and the name is not a server without a password (password-protected and nonexistent names answer identically). Also `Guest access is disabled` for guests without a valid token when guest access is off", body = ApiErrorBody),
+        (status = 403, description = "New guest grants are paused (`locked`, control `paused`), after access was proven", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: the same body for a wrong password and for a name that does not exist", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "Too many requests in the strict or the general bucket. Also `Too many attempts. Try again later` (JSON) after too many password attempts from your address (an IPv6 /64 counts as one) or your network (an IPv4 /24 or IPv6 /48), after 5 wrong passwords for this name from your address (then a wait that doubles up to an hour; 3 an hour while many addresses get the name wrong; names that do not exist count the same way), or while the server is busy checking passwords. `Too many guests use this password. Try again later` (JSON) when the password already has its live guest grants (by default 2000, `GUEST_GRANTS_PER_PASSWORD`), or your network has its share (by default 50, `GUEST_GRANTS_PER_NETWORK`). Grants made per address (20 an hour) and per network (by default 60 an hour across servers, `GUEST_GRANT_MINTS_PER_NETWORK`) are limited too, with `Too many attempts. Try again later`", body = ApiErrorBody)
@@ -2760,12 +2764,26 @@ pub(crate) async fn guest_access(
         return Ok(Json(GuestGrant { grant: None }));
     }
     let network = grant_network(&state.db, &state.limits).await?;
-    let grant = new_token();
-    let t = state.clock.unix();
-    let cutoff = t - state.limits.guest_grant_ttl();
-    let password_id = access.password_id().unwrap_or(0);
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
+    let t = state.clock.unix();
+    let pass = access.guest_pass(&mut tx, t).await?;
+    let grant = mint_guest(&mut tx, &state.limits, pass, &network, t).await?;
+    tx.commit().await?;
+    Ok(Json(GuestGrant { grant: Some(grant) }))
+}
+
+async fn mint_guest(
+    tx: &mut AnyConnection,
+    limits: &Limits,
+    pass: GuestPass<'_>,
+    network: &str,
+    t: i64,
+) -> Result<String, ApiError> {
+    let access = pass.access();
+    let grant = new_token();
+    let cutoff = t - limits.guest_grant_ttl();
+    let password_id = access.password_id().unwrap_or(0);
     sqlx::query("DELETE FROM guest_grants WHERE server = $1 AND COALESCE(password_id, 0) = $2 AND last_used_at < $3 AND (last_used_at > 0 OR created_at < $3)")
         .bind(access.name())
         .bind(password_id)
@@ -2778,9 +2796,9 @@ pub(crate) async fn guest_access(
         .bind(t)
         .bind(access.password_id())
         .bind(password_id)
-        .bind(i64::from(state.limits.guest_grants_per_password))
-        .bind(&network)
-        .bind(i64::from(state.limits.guest_grants_per_network))
+        .bind(i64::from(limits.guest_grants_per_password))
+        .bind(network)
+        .bind(i64::from(limits.guest_grants_per_network))
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -2792,9 +2810,8 @@ pub(crate) async fn guest_access(
             None,
         ));
     }
-    access.spend_ticket(&mut tx).await?;
-    tx.commit().await?;
-    Ok(Json(GuestGrant { grant: Some(grant) }))
+    access.spend_ticket(tx).await?;
+    Ok(grant)
 }
 
 /// Guest grants minted per client address (an IPv6 /64 counts as one address).
@@ -3258,16 +3275,24 @@ pub(crate) struct NewMember {
 }
 
 async fn insert_member(
-    db: &Db,
-    limits: &Limits,
+    state: &AppState,
     access: &ServerAccess,
     username: &str,
+    staff: Option<crate::db::Staff<'_>>,
 ) -> Result<Option<NewMember>, ApiError> {
     let server = access.name();
-    let mut tx = db.begin().await?;
+    let mut tx = state.db.begin().await?;
     lock_account(&mut tx, username).await?;
     lock_server(&mut tx, server).await?;
-    let result = insert_member_locked(&mut tx, limits, access, username).await?;
+    let pass = match staff {
+        Some(staff) => access.staff_pass(&staff),
+        None => {
+            access
+                .join_pass(&mut tx, username, state.clock.unix())
+                .await?
+        }
+    };
+    let result = insert_member_locked(&mut tx, &state.limits, pass, username).await?;
     tx.commit().await?;
     Ok(result)
 }
@@ -3275,9 +3300,10 @@ async fn insert_member(
 pub(crate) async fn insert_member_locked(
     tx: &mut AnyConnection,
     limits: &Limits,
-    access: &ServerAccess,
+    pass: JoinPass<'_>,
     username: &str,
 ) -> Result<Option<NewMember>, ApiError> {
+    let access = pass.access();
     let server = access.name();
     if access.member_in(&mut *tx, username).await? {
         return Ok(None);
@@ -3335,17 +3361,18 @@ pub(crate) async fn insert_member_locked(
 /// `joined_via` and gets the server's join message. Answers the server's key.
 pub(crate) async fn add_for(
     state: &AppState,
-    admin: &User,
+    staff: crate::db::Staff<'_>,
     server: &str,
     username: &str,
     roles: &[i64],
 ) -> Result<String, ApiError> {
+    let admin = staff.user();
     let access = resolve_server(&state.db, server, Some(admin), &Proof::none()).await?;
     let key = access.name().to_string();
     for id in roles {
         require_role(&state.db, &key, *id).await?;
     }
-    let inserted = insert_member(&state.db, &state.limits, &access, username).await?;
+    let inserted = insert_member(state, &access, username, Some(staff)).await?;
     if let Some(NewMember { notice }) = inserted {
         let member = build_member(
             &state.db,
@@ -3406,7 +3433,7 @@ pub(crate) async fn add_for(
         (status = 200, description = "Joined, or already a member; returns the server details", body = ServerDetail),
         (status = 400, description = "`An account can be in at most 1000 servers` with the configured number (`SERVERS_PER_ACCOUNT`, reason `limit`), or `This server is full` (`SERVER_MEMBERS_MAX`, reason `capacity`), only after access was proven. Malformed JSON body (plain-text framework error)", body = ApiErrorBody),
         (status = 401, description = "`Password required`: no `password` and the name is not a server without a password (identical for password-protected and nonexistent names). Also `Unauthorized` for a missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "`You are banned from this server`, only after access was proven", body = ApiErrorBody),
+        (status = 403, description = "Banned, or new memberships are paused (`locked`, control `paused`), after access was proven", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: identical for a wrong password and for a name that does not exist", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "Too many requests in the join or the general bucket. Also `Too many attempts. Try again later` (JSON) after too many password attempts from your address (an IPv6 /64 counts as one) or your network (an IPv4 /24 or IPv6 /48), after 5 wrong passwords for this name from your address (then a wait that doubles up to an hour; 3 an hour while many addresses get the name wrong; names that do not exist count the same way), or while the server is busy checking passwords", body = ApiErrorBody)
@@ -3425,7 +3452,7 @@ pub(crate) async fn join_server(
         .server_joining();
     let access = resolve_join(&state.db, &name, Some(&user), given, joining).await?;
     let key = access.name().to_string();
-    let inserted = insert_member(&state.db, &state.limits, &access, &user.username).await?;
+    let inserted = insert_member(&state, &access, &user.username, None).await?;
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
     let detail = server_detail(&state.db, &state.hub, &access).await?;
     if let Some(NewMember { notice }) = inserted {
@@ -10463,6 +10490,134 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn invite_pauses_apply_to_new_joins_and_new_grants() {
+        use crate::api::invites_pause::{pause_invites, resume_invites};
+        use crate::api::passwords::{create_password, make_standing_invite};
+        let (mut state, path) = temp_state("invite_pause").await;
+        state.clock = crate::clock::Clock::fixed(now());
+        let db = &state.db;
+        for name in ["alice", "bob", "carol", "dave"] {
+            add_user(db, name, name).await;
+        }
+        let _ = make_server(&state, "club").await.expect("name server");
+        join(&state, "bob", "club").await.expect("member");
+        let at = || Path("club".to_string());
+        let pause = |who, hours: Option<i64>| {
+            pause_invites(
+                State(state.clone()),
+                Authed(mem_user(who, false)),
+                at(),
+                Json(serde_json::from_value(serde_json::json!({ "hours": hours })).expect("body")),
+            )
+        };
+        let resumed =
+            || resume_invites(State(state.clone()), Authed(mem_user("alice", false)), at());
+        let guest = |password: Option<&str>| {
+            guest_access(
+                State(state.clone()),
+                MaybeAuthed(None),
+                at(),
+                Json(GuestAccessReq {
+                    password: password.map(str::to_string),
+                }),
+            )
+        };
+        let join_with = |password: &str| {
+            join_server(
+                State(state.clone()),
+                Authed(mem_user("carol", false)),
+                at(),
+                Some(Json(JoinReq {
+                    password: Some(password.to_string()),
+                })),
+            )
+        };
+        let root = mem_user("root", true);
+        let stale = resolve_server(db, "club", Some(&mem_user("carol", false)), &Proof::none())
+            .await
+            .expect("access before pause");
+        assert_eq!(
+            status(pause("bob", None).await),
+            Some(StatusCode::FORBIDDEN)
+        );
+        assert_eq!(
+            status(pause("alice", Some(2)).await),
+            Some(StatusCode::BAD_REQUEST)
+        );
+        let _ = pause("alice", None).await.expect("until resumed");
+        assert!(
+            matches!(insert_member(&state, &stale, "carol", None).await, Err(e) if e.reason().is_some_and(|r| r.control.as_deref()==Some("paused")))
+        );
+        assert_eq!(
+            status(join(&state, "carol", "club").await),
+            Some(StatusCode::FORBIDDEN)
+        );
+        join(&state, "bob", "club")
+            .await
+            .expect("existing membership");
+        add_for(&state, root.staff().expect("staff"), "club", "dave", &[])
+            .await
+            .expect("staff add");
+        assert!(guest(None).await.expect("public reading").0.grant.is_none());
+        let _ = resumed().await.expect("resume");
+        set_password(&state, "good-password").await;
+        let grant = guest(Some("good-password"))
+            .await
+            .expect("guest")
+            .0
+            .grant
+            .expect("new grant");
+        let standing =
+            make_standing_invite(State(state.clone()), Authed(mem_user("alice", false)), at())
+                .await
+                .expect("server link")
+                .0
+                .code;
+        let end = state.clock.unix() + 3600;
+        assert_eq!(
+            pause("alice", Some(1)).await.expect("timed pause").0.until,
+            Some(end)
+        );
+        let made = create_password(
+            State(state.clone()),
+            Authed(mem_user("alice", false)),
+            at(),
+            Json(
+                serde_json::from_value(serde_json::json!({"kind":"link", "max_uses":1}))
+                    .expect("link body"),
+            ),
+        )
+        .await
+        .expect("make during pause")
+        .0;
+        let link = made.link.expect("member link").code;
+        for password in ["good-password", &standing, &link] {
+            let error = join_with(password).await.err().expect("join paused");
+            assert_eq!(error.reason().and_then(|r| r.until), Some(end));
+            assert_eq!(
+                status(guest(Some(password)).await),
+                Some(StatusCode::FORBIDDEN)
+            );
+        }
+        assert_eq!(
+            status(guest(Some("wrong")).await),
+            Some(StatusCode::NOT_FOUND)
+        );
+        assert!(grant_valid(&state, "club", &grant).await);
+        let preview = invite_as(&state, None, "club", Some(&link), None)
+            .await
+            .expect("paused card");
+        assert_eq!(
+            preview.server.joins_paused.expect("pause on card").until,
+            Some(end)
+        );
+        state.clock.set(end);
+        let _ = join_with(&link).await.expect("expires at the deadline");
+        assert_eq!(count(db, "SELECT COUNT(*) FROM audit_log WHERE server='club' AND action IN ('access.invites_pause','access.invites_resume')").await, 3);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn join_rejects_a_ban_that_lands_before_insert() {
         let (state, path) = temp_state("join_race").await;
         let db = &state.db;
@@ -10474,7 +10629,7 @@ mod tests {
         let club = resolve_server(db, "club", Some(&mem_user("alice", false)), &Proof::none())
             .await
             .expect("club");
-        match insert_member(db, &state.limits, &club, "bob").await {
+        match insert_member(&state, &club, "bob", None).await {
             Err(ApiError(StatusCode::FORBIDDEN, msg, _)) => {
                 assert_eq!(msg, "You are banned from this server")
             }
@@ -10489,19 +10644,19 @@ mod tests {
             0
         );
         assert!(
-            insert_member(db, &state.limits, &club, "alice")
+            insert_member(&state, &club, "alice", None)
                 .await
                 .expect("already a member")
                 .is_none()
         );
         assert!(
-            insert_member(db, &state.limits, &club, "carol")
+            insert_member(&state, &club, "carol", None)
                 .await
                 .expect("new member")
                 .is_some()
         );
         assert!(
-            insert_member(db, &state.limits, &club, "carol")
+            insert_member(&state, &club, "carol", None)
                 .await
                 .expect("repeat join")
                 .is_none()
