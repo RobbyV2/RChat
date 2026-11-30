@@ -1,7 +1,7 @@
 [package]
 name = "rust-next-wasm"
 version = "0.3.0"
-edition = "2024"
+edition.workspace = true
 license = "MIT"
 description = "Shared RChat rules and settings for the web client"
 repository = "https://github.com/RobbyV2/RChat"

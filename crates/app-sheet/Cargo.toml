@@ -1,7 +1,7 @@
 [package]
 name = "rchat-app-sheet"
 version = "0.3.0"
-edition = "2024"
+edition.workspace = true
 license = "MIT"
 description = "An app's sheets on the server: the values of a book's tabs, and XLSX in and out"
 

@@ -1,7 +1,7 @@
 [package]
 name = "rchat-fed"
 version = "0.3.0"
-edition = "2024"
+edition.workspace = true
 license = "MIT"
 description = "The instance protocol: the call, keys, versions and the health rules between instances"
 

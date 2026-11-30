@@ -1,7 +1,7 @@
 [package]
 name = "rchat-place"
 version = "0.3.0"
-edition = "2024"
+edition.workspace = true
 license = "MIT"
 
 [features]

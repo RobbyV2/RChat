@@ -23,6 +23,9 @@ members = [
 ]
 default-members = ["apps/server", "apps/desktop/core"]
 
+[workspace.package]
+edition = "2024"
+
 # The desktop shell takes Tauri from here. With the `tray-icon` feature in its own manifest, the
 # Tauri CLI asks for an appindicator package when it bundles on Linux and adds it to the .deb.
 [workspace.dependencies]

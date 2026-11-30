@@ -1,7 +1,7 @@
 [package]
 name = "rchat-picture-wasm"
 version = "0.3.0"
-edition = "2024"
+edition.workspace = true
 license = "MIT"
 repository = "https://github.com/RobbyV2/RChat"
 description = "The profile picture codec as its own wasm module, loaded when a device makes a picture"

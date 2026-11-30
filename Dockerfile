@@ -9,15 +9,21 @@ WORKDIR /app
 # Stage 2: Generate recipe from workspace
 FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+RUN cargo chef prepare --bin server --recipe-path recipe.json
 
 # Stage 3: Build dependencies + server + WASM
 FROM chef AS rust-builder
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --recipe-path recipe.json --bin server
 
-COPY . .
-RUN cargo build --release --bin server
+# The Rust and Wasm layers depend on workspace sources, protocol definitions and embedded assets.
+COPY Cargo.toml Cargo.lock ./
+COPY apps/server/ apps/server/
+COPY apps/desktop/ apps/desktop/
+COPY crates/ crates/
+COPY proto/ proto/
+COPY assets/ assets/
+RUN cargo build --release --locked --bin server
 # no-install: the wasm-bindgen above, and no unchecked wasm-opt download (the module is ~6% larger).
 RUN wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
@@ -72,7 +78,8 @@ ENV PORT=3001
 ENV APP_MODE=full
 ENV DATABASE_URL=/data/rchat.db
 
-RUN useradd --system --uid 10001 --user-group --home-dir /app --no-create-home rchat \
+RUN groupadd --system rchat \
+    && useradd --uid 10001 --gid rchat --home-dir /app --no-create-home --no-log-init rchat \
     && mkdir -p /data /app/.next/cache \
     && chown rchat:rchat /data /app/.next/cache
 VOLUME /data

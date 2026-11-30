@@ -1,7 +1,7 @@
 [package]
 name = "rchat-desktop-core"
 version = "0.3.0"
-edition = "2024"
+edition.workspace = true
 license = "MIT"
 description = "RChat desktop shell logic, without the Tauri runtime"
 publish = false

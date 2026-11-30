@@ -1,4 +1,8 @@
 .git
+.*/**
+!.cargo/**
+shots
+apps/desktop/src-tauri/gen
 **/.next
 **/out
 target
