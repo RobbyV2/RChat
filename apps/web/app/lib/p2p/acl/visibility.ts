@@ -1,6 +1,6 @@
 import { removedCardKey } from '../content'
 import type { ProofHeader } from './admit'
-import { offPart, partsOf, roomSwitches } from '../../features/parts'
+import { offParts, partsOf, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import type { AclState } from './cache'
 import { CauseView, Mono, type Anchor, type FastEval } from './eval'
@@ -40,6 +40,8 @@ export interface ContentEv {
   cprev?: string
   ts: number
   c: Record<string, unknown> | null
+  // Presence of gated parts while the full content is kept on disk.
+  parts?: readonly string[]
 }
 
 export type Hidden =
@@ -340,9 +342,10 @@ export class ContentView {
   // St(m) is hidden. Content written before the room turned it off, or concurrent with that,
   // shows.
   private offPart(m: ContentEv): string | null {
-    if (!m.c || partsOf(m.t, m.c).length === 0) return null
+    const parts = m.parts ?? (m.c && partsOf(m.t, m.c))
+    if (!parts?.length) return null
     const F = this.stateOf(m).facts
-    return offPart(m.t, m.c, roomSwitches(resolvedChoices(F.features)))?.key ?? null
+    return offParts(parts, roomSwitches(resolvedChoices(F.features)))?.key ?? null
   }
 
   // The time of P's latest held message in `ch` that counts for slow mode (not hidden for its

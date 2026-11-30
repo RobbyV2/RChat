@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, test } from 'bun:test'
 import { AclWorld, devOwner } from './p2p_acl_world'
 import { AGREED } from '../p2p/limits'
 import { KICK, SERVER } from '../p2p/acl/rules'
-import type { Carried } from '../p2p/acl_room'
+import { trimContent, type Carried } from '../p2p/acl_room'
+import { ContentView } from '../p2p/acl/visibility'
 import { CARRY_REGISTERS } from '../p2p/server/transfer'
 import { mergedSwitches, resolvedChoices, switchMap, switchesContent } from '../features/register'
 import { offPart, partsOf, roomSwitches } from '../features/parts'
@@ -129,6 +130,23 @@ describe('features: a room keeps its feature choices in a register', () => {
       why: 'switch',
     })
     expect(offPart('msg', { att: [FILE] }, roomSwitches({}))).toBeNull()
+  })
+
+  test('compact content keeps file presence across a room restart', () => {
+    const w = world()
+    const before = w.content('O1', 'msg', { ch: 'c0', att: [FILE] })
+    w.ok('O1', 'features', { sw: { attachments: false } })
+    const file = w.content('O1', 'msg', { ch: 'c0', att: [FILE] })
+    const forward = w.content('O1', 'msg', { ch: 'c0', fwd: { att: [FILE] } })
+    const plain = w.content('O1', 'msg', { ch: 'c0', body: 'hello' })
+    const packed = [before, file, forward, plain].map(trimContent).map(trimContent)
+    const visible = new ContentView(w.ref.acl, packed)
+    expect(visible.visible(packed[0])).toBe(true)
+    for (const post of packed.slice(1, 3)) {
+      expect(post.c).toEqual({ ch: 'c0' })
+      expect(visible.hidden(post)).toEqual({ why: 'off', key: 'attachments' })
+    }
+    expect(visible.visible(packed[3])).toBe(true)
   })
 
   test('an upgrade carries the choices', () => {

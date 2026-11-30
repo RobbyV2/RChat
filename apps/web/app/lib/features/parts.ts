@@ -43,8 +43,11 @@ export const registeredSwitches = (register: Record<string, unknown> | null | un
 }
 
 // The first part of an event whose feature is off under `switches`.
-export const offPart = (t: string, c: Record<string, unknown>, switches: Switches): Off | null => {
-  for (const part of partsOf(t, c)) {
+export const offPart = (t: string, c: Record<string, unknown>, switches: Switches): Off | null =>
+  offParts(partsOf(t, c), switches)
+
+export const offParts = (parts: readonly string[], switches: Switches): Off | null => {
+  for (const part of parts) {
     const key = PARTS.get(part)
     if (key === undefined) continue
     const s = switches.on(key)

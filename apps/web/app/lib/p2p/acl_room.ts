@@ -15,6 +15,7 @@ import {
   samePacked,
   type StDelta,
 } from './acl/packed'
+import { partsOf } from '../features/parts'
 import type { ResetFact } from '../profile_reset'
 import type { EvalResult } from './acl/facts'
 import type { Drop } from './acl/storage'
@@ -184,7 +185,8 @@ export const trimContent = (m: ContentEv): ContentEv => {
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
   // Only whether an edit set cards is needed to locate it later. The cards stay in storage.
   if (m.t === 'edit' && Object.hasOwn(c, 'emb')) t.emb = true
-  return { ...m, c: t }
+  const parts = m.parts ?? partsOf(m.t, c)
+  return parts.length ? { ...m, c: t, parts } : { ...m, c: t }
 }
 
 const isStrs = (x: unknown) => Array.isArray(x) && x.every(v => typeof v === 'string')
