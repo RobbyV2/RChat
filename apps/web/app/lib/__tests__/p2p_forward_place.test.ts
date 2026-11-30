@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 import { everyoneSees, EVERYONE, P, type ChanFacts } from '../p2p/acl/rules'
 import { b64u } from '../p2p/canonical'
 import {
@@ -9,6 +9,7 @@ import {
   sizeOf,
   type MsgContent,
 } from '../p2p/content'
+import { loadPerms } from './helpers/perms'
 
 const EV = b64u(new Uint8Array(32).fill(7))
 const NOTHING = { ev: null, dm: false, rn: null, cn: null, ts: 0, body: '', atts: [] }
@@ -86,6 +87,8 @@ describe('where a forwarded P2P copy is from', () => {
 })
 
 describe('everyoneSees', () => {
+  beforeAll(() => loadPerms())
+
   const facts = (
     everyone: number,
     overwrites: Record<string, Record<string, { allow: number; deny: number }>> = {},
