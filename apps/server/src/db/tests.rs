@@ -10352,7 +10352,7 @@ async fn an_upgraded_server_stays_open_until_invites_are_paused() {
 }
 
 #[tokio::test]
-async fn upgraded_invites_still_admit_members() {
+async fn existing_invites_admit_members_after_upgrade() {
     on_each_database("guest_link_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
