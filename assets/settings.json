@@ -958,6 +958,32 @@
         "many": "Polls"
       },
       "text_only": true
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": false,
+      "group": "Messages and files",
+      "key": "mention_everyone",
+      "keywords": ["mentions", "pings", "everyone", "here"],
+      "label": "Mentions of everyone and here",
+      "line": "Notify a channel with @everyone or @here.",
+      "off": "Messages keep the text without notifying the channel. Individual and role mentions still work.",
+      "p2p": {
+        "parts": ["everyone"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_MENTION_EVERYONE",
+      "subject": {
+        "many": "Mentions of everyone and here"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1653,6 +1679,15 @@
       {
         "env": "FEATURE_POLLS",
         "name": "FEATURE_POLLS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: mentions of everyone and here, on or off."
+      },
+      {
+        "env": "FEATURE_MENTION_EVERYONE",
+        "name": "FEATURE_MENTION_EVERYONE",
         "set": false,
         "value": "on"
       },
@@ -5393,6 +5428,14 @@
       "default": "on",
       "env": "FEATURE_POLLS",
       "key": "polls",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_MENTION_EVERYONE",
+      "key": "mention_everyone",
       "kind": "switch",
       "public": true,
       "scope": "live"

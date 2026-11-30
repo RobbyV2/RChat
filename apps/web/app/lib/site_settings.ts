@@ -64,6 +64,7 @@ export interface SiteSettings {
   reactions: boolean
   pins: boolean
   polls: boolean
+  mention_everyone: boolean
   registration: Registration
   // Days; 0 or absent: no cap.
   upload_expiry_max_days?: number

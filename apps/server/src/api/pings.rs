@@ -8,12 +8,13 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
-use crate::api::access::ResolvedChannel;
+use crate::api::access::{ResolvedChannel, switches::On};
 use crate::api::{ApiError, Message, NAME_MAX, UserRef, placeholders};
 use crate::db::{Db, User, now};
 use crate::limits::bucket::{Keyed, Policy};
 use crate::state::AppState;
 use crate::ws::WsEvent;
+use rchat_settings::features::MentionEveryone;
 
 pub const PINGS_MAX: i64 = 1000;
 /// `pings.seen` of a reaction ping whose reaction was taken back: never counted or shown, kept
@@ -656,6 +657,7 @@ pub async fn group_mentions(
     db: &Db,
     channel: &ResolvedChannel,
     content: &str,
+    everyone: Option<On<'_, MentionEveryone>>,
     roles_max: usize,
 ) -> Result<Vec<GroupMention>, ApiError> {
     if mention_candidates(content).is_empty() {
@@ -670,7 +672,7 @@ pub async fn group_mentions(
         channel.server().name(),
         content,
         GroupRights {
-            everyone: allowed,
+            everyone: everyone.filter(|_| allowed),
             any_role: allowed,
             roles: RoleRights::Mentionable,
         },
@@ -691,9 +693,8 @@ pub enum RoleRights {
 }
 
 /// What a sender may use: `everyone` for `@everyone` and `@here`, `any_role` for every role.
-#[derive(Clone, Debug)]
-pub struct GroupRights {
-    pub everyone: bool,
+pub struct GroupRights<'a> {
+    pub everyone: Option<On<'a, MentionEveryone>>,
     pub any_role: bool,
     pub roles: RoleRights,
 }
@@ -704,7 +705,7 @@ pub async fn group_mentions_as(
     db: &Db,
     server: &str,
     content: &str,
-    rights: GroupRights,
+    rights: GroupRights<'_>,
     roles_max: usize,
 ) -> Result<Vec<GroupMention>, ApiError> {
     let candidates = mention_candidates(content);
@@ -718,7 +719,7 @@ pub async fn group_mentions_as(
     } = rights;
     let wanted: HashSet<&str> = candidates.iter().map(String::as_str).collect();
     let mut out = Vec::new();
-    if everyone {
+    if everyone.is_some() {
         for kind in [GroupKind::Everyone, GroupKind::Here] {
             if wanted.contains(kind.as_str()) {
                 out.push(GroupMention {

@@ -349,7 +349,8 @@ async fn mentioning_everyone_follows_the_channel() {
             let channel = resolve_channel(db, c.channel, Some(&user), &Proof::none())
                 .await
                 .expect("channel");
-            group_mentions(db, &channel, "@everyone hi", 5)
+            let switches = channel.switches(&crate::api::Settings::cached(db).await);
+            group_mentions(db, &channel, "@everyone hi", switches.part(), 5)
                 .await
                 .expect("mentions")
                 .len()

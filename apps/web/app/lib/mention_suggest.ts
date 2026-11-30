@@ -74,11 +74,12 @@ const GROUPS_MAX = 5
 export const groupSuggestions = (
   query: string,
   allowed: boolean,
-  roles: readonly Role[]
+  roles: readonly Role[],
+  everyone = true
 ): GroupSuggestion[] => {
   const q = query.toLowerCase()
   const out: GroupSuggestion[] = []
-  if (allowed) {
+  if (allowed && everyone) {
     if ('everyone'.startsWith(q))
       out.push({
         key: 'everyone',

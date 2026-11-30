@@ -1288,7 +1288,9 @@ async fn post(
     let groups = match (place, &mentions) {
         (Place::Channel(_), Some(m)) => {
             let may = creator_may_group(db, hook).await?;
-            let everyone = may && m.parse.contains(&MentionKind::Everyone);
+            let everyone = switches
+                .part()
+                .filter(|_| may && m.parse.contains(&MentionKind::Everyone));
             let any_role = may && m.parse.contains(&MentionKind::Roles);
             let roles = match (m.parse.contains(&MentionKind::Roles), m.roles.is_empty()) {
                 (true, _) => RoleRights::Mentionable,
@@ -1315,7 +1317,7 @@ async fn post(
                     &hook.server,
                     &content,
                     GroupRights {
-                        everyone: false,
+                        everyone: None,
                         any_role: true,
                         roles: RoleRights::Nothing,
                     },
@@ -4756,6 +4758,19 @@ mod tests {
                 .len(),
             1
         );
+        sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','mention_everyone',0)")
+            .bind(cid).execute(db).await.expect("quiet channel");
+        let quiet = send(
+            json!({"content": "@everyone and @here", "allowed_mentions": {"parse":["everyone"]}}),
+        )
+        .await;
+        assert_eq!(quiet.content, "@everyone and @here");
+        assert!(quiet.group_mentions.is_empty());
+        exec(
+            db,
+            "DELETE FROM channel_features WHERE feature='mention_everyone'",
+        )
+        .await;
         exec(db, "UPDATE members SET perms = 1 WHERE username = 'owner'").await;
         assert!(
             send(json!({"content": "@everyone hi", "allowed_mentions": {"parse": ["everyone"]}}))

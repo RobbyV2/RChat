@@ -69,6 +69,7 @@ export const ADMIN_ROWS: AdminRow[] = [
   { key: "reactions", env: "FEATURE_REACTIONS", group: "Messages and files", kind: "switch", label: "Reactions", line: "Add emoji reactions to messages.", keywords: ["emoji"], off: "Existing reactions stay visible. People can remove their own reactions." },
   { key: "pins", env: "FEATURE_PINS", group: "Messages and files", kind: "switch", label: "Pins", line: "Pin messages to a channel or direct message.", keywords: ["pinned messages"], off: "Existing pins stay in the pinned list. People with permission can still unpin them." },
   { key: "polls", env: "FEATURE_POLLS", group: "Messages and files", kind: "switch", label: "Polls", line: "Create polls and vote in them.", keywords: ["votes", "surveys"], off: "Existing results stay visible. People can close an open poll." },
+  { key: "mention_everyone", env: "FEATURE_MENTION_EVERYONE", group: "Messages and files", kind: "switch", label: "Mentions of everyone and here", line: "Notify a channel with @everyone or @here.", keywords: ["mentions", "pings", "everyone", "here"], off: "Messages keep the text without notifying the channel. Individual and role mentions still work." },
 ]
 
 export const BRAND_ROWS: BrandRow[] = [
@@ -267,6 +268,7 @@ export const CONTROL_KINDS: Record<string, string> = {
   reactions: "switch",
   pins: "switch",
   polls: "switch",
+  mention_everyone: "switch",
   custom_embeds: "switch",
   gifs: "switch",
   docs: "switch",

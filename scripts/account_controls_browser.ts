@@ -100,6 +100,15 @@ try {
       )
       await page.keyboard.press('Escape')
     }
+    const editor = messages.locator('textarea[data-composer]').first()
+    const mention = page.getByRole('option', { name: /@everyone/ })
+    await page.evaluate(() => window.accountControls.channelFeatures({ mention_everyone: true }))
+    await editor.fill('@eve')
+    await mention.waitFor()
+    await page.evaluate(() => window.accountControls.channelFeatures({ mention_everyone: false }))
+    await mention.waitFor({ state: 'hidden' })
+    assert.equal(await editor.inputValue(), '@eve')
+    await editor.fill('')
     await page.evaluate(() => window.accountControls.channelFeatures({}))
   }
   await draft.fill('')

@@ -192,6 +192,20 @@ describe('features: a room keeps its feature choices in a register', () => {
     ])
   })
 
+  test('a closed everyone switch silences the ping at its signed time and keeps the message', () => {
+    const w = world()
+    const body = { ch: 'c0', body: '@everyone: lunch', everyone: true }
+    const first = w.content('O1', 'msg', body)
+    w.ok('O1', 'chfeatures', { ch: 'c0', sw: { mention_everyone: false } })
+    const quiet = w.content('O1', 'msg', body)
+    w.ok('O1', 'chfeatures', { ch: 'c0', sw: { mention_everyone: true } })
+    const last = w.content('O1', 'msg', body)
+    const frames = [first, quiet, last].map(trimContent).map(trimContent)
+    const view = new ContentView(w.ref.acl, frames)
+    expect(frames.map(row => view.hidden(row))).toEqual([null, null, null])
+    expect(frames.map(row => view.mentionsEveryone(row))).toEqual([true, false, true])
+  })
+
   test('only additions are gated when a room stops reactions and pins', () => {
     const w = world()
     const root = w.content('O1', 'msg', { ch: 'c0', body: 'Topic' })

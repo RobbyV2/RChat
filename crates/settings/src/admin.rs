@@ -452,6 +452,7 @@ pub const ROWS: &[Row] = &[
     feature(&features::REACTIONS),
     feature(&features::PINS),
     feature(&features::POLLS),
+    feature(&features::MENTION_EVERYONE),
     row(
         &INSTANCE_NAME.setting,
         Place::Branding,

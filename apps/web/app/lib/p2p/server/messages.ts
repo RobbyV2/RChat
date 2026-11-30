@@ -112,22 +112,24 @@ export function content(cx: ServerCtx, room: string, t: string, c: Record<string
     const sum = cx.sumOf(room)
     if (t === 'msg' && textOnlyChannel(sum.rules, sum.channels[ch]) && richMessage(c))
       throw new ServerError('This channel only accepts text.')
-    const off = offPart(
-      t,
-      c,
-      roomSwitches(
-        resolvedChoices(sum.features),
-        cx.deps.ownFeatureChoices?.() ?? null,
-        resolvedChoices(sum.channelFeatures?.[ch]) ?? {},
-        textOnlyChannel(sum.rules, sum.channels[ch])
-      )
+    const switches = roomSwitches(
+      resolvedChoices(sum.features),
+      cx.deps.ownFeatureChoices?.() ?? null,
+      resolvedChoices(sum.channelFeatures?.[ch]) ?? {},
+      textOnlyChannel(sum.rules, sum.channels[ch])
     )
+    const off = offPart(t, c, switches)
     if (off) throw new ServerError(`${offText(off.key, off.at)}.`)
+    let body = c
     if (t === 'msg') {
+      if (c.everyone === true && switches.part('mention_everyone') === null) {
+        body = { ...c }
+        delete body.everyone
+      }
       const wait = await cx.slowLeft(room, ch)
       if (wait > 0) throw new SlowModeError(wait)
     }
-    return cx.emitNow(room, t, () => c, { L: 'c' })
+    return cx.emitNow(room, t, () => body, { L: 'c' })
   })
 }
 

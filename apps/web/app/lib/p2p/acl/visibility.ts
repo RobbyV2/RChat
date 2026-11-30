@@ -5,7 +5,7 @@ import { offParts, partsOf, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import type { AclState } from './cache'
 import { CauseView, Mono, type Anchor, type FastEval } from './eval'
-import type { EvalResult } from './facts'
+import type { EvalResult, Facts } from './facts'
 import { EMPTY, type Ix } from './reach'
 import { uncontested, witnessed } from './storage'
 import {
@@ -72,6 +72,13 @@ const later = (x: ContentEv, y: ContentEv) => x.ts > y.ts || (x.ts === y.ts && x
 // A targeting event acts only in its target's channel (admission checked its own `ch`).
 const sameCh = (t: ContentEv, r: ContentEv) => typeof t.c?.ch === 'string' && r.c?.ch === t.c.ch
 const chOf = (m: ContentEv) => (typeof m.c?.ch === 'string' ? m.c.ch : '')
+const switchesAt = (facts: Facts, ch: string) =>
+  roomSwitches(
+    resolvedChoices(facts.features),
+    null,
+    resolvedChoices(facts.channelFeatures.get(ch)) ?? {},
+    textOnlyChannel(facts.rules, facts.channels.get(ch))
+  )
 const msgKey = (m: ContentEv) =>
   m.t === 'msg' && typeof m.c?.ch === 'string' ? `${m.a}\u0001${m.c.ch}` : null
 // Where m goes in a list by (ts, id): the first entry not before it.
@@ -346,15 +353,7 @@ export class ContentView {
   private offPart(m: ContentEv): string | null {
     const parts = m.parts ?? (m.c && partsOf(m.t, m.c))
     if (!parts?.length) return null
-    const F = this.stateOf(m).facts
-    const ch = chOf(m)
-    const switches = roomSwitches(
-      resolvedChoices(F.features),
-      null,
-      resolvedChoices(F.channelFeatures.get(ch)) ?? {},
-      textOnlyChannel(F.rules, F.channels.get(ch))
-    )
-    return offParts(parts, switches)?.key ?? null
+    return offParts(parts, switchesAt(this.stateOf(m).facts, chOf(m)))?.key ?? null
   }
 
   // The time of P's latest held message in `ch` that counts for slow mode (not hidden for its
@@ -603,9 +602,14 @@ export class ContentView {
     return [...best.values()].filter(r => r.c?.on === true)
   }
 
-  // A mention of everyone counts only if the author held Mention everyone at its position.
+  // A mention of everyone uses the author's permission and the channel's choice when signed.
   mentionsEveryone(m: ContentEv): boolean {
-    return m.c?.everyone === true && mayMentionEveryone(this.stateOf(m).facts, m.a, chOf(m))
+    if (m.c?.everyone !== true) return false
+    const facts = this.stateOf(m).facts
+    const ch = chOf(m)
+    return (
+      mayMentionEveryone(facts, m.a, ch) && switchesAt(facts, ch).part('mention_everyone') !== null
+    )
   }
 
   // m belongs to X's history under `joined` if m is X's own or its position holds the live

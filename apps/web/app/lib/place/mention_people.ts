@@ -17,6 +17,7 @@ import { channelCan } from '../selectors'
 import { threadKey } from '../store'
 import type { MemberLook, Message, Role, UserRef } from '../types'
 import { viewKey } from '../view'
+import { hostedSwitches } from './features'
 import { built, type Live } from './live'
 import type { ListKind } from './place'
 
@@ -169,11 +170,12 @@ export const hostedPeople = (
       return [
         open,
         open && server !== null ? channelCan(s, server, channelId).mention : false,
+        open && hostedSwitches(s, server, channelId).part('mention_everyone') !== null,
         (server ? s.servers[server]?.roles : undefined) ?? NO_ROLES,
       ] as const
     },
-    ([open, allowed, roles]) =>
-      open ? (q: string) => groupSuggestions(q, allowed, roles) : noGroups
+    ([open, allowed, everyone, roles]) =>
+      open ? (q: string) => groupSuggestions(q, allowed, roles, everyone) : noGroups
   )
   const subscribe = (changed: () => void) => {
     const off = store.subscribe(changed)

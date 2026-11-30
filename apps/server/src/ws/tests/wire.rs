@@ -300,6 +300,7 @@ fn older_settings_frames_keep_existing_features_enabled() {
         "reactions",
         "pins",
         "polls",
+        "mention_everyone",
     ];
     for key in keys {
         frame["settings"]

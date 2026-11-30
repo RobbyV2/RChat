@@ -694,6 +694,20 @@ features! {
         p2p: P2p::NotBuilt,
         ..site(&st::FEATURE_POLLS, "Messages and files")
     };
+    MentionEveryone MENTION_EVERYONE = FeatureSwitch {
+        label: "Mentions of everyone and here",
+        subject: Subject::Many("Mentions of everyone and here"),
+        line: "Notify a channel with @everyone or @here.",
+        off_line: Some("Messages keep the text without notifying the channel. Individual and role mentions still work."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["mentions", "pings", "everyone", "here"],
+        p2p: P2p::Parts(&[Part::Everyone]),
+        p2p_site: true,
+        ..site(&st::FEATURE_MENTION_EVERYONE, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

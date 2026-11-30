@@ -728,6 +728,28 @@ describe('thread pings in the inbox', () => {
   })
 })
 
+test('sending with group mentions off keeps the message and its direct mention', async () => {
+  const { clock, hub, a, room, ch } = await solo()
+  const b = await makeMember(hub, 'Bob', clock)
+  await joinWithCode(clock, a, room, b)
+  const body = '@everyone and @Bob'
+  const first = await a.servers.send(room, { ch, body })
+  await a.servers.setChannelFeatures(room, ch, { mention_everyone: false })
+  const second = await a.servers.send(room, { ch, body })
+  const rows = () => b.servers.loadChannel(room, ch)
+  await pump(
+    clock,
+    async () => (await rows()).messages.some(m => m.id === second),
+    'both messages arrive'
+  )
+  const sent = (await rows()).messages
+  expect(sent.find(m => m.id === first)?.everyone).toBe(true)
+  const quiet = sent.find(m => m.id === second)!
+  expect(quiet.body).toBe(body)
+  expect(quiet.everyone ?? false).toBe(false)
+  expect(quiet.mentions).toContain(b.node.ik)
+}, 90_000)
+
 describe('pins', () => {
   test('a channel manager can stop new pins and reactions and remove earlier ones', async () => {
     const { clock, hub, a, room, ch } = await solo()

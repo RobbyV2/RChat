@@ -182,6 +182,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("reactions", "FEATURE_REACTIONS", true),
             ("pins", "FEATURE_PINS", true),
             ("polls", "FEATURE_POLLS", true),
+            ("mention_everyone", "FEATURE_MENTION_EVERYONE", true),
         ]
     );
 }

@@ -51,6 +51,7 @@ export const FEATURE_KEYS = [
   "reactions",
   "pins",
   "polls",
+  "mention_everyone",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -104,6 +105,7 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   reactions: true,
   pins: true,
   polls: true,
+  mention_everyone: true,
 }
 
 export const PLACE_GROUPS = [
@@ -1007,5 +1009,24 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     keywords: ["votes", "surveys"],
     p2p: "not_built",
     p2pSite: false,
+  },
+  {
+    key: "mention_everyone",
+    label: "Mentions of everyone and here",
+    subject: "Mentions of everyone and here",
+    many: true,
+    line: "Notify a channel with @everyone or @here.",
+    off: "Messages keep the text without notifying the channel. Individual and role mentions still work.",
+    site: "FEATURE_MENTION_EVERYONE",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: false,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["mentions", "pings", "everyone", "here"],
+    p2p: ["everyone"],
+    p2pSite: true,
   },
 ]

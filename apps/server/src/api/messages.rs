@@ -2232,7 +2232,7 @@ async fn deliver(
             let groups = match (&scope, place) {
                 (PingScope::Channel(channel), Place::Channel(_)) => {
                     let roles_max = state.limits.message_role_mentions_max;
-                    group_mentions(db, channel, &req.content, roles_max).await?
+                    group_mentions(db, channel, &req.content, switches.part(), roles_max).await?
                 }
                 (_, _) => Vec::new(),
             };
@@ -14276,6 +14276,75 @@ mod tests {
             vec![(Role, Some(roles[0])), (Role, Some(roles[1]))],
             "two roles are pinged"
         );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn everyone_switch_keeps_text_and_other_mentions() {
+        use crate::api::pings::GroupKind::{Everyone, Here, Role};
+        let (state, path) = temp_state("everyone_switch").await;
+        let db = &state.db;
+        let cid = general_id(db).await;
+        for name in ["boss", "bob"] {
+            add_user(db, name, name).await;
+        }
+        add_member(db, "rchat", "boss", 1, 0, 1).await;
+        add_member(db, "rchat", "bob", 0, 0, 1).await;
+        let staff = new_role(db, "staff", 0, false).await;
+        let body = "@everyone @here @staff @bob";
+        let post = async || say(&state, (Some(cid), None, None), "boss", body).await;
+        let first = post().await;
+        let all = vec![(Everyone, None), (Here, None), (Role, Some(staff))];
+        assert_eq!(kinds(&first.group_mentions), all);
+        for level in ["channel", "server", "site"] {
+            match level {
+                "channel" => {
+                    sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','mention_everyone',0)")
+                        .bind(cid).execute(db).await.expect("channel switch");
+                }
+                "server" => {
+                    sqlx::query("DELETE FROM channel_features WHERE feature='mention_everyone'")
+                        .execute(db)
+                        .await
+                        .expect("reset channel switch");
+                    sqlx::query("INSERT INTO server_features(server,feature,enabled) VALUES('rchat','mention_everyone',0)").execute(db).await.expect("server switch");
+                }
+                _ => {
+                    sqlx::query("DELETE FROM server_features WHERE feature='mention_everyone'")
+                        .execute(db)
+                        .await
+                        .expect("reset server switch");
+                    sqlx::query("UPDATE settings SET value='0' WHERE key='mention_everyone'")
+                        .execute(db)
+                        .await
+                        .expect("site switch");
+                    Settings::forget(db);
+                }
+            }
+            let sent = post().await;
+            assert_eq!(sent.content, body, "{level}");
+            assert_eq!(
+                kinds(&sent.group_mentions),
+                [(Role, Some(staff))],
+                "{level}"
+            );
+            assert!(
+                sqlx::query(
+                    "SELECT 1 FROM pings WHERE username='bob' AND kind='mention' AND message_id=$1"
+                )
+                .bind(sent.id)
+                .fetch_optional(db)
+                .await
+                .expect("direct ping")
+                .is_some(),
+                "{level}"
+            );
+        }
+        let stored = load_message(db, first.id, Quotes::Skip)
+            .await
+            .expect("read")
+            .expect("first");
+        assert_eq!(kinds(&stored.group_mentions), all);
         done(state, path).await;
     }
 

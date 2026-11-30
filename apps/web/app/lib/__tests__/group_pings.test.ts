@@ -284,6 +284,8 @@ describe('group mention helpers', () => {
       '@Staff',
     ])
     expect(groupSuggestions('h', true, roles).map(g => g.key)).toEqual(['here'])
+    expect(groupSuggestions('', true, roles, false).map(g => g.label)).toEqual(['@Crew', '@Staff'])
+    expect(groupSuggestions('', false, roles, false).map(g => g.label)).toEqual(['@Crew'])
     expect(groupSuggestions('st', false, roles)).toEqual([])
   })
 })

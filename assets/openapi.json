@@ -46947,6 +46947,10 @@
             "type": "boolean",
             "description": "Member lists: who is in a server, their presence and mention suggestions. While off,\nnobody but instance staff gets a server's member list; existing servers and members stay."
           },
+          "mention_everyone": {
+            "type": "boolean",
+            "description": "Notify a channel with @everyone or @here."
+          },
           "onboarding": {
             "type": "boolean",
             "description": "The tour for new accounts."
@@ -47325,6 +47329,13 @@
               "null"
             ],
             "description": "Member lists: who is in a server, their presence and mention suggestions."
+          },
+          "mention_everyone": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Notify a channel with @everyone or @here."
           },
           "onboarding": {
             "type": [

@@ -305,6 +305,8 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FEATURE_PINS.setting, "on"),
         n("# Admin page: creating and voting in polls, on or off."),
         shown(&FEATURE_POLLS.setting, "on"),
+        n("# Admin page: mentions of everyone and here, on or off."),
+        shown(&FEATURE_MENTION_EVERYONE.setting, "on"),
         n(
             "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none.",
         ),

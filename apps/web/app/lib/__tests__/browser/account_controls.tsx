@@ -105,7 +105,10 @@ for (const account of [shown, owner]) {
         layout_version: 0,
         listed: false,
         members_visible: false,
-        my_perms: legacyMask(false, account === owner ? Perm.PinMessages : 0n),
+        my_perms: legacyMask(
+          false,
+          account === owner ? Perm.PinMessages | Perm.MentionEveryone : 0n
+        ),
         my_profile: null,
         public_read: null,
         role_limits: { channel_denies: [], channel_grants: [], held_above: [] },

@@ -258,5 +258,17 @@
     "want": {
       "polls": "off site switch"
     }
+  },
+  {
+    "name": "a channel may silence everyone and here on ordinary text messages",
+    "site": {},
+    "server": {},
+    "channel": {
+      "mention_everyone": false
+    },
+    "want": {
+      "mention_everyone": "off channel switch",
+      "replies": "on"
+    }
   }
 ]
