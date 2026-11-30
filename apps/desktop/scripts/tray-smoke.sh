@@ -44,7 +44,7 @@ echo $? > "$WORK/late-code"
 kill "$watcher"
 INNER
 chmod +x "$inner"
-export APP=$app HERE=$here WORK=$work
+export LIBGL_ALWAYS_SOFTWARE=true APP=$app HERE=$here WORK=$work
 timeout 240 xvfb-run -a dbus-run-session -- "$inner" || true
 
 for log in app watcher late-app late-watcher; do
@@ -71,7 +71,7 @@ grep -q '^menu Mute notifications standard on 0$' "$work/watcher.log" || fail "M
 grep -q '^TRAY SMOKE MENU tray-quit$' "$work/app.log" || fail "Quit did not reach the app"
 
 [ "$late" = 0 ] || fail "the app that started before the tray host exited with $late"
-grep -q '^TRAY SMOKE WAIT' "$work/late-app.log" || fail "the second app found a tray host at its start"
+grep -qx 'TRAY SMOKE WAIT no tray host' "$work/late-app.log" || fail "the second app did not wait for the tray host"
 grep -q '^TRAY SMOKE PASS' "$work/late-app.log" || fail "no tray after the tray host came up"
 grep -q '^registered ' "$work/late-watcher.log" || fail "the tray never registered with the late host"
 echo "Tray smoke exit code: $code"

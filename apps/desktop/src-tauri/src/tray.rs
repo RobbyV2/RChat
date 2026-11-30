@@ -162,7 +162,18 @@ fn refresh(handle: &Handle, item: &Item) -> tauri::Result<()> {
     }
 }
 
-pub fn start(app: &AppHandle, snapshot: Snapshot, unread: u32) -> tauri::Result<Tray> {
+#[cfg(target_os = "linux")]
+fn host_present() -> zbus::Result<bool> {
+    use zbus::blocking::{Connection, fdo::DBusProxy};
+    let bus = Connection::session()?;
+    Ok(DBusProxy::new(&bus)?.name_has_owner(HOST.try_into()?)?)
+}
+
+pub fn start(app: &AppHandle, snapshot: Snapshot, unread: u32) -> tauri::Result<Option<Tray>> {
+    #[cfg(target_os = "linux")]
+    if !host_present().map_err(std::io::Error::other)? {
+        return Ok(None);
+    }
     let shown = tray_menu::menu(&snapshot);
     let (menu, handles) = build_menu(app, &shown)?;
     let icons = icons()?;
@@ -186,13 +197,13 @@ pub fn start(app: &AppHandle, snapshot: Snapshot, unread: u32) -> tauri::Result<
         })
         .on_tray_icon_event(|tray, event| click(tray.app_handle(), event))
         .build(app)?;
-    Ok(Tray {
+    Ok(Some(Tray {
         icon,
         handles,
         shown,
         snapshot,
         icons,
-    })
+    }))
 }
 
 // Applies a change to the tray's state and brings the menu up to date: in place when the same

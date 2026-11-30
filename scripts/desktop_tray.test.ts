@@ -156,7 +156,7 @@ describe('desktop tray', () => {
         script.indexOf('watch "$WORK/late-watcher.log"')
       )
       for (const line of [
-        "'^TRAY SMOKE WAIT'",
+        "grep -qx 'TRAY SMOKE WAIT no tray host'",
         '"$late" = 0',
         '\'^registered \' "$work/late-watcher.log"',
       ])

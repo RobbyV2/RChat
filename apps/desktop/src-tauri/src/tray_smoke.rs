@@ -20,7 +20,9 @@ fn start(app: &AppHandle) -> Result<(), String> {
         muted: false,
         server: None,
     };
-    let built = tray::start(app, snapshot, 0).map_err(|e| format!("no tray: {e}"))?;
+    let built = tray::start(app, snapshot, 0)
+        .map_err(|e| format!("no tray: {e}"))?
+        .ok_or("no tray host")?;
     *lock(&app.state::<Shell>().tray) = Some(built);
     Ok(())
 }

@@ -59,7 +59,7 @@ chmod +x "$inner"
 export APP=$app LINK=$link SHOT=$shot WORK=$work
 
 if command -v xvfb-run > /dev/null; then
-  export GDK_BACKEND=x11 GRAB="import -window root"
+  export LIBGL_ALWAYS_SOFTWARE=true GDK_BACKEND=x11 GRAB="import -window root"
   timeout 120 xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- "$inner" || true
 elif command -v kwin_wayland > /dev/null; then
   export XDG_RUNTIME_DIR=$work/runtime GDK_BACKEND=wayland GRAB="spectacle -b -n -f -o"

@@ -480,10 +480,11 @@ mod desktop {
             server: server::tray_block(app),
         };
         match tray::start(app, snapshot, unread) {
-            Ok(tray) => {
+            Ok(Some(tray)) => {
                 *lock(&shell.tray) = Some(tray);
                 true
             }
+            Ok(None) => false,
             Err(e) => {
                 eprintln!("tray unavailable: {e}");
                 false
