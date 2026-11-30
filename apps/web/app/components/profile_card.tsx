@@ -497,7 +497,7 @@ function CardBody({
           style={{ background: banner }}
           className={`relative shrink-0 ${sheet ? 'h-24' : 'h-16'}`}
         >
-          {sheet && (
+          {sheet && !full && (
             <div className="absolute top-2 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full bg-surface-container-highest/80 ring-1 ring-outline-variant" />
           )}
         </div>
