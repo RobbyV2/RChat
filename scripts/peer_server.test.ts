@@ -341,7 +341,8 @@ describe('one public port by default', () => {
   test('nothing starts, publishes or names the PeerJS port without being asked', () => {
     const recipes = read('jfiles/src/run.just')
     const peerLines = recipes.split('\n').filter(line => line.includes('deploy/peer/server.mjs'))
-    expect(peerLines.length).toBe(3)
+    expect(peerLines.length).toBe(2)
+    expect(recipes).toContain('exec "{{just_executable()}}" src start-prod')
     for (const line of peerLines)
       expect(line).toContain(
         "bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs'"

@@ -48,18 +48,17 @@ describe('wasm builds', () => {
 
   // package.json's build:wasm is what Tauri's beforeBuildCommand runs for the desktop and mobile apps.
   test('wasm-pack never downloads tools in the image, checks or app builds', () => {
-    for (const file of [
-      'Dockerfile',
-      'package.json',
-      'jfiles/src/build.just',
-      'jfiles/src/run.just',
-    ]) {
+    for (const file of ['Dockerfile', 'package.json', 'jfiles/src/build.just']) {
       const lines = read(file)
         .split('\n')
         .filter(l => l.includes('wasm-pack build'))
       expect(lines.length > 0).toBe(true)
       for (const line of lines) expect(line).toContain('--mode no-install')
     }
+    const run = read('jfiles/src/run.just')
+    expect(run).not.toContain('wasm-pack build')
+    expect(run).toContain('dev: build-wasm-dev')
+    expect(run).toContain('"{{just_executable()}}" src build-all')
     const checks = read('.github/workflows/checks.yml')
     expect(checks).not.toContain('wasm-pack build')
     expect(checks.split('bun run build:wasm').length - 1).toBe(2)

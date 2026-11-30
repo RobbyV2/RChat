@@ -5,11 +5,11 @@ build:
   cd {{ROOT}} && cargo build --release
 
 # Build WASM module (release)
-build-wasm:
+build-wasm: deps
   cd {{ROOT}} && wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && bun scripts/wasm_js.ts
 
 # Build WASM module (dev, faster)
-build-wasm-dev:
+build-wasm-dev: deps
   cd {{ROOT}} && wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && bun scripts/wasm_js.ts --dev
 
 # Rebuild the committed proof-of-work solver (apps/web/public/pow) and its source hash

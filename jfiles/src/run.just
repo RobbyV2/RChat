@@ -3,12 +3,10 @@ import "../common.just"
 # Full mode (default)
 
 # Run full-stack development (Rust proxy + Next.js dev)
-dev: deps
+dev: build-wasm-dev
   #!/usr/bin/env bash
   set -euo pipefail
   cd "{{ROOT}}"
-  echo "Building WASM (dev)..."
-  wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && bun scripts/wasm_js.ts --dev
   trap 'kill 0' SIGINT
   {{DOTENVX}} bash -c 'FRONTEND_HOST=${FRONTEND_HOST:-127.0.0.1} exec bun run dev' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
   {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
@@ -29,20 +27,21 @@ prod mode="ask": deps
     {
       git rev-parse HEAD
       git diff HEAD --binary
-      git ls-files --others --exclude-standard -z | xargs -0 -r sha256sum
+      git ls-files --others --exclude-standard
+      git ls-files --others --exclude-standard | git hash-object --no-filters --stdin-paths
       for f in .env .env.local .env.production .env.production.local; do
-        if [ -f "$f" ]; then sha256sum "$f"; fi
+        if [ -f "$f" ]; then printf '%s\n' "$f"; git hash-object --no-filters -- "$f"; fi
       done
-      env | grep '^NEXT_PUBLIC_' | sort || true
-    } | sha256sum | cut -d' ' -f1
+      env | grep -E '^(NEXT_PUBLIC_[^=]*|APP_MODE|DOCS_BUILD|PUBLIC_URL|STATIC_EXPORT|HOST|SERVER_PORT)=' | LC_ALL=C sort || true
+    } | git hash-object --stdin
   }
   stamp=$(tree_stamp)
   build=1
   if [ "{{mode}}" != rebuild ] && [ -f "$stamp_file" ] && [ "$(cat "$stamp_file")" = "$stamp" ] \
     && [ -x "$server_bin" ] && [ -f apps/web/.next/standalone/apps/web/server.js ]; then
-    if [ "{{mode}}" = reuse ]; then
+    if [ "{{mode}}" = reuse ] || [ ! -t 0 ]; then
       build=0
-    elif [ -t 0 ]; then
+    else
       echo "Nothing changed since the last production build."
       read -r -p "Rebuild everything [r] or start the last build [S]? " answer
       case "$answer" in [rR]*) build=1 ;; *) build=0 ;; esac
@@ -52,27 +51,12 @@ prod mode="ask": deps
   fi
   if [ "$build" = 1 ]; then
     rm -f "$stamp_file"
-    echo "Building WASM..."
-    wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && bun scripts/wasm_js.ts
-    echo "Building frontend..."
-    {{DOTENVX}} bun run build
-    rm -rf apps/web/.next/standalone/apps/web/public apps/web/.next/standalone/apps/web/.next/static
-    cp -r apps/web/public apps/web/.next/standalone/apps/web/
-    cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/
-    {{DOTENVX}} bash -c 'if [ "${DOCS_BUILD:-on}" != off ]; then echo "Building docs..." && bun run build:docs; fi'
-    echo "Building backend..."
-    cargo build --release --bin server
-    tree_stamp > "$stamp_file"
+    "{{just_executable()}}" src build-all
+    printf '%s\n' "$stamp" > "$stamp_file"
   else
     echo "Starting the last production build."
   fi
-  echo "Starting servers..."
-  trap 'kill 0' SIGINT
-  {{DOTENVX}} bash -c 'HOSTNAME=${FRONTEND_HOST:-127.0.0.1} exec bun ./apps/web/.next/standalone/apps/web/server.js' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
-  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
-  sleep 2
-  {{DOTENVX}} "$server_bin" 2>&1 | awk '{ print "[RUST] " $0; fflush() }' &
-  wait
+  exec "{{just_executable()}}" src start-prod
 
 # API-only mode
 
@@ -122,7 +106,12 @@ static api_url: deps build-wasm
 # Run production (assumes already built)
 start-prod: deps
   #!/usr/bin/env bash
+  set -euo pipefail
   cd "{{ROOT}}"
+  if [ ! -x "{{CARGO_TARGET}}/release/server" ] || [ ! -f apps/web/.next/standalone/apps/web/server.js ]; then
+    echo "Run just src build-all to build the production server and frontend." >&2
+    exit 1
+  fi
   trap 'kill 0' SIGINT
   {{DOTENVX}} bash -c 'HOSTNAME=${FRONTEND_HOST:-127.0.0.1} exec bun ./apps/web/.next/standalone/apps/web/server.js' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
   {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
