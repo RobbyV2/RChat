@@ -8,6 +8,10 @@ import { keptSession, restoreStreamer, restoreTheme, startApp } from '../start'
 import { brandAnswer, drain, inviteAnswer, logoutAnswer, me, memoryStorage } from './fixtures'
 import { client } from '../client/client'
 import { plain } from './helpers/secret'
+import { callMediaChoices } from '../features/switches'
+import { hostedSwitches } from '../place/features'
+import { ready, unload, type PermsModule } from '../perms'
+import { loadPerms, wasmBuild } from './helpers/perms'
 
 const st = () => useStore.getState()
 const g = globalThis as { window?: unknown; document?: unknown }
@@ -217,6 +221,34 @@ for (const [browser, storage] of BROWSERS)
   })
 
 describe('start-up with working storage', () => {
+  test('a cold DM updates its media choices once the shared rules finish loading', async () => {
+    install({ value: memoryStorage })
+    unload()
+    const module = Promise.withResolvers<PermsModule>()
+    const loading = ready(() => module.promise)
+    const was = st().settings
+    const observed = () => callMediaChoices(hostedSwitches(st(), null))
+    let choices = observed()
+    const stop = useStore.subscribe((s, previous) => {
+      if (s.settings !== previous.settings) choices = observed()
+    })
+    try {
+      await st().login({ username: 'bob', password: 'x' } as never)
+      await drain()
+      useStore.setState({ settings: { ...st().settings, video: true, screen_share: false } })
+      expect(choices).toEqual({ cameraAllowed: false, screenAllowed: false })
+      module.resolve(await wasmBuild())
+      await loading
+      await drain()
+      expect(choices).toEqual({ cameraAllowed: true, screenAllowed: false })
+    } finally {
+      stop()
+      st().logout()
+      useStore.setState({ settings: was })
+      await loadPerms()
+    }
+  })
+
   test('the Animations setting is read at sign-in and for a guest, and reset at sign-out', async () => {
     install({ value: memoryStorage })
     memoryStorage.setItem('rchat_anim:bob', '{"v":1,"on":true,"motion":"always"}')

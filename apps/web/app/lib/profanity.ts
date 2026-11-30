@@ -2,8 +2,9 @@
 // changes what is stored, sent or searched. The site filter (server side, blocks before posting)
 // is separate and never applies to P2P content. The setting is per account in this browser
 // (`rchat_profanity:{username|guest}`), on unless the account turned it off. The matcher is the
-// server's own (`crates/profanity`, compiled into `crates/wasm`), loaded only once it is on.
-import { getBasePath } from './basePath'
+// server's own (`crates/profanity`, compiled into the shared rules module in `crates/wasm`).
+import { sharedRules } from './perms'
+import { loadPermissionRules } from './perms_load'
 import { unavailable } from './capabilities'
 import { capabilities } from './platform'
 import { defineSetting } from './settings'
@@ -101,18 +102,9 @@ export const maskOutsideCode = (text: string, mask: Matcher) =>
         .join('')
     : mask(text)
 
-interface WasmModule {
-  default: (init: { module_or_path: string }) => Promise<unknown>
-  mask_profanity: Matcher
-  mask_file_name: Matcher
-}
-
 export const wasmMatcher = async (): Promise<Matchers> => {
-  const base = `${getBasePath()}/wasm/rust_next_wasm`
-  const mod = (await import(
-    /* webpackIgnore: true */ /* turbopackIgnore: true */ `${base}.js`
-  )) as WasmModule
-  await mod.default({ module_or_path: `${base}_bg.wasm` })
+  await loadPermissionRules()
+  const mod = sharedRules()
   return { text: mod.mask_profanity, file: mod.mask_file_name }
 }
 

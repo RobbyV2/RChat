@@ -91,6 +91,8 @@ import { bootDms, emptyLayout, knownDms, layoutServers, pruneLayout } from '../n
 import { EMPTY_NOTIFY, keepScopes } from '../notify'
 import { historyKey } from '../openapi'
 import { secretsKey } from '../passwords'
+import { loaded } from '../perms'
+import { loadPermissionRules } from '../perms_load'
 import { NO_PINGS } from '../pings'
 import { clearProfiles } from '../profile'
 import { tooManyText } from '../rate_limit'
@@ -1044,6 +1046,13 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
   }
 
   const startWs = () => {
+    // A session can open directly in a DM. Once the rules arrive, subscribers must read the
+    // current site choices again, including any settings received while the rules were loading.
+    if (!loaded())
+      void loadPermissionRules().then(
+        inSession(() => set(s => ({ settings: { ...s.settings } }))),
+        inSession(fail)
+      )
     if (!acct.socketAllowed) return
     let connected = false
     downSince = null

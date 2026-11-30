@@ -21,6 +21,8 @@ import {
 type Tie = string | undefined
 
 export interface PermsModule {
+  mask_profanity(text: string): string
+  mask_file_name(name: string): string
   perms_registry(): string
   perms_known(rules: number): number
   perms_from_wire(wire: number, rules: number): number
