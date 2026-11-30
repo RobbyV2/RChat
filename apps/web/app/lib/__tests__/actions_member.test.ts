@@ -8,6 +8,7 @@ import {
   Check,
   CheckCheck,
   ExternalLink,
+  Link,
   MessageCircle,
   PinOff,
   UserCheck,
@@ -359,6 +360,7 @@ test('a sidebar DM, unpinned and pinned', () => {
     ['Add friend', false],
     ['Block', false],
     ['Encrypt stored messages', true],
+    ['Copy DM Link', false],
     ['Copy DM ID', false],
     [COPY, false],
   ])
@@ -372,6 +374,7 @@ test('a sidebar DM, unpinned and pinned', () => {
     ['Add friend', false],
     ['Block', false],
     ['Encrypt stored messages', true],
+    ['Copy DM Link', false],
     ['Copy DM ID', false],
     [COPY, false],
   ])
@@ -387,6 +390,7 @@ test('a sidebar DM, unpinned and pinned', () => {
     'Unpin DM',
     'Close DM',
     'Encrypt stored messages',
+    'Copy DM Link',
     'Copy DM ID',
     COPY,
   ])
@@ -427,6 +431,7 @@ test('a home pinned DM', () => {
     ['Open', ExternalLink, false],
     ['Mark as read', CheckCheck, true],
     ['Unpin DM', PinOff, false],
+    ['Copy DM Link', Link, false],
   ])
   state({ pinned: [9], unread: ['d9'] })
   expect(row(dmAt(bobDm, 'home'), 'Mark as read')?.disabled).toBe(false)
@@ -508,7 +513,7 @@ const recorder = () => {
     },
   })
   setSharing({ ...realSharing, copyText: async t => (calls.push(['copy', t]), true) })
-  g.window = { matchMedia: () => ({ matches: false }) }
+  g.window = { location: new URL('https://chat.test/'), matchMedia: () => ({ matches: false }) }
   return calls
 }
 
@@ -638,6 +643,7 @@ test('each friend, request and DM row runs its action', async () => {
     ['Add friend', [['askAddFriends', ['bob']]]],
     ['Block', [['askBlock', bobRef]]],
     ['Encrypt stored messages', []],
+    ['Copy DM Link', [['copy', 'https://chat.test/dm/9/']]],
     ['Copy DM ID', [['copy', '9']]],
     [COPY, [['copy', 'bob']]],
   ])
@@ -665,6 +671,7 @@ test('each friend, request and DM row runs its action', async () => {
     ['Open', [['openDm', 9]]],
     ['Mark as read', [['markScopesRead', ['d9']]]],
     ['Unpin DM', [['unpinDm', 9]]],
+    ['Copy DM Link', [['copy', 'https://chat.test/dm/9/']]],
   ])
 })
 
