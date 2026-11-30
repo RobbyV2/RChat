@@ -47,6 +47,8 @@ const PLAIN: Record<string, string> = {
   untimeout: 'lifts a restriction and is easily redone',
   member_timeout_remove: 'lifts a restriction and is easily redone',
   p2p_member_untimeout: 'lifts a restriction and is easily redone',
+  message_previews: 'hides link previews that the message author can show again',
+  p2p_message_previews: 'hides link previews that the peer message author can show again',
   member_promote_admin: 'gives rights; Revoke Admin takes them back',
   member_roles: 'opens the role list; taking a role away is marked there',
   p2p_limits_reset: 'puts your own storage limits back to the defaults',
