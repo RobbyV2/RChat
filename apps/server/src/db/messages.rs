@@ -122,8 +122,7 @@ pub(crate) async fn pinned(
         .await
 }
 
-/// Serializes reaction writes on one message (Postgres row lock; SQLite has a single writer),
-/// so the emoji cap and the counts sent with events hold under concurrent requests.
+/// Serializes changes to a resolved message. SQLite already holds a write transaction.
 pub(crate) async fn lock(
     db: &Db,
     conn: &mut sqlx::AnyConnection,

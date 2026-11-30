@@ -2,7 +2,7 @@ import { altError, altText, describableFile, editAltsFor } from '../../alt_text'
 import { resolve as resolveNotify } from '../../notify'
 import { applySed, parseSed } from '../../sed'
 import type { RichEmbed, UserRef } from '../../types'
-import { EMPTY_LEFT, embField, sentBody, shownBody } from '../../rich_embeds'
+import { embField, sentBody, shownBody } from '../../rich_embeds'
 import { dmRootOf, type RoomRecord } from '../db'
 import { displayName } from '../contacts'
 import { p2pAlert } from '../alerts'
@@ -624,7 +624,7 @@ export function createDmsPart(
           return false
         }
         const alts = editAltsFor(last.att)
-        const emb = last.emb?.length ? last.emb : undefined
+        const emb = last.editedEmbeds
         return (
           (await onTarget(
             room,
@@ -761,10 +761,10 @@ export function createDmsPart(
       const changed = !!e.alt && altText(e.alt.text) !== e.alt.was
       const alts = m ? editAltsFor(m.att, e.alt) : undefined
       p2pDm.cancelEdit(refocus)
-      const emb = m?.emb?.length ? m.emb : undefined
+      const emb = m?.editedEmbeds
       const was = m ? shownBody(m.body, m.emb ?? []) : ''
-      if (!m || (!body && !emb) || (body === was.trim() && !changed)) return
-      const text = sentBody(e.text, emb ?? [])
+      if (!m || (!body && !m.emb?.length) || (body === was.trim() && !changed)) return
+      const text = sentBody(e.text, emb ?? m.emb ?? [])
       await onTarget(
         e.room,
         (d, r) => d.edit(r, e.id, text, alts, emb),
@@ -772,23 +772,15 @@ export function createDmsPart(
       )
     },
 
-    // Takes the embed at `index` off your message `id`; null when that would leave it empty.
-    removeEmbed(id: string, index: number) {
+    removeEmbed(id: string, card: string) {
       const key = openKey()
-      const m = findMessage(id)
-      if (!key || !m?.emb || index < 0 || index >= m.emb.length) return Promise.resolve(null)
-      const left = m.emb.filter((_, i) => i !== index)
-      const text = shownBody(m.body, m.emb)
-      if (!left.length && !text.trim() && !m.att.length) {
-        p2pHost.toast(EMPTY_LEFT)
-        return Promise.resolve(null)
-      }
-      const body = sentBody(text, left)
-      return onTarget(
-        key,
-        (d, r) => d.edit(r, id, body, undefined, left),
-        (sv, r) => sv.edit(r, id, body, undefined, left)
-      )
+      return key
+        ? onTarget(
+            key,
+            (d, r) => d.removeEmbed(r, id, card),
+            (sv, r) => sv.removeEmbed(r, id, card)
+          )
+        : Promise.resolve(null)
     },
 
     remove: (id: string) => {

@@ -62,9 +62,11 @@ export const capped = (dag: DagLimits, c: Caps): DagLimits => ({
 
 export type PingKind = 'mention' | 'reply' | 'reaction'
 
-// The events edits and redactions among `recs` are aimed at.
+// Messages whose text, embeds or visibility may have changed.
 export const aimedAt = (recs: readonly Pick<EventRecord, 'type' | 'target'>[]) =>
-  recs.flatMap(r => ((r.type === 'edit' || r.type === 'redact') && r.target ? [r.target] : []))
+  recs.flatMap(r =>
+    (r.type === 'edit' || r.type === 'redact' || r.type === 'unembed') && r.target ? [r.target] : []
+  )
 
 export type Inserted =
   // `freed`: files of a message this insert redacted (they may be deleted here now). `unread`: a

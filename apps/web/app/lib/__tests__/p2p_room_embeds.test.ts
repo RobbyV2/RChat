@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { removalKey } from '../p2p/embed_removal'
 import { Hub, ManualClock } from './p2p_net'
-import { joinWithCode, makeMember, pump } from './p2p_server_net'
+import { joinWithCode, makeMember, pump, restart, stopMember } from './p2p_server_net'
 
 describe('embeds in a P2P room', () => {
   test('a message with an embed shows it to the other member', async () => {
@@ -17,5 +18,62 @@ describe('embeds in a P2P room', () => {
       (await b.servers.loadChannel(room, ch)).messages.find(m => m.body === 'see')?.emb
     await pump(clock, async () => (await seen())?.length === 1, 'b sees the card')
     expect(await seen()).toEqual([card])
+  })
+  test('the author and moderators remove individual copies across edits and a restart', async () => {
+    const hub = new Hub()
+    const clock = new ManualClock()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Cards')
+    await joinWithCode(clock, a, room, b)
+    const ch = a.servers.view(room)!.channels[0].id
+    const same = { title: 'Same' }
+    const last = { title: 'Other' }
+    const emb = [same, same, last]
+    const id = await b.servers.send(room, {
+      ch,
+      body: 'First version',
+      emb: [{ title: 'Original' }],
+    })
+    await b.servers.edit(room, id, 'See these', undefined, emb)
+    const read = async (peer: typeof a, target = id) =>
+      (await peer.servers.loadChannel(room, ch)).messages.find(m => m.id === target)
+    await pump(clock, async () => (await read(a))?.emb?.length === 3, 'moderator sees cards')
+    const first = removalKey((await read(a))!, 0)!
+    const second = removalKey((await read(b))!, 1)!
+    expect(first).not.toBe(second)
+
+    const other = await a.servers.send(room, { ch, body: 'Owner post', emb })
+    await pump(clock, async () => !!(await read(b, other)), 'member sees owner post')
+    const failure = (p: Promise<string>) =>
+      p.then(
+        () => null,
+        (e: Error) => e.message
+      )
+    expect(await failure(b.servers.removeEmbed(room, other, first))).toBe(
+      "You can't delete this message"
+    )
+    expect((await read(a, other))?.emb).toEqual(emb)
+
+    const edited = (await read(b))?.edited
+    await a.servers.removeEmbed(room, id, first)
+    await pump(
+      clock,
+      async () => (await read(b))?.emb?.length === 2,
+      'author sees moderator removal'
+    )
+    expect((await read(b))?.edited).toBe(edited)
+    expect((await read(b))?.emb).toEqual([same, last])
+    expect(await failure(b.servers.removeEmbed(room, id, first))).toBe('Embed not found')
+    await b.servers.removeEmbed(room, id, second)
+    await pump(clock, async () => (await read(a))?.emb?.length === 1, 'both copies removed')
+    expect((await read(a))?.emb).toEqual([last])
+    await b.servers.edit(room, id, 'Edited text')
+    await pump(clock, async () => (await read(a))?.body === 'Edited text', 'author edit received')
+    expect((await read(a))?.emb).toEqual([last])
+
+    stopMember(a)
+    const opened = await restart(hub, a, clock)
+    expect((await read(opened))?.emb).toEqual([last])
   })
 })

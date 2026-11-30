@@ -13,6 +13,7 @@ import { useStore } from '../lib/store'
 import { useClock } from '../lib/client/react'
 import { formatStamp, fullTime } from '../lib/timestamps'
 import { IconButton } from './controls'
+import { longPress } from './context_menu'
 import { labelWith } from '../lib/names'
 import type { RichEmbed, UserRef } from '../lib/types'
 import { UserAvatar } from './user_avatar'
@@ -56,6 +57,7 @@ function RichCard({
   line,
   link: Link,
   remove,
+  menu,
 }: {
   embed: RichEmbed
   index: number
@@ -63,6 +65,8 @@ function RichCard({
   line: CardText
   link: CardLink
   remove: (() => void) | null
+  // Opens the card's menu (right-click, long press).
+  menu: ((x: number, y: number) => void) | null
 }) {
   const theme = useStore(s => s.theme)
   const color = cardAccent(embed.color, theme)
@@ -73,6 +77,7 @@ function RichCard({
   const stamp = typeof embed.timestamp === 'number' ? embed.timestamp : null
   return (
     <div
+      {...(menu ? longPress(menu) : {})}
       data-rich-embed
       style={color ? { borderLeftColor: color } : undefined}
       className="group/card relative w-full max-w-md min-w-0 rounded-lg border-l-4 border-outline bg-surface-container"
@@ -142,28 +147,35 @@ export function RichEmbeds({
   line,
   link,
   remove,
+  menu,
 }: {
   embeds: readonly RichEmbed[]
   text: CardText
   line: CardText
   link: CardLink
   // The removal of the card at an index, where it can be removed.
-  remove?: (index: number) => () => void
+  remove?: (index: number) => (() => void) | null
+  // The menu of the card at an index.
+  menu?: (index: number, remove: (() => void) | null) => ((x: number, y: number) => void) | null
 }) {
   if (!embeds.length) return null
   return (
     <Stack gap="2xs">
-      {embeds.map((e, i) => (
-        <RichCard
-          key={i}
-          index={i}
-          embed={e}
-          text={text}
-          line={line}
-          link={link}
-          remove={remove ? remove(i) : null}
-        />
-      ))}
+      {embeds.map((e, i) => {
+        const takeOff = remove?.(i) ?? null
+        return (
+          <RichCard
+            key={i}
+            index={i}
+            embed={e}
+            text={text}
+            line={line}
+            link={link}
+            remove={takeOff}
+            menu={menu ? menu(i, takeOff) : null}
+          />
+        )
+      })}
     </Stack>
   )
 }

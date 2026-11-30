@@ -1174,6 +1174,8 @@ export const endpoints = (c: ApiClient) => ({
   sendDmMessage: (id: number, content: string, opts: SendOpts = {}) =>
     c.call(ops.send_dm_message, { path: { id }, body: { content, ...opts } }),
   deleteMessage: (id: number) => c.call(ops.delete_message, { path: { id } }),
+  deleteRichEmbed: (id: number, index: number, expected: RichEmbed[]) =>
+    c.call(ops.delete_rich_embed, { path: { id, index }, body: expected }),
   bulkDelete: (req: BulkDeleteReq) => c.call(ops.bulk_delete, { body: req }),
   bulkJobs: () => c.call(ops.list_jobs, {}),
   cancelBulkJob: (id: number) => c.call(ops.cancel_job, { path: { id } }),

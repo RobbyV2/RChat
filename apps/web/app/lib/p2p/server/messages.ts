@@ -24,6 +24,7 @@ import {
   type MsgContent,
 } from '../content'
 import { TOO_BIG_TEXT } from '../flows'
+import { removalProblem } from '../embed_removal'
 import { chanFactsOf, isOwner, membersOf, outranks } from '../state'
 import { DmError, mentionsIn } from '../dm'
 import { cleanName } from '../keys'
@@ -218,7 +219,7 @@ export async function edit(
   })
 }
 
-export async function redact(cx: ServerCtx, room: string, target: string) {
+async function removable(cx: ServerCtx, room: string, target: string) {
   const r = await cx.db.get('events', target)
   if (!r || r.room !== room || r.layer !== 'c' || !r.chan)
     throw new ServerError("You can't delete this message")
@@ -229,6 +230,26 @@ export async function redact(cx: ServerCtx, room: string, target: string) {
     !(mayDelete(chanFactsOf(s), cx.me, r.chan) && outranks(s, cx.me, r.sender))
   )
     throw new ServerError("You can't delete this message")
+  return r
+}
+
+export async function removeEmbed(cx: ServerCtx, room: string, target: string, key: string) {
+  const r = await removable(cx, room, target)
+  if (r.type !== 'msg' || !r.chan || !cx.canViewCh(room, r.chan))
+    throw new ServerError('Message not found')
+  if (
+    r.sender !== cx.me &&
+    (cx.sumOf(room).members[cx.me]?.timeoutUntil ?? -Infinity) > cx.clock.now()
+  )
+    throw new ServerError("You can't remove this embed")
+  const [row] = await cx.rows(room, [r])
+  const problem = row ? removalProblem(row, key) : 'Message not found'
+  if (problem) throw new ServerError(problem)
+  return cx.content(room, 'unembed', { target, key, ch: r.chan })
+}
+
+export async function redact(cx: ServerCtx, room: string, target: string) {
+  const r = await removable(cx, room, target)
   const id = await cx.content(room, 'redact', { target, ch: r.chan })
   cx.sync.redactWaiting(room, target)
   const o = await cx.db.get('outbox', target)

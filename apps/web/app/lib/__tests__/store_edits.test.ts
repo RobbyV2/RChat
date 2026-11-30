@@ -90,6 +90,35 @@ afterEach(() => {
 })
 
 describe('message_updated', () => {
+  test('a removal received over the socket before its HTTP reply keeps the next card', async () => {
+    const shown = { ...mine, rich_embeds: [{ title: 'A' }, { title: 'A' }, { title: 'B' }] }
+    const left = shown.rich_embeds.slice(1)
+    useStore.setState({ messages: { c1: [shown] } })
+    let request: RequestInit | undefined
+    let finish: (() => void) | undefined
+    const wait = new Promise<void>(resolve => {
+      finish = resolve
+    })
+    globalThis.fetch = (async (_input, init) => {
+      request = init
+      await wait
+      return new Response(writeJson({ ok: true }))
+    }) as typeof fetch
+    const removing = st().removeEmbed(shown, 0)
+    await until(() => request !== undefined)
+    expect(request?.method).toBe('DELETE')
+    expect(JSON.parse(String(request?.body))).toEqual(shown.rich_embeds)
+    dispatch({
+      type: 'message_updated',
+      message: { ...shown, rich_embeds: left },
+      server: null,
+      channel_id: null,
+    })
+    finish!()
+    await removing
+    expect(st().messages.c1[0].rich_embeds).toEqual(left)
+  })
+
   test('replaces the text, keeps reactions and updates quotes of it', () => {
     const reacted = { ...mine, reactions: [{ emoji: '👍', count: 1, me: true, first_at: 1 }] }
     const gone = msg(12, {

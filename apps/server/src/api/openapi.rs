@@ -283,6 +283,7 @@ impl Modify for Bearer {
         super::avatars::put_my_avatar,
         super::avatars::delete_my_avatar,
         super::avatars::get_avatar,
+        super::rich_embeds::delete_rich_embed,
         super::gifs::search_gifs,
         super::gifs::trending_gifs,
         super::gifs::gif_file,

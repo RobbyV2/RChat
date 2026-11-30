@@ -22,7 +22,7 @@ import { isKeyId, type KeyPair } from './keys'
 // `move`: written by a new device right after a device move, on top of the room heads it brought
 // along, so the old device's events before the move stay vouched for (see sync).
 // `call`: the log row of a call, written by the caller once it is over.
-export type EvType = 'msg' | 'edit' | 'redact' | 'react' | 'pin' | 'move' | 'call'
+export type EvType = 'msg' | 'edit' | 'redact' | 'react' | 'pin' | 'move' | 'call' | 'unembed'
 
 // A type name a newer version may use.
 export const isTypeName = (x: unknown): x is string =>
@@ -171,6 +171,9 @@ export const ID_LEN = 32
 
 export const isEventId = (x: unknown): x is string => bytesOf(x, ID_LEN) !== null
 
+// Older peers hold this content kind as opaque. Read its known fields only at display.
+export const removedCardKey = (c: unknown) => (isRecord(c) && isEventId(c.key) ? c.key : null)
+
 // Calls are named by 16 random bytes (b64u).
 export const CALL_ID_LEN = 16
 
@@ -303,7 +306,7 @@ export const shownReaction = (c: unknown) =>
   isRecord(c) && typeof c.key === 'string' && looksLikeEmoji(c.key)
 
 // The content kinds about another event (`target`): edits, redactions, reactions and pins.
-export const TARGETED: readonly string[] = ['edit', 'redact', 'react', 'pin']
+export const TARGETED: readonly string[] = ['edit', 'redact', 'react', 'pin', 'unembed']
 
 export const checkContent = (type: string, c: unknown): c is Content => {
   if (!isRecord(c)) return false

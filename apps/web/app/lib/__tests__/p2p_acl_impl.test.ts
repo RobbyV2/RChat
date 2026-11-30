@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { contentHash } from '../p2p/content'
 import { AclReplica } from '../p2p/acl/admit'
 import { evaluate, FastEval } from '../p2p/acl/eval'
 import { orphanDrops } from '../p2p/acl/equivocation'
@@ -457,6 +458,30 @@ describe('display rules', () => {
     w.content('M1', 'redact', { target: t.id })
     v = w.view()
     expect(v.visible(t)).toBe(false)
+  })
+
+  test('a card removal needs the author or a higher moderator in the same channel', () => {
+    const w = base(P.ViewChannel | P.SendMessages)
+    const mod = role(w, 5, MESSAGES)
+    const high = role(w, 8, 0)
+    for (const dev of ['M1', 'U1', 'H1', 'X1']) join(w, dev)
+    give(w, 'M', mod)
+    give(w, 'H', high)
+    w.ok('O1', 'channel', { id: 'c1', name: 'other' })
+    const ordinary = w.content('U1')
+    const higher = w.content('H1')
+    const key = contentHash({ card: 1 })
+    const can = { key, target: ordinary.id, ch: 'c0' }
+    w.content('X1', 'unembed', can)
+    w.content('M1', 'unembed', { ...can, ch: 'c1' })
+    w.content('M1', 'unembed', { ...can, target: higher.id })
+    expect(w.view().removedCards(ordinary)).toEqual([])
+    expect(w.view().removedCards(higher)).toEqual([])
+    w.content('M1', 'unembed', can)
+    expect(w.view().removedCards(ordinary)).toEqual([key])
+    w.content('U1', 'unembed', can)
+    expect(w.view().removedCards(ordinary)).toEqual([key])
+    expect(w.view().visible(ordinary)).toBe(true)
   })
 
   test('pins need Manage messages; the latest visible pin of a target decides', () => {

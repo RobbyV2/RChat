@@ -12,6 +12,7 @@ import {
   Forward,
   Hash,
   Link,
+  Link2,
   Lock,
   LockOpen,
   MessageSquareText,
@@ -389,6 +390,65 @@ export const embedActions: Action[] = [
     run: ctx => {
       const t = onEmbed(ctx)
       if (t) void ctx.acct.store.getState().deleteEmbed(t.message.id, t.ord, true)
+    },
+  },
+  {
+    id: 'embed_copy_link',
+    title: 'Copy Link',
+    label: ({ target }) => {
+      const kind =
+        target.kind === 'embed'
+          ? target.message.embeds.find(e => e.ord === target.ord)?.media_kind
+          : null
+      return unnamed(
+        kind === 'gif' ? 'Copy GIF Link' : kind === 'image' ? 'Copy Image Link' : 'Copy Link'
+      )
+    },
+    icon: Link2,
+    ...embed,
+    order: 10,
+    available: ({ target }) => target.kind === 'embed',
+    run: ({ target, acct }) => {
+      if (target.kind !== 'embed') return
+      const url = target.message.embeds.find(e => e.ord === target.ord)?.url
+      if (url) void copyText(url, 'Copied', acct)
+    },
+  },
+  {
+    id: 'embed_open_link',
+    title: 'Open Link',
+    icon: ExternalLink,
+    ...embed,
+    order: 20,
+    available: ({ target }) => target.kind === 'embed',
+    run: ({ acct, target }) => {
+      if (target.kind !== 'embed') return
+      const url = target.message.embeds.find(e => e.ord === target.ord)?.url
+      if (url) openMessageLink(acct, url, null, false)
+    },
+  },
+  {
+    id: 'rich_embed_copy_link',
+    title: 'Copy Link',
+    icon: Link2,
+    scope: 'message',
+    targets: ['rich_embed'],
+    order: 10,
+    available: ({ target }) => target.kind === 'rich_embed' && target.url !== null,
+    run: ({ target, acct }) => {
+      if (target.kind === 'rich_embed' && target.url) void copyText(target.url, 'Copied', acct)
+    },
+  },
+  {
+    id: 'rich_embed_remove',
+    title: 'Remove embed',
+    danger: true,
+    scope: 'message',
+    targets: ['rich_embed'],
+    order: 100,
+    available: ({ target }) => target.kind === 'rich_embed' && target.remove !== null,
+    run: ({ target }) => {
+      if (target.kind === 'rich_embed') target.remove?.()
     },
   },
   {

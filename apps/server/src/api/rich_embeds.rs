@@ -9,8 +9,18 @@ use time::format_description::well_known::Rfc3339;
 use url::Url;
 use utoipa::ToSchema;
 
+use axum::Json;
+use axum::extract::{Path, State};
+
 use crate::api::access::perms::{ChannelAccess, held};
-use crate::api::{ApiError, ProfanityTarget, Settings, check_len};
+use crate::api::access::{Proof, resolve_message};
+use crate::api::messages::{begin_message_write, load_broadcast};
+use crate::api::{
+    ApiError, ApiErrorBody, Authed, OkResp, ProfanityTarget, Settings, check_len, ok,
+};
+use crate::crypt::body::{Opened, Parts};
+use crate::state::AppState;
+use crate::ws::{Updated, WsEvent};
 
 /// Rich embeds a webhook may post with one message.
 pub const HOOK_MAX: usize = 10;
@@ -259,6 +269,18 @@ impl Cards {
         Cards(parse_embeds(stored))
     }
 
+    /// Removes a card from the list the viewer selected it from, while that list still matches.
+    fn without(mut self, index: usize, expected: &[RichEmbed]) -> Result<Cards, ApiError> {
+        if self.list() != expected {
+            return Err(cards_changed());
+        }
+        if index >= self.0.len() {
+            return Err(crate::api::access::missing("Embed not found"));
+        }
+        self.0.remove(index);
+        Ok(self)
+    }
+
     pub fn list(&self) -> &[RichEmbed] {
         &self.0
     }
@@ -274,6 +296,81 @@ impl Cards {
             false => serde_json::to_string(&self.0).ok(),
         }
     }
+}
+
+pub(super) fn cards_changed() -> ApiError {
+    ApiError::conflict(
+        axum::http::StatusCode::CONFLICT,
+        "The embeds changed. Try again.",
+    )
+}
+
+/// Remove a rich embed
+///
+/// Takes one rich embed off a message by its position in `rich_embeds` (from 0). Send the list
+/// you selected it from as the JSON body. If that list changed, select the card again. The author may,
+/// and in servers whoever may delete the message (Manage messages in the channel and a rank
+/// above the author). It is not an edit: `edited_at` stays. The last card goes only while text
+/// or a file stays (`400 This would leave the message empty`; delete the message instead). In
+/// an encrypted place the stored record is written again. In server channels, clients that can
+/// see the channel get a `message_updated` stub and read the message again; in DMs both
+/// participants get `message_updated` with the full message. General rate-limit bucket.
+#[utoipa::path(delete, path = "/api/v1/messages/{id}/rich_embeds/{index}", tag = "Messages", params(("id" = i64, Path, description = "Message id"), ("index" = i64, Path, description = "Position of the card in the message's `rich_embeds`, from 0")), request_body = [RichEmbed], responses((status = 200, description = "Removed; body `{\"ok\": true}`", body = OkResp), (status = 400, description = "`This would leave the message empty`, or `Cannot edit this message` for a message whose record does not open. A non-numeric id or index gives a plain-text framework error", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not the author, and no permission to delete it", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message or one you cannot read (identical responses); or `Embed not found`", body = ApiErrorBody), (status = 409, description = "The list of rich embeds changed", body = ApiErrorBody), (status = 422, description = "The request body is not an array of rich embeds", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn delete_rich_embed(
+    State(state): State<AppState>,
+    Path((id, index)): Path<(i64, i64)>,
+    Authed(user): Authed,
+    Json(expected): Json<Vec<RichEmbed>>,
+) -> Result<Json<OkResp>, ApiError> {
+    let db = &state.db;
+    let message = resolve_message(db, id, Some(&user), &Proof::none()).await?;
+    let right = message.delete_right(db).await?;
+    let scope = right.message().scope();
+    let index =
+        usize::try_from(index).map_err(|_| crate::api::access::missing("Embed not found"))?;
+    let (mut tx, _, writer) =
+        begin_message_write(db, scope.channel_id(), scope.dm_id(), false).await?;
+    crate::db::messages::lock(db, &mut tx, right.message().key()).await?;
+    let (author, parts) =
+        match crate::api::seal::stored_parts(crate::db::ring(db), &mut tx, id).await? {
+            Some((_, author, Opened { parts, unreadable })) if !unreadable => (author, parts),
+            Some(_) => return Err(ApiError::invalid("Cannot edit this message", "id")),
+            None => return Err(crate::api::access::not_found()),
+        };
+    let left = Cards::stored(parts.embeds.as_deref()).without(index, &expected)?;
+    let attached: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messages WHERE id = $1 AND media_id IS NOT NULL AND media_removed = 0",
+    )
+    .bind(right.message().key())
+    .fetch_one(&mut *tx)
+    .await?;
+    let attached = attached > 0;
+    if left.is_empty() && parts.content.trim().is_empty() && !attached {
+        return Err(ApiError::invalid(
+            "This would leave the message empty",
+            "index",
+        ));
+    }
+    let parts = Parts {
+        embeds: left.stored_form(),
+        ..parts
+    };
+    crate::api::seal::store_parts(&mut tx, writer.as_ref(), id, &author, &parts).await?;
+    tx.commit().await?;
+    let server = scope.server().map(str::to_string);
+    if let Some(updated) = load_broadcast(db, id).await? {
+        let update = match server {
+            Some(_) => Updated::stub(id, updated.thread_root_id, updated.edited_at),
+            None => Updated::full(updated),
+        };
+        state.hub.broadcast(WsEvent::MessageUpdated {
+            server,
+            channel_id: scope.channel_id(),
+            update,
+            dm_users: scope.dm_users().map(<[String]>::to_vec).unwrap_or_default(),
+        });
+    }
+    Ok(ok())
 }
 
 #[cfg(test)]
@@ -442,6 +539,110 @@ mod tests {
             assert_eq!(
                 shown.last().map(|m| m.rich_embeds.clone()),
                 Some(vec![card("Secret card")])
+            );
+            temp.done(state).await;
+        }
+    }
+
+    async fn take_off(
+        state: &AppState,
+        who: &str,
+        id: i64,
+        index: i64,
+        expected: &[RichEmbed],
+    ) -> Result<(), u16> {
+        delete_rich_embed(
+            State(state.clone()),
+            Path((id, index)),
+            Authed(mem_user(who, false)),
+            Json(expected.to_vec()),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.0.as_u16())
+    }
+
+    #[tokio::test]
+    async fn authors_and_moderators_take_a_card_off_and_the_text_stays() {
+        for (state, temp) in each_db_keyed("remove_cards").await {
+            let db = &state.db;
+            for name in ["alice", "bob", "carol"] {
+                crate::db::NewUser::plain(name).add(db).await;
+                add_member(db, "rchat", name, i64::from(name == "alice"), 0, 1).await;
+            }
+            let cid: i64 = sqlx::query_scalar(
+                "SELECT id FROM channels WHERE server = 'rchat' ORDER BY id LIMIT 1",
+            )
+            .fetch_one(db)
+            .await
+            .expect("channel");
+            crate::api::servers::update_server(
+                State(state.clone()),
+                Authed(mem_user("alice", false)),
+                Path("rchat".to_string()),
+                Json(serde_json::from_value(json!({"seal": true})).expect("patch")),
+            )
+            .await
+            .map(|_| ())
+            .expect("switch");
+            let sent = post(
+                &state,
+                cid,
+                json!({"content": "", "embeds": [{"title": "One"}, {"title": "Two"}]}),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("send: {}", e.1));
+            assert_eq!(
+                take_off(&state, "carol", sent.id, 0, &sent.rich_embeds).await,
+                Err(403),
+                "a member"
+            );
+            assert_eq!(
+                take_off(&state, "alice", sent.id, 5, &sent.rich_embeds).await,
+                Err(404)
+            );
+            assert_eq!(
+                take_off(&state, "alice", sent.id, 0, &sent.rich_embeds).await,
+                Ok(()),
+                "a moderator"
+            );
+            let shown = page(&state, cid).await;
+            let now = shown.iter().find(|m| m.id == sent.id).expect("still there");
+            assert_eq!(now.rich_embeds, [card("Two")]);
+            assert_eq!(now.edited_at, None, "not an edit");
+            assert_eq!(
+                take_off(&state, "alice", sent.id, 0, &sent.rich_embeds).await,
+                Err(409)
+            );
+            assert_eq!(
+                take_off(&state, "bob", sent.id, 0, &now.rich_embeds).await,
+                Err(400),
+                "the last card of a message with nothing else"
+            );
+            let duplicates = post(&state, cid, json!({
+                "content": "keep", "embeds": [{"title":"Same"},{"title":"Same"},{"title":"Other"}]
+            })).await.unwrap_or_else(|e| panic!("send: {}", e.1));
+            let (one, two) = tokio::join!(
+                take_off(&state, "alice", duplicates.id, 0, &duplicates.rich_embeds),
+                take_off(&state, "bob", duplicates.id, 0, &duplicates.rich_embeds)
+            );
+            assert!(matches!(
+                (one, two),
+                (Ok(()), Err(409)) | (Err(409), Ok(()))
+            ));
+            let seen = page(&state, cid).await;
+            let changed = seen
+                .iter()
+                .find(|m| m.id == duplicates.id)
+                .expect("message");
+            assert_eq!(changed.rich_embeds, [card("Same"), card("Other")]);
+            assert_eq!(
+                take_off(&state, "bob", duplicates.id, 1, &duplicates.rich_embeds).await,
+                Err(409)
+            );
+            assert_eq!(
+                take_off(&state, "bob", duplicates.id, 0, &changed.rich_embeds).await,
+                Ok(())
             );
             temp.done(state).await;
         }

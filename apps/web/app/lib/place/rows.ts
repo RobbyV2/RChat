@@ -322,6 +322,7 @@ export interface PeerWhere {
   held: ChannelCan
   // A room's list (its moderators delete, its channel says who pins); else a conversation's.
   room: boolean
+  mayModerate?: (author: string) => boolean
   thread: boolean
   sentTip?: string
 }
@@ -361,6 +362,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     thread: w.thread ? null : threadAct(p, write && held.threads),
     chip: !w.thread && !p.archived,
     canDelete: act && !at.root && (mine || (w.room && held.manage && !at.timedOut)),
+    canTrim: act && (mine || (held.manage && !at.timedOut && w.mayModerate?.(p.sender) === true)),
     canReact: write && held.react,
     canUnreact: write,
     canPin: write && !w.thread && !p.thread && (!w.room || held.pin),
@@ -407,6 +409,8 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             gate === null ? null : initial && gate.initial ? gate.initial() : gate.get(),
             v && ch !== null ? p2pMask(v, ch) : null,
             v?.timedOutUntil ?? null,
+            v?.owners,
+            v?.members,
             s.reader || s.elsewhere || s.status === 'moved',
             place.kind === 'p2pDm' ? s.contacts.find(c => c.ik === peerIk) : undefined,
             place.kind === 'p2pDm' && list === 'main' && s.rooms[room]?.peerFull === true,
@@ -414,7 +418,19 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             initial && shown.initial ? shown.initial() : shown.get(),
           ] as const
         },
-        ([me, gated, mask, until, away, contact, peerFull, masked, rows]): RowsState => {
+        ([
+          me,
+          gated,
+          mask,
+          until,
+          owners,
+          members,
+          away,
+          contact,
+          peerFull,
+          masked,
+          rows,
+        ]): RowsState => {
           const held = mask === null ? CAN_ALL : canOf(mask)
           const acts =
             place.kind === 'p2pRoom'
@@ -428,8 +444,11 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
               : peerFull
                 ? 'Their storage is full'
                 : `Waiting for ${masked(contact ? displayName(contact) : 'Contact')} to come online`
+          const owner = me !== null && owners?.includes(me) === true
+          const below = new Set(members?.filter(member => member.below).map(member => member.ik))
           const facts: PeerWhere = {
             me,
+            mayModerate: author => owner || below.has(author),
             acts,
             held,
             room: place.kind === 'p2pRoom',

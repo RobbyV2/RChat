@@ -986,7 +986,7 @@ test('in a thread: no DM, moderation or pin; the root has no select or delete', 
   ])
 })
 
-test('the embed menu: remove, the banner when it has one, all', () => {
+test('the embed menu: its link, then remove, the banner when it has one, all', () => {
   const embedAt = (m: Message, ord: number, banner: boolean): Target => ({
     kind: 'embed',
     message: m,
@@ -994,21 +994,43 @@ test('the embed menu: remove, the banner when it has one, all', () => {
     banner,
   })
   state()
-  expect(items(embedAt(withEmbeds, 1, true)).map(i => [i.label, !!i.danger, i.icon])).toEqual([
-    ['Remove embed', true, undefined],
-    ['Remove banner', true, undefined],
-    ['Remove all embeds', true, undefined],
+  expect(items(embedAt(withEmbeds, 1, true)).map(i => [i.label, !!i.danger])).toEqual([
+    ['Copy Link', false],
+    ['Open Link', false],
+    ['Remove embed', true],
+    ['Remove banner', true],
+    ['Remove all embeds', true],
   ])
-  expect(labels(embedAt(withEmbeds, 2, false))).toEqual(['Remove embed', 'Remove all embeds'])
-  expect(labels(embedAt(bobEmbed, 1, true))).toEqual([])
+  const link = ['Copy Link', 'Open Link']
+  expect(labels(embedAt(withEmbeds, 2, false))).toEqual([
+    ...link,
+    'Remove embed',
+    'Remove all embeds',
+  ])
+  expect(labels(embedAt(bobEmbed, 1, true))).toEqual(link)
   state({ perms: Perm.DeleteMessages })
   expect(labels(embedAt(bobEmbed, 1, true))).toEqual([
+    ...link,
     'Remove embed',
     'Remove banner',
     'Remove all embeds',
   ])
   state({ guest: true })
-  expect(labels(embedAt(withEmbeds, 1, true))).toEqual([])
+  expect(labels(embedAt(withEmbeds, 1, true))).toEqual(link)
+  const gif = {
+    ...withEmbeds,
+    embeds: withEmbeds.embeds.map(e => (e.ord === 1 ? { ...e, media_kind: 'gif' as const } : e)),
+  }
+  expect(labels(embedAt(gif, 1, true))[0]).toBe('Copy GIF Link')
+  const removed: number[] = []
+  const card = (remove: boolean): Target => ({
+    kind: 'rich_embed',
+    url: 'https://card.example/',
+    remove: remove ? () => void removed.push(1) : null,
+  })
+  expect(labels(card(false))).toEqual(['Copy Link'])
+  expect(labels(card(true))).toEqual(['Copy Link', 'Remove embed'])
+  expect(labels({ kind: 'rich_embed', url: null, remove: null })).toEqual([])
 })
 
 test('the timestamp menu copies the token as written, under the full date', () => {
@@ -1178,6 +1200,8 @@ test('each embed and timestamp row runs its action', async () => {
   state()
   const t: Target = { kind: 'embed', message: withEmbeds, ord: 1, banner: true }
   expect(await effects(items(t))).toEqual([
+    ['Copy Link', [['copy', 'https://e1.com']]],
+    ['Open Link', [['openDialog', { href: 'https://e1.com', kind: 'external_link', label: null }]]],
     ['Remove embed', [['deleteEmbed', 34, 1, false]]],
     ['Remove banner', [['deleteEmbed', 34, 1, true]]],
     [
@@ -1313,7 +1337,7 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
     .map(a => a.id)
     .filter(id => /^(message|poll|embed|timestamp|inbox)_/.test(id))
   expect(added).toContain('message_pause_guest')
-  expect(added.length).toBe(26)
+  expect(added.length).toBe(28)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

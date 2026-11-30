@@ -1,3 +1,4 @@
+import { removalKey, removalProblem, visibleCards } from '../p2p/embed_removal'
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -131,4 +132,20 @@ test('Mod+Shift+K makes a link', () => {
   expect(
     formatKey({ key: 'K', ctrlKey: true, metaKey: false, shiftKey: true, altKey: false }, false)
   ).toBe('link')
+})
+
+test('removing embed-only cards updates the fallback and concurrent removals retain the same last card', () => {
+  const emb = [{ title: 'First' }, { title: 'Last' }]
+  const first = removalKey({ emb }, 0)!
+  const last = removalKey({ emb }, 1)!
+  const shown = (keys: string[], file = false) =>
+    visibleCards('First', { emb }, null, new Set(keys), file)
+  expect(shown([first]).body).toBe('Last')
+  expect(shown([first]).emb).toEqual([emb[1]])
+  expect(removalProblem({ ...shown([first]), att: [] }, last)).toBe(
+    'This would leave the message empty'
+  )
+  expect(shown([first, last])).toEqual(shown([last, first]))
+  expect(shown([first, last]).emb).toEqual([emb[1]])
+  expect(shown([first, last], true)).toMatchObject({ body: '', emb: [] })
 })

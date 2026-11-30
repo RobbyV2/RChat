@@ -4165,6 +4165,7 @@ export const ops = {
   delete_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/outgoing_webhooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_profile: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
   delete_profile_avatar: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile/avatar', ok: ref(() => decode.ServerProfile), paged: false }),
+  delete_rich_embed: op<{ id: number; index: number }, never, RichEmbed[], OkResp, false>({ method: 'DELETE', path: '/messages/{id}/rich_embeds/{index}', ok: ref(() => decode.OkResp), paged: false }),
   delete_role: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/roles/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_scheduled: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/scheduled/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_separator: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/separators/{id}', ok: ref(() => decode.OkResp), paged: false }),

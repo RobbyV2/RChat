@@ -17,6 +17,7 @@ import {
   type RoomAuth,
   type Wire,
 } from '../p2p/event_v1'
+import { removalKey } from '../p2p/embed_removal'
 import { contentHash, LIMITS as EV, type Content, type EvType } from '../p2p/content'
 import {
   deriveMessage,
@@ -417,6 +418,35 @@ describe('P2P DMs', () => {
     expect(mine).toEqual([[m1], [m1]])
     await eventually(async () => theirs.flat().filter(x => x === m1).length === 2, 'aimed at Bob')
     expect(theirs.flat().every(x => x === m1)).toBe(true)
+  })
+
+  test('a DM sender removes one card while both devices keep the other card and the text', async () => {
+    const { a, b, room } = await pair()
+    const aw = await a.dms.room(room)
+    const bw = await b.dms.room(room)
+    const cards = [{ title: 'Remove' }, { title: 'Keep' }]
+    const id = await a.dms.send(aw, { body: 'See these', emb: cards })
+    const read = async (p: Peer, peer: Peer) => (await view(p, peer)).find(m => m.id === id)
+    await eventually(async () => !!(await read(b, a)), 'DM delivered')
+    const key = removalKey((await read(b, a))!, 0)!
+    expect(await failure(b.dms.removeEmbed(bw, id, key))).toBe("You can't remove this embed")
+    const mark = await a.dms.removeEmbed(aw, id, key)
+    await eventually(async () => (await read(b, a))?.emb?.length === 1, 'DM removal delivered')
+    expect((await read(b, a))?.edited).toBeNull()
+    expect((await read(b, a))?.emb).toEqual([cards[1]])
+    expect(await failure(a.dms.removeEmbed(aw, id, key))).toBe('Embed not found')
+    await a.dms.edit(aw, id, 'New text')
+    await eventually(async () => (await read(b, a))?.body === 'New text', 'edit delivered')
+    expect((await read(b, a))?.emb).toEqual([cards[1]])
+
+    // The previous client retained the signed event but had yet to index its target.
+    const prior = { ...(await b.store.event(mark))! }
+    delete prior.target
+    await b.store.db.put('events', prior)
+    await b.store.db.delete('meta', 'dm_unembed_targets_v1')
+    expect((await read(b, a))?.emb).toEqual(cards)
+    await b.dms.start()
+    expect((await read(b, a))?.emb).toEqual([cards[1]])
   })
 
   test('a message with an embed shows it on the other side', async () => {

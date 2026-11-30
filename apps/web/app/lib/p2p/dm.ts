@@ -1,6 +1,6 @@
 import type { PictureGate } from './picture_gate'
 import { withAlts } from '../alt_text'
-import { shownEmbeds } from '../rich_embeds'
+import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { b64u, concat, utf8 } from './canonical'
@@ -29,6 +29,7 @@ import { Blobs, type BulkLimits } from './blobs'
 import { buildEvent, isLate, validate, type Invalid, type Wire } from './event_v1'
 import {
   isEventId,
+  removedCardKey,
   LIMITS as EV,
   fitForward,
   shownReaction,
@@ -86,7 +87,7 @@ export interface P2pReaction {
   by: string[]
 }
 
-export interface P2pMessage {
+export interface P2pMessage extends PeerEmbeds {
   id: string
   sender: string
   // Display time (effTs) and the sender's own clock.
@@ -99,8 +100,6 @@ export interface P2pMessage {
   mentions: string[]
   fwd: Fwd | null
   att: Attachment[]
-  // Rich embeds it shows (`emb`), as its latest edit leaves them.
-  emb?: RichEmbed[]
   edited: number | null
   reactions: P2pReaction[]
   pinned: number | null
@@ -207,6 +206,41 @@ export const pinOf = (related: EventRecord[]): number | null => {
 export const editOf = (msg: EventRecord, related: EventRecord[]) =>
   pick(related, r => r.type === 'edit' && r.sender === msg.sender && r.wire.c !== null)
 
+// The same visible body supplies conversation rows and quotations of a message.
+const dmCards = (
+  msg: EventRecord,
+  c: MsgContent,
+  edit: EventRecord | null,
+  related: EventRecord[]
+) => {
+  const removed = new Set<string>()
+  for (const r of related) {
+    if (r.type !== 'unembed' || r.sender !== msg.sender || r.redacted) continue
+    const key = removedCardKey(r.wire.c)
+    if (key) removed.add(key)
+  }
+  // A text-only edit after a removal need not retransmit the hidden card. Keep the last
+  // card edit the author actually made when folding the removal into the message.
+  const cards =
+    removed.size && (!edit?.wire.c || !Object.hasOwn(edit.wire.c, 'emb'))
+      ? pick(
+          related,
+          r =>
+            r.type === 'edit' &&
+            r.sender === msg.sender &&
+            !!r.wire.c &&
+            Object.hasOwn(r.wire.c, 'emb')
+        )
+      : edit
+  return visibleCards(
+    edit ? (edit.wire.c as EditContent).body : c.body,
+    c.fwd ? null : c,
+    c.fwd ? null : cards?.wire.c,
+    removed,
+    !!c.att?.length
+  )
+}
+
 export const deriveMessage = (
   msg: EventRecord,
   related: EventRecord[],
@@ -230,11 +264,11 @@ export const deriveMessage = (
   if (c.reply) {
     const rc = replyTo?.wire.c as MsgContent | null | undefined
     const gone = !replyTo || !rc || replyTo.redacted || isRedactedBy(replyTo, replyRelated)
-    const redit = replyTo && !gone ? editOf(replyTo, replyRelated) : null
+    const redit = !gone && !rc.fwd ? editOf(replyTo, replyRelated) : null
     reply = {
       id: c.reply,
       sender: replyTo?.sender ?? null,
-      body: gone ? null : redit ? (redit.wire.c as EditContent).body : (rc as MsgContent).body,
+      body: gone ? null : dmCards(replyTo, rc, redit, replyRelated).body,
     }
   }
   return {
@@ -244,12 +278,11 @@ export const deriveMessage = (
     sentTs: msg.wire.ev.ts,
     sortKey: msg.sortKey,
     seq: msg.seq,
-    body: edit ? (edit.wire.c as EditContent).body : c.body,
+    ...dmCards(msg, c, edit, related),
     reply,
     mentions: c.fwd ? [] : (c.mentions ?? []),
     fwd: c.fwd ?? null,
     att: withAlts(c.att ?? [], edit?.wire.c),
-    emb: c.fwd ? [] : shownEmbeds(c, edit?.wire.c),
     edited: edit ? edit.effTs : null,
     reactions: reactionsOf(related, me),
     pinned: pinOf(related),
@@ -668,19 +701,30 @@ export const loadDmThreads = async (
 // move into their thread.
 export const THREADS_BACKFILL = 'dm_threads_v1'
 
-export const backfillThreads = async (db: P2pDatabase) => {
-  if (await db.get('meta', THREADS_BACKFILL)) return []
+export const backfillThreads = (db: P2pDatabase) =>
+  backfillDmIndex(db, THREADS_BACKFILL, 'msg', 'thread')
+const REMOVALS_BACKFILL = 'dm_unembed_targets_v1'
+
+const backfillDmIndex = async (
+  db: P2pDatabase,
+  mark: string,
+  kind: 'msg' | 'unembed',
+  field: 'thread' | 'target'
+) => {
+  if (await db.get('meta', mark)) return []
+  let complete = true
   const rooms = (await db.getAll('rooms')).filter(r => r.kind === 'dm').map(r => r.id)
   const changed: string[] = []
   for (const room of rooms) {
     const tx = db.transaction('events', 'readwrite')
     let n = 0
-    let cursor = await tx.store.index('room_type_sort').openCursor(sortRange(room, 'msg'))
+    let cursor = await tx.store.index('room_type_sort').openCursor(sortRange(room, kind))
     while (cursor) {
       const r = cursor.value
-      const thread = (r.wire.c as MsgContent | null)?.thread
-      if (r.thread === undefined && isEventId(thread)) {
-        await cursor.update({ ...r, thread })
+      const value = (r.wire.c as Record<string, unknown> | null)?.[field]
+      if (r[field] === undefined && r.unreadable) complete = false
+      if (r[field] === undefined && isEventId(value)) {
+        await cursor.update({ ...r, [field]: value })
         n += 1
       }
       cursor = await cursor.continue()
@@ -688,7 +732,7 @@ export const backfillThreads = async (db: P2pDatabase) => {
     await tx.done
     if (n) changed.push(room)
   }
-  await db.put('meta', true, THREADS_BACKFILL)
+  if (complete) await db.put('meta', true, mark)
   return changed
 }
 
@@ -878,6 +922,11 @@ export class Dms {
   async start() {
     for (const id of await refitFull(this.db, 'dm', this.dag)) this.changed(id)
     for (const id of await backfillThreadsSafely(this.db)) this.changed(id)
+    // An older peer retained this signed event as opaque, without indexing its target.
+    const changed = await backfillDmIndex(this.db, REMOVALS_BACKFILL, 'unembed', 'target').catch(
+      () => []
+    )
+    for (const id of changed) this.changed(id)
   }
 
   // The serving gate for files: a mutual contact, in a conversation where a live message carries
@@ -1260,6 +1309,17 @@ export class Dms {
       ...(alts ? { alts } : {}),
       ...(emb ? { emb } : {}),
     })
+  }
+
+  async removeEmbed(w: DmRoom, target: string, key: string) {
+    const room = await this.live(w)
+    const r = await this.ownMessage(room, target)
+    if (r.sender !== this.me) throw new DmError("You can't remove this embed")
+    const rel = await related(this.db, room, target)
+    const row = deriveMessage(r, rel, null, [], this.me, new Map(), '')
+    const problem = row ? removalProblem(row, key) : 'Message not found'
+    if (problem) throw new DmError(problem)
+    return this.create(room, 'unembed', { target, key })
   }
 
   async redact(w: DmRoom, target: string) {

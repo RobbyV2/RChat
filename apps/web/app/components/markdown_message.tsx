@@ -89,6 +89,7 @@ import { longPress } from './context_menu'
 import { InviteCard, RemoteInviteCard } from './invite_card'
 import { MessageLinkCard, WidgetLinkCards, WidgetMessageLinkCard } from './message_link_card'
 import { RichEmbeds } from './webhooks'
+import { safeLink } from '../lib/webhooks'
 import { cardsOf } from '../lib/rich_embeds'
 import { pictureLinkOnly } from '../lib/embed_links'
 import { placeholderUrl } from '../lib/thumbhash'
@@ -1392,10 +1393,12 @@ function useCardText() {
 export const MarkdownMessage = memo(function MarkdownMessage({
   message,
   canDelete = false,
+  event,
   editor,
 }: {
   message: Message
   canDelete?: boolean
+  event?: string
   editor?: ReactNode
 }) {
   const deleteMedia = useStore(s => s.deleteMedia)
@@ -1419,6 +1422,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   const known = useWatch(() => chat.known(message, candidates), [chat, message, candidates])
   const self = useWatch(() => chat.self, [chat])
   const mineCards = !message.webhook && self !== null && self === message.author.username
+  const takesCards = canDelete || (!event && mineCards)
   const pills = useStore(s => groupPills(s, message))
   const own = useOwn(message.webhook || message.forward ? null : message.author.username)
   const mask = useMask(own)
@@ -1440,7 +1444,8 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   )
   const source = useMemo(() => markSpoilers(content), [content])
   const hidden = useMemo(() => spoileredUrls(content), [content])
-  const { conn } = useAccount()
+  const account = useAccount()
+  const { conn } = account
   const publicUrl = useStore(s => s.instance?.public_url ?? conn.info?.public_url)
   const widgetCards = useContext(WidgetLinkCards)
   const widget = widgetCards !== null
@@ -1535,7 +1540,23 @@ export const MarkdownMessage = memo(function MarkdownMessage({
         {cardsOf(message).length > 0 && (
           <RichEmbeds
             embeds={cardsOf(message)}
-            remove={mineCards ? i => () => chat.removeEmbed(message, i) : undefined}
+            remove={takesCards ? i => chat.removeEmbed(message, i, event) : undefined}
+            menu={(i, remove) => {
+              const url = safeLink(cardsOf(message)[i]?.url)
+              if (!remove && !url) return null
+              return (x, y) =>
+                openActionMenu(
+                  x,
+                  y,
+                  {
+                    kind: 'rich_embed',
+                    url,
+                    remove,
+                  },
+                  undefined,
+                  account
+                )
+            }}
             text={card.text}
             line={card.line}
             link={(href, className, children) => (

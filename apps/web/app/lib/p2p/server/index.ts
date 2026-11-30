@@ -1999,6 +1999,10 @@ export class Servers {
     return messages.edit(ctx(this), room, target, body, alts, emb)
   }
 
+  removeEmbed(room: string, target: string, key: string) {
+    return messages.removeEmbed(ctx(this), room, target, key)
+  }
+
   redact(room: string, target: string) {
     return messages.redact(ctx(this), room, target)
   }

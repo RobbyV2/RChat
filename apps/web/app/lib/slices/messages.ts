@@ -85,7 +85,7 @@ import { type Sed, applySed, lastEditable } from '../sed'
 import { channelCan, scopeRule } from '../selectors'
 import { hashBlob } from '../sha256'
 import { slowWait } from '../slowmode'
-import { EMPTY_LEFT, cardsOf } from '../rich_embeds'
+import { EMPTY_LEFT, cardsOf, withoutCard } from '../rich_embeds'
 import type { Focus, Outgoing, OutgoingStatus, RChatState } from '../store_types'
 import { isSystem, systemText } from '../system_messages'
 import { offsetOf, pushOffset } from '../trust/token'
@@ -2038,7 +2038,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         if (index < 0 || index >= list.length) return
         const left = list.filter((_, i) => i !== index)
         if (!left.length && !m.content.trim() && !attached(m)) throw new Error(EMPTY_LEFT)
-        applyUpdated(await live(api.editMessage(m.id, m.content, undefined, left)))
+        await live(api.deleteRichEmbed(m.id, index, list))
+        patchReactions(m.id, x => (cardsOf(x) === list ? withoutCard(x, index) : x))
       }),
 
     sedEdit: async (key, sed) => {

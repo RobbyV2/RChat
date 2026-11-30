@@ -110,6 +110,7 @@ test('the actions marked as danger', () => {
     'message_delete',
     'embed_remove',
     'embed_remove_banner',
+    'rich_embed_remove',
     'embed_remove_all',
     'file_remove',
     'server_pause_invites',

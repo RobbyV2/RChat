@@ -1,3 +1,4 @@
+import { removedCardKey } from '../content'
 import type { ProofHeader } from './admit'
 import type { AclState } from './cache'
 import { CauseView, Mono, type Anchor, type FastEval } from './eval'
@@ -6,6 +7,7 @@ import { EMPTY, type Ix } from './reach'
 import { uncontested, witnessed } from './storage'
 import {
   banWipes,
+  canView,
   cmp,
   CONTENT_PIN,
   CONTENT_REDACT,
@@ -173,6 +175,13 @@ export class ContentView {
       for (const y of this.byAuthor.get(m.a) ?? []) this.memo.delete(y.id)
     }
     up(target(m))
+    // A removal may arrive before its target. Its authority then gains the target's author.
+    for (const r of this.aimed.get(m.id) ?? []) {
+      if (r.t !== 'redact' && r.t !== 'unembed') continue
+      this.anchors.delete(`t|${r.id}`)
+      this.baseMemo.delete(r.id)
+      up(r.id)
+    }
     // Slow mode: the author's next messages in its channel, up to the first that counts as a
     // previous message, measure from it now.
     const k = msgKey(m)
@@ -225,7 +234,7 @@ export class ContentView {
         id: m.id,
         t: !typed
           ? 'mark'
-          : m.t === 'redact' && tm
+          : (m.t === 'redact' || m.t === 'unembed') && tm
             ? CONTENT_REDACT
             : m.t === 'pin'
               ? CONTENT_PIN
@@ -478,12 +487,31 @@ export class ContentView {
   // Manage messages ranked above t's author in the redaction's admission state.
   redactedBy(t: ContentEv): ContentEv | null {
     for (const r of this.aimed.get(t.id) ?? []) {
-      if (r.t !== 'redact' || !sameCh(t, r) || !this.after(t, r) || !this.visible(r)) continue
-      if (r.a === t.a || this.ix.owners.has(r.a)) return r
-      const F = this.stateOf(r).facts
-      if (mayDelete(F, r.a, chOf(r)) && gt(rank(F, r.a), rank(F, t.a))) return r
+      if (r.t === 'redact' && this.canRemove(t, r)) return r
     }
     return null
+  }
+
+  private canRemove(t: ContentEv, r: ContentEv): boolean {
+    if (!sameCh(t, r) || !this.after(t, r) || !this.visible(r)) return false
+    if (r.a === t.a || this.ix.owners.has(r.a)) return true
+    const F = this.stateOf(r).facts
+    return mayDelete(F, r.a, chOf(r)) && gt(rank(F, r.a), rank(F, t.a))
+  }
+
+  removedCards(t: ContentEv): string[] {
+    if (t.t !== 'msg') return []
+    const removed = new Set<string>()
+    for (const r of this.aimed.get(t.id) ?? []) {
+      if (r.t !== 'unembed') continue
+      const key = removedCardKey(r.c)
+      if (!key || !sameCh(t, r)) continue
+      const F = this.stateOf(r).facts
+      if (r.a !== t.a && (F.timeouts.get(r.a) ?? -Infinity) > r.ts) continue
+      if (!canView(F, r.a, chOf(r)) || !this.canRemove(t, r)) continue
+      removed.add(key)
+    }
+    return [...removed].sort()
   }
 
   // The pin that decides whether t is pinned: the latest (ts, id) of the visible pins at or after
@@ -503,9 +531,10 @@ export class ContentView {
   }
 
   // The edit that shows: the latest (ts, id) visible edit by t's author at or after t.
-  editOf(t: ContentEv): ContentEv | null {
+  editOf(t: ContentEv, cardsOnly = false): ContentEv | null {
     let best: ContentEv | null = null
     for (const e of this.aimed.get(t.id) ?? []) {
+      if (cardsOnly && !e.c?.emb) continue
       if (e.t !== 'edit' || e.a !== t.a || !sameCh(t, e) || !this.after(t, e) || !this.visible(e))
         continue
       if (!best || later(e, best)) best = e

@@ -1,4 +1,4 @@
-import { shownEmbeds } from '../../rich_embeds'
+import { visibleCards } from '../embed_removal'
 import { embedsShow } from '../acl/rules'
 import { withAlts } from '../../alt_text'
 import { mayUnban, outranks as above } from '../../perms'
@@ -744,6 +744,18 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     if (!x) roots.set(id, (x = cx.db.get('events', id)))
     return x
   }
+  const cards = async (r: EventRecord, c: MsgContent, edit: EventRecord | undefined, sh: Shown) => {
+    const mayEmbed = !c.fwd && !!r.chan && embedsShow(facts, r.sender, r.chan)
+    const ec = edit ? serverWire(edit).c : null
+    const earlier = mayEmbed && sh.cardEdit ? await cx.db.get('events', sh.cardEdit) : undefined
+    return visibleCards(
+      edit ? String(ec?.body ?? '') : c.body,
+      mayEmbed ? c : null,
+      mayEmbed ? (earlier ? serverWire(earlier).c : ec) : null,
+      new Set(sh.removedCards),
+      !!c.att?.length
+    )
+  }
   for (let i = 0; i < recs.length; i++) {
     const r = recs[i]
     const sh = shown[i]
@@ -799,16 +811,10 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
         replies.set(c.reply, ts)
       }
       const tc = t && t.room === room ? (serverWire(t).c as MsgContent | null) : null
-      const gone = !t || !tc || t.redacted || !ts || !!ts.hidden
-      const tedit = !gone && ts?.edit ? await cx.db.get('events', ts.edit) : undefined
-      reply = {
-        id: c.reply,
-        sender: t?.room === room ? t.sender : null,
-        body: gone
-          ? null
-          : tedit
-            ? String((serverWire(tedit).c as { body?: unknown } | null)?.body ?? '')
-            : (tc as MsgContent).body,
+      reply = { id: c.reply, sender: t?.room === room ? t.sender : null, body: null }
+      if (t && tc && !t.redacted && ts && !ts.hidden) {
+        const tedit = !tc.fwd && ts.edit ? await cx.db.get('events', ts.edit) : undefined
+        reply.body = (await cards(t, tc, tedit, ts)).body
       }
     }
     const o = box.get(r.id)
@@ -820,15 +826,11 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       sentTs: serverWire(r).ev.ts,
       sortKey: r.sortKey,
       seq: r.seq,
-      body: edit ? String((serverWire(edit).c as { body?: unknown } | null)?.body ?? '') : c.body,
+      ...(await cards(r, c, edit, sh)),
       reply,
       mentions: c.fwd ? [] : (c.mentions ?? []),
       fwd: c.fwd ?? null,
       att: withAlts(c.att ?? [], edit ? serverWire(edit).c : null),
-      emb:
-        c.fwd || !r.chan || !embedsShow(facts, r.sender, r.chan)
-          ? []
-          : shownEmbeds(c, edit ? serverWire(edit).c : null),
       edited: edit ? edit.effTs : null,
       reactions: reactionsOf(reacts, cx.me),
       pinned: sh.pin?.on && pin && !thread ? pin.effTs : null,

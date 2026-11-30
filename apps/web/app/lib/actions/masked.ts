@@ -38,6 +38,7 @@ const ROWS: Record<Target['kind'], boolean> = {
   composer: false,
   scheduled: true,
   link: false,
+  rich_embed: false,
   inbox: true,
   thread: true,
   card: true,

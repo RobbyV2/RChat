@@ -98,6 +98,9 @@ export type Target =
   | { kind: 'scheduled'; now(): ScheduledRow | null }
   // A timestamp in a message's text: `ts` in milliseconds, `token` as written.
   | { kind: 'timestamp'; ts: number; token: string }
+  // A rich embed (card) of a message, hosted or P2P: its link, and taking it off the message
+  // where the viewer may (null otherwise).
+  | { kind: 'rich_embed'; url: string | null; remove: (() => void) | null }
   // A link in a message or embed; `own`: in one's own message.
   | { kind: 'link'; href: string; label: string | null; own: boolean }
   // An inbox row, with its panel's open and mark-read.

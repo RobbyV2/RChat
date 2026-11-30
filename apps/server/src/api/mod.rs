@@ -3028,6 +3028,10 @@ fn api_routes(
                 .delete(reactions::remove_reaction),
         )
         .route("/messages/{id}/embeds/{ord}", delete(embeds::delete_embed))
+        .route(
+            "/messages/{id}/rich_embeds/{index}",
+            delete(rich_embeds::delete_rich_embed),
+        )
         .route("/gifs/search", get(gifs::search_gifs))
         .route("/gifs/trending", get(gifs::trending_gifs))
         .route("/gifs/file", get(gifs::gif_file))

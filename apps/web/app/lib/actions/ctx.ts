@@ -85,6 +85,7 @@ const placeOf = (s: RChatState, t: Target): Place => {
     case 'composer':
     case 'scheduled':
     case 'link':
+    case 'rich_embed':
     case 'inbox':
     case 'thread':
     case 'card':
@@ -129,6 +130,7 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'embed':
     case 'timestamp':
     case 'link':
+    case 'rich_embed':
     case 'inbox':
     case 'thread':
     case 'card':
@@ -186,6 +188,7 @@ const listOf = (s: RChatState, t: Target) => {
     case 'composer':
     case 'scheduled':
     case 'link':
+    case 'rich_embed':
     case 'inbox':
     case 'thread':
     case 'card':
@@ -309,6 +312,7 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'dm_list':
     case 'timestamp':
     case 'link':
+    case 'rich_embed':
     case 'inbox':
     case 'thread':
     case 'card':

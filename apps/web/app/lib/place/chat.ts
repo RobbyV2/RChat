@@ -1,3 +1,4 @@
+import { removalKey } from '../p2p/embed_removal'
 import type { AccountSession } from '../client/session'
 import { mentionHandle } from '../display_name'
 import { emojiBase } from '../reactions'
@@ -25,8 +26,8 @@ export interface Chat {
   toggleReaction: (m: Message, emoji: string, note?: boolean) => void
   loadReactors: (messageId: number, emoji: string) => Promise<UserRef[]>
   openReactPicker: (m: Message, anchor: HTMLElement | null) => void
-  // Takes the rich embed at `index` off your own message `m`.
-  removeEmbed: (m: Message, index: number) => void
+  // The removal bound to the card currently shown, including the stable event id in a peer list.
+  removeEmbed: (m: Message, index: number, event?: string) => (() => void) | null
   // Your own identity here, as authors carry it in `username`.
   self: Live<string | null>
   // The candidates that are people here, newline-joined.
@@ -60,7 +61,7 @@ const hosted = (
     toggleReaction: (m, emoji, note) => store.getState().toggleReaction(m, emoji, note),
     loadReactors: (id, emoji) => store.getState().loadReactors(id, emoji),
     openReactPicker: (m, anchor) => store.getState().openReactPicker(m, anchor),
-    removeEmbed: (m, index) => store.getState().removeEmbed(m, index),
+    removeEmbed: (m, index) => () => store.getState().removeEmbed(m, index),
     self: fromStore(store, s => s.me?.username ?? null),
     known: (m, candidates) => fromStore(store, s => knownMentions(s, m, candidates)),
     mention: username =>
@@ -100,9 +101,11 @@ const peer = (place: P2pRoom | P2pDm) => {
       return (stored?.reactions.find(r => r.key === emoji)?.by ?? []).map(list.user)
     },
     openReactPicker: (m, anchor) => reactPickOf(place).set({ m, anchor }),
-    removeEmbed: (m, index) => {
-      const id = shown.get().idOf(m.id)
-      if (id) void app.p2pDm.removeEmbed(id, index)
+    removeEmbed: (m, index, event) => {
+      const row = event ? shown.get().message(event) : undefined
+      if (!row || row.archived || row.emb !== m.rich_embeds) return null
+      const key = removalKey(row, index)
+      return key ? () => void app.p2pDm.removeEmbed(row.id, key) : null
     },
     self: derived(shown, s => s.me),
     known: (_m, candidates) =>

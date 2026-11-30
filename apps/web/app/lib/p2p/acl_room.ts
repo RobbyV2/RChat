@@ -135,6 +135,8 @@ export type Judged = Admitted | Exclude<Received, { s: Stored }>
 export interface Shown {
   hidden: Hidden | null
   edit: string | null
+  removedCards?: string[]
+  cardEdit?: string
   reactions: { id: string; a: string; key: string }[]
   pin: { id: string; on: boolean } | null
   everyone: boolean
@@ -180,6 +182,8 @@ export const trimContent = (m: ContentEv): ContentEv => {
   if (!c) return m
   const t: Record<string, unknown> = {}
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
+  // Only whether an edit set cards is needed to locate it later. The cards stay in storage.
+  if (m.t === 'edit' && Object.hasOwn(c, 'emb')) t.emb = true
   return { ...m, c: t }
 }
 
@@ -993,6 +997,12 @@ export class AclRoom {
         reactions: v.reactions(m).map(r => ({ id: r.id, a: r.a, key: String(r.c?.key) })),
         pin: pin ? { id: pin.id, on: pin.c?.on === true } : null,
         everyone: v.mentionsEveryone(m),
+      }
+      const removed = v.removedCards(m)
+      if (removed.length) {
+        out.removedCards = removed
+        const cardEdit = v.editOf(m, true)
+        if (cardEdit && cardEdit.id !== out.edit) out.cardEdit = cardEdit.id
       }
       if (m.t === 'pin')
         out.pins = mayPin(v.stateOf(m).facts, m.a, typeof m.c?.ch === 'string' ? m.c.ch : '')

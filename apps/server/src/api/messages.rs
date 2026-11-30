@@ -2969,7 +2969,7 @@ pub struct EditReq {
 /// read the message again through the message list (`around=id`), which applies the
 /// read-history rules. In DMs, both participants get `message_updated` with the full message, and
 /// new previews as `embeds_resolved`. General rate-limit bucket.
-#[utoipa::path(patch, path = "/api/v1/messages/{id}", tag = "Messages", params(("id" = i64, Path, description = "Message id")), request_body = EditReq, responses((status = 200, description = "The edited message", body = Message), (status = 400, description = "Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(patch, path = "/api/v1/messages/{id}", tag = "Messages", params(("id" = i64, Path, description = "Message id")), request_body = EditReq, responses((status = 200, description = "The edited message", body = Message), (status = 400, description = "Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 409, description = "The rich embeds changed during the edit. Retry with the current message", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn edit_message(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -3046,18 +3046,20 @@ pub(crate) async fn edit_message(
             content: &content,
             alt: alt.as_deref(),
             cards,
+            expected_cards: old_cards,
             may_embed: rights.as_ref().is_none_or(|held| held.holds(held::EMBED)),
             relink,
             at: state.clock.unix(),
         };
         let ring = crate::db::ring(&state.db);
-        let write = begin_message_write(
+        let mut write = begin_message_write(
             &state.db,
             message.scope().channel_id(),
             message.scope().dm_id(),
             rich,
         )
         .await?;
+        crate::db::messages::lock(&state.db, &mut write.0, right.message().key()).await?;
         let text_only = store_edit(write, ring, edit).await?;
         let msg = message.scope();
         let (channel_id, dm_id, server, dm_users) = (
@@ -3110,6 +3112,7 @@ struct Edit<'a> {
     content: &'a str,
     alt: Option<&'a str>,
     cards: Cards,
+    expected_cards: Cards,
     may_embed: bool,
     relink: bool,
     at: i64,
@@ -3128,6 +3131,7 @@ async fn store_edit(
         content,
         alt,
         cards,
+        expected_cards,
         may_embed,
         relink,
         at,
@@ -3139,6 +3143,9 @@ async fn store_edit(
         Some(_) => return Err(ApiError::invalid("Cannot edit this message", "id")),
         None => return Err(crate::api::access::not_found()),
     };
+    if Cards::stored(parts.embeds.as_deref()) != expected_cards {
+        return Err(crate::api::rich_embeds::cards_changed());
+    }
     let parts = Parts {
         content: content.to_owned(),
         alt: alt.map(str::to_owned),
