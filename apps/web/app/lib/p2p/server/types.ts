@@ -324,7 +324,7 @@ export interface RoleView {
 
 // A channel we may view, what we may do there (Discord order), whether slow mode leaves
 // us out, and its overwrites by subject.
-export type ChannelView = { id: string } & ChannelContent & {
+export type ChannelView = { id: string; features?: FeatureChoices } & ChannelContent & {
     send: boolean
     exempt: boolean
     // What we hold in the channel, as a canonical mask (lib/perms.ts).
@@ -524,6 +524,7 @@ export interface ServerDeps {
   // Images in servers up to this size are fetched as soon as they arrive (0: never).
   autoMax?: () => number
   attachments?: () => boolean
+  ownFeatureChoices?: () => import('../../features/state').FeatureChoices
   // Where the evaluator runs (a worker in the browser).
   resolver?: AclHost
   // What we say about our own mic and sound in voice channels.
@@ -604,6 +605,7 @@ export const RESIGN_ACL = [
   'member_list',
   'colors',
   'features',
+  'chfeatures',
   'join_mode',
   'joins',
   'category',

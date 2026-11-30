@@ -162,6 +162,7 @@
     "serverRooms",
     "setAbout",
     "setCategoryOverwrite",
+    "setChannelFeatures",
     "setColors",
     "setFeatures",
     "setHistory",

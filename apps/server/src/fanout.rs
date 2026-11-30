@@ -1111,6 +1111,7 @@ mod tests {
             topic: None,
             category_id: None,
             position: 0,
+            features: Vec::new(),
             perm_sync: false,
             my_perms: None,
         };

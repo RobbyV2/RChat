@@ -139,6 +139,7 @@ export interface Facts extends FactsQ {
   colors: AclContent | undefined
   // The room's feature choices (`features`, a display register).
   features: AclContent | undefined
+  channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
   // Whether invites are paused (`joins`, a display register).
@@ -911,13 +912,16 @@ export abstract class View {
   // Features: the register over the live `features` writes that are well formed and whose
   // Authority holds in their own admission state and after the denies concurrent with them, as
   // for RoleMeta. Concurrent latest writes are read together, `false` winning per key.
-  featuresOf(): AclContent | undefined {
+  featuresOf(ch?: string): AclContent | undefined {
     const ix = this.ix
-    const ws = ix.featuresEv.filter(
+    const events = ch === undefined ? ix.featuresEv : (ix.channelFeaturesEv.get(ch) ?? [])
+    const authority = ch === undefined ? featuresOk : channelMetaOk
+    const right = ch === undefined ? SERVER : CHANNELS
+    const ws = events.filter(
       x =>
         switchMap(ix.ev[x].c) !== null &&
-        featuresOk(ix.ev[x], ix.rec[x].local.facts) &&
-        !this.metaDenied(x, SERVER)
+        authority(ix.ev[x], ix.rec[x].local.facts) &&
+        !this.metaDenied(x, right)
     )
     return readSwitches(
       ws,
@@ -1233,6 +1237,11 @@ export function fullFacts(V: View): Facts {
     const c = V.categoryOf(id)
     if (c) categories.set(id, c)
   }
+  const channelFeatures = new Map<string, AclContent>()
+  for (const ch of ix.channelFeaturesEv.keys()) {
+    const value = V.featuresOf(ch)
+    if (value) channelFeatures.set(ch, value)
+  }
   const chcats = new Map<string, AclContent>()
   for (const ch of ix.chcatEv.keys()) {
     const c = V.chcatOf(ch)
@@ -1285,6 +1294,7 @@ export function fullFacts(V: View): Facts {
     memberList: V.memberListOf(),
     colors: V.colorsOf(),
     features: V.featuresOf(),
+    channelFeatures,
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     categories,
@@ -1367,6 +1377,7 @@ const EMPTY_FACTS: Facts = {
   memberList: undefined,
   colors: undefined,
   features: undefined,
+  channelFeatures: new Map(),
   joinMode: undefined,
   joins: undefined,
   categories: new Map(),

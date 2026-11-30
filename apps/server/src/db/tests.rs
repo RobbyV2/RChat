@@ -9855,6 +9855,37 @@ async fn change_server_profile_is_given_to_stored_everyone_permissions() {
 }
 
 #[tokio::test]
+async fn channel_features_are_added_to_an_old_database() {
+    on_each_database("channel_features_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE channel_features",
+            "INSERT INTO servers(name, display_name, created_at) VALUES('prior', 'Prior', 4)",
+            "INSERT INTO server_features(server, feature, enabled) VALUES('prior', 'attachments', 0)",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('prior', 'chat', 'text', 5)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::CHANNEL_FEATURES_VERSION - 1).to_string()).execute(&db).await.expect("old version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM server_features WHERE server='prior' AND enabled=0").await,1);
+            assert_eq!(count(&db, "SELECT COUNT(*) FROM channel_features").await,round);
+            if round == 0 {
+                sqlx::query("INSERT INTO channel_features(channel_id, server, feature, enabled) SELECT id, server, 'custom_embeds', 0 FROM channels WHERE server='prior'").execute(&db).await.expect("channel choice");
+            } else {
+                sqlx::query("DELETE FROM channels WHERE server='prior'").execute(&db).await.expect("delete");
+                assert_eq!(count(&db, "SELECT COUNT(*) FROM channel_features").await, 0);
+            }
+            close(&db).await;
+        }
+    }).await;
+}
+
+#[tokio::test]
 async fn server_features_are_added_to_an_old_database() {
     on_each_database("server_features_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

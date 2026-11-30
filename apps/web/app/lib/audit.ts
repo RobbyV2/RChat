@@ -581,6 +581,7 @@ export function sentence(entry: AuditEntry): Part[] {
     case 'server.system_messages':
       return systemMessages(entry, actor)
     case 'server.features':
+    case 'channel.features':
       return serverFeatures(entry, actor)
     case 'access.mode':
       return accessMode(entry, actor)

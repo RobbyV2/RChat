@@ -363,6 +363,8 @@ features! {
         off_line: Some("Nobody can attach files here. Files already posted stay until they expire."),
         site: None,
         server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        text_only: true,
         place_group: Some(PlaceGroup::FilesAndMedia),
         keywords: &["attachments", "uploads"],
         p2p: P2p::Parts(&[Part::Files]),
@@ -377,6 +379,8 @@ features! {
         keywords: &["embeds"],
         before: true,
         server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        text_only: true,
         place_group: Some(PlaceGroup::FilesAndMedia),
         p2p: P2p::NotBuilt,
         ..site(&st::FEATURE_LINK_PREVIEWS, "Messages and files")
@@ -558,11 +562,28 @@ features! {
         line: "Lets people search for GIFs to send. Needs GIF_API_KEY; searches and files go through this server.",
         keywords: &["gif", "giphy", "klipy"],
         server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        text_only: true,
         place_group: Some(PlaceGroup::FilesAndMedia),
         p2p: P2p::OwnApp,
         p2p_site: true,
         off_line: Some("The picker is hidden here. New GIF links stay as links."),
         ..site(&st::FEATURE_GIFS, "Messages and files")
+    };
+    CustomEmbeds CUSTOM_EMBEDS = FeatureSwitch {
+        label: "Custom embeds",
+        subject: Subject::Many("Custom embeds"),
+        line: "Attach cards with text and links to messages.",
+        off_line: Some("Members and webhooks cannot post new cards. Existing cards stay."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        text_only: true,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["cards", "webhooks"],
+        p2p: P2p::Parts(&[Part::Embeds]),
+        p2p_site: true,
+        ..site(&st::FEATURE_CUSTOM_EMBEDS, "Messages and files")
     };
 }
 

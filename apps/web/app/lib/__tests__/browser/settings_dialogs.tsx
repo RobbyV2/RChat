@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
 import SettingsMenu from '../../../components/settings_menu'
 import ServerSettings from '../../../components/server_settings'
+import { HostedChannelFeatures } from '../../../components/features_section'
 import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
 import { MotionHost } from '../../../components/motion_host'
@@ -269,6 +270,7 @@ root.render(
     </div>
     <SettingsMenu />
     <ServerSettings />
+    <HostedChannelFeatures />
     <WebhooksDialog />
     <AuditLogDialog />
     <P2pDialogs />

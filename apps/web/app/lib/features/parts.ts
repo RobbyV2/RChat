@@ -21,12 +21,17 @@ const filled = (x: unknown) => Array.isArray(x) && x.length > 0
 export const partsOf = (t: string, c: Record<string, unknown>): string[] => {
   const out: string[] = []
   if (t === 'msg' && (filled(c.att) || (isRecord(c.fwd) && filled(c.fwd.att)))) out.push('att')
+  if ((t === 'msg' || t === 'edit') && filled(c.emb)) out.push('emb')
   return out
 }
 
 // The switches of a room for others' content, from its registers as written.
-export const roomSwitches = (room: FeatureChoices | null, own: FeatureChoices | null = null) =>
-  Switches.of({ site: p2pSiteChoices(own), server: room ?? {}, channel: null, textOnly: false })
+export const roomSwitches = (
+  room: FeatureChoices | null,
+  own: FeatureChoices | null = null,
+  channel: FeatureChoices | null = null,
+  textOnly = false
+) => Switches.of({ site: p2pSiteChoices(own), server: room ?? {}, channel, textOnly })
 
 // Voice frames can arrive many times per second. Keep the shared rule's decision for each
 // immutable register until the room publishes a new one.

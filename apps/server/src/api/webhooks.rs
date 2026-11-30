@@ -1237,7 +1237,6 @@ async fn post(
     let settings = Settings::cached(db).await;
     check_len(&content, state.limits.message_max_chars, "Message")?;
     let text = crate::api::text::Text::screened(&settings, content.clone())?;
-    let cards = Cards::hook(cards, &settings)?;
     let name = match username.as_deref() {
         Some(n) if n.trim() != hook.name => check_name(db, &hook.server, n).await?,
         Some(_) | None => hook.name.clone(),
@@ -1251,6 +1250,8 @@ async fn post(
         ));
     }
     channel.allow_payload(file.is_some() || poll.is_some() || !cards.is_empty())?;
+    let switches = channel.switches(&settings);
+    let cards = Cards::hook(cards, &settings, &switches)?;
     let place = match thread_id {
         Some(root) => {
             let sql = format!(
@@ -1393,7 +1394,6 @@ async fn post(
         name: name.clone(),
         avatar: stored_avatar(kind, color.as_deref()),
     };
-    let switches = crate::api::access::token_switches(db, &settings, &hook.server).await?;
     let message = insert_message(
         state,
         Some(hook.channel_id),
@@ -1572,7 +1572,9 @@ pub(crate) async fn edit_hook_message(
     paced(&state, &hook)?;
     let mid = own_message(db, &hook, &message_id).await?;
     let settings = Settings::cached(db).await;
-    let switches = crate::api::access::token_switches(db, &settings, &hook.server).await?;
+    let switches = webhook_channel(db, hook.channel_id)
+        .await?
+        .switches(&settings);
     let (mut tx, text_only, writer) =
         crate::api::messages::begin_message_write(db, Some(hook.channel_id), None, false).await?;
     let read = "SELECT kind, media_id, media_removed FROM messages WHERE id = $1 AND channel_id = $2 AND webhook_id = $3";
@@ -1603,15 +1605,12 @@ pub(crate) async fn edit_hook_message(
     let old_cards = Cards::stored(parts.embeds.as_deref());
     let content = content.unwrap_or_else(|| old.clone());
     let cards = match cards {
-        Some(list) => Cards::hook(list, &settings)?,
+        Some(list) if list == old_cards.list() => old_cards.clone(),
+        Some(list) => Cards::hook(list, &settings, &switches)?,
         None => old_cards.clone(),
     };
     if text_only && !cards.is_empty() && cards != old_cards {
-        return Err(ApiError::off_server(
-            StatusCode::BAD_REQUEST,
-            "This channel only accepts text",
-            "text_only",
-        ));
+        return Err(crate::api::access::switches::text_only());
     }
     check_len(&content, state.limits.message_max_chars, "Message")?;
     settings.check_profanity(ProfanityTarget::Messages, &content)?;

@@ -173,6 +173,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
                 true
             ),
             ("gifs", "FEATURE_GIFS", false),
+            ("custom_embeds", "FEATURE_CUSTOM_EMBEDS", true),
         ]
     );
 }

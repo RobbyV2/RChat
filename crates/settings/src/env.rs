@@ -851,6 +851,8 @@ pub const BLOCKS: &[&[Line]] = &[
         n("# Previews"),
         n("# Admin page: link previews, on or off."),
         shown(&FEATURE_LINK_PREVIEWS.setting, "on"),
+        n("# Admin page: let members and webhooks post custom embeds."),
+        shown(&FEATURE_CUSTOM_EMBEDS.setting, "on"),
         n("# Days to keep link previews that no message uses, 1 to 3650."),
         shown(&EMBED_CACHE_DAYS.setting, "30"),
         n("# Link preview fetches at once, 1 to 1024."),

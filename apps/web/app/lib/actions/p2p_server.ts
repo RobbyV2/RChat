@@ -558,6 +558,17 @@ export const peerServer = identityActions(identity => {
         if (t) identity().p2p.openDialog({ kind: 'perms', room: t.v.id, ch: t.ch.id })
       },
     },
+    {
+      id: 'p2p_channel_features',
+      title: 'Channel features',
+      ...onChannel,
+      order: 303,
+      available: ctx => managed(ctx) !== null,
+      run: ctx => {
+        const t = managed(ctx)
+        if (t) identity().p2p.openDialog({ kind: 'channel_features', room: t.v.id, ch: t.ch.id })
+      },
+    },
     systemChannelAction('p2p_channel_system_here', 'p2p', ['p2p_channel'], 305, ctx => {
       const t = channelOf(ctx)
       return (

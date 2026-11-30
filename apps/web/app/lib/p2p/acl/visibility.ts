@@ -21,6 +21,7 @@ import {
   minR,
   rank,
   skipsSlowMode,
+  textOnlyChannel,
   type AclContent,
   type AclEv,
   type Rank,
@@ -345,7 +346,14 @@ export class ContentView {
     const parts = m.parts ?? (m.c && partsOf(m.t, m.c))
     if (!parts?.length) return null
     const F = this.stateOf(m).facts
-    return offParts(parts, roomSwitches(resolvedChoices(F.features)))?.key ?? null
+    const ch = chOf(m)
+    const switches = roomSwitches(
+      resolvedChoices(F.features),
+      null,
+      resolvedChoices(F.channelFeatures.get(ch)) ?? {},
+      textOnlyChannel(F.rules, F.channels.get(ch))
+    )
+    return offParts(parts, switches)?.key ?? null
   }
 
   // The time of P's latest held message in `ch` that counts for slow mode (not hidden for its

@@ -1,3 +1,4 @@
+import { p2pSiteChoices, siteChoices } from '../../features/switches'
 import { P2pDm, P2pRoom } from '../../place/place'
 import { ask, sendTo } from '../../asks'
 import { pictureGate } from '../picture_gate'
@@ -410,6 +411,7 @@ export function createAccountPart(
   }
 
   const readPictureFacts = pictureFactsReader()
+  const ownFeatureChoices = () => p2pSiteChoices(siteChoices(owner.store.getState().settings))
 
   // What the P2P runtime of `username` starts with, besides the store and its parts: the account's
   // limits for each part, and this page's hooks.
@@ -426,6 +428,7 @@ export function createAccountPart(
       dms: {
         ...rt.dms,
         attachments: () => !p2pHost.textOnly(),
+        ownFeatureChoices,
         pictures: pictureGate(
           () => readPictureFacts(useP2p.getState()),
           (h, scope) => parts.attachments.p2pFiles.madePicture(h, scope)
@@ -440,6 +443,7 @@ export function createAccountPart(
         ...rt.servers,
         autoMax: () => readAuto(username).server,
         attachments: () => !p2pHost.textOnly(),
+        ownFeatureChoices,
         letIn: () => readLetIn(username),
       },
     }

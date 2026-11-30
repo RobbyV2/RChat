@@ -1307,6 +1307,7 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
         position: r.try_get(8)?,
         sensitive: r.try_get::<i64, _>(9)? != 0,
         text_only: r.try_get::<i64, _>(10)? != 0,
+        features: Vec::new(),
         perm_sync: r.try_get::<i64, _>(11)? != 0,
         my_perms: None,
     })
@@ -1362,6 +1363,9 @@ async fn server_detail(
         true => masks::CHANNEL as i64,
         false => access.visitor_caps(db).await? as i64,
     };
+    let mut features_by_channel = crate::api::access::ChannelChoices::Server(&name)
+        .read(db)
+        .await?;
     let mut channels = Vec::new();
     for r in &rows {
         let id: i64 = r.try_get(0)?;
@@ -1369,6 +1373,7 @@ async fn server_detail(
             continue;
         }
         channels.push(Channel {
+            features: features_by_channel.remove(&id).unwrap_or_default(),
             my_perms: rights.get(&id).map(|a| a.mask() & shown),
             ..channel_row(r)?
         });
@@ -4589,6 +4594,7 @@ pub(crate) async fn create_channel(
         topic: None,
         category_id: req.category_id,
         position,
+        features: Vec::new(),
         perm_sync: synced,
         my_perms: None,
     };
@@ -4820,6 +4826,7 @@ pub(crate) async fn update_channel(
     .fetch_one(&state.db)
     .await?;
     let mut channel = channel_row(&row)?;
+    channel.features = crate::api::access::channel_features(&state.db, id).await?;
     channel.position = rank(&channel_order(&state.db, &server).await?, id, |_| true);
     let restrict = Restrict {
         view: channel.restrict_view,
@@ -15312,6 +15319,7 @@ mod tests {
                 topic: None,
                 category_id: None,
                 position: 0,
+                features: Vec::new(),
                 perm_sync: false,
                 my_perms: None,
             },

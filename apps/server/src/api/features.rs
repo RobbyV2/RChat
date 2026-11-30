@@ -33,10 +33,11 @@ pub enum Feature {
     ProfilePictures,
     AnimatedProfilePictures,
     Gifs,
+    CustomEmbeds,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 27] = [
+    pub const ALL: [Feature; 28] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -64,6 +65,7 @@ impl Feature {
         Feature::ProfilePictures,
         Feature::AnimatedProfilePictures,
         Feature::Gifs,
+        Feature::CustomEmbeds,
     ];
 
     /// Its feature switch in the registry.
@@ -96,6 +98,7 @@ impl Feature {
             Feature::ProfilePictures => &fs::PROFILE_PICTURES,
             Feature::AnimatedProfilePictures => &fs::ANIMATED_PROFILE_PICTURES,
             Feature::Gifs => &fs::GIFS,
+            Feature::CustomEmbeds => &fs::CUSTOM_EMBEDS,
         }
     }
 

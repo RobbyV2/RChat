@@ -1,19 +1,24 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
+import { useAccount } from '../lib/client/react'
+import { useStore } from '../lib/store'
+import { COARSE_QUERY, useMedia } from '../lib/use_media'
 import {
+  channelFeatures,
   features as featuresFeature,
   type FeatureRow,
   type PlaceFeatures,
 } from '../lib/place/features'
 import { featureAt, isUnsupported } from '../lib/place/feature'
-import type { Place } from '../lib/place/place'
+import { HostedServer, type P2pRoom, type Place } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { notAName } from '../lib/names'
-import { Stack } from './layout'
+import { Stack, Surface } from './layout'
 import { PageGroup, PageRow } from './settings_page'
 import { SettingNotes, SettingSwitch } from './settings_fields'
-import { FieldError } from './ui'
+import { Dialog, FieldError, PanelHeader, Sheet, useEscape } from './ui'
 import { featureRowId } from '../lib/server_settings_sections'
 
 function Line({ children }: { children: string }) {
@@ -78,4 +83,69 @@ export function FeaturesSection({ place }: { place: Place }) {
   const here = featureAt(featuresFeature, place)
   if (isUnsupported(here) || here.page === null) return null
   return <Page here={{ ...here, page: here.page }} />
+}
+
+function ChannelSheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  useEscape(onClose)
+  return (
+    <Sheet onClose={onClose} aria-label="Channel features" height="list" scroll>
+      <PanelHeader
+        icon={SlidersHorizontal}
+        title="Channel features"
+        closeTitle="Close"
+        onClose={onClose}
+      />
+      <Surface tone="plain" radius="none" pad="md">
+        {children}
+      </Surface>
+    </Sheet>
+  )
+}
+
+export function ChannelFeaturesDialog({
+  place,
+  channel,
+  onClose,
+}: {
+  place: HostedServer | P2pRoom
+  channel: string
+  onClose: () => void
+}) {
+  const here = useMemo(() => channelFeatures(place, channel), [place, channel])
+  const touch = useMedia(COARSE_QUERY)
+  if (!here.page) return null
+  const page = <Page here={{ ...here, page: here.page }} />
+  return touch ? (
+    <ChannelSheet onClose={onClose}>{page}</ChannelSheet>
+  ) : (
+    <Dialog title="Channel features" onClose={onClose}>
+      {page}
+    </Dialog>
+  )
+}
+
+export function HostedChannelFeatures() {
+  const account = useAccount()
+  const dialog = useStore(s =>
+    s.activeDialog?.kind === 'channel_features' ? s.activeDialog : null
+  )
+  const close = useStore(s => s.closeDialog)
+  return (
+    dialog && (
+      <ChannelFeaturesDialog
+        place={HostedServer.open(account, dialog.server)}
+        channel={String(dialog.channel)}
+        onClose={
+          dialog.fromSettings
+            ? () =>
+                account.store.getState().openDialog({
+                  kind: 'server_settings',
+                  server: dialog.server,
+                  section: 'channels',
+                })
+            : close
+        }
+      />
+    )
+  )
 }

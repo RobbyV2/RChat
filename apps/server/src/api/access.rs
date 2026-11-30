@@ -974,6 +974,50 @@ pub(super) async fn feature_rows<'e>(
     Ok(out)
 }
 
+pub(super) enum ChannelChoices<'a> {
+    Channel(i64),
+    Server(&'a str),
+}
+
+impl ChannelChoices<'_> {
+    pub(super) async fn read<'e>(
+        self,
+        db: impl sqlx::Executor<'e, Database = sqlx::Any>,
+    ) -> sqlx::Result<HashMap<i64, Vec<switches::FeatureChoice>>> {
+        let rows = match self {
+            Self::Channel(id) => sqlx::query("SELECT channel_id, feature, enabled FROM channel_features WHERE channel_id = $1 ORDER BY feature").bind(id).fetch_all(db).await?,
+            Self::Server(name) => sqlx::query("SELECT channel_id, feature, enabled FROM channel_features WHERE server = $1 ORDER BY channel_id, feature").bind(name.to_string()).fetch_all(db).await?,
+        };
+        let mut choices = HashMap::<i64, Vec<switches::FeatureChoice>>::new();
+        for row in rows {
+            let key: String = row.try_get(1)?;
+            if rchat_settings::features::by_key(&key)
+                .is_some_and(|f| matches!(f.channel, rchat_settings::features::Level::Rows { .. }))
+            {
+                choices
+                    .entry(row.try_get(0)?)
+                    .or_default()
+                    .push(switches::FeatureChoice {
+                        key,
+                        on: row.try_get::<i64, _>(2)? != 0,
+                    });
+            }
+        }
+        Ok(choices)
+    }
+}
+
+pub(super) async fn channel_features<'e>(
+    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
+    id: i64,
+) -> sqlx::Result<Vec<switches::FeatureChoice>> {
+    Ok(ChannelChoices::Channel(id)
+        .read(db)
+        .await?
+        .remove(&id)
+        .unwrap_or_default())
+}
+
 /// Whether `server` has an extra password that lets someone new in now.
 pub(crate) async fn has_live_extra<'e, E>(ex: E, server: &str) -> sqlx::Result<bool>
 where
@@ -1864,6 +1908,7 @@ impl ServerAccess {
             Some(_) | None => (false, rights),
         };
         Ok(ResolvedChannel {
+            features: channel_features(db, id).await?,
             staff,
             id,
             kind: ChannelKind::parse(&row.try_get::<String, _>(1)?)?,
@@ -1912,6 +1957,7 @@ pub struct ResolvedChannel {
     kind: ChannelKind,
     name: String,
     slowmode: i64,
+    features: Vec<switches::FeatureChoice>,
     text_only: bool,
     sensitive: bool,
     rights: ChannelAccess,
@@ -2085,6 +2131,7 @@ async fn configured_channel(
     .await?
     .ok_or_else(not_found)?;
     Ok(ResolvedChannel {
+        features: channel_features(db, id).await?,
         server: ServerAccess {
             lite: lite_row(db, &r, 4).await?,
             via: Via::Public,
@@ -2175,9 +2222,22 @@ impl ResolvedChannel {
         &self.server
     }
 
-    /// The feature switches of this channel: the site's, then its server's choices.
+    /// The channel's current public fields after an authorized edit.
+    pub(super) async fn summary(&self, db: &Db) -> Result<Channel, ApiError> {
+        channel_now(db, self.id)
+            .await?
+            .map(|(_, channel)| channel)
+            .ok_or_else(|| missing("Channel not found"))
+    }
+
+    /// The site's, server's and channel's choices for this channel, including text-only mode.
     pub fn switches(&self, settings: &crate::api::Settings) -> switches::Switches {
-        switches::Switches::of(settings, Some(&self.server.lite.features), None, false)
+        switches::Switches::of(
+            settings,
+            Some(&self.server.lite.features),
+            Some(&self.features),
+            self.text_only,
+        )
     }
 
     pub fn kind(&self) -> ChannelKind {
@@ -2186,11 +2246,7 @@ impl ResolvedChannel {
 
     pub(crate) fn allow_payload(&self, rich: bool) -> Result<(), ApiError> {
         if self.text_only && rich {
-            return Err(ApiError::off_server(
-                StatusCode::BAD_REQUEST,
-                "This channel only accepts text",
-                "text_only",
-            ));
+            return Err(crate::api::access::switches::text_only());
         }
         Ok(())
     }
@@ -4025,6 +4081,10 @@ pub(crate) async fn ws_channel_now(
     db: &Db,
     id: i64,
 ) -> sqlx::Result<Option<(String, Channel)>> {
+    channel_now(db, id).await
+}
+
+async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>> {
     let row =
         sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync FROM channels WHERE id = $1")
             .bind(id)
@@ -4045,6 +4105,7 @@ pub(crate) async fn ws_channel_now(
                 position: r.try_get(8)?,
                 sensitive: r.try_get::<i64, _>(9)? != 0,
                 text_only: r.try_get::<i64, _>(10)? != 0,
+                features: channel_features(db, id).await?,
                 perm_sync: r.try_get::<i64, _>(11)? != 0,
                 my_perms: None,
             },
@@ -4125,23 +4186,6 @@ pub(crate) async fn ws_server_lite(
 }
 
 /// The summary of server `name`, `None` when it doesn't exist or is being purged.
-/// The feature switches of a channel of `server` for a write that comes in by a token of its
-/// own (a webhook's), which names its server and channel itself. A server that is gone reads as
-/// not found.
-pub(crate) async fn token_switches(
-    db: &Db,
-    settings: &crate::api::Settings,
-    server: &str,
-) -> Result<switches::Switches, ApiError> {
-    let lite = server_lite_now(db, server).await?.ok_or_else(not_found)?;
-    Ok(switches::Switches::of(
-        settings,
-        Some(&lite.features),
-        None,
-        false,
-    ))
-}
-
 async fn server_lite_now(db: &Db, name: &str) -> sqlx::Result<Option<ServerSummaryLite>> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {LITE_COLUMNS} FROM servers WHERE name = $1 AND COALESCE(password_hash, '') <> '!purging'"

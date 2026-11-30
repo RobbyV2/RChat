@@ -851,6 +851,8 @@ export function createServersPart(
       return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
     },
     resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
+    setChannelFeatures: (room: string, ch: string, change: FeatureChoices) =>
+      withServers(s => s.setChannelFeatures(room, ch, change)),
     setFeatures: (room: string, change: FeatureChoices) =>
       withServers(s => s.setFeatures(room, change)),
     setJoinMode: (room: string, mode: JoinMode, password?: string, listed?: boolean) =>

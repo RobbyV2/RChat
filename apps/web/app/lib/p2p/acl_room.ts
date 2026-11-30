@@ -348,6 +348,7 @@ export interface Carried {
   settings: AclContent | null
   memberList?: AclContent | null
   colors?: AclContent | null
+  channelFeatures?: Record<string, AclContent>
   features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null

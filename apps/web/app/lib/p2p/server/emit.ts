@@ -444,6 +444,22 @@ export async function setJoinsPause(cx: ServerCtx, room: string, pause: RoomPaus
   )
 }
 
+// Only a manager of channels can change a live channel's own choices.
+export async function setChannelFeatures(
+  cx: ServerCtx,
+  room: string,
+  ch: string,
+  change: FeatureChoices
+) {
+  const sum = cx.sumOf(room)
+  if (!can(sum, cx.me, P.ManageChannels) || !sum.channels[ch] || sum.channels[ch].gone)
+    throw new ServerError(CANT_TEXT)
+  return cx.emit(room, 'chfeatures', () => ({
+    ...switchesContent(cx.sumOf(room).channelFeatures?.[ch] ?? null, change),
+    ch,
+  }))
+}
+
 // The room's feature choices (`features`): the admitted value with only our change, so keys a
 // newer app wrote stay.
 export async function setFeatures(cx: ServerCtx, room: string, change: FeatureChoices) {

@@ -51,6 +51,8 @@ import { P2pFolderDialog, ServerInviteDialog, ServerNewDialog } from './p2p_invi
 import { ProfileResetDialog, ServerProfileDialog } from './p2p_server_profile'
 import { ServerSettingsDialog } from './p2p_server_settings'
 import { PermsDialog } from './p2p_server_roles'
+import { ChannelFeaturesDialog } from '../features_section'
+import { P2pRoom } from '../../lib/place/place'
 import { P2pSeparatorDialog } from './p2p_separator_dialog'
 import { ServerInviteRows } from './p2p_server_view'
 import { CoOwnerAsks, LostDeviceDialog, RecoverDialog, TransferAsks } from './p2p_server_flows'
@@ -842,6 +844,7 @@ function RenameDialog({ ik }: { ik: string }) {
 }
 
 function P2pDialogsBody() {
+  const identity = useP2pApp()!
   const dialog = useP2p(s => s.dialog)
   const me = useStore(s => s.me !== null)
   if (!dialog || !me) return null
@@ -870,6 +873,23 @@ function P2pDialogsBody() {
           key={`${dialog.room}\n${dialog.ik}`}
           room={dialog.room}
           ik={dialog.ik}
+        />
+      )
+    case 'channel_features':
+      return (
+        <ChannelFeaturesDialog
+          place={P2pRoom.open(identity, dialog.room)}
+          channel={dialog.ch}
+          onClose={
+            dialog.fromSettings
+              ? () =>
+                  identity.p2p.openDialog({
+                    kind: 'server_settings',
+                    room: dialog.room,
+                    tab: 'channels',
+                  })
+              : identity.p2p.closeDialog
+          }
         />
       )
     case 'perms':

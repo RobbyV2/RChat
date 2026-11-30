@@ -56,6 +56,7 @@ import ServerSettings, { ConfirmDialog } from '../components/server_settings'
 import AuditLogDialog from '../components/audit_log'
 import WebhooksDialog from '../components/webhooks_dialog'
 import PermsDialog from '../components/perm_dialog'
+import { HostedChannelFeatures } from '../components/features_section'
 import TimeoutDialog from '../components/timeout_dialog'
 import ServerProfileDialog from '../components/server_profile_dialog'
 import { HostedInviteDialog } from '../components/invite_dialog'
@@ -356,6 +357,7 @@ function OverlayLayer() {
       <AuditLogDialog />
       <WebhooksDialog />
       <PermsDialog />
+      <HostedChannelFeatures />
       <TimeoutDialog />
       <ServerProfileDialog />
       <HostedInviteDialog />

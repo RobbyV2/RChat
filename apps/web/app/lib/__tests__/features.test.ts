@@ -55,6 +55,7 @@ const SWITCHES = [
   'profile_pictures',
   'animated_profile_pictures',
   'gifs',
+  'custom_embeds',
   'guests_enabled',
   'public_reading',
   'server_search',
@@ -78,6 +79,7 @@ describe('feature switches', () => {
     expect(s.interactive_docs).toBe(true)
     expect(s.member_lists).toBe(true)
     const kept = [
+      'custom_embeds',
       'p2p',
       'password_login',
       'client_other_instances',

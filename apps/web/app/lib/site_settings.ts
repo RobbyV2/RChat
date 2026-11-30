@@ -54,6 +54,8 @@ export interface SiteSettings {
   animated_profile_pictures: boolean
   // The GIF picker: searches and files go through the instance.
   gifs: boolean
+  // Whether messages may include custom embed cards.
+  custom_embeds: boolean
   registration: Registration
   // Days; 0 or absent: no cap.
   upload_expiry_max_days?: number

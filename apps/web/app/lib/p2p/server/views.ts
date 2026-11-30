@@ -320,6 +320,7 @@ export function channelViews(
     const cat = placed?.cat && s.categories?.[placed.cat] ? placed.cat : null
     out.push({
       ...c,
+      features: resolvedChoices(s.channelFeatures?.[c.id]) ?? {},
       send: me === 'join' && (p & P.SendMessages) !== 0,
       exempt: skipsSlowMode(F, myIk, c.id),
       perms: channelMaskOf(s, myIk, c.id, F, timedOut),

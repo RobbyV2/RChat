@@ -1,4 +1,4 @@
-//! Turning features on and off in a server, through the access gate.
+//! Turning features on and off in a server or a channel, through the access gate.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -187,6 +187,96 @@ pub(crate) async fn update_server_features(
     Ok(Json(PlaceFeatures { features }))
 }
 
+/// Changes the features allowed in a channel.
+///
+/// Requires Manage channels. Only supplied keys change, and choosing a feature's default
+/// removes its row. Site and server choices still apply. Text-only channels keep attachments,
+/// rich embeds, GIF players and link previews off. Records `channel.features` in the server's
+/// audit log and sends the updated channel to viewers. General rate-limit bucket.
+#[utoipa::path(
+    patch, path = "/api/v1/channels/{id}/features", tag = "Channels",
+    params(("id" = i64, Path, description = "Channel id")),
+    request_body = FeaturesPatch,
+    responses(
+        (status = 200, description = "The channel's explicit choices after this change", body = PlaceFeatures),
+        (status = 400, description = "Unknown key or feature the channel cannot configure, with reason `invalid` and field `features.<key>`", body = ApiErrorBody),
+        (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+        (status = 403, description = "Missing Manage channels", body = ApiErrorBody),
+        (status = 404, description = "Missing or inaccessible channel", body = ApiErrorBody),
+        (status = 422, description = "Invalid request body", content_type = "text/plain", body = String),
+        (status = 429, description = "Too many requests", body = ApiErrorBody)
+    ), security(("bearer" = []))
+)]
+pub(crate) async fn update_channel_features(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(id): Path<i64>,
+    Json(req): Json<FeaturesPatch>,
+) -> Result<Json<PlaceFeatures>, ApiError> {
+    let db = &state.db;
+    let channel = super::access::resolve_channel(db, id, Some(&user), &Proof::none()).await?;
+    let grant = channel.server().grant::<grants::ManageChannels>(db).await?;
+    let server = channel.server().name();
+    let plan = planned(req, |f| f.channel)?;
+    let mut tx = if is_sqlite(db) {
+        db.begin_with("BEGIN IMMEDIATE").await?
+    } else {
+        db.begin().await?
+    };
+    let lock = if is_sqlite(db) {
+        "SELECT 1 FROM channels WHERE id = $1"
+    } else {
+        "SELECT 1 FROM channels WHERE id = $1 FOR UPDATE"
+    };
+    sqlx::query(lock)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| super::access::missing("Channel not found"))?;
+    let before = super::access::channel_features(&mut *tx, id).await?;
+    let mut changed = false;
+    let mut details = audit::Details::new();
+    for (feature, on) in plan {
+        let Level::Rows { default_on } = feature.channel else {
+            continue;
+        };
+        let after = if on == default_on {
+            sqlx::query("DELETE FROM channel_features WHERE channel_id = $1 AND feature = $2")
+                .bind(id)
+                .bind(feature.key)
+                .execute(&mut *tx)
+                .await?;
+            Value::Null
+        } else {
+            sqlx::query("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES($1, $2, $3, $4) ON CONFLICT(channel_id, feature) DO UPDATE SET enabled = $4")
+                .bind(id).bind(server).bind(feature.key).bind(i64::from(on)).execute(&mut *tx).await?;
+            Value::Bool(on)
+        };
+        let was = recorded(&before, feature.key);
+        changed |= was != after;
+        details = details.change(feature.key, was, after);
+    }
+    if changed {
+        let at = audit::channel_ref(&mut *tx, id)
+            .await?
+            .ok_or_else(|| super::access::missing("Channel not found"))?;
+        audit::record(
+            &mut tx,
+            audit::channel_entry(server, grant.actor(), audit::Action::ChannelFeatures, &at)
+                .details(details.channel(&at)),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    let updated = channel.summary(db).await?;
+    let features = updated.features.clone();
+    state.hub.broadcast(WsEvent::ChannelUpdated {
+        server: server.to_string(),
+        channel: updated,
+    });
+    Ok(Json(PlaceFeatures { features }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,6 +423,123 @@ mod tests {
                 (ReasonKind::Invalid, Some(format!("features.{key}")))
             );
         }
+        done(state, path).await;
+    }
+
+    async fn set_channel(
+        state: &AppState,
+        cid: i64,
+        who: &str,
+        features: Value,
+    ) -> Result<PlaceFeatures, ApiError> {
+        update_channel_features(
+            State(state.clone()),
+            Authed(mem_user(who, false)),
+            Path(cid),
+            Json(serde_json::from_value(json!({"features": features})).expect("choices")),
+        )
+        .await
+        .map(|j| j.0)
+    }
+
+    #[tokio::test]
+    async fn channel_choices_preserve_history_and_follow_their_parent() {
+        let (state, path) = temp_state("channel_features").await;
+        let db = &state.db;
+        let cid = club(db).await;
+        let card = || {
+            serde_json::from_value(json!({"content":"", "embeds": [{"title":"Meeting"}]}))
+                .expect("card")
+        };
+        let original = send(&state, cid, card()).await.expect("a card");
+        for (who, wanted) in [
+            ("carol", StatusCode::NOT_FOUND),
+            ("alice", StatusCode::FORBIDDEN),
+        ] {
+            let error = set_channel(&state, cid, who, json!({"custom_embeds":false}))
+                .await
+                .expect_err("permission");
+            assert_eq!(error.0, wanted);
+        }
+        let bad = set_channel(&state, cid, "bob", json!({"scheduled_messages":false}))
+            .await
+            .expect_err("server only");
+        assert_eq!(bad.0, StatusCode::BAD_REQUEST);
+        sqlx::query("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES($1, 'club', 'future_key', 0)")
+            .bind(cid).execute(db).await.expect("an unknown choice");
+        let mut events = state.hub.subscribe();
+        let off = json!({"custom_embeds":false,"attachments":false,"asset_previews":false});
+        let first = set_channel(&state, cid, "bob", off.clone())
+            .await
+            .expect("off");
+        assert_eq!(choice(&first, "custom_embeds"), Some(false));
+        assert_eq!(choice(&first, "future_key"), None);
+        assert!(
+            matches!(events.try_recv(), Ok(WsEvent::ChannelUpdated { server, channel }) if server=="club" && channel.id==cid && channel.features==first.features)
+        );
+        set_channel(&state, cid, "bob", off)
+            .await
+            .expect("same choices");
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_log WHERE server='club' AND action='channel.features'",
+        )
+        .fetch_one(db)
+        .await
+        .expect("audit");
+        assert_eq!(count, 1);
+        let attached = "b1".repeat(16);
+        media(db, &attached).await;
+        for (key, req) in [
+            ("custom_embeds", card()),
+            ("attachments", text("", Some(&attached))),
+        ] {
+            let error = send(&state, cid, req).await.err().expect("channel refusal");
+            let reason = error.reason().expect("reason");
+            assert_eq!(
+                (error.0, &reason.kind, reason.control.as_deref()),
+                (StatusCode::FORBIDDEN, &ReasonKind::OffChannel, Some(key))
+            );
+        }
+        send(&state, cid, text("Plain message", None))
+            .await
+            .expect("text");
+        use crate::api::messages::{EditReq, edit_message};
+        let edited = edit_message(
+            State(state.clone()),
+            Path(original.id),
+            Authed(mem_user("alice", false)),
+            Json(
+                serde_json::from_value::<EditReq>(json!({"content":"Earlier card"})).expect("edit"),
+            ),
+        )
+        .await
+        .expect("edit while keeping the card")
+        .0;
+        assert_eq!(edited.rich_embeds, original.rich_embeds);
+        patch(&state, "bob", json!({"custom_embeds":false}))
+            .await
+            .expect("server off");
+        let reset = set_channel(&state, cid, "bob", json!({"custom_embeds":true}))
+            .await
+            .expect("default");
+        assert_eq!(choice(&reset, "custom_embeds"), None);
+        let refused = send(&state, cid, card()).await.err().expect("parent");
+        assert_eq!(
+            refused.reason().expect("reason").kind,
+            ReasonKind::OffServer
+        );
+        patch(&state, "bob", json!({"custom_embeds":true}))
+            .await
+            .expect("server on");
+        send(&state, cid, card()).await.expect("on");
+        let saved: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM channel_features WHERE channel_id=$1 AND feature='future_key'",
+        )
+        .bind(cid)
+        .fetch_one(db)
+        .await
+        .expect("kept");
+        assert_eq!(saved, 1);
         done(state, path).await;
     }
 

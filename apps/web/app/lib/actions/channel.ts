@@ -213,6 +213,23 @@ export const channelActions: Action[] = [
     },
   },
   {
+    id: 'channel_features',
+    title: 'Channel features',
+    ...onChannel,
+    order: 913,
+    available: ctx => {
+      const at = channelOf(ctx)
+      return at !== null && manages(ctx, at.server)
+    },
+    run: ctx => {
+      const at = channelOf(ctx)
+      if (at)
+        ctx.acct.store
+          .getState()
+          .openDialog({ kind: 'channel_features', server: at.server, channel: at.channel.id })
+    },
+  },
+  {
     id: 'channel_perm_sync',
     title: 'Sync Permissions',
     subtitle: () => 'With its category',

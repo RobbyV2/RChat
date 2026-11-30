@@ -40,6 +40,7 @@ export type P2pDialog =
   | { kind: 'server_settings'; room: string; tab?: ServerTab }
   | { kind: 'server_profile'; room: string }
   | { kind: 'profile_reset'; room: string; ik: string }
+  | { kind: 'channel_features'; room: string; ch: string; fromSettings?: true }
   | { kind: 'perms'; room: string; ch?: string; cat?: string }
   // A new separator at the end of `cat` (null: of the channels without one), or separator `id`.
   | { kind: 'separator'; room: string; id?: string; cat?: string | null }

@@ -105,15 +105,27 @@ export function mentionables(cx: ServerCtx, room: string) {
 // A message inside our slow-mode interval would be hidden: it isn't signed.
 export function content(cx: ServerCtx, room: string, t: string, c: Record<string, unknown>) {
   const ch = c.ch
-  if (t !== 'msg' || typeof ch !== 'string') return cx.emit(room, t, () => c, { L: 'c' })
+  if ((t !== 'msg' && t !== 'edit') || typeof ch !== 'string')
+    return cx.emit(room, t, () => c, { L: 'c' })
   return cx.locked(room, async () => {
     const sum = cx.sumOf(room)
-    if (textOnlyChannel(sum.rules, sum.channels[ch]) && richMessage(c))
+    if (t === 'msg' && textOnlyChannel(sum.rules, sum.channels[ch]) && richMessage(c))
       throw new ServerError('This channel only accepts text.')
-    const off = offPart(t, c, roomSwitches(resolvedChoices(sum.features)))
+    const off = offPart(
+      t,
+      c,
+      roomSwitches(
+        resolvedChoices(sum.features),
+        cx.deps.ownFeatureChoices?.() ?? null,
+        resolvedChoices(sum.channelFeatures?.[ch]) ?? {},
+        textOnlyChannel(sum.rules, sum.channels[ch])
+      )
+    )
     if (off) throw new ServerError(`${offText(off.key, off.at)}.`)
-    const wait = await cx.slowLeft(room, ch)
-    if (wait > 0) throw new SlowModeError(wait)
+    if (t === 'msg') {
+      const wait = await cx.slowLeft(room, ch)
+      if (wait > 0) throw new SlowModeError(wait)
+    }
     return cx.emitNow(room, t, () => c, { L: 'c' })
   })
 }

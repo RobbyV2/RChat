@@ -533,6 +533,9 @@ pub struct Channel {
     /// New messages in this channel may contain text only.
     #[serde(default)]
     pub text_only: bool,
+    /// Features this channel explicitly turned on or off. Missing choices follow server and site settings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<crate::api::access::switches::FeatureChoice>,
     /// The permission bits the caller holds in this channel (the bits of `ChannelPerm.allow`).
     /// Only in `ServerDetail.channels`; events leave it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1731,6 +1734,9 @@ pub struct Settings {
     /// reason `off_site`).
     #[serde(default)]
     pub gifs: bool,
+    /// Whether members and webhooks may post custom embed cards. Existing cards stay readable.
+    #[serde(default = "yes")]
+    pub custom_embeds: bool,
     /// Who may create an account with a password: `open`, `sso` (only through single
     /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
     /// `password_login` is on.
@@ -1935,6 +1941,7 @@ impl Settings {
         profile_pictures: false,
         animated_profile_pictures: false,
         gifs: false,
+        custom_embeds: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         server_creation: ServerCreation::Nobody,
@@ -2023,6 +2030,7 @@ impl Settings {
             profile_pictures: feature(Feature::ProfilePictures),
             animated_profile_pictures: feature(Feature::AnimatedProfilePictures),
             gifs: feature(Feature::Gifs),
+            custom_embeds: feature(Feature::CustomEmbeds),
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
@@ -2123,6 +2131,7 @@ impl Settings {
             profile_pictures,
             animated_profile_pictures,
             gifs,
+            custom_embeds,
             registration: _,
             upload_expiry_max_days: _,
             server_creation: _,
@@ -2173,6 +2182,7 @@ impl Settings {
             "profile_pictures" => profile_pictures,
             "animated_profile_pictures" => animated_profile_pictures,
             "gifs" => gifs,
+            "custom_embeds" => custom_embeds,
             "server_search" => server_search,
             "friend_requests" => friend_requests,
             "public_reading" => public_reading,
@@ -2935,6 +2945,10 @@ fn api_routes(
         .route(
             "/servers/{name}/roles/{id}/assign/{username}",
             delete(servers::unassign_role),
+        )
+        .route(
+            "/channels/{id}/features",
+            patch(place_features::update_channel_features),
         )
         .route(
             "/channels/{id}/perms",

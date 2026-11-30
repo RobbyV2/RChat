@@ -249,6 +249,7 @@ impl Modify for Bearer {
         super::servers::leave_server,
         super::servers::update_server,
         super::place_features::update_server_features,
+        super::place_features::update_channel_features,
         super::servers::delete_server,
         super::passwords::list_passwords,
         super::passwords::create_password,

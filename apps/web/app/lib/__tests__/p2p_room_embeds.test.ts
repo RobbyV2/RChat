@@ -19,6 +19,46 @@ describe('embeds in a P2P room', () => {
     await pump(clock, async () => (await seen())?.length === 1, 'b sees the card')
     expect(await seen()).toEqual([card])
   })
+  test('channel settings refuse new cards and keep posted cards readable', async () => {
+    const hub = new Hub()
+    const clock = new ManualClock()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Cards')
+    await joinWithCode(clock, a, room, b)
+    const ch = a.servers.view(room)!.channels[0].id
+    const card = { title: 'Meeting' }
+    const id = await b.servers.send(room, { ch, body: 'before', emb: [card] })
+    await a.servers.setChannelFeatures(room, ch, { custom_embeds: false })
+    await pump(
+      clock,
+      async () =>
+        b.servers.view(room)?.channels.find(c => c.id === ch)?.features?.custom_embeds === false,
+      'channel settings arrive'
+    )
+    const refuse = (action: Promise<unknown>) =>
+      action.then(
+        () => null,
+        (error: Error) => error.message
+      )
+    expect(await refuse(b.servers.send(room, { ch, body: 'new card', emb: [card] }))).toBe(
+      'Custom embeds are turned off in this channel.'
+    )
+    expect(await refuse(b.servers.edit(room, id, 'add card', undefined, [{ title: 'New' }]))).toBe(
+      'Custom embeds are turned off in this channel.'
+    )
+    await b.servers.edit(room, id, 'updated text')
+    const message = async (p: typeof a) =>
+      (await p.servers.loadChannel(room, ch)).messages.find(m => m.id === id)
+    await pump(clock, async () => (await message(a))?.body === 'updated text', 'text edit')
+    expect((await message(a))?.emb).toEqual([card])
+    stopMember(a)
+    const again = await restart(hub, a, clock)
+    expect((await message(again))?.emb).toEqual([card])
+    expect(again.servers.view(room)?.channels.find(c => c.id === ch)?.features?.custom_embeds).toBe(
+      false
+    )
+  })
   test('the author and moderators remove individual copies across edits and a restart', async () => {
     const hub = new Hub()
     const clock = new ManualClock()

@@ -143,6 +143,23 @@ function ChannelCard({
   const say = useNameLabels()
   const [rules, setRules] = useState(false)
   const [topic, setTopic] = useState(false)
+  const openFeatures = () => {
+    if (isHosted(place)) {
+      place.account.store.getState().openDialog({
+        kind: 'channel_features',
+        server: place.server,
+        channel: Number(row.key),
+        fromSettings: true,
+      })
+    } else {
+      place.app.p2p.openDialog({
+        kind: 'channel_features',
+        room: place.room,
+        ch: row.key,
+        fromSettings: true,
+      })
+    }
+  }
   const voice = row.kind === 'voice'
   const label = voice ? row.name : `#${row.name}`
   return (
@@ -205,6 +222,7 @@ function ChannelCard({
           <Button onClick={() => setTopic(!topic)} aria-expanded={topic}>
             {topic ? 'Hide topic' : 'Topic'}
           </Button>
+          <Button onClick={openFeatures}>Features</Button>
           <Button onClick={() => setRules(!rules)} aria-expanded={rules}>
             {rules ? 'Hide permissions' : 'Permissions'}
           </Button>

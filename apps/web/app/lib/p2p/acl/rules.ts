@@ -930,10 +930,12 @@ export const channelMetaOk = (e: AclEv, St: FactsQ) => {
         ? shortId(c.id) &&
           (c.gone === true ||
             (typeof c.label === 'string' && typeof c.pos === 'number' && Number.isFinite(c.pos)))
-        : e.t === 'chcat' &&
-          shortId(c.ch) &&
-          (c.cat === null || shortId(c.cat)) &&
-          typeof c.sync === 'boolean'
+        : e.t === 'chfeatures'
+          ? shortId(c.ch)
+          : e.t === 'chcat' &&
+            shortId(c.ch) &&
+            (c.cat === null || shortId(c.cat)) &&
+            typeof c.sync === 'boolean'
   return shaped && (St.owners.has(e.a) || (St.mem.has(e.a) && (permsQ(St, e.a) & CHANNELS) !== 0))
 }
 

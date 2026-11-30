@@ -152,6 +152,14 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     ),
     featureValue: cur => cur.features,
   },
+  {
+    type: 'chfeatures',
+    step: ch => `chfeatures:${ch}`,
+    keys: s => Object.keys(s.channelFeatures ?? {}).filter(ch => !!s.channels[ch]),
+    content: (s, ch) => s.channelFeatures![ch],
+    has: (cur, ch) => !!cur.channelFeatures?.[ch],
+    featureValue: (cur, ch) => cur.channelFeatures?.[ch],
+  },
   once(
     'join_mode',
     'j',

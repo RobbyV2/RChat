@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 import { AclWorld, devOwner } from './p2p_acl_world'
 import { AGREED } from '../p2p/limits'
-import { KICK, SERVER } from '../p2p/acl/rules'
+import { CHANNELS, KICK, SERVER } from '../p2p/acl/rules'
 import { trimContent, type Carried } from '../p2p/acl_room'
 import { ContentView } from '../p2p/acl/visibility'
 import { CARRY_REGISTERS } from '../p2p/server/transfer'
@@ -186,5 +186,46 @@ describe('features: a room keeps its feature choices in a register', () => {
     expect(entry.keys(s)).toEqual([''])
     expect(entry.content(s, '', {})).toEqual({ sw: { calls: false } })
     expect(entry.keys({} as unknown as Carried)).toEqual([])
+  })
+})
+
+describe('channel feature choices', () => {
+  test('channel managers choose features for their channel', () => {
+    const w = world()
+    const manager = role(w, 4, CHANNELS)
+    for (const dev of ['A1', 'B1']) join(w, dev)
+    w.ok('O1', 'assign', { to: 'A', role: manager })
+    w.channel('O1', 'c1')
+    const value = (ch: string) => resolvedChoices(w.state().facts.channelFeatures.get(ch) ?? null)
+    w.act('B1', 'chfeatures', { ch: 'c0', sw: { attachments: false } })
+    expect(value('c0')).toBeNull()
+    const before = w.content('O1', 'msg', { ch: 'c0', att: [FILE] })
+    w.ok('A1', 'chfeatures', {
+      ch: 'c0',
+      sw: { attachments: false, custom_embeds: false, future_key: true },
+    })
+    const after = w.content('O1', 'msg', { ch: 'c0', att: [FILE] })
+    const card = w.content('O1', 'msg', { ch: 'c0', emb: [{ title: 'Meeting' }] })
+    const other = w.content('O1', 'msg', { ch: 'c1', att: [FILE] })
+    expect(value('c0')).toEqual({ attachments: false, custom_embeds: false, future_key: true })
+    expect(value('c1')).toBeNull()
+    expect(w.view().visible(before)).toBe(true)
+    expect(w.view().hidden(after)).toEqual({ why: 'off', key: 'attachments' })
+    expect(w.view().hidden(card)).toEqual({ why: 'off', key: 'custom_embeds' })
+    expect(w.view().visible(other)).toBe(true)
+    w.act('A1', 'chfeatures', { ch: 'c0', sw: { attachments: 'off' } })
+    expect(value('c0')?.attachments).toBe(false)
+  })
+
+  test('channel snapshots carry a distinct choice per channel', () => {
+    const entry = CARRY_REGISTERS.find(r => r.type === 'chfeatures')!
+    const raw = { ch: 'c0', sw: { attachments: false, unseen: true } }
+    const s = {
+      channels: { c0: {}, c1: {} },
+      channelFeatures: { c0: raw, gone: {} },
+    } as unknown as Carried
+    expect(entry.keys(s)).toEqual(['c0'])
+    expect(entry.step('c0')).not.toBe(entry.step('c1'))
+    expect(entry.content(s, 'c0', {})).toEqual(raw)
   })
 })

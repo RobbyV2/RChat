@@ -2607,6 +2607,134 @@
         ]
       }
     },
+    "/api/v1/channels/{id}/features": {
+      "patch": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Changes the features allowed in a channel.",
+        "description": "Requires Manage channels. Only supplied keys change, and choosing a feature's default\nremoves its row. Site and server choices still apply. Text-only channels keep attachments,\nrich embeds, GIF players and link previews off. Records `channel.features` in the server's\naudit log and sends the updated channel to viewers. General rate-limit bucket.",
+        "operationId": "update_channel_features",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeaturesPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The channel's explicit choices after this change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceFeatures"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown key or feature the channel cannot configure, with reason `invalid` and field `features.<key>`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Missing or inaccessible channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/channels/{id}/guest-messages": {
       "get": {
         "tags": [
@@ -30964,6 +31092,13 @@
             "format": "int64",
             "description": "Id of the category the channel is listed under; `null` lists it above all categories."
           },
+          "features": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeatureChoice"
+            },
+            "description": "Features this channel explicitly turned on or off. Missing choices follow server and site settings."
+          },
           "id": {
             "type": "integer",
             "format": "int64",
@@ -39998,6 +40133,10 @@
           "client_other_instances": {
             "type": "boolean",
             "description": "Adding other instances in the web app this instance serves. Only that app reads it:\nthe desktop and mobile apps and other web apps ignore it, and it gates no endpoint."
+          },
+          "custom_embeds": {
+            "type": "boolean",
+            "description": "Whether members and webhooks may post custom embed cards. Existing cards stay readable."
           },
           "display_names": {
             "type": "boolean",

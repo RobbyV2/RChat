@@ -350,6 +350,8 @@ pub struct SettingsPatch {
     animated_profile_pictures: Option<bool>,
     /// The GIF picker.
     gifs: Option<bool>,
+    /// Custom embed cards may be attached to new messages.
+    custom_embeds: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -538,6 +540,7 @@ pub(crate) async fn patch_settings(
         profile_pictures,
         animated_profile_pictures,
         gifs,
+        custom_embeds,
         registration,
         upload_expiry_max_days,
         server_creation,
@@ -682,6 +685,7 @@ pub(crate) async fn patch_settings(
         Feature::ProfilePictures => profile_pictures,
         Feature::AnimatedProfilePictures => animated_profile_pictures,
         Feature::Gifs => gifs,
+        Feature::CustomEmbeds => custom_embeds,
     };
     let switches = [
         ("profanity_filter", profanity_filter),

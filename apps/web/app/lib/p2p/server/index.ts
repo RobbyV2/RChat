@@ -1394,6 +1394,10 @@ export class Servers {
     return emitter.setJoinsPause(ctx(this), room, pause)
   }
 
+  setChannelFeatures(room: string, ch: string, change: FeatureChoices) {
+    return emitter.setChannelFeatures(ctx(this), room, ch, change)
+  }
+
   // The room's feature choices.
   setFeatures(room: string, change: FeatureChoices) {
     return emitter.setFeatures(ctx(this), room, change)

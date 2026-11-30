@@ -236,7 +236,9 @@
     },
     {
       "before": true,
-      "channel": "no",
+      "channel": {
+        "rows": true
+      },
       "dms": false,
       "group": "Messages and files",
       "key": "attachments",
@@ -255,11 +257,13 @@
       "subject": {
         "many": "Files"
       },
-      "text_only": false
+      "text_only": true
     },
     {
       "before": true,
-      "channel": "no",
+      "channel": {
+        "rows": true
+      },
       "dms": false,
       "group": "Messages and files",
       "key": "asset_previews",
@@ -277,7 +281,7 @@
       "subject": {
         "many": "Link previews"
       },
-      "text_only": false
+      "text_only": true
     },
     {
       "before": false,
@@ -715,7 +719,9 @@
     },
     {
       "before": false,
-      "channel": "no",
+      "channel": {
+        "rows": true
+      },
       "dms": false,
       "group": "Messages and files",
       "key": "gifs",
@@ -733,7 +739,33 @@
       "subject": {
         "one": "The GIF picker"
       },
-      "text_only": false
+      "text_only": true
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": false,
+      "group": "Messages and files",
+      "key": "custom_embeds",
+      "keywords": ["cards", "webhooks"],
+      "label": "Custom embeds",
+      "line": "Attach cards with text and links to messages.",
+      "off": "Members and webhooks cannot post new cards. Existing cards stay.",
+      "p2p": {
+        "parts": ["emb"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_CUSTOM_EMBEDS",
+      "subject": {
+        "many": "Custom embeds"
+      },
+      "text_only": true
     }
   ],
   "file": [
@@ -2837,6 +2869,15 @@
       {
         "env": "FEATURE_LINK_PREVIEWS",
         "name": "FEATURE_LINK_PREVIEWS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: let members and webhooks post custom embeds."
+      },
+      {
+        "env": "FEATURE_CUSTOM_EMBEDS",
+        "name": "FEATURE_CUSTOM_EMBEDS",
         "set": false,
         "value": "on"
       },
@@ -5010,6 +5051,14 @@
       "max": 4000,
       "min": 1,
       "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_CUSTOM_EMBEDS",
+      "key": "custom_embeds",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
     },
     {
       "default": "off",

@@ -1429,11 +1429,7 @@ pub(crate) async fn begin_message_write(
         ),
     };
     if text_only && rich {
-        return Err(ApiError::off_server(
-            StatusCode::BAD_REQUEST,
-            "This channel only accepts text",
-            "text_only",
-        ));
+        return Err(crate::api::access::switches::text_only());
     }
     let writer = crate::api::seal::writer(db, &mut tx, scope, floors).await?;
     Ok((tx, text_only, writer))
@@ -2218,7 +2214,12 @@ async fn deliver(
                 }
                 (_, _) => Vec::new(),
             };
-            let cards = Cards::member(std::mem::take(&mut req.embeds), rights.as_ref(), &settings)?;
+            let cards = Cards::member(
+                std::mem::take(&mut req.embeds),
+                rights.as_ref(),
+                &settings,
+                &switches,
+            )?;
             let content = std::mem::take(&mut req.content);
             let text = match &dest {
                 Dest::Channel(_) | Dest::Thread(_) => Text::screened(&settings, content)?,
@@ -3055,7 +3056,7 @@ pub(crate) async fn edit_message(
     );
     let cards = match new_cards {
         Some(list) if list == old_cards.list() => old_cards.clone(),
-        Some(list) => Cards::member(list, rights.as_ref(), &settings)?,
+        Some(list) => Cards::member(list, rights.as_ref(), &settings, &switches)?,
         None => old_cards.clone(),
     };
     if content.trim().is_empty() && !attached && cards.is_empty() {

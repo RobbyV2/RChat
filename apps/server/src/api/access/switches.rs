@@ -138,7 +138,11 @@ impl Switches {
     pub fn on<F: Switch>(&self) -> Result<On<'_, F>, ApiError> {
         match self.state_of(F::ITEM) {
             State::On => Ok(On { _at: PhantomData }),
-            State::Off { at, why: _ } => Err(refusal(F::ITEM, at)),
+            State::Off {
+                why: fs::Why::TextOnly,
+                ..
+            } => Err(text_only()),
+            State::Off { at, .. } => Err(refusal(F::ITEM, at)),
         }
     }
 
@@ -146,6 +150,15 @@ impl Switches {
     pub fn part<F: Switch>(&self) -> Option<On<'_, F>> {
         On::from_state(self.state_of(F::ITEM))
     }
+}
+
+/// The refusal a text-only channel uses for rich payloads.
+pub(crate) fn text_only() -> ApiError {
+    ApiError::off_server(
+        StatusCode::BAD_REQUEST,
+        "This channel only accepts text",
+        "text_only",
+    )
 }
 
 /// The refusal while `f` is off at `at`. A site switch answers 404 with `off_site`, a server or

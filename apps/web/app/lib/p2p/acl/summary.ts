@@ -26,7 +26,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 10
+export const SUM_SHAPE = 11
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 
@@ -176,6 +176,7 @@ export interface Summary {
   memberList: AclContent | null
   colors: AclContent | null
   // The room's feature choices, as written (read with `switchMap`).
+  channelFeatures: Record<string, AclContent>
   features: AclContent | null
   joinMode: AclContent | null
   joins: AclContent | null
@@ -195,7 +196,15 @@ export interface Summary {
 export const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T>
 
 type Keyed =
-  'members' | 'roles' | 'channels' | 'overwrites' | 'categories' | 'chcats' | 'separators' | 'codes'
+  | 'members'
+  | 'roles'
+  | 'channels'
+  | 'overwrites'
+  | 'categories'
+  | 'chcats'
+  | 'channelFeatures'
+  | 'separators'
+  | 'codes'
 const KEYED: readonly Keyed[] = [
   'members',
   'roles',
@@ -203,6 +212,7 @@ const KEYED: readonly Keyed[] = [
   'overwrites',
   'categories',
   'chcats',
+  'channelFeatures',
   'separators',
   'codes',
 ]
@@ -232,6 +242,7 @@ export const emptySummary = (): Summary => ({
   memberList: null,
   colors: null,
   features: null,
+  channelFeatures: dict(),
   joinMode: null,
   joins: null,
   codes: dict(),
@@ -554,6 +565,7 @@ export function buildSummary(
       memberList: F.memberList ?? null,
       colors: F.colors ?? null,
       features: F.features ?? null,
+      channelFeatures: Object.fromEntries(F.channelFeatures),
       joinMode: F.joinMode ?? null,
       joins: F.joins ?? null,
       codes,

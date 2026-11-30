@@ -13,6 +13,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 
 use crate::api::access::perms::{ChannelAccess, held};
+use crate::api::access::switches::Switches;
 use crate::api::access::{Proof, resolve_message};
 use crate::api::messages::{begin_message_write, load_broadcast};
 use crate::api::{
@@ -21,6 +22,7 @@ use crate::api::{
 use crate::crypt::body::{Opened, Parts};
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
+use rchat_settings::features::CustomEmbeds;
 
 /// Rich embeds a webhook may post with one message.
 pub const HOOK_MAX: usize = 10;
@@ -239,7 +241,15 @@ impl Cards {
 
     /// A webhook's: at most 10, through the profanity filter (webhooks post only in server
     /// channels).
-    pub fn hook(list: Vec<RichEmbed>, settings: &Settings) -> Result<Cards, ApiError> {
+    pub fn hook(
+        list: Vec<RichEmbed>,
+        settings: &Settings,
+        switches: &Switches,
+    ) -> Result<Cards, ApiError> {
+        if list.is_empty() {
+            return Ok(Cards::none());
+        }
+        switches.on::<CustomEmbeds>()?;
         check(&list, HOOK_MAX, Some(settings))?;
         Ok(Cards(list))
     }
@@ -250,6 +260,7 @@ impl Cards {
         list: Vec<RichEmbed>,
         rights: Option<&ChannelAccess>,
         settings: &Settings,
+        switches: &Switches,
     ) -> Result<Cards, ApiError> {
         if list.is_empty() {
             return Ok(Cards::none());
@@ -260,6 +271,7 @@ impl Cards {
                 "EmbedLinks",
             ));
         }
+        switches.on::<CustomEmbeds>()?;
         check(&list, MEMBER_MAX, rights.map(|_| settings))?;
         Ok(Cards(list))
     }
@@ -733,22 +745,26 @@ mod tests {
             title: Some("T".to_string()),
             ..Default::default()
         };
-        let settings = Settings::DENY;
-        assert!(Cards::hook(vec![one(); HOOK_MAX], &settings).is_ok());
+        let settings = Settings {
+            custom_embeds: true,
+            ..Settings::DENY
+        };
+        let switches = Switches::site(&settings);
+        assert!(Cards::hook(vec![one(); HOOK_MAX], &settings, &switches).is_ok());
         assert_eq!(
-            Cards::hook(vec![one(); HOOK_MAX + 1], &settings)
+            Cards::hook(vec![one(); HOOK_MAX + 1], &settings, &switches)
                 .err()
                 .map(|e| e.1),
             Some("At most 10 embeds".to_string())
         );
-        assert!(Cards::hook(vec![one(), RichEmbed::default()], &settings).is_err());
+        assert!(Cards::hook(vec![one(), RichEmbed::default()], &settings, &switches).is_err());
         assert_eq!(
-            Cards::member(vec![one(); MEMBER_MAX + 1], None, &settings)
+            Cards::member(vec![one(); MEMBER_MAX + 1], None, &settings, &switches)
                 .err()
                 .map(|e| e.1),
             Some("At most 5 embeds".to_string())
         );
-        let two = Cards::member(vec![one(), one()], None, &settings).expect("two");
+        let two = Cards::member(vec![one(), one()], None, &settings, &switches).expect("two");
         assert_eq!(Cards::stored(two.stored_form().as_deref()), two);
         assert_eq!(Cards::none().stored_form(), None);
     }

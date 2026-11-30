@@ -586,7 +586,7 @@ const hosted = (account: AccountSession): Composer => {
             s.settings.p2p_attachments,
             limitsOf(s.instance).upload_bytes,
             server === null || channelCan(s, server, channel).attach,
-            hostedSwitches(s, server).part('attachments') !== null,
+            hostedSwitches(s, server, channel).part('attachments') !== null,
           ] as const
         },
         ([pending, textOnly, uploads, p2p, max, may, files]): FilesState => ({
@@ -619,14 +619,20 @@ const hosted = (account: AccountSession): Composer => {
           const key = keyOf(initial)
           const v = s.view
           const server = v?.kind === 'channel' ? v.server : null
+          const switches = hostedSwitches(s, server, channelOf(s))
           return [
             held.get(key),
             !textOnlyDestination(s, key) &&
               (server === null || channelCan(s, server, channelOf(s)).embed),
-            hostedSwitches(s, server).part('gifs') !== null,
+            switches.part('custom_embeds') !== null,
+            switches.part('gifs') !== null,
           ] as const
         },
-        ([list, can, gifs]): EmbedsState => ({ held: list, can, gifs: can && gifs })
+        ([list, allowed, custom, gifs]): EmbedsState => ({
+          held: list,
+          can: allowed && custom,
+          gifs: allowed && gifs,
+        })
       )
     const getEmbeds = embeds(false)
     const onKey = (run: (key: string) => void) => {
@@ -1126,7 +1132,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             (v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) ||
               !(mask === null || canOf(mask).attach),
             !site.asset_uploads && !site.p2p_attachments,
-            place.kind === 'p2pRoom' && roomSwitches(v, site).part('attachments') === null,
+            place.kind === 'p2pRoom' && roomSwitches(v, site, ch).part('attachments') === null,
           ] as const
         },
         ([attaching, noFiles, siteTextOnly, filesOff]): FilesState => ({
@@ -1158,17 +1164,24 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           const ch = (list === 'thread' ? s.thread?.ch : s.chat?.ch) ?? null
           const v = place.kind === 'p2pRoom' ? s.servers[room] : undefined
           const mask = v && ch !== null ? p2pMask(v, ch) : null
+          const switches = roomSwitches(
+            place.kind === 'p2pRoom' ? v : null,
+            place.account.store.getState().settings,
+            ch
+          )
           return [
             cardsHeld.get(key),
             !(v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) &&
               (mask === null || canOf(mask).embed),
-            roomSwitches(
-              place.kind === 'p2pRoom' ? v : null,
-              place.account.store.getState().settings
-            ).part('gifs') !== null,
+            switches.part('custom_embeds') !== null,
+            switches.part('gifs') !== null,
           ] as const
         },
-        ([cards, can, gifs]): EmbedsState => ({ held: cards, can, gifs: can && gifs })
+        ([cards, allowed, custom, gifs]): EmbedsState => ({
+          held: cards,
+          can: allowed && custom,
+          gifs: allowed && gifs,
+        })
       )
     const getEmbeds = embeds(false)
     const onFile = (id: string, run: (key: string, id: number) => void) => {

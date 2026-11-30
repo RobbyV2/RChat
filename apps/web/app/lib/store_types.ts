@@ -169,6 +169,7 @@ export type ActiveDialog =
   | { kind: 'app_preview'; server: string }
   | { kind: 'server_settings'; server: string; section?: ServerSettingsSection }
   | { kind: 'audit_log'; server: string }
+  | { kind: 'channel_features'; server: string; channel: number; fromSettings?: true }
   | { kind: 'perms'; server: string; channel?: number; category?: number }
   | { kind: 'webhooks'; server: string }
   | ({ kind: 'timeout' } & ModerationTarget)

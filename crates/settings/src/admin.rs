@@ -435,6 +435,7 @@ pub const ROWS: &[Row] = &[
     feature(&features::PROFILE_PICTURES),
     feature(&features::ANIMATED_PROFILE_PICTURES),
     feature(&features::GIFS),
+    feature(&features::CUSTOM_EMBEDS),
     row(
         &INSTANCE_NAME.setting,
         Place::Branding,
