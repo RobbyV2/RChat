@@ -5,7 +5,6 @@ import { asAccount, shownUser } from '../lib/people'
 import { personName } from '../lib/names'
 import { Name, useNameLabels } from './name'
 import { P2pProvider, useP2pApp, useP2p } from '../lib/client/p2p_react'
-import { useShallow } from 'zustand/react/shallow'
 
 import {
   useEffect,
@@ -40,6 +39,9 @@ import {
   VolumeOff,
 } from 'lucide-react'
 import { claimApp } from '../lib/client/calls'
+import { call as callFeature, type Call, type CallState } from '../lib/place/call'
+import { featureAt, isUnsupported } from '../lib/place/feature'
+import { useLive } from '../lib/place/react'
 import { client } from '../lib/client/client'
 import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
 import { type P2pState } from '../lib/p2p/app'
@@ -82,7 +84,7 @@ import { Dialog, Masked, useEscape, useOwn } from './ui'
 import { Row, Stack, Surface, Inset } from './layout'
 import { ownsP2pServer } from '../lib/p2p/server/types'
 import { ChannelTopic } from './channel_topic'
-import { useMyTimeoutEnds, useNow, usePeerTimeoutEnds } from './timeout_dialog'
+import { useNow, usePeerTimeoutEnds } from './timeout_dialog'
 import {
   NO_CONNECT,
   NO_SPEAK,
@@ -121,48 +123,41 @@ export const contactNameOf = (s: P2pState, ik: string) => {
   return c ? displayName(c) : 'Contact'
 }
 
-function useCallMedia() {
-  const identity = useP2pApp()
+const IDLE_CALL = { get: () => null, subscribe: () => () => {} }
 
-  const callRtc = identity?.callRtc
-
+// The call or voice channel of the account around the component, as its place has it; null while
+// it holds none.
+function useCall(): { call: Call; state: CallState } | null {
   const account = useAccount()
-  const { rtc, files: p2p } = account
+  const claim = useCallClaim()
+  const here = claim?.account === account ? featureAt(callFeature, claim.place) : null
+  const call = here && !isUnsupported(here) ? here : null
+  const state = useLive(call?.state ?? IDLE_CALL)
+  return call && state ? { call, state } : null
+}
+
+function useCallMedia() {
+  const account = useAccount()
   const claim = useCallClaim()
   const kind = claim?.account === account ? claim.place.kind : null
-  useStore(s => s.rtcTick)
   const voice = useStore(s => (kind === 'hostedServer' ? s.voice : null))
   const call = useStore(s => (kind === 'hostedDm' ? s.call : null))
   const roomCall = useP2p(s => (kind === 'p2pDm' ? s.call : null))
   const roomVoice = useP2p(s => (kind === 'p2pRoom' ? s.voice : null))
-  const { muted, deafened } = useStore(s => s.selfAudio)
-  const own = roomCall !== null || roomVoice !== null
-  const p2pCall = call?.kind === 'p2p'
-  const connected = own
-    ? !!callRtc?.active()
-    : p2pCall
-      ? p2p.mediaActive()
-      : (voice !== null || call !== null) && rtc.active()
-  const quality: LinkQuality = own
-    ? (callRtc?.quality() ?? 'connecting')
-    : p2pCall
-      ? p2p.remote
-        ? 'good'
-        : 'connecting'
-      : rtc.quality()
+  const here = useCall()?.state
   return {
     voice,
     call,
     roomCall,
     roomVoice,
-    p2pCall,
-    connected,
-    deafened,
-    muted,
-    camera: own ? callRtc?.videoTrack !== null : p2pCall ? p2p.camOn : rtc.videoTrack !== null,
-    sharing: own ? callRtc?.sharing : p2pCall ? p2p.shareOn : rtc.sharing,
-    audioNote: own ? callRtc?.audioNote : p2pCall ? p2p.audioNote : rtc.audioNote,
-    quality,
+    p2pCall: call?.kind === 'p2p',
+    connected: here?.connected ?? false,
+    deafened: here?.deafened ?? false,
+    muted: here?.muted ?? false,
+    camera: here?.camera ?? false,
+    sharing: here?.sharing ?? false,
+    audioNote: here?.audioNote ?? false,
+    quality: here?.quality ?? 'connecting',
   }
 }
 
@@ -268,61 +263,22 @@ const unheardIn = (users: readonly VoiceUser[] | undefined): string[] => {
   return out.length ? out : NO_NAMES
 }
 
-// Whether a timeout or the server's listing mutes you in the voice channel you are in, a hosted
-// one or a P2P room's.
-function useForcedMute(): boolean {
-  const voice = useStore(s => s.voice)
-  const me = useStore(s => s.me?.username)
-  const listed = useStore(s => voiceMutedIn(s, voice?.channelId ?? null).includes(me ?? ''))
-  const peerRoom = useP2p(s => s.voice?.room)
-  const peer = usePeerTimeoutEnds(
-    useP2p(s => (peerRoom === undefined ? undefined : s.servers[peerRoom]?.timedOutUntil))
-  )
-  return useMyTimeoutEnds(voice?.server) !== null || listed || peer !== null
-}
-
-// Whether staff muted you for everyone in the voice channel you are in, as a guest.
-function useStaffMuted(): boolean {
-  const voice = useStore(s => s.voice)
-  const self = useStore(voiceSelf)
-  return useStore(s => self !== null && voiceHushedIn(s, voice?.channelId ?? null).includes(self))
-}
-
 function VoiceAudio() {
-  const identity = useP2pApp()
-
-  const callRtc = identity?.callRtc
-
-  const { rtc, files: p2p } = useAccount()
-  const { connected, p2pCall, roomCall, roomVoice, deafened, voice } = useCallMedia()
-  const hosted = useStore(s => voiceMutedIn(s, voice?.channelId ?? null))
-  const peers = usePeerSilenced(roomVoice?.room)
-  const quiet = useP2p(
-    useShallow(s =>
-      roomVoice ? unheardIn(s.servers[roomVoice.room]?.voice[roomVoice.ch]) : NO_NAMES
-    )
-  )
-  const silenced = roomVoice ? [...peers, ...quiet] : hosted
-  const hushed = useStore(s => voiceHushedIn(s, voice?.channelId ?? null))
+  const here = useCall()
+  const connected = here?.state.connected ?? false
+  const timeouts = here?.state.timeouts ?? NO_TIMEOUTS
+  const now = useNow(timeouts.some(t => t.until > time().now()))
   useEffect(() => {
     if (!connected) useAudioGate.setState({ blocked: false })
   }, [connected])
-  if (!connected) return null
-  const streams: [string, MediaStream][] =
-    roomCall || roomVoice
-      ? (callRtc?.remoteStreams() ?? [])
-      : p2pCall
-        ? [
-            ...(p2p.remote ? [['remote', p2p.remote] as [string, MediaStream]] : []),
-            ...(p2p.remoteScreen && p2p.remoteScreenOn
-              ? [['remote:screen', p2p.remoteScreen] as [string, MediaStream]]
-              : []),
-          ]
-        : rtc.remoteStreams()
+  if (!here || !connected) return null
+  const { state, call } = here
+  const running = timeouts.filter(t => t.until > now).map(t => t.who)
+  const silenced = [...state.silenced, ...running, ...state.hushedOthers]
   return (
     <>
       <div hidden>
-        {audibleStreams(streams, [...silenced, ...hushed], deafened).map(a => (
+        {audibleStreams(call.streams(), silenced, state.deafened).map(a => (
           <RemoteAudio key={a.key} stream={a.stream} muted={a.muted} />
         ))}
       </div>
@@ -330,6 +286,8 @@ function VoiceAudio() {
     </>
   )
 }
+
+const NO_TIMEOUTS: readonly { who: string; until: number }[] = []
 
 interface TileData {
   key: string
@@ -553,31 +511,19 @@ export function Tile({
 }
 
 function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
-  const identity = useP2pApp()
-  const p2pVoice = identity?.p2pVoice
-  const peerCall = identity?.p2pCall
-
-  const {
-    voice,
-    roomCall,
-    roomVoice,
-    connected,
-    muted: selfMuted,
-    deafened,
-    camera,
-    sharing,
-  } = useCallMedia()
-  const hostedVoice = useHostedServer(voice?.server ?? null)
-  const peerVoice = useP2pRoom(voice ? null : (roomVoice?.room ?? null))
-  const can = useChannelCan(hostedVoice ?? peerVoice, voice?.channelId ?? roomVoice?.ch ?? null)
-  const listed = useForcedMute() && (voice !== null || roomVoice !== null)
-  const timeout = useMyTimeoutEnds(voice?.server) !== null && voice !== null
+  const here = useCall()
+  const state = here?.state
+  const ends = usePeerTimeoutEnds(state?.timeoutEnds ?? undefined)
+  if (!here || !state?.connected) return null
+  const { call } = here
+  const { can, camera, sharing, deafened } = state
+  const listed = state.listed || ends !== null
   // A mute listed for someone who holds Speak is a timeout's.
-  const timedOut = timeout || (listed && can.speak)
+  const timedOut = ends !== null || (state.listed && can.speak)
   const forced = listed || !can.speak
   const sightless = timedOut || !can.video
-  const hushed = useStaffMuted() && voice !== null
-  const muted = selfMuted || forced || hushed
+  const hushed = state.hushed
+  const muted = state.muted || forced || hushed
   const micTitle = !can.speak
     ? NO_SPEAK
     : forced
@@ -591,23 +537,13 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
     !can.video ? NO_VIDEO : timedOut ? timed : on
   const camTitle = off(TIMED_OUT_CAMERA, camera ? 'Turn off camera' : 'Turn on camera')
   const shareTitle = off(TIMED_OUT_SHARE, sharing ? 'Stop sharing' : 'Share screen')
-  const toggleMute = useStore(s => s.toggleMute)
-  const toggleDeafen = useStore(s => s.toggleDeafen)
-  const toggleCamera = useStore(s => s.toggleCamera)
-  const toggleShare = useStore(s => s.toggleShare)
-  const leaveVoice = useStore(s => s.leaveVoice)
-  const hangupCall = useStore(s => s.hangupCall)
-  if (!connected) return null
+  const toggleMute = call.toggleMute
+  const toggleDeafen = call.toggleDeafen
+  const toggleCamera = call.toggleCamera
+  const toggleShare = call.toggleShare
   const lg = size === 'lg'
-  const leave = () =>
-    voice
-      ? leaveVoice()
-      : roomVoice
-        ? p2pVoice?.leave()
-        : roomCall
-          ? peerCall?.hangup()
-          : hangupCall()
-  const inVoice = voice !== null || roomVoice !== null
+  const leave = call.leave
+  const inVoice = state.channel
   return (
     <Row gap={lg ? 'md' : 'xs'} place={lg ? undefined : 'w-full'}>
       <CallButton

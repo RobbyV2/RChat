@@ -290,6 +290,7 @@ test('a running timeout in a P2P room disables the mic and camera controls of it
         ...(timedOutUntil === undefined ? {} : { timedOutUntil }),
       } as unknown as ServerView,
     })
+    peer.useP2p.setState({ voice })
     const claim = await client.calls.request(
       callSource(account, 'p2p-voice', peer.localId),
       () => {}
