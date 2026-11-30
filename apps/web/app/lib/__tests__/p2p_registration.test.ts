@@ -4,7 +4,7 @@ import type { ConfigDoc } from '../config_transfer'
 import { client } from '../client/client'
 import { identityScopeKey } from '../p2p/app/host'
 import type { AlertInput } from '../notices'
-import { me, memoryStorage } from './fixtures'
+import { logoutAnswer, me, memoryStorage } from './fixtures'
 import { testAccount } from './test_account'
 
 test('guest sign-in opens saved identity slots only after settings allow P2P', async () => {
@@ -16,7 +16,8 @@ test('guest sign-in opens saved identity slots only after settings allow P2P', a
   globalThis.fetch = (async () => Response.json([])) as typeof fetch
   try {
     account.conn.ws.start = () => {}
-    account.api.send = async () => Response.json({ token: 'test', user: me('ada') })
+    account.api.send = async (_, path) =>
+      Response.json(path === '/auth/logout' ? logoutAnswer : { token: 'test', user: me('ada') })
     account.store.setState({ guest: true, me: null, settings: { ...settings, p2p: false } })
     account.identities.setAccount('ada')
     expect(account.identities.list()).toEqual([])

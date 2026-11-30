@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { useStore } from '../store'
-import { drain, me, memoryStorage, serverAnswer } from './fixtures'
+import { drain, logoutAnswer, me, memoryStorage, serverAnswer } from './fixtures'
 import { installPrimaryAccount } from './home_instance'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
@@ -76,6 +76,7 @@ beforeEach(() => {
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input).replace(/^https?:\/\/[^/]+/, '')
     asked.push(url)
+    if (url.endsWith('/auth/logout')) return Response.json(logoutAnswer)
     if (url === '/api/servers/rchat')
       return new Response(writeJson(serverAnswer('rchat', { channels: [chan] })), {
         status: 200,
@@ -238,10 +239,11 @@ describe('admin paths for the site admin', () => {
     expect(st().activeDialog).toEqual({ kind: 'ban_confirm', username: 'dana' })
   })
 
-  test('signing out closes it', () => {
+  test('signing out closes it', async () => {
     signIn(true)
     st().openAdmin()
     st().logout()
     expect(st().adminPage).toBeNull()
+    await drain()
   })
 })

@@ -5,7 +5,7 @@ import { dropStashedInvite, stashInvite, takeStashedInvite } from '../invite'
 import { hasStashedConfig, takeStashedConfig } from '../config_transfer'
 import { useStore, resetSessionCaches } from '../store'
 import { keptSession, restoreStreamer, restoreTheme, startApp } from '../start'
-import { brandAnswer, drain, inviteAnswer, me, memoryStorage } from './fixtures'
+import { brandAnswer, drain, inviteAnswer, logoutAnswer, me, memoryStorage } from './fixtures'
 import { client } from '../client/client'
 import { plain } from './helpers/secret'
 
@@ -77,6 +77,7 @@ const install = (storage: PropertyDescriptor) => {
 const reply = (url: string): Response => {
   const route = url.replace(/^https?:\/\/[^/]+/, '').replace(/^\/api/, '')
   if (route === '/auth/login') return Response.json({ token: 'tok', user: me('bob') })
+  if (route === '/auth/logout') return Response.json(logoutAnswer)
   if (route === '/me') return Response.json(me('bob'))
   if (route === '/settings') return Response.json(useStore.getInitialState().settings)
   if (route === '/brand') return Response.json(brandAnswer())

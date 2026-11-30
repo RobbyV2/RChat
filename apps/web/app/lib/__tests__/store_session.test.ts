@@ -6,7 +6,7 @@ import { forwardKey } from '../forward'
 import { loadApiHistory, useApiDoc } from '../api_console'
 import { historyKey } from '../openapi'
 import { useStore, resetSessionCaches } from '../store'
-import { me, serverDetail } from './fixtures'
+import { logoutAnswer, me, serverDetail } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -23,11 +23,12 @@ const realDocument = g.document
 
 type Call = { method: string; url: string; auth: string | null }
 let calls: Call[] = []
-let reply: (url: string) => Response = () => new Response('[]')
+let reply: (url: string) => Response
 
 beforeEach(() => {
   resetSessionCaches()
   calls = []
+  reply = () => new Response('[]')
   g.window = {
     location: { pathname: '/', href: 'http://x/', origin: 'http://x', protocol: 'http:' },
     history: { state: null, pushState: () => {}, replaceState: () => {} },
@@ -51,6 +52,10 @@ afterEach(() => {
 
 describe('session', () => {
   test('logout sends the last read marks, then revokes the token it used', async () => {
+    reply = url =>
+      Response.json(
+        url.endsWith('/auth/logout') ? logoutAnswer : { scope: 'd424242', last_read: 1_000_000_000 }
+      )
     useStore.setState({ token: null })
     st().logout()
     await flush()
@@ -61,7 +66,7 @@ describe('session', () => {
     st().logout()
     expect(st().token).toBeNull()
     api.setToken(Secret.of('next'))
-    await clock.pass(10)
+    await clock.pass(7_000)
     const posts = calls.filter(c => c.method === 'POST')
     expect(posts.map(c => [c.url.replace(/^.*\/api/, ''), c.auth])).toEqual([
       ['/read', 'Bearer tok'],

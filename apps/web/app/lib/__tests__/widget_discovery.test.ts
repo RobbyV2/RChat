@@ -1,7 +1,7 @@
 import { flush } from './helpers/test_clock'
 import { expect, test } from 'bun:test'
 import { WidgetConnection } from '../widget_connection'
-import { me, msg, user } from './fixtures'
+import { logoutAnswer, me, msg, user } from './fixtures'
 
 // Where a message is, as the widget's location lookup answers it.
 const located = (id: number, content: string) => ({
@@ -258,6 +258,7 @@ test('account sign-in and password grants belong to the individual widget', asyn
       return Response.json({ mode: 'voice', ticket: 'ticket' })
     }
     if (path === 'login') return Response.json({ token: 'framed-account', user: me('member') })
+    if (path === 'logout') return Response.json(logoutAnswer)
     if (path === 'me') {
       expect(new Headers(init.headers).get('authorization')).toBe('Bearer framed-account')
       return Response.json(me('member'))
@@ -463,7 +464,7 @@ test('open copies in one embedding scope follow its sign-in and keep their unsen
         const username = JSON.parse(String(init.body)).username
         return Response.json({ token: username + '-token', user: me(username) })
       }
-      if (url.endsWith('/logout')) return Response.json({ ok: true })
+      if (url.endsWith('/logout')) return Response.json(logoutAnswer)
       if (url.endsWith('/me')) {
         const token = new Headers(init.headers).get('authorization') ?? ''
         return Response.json(me(token.slice('Bearer '.length).replace('-token', '')))

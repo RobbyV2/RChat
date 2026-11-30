@@ -1,5 +1,6 @@
 import { activeClock, flush } from './helpers/test_clock'
 import { jest } from 'bun:test'
+import type { LogoutResp } from '../api/gen'
 import type {
   Brand,
   Channel,
@@ -17,6 +18,8 @@ import type {
   ServerDetail,
   UserRef,
 } from '../types'
+
+export const logoutAnswer: LogoutResp = { ok: true, end_session_url: null }
 
 const memory = new Map<string, string>()
 export const memoryStorage = {

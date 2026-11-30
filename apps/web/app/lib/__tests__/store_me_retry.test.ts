@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { getHomeSession, useStore } from '../store'
-import { advance, me, memoryStorage } from './fixtures'
+import { advance, drain, logoutAnswer, me, memoryStorage } from './fixtures'
 import { plain } from './helpers/secret'
 import { writeJson } from '../api/masks'
 
@@ -52,6 +52,7 @@ beforeEach(() => {
   meCalls = 0
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input).replace(/^https?:\/\/[^/]+/, '')
+    if (url.endsWith('/auth/logout')) return Response.json(logoutAnswer)
     if (url === '/api/me') {
       meCalls += 1
       const answer = answers.shift() ?? 200
@@ -65,8 +66,9 @@ beforeEach(() => {
   useStore.setState({ me: null, token: null, guest: false, authExpired: false, bootError: null })
 })
 
-afterEach(() => {
+afterEach(async () => {
   st().logout()
+  await drain()
   getHomeSession().credentialTarget = undefined
   jest.useRealTimers()
   globalThis.fetch = real.fetch

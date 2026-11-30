@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test'
 import { home } from './home_instance'
 import { useStore } from '../store'
-import { advance, me, memoryStorage } from './fixtures'
+import { advance, logoutAnswer, me, memoryStorage } from './fixtures'
 import { writeJson } from '../api/masks'
 
 const st = () => useStore.getState()
@@ -89,6 +89,7 @@ beforeEach(() => {
         ...(versions ? { api_versions: versions } : {}),
       })
     if (rest === '/me') return json(me('bob'))
+    if (rest === '/auth/logout') return json(logoutAnswer)
     return json([])
   }) as typeof fetch
   useStore.setState({ me: null, token: null, guest: false, authExpired: false, bootError: null })
