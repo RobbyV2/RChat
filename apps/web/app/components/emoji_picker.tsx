@@ -573,9 +573,7 @@ function PickerGrid({ sheet, label, onPick, onClose, data }: BodyProps & { data:
             glyph={toneHand(tone)}
             label="Skin tone"
             size="lg"
-          >
-            {toneHand(tone)}
-          </IconButton>
+          />
           {toneOpen && (
             <Surface
               role="menu"
