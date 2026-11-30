@@ -115,7 +115,8 @@ describe('what a refusal shows, and where', () => {
   test('a switch that is off goes on its control and says whose switch it is', () => {
     expect(of('off_site', { control: 'calls' })).toMatchObject({
       where: 'control',
-      line: 'Calls is turned off on this site.',
+      line: 'The server line.',
+      wait: null,
       retry: false,
     })
     expect(of('off_account', { control: 'uploads' }).line).toBe(
@@ -124,6 +125,7 @@ describe('what a refusal shows, and where', () => {
     expect(of('off_server', { control: 'guest_chat' }).line).toBe(
       'Guest chat is turned off in this server.'
     )
+    expect(of('off_channel', { control: 'attachments' }).line).toBe('The server line.')
     expect(of('off_app', { control: 'dialogs' }).line).toBe('Dialogs is turned off for this app.')
     expect(of('off_site').line).toBe('This is turned off on this site.')
     expect(of('perm').where).toBe('control')

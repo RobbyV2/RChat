@@ -5,6 +5,7 @@ import {
   serverSettingsSections,
   type ServerSettingsSection,
 } from '../server_settings_sections'
+import { FEATURES } from '../features/registry.gen'
 import { ALL_PERMS, Perm } from '../types'
 
 const ALL = Object.keys(SERVER_SECTION_LABELS) as ServerSettingsSection[]
@@ -39,7 +40,7 @@ describe('serverSettingsSections', () => {
     const cases: [bigint, ServerSettingsSection[]][] = [
       [
         Perm.ManageServer,
-        ['invites', 'overview', 'widgets', 'messages', 'uploads', 'profiles', 'access'],
+        ['invites', 'overview', 'widgets', 'messages', 'uploads', 'features', 'profiles', 'access'],
       ],
       [Perm.ManageRoles, ['invites', 'roles', 'members']],
       [Perm.ManageChannels, ['invites', 'channels', 'integrations']],
@@ -64,10 +65,14 @@ describe('serverSettingsRows', () => {
       .join(' ')
       .toLowerCase()
 
-  test('each section has one row of its own, with an id unique across the sections', () => {
+  test('each section has a header, and every searchable setting has a distinct anchor', () => {
     const rows = ALL.flatMap(section => serverSettingsRows(section, owner))
-    expect(rows.map(r => r.section)).toEqual(ALL)
-    expect(new Set(rows.map(r => r.id)).size).toBe(ALL.length)
+    expect(rows.filter(r => r.id === `server_${r.section}`).map(r => r.section)).toEqual(ALL)
+    expect(new Set(rows.map(r => r.id)).size).toBe(rows.length)
+    const switches = rows.filter(r => r.section === 'features' && r.id !== 'server_features')
+    expect(switches.map(r => r.id)).toEqual(
+      FEATURES.filter(f => f.server !== null).map(f => `feature_${f.key}`)
+    )
     for (const row of rows) expect(row.label.length).toBeGreaterThan(0)
   })
 

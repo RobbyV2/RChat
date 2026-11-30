@@ -144,6 +144,7 @@
     "redact",
     "redeem",
     "refreshBadge",
+    "removeEmbed",
     "report",
     "reports",
     "reportsRev",
