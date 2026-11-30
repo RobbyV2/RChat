@@ -74,5 +74,16 @@ grep -q '^TRAY SMOKE MENU tray-quit$' "$work/app.log" || fail "Quit did not reac
 grep -qx 'TRAY SMOKE WAIT no tray host' "$work/late-app.log" || fail "the second app did not wait for the tray host"
 grep -q '^TRAY SMOKE PASS' "$work/late-app.log" || fail "no tray after the tray host came up"
 grep -q '^registered ' "$work/late-watcher.log" || fail "the tray never registered with the late host"
+# A panel installed for D-Bus activation can own the name on the first registration.
+data=$work/share
+mkdir -p "$data/dbus-1/services"
+cat > "$data/dbus-1/services/org.kde.StatusNotifierWatcher.service" <<'SERVICE'
+[D-BUS Service]
+Name=org.kde.StatusNotifierWatcher
+Exec=/bin/sh -c 'exec python3 -I "$HERE/sni_watcher.py"'
+SERVICE
+XDG_DATA_HOME="$data" RCHAT_TRAY_SMOKE_HOLD=30 timeout 60 xvfb-run -a dbus-run-session -- "$app" --tray-smoke > "$work/activated.log" 2>&1 || fail "the app could not activate the tray host"
+cat "$work/activated.log"
+grep -qx 'TRAY SMOKE MENU tray-quit' "$work/activated.log" || fail "the activated host could not use the tray"
 echo "Tray smoke exit code: $code"
 exit "$code"

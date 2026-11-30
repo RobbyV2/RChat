@@ -166,7 +166,15 @@ fn refresh(handle: &Handle, item: &Item) -> tauri::Result<()> {
 fn host_present() -> zbus::Result<bool> {
     use zbus::blocking::{Connection, fdo::DBusProxy};
     let bus = Connection::session()?;
-    Ok(DBusProxy::new(&bus)?.name_has_owner(HOST.try_into()?)?)
+    let names = DBusProxy::new(&bus)?;
+    if names.name_has_owner(HOST.try_into()?)? {
+        return Ok(true);
+    }
+    // Registration starts an installed D-Bus service even if the panel is still starting.
+    Ok(names
+        .list_activatable_names()?
+        .iter()
+        .any(|name| name.as_str() == HOST))
 }
 
 pub fn start(app: &AppHandle, snapshot: Snapshot, unread: u32) -> tauri::Result<Option<Tray>> {
