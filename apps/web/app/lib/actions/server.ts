@@ -106,7 +106,7 @@ export const serverActions: Action[] = [
   },
   {
     id: 'server_copy_invite',
-    title: 'Copy Server Link',
+    title: 'Copy Invite Link',
     ...onServer,
     order: 900,
     available: ctx => {

@@ -251,7 +251,15 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
         p,
         m,
         row: flagsNow(flags, m, isRoot(p)),
-        chat: { draftKey: draft, forwardSkip: forwardSkip(), ownName },
+        chat: {
+          draftKey: draft,
+          forwardSkip: forwardSkip(),
+          ownName,
+          place: {
+            room,
+            ch: (inThread ? useP2p.getState().thread?.ch : useP2p.getState().chat?.ch) ?? null,
+          },
+        },
       }) as const
     const editing = (initial: boolean) =>
       built(

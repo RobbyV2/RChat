@@ -386,6 +386,19 @@ describe('opening a reply in a DM thread', () => {
     expect(threadOpen()).toBe(50)
   })
 
+  test('a place link opens the thread rooted at the named top-level DM message', async () => {
+    const place = { kind: 'dm', dmId: 4 } as const
+    readable[50] = card({ id: 50, server: null, channel_id: null, dm_id: 4 })
+    readable[51] = reply()
+    await st().openMessage(51, 'push', place, 'root')
+    expect(threadOpen()).toBeNull()
+    await st().openMessage(50, 'push', place, 'root')
+    expect(threadOpen()).toBe(50)
+    expect(pages.some(p => p.startsWith('/api/messages/50/thread') && !p.includes('around='))).toBe(
+      true
+    )
+  })
+
   test('a top-level DM message closes an open thread', async () => {
     readable[50] = card({ id: 50, server: null, channel_id: null, dm_id: 4 })
     useStore.setState({

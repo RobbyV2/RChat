@@ -66,6 +66,13 @@ pub enum PlaceAddress {
         #[serde(default)]
         show_sensitive: bool,
     },
+    /// A thread rooted in a direct conversation.
+    DmThread {
+        /// Numeric direct conversation id.
+        dm_id: i64,
+        /// Message that started the thread.
+        root: i64,
+    },
     /// A message in the named room and, for a reply, in the indicated thread.
     Message {
         /// The channel or direct conversation in the URL.
@@ -148,6 +155,7 @@ impl LocatedRoom {
         let other = users
             .iter()
             .find(|name| **name != me.username)
+            .or_else(|| users.first())
             .ok_or_else(not_found)?;
         Ok(Self::Dm {
             dm_id: id,
@@ -212,6 +220,19 @@ async fn lookup(
                 },
             )
         }
+        PlaceAddress::DmThread { dm_id, root } => {
+            let m = resolve_message(db, root, viewer, proof).await?;
+            let super::access::ThreadHome::Dm { id, users } = m.thread_home()? else {
+                return Err(not_found());
+            };
+            if id != dm_id {
+                return Err(not_found());
+            }
+            (
+                LocatedRoom::dm(id, users, viewer)?,
+                Some(location_of(db, m.scope(), None).await?),
+            )
+        }
         PlaceAddress::Message {
             place,
             id,
@@ -220,7 +241,9 @@ async fn lookup(
         } => {
             let m = resolve_message(db, id, viewer, proof).await?;
             let scope = m.scope();
-            if scope.thread_root_id() != thread_root_id {
+            // Earlier DM message links omitted the thread root even for replies.
+            let implicit_dm_root = matches!(place, LinkRoom::Dm { .. }) && thread_root_id.is_none();
+            if scope.thread_root_id() != thread_root_id && !implicit_dm_root {
                 return Err(not_found());
             }
             let room = match place {
@@ -385,6 +408,15 @@ mod tests {
             .expect("dm");
             let mid:i64=sqlx::query_scalar("INSERT INTO messages(channel_id,author,content,created_at) VALUES($1,'bob','Title from the message',1) RETURNING id").bind(ch).fetch_one(db).await.expect("message");
             let dmid:i64=sqlx::query_scalar("INSERT INTO messages(dm_id,author,content,created_at) VALUES($1,'bob','Private message',1) RETURNING id").bind(dm).fetch_one(db).await.expect("direct message");
+            let reply: i64 = sqlx::query_scalar(
+                "INSERT INTO messages(dm_id,thread_root_id,author,content,created_at) VALUES($1,$2,'bob','DM reply',2) RETURNING id",
+            ).bind(dm).bind(dmid).fetch_one(db).await.expect("direct reply");
+            let notebook: i64 = sqlx::query_scalar(
+                "INSERT INTO dms(user_a,user_b) VALUES('alice','alice') RETURNING id",
+            )
+            .fetch_one(db)
+            .await
+            .expect("self DM");
             for (user, allowed) in [
                 (mem_user("alice", false), true),
                 (mem_user("outsider", true), false),
@@ -448,6 +480,58 @@ mod tests {
                             (404, "Not found", true)
                         );
                     }
+                }
+                let reply_at = |dm_id, thread_root_id| PlaceAddress::Message {
+                    place: LinkRoom::Dm { dm_id },
+                    id: reply,
+                    thread_root_id,
+                    show_sensitive: false,
+                };
+                let Json(threads) = place_locations(
+                    State(state.clone()),
+                    MaybeAuthed(Some(user.clone())),
+                    HeaderMap::new(),
+                    Json(vec![
+                        PlaceAddress::DmThread {
+                            dm_id: dm,
+                            root: dmid,
+                        },
+                        PlaceAddress::DmThread {
+                            dm_id: dm,
+                            root: mid,
+                        },
+                        PlaceAddress::DmThread {
+                            dm_id: dm,
+                            root: reply,
+                        },
+                        reply_at(dm, None),
+                        reply_at(dm, Some(dmid)),
+                        reply_at(dm, Some(mid)),
+                        reply_at(notebook, None),
+                        PlaceAddress::Dm { dm_id: notebook },
+                    ]),
+                )
+                .await
+                .expect("DM places");
+                assert_eq!(
+                    threads.iter().map(Option::is_some).collect::<Vec<_>>(),
+                    [
+                        allowed, false, false, allowed, allowed, false, false, allowed
+                    ],
+                );
+                if allowed {
+                    let self_dm = &threads[7].as_ref().expect("self DM").room;
+                    assert!(
+                        matches!(self_dm, LocatedRoom::Dm { username,.. } if username == "alice")
+                    );
+                    assert_eq!(
+                        threads[0]
+                            .as_ref()
+                            .and_then(|p| p.message.as_ref())
+                            .expect("thread")
+                            .id,
+                        dmid
+                    );
                 }
                 let addr = PlaceAddress::Message {
                     place: LinkRoom::Dm { dm_id: dm },

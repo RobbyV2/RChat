@@ -1,3 +1,4 @@
+import { plainLine } from '../../replies'
 import type { MarkAllExtra } from '../../store_types'
 import { p2pUnread } from '../alerts'
 import { isEventId, readFwdSrc, type EditContent, type MsgContent } from '../content'
@@ -5,7 +6,7 @@ import { displayName } from '../contacts'
 import type { EventRecord, P2pStore } from '../db'
 import { textHash, vouchedFiles, type HeldOriginal } from '../../forward_pill'
 import type { UserRef } from '../../types'
-import { loadMessages, type P2pMessage } from '../dm'
+import { editOf, loadMessages, type P2pMessage } from '../dm'
 import type { PingRec, PingText } from '../inbox'
 import { pingAlive, pingText, readPings } from '../ping_log'
 import type { P2pState } from './store'
@@ -134,14 +135,14 @@ export function createInboxPart(
   // arrives; whether it shows follows the current state.
   const HELD_MAX = 500
   const CHAIN_MAX = 3
-  const held = new Map<string, { at: HeldOriginal | null; watch: string[] }>()
+  const held = new Map<string, { at: HeldOriginal | null; watch: string[]; titled: boolean }>()
   const heldFns = new Set<() => void>()
   let heldRev = 0
 
-  const remember = (ev: string, at: HeldOriginal | null, watch: string[]) => {
+  const remember = (ev: string, at: HeldOriginal | null, watch: string[], titled: boolean) => {
     held.delete(ev)
     if (held.size >= HELD_MAX) held.delete(held.keys().next().value!)
-    held.set(ev, { at, watch })
+    held.set(ev, { at, watch, titled })
   }
 
   const shown = (st: P2pState, at: HeldOriginal | null | undefined) => {
@@ -157,7 +158,8 @@ export function createInboxPart(
     s: P2pStore,
     ev: string,
     chain: string[],
-    watch: string[]
+    watch: string[],
+    titled = false
   ): Promise<HeldOriginal | null> => {
     chain.push(ev)
     watch.push(ev)
@@ -166,6 +168,22 @@ export function createInboxPart(
       rec?.type === 'msg' && !rec.redacted && !rec.purged ? (rec.wire.c as MsgContent | null) : null
     if (!rec || !c) return null
     const ch = rec.chan ?? null
+    // An empty title marks a verified root without retaining message text for ordinary links.
+    const root = rec.thread ? {} : { threadTitle: '' }
+    if (!rec.thread && titled && ch && state.servers) {
+      const page = await state.servers.loadAround(rec.room, ch, ev).catch(() => null)
+      const row = page?.messages.find(m => m.id === ev)
+      if (
+        !row ||
+        row.removed ||
+        row.slowHidden ||
+        row.unreadable ||
+        row.unavailable ||
+        row.noThread
+      )
+        return null
+      root.threadTitle = row.fwd ? 'Forwarded message' : plainLine(row.body).slice(0, 120)
+    }
     if (c.fwd) {
       const inner = readFwdSrc(c.fwd)
       if (!inner.ev || chain.length >= CHAIN_MAX || chain.includes(inner.ev)) return null
@@ -173,6 +191,8 @@ export function createInboxPart(
       const atts = first && vouchedFiles(inner, first)
       if (!first || !atts) return null
       return {
+        ...root,
+        ...(!rec.thread && titled && ch === null ? { threadTitle: 'Forwarded message' } : {}),
         room: rec.room,
         ch,
         sender: first.sender,
@@ -190,7 +210,16 @@ export function createInboxPart(
       const body = (e.wire.c as EditContent | null)?.body
       return !e.redacted && typeof body === 'string' ? [textHash(body)] : []
     })
+    if (!rec.thread && titled && ch === null) {
+      const edit = editOf(
+        rec,
+        related.filter(e => !e.redacted && !e.purged)
+      )
+      const body = (edit?.wire.c as EditContent | null)?.body ?? c.body
+      root.threadTitle = plainLine(body).slice(0, 120)
+    }
     return {
+      ...root,
       room: rec.room,
       ch,
       sender: rec.sender,
@@ -200,14 +229,18 @@ export function createInboxPart(
     }
   }
 
-  const readAgain = async (ev: string) => {
+  const readAgain = async (
+    ev: string,
+    titled = held.get(ev)?.titled ?? false
+  ): Promise<HeldOriginal | null> => {
     const s = parts.dms.dbNow()
     if (!s || !isEventId(ev)) return null
     const watch: string[] = []
-    const at = await readHeld(s, ev, [], watch)
+    const at = await readHeld(s, ev, [], watch, titled)
     if (parts.dms.dbNow() !== s) return null
     const was = held.get(ev)
-    remember(ev, at, watch)
+    if (!titled && was?.titled) return readAgain(ev, true)
+    remember(ev, at, watch, titled)
     if (!was || JSON.stringify(was.at) !== JSON.stringify(at)) {
       heldRev += 1
       for (const fn of heldFns) fn()
@@ -216,9 +249,11 @@ export function createInboxPart(
   }
 
   // An original found before is not read again here; one not found yet (it may arrive later) is.
-  const locateEvent = async (ev: string) => {
-    const known = held.get(ev)?.at
-    return known ? (shown(useP2p.getState(), known) ?? null) : readAgain(ev)
+  const locateEvent = async (ev: string, title = false) => {
+    const known = held.get(ev)
+    return known?.at && (!title || known.titled)
+      ? (shown(useP2p.getState(), known.at) ?? null)
+      : readAgain(ev, title || known?.titled)
   }
 
   // What the last look found, without looking again: undefined before the first answer.

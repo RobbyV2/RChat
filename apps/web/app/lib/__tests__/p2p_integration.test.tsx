@@ -1247,6 +1247,7 @@ describe('where a forwarded copy’s original is', () => {
   ): HeldOriginal => ({
     room,
     ch,
+    threadTitle: '',
     sender: ALICE,
     ts: [2_000, 2_500],
     texts: [textHash('plans')],
@@ -1308,6 +1309,7 @@ describe('where a forwarded copy’s original is', () => {
         null,
       ])
       expect(await peerApp.locateEvent('not an id')).toBeNull()
+      expect((await peerApp.locateEvent(id(1), true))?.threadTitle).toBe('plans, edited')
       expect(peerApp.heldAuthor(found[1]!).display_name).toBe('Alice')
       useP2p.setState({ servers: { [SRV]: server({ channels: [] }) } })
       expect(peerApp.eventPlace(id(2))).toBeNull()

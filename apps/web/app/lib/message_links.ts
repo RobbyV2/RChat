@@ -21,7 +21,7 @@ export const messageLinkUrl = (
 ) => {
   const { id, channel_id, dm_id, thread_root_id } = m
   if (dm_id !== null)
-    return `${origin}${messagePath({ place: { kind: 'dm', dmId: dm_id }, thread: null, id })}`
+    return `${origin}${messagePath({ place: { kind: 'dm', dmId: dm_id }, thread: thread_root_id, id })}`
   if (channel_id === null || server === null) return null
   const place = { kind: 'channel' as const, server, channelId: channel_id }
   return `${origin}${messagePath({ place, thread: thread_root_id, id })}`
@@ -31,8 +31,8 @@ export type PlaceTarget =
   | View
   | MessageTarget
   | { kind: 'server'; server: string }
-  | { kind: 'thread'; place: Extract<View, { kind: 'channel' }>; root: number }
-  | { kind: 'peer'; room: string; ch: string | null; event: string | null }
+  | { kind: 'thread'; place: View; root: number }
+  | { kind: 'peer'; room: string; ch: string | null; event: string | null; thread?: true }
 
 const positive = (id: number) => Number.isSafeInteger(id) && id > 0
 const safeView = (place: View) => positive(place.kind === 'channel' ? place.channelId : place.dmId)
@@ -51,7 +51,7 @@ export function placeLinkPath(target: PlaceTarget): string {
     case 'peer': {
       const channel =
         target.ch === null ? (target.event ? '@dm/' : '') : encodeURIComponent(target.ch) + '/'
-      return `/p/${target.room}/${channel}${target.event ? target.event + '/' : ''}`
+      return `/p/${target.room}/${channel}${target.event ? (target.thread ? 't/' : '') + target.event + '/' : ''}`
     }
   }
 }
@@ -75,22 +75,30 @@ export const parsePlaceLink = (href: string, origins: string[]): PlaceTarget | n
   if (!route || route.owner) return null
   const peerPath =
     route.path === '/p/' && url.hash.startsWith('#/') ? '/p/' + url.hash.slice(2) : route.path
-  const peer = peerPath.match(/^\/p\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/)
+  const peer = peerPath.match(/^\/p\/([^/]+)(?:\/([^/]+)(?:\/(?:(t)\/)?([^/]+))?)?\/?$/)
   if (peer) {
-    const [, room, raw, event] = peer
+    const [, room, raw, thread, event] = peer
     if (!bytesOf(room, 32) || (event && !bytesOf(event, 32))) return null
     try {
       const ch = raw === undefined || (raw === '@dm' && event) ? null : decodeURIComponent(raw)
-      return ch !== null && ch.length > 64 ? null : { kind: 'peer', room, ch, event: event ?? null }
+      return ch !== null && ch.length > 64
+        ? null
+        : {
+            kind: 'peer',
+            room,
+            ch,
+            event: event ?? null,
+            ...(thread ? { thread: true as const } : {}),
+          }
     } catch {
       return null
     }
   }
-  const thread = route.path.match(/^(\/s\/[^/]+\/\d+\/)t\/(\d+)\/?$/)
+  const thread = route.path.match(/^(\/(?:s\/[^/]+\/\d+|dm\/\d+)\/)t\/(\d+)\/?$/)
   if (thread) {
     const place = parsePath(thread[1])
     const root = Number(thread[2])
-    return place?.kind === 'channel' && safeView(place) && positive(root)
+    return (place?.kind === 'channel' || place?.kind === 'dm') && safeView(place) && positive(root)
       ? { kind: 'thread', place, root }
       : null
   }

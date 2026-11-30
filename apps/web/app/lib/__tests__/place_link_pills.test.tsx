@@ -124,6 +124,11 @@ test('a viewing peer must hold the named event in its own joined room and visibl
   expect(peerPlaceLabel(state, link, null)).toBeNull()
   expect(peerPlaceLabel(state, link, { ...held, room: 'other' })).toBeNull()
   expect(peerPlaceLabel(state, link, { ...held, ch: 'secret' })).toBeNull()
+  const thread = { ...link, thread: true } as const
+  const root = { ...held, threadTitle: 'Retreat' }
+  expect(peerPlaceLabel(state, thread, held, true)).toBeNull()
+  expect(peerPlaceLabel(state, thread, root)?.thread).toBeUndefined()
+  expect(peerPlaceLabel(state, thread, root, true)?.thread).toBe('Retreat')
   expect(peerPlaceLabel(state, link, held)).toMatchObject({
     names: { server: { name: 'Workshop' }, channel: { name: 'drafts' } },
     sensitive: true,
@@ -162,4 +167,10 @@ test('a thread rooted at a forward does not use the quoted text as its name', ()
   expect(hostedPlaceLabel({ kind: 'thread', place, root: 23 }, copy).thread).toBe(
     'Forwarded message'
   )
+  const dm = { kind: 'dm', dmId: 9 } as const
+  const location = { ...found, room: { kind: 'dm', dm_id: 9, username: 'lee' } as const }
+  expect(hostedPlaceLabel({ kind: 'thread', place: dm, root: 23 }, location)).toMatchObject({
+    dm: 'lee',
+    thread: 'Read on Sunday',
+  })
 })

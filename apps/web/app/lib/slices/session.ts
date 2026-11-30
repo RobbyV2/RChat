@@ -1366,17 +1366,13 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         'replace',
         () => !ended(),
         target.place,
-        target.thread
+        linked?.kind === 'thread' ? 'root' : target.thread
       ).catch((e: unknown) => {
         if (!ended()) fail(e)
         return true
       })
       if (ended()) return
       if (!opened) toast("You can't open this message")
-      else if (linked?.kind === 'thread') {
-        const root = get().messages['c' + linked.place.channelId]?.find(m => m.id === linked.root)
-        if (root) await get().openThread(root)
-      }
       const now = get().view
       return now ? syncUrl(now, 'replace') : fallback()
     }
@@ -1580,7 +1576,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     )
       return
     const root = (get().messages[`c${channelId}`] ?? []).find(m => m.id === threadRootId)
-    if (root) await get().openThread(root, id)
+    if (root) await get().openThread(root, threadRootId === id ? undefined : id)
   }
 
   // A DM message, or a reply in one of its threads: the DM at it (or at the thread's root), then
@@ -1603,7 +1599,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     if (threadRootId === null || mark !== sessionMark() || now?.kind !== 'dm' || now.dmId !== dmId)
       return
     const root = (get().messages[`d${dmId}`] ?? []).find(m => m.id === threadRootId)
-    if (root) await get().openThread(root, id)
+    if (root) await get().openThread(root, threadRootId === id ? undefined : id)
   }
 
   // Drops the timers, queues and caches of the signed-in session.

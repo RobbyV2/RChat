@@ -9,6 +9,7 @@ import {
   placeLinkPath,
   placeShareUrl,
   privatePeerPath,
+  type PlaceTarget,
 } from '../message_links'
 
 const at = (
@@ -32,6 +33,10 @@ describe('messageLinkUrl', () => {
       'https://chat.example/s/rchat/4/t/88/90/'
     )
     expect(messageLinkUrl(at({ dm_id: 3 }), null, origin)).toBe('https://chat.example/dm/3/90/')
+    const reply = { kind: 'message', place: { kind: 'dm', dmId: 3 }, thread: 85, id: 90 } as const
+    const replyLink = messageLinkUrl(at({ dm_id: 3, thread_root_id: 85 }), null, origin)
+    expect(replyLink).toBe(origin + '/dm/3/t/85/90/')
+    expect(parseMessageLink(replyLink!, [origin])).toEqual(reply)
   })
 
   test('no link without a known place', () => {
@@ -185,4 +190,26 @@ test('copied peer room, channel and event travel in the private fragment across 
     '/@jo@chat.example' + url.pathname + url.hash
   )
   expect(privatePeerPath('/s/project/3/')).toBeNull()
+})
+
+test('thread links address the root in their specific conversation', () => {
+  const root = 'A'.repeat(43)
+  const room = 'B'.repeat(42) + 'A'
+  const destinations: [PlaceTarget, string][] = [
+    [{ kind: 'thread', place: { kind: 'dm', dmId: 11 }, root: 19 }, '/dm/11/t/19/'],
+    [
+      { kind: 'peer', room, ch: 'talk', event: root, thread: true },
+      '/p/#/' + room + '/talk/t/' + root + '/',
+    ],
+    [
+      { kind: 'peer', room, ch: null, event: root, thread: true },
+      '/p/#/' + room + '/@dm/t/' + root + '/',
+    ],
+    [{ kind: 'peer', room, ch: '@dm', event: root }, '/p/#/' + room + '/%40dm/' + root + '/'],
+  ]
+  for (const [destination, suffix] of destinations) {
+    const link = placeShareUrl(origin, destination)
+    expect(link).toBe(origin + suffix)
+    expect(parsePlaceLink(link, [origin])).toEqual(destination)
+  }
 })

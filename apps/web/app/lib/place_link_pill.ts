@@ -20,7 +20,11 @@ export type PeerLink = Extract<PlaceTarget, { kind: 'peer' }>
 export function hostedPlaceLabel(place: PlaceTarget, found: PlaceLocation): PlaceLabel {
   const { room, message } = found
   const time = message ? { sent: message.created_at } : {}
-  if (room.kind === 'dm') return { dm: room.username, sensitive: false, ...time }
+  const title =
+    place.kind === 'thread' && message
+      ? { thread: message.forwarded ? 'Forwarded message' : message.content || 'Thread' }
+      : {}
+  if (room.kind === 'dm') return { dm: room.username, sensitive: false, ...time, ...title }
   const server = room.server
   const channel = room.kind === 'channel' ? { id: room.channel_id, name: room.channel_name } : null
   return {
@@ -28,9 +32,7 @@ export function hostedPlaceLabel(place: PlaceTarget, found: PlaceLocation): Plac
     picture: server,
     sensitive: room.kind === 'channel' && room.sensitive,
     ...time,
-    ...(place.kind === 'thread' && message
-      ? { thread: message.forwarded ? 'Forwarded message' : message.content || 'Thread' }
-      : {}),
+    ...title,
   }
 }
 
@@ -41,7 +43,8 @@ type PeerState = Pick<P2pState, 'rooms' | 'servers' | 'contacts' | 'loading'>
 export function peerPlaceLabel(
   state: PeerState,
   place: PeerLink,
-  held: HeldOriginal | null | undefined
+  held: HeldOriginal | null | undefined,
+  revealThread = false
 ): PlaceLabel | null | undefined {
   const room = state.servers[place.room]
   if (state.loading || room?.awaitingAcl) return undefined
@@ -52,10 +55,12 @@ export function peerPlaceLabel(
   if (place.ch !== null && !ch) return null
   if (place.event && held === undefined) return undefined
   if (place.event && (!held || held.room !== place.room || held.ch !== place.ch)) return null
+  if (place.thread && held?.threadTitle === undefined) return null
+  const heading = place.thread && revealThread ? { thread: held?.threadTitle || 'Thread' } : {}
   const time = held?.ts.length ? { sent: Math.floor(held.ts[0] / 1000) } : {}
   if (dm) {
     const contact = state.contacts.find(c => c.ik === dm.peer)
-    return { dm: contact ? displayName(contact) : 'Contact', sensitive: false, ...time }
+    return { dm: contact ? displayName(contact) : 'Contact', sensitive: false, ...time, ...heading }
   }
   const names = p2pNames(state.servers)({
     kind: 'room',
@@ -64,6 +69,6 @@ export function peerPlaceLabel(
     ev: place.event ?? '',
   })
   return names
-    ? { names, peerPicture: room.about.pic, sensitive: ch?.sensitive === true, ...time }
+    ? { names, peerPicture: room.about.pic, sensitive: ch?.sensitive === true, ...time, ...heading }
     : null
 }

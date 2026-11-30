@@ -160,6 +160,8 @@ export const p2pCarried = (f: FwdPlace): Carried | null =>
 // files. For an original that is itself a copy whose own original vouches for it: what that copy
 // says, the first original's author and its files.
 export interface HeldOriginal {
+  // The first line of a top-level message for a readable thread link. Replies have no title.
+  threadTitle?: string
   room: string
   ch: string | null
   sender: string

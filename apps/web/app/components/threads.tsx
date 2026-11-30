@@ -98,8 +98,16 @@ function ThreadEntry({
   const { access, target } = useForwardAccess(m, { server: server ?? undefined, active: !peer })
   const line = rootLine(m, row.files)
   const closed = !!m.forward && !peer && access !== 'open'
+  const home =
+    m.dm_id !== null
+      ? { kind: 'dm' as const, dmId: m.dm_id }
+      : server && m.channel_id !== null
+        ? { kind: 'channel' as const, server, channelId: m.channel_id }
+        : null
+  const place =
+    row.place ?? (!peer && home ? { kind: 'thread' as const, place: home, root: m.id } : null)
   const menu = longPress((x, y) =>
-    openActionMenu(x, y, { kind: 'thread', open: onOpen, jump: onJump }, {}, acct)
+    openActionMenu(x, y, { kind: 'thread', place, open: onOpen, jump: onJump }, {}, acct)
   )
   return (
     <li>

@@ -706,7 +706,12 @@ export interface RChatState {
   // `showSource`: whether the copy names where the original is; omitted, the server decides.
   sendForward: (key: string, showSource?: boolean) => void
   openForward: (m: Message) => Promise<void>
-  openMessage: (id: number, nav?: Nav, place?: View, thread?: number | null) => Promise<void>
+  openMessage: (
+    id: number,
+    nav?: Nav,
+    place?: View,
+    thread?: number | null | 'root'
+  ) => Promise<void>
   resolveLinkCard: (id: number, place?: View) => void
   startEdit: (key: string, m: Message) => void
   setEditText: (text: string) => void

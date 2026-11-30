@@ -1281,11 +1281,17 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     nav: Nav,
     current: () => boolean,
     place?: View,
-    thread?: number | null
+    thread?: number | null | 'root'
   ) => {
     const loc = await locateMessage(id)
     if (!current()) return true
-    if (!loc || (thread !== undefined && thread !== loc.thread_root_id)) return false
+    if (!loc) return false
+    // A link to a thread names its top-level root. Older DM reply links omitted that root.
+    const openRoot = thread === 'root'
+    const expected = openRoot ? null : thread
+    const implicitDmRoot = place?.kind === 'dm' && thread === null
+    if (expected !== undefined && !implicitDmRoot && expected !== loc.thread_root_id) return false
+    const root = openRoot ? id : loc.thread_root_id
     if (place?.kind === 'dm' && loc.dm_id !== place.dmId) return false
     if (
       place?.kind === 'channel' &&
@@ -1294,7 +1300,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return false
     const switching = client.noticePending(acct)
     if (loc.dm_id !== null) {
-      await openDmAt(loc.dm_id, loc.thread_root_id, id, nav, switching)
+      await openDmAt(loc.dm_id, root, id, nav, switching)
       return true
     }
     const { server, channel_id } = loc
@@ -1304,7 +1310,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       persistGuestServers([...guestServers, server])
       home.ws.subscribe([server])
     }
-    await openChannelAt(server, channel_id, loc.thread_root_id, id, nav, switching)
+    await openChannelAt(server, channel_id, root, id, nav, switching)
     return true
   }
 

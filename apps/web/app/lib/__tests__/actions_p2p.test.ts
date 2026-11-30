@@ -19,6 +19,7 @@ import {
   Forward,
   Hash,
   IdCard,
+  Link,
   LockOpen,
   LogOut,
   MessageSquareText,
@@ -351,6 +352,7 @@ describe("a P2P server's menu (rail tile and header)", () => {
       ['Notification settings', false, null],
       ['Server Settings', false, Settings],
       ['Edit Server Profile', false, IdCard],
+      ['Copy Server Link', false, Link],
       ['Copy Server ID', false, null],
       ['Leave Server', true, LogOut],
     ])
@@ -372,6 +374,7 @@ describe("a P2P server's menu (rail tile and header)", () => {
       'Edit Server Profile',
       'Create Category',
       'Create Separator',
+      'Copy Server Link',
       'Copy Server ID',
       'Leave Server',
     ])
@@ -388,6 +391,7 @@ describe("a P2P server's menu (rail tile and header)", () => {
       'Notification settings',
       'Server Settings',
       'Edit Server Profile',
+      'Copy Server Link',
       'Copy Server ID',
       'Remove from folder',
       'Leave Server',
@@ -479,6 +483,7 @@ describe("a P2P channel's menu", () => {
       'Mark as read',
       'Mute Channel',
       'Notification settings',
+      'Copy Channel Link',
       'Copy Channel ID',
     ])
     expect([list[0].disabled, list[2].subtitle]).toEqual([true, 'Server default (Only @mentions)'])
@@ -496,6 +501,7 @@ describe("a P2P channel's menu", () => {
       'Permissions',
       'Channel features',
       'Delete Channel',
+      'Copy Channel Link',
       'Copy Channel ID',
     ])
     expect(row(t, 'Delete Channel')?.danger).toBe(true)
@@ -535,13 +541,18 @@ describe("a P2P channel's menu", () => {
     state()
     const v = server({ perms: P.ManageChannels })
     const t = onChannel(v, VOICE)
-    expect(labels(onChannel(server(), VOICE))).toEqual(['Join Voice', 'Copy Channel ID'])
+    expect(labels(onChannel(server(), VOICE))).toEqual([
+      'Join Voice',
+      'Copy Channel Link',
+      'Copy Channel ID',
+    ])
     expect(labels(t)).toEqual([
       'Join Voice',
       'Edit Channel',
       'Permissions',
       'Channel features',
       'Delete Channel',
+      'Copy Channel Link',
       'Copy Channel ID',
     ])
     expect(row(t, 'Join Voice')?.icon).toBe(Volume2)
@@ -1046,6 +1057,30 @@ const chatState = () => {
   })
 }
 
+test('copying peer menu links keeps the selected row and private identifiers in the fragment', async () => {
+  chatState()
+  const room = 'A'.repeat(43),
+    event = 'B'.repeat(42) + 'A'
+  const peerRoom = server({ id: room })
+  const channel = { ...TEXT, id: 'two words' }
+  const message = onMessage(msg({ id: event }))
+  if (message.kind !== 'p2p_message') throw new Error('missing message')
+  message.chat = { ...message.chat, place: { room, ch: channel.id } }
+  const origin = ctxFor(useStore.getState(), message, 'menu').acct.shareOrigin
+  for (const [target, label, end] of [
+    [onServer(peerRoom), 'Copy Server Link', ''],
+    [onChannel(peerRoom, channel), 'Copy Channel Link', 'two%20words/'],
+    [message, 'Copy Message Link', 'two%20words/' + event + '/'],
+  ] as const) {
+    const calls = await run(row(target, label))
+    expect(calls.find(([kind]) => kind === 'copy')).toEqual([
+      'copy',
+      origin + '/p/#/' + room + '/' + end,
+    ])
+  }
+  expect(row(onMessage(msg({ id: 'pending' })), 'Copy Message Link')).toBeUndefined()
+})
+
 const att = (h: string, name: string): Attachment => ({
   h,
   size: 10,
@@ -1373,7 +1408,8 @@ test('P2P chat rows stay out of the palette', () => {
     .map(a => a.id)
     .filter(id => /^p2p_(message|pin|call|badge)_/.test(id))
   expect(added).toContain('p2p_message_previews')
-  expect(added.length).toBe(22)
+  expect(added).toContain('p2p_message_copy_link')
+  expect(added.length).toBe(23)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

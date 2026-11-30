@@ -121,9 +121,13 @@ function ResolvedPlaces({
           ? rooms?.[target.room]
           : joined && room.channels.some(c => c.id === target.ch)
       )
-        void app.locateEvent(target.event)
+        void app.locateEvent(
+          target.event,
+          !!target.thread &&
+            (!target.ch || app.peerVisible(app.useP2p.getState(), target.room, target.ch))
+        )
     }
-  }, [app, peer, rooms, servers, loading])
+  }, [app, peer, rooms, servers, loading, consent])
   const resolved = useMemo(
     () =>
       links.map(link => {
@@ -134,7 +138,12 @@ function ResolvedPlaces({
             link,
             label:
               app && state
-                ? peerPlaceLabel(state, target, target.event ? app.eventPlace(target.event) : null)
+                ? peerPlaceLabel(
+                    state,
+                    target,
+                    target.event ? app.eventPlace(target.event) : null,
+                    !target.ch || app.peerVisible(app.useP2p.getState(), target.room, target.ch)
+                  )
                 : null,
           }
         }
@@ -169,11 +178,13 @@ export function usePlaceAnswer(target: PlaceTarget) {
 
 const kindOf = (target: PlaceTarget) =>
   target.kind === 'peer'
-    ? target.event
-      ? 'message'
-      : target.ch
-        ? 'channel'
-        : 'server'
+    ? target.thread
+      ? 'thread'
+      : target.event
+        ? 'message'
+        : target.ch
+          ? 'channel'
+          : 'server'
     : target.kind
 const icons = {
   message: MessageCircle,

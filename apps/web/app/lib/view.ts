@@ -145,13 +145,13 @@ const parseMessage = (pathname: string): MessageTarget | null => {
       return null
     }
   }
-  const dm = pathname.match(/^\/dm\/(\d+)\/(\d+)\/?$/)
+  const dm = pathname.match(/^\/dm\/(\d+)\/(?:t\/(\d+)\/)?(\d+)\/?$/)
   return dm
     ? {
         kind: 'message',
         place: { kind: 'dm', dmId: Number(dm[1]) },
-        thread: null,
-        id: Number(dm[2]),
+        thread: dm[2] === undefined ? null : Number(dm[2]),
+        id: Number(dm[3]),
       }
     : null
 }

@@ -42767,6 +42767,34 @@
           },
           {
             "type": "object",
+            "description": "A thread rooted in a direct conversation.",
+            "required": [
+              "dm_id",
+              "root",
+              "kind"
+            ],
+            "properties": {
+              "dm_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Numeric direct conversation id."
+              },
+              "kind": {
+                "type": "string",
+                "description": "Kind of hosted destination in the URL.",
+                "enum": [
+                  "dm_thread"
+                ]
+              },
+              "root": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Message that started the thread."
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "A message in the named room and, for a reply, in the indicated thread.",
             "required": [
               "place",

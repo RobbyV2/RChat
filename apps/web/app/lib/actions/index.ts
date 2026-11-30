@@ -2,6 +2,7 @@ import { client } from '../client/client'
 import { adminActions } from './admin'
 import { cardActions } from './cards'
 import { channelActions } from './channel'
+import { placeLinkActions } from './place_links'
 import { ctxFor } from './ctx'
 import { dmActions, dmListActions } from './dm'
 import { fileActions } from './file'
@@ -54,6 +55,7 @@ export const registerAppActions = () => {
     serverActions,
     roleActions,
     channelActions,
+    placeLinkActions,
     cardActions,
     voiceActions,
     guestVoiceMenuActions,

@@ -1553,6 +1553,10 @@ export type PlaceAddress = {
   server: string
   show_sensitive?: boolean
 } & { dm_id?: never; id?: never; place?: never; thread_root_id?: never } | {
+  dm_id: number
+  kind: 'dm_thread'
+  root: number
+} & { channel_id?: never; id?: never; place?: never; server?: never; show_sensitive?: never; thread_root_id?: never } | {
   id: number
   kind: 'message'
   place: LinkRoom
@@ -3947,7 +3951,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PhraseRemoved: ref((): Schema<PhraseRemoved> => obj({ removed: bool }) as Schema<PhraseRemoved>),
   Ping: ref((): Schema<Ping> => obj({ actor: ref(() => decode.UserRef), created_at: int(), emoji: orNull(str()), excerpt: str(), id: int(), kind: ref(() => decode.PingKind), message_id: int(), scope: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<Ping>),
   PingKind: ref((): Schema<PingKind> => choice('mention', 'reply', 'reaction', 'friend_request', 'friend_accept') as Schema<PingKind>),
-  PlaceAddress: ref((): Schema<PlaceAddress> => union(obj({ kind: choice('server'), server: str() }), obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') }), obj({ channel_id: int(), kind: choice('thread'), root: int(), server: str(), show_sensitive: opt(bool) }), obj({ id: int(), kind: choice('message'), place: ref(() => decode.LinkRoom), show_sensitive: opt(bool), thread_root_id: opt(nullable(int())) })) as Schema<PlaceAddress>),
+  PlaceAddress: ref((): Schema<PlaceAddress> => union(obj({ kind: choice('server'), server: str() }), obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') }), obj({ channel_id: int(), kind: choice('thread'), root: int(), server: str(), show_sensitive: opt(bool) }), obj({ dm_id: int(), kind: choice('dm_thread'), root: int() }), obj({ id: int(), kind: choice('message'), place: ref(() => decode.LinkRoom), show_sensitive: opt(bool), thread_root_id: opt(nullable(int())) })) as Schema<PlaceAddress>),
   PlaceFeatures: ref((): Schema<PlaceFeatures> => obj({ features: arr(ref(() => decode.FeatureChoice)) }) as Schema<PlaceFeatures>),
   PlaceLocation: ref((): Schema<PlaceLocation> => obj({ message: orNull(ref(() => decode.MessageLocation)), room: ref(() => decode.LocatedRoom) }) as Schema<PlaceLocation>),
   Poll: ref((): Schema<Poll> => obj({ allow_add: bool, allow_change: bool, anonymous: bool, closed: bool, closes_at: orNull(int()), kind: ref(() => decode.PollKind), max_choices: int(), min_choices: int(), mine: orNull(arr(int())), options: arr(ref(() => decode.PollOption)), question: str(), results: orNull(ref(() => decode.PollResults)), scale: orNull(int()), show_results: ref(() => decode.ShowResults), snapshot: opt(bool), voters: int() }) as Schema<Poll>),

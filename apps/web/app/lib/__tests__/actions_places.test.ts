@@ -241,6 +241,7 @@ test('server icon, member', () => {
     'Notification settings',
     'App previews',
     'Copy Server Link',
+    'Copy Invite Link',
     'Copy Server ID',
     'Leave Server',
   ])
@@ -261,6 +262,7 @@ test('server icon: a channel manager, inside a folder, and the rchat server', ()
     'Create separator',
     'App previews',
     'Copy Server Link',
+    'Copy Invite Link',
     'Copy Server ID',
     'Remove from folder',
     'Leave Server',
@@ -270,6 +272,7 @@ test('server icon: a channel manager, inside a folder, and the rchat server', ()
     'Mark as read',
     'Mute Server',
     'Notification settings',
+    'Copy Server Link',
     'Copy Server ID',
   ])
 })
@@ -280,12 +283,13 @@ test('server icon while signed out, and the previewed server', () => {
     'Mute Server',
     'Notification settings',
     'Copy Server Link',
+    'Copy Invite Link',
     'Copy Server ID',
     'Leave Server',
   ])
   railState()
   useStore.setState({ view: { kind: 'channel', server: 'p', channelId: 9 } })
-  expect(labels(serverAt('p'))).toEqual(['Join Server', 'Copy Server ID'])
+  expect(labels(serverAt('p'))).toEqual(['Join Server', 'Copy Server Link', 'Copy Server ID'])
 })
 
 test('each server row item runs its store action', async () => {
@@ -315,7 +319,8 @@ test('each server row item runs its store action', async () => {
     ['Create category', [['openDialog', { kind: 'category', server: 's' }]]],
     ['Create separator', [['openDialog', { kind: 'separator', server: 's', category: null }]]],
     ['App previews', [['openDialog', { kind: 'app_preview', server: 's' }]]],
-    ['Copy Server Link', [['copy', 'https://chat.test/i/garden/']]],
+    ['Copy Server Link', [['copy', 'https://chat.test/s/s/']]],
+    ['Copy Invite Link', [['copy', 'https://chat.test/i/garden/']]],
     ['Copy Server ID', [['copy', 's']]],
     ['Remove from folder', [['moveServer', 's', 4]]],
     [
@@ -330,6 +335,7 @@ test('each server row item runs its store action', async () => {
   useStore.setState({ view: { kind: 'channel', server: 'p', channelId: 9 } })
   expect(await effects(items(serverAt('p')))).toEqual([
     ['Join Server', [['joinPreview', 'p']]],
+    ['Copy Server Link', [['copy', 'https://chat.test/s/p/']]],
     ['Copy Server ID', [['copy', 'p']]],
   ])
 })
@@ -451,10 +457,15 @@ test('a text and a voice channel, as a member and as a manager', () => {
     ['Mute Channel', false],
     ['Notification settings', false],
     ['Mark sensitive on this device', false],
+    ['Copy Channel Link', false],
     ['Copy Channel ID', false],
   ])
   expect(row(channelAt(random), 'Mark as read')?.disabled).toBe(true)
-  expect(labels(channelAt(talk))).toEqual(['Mark sensitive on this device', 'Copy Channel ID'])
+  expect(labels(channelAt(talk))).toEqual([
+    'Mark sensitive on this device',
+    'Copy Channel Link',
+    'Copy Channel ID',
+  ])
   railState({ perms: Perm.ManageChannels })
   expect(labels(channelAt(general))).toEqual([
     'Mark as read',
@@ -463,6 +474,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
     'Mark sensitive on this device',
     'Mark sensitive for everyone',
     'Enable text only',
+    'Copy Channel Link',
     'Copy Channel ID',
     'Rename Channel',
     'Permissions',
@@ -472,6 +484,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
   expect(labels(channelAt(talk))).toEqual([
     'Mark sensitive on this device',
     'Mark sensitive for everyone',
+    'Copy Channel Link',
     'Copy Channel ID',
     'Rename Channel',
     'Permissions',
@@ -487,6 +500,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
     'Mute Channel',
     'Notification settings',
     'Mark sensitive on this device',
+    'Copy Channel Link',
     'Copy Channel ID',
   ])
 })
@@ -499,6 +513,7 @@ test('channel rows: mark read, copy, rename and delete', async () => {
     ['Mark sensitive on this device', [['goHome']]],
     ['Mark sensitive for everyone', [['setChannelSensitive', 's', 1, true]]],
     ['Enable text only', [['setChannelTextOnly', 's', 1, true]]],
+    ['Copy Channel Link', [['copy', 'https://chat.test/s/s/1/']]],
     ['Copy Channel ID', [['copy', '1']]],
     ['Rename Channel', []],
     ['Permissions', [['openDialog', { kind: 'perms', server: 's', channel: 1 }]]],
@@ -549,6 +564,7 @@ test('a channel row acts on its own channel, not the open one', async () => {
     ['Mark sensitive on this device', []],
     ['Mark sensitive for everyone', [['setChannelSensitive', 's', 2, true]]],
     ['Enable text only', [['setChannelTextOnly', 's', 2, true]]],
+    ['Copy Channel Link', [['copy', 'https://chat.test/s/s/2/']]],
     ['Copy Channel ID', [['copy', '2']]],
     ['Rename Channel', []],
     ['Permissions', [['openDialog', { kind: 'perms', server: 's', channel: 2 }]]],
@@ -803,6 +819,28 @@ test('menu-only rows stay out of the palette', () => {
   ]
   expect(ids.filter(id => menuOnly.some(m => id === m || id.startsWith(`${m}_`)))).toEqual([])
   for (const id of menuOnly) expect([id, actionById(id)?.id]).toEqual([id, id])
+})
+
+test('private server and thread links copy their place without requesting an invite', async () => {
+  railState()
+  useStore.setState(s => ({ servers: { s: { ...s.servers.s, join_mode: 'closed' } } }))
+  const server = serverAt('s')
+  expect(labels(server)).not.toContain('Copy Invite Link')
+  const thread = {
+    kind: 'thread',
+    place: { kind: 'thread', place: { kind: 'dm', dmId: 21 }, root: 41 },
+    open() {},
+    jump() {},
+  } as const
+  const commands = paletteCommands(paletteCtx(useStore.getState()))
+  for (const title of ['Copy Server Link', 'Copy Channel Link'])
+    expect(commands.filter(r => r.title === title)).toHaveLength(1)
+  expect(
+    await effects([row(server, 'Copy Server Link')!, row(thread, 'Copy Thread Link')!])
+  ).toEqual([
+    ['Copy Server Link', [['copy', 'https://chat.test/s/s/']]],
+    ['Copy Thread Link', [['copy', 'https://chat.test/dm/21/t/41/']]],
+  ])
 })
 
 test('your server profile opens from the server icon while the server shows profiles', async () => {

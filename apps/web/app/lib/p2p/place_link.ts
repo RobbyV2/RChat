@@ -26,13 +26,25 @@ export async function openPeerPlace(app: P2pApp, target: PeerLink, current = () 
       })
       const stop = time().after(5000, done)
     })
-  if (!current() || !peerPlaceLabel(app.useP2p.getState(), { ...target, event: null }, null))
-    return false
-  const held = target.event ? await app.locateEvent(target.event) : null
+  const room = { kind: target.kind, room: target.room, ch: target.ch, event: null }
+  if (!current() || !peerPlaceLabel(app.useP2p.getState(), room, null)) return false
+  const held = target.event
+    ? await app.locateEvent(
+        target.event,
+        !!target.thread &&
+          (!target.ch || app.peerVisible(app.useP2p.getState(), target.room, target.ch))
+      )
+    : null
   const state = app.useP2p.getState()
   if (!current() || !peerPlaceLabel(state, target, held)) return false
-  if (target.event) await app.p2pOpenAt(target.room, target.ch, target.event)
-  else if (state.rooms[target.room]) await app.p2pDm.openDm(state.rooms[target.room].peer)
+  if (target.event) {
+    await app.p2pOpenAt(target.room, target.ch, target.event)
+    if (target.thread) {
+      const chat = app.useP2p.getState().chat
+      if (!current() || chat?.room !== target.room || (chat.ch ?? null) !== target.ch) return false
+      await app.p2pThread.open(target.event)
+    }
+  } else if (state.rooms[target.room]) await app.p2pDm.openDm(state.rooms[target.room].peer)
   else return app.p2pServer.open(target.room, target.ch, current)
   return true
 }

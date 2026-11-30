@@ -15,6 +15,8 @@ export const repliesText = (n: number) => `${n} ${n === 1 ? 'reply' : 'replies'}
 // A thread as the list shows it: its root (`files`: it carries files), its replies, when the
 // newest one came (Unix seconds) and whether it has unread pings.
 export interface ThreadRow {
+  // A peer thread carries its root event and its own room in the viewer's local store.
+  place?: import('./message_links').PlaceTarget
   key: string
   root: Message
   files: boolean

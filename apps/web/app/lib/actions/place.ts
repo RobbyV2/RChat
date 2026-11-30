@@ -42,7 +42,7 @@ import {
 } from '../notify'
 import { openPollFromPalette } from '../palette_store'
 import { askEmbed } from '../place/embed_ask'
-import { copyText } from '../clipboard'
+import { copyPlaceLink, openConversationLink } from './place_links'
 import { pollTargetSwitches, type PollTarget } from '../polls_store'
 import { dayEndTs } from '../search'
 import { Ended } from '../slices/ctx'
@@ -57,7 +57,7 @@ import {
 } from '../store'
 import type { RChatState } from '../store_types'
 import { Perm, hasPerm } from '../types'
-import { viewKey, viewPath } from '../view'
+import { viewKey } from '../view'
 import { signedIn, username, usernameStep } from './global'
 import { muteStep, muteUntil } from './notify'
 import { railServer } from './server'
@@ -355,13 +355,21 @@ export const placeActions: Action[] = [
   {
     id: 'copy_link_here',
     title: 'Copy link',
-    label: ctx => labelWith`Copy link to ${what(ctx)}`,
+    label: ctx => {
+      const place = openConversationLink(ctx)
+      return unnamed(
+        place?.kind === 'dm' || (place?.kind === 'peer' && !place.ch)
+          ? 'Copy DM Link'
+          : 'Copy Channel Link'
+      )
+    },
     scope: 'channel',
     icon: Link,
     keywords: ['share', 'url'],
-    available: ({ s }) => s.view !== null,
-    run: ({ acct, s }) => {
-      if (s.view) void copyText(`${acct.shareOrigin}${viewPath(s.view)}`, 'Link copied', acct)
+    available: ctx => openConversationLink(ctx) !== null,
+    run: ctx => {
+      const place = openConversationLink(ctx)
+      if (place) void copyPlaceLink(ctx, place)
     },
   },
   {

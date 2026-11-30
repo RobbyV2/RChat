@@ -48,6 +48,7 @@ export type MemberWhere =
 // What a P2P message list knows beside its rows' flags: where replies and edits go, the contact
 // a forward skips, and a sender's own profile name.
 export interface ChatFacts {
+  place?: { room: string; ch: string | null }
   draftKey: string
   forwardSkip: string | null
   ownName(ik: string): string
@@ -114,7 +115,12 @@ export type Target =
   // An inbox row, with its panel's open and mark-read.
   | { kind: 'inbox'; entry: InboxEntry; open(): void; read(): void }
   // A row of a Threads list: open the thread, or jump to its root in the conversation.
-  | { kind: 'thread'; open(): void; jump(): void }
+  | {
+      kind: 'thread'
+      place?: import('../message_links').PlaceTarget | null
+      open(): void
+      jump(): void
+    }
   // A Home card: `read`, what marking it read would mark now.
   | {
       kind: 'card'

@@ -150,21 +150,8 @@ async function openTarget(owner: AccountSession, target: InstanceTarget) {
         state.setError("You don't have access to this")
         return false
       }
-      if (linked?.kind === 'thread') {
-        const mark = owner.lifetime.sessionMark()
-        await state.openMessage(linked.root, 'push', linked.place, null)
-        const now = owner.store.getState()
-        if (
-          mark !== owner.lifetime.sessionMark() ||
-          now.view?.kind !== 'channel' ||
-          now.view.server !== linked.place.server ||
-          now.view.channelId !== linked.place.channelId
-        )
-          return false
-        const root = now.messages['c' + linked.place.channelId]?.find(m => m.id === linked.root)
-        if (root) await now.openThread(root)
-        return !!root
-      }
+      if (linked?.kind === 'thread')
+        return state.openMessage(linked.root, 'push', linked.place, 'root')
       switch (route?.kind) {
         case 'message':
           return state.openMessage(route.id, 'push', route.place, route.thread)

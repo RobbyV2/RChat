@@ -23,6 +23,8 @@ export function addressOf(place: Hosted, showSensitive: boolean): PlaceAddress {
     case 'dm':
       return roomOf(place)
     case 'thread':
+      if (place.place.kind === 'dm')
+        return { kind: 'dm_thread', dm_id: place.place.dmId, root: place.root }
       return {
         kind: 'thread',
         server: place.place.server,

@@ -451,7 +451,7 @@ const LOOKS = [
   ['select', 'Select messages', 'commands', 'SquareCheck', '', 'Mod+Shift+S', ''],
   ['pins', 'Show pinned messages', 'commands', 'Pin', '', '', ''],
   ['open_threads', 'Show threads', 'commands', 'MessagesSquare', '', '', ''],
-  ['copy_link_here', 'Copy link to #general', 'commands', 'Link', '', '', ''],
+  ['copy_link_here', 'Copy Channel Link', 'commands', 'Link', '', '', ''],
   ['search_channel', 'Search messages on the server', 'commands', 'Search', '', '', ''],
   ['jump_date', 'Jump to date', 'commands', 'FileClock', '', '', ''],
   ['mute_here', 'Mute #general', 'commands', 'BellOff', '', '', ''],
@@ -526,12 +526,13 @@ const LOOKS = [
   ['settings_palette', 'Settings: Command palette', 'settings', 'Command', '', '', ''],
   ['settings_information', 'Settings: About and help', 'settings', 'Keyboard', '', '', ''],
   ['apps.preview', 'App previews', 'commands', '', '', '', ''],
+  ['server_copy_link', 'Copy Server Link', 'commands', 'Link', '', '', ''],
   ['scheduled_open', 'Scheduled messages', 'navigation', 'CalendarClock', '', '', ''],
 ]
 const OTHER_LOOKS: Record<string, string[][]> = {
   dmState: [
     ['mark_read_here', 'Mark this DM as read', 'commands', 'Check', '', '', ''],
-    ['copy_link_here', 'Copy link to this DM', 'commands', 'Link', '', '', ''],
+    ['copy_link_here', 'Copy DM Link', 'commands', 'Link', '', '', ''],
     ['mute_here', 'Mute this DM', 'commands', 'BellOff', '', '', ''],
     ['level_here', 'Notification level for this DM', 'commands', 'Bell', '', '', ''],
     ['call', 'Call Bobby', 'commands', 'Phone', '', '', 'name'],
@@ -561,7 +562,7 @@ const OTHER_LOOKS: Record<string, string[][]> = {
   ],
   unloadedState: [
     ['mark_read_here', 'Mark this conversation as read', 'commands', 'Check', '', '', ''],
-    ['copy_link_here', 'Copy link to this conversation', 'commands', 'Link', '', '', ''],
+    ['copy_link_here', 'Copy Channel Link', 'commands', 'Link', '', '', ''],
     ['mute_here', 'Mute this conversation', 'commands', 'BellOff', '', '', ''],
     ['level_here', 'Notification level for this conversation', 'commands', 'Bell', '', '', ''],
   ],
@@ -579,6 +580,8 @@ const OTHER_LOOKS: Record<string, string[][]> = {
 }
 const KEYWORDS: Record<string, string[]> = {
   scheduled_open: ['send later', 'schedule'],
+  server_copy_link: ['copy', 'place', 'link', 'url'],
+  thread_copy_link: ['copy', 'place', 'link', 'url'],
   unmute_here: ['notifications'],
   unmute_server: ['notifications'],
   inbox: ['notifications', 'mentions', 'pings'],
@@ -626,7 +629,7 @@ const ORDER: Record<string, string> = {
     'start_dm create_server add_instance join_server palette_help logout friends add_friends block',
     'accept_carol deny_carol unfriend_dave unblock_erin theme streamer avatars typing animations motion profanity',
     'spoilers appear_offline settings_settings settings_profile settings_general settings_notifications settings_privacy settings_sync settings_palette settings_information apps.preview',
-    'scheduled_open',
+    'server_copy_link scheduled_open',
   ].join(' '),
   dmState: [
     'home inbox mark_read_here jump_unread jump_present select pins open_threads copy_link_here',
@@ -648,6 +651,7 @@ const ORDER: Record<string, string> = {
     'jump_date mute_here level_here mark_server_read mute_server level_server switch_account manage_accounts add_instance join_server palette_help',
     'theme streamer avatars typing animations motion profanity spoilers settings_settings settings_profile settings_general settings_notifications settings_sync',
     'settings_palette settings_information',
+    'server_copy_link',
   ].join(' '),
   signedOutState: [
     'home switch_account manage_accounts add_instance join_server palette_help theme streamer avatars settings_settings settings_profile settings_general settings_notifications settings_sync',
@@ -660,7 +664,7 @@ const ORDER: Record<string, string> = {
     'create_server add_instance join_server palette_help logout friends add_friends block accept_carol',
     'deny_carol unfriend_dave unblock_erin theme streamer avatars typing animations animation_style motion profanity spoilers',
     'appear_offline settings_settings settings_profile settings_general settings_notifications settings_privacy settings_sync settings_palette settings_information',
-    'scheduled_open',
+    'server_copy_link scheduled_open',
   ].join(' '),
 }
 const RUNS: Record<string, Record<string, unknown[]>> = {
@@ -911,7 +915,9 @@ test('rows come in the pinned order in each state', () => {
   const without = (list: string[], ...drop: string[]) =>
     list.filter(id => !drop.includes(id)).join(' ')
   const mod = ['server_settings', 'audit_log', 'webhooks', 'timeout_member', 'untimeout_s_bob']
-  expect(order(threadState())).toBe(ORDER.channelState)
+  expect(order(threadState())).toBe(
+    ORDER.channelState.replace('server_copy_link', 'server_copy_link thread_copy_link')
+  )
   expect(order(voiceChannelState())).toBe(
     without(channel, 'open_threads', 'search_channel', 'jump_date', 'poll', 'embed')
   )

@@ -119,6 +119,7 @@ const peer = (place: P2pRoom | P2pDm): Threads => {
     open: () => p2pDm.openThreads(),
     close: () => p2pDm.closeThreads(),
     page: async (query, cursor) => {
+      const here = useP2p.getState().chat
       const me = useP2p.getState().me ?? ''
       const { user, name } = shownOf(place).get()
       const all = (await p2pThread.list()).map(t => ({
@@ -130,6 +131,17 @@ const peer = (place: P2pRoom | P2pDm): Threads => {
       const page = pageThreads(all, query, cursor)
       return {
         items: page.items.map(t => ({
+          ...(here?.room === place.room
+            ? {
+                place: {
+                  kind: 'peer' as const,
+                  room: place.room,
+                  ch: here.ch ?? null,
+                  event: t.id,
+                  thread: true as const,
+                },
+              }
+            : {}),
           key: t.id,
           root: asMessage(t.root, looseNumber(t.root), 0, user, me),
           files: (t.root.fwd?.att ?? t.root.att).length > 0,
