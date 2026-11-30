@@ -156,6 +156,29 @@ const SCENES: Record<string, Scene> = {
   drawer: async (page, s, f) => {
     if (!f.phone) return 'skip'
     await channel(page, s, f)
+    for (const [button, label] of [
+      ['Menu', 'Navigation'],
+      ['Members', 'Members'],
+    ]) {
+      const trigger = page
+        .getByRole('button', { name: button, exact: true })
+        .filter({ visible: true })
+        .first()
+      await trigger.click()
+      const panel = page.getByRole('dialog', { name: label, exact: true })
+      await panel.waitFor()
+      await page.keyboard.press('Shift+Tab')
+      const close = panel.getByRole('button', { name: 'Close', exact: true }).last()
+      if (!(await close.evaluate(el => el === document.activeElement)))
+        throw new Error(`${label} did not wrap focus backwards`)
+      await page.keyboard.press('Tab')
+      if (!(await panel.evaluate(el => el.contains(document.activeElement))))
+        throw new Error(`Tab escaped the ${label} drawer`)
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+      if (!(await trigger.evaluate(el => el === document.activeElement)))
+        throw new Error(`${label} did not return focus to its button`)
+    }
     await openMenu(page)
   },
   settings: settings(),

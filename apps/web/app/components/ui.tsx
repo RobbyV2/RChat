@@ -502,6 +502,100 @@ function usePlaced(root: RefObject<HTMLElement | null>, anchor: Anchor, on: bool
 const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+function keepTabInside(
+  panel: HTMLElement,
+  e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'preventDefault'>
+) {
+  if (e.key !== 'Tab') return
+  const stops = Array.from(panel.querySelectorAll<HTMLElement>(TABBABLE)).filter(
+    el =>
+      el.tabIndex >= 0 &&
+      el.getClientRects().length &&
+      !el.closest('[inert]') &&
+      getComputedStyle(el).visibility === 'visible'
+  )
+  const first = stops.at(0)
+  const last = stops.at(-1)
+  const now = document.activeElement
+  if (
+    !first ||
+    !last ||
+    now === panel ||
+    !panel.contains(now) ||
+    (e.shiftKey ? now === first : now === last)
+  ) {
+    e.preventDefault()
+    const next = (e.shiftKey ? last : first) ?? panel
+    next.focus({ preventScroll: true })
+  }
+}
+
+export type DrawerSide = 'left' | 'right'
+
+export function Drawer({
+  side,
+  label,
+  opener,
+  onClose,
+  children,
+}: {
+  side: DrawerSide
+  label: string
+  opener: HTMLElement | null
+  onClose: () => void
+  children: ReactNode
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const panel = root.current
+    if (!panel) return
+    const before = opener ?? document.activeElement
+    panel.focus({ preventScroll: true })
+    const tab = (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && !e.defaultPrevented && !layerAbove(panel)) keepTabInside(panel, e)
+    }
+    window.addEventListener('keydown', tab)
+    return () => {
+      window.removeEventListener('keydown', tab)
+      const now = document.activeElement
+      if (
+        before instanceof HTMLElement &&
+        before.isConnected &&
+        (panel.contains(now) || now === document.body)
+      )
+        before.focus({ preventScroll: true })
+    }
+  }, [opener])
+  useEscape(e => {
+    if (root.current && !layerAbove(root.current) && !e.defaultPrevented) {
+      e.preventDefault()
+      onClose()
+    }
+  }, 'page')
+  const slot = side === 'left' ? 'drawer' : 'panel'
+  const place =
+    side === 'left'
+      ? 'left-0 bg-surface-container-lowest safe-l-0'
+      : 'right-0 bg-surface-container-low safe-r-0'
+  return (
+    <Overlay layer="page" data-drawer={side} slot={slot} onClose={onClose}>
+      <div
+        ref={plays(slot, root)}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        className={`absolute inset-y-0 flex max-w-full shadow-elevation-3 outline-none ${place}`}
+      >
+        {children}
+        <div className="sr-only focus-within:not-sr-only focus-within:absolute focus-within:top-0 focus-within:right-0">
+          <CloseButton onClick={onClose} />
+        </div>
+      </div>
+    </Overlay>
+  )
+}
+
 const stop = (e: SyntheticEvent) => e.stopPropagation()
 
 const DRAG_CLOSE = 96
@@ -660,22 +754,6 @@ export function Anchored({
       panel.focus({ preventScroll: true })
   }, [shown])
 
-  const trap = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!sheet || e.key !== 'Tab') return
-    const all = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(TABBABLE))
-    const first = all[0]
-    const last = all[all.length - 1]
-    const now = document.activeElement
-    if (!first || !last) e.preventDefault()
-    else if (e.shiftKey && (now === first || now === e.currentTarget)) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && now === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
-
   const handle: DivAttrs | undefined = dragToClose
     ? {
         onTouchStart: e => {
@@ -730,7 +808,7 @@ export function Anchored({
       tabIndex={-1}
       aria-label={label}
       aria-labelledby={labelledBy}
-      onKeyDown={trap}
+      onKeyDown={sheet ? e => keepTabInside(e.currentTarget, e) : undefined}
       style={
         !sheet || !dragToClose
           ? undefined

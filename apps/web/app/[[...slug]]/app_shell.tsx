@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
 } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '../lib/store'
@@ -81,7 +82,8 @@ import { Banners } from '../components/banners'
 import { DrawerClose } from '../components/drawer'
 import { InvitePage } from '../components/invite_card'
 import { ConfigLinkPage } from '../components/config_sync'
-import { useEscape } from '../components/ui'
+import { Drawer, type DrawerSide } from '../components/ui'
+import { useMedia } from '../lib/use_media'
 import { Stack, Surface } from '../components/layout'
 import { ResizeSplit } from '../components/layout/resize_split'
 import { PANE_BOUNDS, paneVars, paneWidth, type Pane } from '../lib/pane_widths'
@@ -93,7 +95,6 @@ import { P2pThreadPanel } from '../components/p2p/p2p_thread'
 import { P2pSearchPanel } from '../components/p2p/p2p_search'
 import { VoiceKeys } from '../components/voice_input'
 import { callAct } from '../lib/voice_actions'
-import { plays, playsBehind } from '../lib/motion/play'
 
 function markEntry(account: AccountSession) {
   if (!client.ownsHistoryEntry(account)) return
@@ -427,17 +428,21 @@ function Chat() {
     s.server ? s.panel : s.home && s.chat && !s.chat.ch && s.panel === 'thread' ? s.panel : null
   )
   const p2pPanel = me !== null ? p2pPanelKind : null
-  const [leftOpen, setLeftOpen] = useState(false)
+  const [opened, setOpened] = useState<{ side: DrawerSide; opener: HTMLElement | null } | null>(
+    null
+  )
+  const drawer = opened?.side
+  const closeDrawer = useCallback(() => setOpened(null), [])
+  const narrow = useMedia('(width < 48rem)')
+  const singleColumnMembers = useMedia('(width < 64rem)')
   const { widths } = usePaneWidths()
-  const [rightOpen, setRightOpen] = useState(false)
-  const closeLeft = useCallback(() => setLeftOpen(false), [])
   // The member list of a P2P server on wide screens (on by default, like instance servers).
   const [p2pMembers, setP2pMembers] = useState(true)
-
-  useEscape(() => {
-    setLeftOpen(false)
-    setRightOpen(false)
-  }, 'panel')
+  const membersDrawer = singleColumnMembers && (p2pServer || (!p2pHome && view?.kind === 'channel'))
+  const drawerAvailable = drawer === 'left' ? narrow : membersDrawer
+  useEffect(() => {
+    if (drawer && !drawerAvailable) closeDrawer()
+  }, [drawer, drawerAvailable, closeDrawer])
 
   const guestBlocked = useStore(s => s.guest && !s.settings.guests_enabled)
   useEffect(() => {
@@ -472,24 +477,22 @@ function Chat() {
   useEffect(() => {
     if (lastView.current === place) return
     lastView.current = place
-    setLeftOpen(false)
-    setRightOpen(false)
+    closeDrawer()
     if (store.getState().panel?.kind === 'thread') store.getState().closePanel()
     if (settled.current) p2p?.closeHome()
-  }, [place, store])
+  }, [place, store, closeDrawer])
   useEffect(() => {
     if (view !== null || atHome) settled.current = true
   }, [view, atHome])
 
   const friendsOpen = panel?.kind === 'friends'
   useEffect(() => {
-    if (friendsOpen) setLeftOpen(false)
-  }, [friendsOpen])
+    if (friendsOpen) closeDrawer()
+  }, [friendsOpen, closeDrawer])
 
   useEffect(() => {
-    setLeftOpen(false)
-    setRightOpen(false)
-  }, [p2pHome, p2pServer, p2pChannel, p2pRoom])
+    closeDrawer()
+  }, [p2pHome, p2pServer, p2pChannel, p2pRoom, closeDrawer])
 
   // A P2P server's thread or search takes the panel's place.
   useEffect(() => {
@@ -501,11 +504,8 @@ function Chat() {
   const paletteOpen = usePaletteUi(s => s.open)
   const adminOpen = useStore(s => s.adminPage !== null)
   useEffect(() => {
-    if (dialog || confirming || paletteOpen || adminOpen) {
-      setLeftOpen(false)
-      setRightOpen(false)
-    }
-  }, [dialog, confirming, paletteOpen, adminOpen])
+    if (dialog || confirming || paletteOpen || adminOpen) closeDrawer()
+  }, [dialog, confirming, paletteOpen, adminOpen, closeDrawer])
 
   if (!me && !guest) {
     if (signedOut) return <SignedOutAccount account={account} />
@@ -531,10 +531,11 @@ function Chat() {
   }
 
   const isChannel = view?.kind === 'channel'
-  const openLeft = () => {
-    setRightOpen(false)
-    setLeftOpen(true)
+  const openDrawer = (side: DrawerSide, event?: MouseEvent<HTMLElement>) => {
+    setOpened({ side, opener: event?.currentTarget ?? null })
   }
+  const openLeft = (event?: MouseEvent<HTMLElement>) => openDrawer('left', event)
+  const openRight = (event?: MouseEvent<HTMLElement>) => openDrawer('right', event)
 
   return (
     <div className="flex h-app flex-col overflow-hidden">
@@ -551,13 +552,7 @@ function Chat() {
         {p2pServer ? (
           <P2pChannelPane
             onMenu={openLeft}
-            onMembers={() => {
-              if (window.matchMedia('(min-width: 64rem)').matches) setP2pMembers(o => !o)
-              else {
-                setLeftOpen(false)
-                setRightOpen(o => !o)
-              }
-            }}
+            onMembers={singleColumnMembers ? openRight : () => setP2pMembers(o => !o)}
             membersOpen={p2pMembers}
           />
         ) : p2pBeside ? (
@@ -567,13 +562,7 @@ function Chat() {
         ) : view === null && atHome ? (
           <HomePage onMenu={openLeft} />
         ) : (
-          <MessagePane
-            onMenu={openLeft}
-            onMembers={() => {
-              setLeftOpen(false)
-              setRightOpen(o => !o)
-            }}
-          />
+          <MessagePane onMenu={openLeft} onMembers={openRight} />
         )}
         {isChannel && !panel && !p2pHome && !p2pServer && (
           <div className="relative hidden h-full lg:block">
@@ -605,41 +594,24 @@ function Chat() {
             )}
           </div>
         )}
-        {leftOpen && (
-          <div data-drawer className="fixed inset-x-0 top-app z-page flex h-app md:hidden">
-            <div
-              ref={plays('drawer')}
-              className="flex h-full bg-surface-container-lowest safe-l-0 shadow-elevation-3"
-            >
-              <DrawerClose.Provider value={closeLeft}>
+        {drawer && drawerAvailable && (
+          <Drawer
+            side={drawer}
+            label={drawer === 'left' ? 'Navigation' : 'Members'}
+            opener={opened.opener}
+            onClose={closeDrawer}
+          >
+            {drawer === 'left' ? (
+              <DrawerClose.Provider value={closeDrawer}>
                 <ServerRail />
                 {p2pServer ? <P2pServerSidebar /> : (!p2pHome || p2pBeside) && <ChannelSidebar />}
               </DrawerClose.Provider>
-            </div>
-            <div
-              ref={playsBehind('drawer')}
-              className="flex-1 bg-scrim/50"
-              onClick={() => setLeftOpen(false)}
-            />
-          </div>
-        )}
-        {rightOpen && (isChannel || p2pServer) && (
-          <div
-            data-drawer
-            className="fixed inset-x-0 top-app z-page flex h-app justify-end lg:hidden"
-          >
-            <div
-              ref={playsBehind('panel')}
-              className="flex-1 bg-scrim/50"
-              onClick={() => setRightOpen(false)}
-            />
-            <div
-              ref={plays('panel')}
-              className="h-full bg-surface-container-low safe-r-0 shadow-elevation-3"
-            >
-              {p2pServer ? <P2pMemberList /> : <MemberSidebar />}
-            </div>
-          </div>
+            ) : p2pServer ? (
+              <P2pMemberList />
+            ) : (
+              <MemberSidebar />
+            )}
+          </Drawer>
         )}
         <AdminHost />
         <InboxHost />
