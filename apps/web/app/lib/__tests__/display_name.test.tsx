@@ -228,7 +228,9 @@ test('DM headers and sidebar rows show the username next to a display name', () 
   expect(render(<DmPeer other={user('bob', { display_name: 'Bob' })} />)).toContain(
     '<span class="flex shrink-0">'
   )
-  const row = render(<DmRow dm={dmWith(9, impostor)} active={false} unread={false} pings={0} />)
+  const dm = dmWith(9, impostor)
+  Object.assign(initial, { dms: [dm] })
+  const row = render(<DmRow dm={dm} active={false} />)
   expect(row).toContain(USERNAME_AFTER('alice', 'bob'))
 })
 

@@ -13,7 +13,7 @@ import type { P2pApp } from '../../lib/p2p/app/runtime'
 import { client } from '../../lib/client/client'
 import { useAccount } from '../../lib/client/react'
 
-import { useSyncExternalStore, useState } from 'react'
+import { useState } from 'react'
 import {
   Ban,
   Check,
@@ -28,7 +28,6 @@ import { useStore, type RChatState } from '../../lib/store'
 
 import { p2pTileCount } from '../../lib/p2p/alerts'
 import { dmRoomId, movedText, MOVING_TEXT, RESUME_TEXT } from '../../lib/p2p/dm'
-import { levelOf, mutedOf } from '../../lib/notify'
 import {
   displayName,
   requests as requestsOf,
@@ -37,19 +36,12 @@ import {
   type Contact,
 } from '../../lib/p2p/contacts'
 import { fingerprint } from '../../lib/p2p/keys'
-import {
-  ADDRESS_HIDDEN,
-  UNREACHABLE_TEXT,
-  UNSUPPORTED_TEXT,
-  type Presence,
-} from '../../lib/p2p/node'
+import { ADDRESS_HIDDEN, UNREACHABLE_TEXT, UNSUPPORTED_TEXT } from '../../lib/p2p/node'
 import { NOT_STARTED, startFailure, statusText } from '../../lib/p2p/home_card'
 import { addsContacts, conversations } from '../../lib/p2p/conversations'
 import { enterKey } from '../../lib/keys'
 import { longPress } from '../context_menu'
-import { PingBadge, RailPingBadge } from '../ping_badge'
-import { TypingEllipsis } from '../typing_indicator'
-import { MutedIcon } from '../notify_menu'
+import { RailPingBadge } from '../ping_badge'
 import { P2pDmPane } from './p2p_dm_pane'
 import { VoiceDock } from '../voice_grid'
 import { Dialog, fieldCls, Masked, TopDialog } from '../ui'
@@ -76,9 +68,10 @@ import {
 import { badgeState } from '../../lib/p2p/badge'
 import { ctxFor } from '../../lib/actions/ctx'
 import { menuItems, openActionMenu } from '../../lib/actions/menu'
-import { peerContact } from '../../lib/actions/p2p_contact'
 import { LabelText, useInstanceLabel } from '../instance_badge'
-import { useDrawerClose } from '../drawer'
+import { ConversationRow } from '../conversation_row'
+import { P2pDm } from '../../lib/place/place'
+import { noticeOf } from '../../lib/place/conversation'
 import { DmListSkeleton } from '../skeletons'
 import { Row, Stack, Surface, Inset } from '../layout'
 import { GateNote } from '../gate_note'
@@ -342,14 +335,6 @@ function DroppedNote({ n }: { n: number }) {
   )
 }
 
-// What happened to a contact's identity, as the words after their name.
-const noticeText = (c: Contact) =>
-  c.notice?.kind === 'moved'
-    ? 'moved to a new device'
-    : c.notice?.kind === 'reset'
-      ? 'reset their P2P identity'
-      : null
-
 function ContactNotice({ c, words }: { c: Contact; words: string }) {
   return (
     <>
@@ -362,101 +347,24 @@ function ContactNotice({ c, words }: { c: Contact; words: string }) {
 // `where="dms"`), or the contact's card while it isn't mutual.
 function ContactRowBody({
   c,
-  presence,
   active = false,
   where = 'home',
 }: {
   c: Contact
-  presence: Presence
+  presence?: unknown
   active?: boolean
   where?: 'home' | 'dms'
 }) {
   const identity = useP2pApp()!
-  const { p2p, p2pDm } = identity
-
-  const acct = useAccount()
-
   const me = useP2p(s => s.me)
-  const room = me && c.state === 'mutual' ? dmRoomId(me, c.ik) : null
-  const summary = useP2p(s => (room ? s.rooms[room] : undefined))
-  const typingOn = useStore(s => s.typingOn)
-  const typing = useP2p(s => typingOn && !!room && (s.typing[room] ?? []).includes(c.ik))
-  const prefs = useStore(s => s.notifyPrefs)
-  const scope = room ? ({ kind: 'p2p', room } as const) : null
-  const pings = summary && scope && levelOf(prefs, scope) !== 'nothing' ? summary.pings : 0
-  const unread =
-    !!summary && !!scope && summary.unread > 0 && !mutedOf(prefs, scope, acct.time.now())
-  const notice = noticeText(c)
-  const shield = shieldOf(c)
-  const ownsContact = () =>
-    client.book
-      .getState()
-      .instances.some(i => i.accounts.some(a => a.identities.some(peer => peer.ik === c.ik)))
-  const yours = useSyncExternalStore(client.book.subscribe, ownsContact, () => false)
-  const chip = useHasChip(c.ik)
-  const closeDrawer = useDrawerClose()
+  if (!me) return null
   return (
-    <li>
-      <CardButton
-        data-contact={c.ik}
-        data-unread={unread ? '' : undefined}
-        onClick={() => {
-          if (c.state !== 'mutual') return p2p.openDialog({ kind: 'contact', ik: c.ik })
-          closeDrawer()
-          void p2pDm.openDm(c.ik, where)
-        }}
-        {...longPress((x, y) =>
-          peerContact.forIdentity(identity).openContactMenu(x, y, c, me, acct)
-        )}
-        pad={where === 'dms' ? 'sm' : 'md'}
-        current={!!active}
-        place="w-full"
-      >
-        <span className="relative shrink-0">
-          <KeyAvatar
-            person={identityPerson(c.ik, 'contact')}
-            size={where === 'dms' ? 28 : undefined}
-          />
-          <PresenceDot presence={presence} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <Row as="span" gap="xs">
-            <Name
-              of={p2pName(displayName(c))}
-              place={chip ? 'max-w-3/5 shrink-0' : undefined}
-              look={
-                unread || pings
-                  ? 'truncate text-sm font-bold text-on-surface'
-                  : 'truncate text-sm font-medium'
-              }
-            />
-            {yours && <span className="text-xs text-on-surface-variant">yours</span>}
-            <ContactShield kind={shield} size={14} />
-            <AccountChip ik={c.ik} />
-            {scope && <MutedIcon scope={scope} size={12} className="text-on-surface-variant" />}
-          </Row>
-          <span className="block truncate text-xs text-on-surface-variant">
-            {shield === 'warning'
-              ? 'New key: verify before you trust it'
-              : ((notice && <ContactNotice c={c} words={notice} />) ??
-                (c.state === 'outgoing'
-                  ? 'Request sent'
-                  : c.state === 'blocked'
-                    ? 'Blocked'
-                    : presenceText(presence)))}
-          </span>
-        </span>
-        {typing && <TypingEllipsis names={[displayName(c)]} p2p />}
-        <PingBadge count={pings} />
-        {!pings && unread && !typing && (
-          <span
-            aria-label="Unread"
-            role="img"
-            className="h-2 w-2 shrink-0 rounded-full bg-on-surface"
-          />
-        )}
-      </CardButton>
-    </li>
+    <ConversationRow
+      place={P2pDm.open(identity, dmRoomId(me, c.ik))}
+      look="card"
+      active={active}
+      where={where}
+    />
   )
 }
 
@@ -790,7 +698,7 @@ function ContactDialog({ ik }: { ik: string }) {
   const presence = useP2p(s => s.presence[ik] ?? 'offline')
   if (!c) return null
   const shield = shieldOf(c)
-  const notice = noticeText(c)
+  const notice = noticeOf(c)
   return (
     <Dialog title="P2P contact" onClose={p2p.closeDialog} full>
       <PeerActorTag seen />

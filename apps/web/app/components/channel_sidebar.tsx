@@ -1,13 +1,12 @@
 'use client'
 import { Covered } from './covered'
-import { asAccount } from '../lib/people'
-import { accountLabel, personName, labelWith } from '../lib/names'
+import { accountLabel, labelWith } from '../lib/names'
 import { Name, NameSelect } from './name'
 import { useP2pApp, useP2p, P2pProvider } from '../lib/client/p2p_react'
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronDown, ListFilter, Pin, Plus, UserPlus } from 'lucide-react'
-import { badgePings, myPerms, scopeMuted, scopeUnread, useStore } from '../lib/store'
+import { badgePings, myPerms, scopeUnread, useStore } from '../lib/store'
 import { openActionMenu } from '../lib/actions/menu'
 import { isGuestName } from '../lib/guest_voice'
 import { dmSections, type DmSections } from '../lib/nav_layout'
@@ -45,9 +44,7 @@ import {
   separatorKey,
   zoneOf,
 } from '../lib/categories'
-import { UserAvatar } from './user_avatar'
 import { PlaceHeader } from './server_header'
-import { longPress } from './context_menu'
 import { ChannelList } from './channel_list'
 import { useLoaded, useLooks } from '../lib/place/use_looks'
 import { VoiceRow } from './voice_row'
@@ -59,14 +56,13 @@ import { VoiceDock } from './voice_grid'
 import { Button, IconButton, LinkButton, SideRow } from './controls'
 import { Row, Surface, Stack } from './layout'
 import { Sentinel, useOwnServer, renameFieldCls } from './ui'
-import { PingBadge } from './ping_badge'
-import { ChannelEnd, useHostedTypers } from './typing_indicator'
 import { scopePings } from '../lib/pings'
-import { MutedIcon } from './notify_menu'
 import { useHostedServer, useLive } from '../lib/place/react'
 
 import { addsContacts, p2pDmSection } from '../lib/p2p/conversations'
 import { ContactRow, lastTsOf } from './p2p/p2p_home'
+import { ConversationRow } from './conversation_row'
+import { HostedDm } from '../lib/place/place'
 import { P2pBadge } from './p2p/p2p_badge'
 import { ChannelListSkeleton, DmListSkeleton, Held } from './skeletons'
 import { channelTarget } from '../lib/viewing'
@@ -77,81 +73,29 @@ const base = 'flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-p
 export function DmRow({
   dm,
   active,
-  unread,
-  pings,
   shown,
 }: {
   dm: DmSummary
   active: boolean
-  unread: boolean
-  pings: number
   // The rows as the list shows them, for a drop.
   shown?: () => DmSections<number>
 }) {
   const acct = useAccount()
-
-  const openDm = useStore(s => s.openDm)
   const placeDm = useStore(s => s.placeDm)
-  const { id, other, is_self } = dm
-  const muted = useStore(s => scopeMuted(s, { kind: 'dm', id }))
+  const { id } = dm
   return (
-    <SideRow
-      data-dm={id}
-      onClick={() => {
-        const switching = client.shown() !== acct
-        if (switching && !client.show(acct)) return
-        acct.identities.viewed()?.p2p.closeHome()
-        void openDm(id, switching ? 'replace' : 'push')
+    <ConversationRow
+      place={HostedDm.open(acct, id)}
+      look="line"
+      active={active}
+      data={{ 'data-dm': String(id) }}
+      drag={{
+        group: 'dm:' + acct.renderKey,
+        key: String(id),
+        onDrop: ({ zone, index }) =>
+          placeDm(id, zone === 'pinned' ? 'pinned' : 'recent', index, shown?.()),
       }}
-      {...longPress(
-        (x, y) => openActionMenu(x, y, { kind: 'dm', dm, where: 'sidebar' }, undefined, acct),
-        {
-          group: 'dm:' + acct.renderKey,
-          key: String(id),
-          onDrop: ({ zone, index }) =>
-            placeDm(id, zone === 'pinned' ? 'pinned' : 'recent', index, shown?.()),
-        }
-      )}
-      current={active}
-      dim={muted}
-    >
-      <UserAvatar person={asAccount(other, 'dm')} size={28} />
-      <Name of={personName(asAccount(other, 'dm'))} withUsername look="truncate" />
-      <MutedIcon scope={{ kind: 'dm', id }} />
-      {is_self ? (
-        <>
-          <Surface
-            as="span"
-            pad="sm"
-            inset="chip"
-            tone="secondary"
-            radius="full"
-            text="xs"
-            place="ml-auto shrink-0"
-          >
-            you
-          </Surface>
-          <PingBadge count={pings} />
-        </>
-      ) : (
-        <DmRowEnd id={id} unread={unread} pings={pings} />
-      )}
-    </SideRow>
-  )
-}
-
-// The end of a DM row: typing dots in place of the unread dot (just before a ping count), else
-// the unread dot after the name and the ping count at the end.
-function DmRowEnd({ id, unread, pings }: { id: number; unread: boolean; pings: number }) {
-  const typers = useHostedTypers([`d${id}`], null)
-  if (typers.length) return <ChannelEnd typers={typers} pings={pings} unread={unread} />
-  return (
-    <>
-      {unread && !pings && (
-        <span title="Unread" aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-error" />
-      )}
-      <PingBadge count={pings} className="ml-auto" />
-    </>
+    />
   )
 }
 
@@ -448,14 +392,7 @@ export function DmBlock({
   const pinning = dmDrag && dropZone === 'pinned' && !pinned.some(d => String(d.id) === dragKey)
   const sorted = prefs.sort !== 'custom'
   const row = (dm: DmSummary) => (
-    <DmRow
-      key={dm.id}
-      dm={dm}
-      active={!beside && dmId === dm.id}
-      unread={unread(`d${dm.id}`)}
-      pings={pingsOf(`d${dm.id}`)}
-      shown={shown}
-    />
+    <DmRow key={dm.id} dm={dm} active={!beside && dmId === dm.id} shown={shown} />
   )
   return (
     <>

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { PeerFriendGroups, type FriendAccount } from '../../components/friends_accounts'
 import { testAccount } from './test_account'
 import type { Contact } from '../p2p/contacts'
+import { keyId, newKeyPair } from '../p2p/keys'
 
 test('mutual contacts, presence and account confirmations remain under their own identity', () => {
   const account = testAccount('alice', 'https://friends-peers.example')
@@ -12,7 +13,7 @@ test('mutual contacts, presence and account confirmations remain under their own
   account.identities.setAccount('alice')
   const one = account.identities.get()!,
     two = account.identities.add('work')
-  const ik = 'a'.repeat(64)
+  const ik = keyId(newKeyPair().pk)
   const contact: Contact = {
     ik,
     name: 'Dana',
@@ -39,6 +40,7 @@ test('mutual contacts, presence and account confirmations remain under their own
     const data = {
       enabled: true,
       account: 'alice',
+      me: keyId(newKeyPair().pk),
       contacts: [
         contact,
         { ...contact, ik: 'b'.repeat(64), name: 'Blocked', state: 'blocked' as const },
