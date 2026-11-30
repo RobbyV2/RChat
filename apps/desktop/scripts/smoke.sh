@@ -44,14 +44,18 @@ inner=$work/inner.sh
 cat > "$inner" <<'INNER'
 #!/usr/bin/env bash
 set -u
-"$APP" "$LINK" &
+setsid "$APP" "$LINK" &
 pid=$!
+trap 'kill -KILL -- "-$pid" 2> /dev/null || true' EXIT
+trap 'exit 1' HUP INT TERM
 if [ -n "$SHOT" ]; then
   sleep "${SMOKE_SHOT_AT:-12}"
   $GRAB "$SHOT" || echo "screenshot failed" >&2
 fi
 wait $pid
 code=$?
+# WebKit helpers finish releasing their bus names and display connections after the app exits.
+while kill -0 -- "-$pid" 2> /dev/null; do sleep 0.05; done
 echo $code > "$WORK/code"
 exit $code
 INNER
@@ -59,6 +63,9 @@ chmod +x "$inner"
 export APP=$app LINK=$link SHOT=$shot WORK=$work
 
 if command -v xvfb-run > /dev/null; then
+  # The virtual X11 desktop uses the GTK file chooser, settings and notification portals.
+  mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
+  printf '[preferred]\ndefault=gtk;*\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
   export LIBGL_ALWAYS_SOFTWARE=true GDK_BACKEND=x11 GRAB="import -window root"
   timeout 120 xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- "$inner" || true
 elif command -v kwin_wayland > /dev/null; then

@@ -5,7 +5,7 @@ runs:
   steps:
     - shell: bash
       run: |
-        sudo apt-get install -y at-spi2-core dbus-user-session pipewire
+        sudo apt-get install -y at-spi2-core dbus-user-session pipewire xdg-desktop-portal-gtk
         uid=$(id -u)
         sudo systemctl start "user@$uid.service"
         export XDG_RUNTIME_DIR="/run/user/$uid"
