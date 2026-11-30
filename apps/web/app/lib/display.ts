@@ -134,8 +134,8 @@ export const messageLook = (
 // The custom properties the page takes from the record (colors come from `saturated`).
 export const displayVars = (d: Display): Record<string, string> => ({
   '--app-zoom': String(d.zoom),
-  '--message-text': `${d.text / 16}rem`,
-  '--message-group-gap': d.gap === 'none' ? '0px' : `var(--space-${d.gap})`,
+  '--app-message-text': `${d.text / 16}rem`,
+  '--app-message-group-gap': d.gap === 'none' ? '0px' : `var(--space-${d.gap})`,
 })
 
 // Whether a picture plays: still ones always, animated ones with full motion, and otherwise as

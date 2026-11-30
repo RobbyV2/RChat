@@ -47,8 +47,8 @@ export const withPaneWidth = (w: PaneWidths, pane: Pane, width: number): PaneWid
 }
 
 // The custom properties the shell takes: each pane's width in px.
-export const paneVars = (w: PaneWidths): Record<`--pane-${Pane}`, string> => ({
-  '--pane-channels': `${paneWidth(w, 'channels')}px`,
-  '--pane-members': `${paneWidth(w, 'members')}px`,
-  '--pane-panel': `${paneWidth(w, 'panel')}px`,
+export const paneVars = (w: PaneWidths): Record<`--app-pane-${Pane}`, string> => ({
+  '--app-pane-channels': `${paneWidth(w, 'channels')}px`,
+  '--app-pane-members': `${paneWidth(w, 'members')}px`,
+  '--app-pane-panel': `${paneWidth(w, 'panel')}px`,
 })

@@ -262,14 +262,14 @@ html {
 
 /* Message text and the space between message groups (Display settings). */
 :root {
-  --message-text: 0.875rem;
-  --message-line: calc(var(--message-text) * 1.625);
-  --message-group-gap: var(--space-xs);
+  --app-message-text: 0.875rem;
+  --app-message-line: calc(var(--app-message-text) * 1.625);
+  --app-message-group-gap: var(--space-xs);
 }
 
 @utility text-message {
-  font-size: var(--message-text);
-  line-height: var(--message-line);
+  font-size: var(--app-message-text);
+  line-height: var(--app-message-line);
 }
 
 :root:not([data-links='plain']) a[data-message-link] {
@@ -843,21 +843,21 @@ body {
 
 /* The widths of the panes beside the messages; the shell sets each account's own. */
 :root {
-  --pane-channels: 240px;
-  --pane-members: 240px;
-  --pane-panel: 320px;
+  --app-pane-channels: 240px;
+  --app-pane-members: 240px;
+  --app-pane-panel: 320px;
 }
 
 @utility w-pane-channels {
-  width: var(--pane-channels);
+  width: var(--app-pane-channels);
 }
 
 @utility w-pane-members {
-  width: var(--pane-members);
+  width: var(--app-pane-members);
 }
 
 @utility w-pane-panel {
-  width: var(--pane-panel);
+  width: var(--app-pane-panel);
 }
 
 /* The member list beside a channel. */
@@ -900,7 +900,7 @@ body {
 
 /* One line of message text, for what stands in the gutter beside it. */
 @utility h-row-line {
-  height: var(--message-line);
+  height: var(--app-message-line);
 }
 
 @utility top-emoji-shift {

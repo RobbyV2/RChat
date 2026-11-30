@@ -99,8 +99,8 @@ describe('the stored record', () => {
 
   test('the gap is one step of the spacing scale', () => {
     for (const gap of GAPS) expect(parseDisplay(JSON.stringify({ v: 1, gap })).gap).toBe(gap)
-    expect(displayVars({ ...DISPLAY_DEFAULT, gap: 'none' })['--message-group-gap']).toBe('0px')
-    expect(displayVars({ ...DISPLAY_DEFAULT, gap: 'lg' })['--message-group-gap']).toBe(
+    expect(displayVars({ ...DISPLAY_DEFAULT, gap: 'none' })['--app-message-group-gap']).toBe('0px')
+    expect(displayVars({ ...DISPLAY_DEFAULT, gap: 'lg' })['--app-message-group-gap']).toBe(
       'var(--space-lg)'
     )
   })
@@ -108,7 +108,7 @@ describe('the stored record', () => {
   test('message text is in rem, so zoom scales it too', () => {
     const vars = displayVars({ ...DISPLAY_DEFAULT, zoom: 1.5, text: 20 })
     expect(vars['--app-zoom']).toBe('1.5')
-    expect(vars['--message-text']).toBe('1.25rem')
+    expect(vars['--app-message-text']).toBe('1.25rem')
   })
 })
 

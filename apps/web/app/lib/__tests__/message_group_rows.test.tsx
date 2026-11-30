@@ -72,11 +72,15 @@ describe('a grouped instance row', () => {
 
 test('rows of one group have no gap between them', () => {
   expect(groupPadCls(true, true)).toBe(
-    'px-(--space-lg) pt-(--message-group-gap) pb-(--message-group-gap)'
+    'px-(--space-lg) pt-(--app-message-group-gap) pb-(--app-message-group-gap)'
   )
-  expect(groupPadCls(true, false)).toBe('px-(--space-lg) pt-(--message-group-gap) pb-(--space-3xs)')
+  expect(groupPadCls(true, false)).toBe(
+    'px-(--space-lg) pt-(--app-message-group-gap) pb-(--space-3xs)'
+  )
   expect(groupPadCls(false, false)).toBe('px-(--space-lg) pt-(--space-3xs) pb-(--space-3xs)')
-  expect(groupPadCls(false, true)).toBe('px-(--space-lg) pt-(--space-3xs) pb-(--message-group-gap)')
+  expect(groupPadCls(false, true)).toBe(
+    'px-(--space-lg) pt-(--space-3xs) pb-(--app-message-group-gap)'
+  )
 })
 
 const barCls = (html: string) =>
@@ -144,7 +148,7 @@ describe('a P2P row', () => {
     const html = p2pRow(true, false)
     expect(srName(html) === null).toBe(true)
     expect(html).toContain('Bobby</span>')
-    expect(html).toContain('px-(--space-lg) pt-(--message-group-gap) pb-(--space-3xs)')
+    expect(html).toContain('px-(--space-lg) pt-(--app-message-group-gap) pb-(--space-3xs)')
   })
 
   test('a later one shows the time in the gutter and names the sender for screen readers', () => {
@@ -152,7 +156,7 @@ describe('a P2P row', () => {
     expect(srName(html)).toBe('Bobby')
     expect(html).toContain('data-grouped')
     expect(html).toContain(`>${formatStamp(ms, 't', ms)}</time>`)
-    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--message-group-gap)')
+    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--app-message-group-gap)')
     expect(html).toContain('hello there')
   })
 
@@ -246,7 +250,7 @@ describe('a send on its way to the server', () => {
     const html = outgoingRow('sending', false)
     expect(html).toContain('data-grouped')
     expect(html).toContain('opacity-50')
-    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--message-group-gap)')
+    expect(html).toContain('px-(--space-lg) pt-(--space-3xs) pb-(--app-message-group-gap)')
     expect(srName(html)).toBe('Ally(alice)')
     expect(html).toContain('<span class="sr-only">Sending</span>')
     expect(html.includes('View profile')).toBe(false)
@@ -258,7 +262,9 @@ describe('a send on its way to the server', () => {
     expect(html.includes('data-grouped')).toBe(false)
     expect(html).toContain('View profile')
     expect(html).toContain('>Queued</span>')
-    expect(html).toContain('px-(--space-lg) pt-(--message-group-gap) pb-(--message-group-gap)')
+    expect(html).toContain(
+      'px-(--space-lg) pt-(--app-message-group-gap) pb-(--app-message-group-gap)'
+    )
   })
 
   test('a failed one shows its header with Retry and Delete, not dimmed', () => {

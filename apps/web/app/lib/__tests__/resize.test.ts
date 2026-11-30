@@ -67,9 +67,9 @@ describe('pane widths', () => {
 
   test('the shell gets every pane width in px', () => {
     expect(paneVars({ channels: 300 })).toEqual({
-      '--pane-channels': '300px',
-      '--pane-members': `${PANE_BOUNDS.members.initial}px`,
-      '--pane-panel': `${PANE_BOUNDS.panel.initial}px`,
+      '--app-pane-channels': '300px',
+      '--app-pane-members': `${PANE_BOUNDS.members.initial}px`,
+      '--app-pane-panel': `${PANE_BOUNDS.panel.initial}px`,
     })
   })
 })
