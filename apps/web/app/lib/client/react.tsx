@@ -60,3 +60,6 @@ export function accountBoundStore<S>(
 }
 
 export const useStore = accountBoundStore<RChatState>(account => account.store)
+
+export const useCallClaim = () =>
+  useSyncExternalStore(client.calls.subscribe, client.calls.current, client.calls.current)

@@ -28,19 +28,20 @@ const feed = (
   act: VoiceAct,
   repeat = false
 ): boolean => {
+  if (!act || gate.recordingKeys()) return false
   const input = gate.settings()
   let taken = false
   for (const action of actionsFor(input.mode)) {
     for (const bind of input.binds[action]) {
       if (isHold(action)) {
         if (type === 'down' && starts(bind)) {
-          gate.press(action, sourceOf(bind))
+          if (!repeat) gate.press(action, sourceOf(bind))
           taken = true
         } else if (type === 'up' && ends(bind) && gate.holding(action)) {
           gate.release(action, sourceOf(bind))
           taken = true
         }
-      } else if (act && starts(bind)) {
+      } else if (starts(bind)) {
         if (type === 'down' && !repeat) act(action)
         taken = true
       }

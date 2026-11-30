@@ -17,7 +17,7 @@ import {
 } from 'react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '../lib/store'
-import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
+import { useCallClaim, AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
 import { client } from '../lib/client/client'
 import { accountHistoryState, selectPageAccount, routeOwnerFor } from '../lib/client/account_paths'
 import { awaitingInstance, clientOnly } from '../lib/instances'
@@ -131,6 +131,11 @@ function markEntry(account: AccountSession) {
     window.history.replaceState(marked, '')
 }
 
+function CallKeys() {
+  const claim = useCallClaim()
+  return <VoiceKeys active={claim !== null} act={callAct} />
+}
+
 export default function AppShell() {
   const sessions = useLiveSessions()
   const shown = client.shown()
@@ -224,7 +229,7 @@ export default function AppShell() {
       {ready ? <RecentChats shown={shown} sessions={sessions} /> : <div>Loading RChat</div>}
       <DeviceBadge />
       <TabTitle />
-      <VoiceKeys act={callAct} />
+      <CallKeys />
       <CallBanner />
       <ExpandedCallPane />
       {sessions.map(session => (

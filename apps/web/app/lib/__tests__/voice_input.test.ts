@@ -233,9 +233,9 @@ describe('voice keybinds', () => {
 
   test('push to mute closes the gate while held, in voice activity', () => {
     const gate = activity()
-    voiceKey(gate, 'down', press('F13'), false, null)
+    voiceKey(gate, 'down', press('F13'), false, () => {})
     expect(gate.open()).toBe(false)
-    voiceKey(gate, 'up', press('F13'), false, null)
+    voiceKey(gate, 'up', press('F13'), false, () => {})
     expect(gate.open()).toBe(true)
   })
 
@@ -257,13 +257,72 @@ describe('voice keybinds', () => {
     const time = new ManualTime()
     const gate = new MicGate(time)
     gate.configure(addBind(ptt(), 'talk', { kind: 'pad', button: 2 }))
-    voicePad(gate, 2, true, null)
+    voicePad(gate, 2, true, () => {})
     expect(gate.open()).toBe(true)
-    voicePad(gate, 2, false, null)
+    voicePad(gate, 2, false, () => {})
     time.advance(20)
     expect(gate.open()).toBe(false)
     const pad = { buttons: [{ pressed: false }, { pressed: true }] } as unknown as Gamepad
     expect([...padButtons([null, pad])]).toEqual([1])
+  })
+
+  test('only a fresh in-call press can hold a microphone key', () => {
+    const gate = new MicGate(new ManualTime())
+    const key = press('KeyV')
+    const pad = { kind: 'pad', button: 2 } as const
+    gate.configure(addBind(addBind(ptt(), 'talk', keyBind(key)), 'talk', pad))
+    expect(voiceKey(gate, 'down', key, false, null)).toBe(false)
+    voicePad(gate, pad.button, true, null)
+    expect(gate.open()).toBe(false)
+
+    const run = () => {}
+    voiceKey(gate, 'down', { ...key, repeat: true }, false, run)
+    expect(gate.open()).toBe(false)
+    voiceKey(gate, 'down', key, false, run)
+    expect(gate.open()).toBe(true)
+  })
+
+  test('assigning a held key releases the microphone and keeps the key out of the call', () => {
+    const gate = new MicGate(new ManualTime())
+    const key = press('KeyV')
+    const bind = keyBind(key)
+    const ran: string[] = []
+    const run = (action: string) => void ran.push(action)
+    gate.configure(addBind(ptt(), 'talk', bind))
+    voiceKey(gate, 'down', key, false, run)
+    gate.setRecording(true)
+    expect(gate.open()).toBe(false)
+    expect(voiceKey(gate, 'down', key, false, run)).toBe(false)
+    expect(gate.open()).toBe(false)
+    gate.configure(addBind(gate.settings(), 'toggleCamera', bind))
+    expect(voiceKey(gate, 'down', key, false, run)).toBe(false)
+    gate.setRecording(false)
+    voiceKey(gate, 'down', { ...key, repeat: true }, false, run)
+    voiceKey(gate, 'up', key, false, run)
+    expect(gate.open()).toBe(false)
+    expect(ran).toEqual([])
+    voiceKey(gate, 'down', key, false, run)
+    expect(ran).toEqual(['toggleCamera'])
+  })
+
+  test('replacing a binding cancels its hold and its release delay', () => {
+    const time = new ManualTime()
+    const gate = new MicGate(time)
+    const bind = keyBind(press('KeyV'))
+    const bound = addBind(ptt(2000), 'talk', bind)
+    const removed = removeBind(bound, 'talk', bind)
+    const run = () => {}
+    gate.configure(bound)
+    voiceKey(gate, 'down', press('KeyV'), false, run)
+    gate.configure(removed)
+    expect(gate.open()).toBe(false)
+    gate.configure(bound)
+    voiceKey(gate, 'down', press('KeyV'), false, run)
+    voiceKey(gate, 'up', press('KeyV'), false, run)
+    expect(time.pending).toBe(1)
+    gate.configure(removed)
+    expect(time.pending).toBe(0)
+    expect(gate.open()).toBe(false)
   })
 
   test('the call does what a press asks', () => {

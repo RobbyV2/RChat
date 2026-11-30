@@ -24,6 +24,7 @@ export const gateMic = (track: MediaStreamTrack | undefined, muted: boolean, gat
 
 export class MicGate implements MicGateView {
   private input: VoiceInput = DEFAULT_VOICE_INPUT
+  private recording = false
   private held = new Map<HoldAction, Set<string>>()
   private closing: Cancel | null = null
   private listeners = new Set<() => void>()
@@ -36,7 +37,18 @@ export class MicGate implements MicGateView {
 
   configure(input: VoiceInput) {
     this.input = input
-    if (input.mode !== 'ptt') this.stopClosing()
+    this.clearHolds()
+    this.changed()
+  }
+
+  recordingKeys() {
+    return this.recording
+  }
+
+  setRecording(recording: boolean) {
+    if (this.recording === recording) return
+    this.recording = recording
+    this.clearHolds()
     this.changed()
   }
 
@@ -79,14 +91,18 @@ export class MicGate implements MicGateView {
   // was hidden, or a key's release can no longer arrive.
   releaseAll() {
     const any = [...this.held.values()].some(s => s.size > 0) || this.closing !== null
-    this.held.clear()
-    this.stopClosing()
+    this.clearHolds()
     if (any) this.changed()
   }
 
   subscribe(fn: () => void): Cancel {
     this.listeners.add(fn)
     return () => void this.listeners.delete(fn)
+  }
+
+  private clearHolds() {
+    this.held.clear()
+    this.stopClosing()
   }
 
   private stopClosing() {

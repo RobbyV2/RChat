@@ -43,7 +43,7 @@ import { stage as stageFeature, type Stage as StageOf } from '../lib/place/stage
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import { useLive } from '../lib/place/react'
 import { client } from '../lib/client/client'
-import { AccountProvider, useAccount, useLiveSessions } from '../lib/client/react'
+import { AccountProvider, useAccount, useCallClaim, useLiveSessions } from '../lib/client/react'
 import { type P2pState } from '../lib/p2p/app'
 import { pastFit, voiceNotice, type VoiceUser } from '../lib/p2p/voice'
 import { displayName } from '../lib/p2p/contacts'
@@ -102,9 +102,6 @@ const unblockAudio = () => {
     () => {}
   )
 }
-
-const useCallClaim = () =>
-  useSyncExternalStore(client.calls.subscribe, client.calls.current, client.calls.current)
 
 export const contactNameOf = (s: P2pState, ik: string) => {
   const c = s.contacts.find(x => x.ik === ik)

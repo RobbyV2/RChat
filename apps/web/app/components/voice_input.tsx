@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Plus, X } from 'lucide-react'
+import type { Cancel } from '../lib/clock'
 import { micGate } from '../lib/mic_gate'
 import { haptic, inShell, time } from '../lib/platform'
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
@@ -65,29 +66,45 @@ export const useTalking = (): boolean =>
 // The voice keys of this page, while it has the focus: keys and gamepad buttons. Losing the focus
 // or hiding the page lets go of every key, so the microphone never stays open. `act` runs the press
 // actions of the call there is, and is null outside one (then no key is taken from the page).
-export function VoiceKeys({ act }: { act: () => VoiceAct }) {
+export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAct }) {
+  const hasPad = usesPad(useVoiceInput())
+  const recording = useSyncExternalStore(
+    subscribe,
+    () => micGate.recordingKeys(),
+    () => false
+  )
+  useEffect(() => loadVoiceInput(), [])
   useEffect(() => {
-    loadVoiceInput()
+    if (!active || recording) return
     const inCall = () => act() !== null
     const key = (type: 'down' | 'up') => (e: KeyboardEvent) => {
-      const now = act()
-      if (voiceKey(micGate, type, e, typesText(e.target), now) && now) e.preventDefault()
+      if (voiceKey(micGate, type, e, typesText(e.target), act())) e.preventDefault()
     }
-    let pads = new Set<number>()
-    const stopPads = time().every(PAD_POLL_MS, () => {
-      if (!usesPad(micGate.settings()) || typeof navigator.getGamepads !== 'function') return
-      const now = padButtons(navigator.getGamepads())
-      const run = act()
-      for (const b of now) if (!pads.has(b)) voicePad(micGate, b, true, run)
-      for (const b of pads) if (!now.has(b)) voicePad(micGate, b, false, run)
-      pads = now
-    })
+    let stopPads: Cancel | null = null
+    const startPads = () => {
+      if (stopPads || !hasPad || typeof navigator.getGamepads !== 'function') return
+      // A button already held when the tab gains focus or the recorder closes needs a fresh press.
+      let pads = padButtons(navigator.getGamepads())
+      stopPads = time().every(PAD_POLL_MS, () => {
+        const now = padButtons(navigator.getGamepads())
+        const run = act()
+        for (const b of now) if (!pads.has(b)) voicePad(micGate, b, true, run)
+        for (const b of pads) if (!now.has(b)) voicePad(micGate, b, false, run)
+        pads = now
+      })
+    }
     const down = key('down')
     const up = key('up')
-    const away = () => micGate.releaseAll()
-    const hidden = () => {
-      if (document.visibilityState === 'hidden') away()
+    const away = () => {
+      stopPads?.()
+      stopPads = null
+      micGate.releaseAll()
     }
+    const focus = () => {
+      if (document.visibilityState === 'visible' && document.hasFocus()) startPads()
+      else away()
+    }
+    focus()
     let talking = micGate.talking()
     const off = micGate.subscribe(() => {
       const now = micGate.talking()
@@ -97,20 +114,21 @@ export function VoiceKeys({ act }: { act: () => VoiceAct }) {
     })
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
+    window.addEventListener('focus', focus)
     window.addEventListener('blur', away)
     window.addEventListener('pagehide', away)
-    document.addEventListener('visibilitychange', hidden)
+    document.addEventListener('visibilitychange', focus)
     return () => {
       off()
-      stopPads()
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
+      window.removeEventListener('focus', focus)
       window.removeEventListener('blur', away)
       window.removeEventListener('pagehide', away)
-      document.removeEventListener('visibilitychange', hidden)
+      document.removeEventListener('visibilitychange', focus)
       away()
     }
-  }, [act])
+  }, [act, active, hasPad, recording])
   return null
 }
 
@@ -166,6 +184,7 @@ function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop:
   const done = useRef({ onBind, onStop })
   done.current = { onBind, onStop }
   useEffect(() => {
+    micGate.setRecording(true)
     let state: Recording = RECORDING
     const step = (type: 'down' | 'up') => (e: KeyboardEvent) => {
       e.preventDefault()
@@ -199,6 +218,7 @@ function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop:
     window.addEventListener('keyup', up, true)
     window.addEventListener('blur', stop)
     return () => {
+      micGate.setRecording(false)
       stopPads()
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)

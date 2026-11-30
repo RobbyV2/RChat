@@ -412,7 +412,7 @@ function WidgetVoiceKeys({ client }: { client: WidgetConnection }) {
     (): VoiceAct => (client.inVoice ? action => client.voiceAction(action) : null),
     [client]
   )
-  return <VoiceKeys act={act} />
+  return <VoiceKeys active={client.inVoice} act={act} />
 }
 
 export default function WidgetPage() {
@@ -504,6 +504,7 @@ export default function WidgetPage() {
       className="flex h-dvh min-w-0 flex-col overflow-y-auto bg-surface text-on-surface"
       aria-label="Channel widget"
     >
+      {client && <WidgetVoiceKeys client={client} />}
       {room && client ? (
         <>
           <Surface
@@ -556,7 +557,6 @@ export default function WidgetPage() {
               </Stack>
               {client.inVoice ? (
                 <Row gap="sm" align="stretch" wrap>
-                  <WidgetVoiceKeys client={client} />
                   {!client.userMuted && <TalkButton />}
                   <Button
                     variant="filled"
