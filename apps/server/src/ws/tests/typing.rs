@@ -32,7 +32,7 @@ async fn dm_typing_reads_blocks_from_the_primary() {
     );
     assert!(
         Typer::new()
-            .from_connection(&lagging, "bob", s("d77"), true)
+            .receive_command(&lagging, "bob", s("d77"), true)
             .await
             .is_empty()
     );

@@ -53,7 +53,7 @@ impl Typer {
     }
 
     // Switches and DM blocks take effect when their write commits on the primary.
-    pub(super) async fn from_connection(
+    pub(super) async fn receive_command(
         &mut self,
         state: &AppState,
         user: &str,
@@ -137,7 +137,7 @@ pub(super) async fn type_in(
     if on && access.retry.pending() {
         return;
     }
-    for ev in typer.from_connection(state, user, scope, on).await {
+    for ev in typer.receive_command(state, user, scope, on).await {
         let shows = matches!(&ev, WsEvent::Typing { until, .. } if *until > 0);
         if !shows || state.hub.typing_ok(user) {
             state.hub.broadcast(ev);
