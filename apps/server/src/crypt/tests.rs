@@ -1494,11 +1494,12 @@ mod reads {
 
     /// Each column that may be stored sealed: its table, the column and the column of its
     /// record.
-    const COLUMNS: [(&str, &str, &str); 21] = [
+    const COLUMNS: [(&str, &str, &str); 30] = [
         ("scheduled_messages", "content", "body"),
         ("scheduled_messages", "media_name", "body"),
         ("scheduled_messages", "media_alt", "body"),
         ("scheduled_messages", "poll", "body"),
+        ("scheduled_messages", "embeds", "body"),
         ("messages", "content", "body"),
         ("messages", "webhook_embeds", "body"),
         ("messages", "media_filename", "body"),
@@ -1516,6 +1517,14 @@ mod reads {
         ("member_profiles", "bio", "bio_sealed"),
         ("p2p_backups", "data", "data_sealed"),
         ("media", "filename", "name_sealed"),
+        ("media", "thumbhash", "name_sealed"),
+        ("media", "width", "name_sealed"),
+        ("media", "height", "name_sealed"),
+        ("avatar_images", "s64", "seal_key"),
+        ("avatar_images", "s128", "seal_key"),
+        ("avatar_images", "s512", "seal_key"),
+        ("avatar_images", "a128", "seal_key"),
+        ("avatar_images", "a512", "seal_key"),
     ];
 
     /// The select lists of a query: what follows each `SELECT` up to its `FROM`.
@@ -1587,6 +1596,26 @@ mod reads {
             sealed_reads("SELECT bio, bio_sealed FROM users"),
             [("users", "bio", "bio_sealed")]
         );
+        assert_eq!(
+            sealed_reads("SELECT width, height, thumbhash FROM media"),
+            [
+                ("media", "thumbhash", "name_sealed"),
+                ("media", "width", "name_sealed"),
+                ("media", "height", "name_sealed")
+            ]
+        );
+        assert_eq!(
+            sealed_reads("SELECT embeds FROM scheduled_messages"),
+            [("scheduled_messages", "embeds", "body")]
+        );
+        assert_eq!(
+            sealed_reads("SELECT s64, a512 FROM avatar_images"),
+            [
+                ("avatar_images", "s64", "seal_key"),
+                ("avatar_images", "a512", "seal_key")
+            ]
+        );
+        assert!(sealed_reads("SELECT width, height, thumbhash FROM preview_images").is_empty());
         assert!(sealed_reads("SELECT contents FROM messages_fts").is_empty());
         assert!(
             sealed_reads(
