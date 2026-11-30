@@ -1244,7 +1244,7 @@ export const endpoints = (c: ApiClient) => ({
   search: (params: SearchParams, signal?: AbortSignal) => {
     return c.call(ops.search_messages, { query: params, signal })
   },
-  getUnreads: () => c.call(ops.unreads, {}),
+  getUnreads: (signal?: AbortSignal) => c.call(ops.unreads, { signal }),
   getUnreadCount: (scope: string, after: number) =>
     c.call(ops.unread_count, { path: { scope }, query: { after } }),
   postRead: (scope: string, last_read: number, keepalive = false, pings_until?: number) =>

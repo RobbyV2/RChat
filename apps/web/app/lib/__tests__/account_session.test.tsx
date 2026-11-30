@@ -3,10 +3,11 @@ import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { client } from '../client/client'
 import { AccountProvider, useAccount, useConn, useStoreApi } from '../client/react'
+import { endpointsFrom, InstanceConnection } from '../instances'
 import { home } from './home_instance'
 import { useStore } from '../store'
 import { serverDetail, textChannel, user } from './fixtures'
-import { testAccount } from './test_account'
+import { testAccount, testSession } from './test_account'
 import { answerPrompt } from './helpers/viewing'
 
 function Reader() {
@@ -115,8 +116,10 @@ test('message caches, pending requests and menu actions belong to their account'
 })
 
 test('a socket delivers events and invokes taps only in its account', async () => {
-  const alice = testAccount('alice')
-  const bob = testAccount('bob')
+  const guest = () =>
+    testSession(new InstanceConnection(endpointsFrom('https://instance.test', null)))
+  const alice = guest()
+  const bob = guest()
   const received: string[] = []
   alice.conn.ws.start = bob.conn.ws.start = () => {}
   alice.store.tapWs(() => received.push('alice'))

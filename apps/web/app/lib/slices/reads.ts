@@ -136,6 +136,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
   }
 
   let unreadsReady: Promise<void> = Promise.resolve()
+  let unreadRequests: AbortController | undefined
 
   let unreadsMore = false
   let unreadsLoading = 0
@@ -156,8 +157,9 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     const groupsBefore = get().groupPings
     const at = sessionMark()
     unreadsLoading += 1
+    unreadRequests ??= new AbortController()
     unreadsReady = api
-      .getUnreads()
+      .getUnreads(unreadRequests.signal)
       .then(({ items, more }) => {
         if (at !== sessionMark()) return
         unreadsMore = more
@@ -295,6 +297,10 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
 
   const forget = () => {
     readQueue.clear()
+    groupReload?.()
+    groupReload = null
+    unreadRequests?.abort()
+    unreadRequests = undefined
     unreadsLoading = 0
     unreadsMore = false
     unreadsReady = Promise.resolve()

@@ -4,6 +4,7 @@ import {
   badgePings,
   groupMentionsMe,
   groupPills,
+  resetSessionCaches,
   serverPingCount,
   useStore,
 } from '../store'
@@ -36,6 +37,7 @@ import type { GroupMention, Message, Unread, WsEvent } from '../types'
 import { me, member, msg, serverDetail, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
+import { flush, testClock } from './helpers/test_clock'
 
 const st = () => useStore.getState()
 const dispatch = (ev: WsEvent) => st().applyWsEvent(ev)
@@ -322,6 +324,49 @@ describe('suppress settings', () => {
 })
 
 describe('live group mentions', () => {
+  test('a role lookup waiting for the member list belongs to the session that received it', async () => {
+    const clock = testClock()
+    const { servers } = st().me!
+    let requests = 0
+    globalThis.fetch = (async input => {
+      if (String(input).endsWith('/unreads')) requests += 1
+      return Response.json({ items: [], more: false })
+    }) as typeof fetch
+    useStore.setState({ memberInfo: {} })
+    dispatch(said(17, [crew]))
+    clock.advance(1000)
+    resetSessionCaches()
+    useStore.setState({ me: me('carol', { servers }) })
+    dispatch(said(18, [crew]))
+    clock.advance(1000)
+    await flush()
+    expect(requests).toBe(0)
+    clock.advance(1000)
+    await flush()
+    expect(requests).toBe(1)
+  })
+
+  test('ending the session cancels an unread request waiting to retry', async () => {
+    const clock = testClock()
+    let requests = 0
+    globalThis.fetch = (async input => {
+      if (String(input).endsWith('/unreads')) {
+        requests += 1
+        throw new TypeError('Offline')
+      }
+      return Response.json([])
+    }) as typeof fetch
+    useStore.setState({ memberInfo: {} })
+    dispatch(said(17, [crew]))
+    clock.advance(2000)
+    await flush()
+    expect(requests).toBe(1)
+    resetSessionCaches()
+    clock.advance(2000)
+    await flush()
+    expect(requests).toBe(1)
+  })
+
   test('@everyone elsewhere: badge, toast, cleared by reading', () => {
     dispatch(said(10, [everyone]))
     expect(st().groupPings.c1.items).toEqual([{ message_id: 10, kinds: ['everyone'] }])
