@@ -48,7 +48,9 @@ function Panel({
   onClose: () => void
 }) {
   const state = useLive(reports.state)
-  const [load, source] = useSource(() => reports.load(), [reports])
+  const [load, source] = useSource(() => reports.load(), [reports], {
+    empty: items => items.length === 0,
+  })
   useRefreshWhen(source, state.rev)
   return (
     <Dialog title="Reports" onClose={onClose}>
