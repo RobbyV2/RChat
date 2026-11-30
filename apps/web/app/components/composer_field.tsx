@@ -196,7 +196,23 @@ export function ComposerField({
           preview={list => <EmbedsPreview embeds={list} />}
         />
       )}
-      <Surface data-composer-box pad="none" tone="high" radius="hero">
+      <Surface
+        data-composer-box
+        pad="none"
+        tone="high"
+        radius="hero"
+        onMouseDown={e => {
+          // Keep the caret and phone keyboard in place until the button receives its click.
+          if (
+            e.button === 0 &&
+            ownRef.current === document.activeElement &&
+            e.target instanceof Element &&
+            e.target.closest('button') &&
+            e.currentTarget.contains(e.target)
+          )
+            e.preventDefault()
+        }}
+      >
         {bar}
         <Inset pad="md" inset="bar" gap="sm" row align="end" place="relative">
           {assist.popups}

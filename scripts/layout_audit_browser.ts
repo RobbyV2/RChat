@@ -302,6 +302,13 @@ const SCENES: Record<string, Scene> = {
     }
     await editor.fill('Unsent navigation draft')
     await nav.waitFor({ state: 'hidden' })
+    await press(page, f, page.getByText('Audit hello', { exact: true }).first())
+    await page.getByRole('menuitem', { name: 'Reply', exact: true }).click()
+    await nav.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Cancel reply' }).tap()
+    await page.locator('[data-composer-bar]').waitFor({ state: 'detached' })
+    if (!(await editor.evaluate(el => el === document.activeElement)))
+      throw new Error('Tapping Cancel reply moved focus out of the draft')
     await editor.blur()
     await nav.waitFor()
     if (await nav.getByRole('button', { name: 'Call' }).count())
