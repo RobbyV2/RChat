@@ -490,6 +490,9 @@ pub enum InviteStatus {
 /// An invite card for a server.
 #[derive(Serialize, ToSchema)]
 pub struct Invite {
+    /// True for a link that lets people visit as guests but cannot create a membership.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guests_only: bool,
     /// The invited server.
     pub server: ServerSummaryLite,
     /// Number of members.
@@ -2726,7 +2729,8 @@ async fn find_servers(
 /// wrong password or a name that does not exist gets the same `404 Server not found or wrong
 /// password` (the password is always hashed, also for names that do not exist). Anyone may call
 /// it, guests only when guest access is on. A server that people who aren't members may read
-/// by its name answers `grant: null` under every joining rule, and any `password` is ignored.
+/// by its name answers `grant: null` under every joining rule unless given a guest-only link.
+/// Other passwords are ignored for public reading.
 /// For every other name the instance's `server_joining` applies as for
 /// `POST /api/v1/servers/{name}/join`: under `invites` a server without a password answers
 /// like a password-protected one, and under `nobody` every call gets the 404. Strict and
@@ -2739,7 +2743,7 @@ async fn find_servers(
     params(("name" = String, Path, description = "Server name, case-insensitive")),
     request_body = GuestAccessReq,
     responses(
-        (status = 200, description = "Password accepted; returns a guest grant for viewing the server without an account. For a server that people who aren't members may read by its name `grant` is `null` and any `password` is ignored", body = GuestGrant),
+        (status = 200, description = "Password accepted; returns a guest grant for viewing the server without an account. For a publicly readable server, a guest-only link gives a revocable grant. Otherwise `grant` is `null`", body = GuestGrant),
         (status = 400, description = "Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", content_type = "text/plain", body = String),
         (status = 401, description = "`Password required`: no `password` was given and the name is not a server without a password (password-protected and nonexistent names answer identically). Also `Guest access is disabled` for guests without a valid token when guest access is off", body = ApiErrorBody),
         (status = 403, description = "New guest grants are paused (`locked`, control `paused`), after access was proven", body = ApiErrorBody),
@@ -2756,14 +2760,27 @@ pub(crate) async fn guest_access(
     Json(req): Json<GuestAccessReq>,
 ) -> Result<Json<GuestGrant>, ApiError> {
     require_guest_ok(&state.db, viewer.as_ref()).await?;
-    if resolve_reading(&state.db, &name, None).await?.is_some() {
-        return Ok(Json(GuestGrant { grant: None }));
-    }
-    let joining = crate::api::policy::effective(&state.db, viewer.as_ref())
-        .await
-        .server_joining();
-    let access = resolve_join(&state.db, &name, None, req.password.as_deref(), joining).await?;
-    if access.via() == Via::Public {
+    let access = if resolve_reading(&state.db, &name, None).await?.is_some() {
+        match super::access::public_guest_link(
+            &state.db,
+            &name,
+            req.password.as_deref(),
+            &state.limits,
+        )
+        .await?
+        {
+            Some(access) => access,
+            None => return Ok(Json(GuestGrant { grant: None })),
+        }
+    } else {
+        let joining = crate::api::policy::effective(&state.db, viewer.as_ref())
+            .await
+            .server_joining();
+        resolve_join(&state.db, &name, None, req.password.as_deref(), joining).await?
+    };
+    if access.ticket().is_some_and(|t| t.guests_only) {
+        require_guest_ok(&state.db, None).await?;
+    } else if access.via() == Via::Public {
         return Ok(Json(GuestGrant { grant: None }));
     }
     let network = grant_network(&state.db, &state.limits).await?;
@@ -3168,6 +3185,7 @@ async fn card_of(
         }
     };
     Ok(Invite {
+        guests_only: ticket.is_some_and(|t| t.guests_only),
         online_count: state.hub.online_count(&server.name),
         member_count: member_count(db, &server.name).await?,
         server,
@@ -3436,7 +3454,7 @@ pub(crate) async fn add_for(
         (status = 200, description = "Joined, or already a member; returns the server details", body = ServerDetail),
         (status = 400, description = "`An account can be in at most 1000 servers` with the configured number (`SERVERS_PER_ACCOUNT`, reason `limit`), or `This server is full` (`SERVER_MEMBERS_MAX`, reason `capacity`), only after access was proven. Malformed JSON body (plain-text framework error)", body = ApiErrorBody),
         (status = 401, description = "`Password required`: no `password` and the name is not a server without a password (identical for password-protected and nonexistent names). Also `Unauthorized` for a missing or unknown bearer token", body = ApiErrorBody),
-        (status = 403, description = "Banned, or new memberships are paused (`locked`, control `paused`), after access was proven", body = ApiErrorBody),
+        (status = 403, description = "Banned, new memberships are paused (`locked`, control `paused`), or the link only admits guests (`perm`, control `member`), after access was proven", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: identical for a wrong password and for a name that does not exist", body = ApiErrorBody),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "Too many requests in the join or the general bucket. Also `Too many attempts. Try again later` (JSON) after too many password attempts from your address (an IPv6 /64 counts as one) or your network (an IPv4 /24 or IPv6 /48), after 5 wrong passwords for this name from your address (then a wait that doubles up to an hour; 3 an hour while many addresses get the name wrong; names that do not exist count the same way), or while the server is busy checking passwords", body = ApiErrorBody)
@@ -10508,6 +10526,142 @@ mod tests {
             )
             .await,
             0
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn guest_links_give_revocable_grants_and_never_create_memberships() {
+        use crate::api::{
+            passwords::{create_password, revoke_password},
+            test_util::site_sets,
+        };
+        let (state, path) = temp_state("guest_links").await;
+        for name in ["alice", "bob"] {
+            add_user(&state.db, name, name).await;
+        }
+        let _ = make_server(&state, "club").await.expect("server");
+        sqlx::query("UPDATE servers SET public_read = 1 WHERE name = 'club'")
+            .execute(&state.db)
+            .await
+            .expect("public reading");
+        let create = |kind: &str, guests_only: bool| {
+            create_password(
+                State(state.clone()),
+                Authed(mem_user("alice", false)),
+                Path("club".into()),
+                Json(
+                    serde_json::from_value(
+                        serde_json::json!({"kind":kind, "guests_only":guests_only}),
+                    )
+                    .expect("body"),
+                ),
+            )
+        };
+        let bad = create("password", true).await.err().expect("only links");
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+        let made = create("link", true).await.expect("guest link").0;
+        assert!(made.info.guests_only);
+        let code = made.password;
+        for viewer in [
+            None,
+            Some(mem_user("alice", false)),
+            Some(mem_user("bob", false)),
+        ] {
+            let card = get_invite_code(
+                State(state.clone()),
+                MaybeAuthed(viewer),
+                HeaderMap::new(),
+                Path(code.clone()),
+            )
+            .await
+            .expect("card")
+            .0;
+            assert!(card.guests_only);
+        }
+        let denied = join_server(
+            State(state.clone()),
+            Authed(mem_user("bob", false)),
+            Path("club".into()),
+            Some(Json(JoinReq {
+                password: Some(code.clone()),
+            })),
+        )
+        .await
+        .err()
+        .expect("only guests");
+        assert_eq!(
+            denied.reason().and_then(|r| r.control.as_deref()),
+            Some("member")
+        );
+        assert_eq!(
+            count(
+                &state.db,
+                "SELECT COUNT(*) FROM members WHERE server='club' AND username='bob'"
+            )
+            .await,
+            0
+        );
+        let guest = |password: Option<String>| {
+            guest_access(
+                State(state.clone()),
+                MaybeAuthed(None),
+                Path("club".into()),
+                Json(GuestAccessReq { password }),
+            )
+        };
+        assert!(guest(None).await.expect("public reading").0.grant.is_none());
+        let grant = guest(Some(code.clone()))
+            .await
+            .expect("guest")
+            .0
+            .grant
+            .expect("link grant");
+        let proof = Proof::grants(vec![grant], &state.limits);
+        let grant_servers = || crate::api::access::granted_servers(&state.db, &proof);
+        assert_eq!(grant_servers().await.expect("issued grant"), ["club"]);
+        assert_eq!(
+            count(
+                &state.db,
+                "SELECT SUM(uses) FROM server_passwords WHERE guests_only=1"
+            )
+            .await,
+            1
+        );
+        let _ = revoke_password(
+            State(state.clone()),
+            Authed(mem_user("alice", false)),
+            Path(("club".into(), made.info.id)),
+        )
+        .await
+        .expect("revoke link");
+        assert!(grant_servers().await.expect("revoked grant").is_empty());
+        assert!(guest(None).await.expect("still public").0.grant.is_none());
+        assert_eq!(status(guest(Some(code)).await), Some(StatusCode::NOT_FOUND));
+        set_password(&state, "good-password").await;
+        let second = create("link", true).await.expect("private guest link").0;
+        assert!(
+            guest(Some(second.password))
+                .await
+                .expect("private guest grant")
+                .0
+                .grant
+                .is_some()
+        );
+        site_sets(&state, serde_json::json!({"guests_enabled":false})).await;
+        let denied = create("link", true).await.err().expect("switch off");
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            denied.reason().and_then(|r| r.control.as_deref()),
+            Some("guests_enabled")
+        );
+        assert!(
+            !create("link", false)
+                .await
+                .expect("ordinary link")
+                .0
+                .info
+                .guests_only
         );
         done(state, path).await;
     }

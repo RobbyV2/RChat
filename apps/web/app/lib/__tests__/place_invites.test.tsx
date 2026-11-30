@@ -148,6 +148,39 @@ placeContract(invites, (kind, world) => {
     expect(here.state.get().ready).toBe(false)
   })
 
+  test('guest visits use the hosted guest switches and a guest-only link', async () => {
+    const w = world()
+    const calls: unknown[][] = []
+    const here = seat(w, calls)
+    if (isUnsupported(here)) throw new Error(here.line)
+    if (w.ann.place.kind === 'hostedServer') {
+      const store = w.ann.place.account.store
+      store.setState(s => ({
+        settings: {
+          ...s.settings,
+          guests_enabled: true,
+          guest_chat_enabled: true,
+          guest_voice_enabled: true,
+        },
+        servers: {
+          ...s.servers,
+          [w.server]: { ...s.servers[w.server], guest_chat: true, guest_voice: true },
+        },
+      }))
+      expect(here.state.get().guestVisits).toBe('Guests can read, chat and join voice.')
+      await here.create({ ms: null, uses: null, guestsOnly: true })
+      expect(calls).toEqual([['create', { kind: 'link', guests_only: true }]])
+      store.setState(s => ({ settings: { ...s.settings, guests_enabled: false } }))
+      expect(here.state.get().guestVisits).toBeNull()
+    } else {
+      expect(here.state.get().guestVisits).toBeNull()
+      expect(await here.create({ ms: null, uses: null, guestsOnly: true })).toEqual({
+        error: 'Guest visits need a hosted server.',
+      })
+      expect(calls).toEqual([])
+    }
+  })
+
   test('managers pause and resume invites and a clock expiry updates an open view', async () => {
     const clock = testClock(1_700_000_000_000)
     const w = world()

@@ -10350,3 +10350,25 @@ async fn an_upgraded_server_stays_open_until_invites_are_paused() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn upgraded_invites_still_admit_members() {
+    on_each_database("guest_link_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE server_passwords DROP COLUMN guests_only",
+            "INSERT INTO servers(name, display_name, created_at) VALUES('club', 'Club', 1)",
+            "INSERT INTO server_passwords(server, hash, lookup, code_lookup, created_at) VALUES('club','held','prior-link','prior-code',1)",
+            "UPDATE settings SET value='84' WHERE key='schema_version'",
+        ] { sqlx::query(sql).execute(&db).await.expect(sql); }
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, "SELECT guests_only FROM server_passwords WHERE lookup='prior-link'").await, round);
+            if round == 0 {
+                sqlx::query("UPDATE server_passwords SET guests_only=1 WHERE lookup='prior-link'").execute(&db).await.expect("guest link");
+            }
+            close(&db).await;
+        }
+    }).await;
+}

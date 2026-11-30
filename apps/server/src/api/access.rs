@@ -310,6 +310,38 @@ pub async fn code_lookup(db: &Db, code: &str) -> Result<String, ApiError> {
     Ok(hex::encode(mac.finalize().into_bytes()))
 }
 
+/// Public servers need no proof for ordinary guest reads. A guest-only link explicitly asks for
+/// a grant against that link, so its uses, limits and revocation also apply on public servers.
+pub(crate) async fn public_guest_link(
+    db: &Db,
+    server: &str,
+    given: Option<&str>,
+    limits: &Limits,
+) -> Result<Option<ServerAccess>, ApiError> {
+    let Some(code) = given.and_then(crate::api::passwords::clean_code) else {
+        return Ok(None);
+    };
+    let key = server.trim().to_lowercase();
+    let known = sqlx::query(
+        "SELECT 1 FROM server_passwords WHERE server=$1 AND code_lookup=$2 AND guests_only=1",
+    )
+    .bind(&key)
+    .bind(code_lookup(db, &code).await?)
+    .fetch_optional(db)
+    .await?;
+    if known.is_none() {
+        return Ok(None);
+    }
+    match resolve_code(db, &code, None, Vec::new(), limits).await? {
+        InviteView::Open(access)
+            if access.name() == key && access.ticket().is_some_and(|t| t.guests_only) =>
+        {
+            Ok(Some(*access))
+        }
+        _ => Err(not_found()),
+    }
+}
+
 /// The name invite code lookups count their attempts under, which no server has (server names
 /// can't hold NUL). It never reaches the database.
 const CODE_ATTEMPTS: &str = "\0code";
@@ -387,9 +419,10 @@ struct Extra {
     created_by: Option<String>,
     // A member's link (not a password or the server link).
     link: bool,
+    guests_only: bool,
 }
 
-const EXTRA_COLUMNS: &str = "id, expires_at, max_uses, uses, revoked_at, created_by, CASE WHEN code_lookup IS NOT NULL AND code IS NULL THEN 1 ELSE 0 END";
+const EXTRA_COLUMNS: &str = "id, expires_at, max_uses, uses, revoked_at, created_by, CASE WHEN code_lookup IS NOT NULL AND code IS NULL THEN 1 ELSE 0 END, guests_only";
 
 impl Extra {
     fn of(r: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Extra> {
@@ -401,6 +434,7 @@ impl Extra {
             revoked: r.try_get::<Option<i64>, _>(at + 4)?.is_some(),
             created_by: r.try_get(at + 5)?,
             link: r.try_get::<i64, _>(at + 6)? != 0,
+            guests_only: r.try_get::<i64, _>(at + 7)? != 0,
         })
     }
 
@@ -441,6 +475,7 @@ async fn live_ticket(
         .is_none()
         .then_some(Ticket {
             id: extra.id,
+            guests_only: extra.guests_only,
             expires_at: extra.expires_at,
             uses_left: extra.max_uses.map(|max| max - extra.uses),
         }))
@@ -488,17 +523,21 @@ impl<'a> GuestPass<'a> {
 }
 
 impl ServerAccess {
-    /// Joining by oneself: refused while invites are paused.
+    /// A new self-requested membership needs an open server and a member invite or another way in.
     pub async fn join_pass(
         &self,
         conn: &mut AnyConnection,
         username: &str,
         t: i64,
     ) -> Result<JoinPass<'_>, ApiError> {
-        if let Some(pause) = self.pause_locked(conn, t).await?
+        let pause = self.pause_locked(conn, t).await?;
+        if (pause.is_some() || self.ticket.is_some_and(|ticket| ticket.guests_only))
             && !self.member_in(conn, username).await?
         {
-            return Err(pause.refusal());
+            return Err(match pause {
+                Some(pause) => pause.refusal(),
+                None => ApiError::perm("This invite lets people visit as guests", "member"),
+            });
         }
         Ok(JoinPass { access: self })
     }
@@ -561,6 +600,7 @@ impl Landing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket {
     id: i64,
+    pub guests_only: bool,
     pub expires_at: Option<i64>,
     pub uses_left: Option<i64>,
 }
@@ -1029,7 +1069,12 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         Some((_, None)) | None => None,
     };
     let via = match (member, open) {
-        (true, _) => Via::Member,
+        (true, _) => {
+            if matches!(proof.password, Slot::Code(_)) {
+                ticket = link;
+            }
+            Via::Member
+        }
         (false, _) if proof.managed && who.username.is_some() => Via::Managed,
         (false, Some(via)) => {
             ticket = link;

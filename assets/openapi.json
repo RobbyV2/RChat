@@ -22564,7 +22564,7 @@
           "Servers"
         ],
         "summary": "Get guest access to a server",
-        "description": "Checks the password of a password-protected server and returns a guest grant. Guests send the\ngrant in the `X-Guest-Grant` header to view the server without an account; it expires after\n`GUEST_GRANT_DAYS` days without use (30 by default) and is revoked when the password changes\n(unless the change kept guests). Each password has at most 2000 live grants by default\n(`GUEST_GRANTS_PER_PASSWORD`; the permanent password counts as one), and at most 50 of them\nper network by default (`GUEST_GRANTS_PER_NETWORK`; an IPv4 /24 or IPv6 /48); past that no\nnew grant is given until older ones expire. The API drives the\npassword step: without `password` every\nname that is not a server without a password gets the same `401 Password required`, and a\nwrong password or a name that does not exist gets the same `404 Server not found or wrong\npassword` (the password is always hashed, also for names that do not exist). Anyone may call\nit, guests only when guest access is on. A server that people who aren't members may read\nby its name answers `grant: null` under every joining rule, and any `password` is ignored.\nFor every other name the instance's `server_joining` applies as for\n`POST /api/v1/servers/{name}/join`: under `invites` a server without a password answers\nlike a password-protected one, and under `nobody` every call gets the 404. Strict and\ngeneral rate-limit buckets.",
+        "description": "Checks the password of a password-protected server and returns a guest grant. Guests send the\ngrant in the `X-Guest-Grant` header to view the server without an account; it expires after\n`GUEST_GRANT_DAYS` days without use (30 by default) and is revoked when the password changes\n(unless the change kept guests). Each password has at most 2000 live grants by default\n(`GUEST_GRANTS_PER_PASSWORD`; the permanent password counts as one), and at most 50 of them\nper network by default (`GUEST_GRANTS_PER_NETWORK`; an IPv4 /24 or IPv6 /48); past that no\nnew grant is given until older ones expire. The API drives the\npassword step: without `password` every\nname that is not a server without a password gets the same `401 Password required`, and a\nwrong password or a name that does not exist gets the same `404 Server not found or wrong\npassword` (the password is always hashed, also for names that do not exist). Anyone may call\nit, guests only when guest access is on. A server that people who aren't members may read\nby its name answers `grant: null` under every joining rule unless given a guest-only link.\nOther passwords are ignored for public reading.\nFor every other name the instance's `server_joining` applies as for\n`POST /api/v1/servers/{name}/join`: under `invites` a server without a password answers\nlike a password-protected one, and under `nobody` every call gets the 404. Strict and\ngeneral rate-limit buckets.",
         "operationId": "server_guest_access",
         "parameters": [
           {
@@ -22598,7 +22598,7 @@
         },
         "responses": {
           "200": {
-            "description": "Password accepted; returns a guest grant for viewing the server without an account. For a server that people who aren't members may read by its name `grant` is `null` and any `password` is ignored",
+            "description": "Password accepted; returns a guest grant for viewing the server without an account. For a publicly readable server, a guest-only link gives a revocable grant. Otherwise `grant` is `null`",
             "content": {
               "application/json": {
                 "schema": {
@@ -23765,7 +23765,7 @@
             }
           },
           "403": {
-            "description": "Banned, or new memberships are paused (`locked`, control `paused`), after access was proven",
+            "description": "Banned, new memberships are paused (`locked`, control `paused`), or the link only admits guests (`perm`, control `member`), after access was proven",
             "content": {
               "application/json": {
                 "schema": {
@@ -39142,6 +39142,10 @@
               }
             ]
           },
+          "guests_only": {
+            "type": "boolean",
+            "description": "True for a link that lets people visit as guests but cannot create a membership."
+          },
           "inviter": {
             "oneOf": [
               {
@@ -40919,6 +40923,10 @@
             ],
             "format": "int64",
             "description": "Seconds until it expires, 60 to 31536000 (one year). Use either this or `expires_at`;\nomit both for no expiry."
+          },
+          "guests_only": {
+            "type": "boolean",
+            "description": "Make a guest-only link. Defaults to false. Requires guest access on the site."
           },
           "kind": {
             "oneOf": [
@@ -45633,6 +45641,10 @@
             ],
             "format": "int64",
             "description": "When it stops working, Unix seconds; `null` for no expiry."
+          },
+          "guests_only": {
+            "type": "boolean",
+            "description": "True for a link that admits guests only."
           },
           "id": {
             "type": "integer",

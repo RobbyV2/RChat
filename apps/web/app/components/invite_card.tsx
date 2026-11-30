@@ -30,6 +30,8 @@ import type { InviteAccess } from '../lib/remote_invite'
 import { accountPath } from '../lib/view'
 import { knownLinkOrigin, routeInstanceLink, linkChoice } from '../lib/client/instance_links'
 import { client } from '../lib/client/client'
+import { createSavedSession } from '../lib/client/saved_session'
+import { switcherSession } from '../lib/client/switch_actor'
 import { routeOwnerFor } from '../lib/client/account_paths'
 import { useAccount } from '../lib/client/react'
 import type { InstanceConnection } from '../lib/instances'
@@ -867,6 +869,7 @@ export function InviteBody({
   const authed = me !== null || guest
   const status: InviteStatus | null = data ? (joined ? 'member' : data.status) : null
 
+  const guestLink = data?.guests_only === true
   const ticketEnds = data?.password_expires_at ?? null
   const pause = data?.server.joins_paused
   const seconds = Math.floor(time().now() / 1000)
@@ -876,7 +879,8 @@ export function InviteBody({
   )
   const now = useNow(Number.isFinite(soonestEnd) ? tickMs(soonestEnd - seconds) : 60_000)
   const paused = !!pause && (pause.until === null || now < pause.until)
-  const pauseBlocksJoin = paused && status !== 'member' && status !== 'banned'
+  const pauseBlocksJoin =
+    paused && status !== 'banned' && (guestLink ? !(guest && joined) : status !== 'member')
 
   useEffect(() => {
     if (seen.current === joined) return
@@ -953,6 +957,43 @@ export function InviteBody({
     await join(true)
   }
 
+  const visitGuestLink = async () => {
+    if (
+      !guestsEnabled ||
+      !data ||
+      !client.canWritePage(owner) ||
+      mark !== owner.lifetime.sessionMark()
+    )
+      return
+    consume()
+    const origin = owner.conn.origin
+    const target = me
+      ? (switcherSession({ origin, username: null }) ?? createSavedSession(origin, null))
+      : owner
+    setBusy(true)
+    try {
+      if (target !== owner) {
+        if (!client.show(target, 'none')) return
+        if (!target.store.getState().guest) await target.store.getState().bootstrap()
+      }
+      if (!client.canWritePage(target) || target.store.getState().me) return
+      if (!target.store.getState().guest) await target.store.getState().enterGuest()
+      if (!client.canWritePage(target) || !target.store.getState().guest) return
+      const state = target.store.getState()
+      await state.guestJoinServer(
+        data.server.name,
+        state.guestGrants[data.server.name] ? undefined : (code ?? given ?? undefined),
+        nav
+      )
+    } catch (e) {
+      if (!client.canWritePage(target)) return
+      if (target === owner) setNote(errorText(e))
+      else target.store.getState().setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const unlock = async (pw: string) => {
     const refused = await tryInvitePassword(owner, server, pw)
     if (refused !== null) return refused
@@ -963,6 +1004,10 @@ export function InviteBody({
 
   useEffect(() => {
     if (!autoJoin || !authed || !status || busy) return
+    if (guestLink) {
+      consume()
+      return
+    }
     const step = autoStep(status, guest)
     if (step === 'open') go()
     else if (step === 'stop' || pauseBlocksJoin) consume()
@@ -1074,7 +1119,21 @@ export function InviteBody({
         </Stack>
       ),
       actions:
-        pauseBlocksJoin && !(status === 'readable' && authed && !guest) ? null : !authed ? (
+        pauseBlocksJoin &&
+        (guestLink || !(status === 'readable' && authed && !guest)) ? null : guestLink &&
+          status !== 'banned' ? (
+          guestsEnabled && (
+            <Button
+              variant="filled"
+              size="md"
+              disabled={busy}
+              onClick={() => void visitGuestLink()}
+              place={btn}
+            >
+              {busy ? 'Opening…' : me || guest ? 'Visit as guest' : 'Continue as guest'}
+            </Button>
+          )
+        ) : !authed ? (
           <>
             <Button variant="filled" size="md" onClick={() => logIn(true)} place={btn}>
               Log in to join
@@ -1122,6 +1181,13 @@ export function InviteBody({
         ),
       extra: (
         <>
+          {guestLink && !pauseBlocksJoin && status !== 'banned' && (!guestsEnabled || me) && (
+            <p className="text-sm text-on-surface-variant">
+              {guestsEnabled
+                ? 'This invite is for guests.'
+                : 'Guest visits are turned off on this site.'}
+            </p>
+          )}
           {pauseBlocksJoin && (
             <p role="status" className="text-sm text-on-surface-variant">
               {INVITES_PAUSED}
@@ -1155,7 +1221,7 @@ export function InviteBody({
     )
   const view = body()
   if (!view) return null
-  if (!big && !invalid) {
+  if (!big && !invalid && !guestLink) {
     const { choice } = linkChoice(owner, owner.conn.origin)
     if (choice.kind !== 'open' || choice.owner !== me?.username)
       view.actions = (

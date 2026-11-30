@@ -296,6 +296,21 @@ describe('the invite card', () => {
     expect(card(view('joinable', 1))).toContain('>Join</button>')
   })
 
+  test('a guest link offers a guest visit to a visitor and a separate guest session to an account', () => {
+    setBoth({ settings: { ...initial.settings, guests_enabled: true } })
+    const view = here({ guests_only: true })
+    const visit = card(view)
+    expect(visit).toContain('>Continue as guest</button>')
+    expect(visit).not.toContain('Log in to join')
+    setBoth({ me: me('reader') })
+    const named = card(view)
+    expect(named).toContain('This invite is for guests.')
+    expect(named).toContain('>Visit as guest</button>')
+    expect(named).not.toContain('>Join</button>')
+    setBoth({ settings: { ...initial.settings, guests_enabled: false } })
+    expect(card(view)).not.toContain('>Visit as guest</button>')
+  })
+
   test('a member goes to the server, and a banned account cannot join', () => {
     setBoth({ me: me('reader') })
     expect(card(here({ status: 'member' }))).toContain('>Go to server</button>')

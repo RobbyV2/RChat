@@ -34,6 +34,7 @@ export interface InviteRow {
   label: string
   // Made by the reader.
   mine: boolean
+  guestsOnly: boolean
   // When it stops working (ms); null for never.
   ends: number | null
   state: 'live' | 'revoked' | 'ended'
@@ -79,6 +80,8 @@ export interface InvitesState {
   paused: RoomPause | null
   // The reader may pause and resume them.
   canPause: boolean
+  // What guest visits allow here, or null when they are unavailable.
+  guestVisits: string | null
   // The use limits the dialog offers (null: no limit), and the lifetime a new link takes.
   uses: (number | null)[]
   defaultLifetime: number
@@ -89,6 +92,7 @@ export interface MakeOpts {
   uses: number | null
   label?: string
   channel?: string | null
+  guestsOnly?: boolean
 }
 
 // Someone the dialog sends the invite to: a DM or a friend on hosted servers, a contact in P2P
@@ -128,6 +132,13 @@ const STOPPED_THEIRS = "Stopped: whoever made it can't invite people here now."
 // A hosted server's pause as the server says it (Unix seconds), while it holds.
 const pausedOf = (p: { until: number | null } | null | undefined): RoomPause | null =>
   p ? { until: p.until === null ? null : p.until * 1000 } : null
+
+const guestVisitsLine = (chat: boolean, voice: boolean) => {
+  if (chat && voice) return 'Guests can read, chat and join voice.'
+  if (chat) return 'Guests can read and chat.'
+  if (voice) return 'Guests can read and join voice.'
+  return 'Guests can read.'
+}
 
 const choicesOf = (side: InviteSide) => {
   const c = inviteChoices(side)
@@ -252,9 +263,9 @@ const hosted = (account: AccountSession, server: string): Invites => {
     built(
       () => {
         const s = initial ? store.getInitialState() : store.getState()
-        return [s.servers[server], invitePerms(s, server), list.get()] as const
+        return [s.servers[server], invitePerms(s, server), list.get(), s.settings] as const
       },
-      ([detail, perms, read]): InvitesState => {
+      ([detail, perms, read, settings]): InvitesState => {
         const manage = hasPerm(perms, Perm.ManageInvites)
         const blocked = !detail
           ? NO_RIGHT
@@ -271,6 +282,12 @@ const hosted = (account: AccountSession, server: string): Invites => {
           manage,
           paused: pausedOf(detail?.joins_paused),
           canPause: manage && server !== 'rchat',
+          guestVisits: settings.guests_enabled
+            ? guestVisitsLine(
+                !!settings.guest_chat_enabled && !!detail?.guest_chat,
+                !!settings.guest_voice_enabled && !!detail?.guest_voice
+              )
+            : null,
           line: LINE_HOSTED,
           note: null,
           ownOnly: !manage,
@@ -284,6 +301,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
                 id: String(r.id),
                 label: r.label ?? '',
                 mine,
+                guestsOnly: r.guests_only === true,
                 ends: r.expires_at === null ? null : r.expires_at * 1000,
                 state: r.status === 'live' ? 'live' : r.status === 'revoked' ? 'revoked' : 'ended',
                 made:
@@ -333,12 +351,13 @@ const hosted = (account: AccountSession, server: string): Invites => {
       },
       account.time
     ),
-    create: async ({ ms, uses, label = '', channel = null }) => {
+    create: async ({ ms, uses, label = '', channel = null, guestsOnly = false }) => {
       try {
         const res = await sendTo(
           account,
           ask.createPassword(server, {
             kind: 'link',
+            ...(guestsOnly ? { guests_only: true } : {}),
             ...(ms === null ? {} : { expires_in: Math.round(ms / 1000) }),
             ...(uses === null ? {} : { max_uses: uses }),
             ...(channel === null ? {} : { channel_id: Number(channel) }),
@@ -441,6 +460,7 @@ const peer = (app: P2pApp, room: string): Invites => {
           manage,
           paused: v?.pause ?? null,
           canPause: manage,
+          guestVisits: null,
           line: LINE_P2P,
           note: CODE_DEATH_TEXT,
           ownOnly: false,
@@ -453,6 +473,7 @@ const peer = (app: P2pApp, room: string): Invites => {
               id: c.hash,
               label: c.label,
               mine,
+              guestsOnly: false,
               ends: c.exp,
               state: c.revoked ? 'revoked' : live ? 'live' : 'ended',
               made: c.text === null ? null : { kind: 'code', text: c.text },
@@ -485,7 +506,8 @@ const peer = (app: P2pApp, room: string): Invites => {
       },
       time()
     ),
-    create: async ({ ms, uses, label = '', channel = null }) => {
+    create: async ({ ms, uses, label = '', channel = null, guestsOnly = false }) => {
+      if (guestsOnly) return { error: 'Guest visits need a hosted server.' }
       const ttl = ms ?? inviteChoices('p2p').lifetimes.at(-1)?.secs ?? 0
       const text = await p2pServer.issueCode(room, ms ?? ttl * 1000, label, {
         ...(channel === null ? {} : { ch: channel }),

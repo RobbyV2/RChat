@@ -90,9 +90,6 @@ function LinkBox({ url }: { url: string }) {
         />
         <CopyButton text={url} label="Copy invite link" />
       </Row>
-      <p className="text-xs text-on-surface-variant">
-        Copy it now: after a reload it is not shown again.
-      </p>
     </Stack>
   )
 }
@@ -116,6 +113,7 @@ function InviteLine({ row, now, onRevoke }: { row: InviteRow; now: number; onRev
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">
             {row.label || 'Invite'}
+            {row.guestsOnly ? ' · Guest link' : ''}
             {row.tail ? ` · …${row.tail}` : ''}
           </p>
           <p className="text-xs text-on-surface-variant">
@@ -350,6 +348,7 @@ function InviteForm({
   const [life, setLife] = useState<number | null>(null)
   const [uses, setUses] = useState<number | null>(null)
   const [label, setLabel] = useState('')
+  const [guestsOnly, setGuestsOnly] = useState(false)
   const [made, setMade] = useState<Made | null>(null)
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -375,7 +374,7 @@ function InviteForm({
         max_uses: r.max,
         uses: r.uses,
         channel: r.channel,
-        guests_only: false,
+        guests_only: r.guestsOnly,
         live: r.state === 'live',
       })),
       channel,
@@ -471,6 +470,22 @@ function InviteForm({
                     />
                   </Stack>
                 </Row>
+                {(state.guestVisits || state.side === 'p2p') && (
+                  <Stack gap="2xs">
+                    <Row as="label" gap="xs">
+                      <input
+                        type="checkbox"
+                        checked={guestsOnly && !!state.guestVisits}
+                        disabled={!state.guestVisits}
+                        onChange={e => setGuestsOnly(e.target.checked)}
+                      />
+                      Visit as guest
+                    </Row>
+                    <p className="text-xs text-on-surface-variant">
+                      {state.guestVisits ?? 'Guest visits need a hosted server.'}
+                    </p>
+                  </Stack>
+                )}
                 <Row gap="sm" wrap>
                   <Button
                     variant="filled"
@@ -482,6 +497,7 @@ function InviteForm({
                         uses,
                         label,
                         channel,
+                        guestsOnly: guestsOnly && !!state.guestVisits,
                       }).then(() => setEditing(false))
                     }
                   >

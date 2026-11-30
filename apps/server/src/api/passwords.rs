@@ -136,6 +136,9 @@ pub struct ServerPassword {
     /// What it is: a typed or generated `password`, an invite `link`, or the server's `standing`
     /// invite link.
     pub kind: PasswordKind,
+    /// True for a link that admits guests only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guests_only: bool,
     /// The channel a link lands in, when it was made for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<i64>,
@@ -200,6 +203,9 @@ pub struct NewPassword {
     /// A link takes no `password`.
     #[serde(default)]
     kind: Option<PasswordKind>,
+    /// Make a guest-only link. Defaults to false. Requires guest access on the site.
+    #[serde(default)]
+    guests_only: bool,
     /// For a link: the channel it lands in after joining (one you can view in this server),
     /// when someone who joins holding only @everyone views it.
     #[serde(default)]
@@ -273,13 +279,14 @@ fn password_row(r: &sqlx::any::AnyRow, t: i64) -> sqlx::Result<ServerPassword> {
             _ => PasswordKind::Password,
         },
         channel_id: r.try_get(9)?,
+        guests_only: r.try_get::<i64, _>(12)? != 0,
         link: None,
         tail: None,
         stopped: None,
     })
 }
 
-const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, uses, revoked_at, CASE WHEN code IS NOT NULL THEN 'standing' WHEN code_lookup IS NOT NULL THEN 'link' ELSE 'password' END, channel_id, link_code, link_code_sealed";
+const COLUMNS: &str = "id, label, created_by, created_at, expires_at, max_uses, uses, revoked_at, CASE WHEN code IS NOT NULL THEN 'standing' WHEN code_lookup IS NOT NULL THEN 'link' ELSE 'password' END, channel_id, link_code, link_code_sealed, guests_only";
 
 /// What a list shows of a link's kept code: the code to whoever made the link, the last 4
 /// characters to anyone else who lists it.
@@ -609,6 +616,7 @@ pub(crate) async fn create_password(
         max_uses,
         kind,
         channel_id,
+        guests_only,
     } = req;
     guard_rchat(&state.db, &name.to_lowercase()).await?;
     if let Some(id) = channel_id {
@@ -641,6 +649,26 @@ pub(crate) async fn create_password(
             ));
         }
     };
+    if guests_only {
+        if !link {
+            return Err(ApiError::invalid(
+                "Only invite links can be guest-only",
+                "guests_only",
+            ));
+        }
+        let settings = crate::api::Settings::cached(&state.db).await;
+        let _guests =
+            crate::api::access::switches::On::<rchat_settings::features::GuestsEnabled>::at_site(
+                &settings,
+            )
+            .ok_or_else(|| {
+                ApiError::off_site(
+                    StatusCode::NOT_FOUND,
+                    "Guest access is disabled",
+                    &rchat_settings::items::GUESTS_ENABLED,
+                )
+            })?;
+    }
     if !link && !access.lite().has_password {
         return Err(ApiError::conflict(
             StatusCode::BAD_REQUEST,
@@ -726,7 +754,7 @@ pub(crate) async fn create_password(
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
     let sql = format!(
-        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup, channel_id) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11, $14 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 AND ($12 = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'))) RETURNING {COLUMNS}"
+        "INSERT INTO server_passwords(server, label, hash, lookup, created_by, created_at, expires_at, max_uses, code_lookup, channel_id, guests_only) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $11, $14, $15 WHERE (SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $9 AND (SELECT COUNT(*) FROM server_passwords WHERE server = $1) < $10 AND ($12 = 0 OR ((SELECT COUNT(*) FROM server_passwords WHERE server = $1 AND created_by = $5 AND code_lookup IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $6) AND (max_uses IS NULL OR uses < max_uses)) < $13 AND NOT EXISTS(SELECT 1 FROM servers WHERE name = $1 AND join_mode = 'closed'))) RETURNING {COLUMNS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(access.name())
@@ -743,6 +771,7 @@ pub(crate) async fn create_password(
         .bind(i64::from(right.own_only()))
         .bind(state.limits.member_invites_live)
         .bind(channel_id.filter(|_| link))
+        .bind(i64::from(guests_only))
         .fetch_optional(&mut *tx)
         .await
         .map_err(|e| match &e {
@@ -811,7 +840,8 @@ pub(crate) async fn create_password(
                     .set("kind", kind_word(info.kind))
                     .set("expires_at", info.expires_at)
                     .set("max_uses", info.max_uses)
-                    .set("channel_id", info.channel_id),
+                    .set("channel_id", info.channel_id)
+                    .set("guests_only", info.guests_only),
             ),
     )
     .await?;

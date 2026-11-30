@@ -48,6 +48,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("server_passwords", "link_code TEXT NOT NULL DEFAULT ''"),
     ("server_passwords", "link_code_sealed {BYTES}"),
     ("server_passwords", "channel_id {INT}"),
+    ("server_passwords", "guests_only {INT} NOT NULL DEFAULT 0"),
     ("servers", "joins_paused_at {INT}"),
     ("servers", "joins_paused_until {INT}"),
     ("pings", "thread_root_id {INT}"),
@@ -384,7 +385,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// channel a link lands in (`server_passwords.link_code`, `link_code_sealed`, `channel_id`).
 /// 83: paused invites (`servers.joins_paused_at`, `joins_paused_until`).
 /// 84: features turned on or off per server (`server_features`).
-pub const SCHEMA_VERSION: i64 = 84;
+/// 85: invite links that admit visitors as guests only (`server_passwords.guests_only`).
+pub const SCHEMA_VERSION: i64 = 85;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
