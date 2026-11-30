@@ -52,6 +52,8 @@ import { RestrictionToggles, SlowmodeField } from '../settings_fields'
 import { Dialog, fieldCls, Masked } from '../ui'
 import { PeerTimeoutBadge } from '../timeout_dialog'
 import { MemberAvatar } from './p2p_badge'
+import { P2pRoom } from '../../lib/place/place'
+import { ProfileVoice } from '../profile_voice'
 
 // Roles and channel permissions of a P2P server: the role editor (drag order,
 // names, colors, permission toggles), a member's roles (menu and card), and a channel's
@@ -168,6 +170,11 @@ function MemberCardBody({ room, ik }: { room: string; ik: string }) {
           <Masked text={bio} own={self} />
         </Covered>
       )}
+      <ProfileVoice
+        place={P2pRoom.open(identity, room)}
+        who={ik}
+        close={acct.store.getState().closeContextMenu}
+      />
       {m.profileLocked && m.resetProfile && (
         <p data-p2p-member-locked className="text-xs text-on-surface-variant">
           Server profile locked

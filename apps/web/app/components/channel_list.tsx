@@ -18,7 +18,7 @@ import {
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
 import { categoryStyleOf } from '../lib/categories'
 import { longPress } from './context_menu'
-import { AvatarStack, IconButton, SideRow } from './controls'
+import { IconButton, SideRow } from './controls'
 import type { DragSpec } from './drag'
 import { Row, Stack, Surface } from './layout'
 import { Masked, renameFieldCls } from './ui'
@@ -31,11 +31,9 @@ import { useLoaded, useServerLooks } from '../lib/place/use_looks'
 import { ChannelRowEnd } from './typing_indicator'
 import type { ChannelTyping } from '../lib/display'
 import { look as moves } from '../lib/motion/play'
-import { labelList, labelWith, notAName, personName } from '../lib/names'
+import { notAName } from '../lib/names'
 import type { ShownPerson } from '../lib/people'
-import { useNameLabels } from './name'
-import { UserAvatar } from './user_avatar'
-import { KeyAvatar } from './p2p/p2p_badge'
+import { VoiceAvatars } from './voice_avatars'
 
 function PrivateIcon() {
   return (
@@ -58,23 +56,6 @@ export interface ChannelDrag {
   // A channel is being dragged, and the zone it is over.
   moving: boolean
   over: string | null
-}
-
-function FoldedVoices({ people, peer }: { people: ShownPerson[]; peer: boolean }) {
-  const say = useNameLabels()
-  return (
-    <AvatarStack
-      people={people}
-      keyOf={person => person.username}
-      label={say.line(
-        'People in voice',
-        () => labelWith`${labelList(people.map(person => say(personName(person))))} in voice`
-      )}
-      picture={person =>
-        peer ? <KeyAvatar person={person} size={20} /> : <UserAvatar person={person} size={20} />
-      }
-    />
-  )
 }
 
 // The people in the hidden voice channels, and the pings, typing or unread dot for hidden text channels.
@@ -109,7 +90,7 @@ function FoldedEnd({
   if (!unique.size) return status
   return (
     <Row as="span" gap="xs" place="ml-auto shrink-0">
-      <FoldedVoices people={[...unique.values()]} peer={ends.server === null} />
+      <VoiceAvatars people={[...unique.values()]} peer={ends.server === null} />
       {status}
     </Row>
   )

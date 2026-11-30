@@ -513,6 +513,34 @@ const SCENES: Record<string, Scene> = {
         throw new Error('Folded voice pictures or tooltip outside their category')
       await folded.click()
       await people.waitFor({ state: 'detached' })
+      const voiceRow = page.locator('[data-drag-box]').filter({
+        has: page.getByRole('button', {
+          name: 'Join voice channel Wardroom, 1 connected',
+          exact: true,
+        }),
+      })
+      await voiceRow.getByText('audit-friend', { exact: true }).first().click()
+      const activity = page.getByRole('button', { name: 'Join Wardroom', exact: true })
+      await activity.getByRole('img', { name: label }).waitFor()
+      await page.context().grantPermissions(['microphone'], { origin: BASE })
+      await activity.click()
+      await page.waitForURL(url => url.pathname.endsWith(`/${voice!.id}/`))
+      if (f.phone) {
+        await page
+          .getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', {
+            name: 'Call',
+            exact: true,
+          })
+          .click()
+        await page
+          .getByRole('dialog', { name: 'Voice channel' })
+          .getByRole('button', {
+            name: 'Leave voice',
+            exact: true,
+          })
+          .click()
+      } else await page.getByRole('button', { name: 'Disconnect', exact: true }).first().click()
       await channel(page, s, f)
     } finally {
       await guest.close()

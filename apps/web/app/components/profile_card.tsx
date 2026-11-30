@@ -36,6 +36,7 @@ import { missing } from '../lib/api_errors'
 import { Refreshed, useAccountRequest } from './loaded'
 import { formatQualified, isHomeHost } from '../lib/qualified'
 import { InstanceChip } from './instance_badge'
+import { ProfileVoice } from './profile_voice'
 import {
   memberState,
   myPerms,
@@ -641,6 +642,13 @@ function CardBody({
                         </Row>
                       )}
                     </Stack>
+                  )}
+                  {server && !remote && !hidden && !hook && (
+                    <ProfileVoice
+                      place={HostedServer.open(account, server)}
+                      who={username}
+                      close={close}
+                    />
                   )}
                   {showRoles && (
                     <Stack gap="xs">

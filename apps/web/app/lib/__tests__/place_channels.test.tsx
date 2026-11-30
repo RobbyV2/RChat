@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ChannelList } from '../../components/channel_list'
+import { ProfileVoice } from '../../components/profile_voice'
 import { PlaceHeader } from '../../components/server_header'
 import { AccountProvider } from '../client/react'
 import type { MemberView, ServerView } from '../p2p/server'
@@ -235,7 +236,7 @@ placeContract(channels, (kind, world) => {
     expect(draw()).toContain('title="Unread"')
   })
 
-  test('a folded category shows three voice pictures and the count of other people', () => {
+  test('categories and profiles show only the voice participants visible in the channel', () => {
     const here = listed()
     const { ann, server, room } = world()
     const users = ['ada', 'bea', 'cal', 'dee']
@@ -296,12 +297,16 @@ placeContract(channels, (kind, world) => {
         },
       })
     }
-    const markup = () => {
+    const markup = (who?: string) => {
       Object.assign(ann.account.store.getInitialState(), ann.account.store.getState())
       if (ann.app) Object.assign(ann.app.useP2p.getInitialState(), ann.app.useP2p.getState())
       return renderToStaticMarkup(
         <AccountProvider session={ann.account}>
-          <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+          {who && (ann.place.kind === 'p2pRoom' || ann.place.kind === 'hostedServer') ? (
+            <ProfileVoice place={ann.place} who={who} close={() => {}} />
+          ) : (
+            <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+          )}
         </AccountProvider>
       )
     }
@@ -310,9 +315,16 @@ placeContract(channels, (kind, world) => {
     expect(markup()).toContain('Skipper, bea, cal, dee in voice')
     expect(markup()).toContain('#446688')
     expect(markup()).toContain('>+1<')
+    const profile = markup('ada')
+    expect(profile).toContain('data-profile-voice')
+    expect(profile).toContain('Skipper, bea, cal, dee in voice')
+    expect(profile).toContain('#446688')
+    expect(profile).not.toContain('>+1<')
+    expect(markup('nobody')).toBe('')
     ann.account.store.setState({ streamer: true })
     expect(markup()).toContain('aria-label="People in voice"')
     expect(markup()).not.toContain('Skipper, bea')
+    expect(markup('ada')).not.toContain('Skipper')
     ann.account.store.setState({ streamer: false })
     if (hosted) {
       const current = ann.account.store.getState().servers[server]
@@ -344,6 +356,7 @@ placeContract(channels, (kind, world) => {
     expect(here.ends.get().voices.has(ids[2])).toBe(false)
     expect(markup()).not.toContain('dee in voice')
     expect(markup()).not.toContain('>+1<')
+    expect(markup('ada')).toBe('')
   })
 
   test('a new channel is named in the list, in a category or outside any', async () => {
