@@ -6,14 +6,26 @@ import { roomBanner, viewCan } from '../p2p/roles'
 import { ownsP2pServer } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { roomName, serverCalled, type ServerName } from '../names'
+import { hostedMembersHidden, p2pMembersHidden } from '../member_list'
+import { shownUser, type ShownPerson } from '../people'
 import { hostedServerSeal } from '../sealing'
-import { badgePings, myPerms, scopeMuted, scopeUnread, serverAdminPerms } from '../selectors'
+import {
+  badgePings,
+  myPerms,
+  scopeMuted,
+  scopeUnread,
+  serverAdminPerms,
+  userRefFor,
+} from '../selectors'
+import { lookKnown, lookOf } from '../server_profile'
 import { levelOf, mutedOf, type NotifyScope } from '../notify'
 import { channelScope, serverScope } from '../p2p/app'
 import { scopePings } from '../pings'
 import { p2pRowTypers, rowTypers } from '../typing_rows'
 import { Perm, hasPerm, type CategoryStyle, type SeparatorStyle } from '../types'
-import { mayCreateInvite } from '../perms'
+import { loaded as rulesLoaded, mayCreateInvite } from '../perms'
+import { connectedPeerChannel, visibleVoiceUsers } from './voice'
+import { hostedSwitches, roomSwitches } from './features'
 import { invitePerms } from './invites'
 import { defineFeature, notInDms } from './feature'
 import { built, constant, type Live } from './live'
@@ -100,7 +112,8 @@ export interface ChannelEnding {
 
 export interface EndingsState {
   of: ReadonlyMap<string, ChannelEnding>
-  // The typers whose look in `server` is not loaded yet.
+  voices: ReadonlyMap<string, readonly ShownPerson[]>
+  // People whose look in `server` still needs to be loaded.
   ask: readonly string[]
   server: string | null
 }
@@ -109,6 +122,7 @@ const NO_NAMES: readonly string[] = []
 
 export const noEndings: Live<EndingsState> = constant({
   of: new Map(),
+  voices: new Map(),
   ask: NO_NAMES,
   server: null,
 })
@@ -253,16 +267,53 @@ const hosted = (account: AccountSession, server: string): Channels => {
           s.typingOn,
           s.typing,
           s.blocked,
-          s.members[server],
-          s.memberInfo[server],
+          s.members,
+          s.memberInfo,
+          s.servers[server],
+          s.me,
+          s.settings,
+          s.dms,
+          s.voiceUsers,
+          account.viewing.useViewing.getState().revision,
+          rulesLoaded(),
         ] as const
       },
       ([listed, , , pings]): EndingsState => {
         const s = initial ? store.getInitialState() : store.getState()
         const of = new Map<string, ChannelEnding>()
+        const voices = new Map<string, ShownPerson[]>()
         const ask = new Set<string>()
+        const detail = s.servers[server]
+        const member = s.me?.servers.some(item => item.name === server) ?? false
+        const calls = hostedSwitches(s, server).part('calls')
         for (const c of listed ?? []) {
-          if (c.kind === 'voice') continue
+          if (c.kind === 'voice') {
+            const users = visibleVoiceUsers(
+              account,
+              s.me?.username ?? null,
+              server,
+              c,
+              s.voiceUsers[c.id]
+            )
+            if (
+              !users.length ||
+              !calls ||
+              hostedMembersHidden({
+                siteOn: s.settings.member_lists !== false,
+                siteAdmin: s.me?.is_site_admin ?? false,
+                member,
+                detail,
+                channel: c,
+              }) !== null
+            )
+              continue
+            for (const who of users) if (!lookKnown(s, server, who)) ask.add(who)
+            voices.set(
+              String(c.id),
+              users.map(who => shownUser(userRefFor(s, who), lookOf(s, { server }, who)))
+            )
+            continue
+          }
           const scope: NotifyScope = { kind: 'channel', id: c.id, server }
           const typing = rowTypers(s, [`c${c.id}`], server)
           for (const a of typing.ask) ask.add(a)
@@ -275,7 +326,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
             typers: typing.names,
           })
         }
-        return { of, ask: ask.size ? [...ask] : NO_NAMES, server }
+        return { of, voices, ask: ask.size ? [...ask] : NO_NAMES, server }
       }
     )
   const edit = account.channelEdit
@@ -360,7 +411,10 @@ const hosted = (account: AccountSession, server: string): Channels => {
     ends: {
       get: ends(false),
       initial: ends(true),
-      subscribe: changed => store.subscribe(changed),
+      subscribe: changed => {
+        const stops = [store.subscribe(changed), account.viewing.useViewing.subscribe(changed)]
+        return () => stops.forEach(stop => stop())
+      },
     },
     state: {
       get: state(false),
@@ -417,14 +471,16 @@ const peer = (app: P2pApp, room: string): Channels => {
     built(
       () => {
         const s = initial ? useP2p.getInitialState() : useP2p.getState()
+        const a = initial ? app.owner.store.getInitialState() : app.owner.store.getState()
         return [
           s.servers[room],
           s.server?.room === room ? (s.server.ch ?? null) : null,
           s.me,
           shut,
+          connectedPeerChannel(room, s.voice, !!(a.call || a.voice)),
         ] as const
       },
-      ([v, active, me, folded]): ChannelsState => {
+      ([v, active, me, folded, voice]): ChannelsState => {
         if (!v) return WAITING
         const canManage = viewCan(v, P.ManageChannels)
         const shown = v.channels.filter(c => c.kind === 'text' || c.kind === 'voice')
@@ -438,7 +494,7 @@ const peer = (app: P2pApp, room: string): Channels => {
           kind: c.kind === 'voice' ? 'voice' : 'text',
           private: !!c.restrict_view,
           active: c.id === active,
-          connected: false,
+          connected: c.id === voice,
         })
         const rows = (items: typeof groups.loose): ListEntry[] =>
           items.map(i =>
@@ -488,14 +544,38 @@ const peer = (app: P2pApp, room: string): Channels => {
           s.contacts,
           site.notifyPrefs,
           site.typingOn,
+          s.servers[room],
+          s.me,
+          site.settings,
+          app.owner.viewing.useViewing.getState().revision,
+          rulesLoaded(),
         ] as const
       },
-      ([listed, chans, typing, contacts, prefs, typingOn]): EndingsState => {
+      ([listed, chans, typing, contacts, prefs, typingOn, view, me, settings]): EndingsState => {
+        const s = initial ? useP2p.getInitialState() : useP2p.getState()
+        const calls = roomSwitches(view, settings).part('calls')
         const now = app.owner.time.now()
         const blocked = new Set(contacts.filter(c => c.state === 'blocked').map(c => c.ik))
         const whole = mutedOf(prefs, serverScope(room), now)
         const of = new Map<string, ChannelEnding>()
+        const voices = new Map<string, ShownPerson[]>()
         for (const c of listed ?? []) {
+          if (c.kind === 'voice') {
+            const seats = view?.voice?.[c.id]
+            if (
+              view?.me === 'join' &&
+              me &&
+              seats?.length &&
+              calls &&
+              app.peerVisible(s, room, c.id) &&
+              p2pMembersHidden(view, me, c.id, settings.member_lists !== false) === null
+            )
+              voices.set(
+                c.id,
+                seats.map(seat => app.memberUser(room, seat.ik))
+              )
+            continue
+          }
           if (c.kind !== 'text') continue
           const counts = chans?.[c.id]
           const scope = channelScope(room, c.id)
@@ -514,7 +594,7 @@ const peer = (app: P2pApp, room: string): Channels => {
               : NO_NAMES,
           })
         }
-        return { of, ask: NO_NAMES, server: null }
+        return { of, voices, ask: NO_NAMES, server: null }
       }
     )
   let drafted: ChannelDraft | null = null
@@ -596,7 +676,11 @@ const peer = (app: P2pApp, room: string): Channels => {
       get: ends(false),
       initial: ends(true),
       subscribe: changed => {
-        const stops = [useP2p.subscribe(changed), app.owner.store.subscribe(changed)]
+        const stops = [
+          useP2p.subscribe(changed),
+          app.owner.store.subscribe(changed),
+          app.owner.viewing.useViewing.subscribe(changed),
+        ]
         return () => stops.forEach(stop => stop())
       },
     },
@@ -605,10 +689,10 @@ const peer = (app: P2pApp, room: string): Channels => {
       initial: state(true),
       subscribe: changed => {
         listeners.add(changed)
-        const stop = useP2p.subscribe(changed)
+        const stops = [useP2p.subscribe(changed), app.owner.store.subscribe(changed)]
         return () => {
           listeners.delete(changed)
-          stop()
+          stops.forEach(stop => stop())
         }
       },
     },

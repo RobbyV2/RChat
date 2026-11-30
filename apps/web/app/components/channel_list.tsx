@@ -17,7 +17,7 @@ import {
 import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
 import { categoryStyleOf } from '../lib/categories'
 import { longPress } from './context_menu'
-import { IconButton, SideRow } from './controls'
+import { AvatarStack, IconButton, SideRow } from './controls'
 import type { DragSpec } from './drag'
 import { Row, Stack, Surface } from './layout'
 import { Masked, renameFieldCls } from './ui'
@@ -28,7 +28,11 @@ import { PingBadge } from './ping_badge'
 import { useLoaded, useServerLooks } from '../lib/place/use_looks'
 import { ChannelEnd } from './typing_indicator'
 import { look as moves } from '../lib/motion/play'
-import { notAName } from '../lib/names'
+import { labelList, labelWith, notAName, personName } from '../lib/names'
+import type { ShownPerson } from '../lib/people'
+import { useNameLabels } from './name'
+import { UserAvatar } from './user_avatar'
+import { KeyAvatar } from './p2p/p2p_badge'
 
 function PrivateIcon() {
   return (
@@ -53,14 +57,45 @@ export interface ChannelDrag {
   over: string | null
 }
 
-// The end of a category's header for the channels its fold hides: their pings, else who types in
-// them and whether any is unread.
+function FoldedVoices({ people, peer }: { people: ShownPerson[]; peer: boolean }) {
+  const say = useNameLabels()
+  return (
+    <AvatarStack
+      people={people}
+      keyOf={person => person.username}
+      label={say.line(
+        'People in voice',
+        () => labelWith`${labelList(people.map(person => say(personName(person))))} in voice`
+      )}
+      picture={person =>
+        peer ? <KeyAvatar person={person} size={20} /> : <UserAvatar person={person} size={20} />
+      }
+    />
+  )
+}
+
+// The people in the hidden voice channels, and the pings, typing or unread dot for hidden text channels.
 function FoldedEnd({ ends, hidden }: { ends: EndingsState; hidden: ChannelEntry[] }) {
   const found = hidden.flatMap(c => ends.of.get(c.key) ?? [])
   const pings = found.reduce((n, e) => n + e.pings, 0)
-  if (pings > 0) return <PingBadge count={pings} className="ml-auto" />
   const typers = [...new Set(found.flatMap(e => e.typers))]
-  return <ChannelEnd typers={typers} pings={0} unread={found.some(e => e.unread)} />
+  const status =
+    pings > 0 ? (
+      <PingBadge count={pings} className="ml-auto" />
+    ) : (
+      <ChannelEnd typers={typers} pings={0} unread={found.some(e => e.unread)} />
+    )
+  const unique = new Map<string, ShownPerson>()
+  for (const channel of hidden) {
+    for (const person of ends.voices.get(channel.key) ?? []) unique.set(person.username, person)
+  }
+  if (!unique.size) return status
+  return (
+    <Row as="span" gap="xs" place="ml-auto shrink-0">
+      <FoldedVoices people={[...unique.values()]} peer={ends.server === null} />
+      {status}
+    </Row>
+  )
 }
 
 function NameField({
@@ -269,7 +304,7 @@ export function ChannelList({
                 <Masked text={category.name} own={state.ownPlace} />
               </span>
               <CategoryLine style={category.style} />
-              <FoldedEnd ends={ends} hidden={hidden} />
+              {hidden.length > 0 && <FoldedEnd ends={ends} hidden={hidden} />}
             </SideRow>
             {state.canManage && (
               <IconButton

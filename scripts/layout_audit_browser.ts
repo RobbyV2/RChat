@@ -355,6 +355,65 @@ const SCENES: Record<string, Scene> = {
       await api('DELETE', `/messages/${msg.id}`, undefined, friend)
     }
   },
+  'folded-voice': async (page, s, f) => {
+    const friend = await account('audit-friend')
+    const me = await api('GET', '/me', undefined, friend)
+    const joined = me.servers.some((server: { name: string }) => server.name === s.club)
+    if (!joined) await api('POST', `/servers/${s.club}/join`, {}, friend)
+    const guest = await context(browser, f)
+    const category = await api(
+      'POST',
+      `/servers/${s.club}/categories`,
+      { name: 'Voice deck' },
+      s.token
+    )
+    let voice: { id: number; name: string } | undefined
+    try {
+      voice = await api(
+        'POST',
+        `/servers/${s.club}/channels`,
+        { name: 'Wardroom', kind: 'voice', category_id: category.id },
+        s.token
+      )
+      if (!voice) throw new Error('Missing voice channel')
+      await guest.grantPermissions(['microphone'], { origin: BASE })
+      const member = await signIn(guest, 'audit-friend')
+      await channel(member, s, f)
+      if (f.phone) await openMenu(member)
+      await member
+        .getByRole('button', { name: `Join voice channel ${voice.name}`, exact: true })
+        .click()
+      await channel(page, s, f)
+      if (f.phone) await openMenu(page)
+      const categoryRow = page.getByRole('button', { name: category.name, exact: true })
+      await page
+        .getByRole('button', { name: `Join voice channel ${voice.name}, 1 connected`, exact: true })
+        .waitFor()
+      const label = 'audit-friend in voice'
+      const people = page.getByRole('img', { name: label, exact: true })
+      if (await people.count()) throw new Error('Open category repeats its voice roster')
+      await categoryRow.click()
+      await people.waitFor({ timeout: 6000 })
+      const folded = page.getByRole('button', { name: new RegExp(category.name), expanded: false })
+      const [row, stack] = await Promise.all([folded.boundingBox(), people.boundingBox()])
+      if (
+        !row ||
+        !stack ||
+        stack.x < row.x ||
+        stack.x + stack.width > row.x + row.width ||
+        (await people.getAttribute('title')) !== label
+      )
+        throw new Error('Folded voice pictures or tooltip outside their category')
+      await folded.click()
+      await people.waitFor({ state: 'detached' })
+      await channel(page, s, f)
+    } finally {
+      await guest.close()
+      if (voice) await api('DELETE', `/channels/${voice.id}`, undefined, s.token)
+      await api('DELETE', `/categories/${category.id}`, undefined, s.token)
+      if (!joined) await api('POST', `/servers/${s.club}/leave`, {}, friend)
+    }
+  },
   'phone-call': async (page, s, f) => {
     if (!f.phone) return 'skip'
     await page.context().grantPermissions(['microphone'], { origin: BASE })
@@ -606,11 +665,11 @@ async function context(browser: Awaited<ReturnType<typeof chromium.launch>>, f: 
   return ctx
 }
 
-async function signIn(ctx: BrowserContext) {
+async function signIn(ctx: BrowserContext, username = 'audit-owner') {
   const page = await ctx.newPage()
   await page.goto(`${BASE}/login/`, { waitUntil: 'domcontentloaded' })
   for (let tries = 0; tries < 4 && page.url().includes('/login'); tries++) {
-    await page.getByRole('textbox', { name: 'Username' }).fill('audit-owner')
+    await page.getByRole('textbox', { name: 'Username' }).fill(username)
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
     await page.locator('form button[type=submit]').last().click()
     await page

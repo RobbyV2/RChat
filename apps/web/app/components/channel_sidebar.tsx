@@ -65,7 +65,7 @@ import { ConversationRow } from './conversation_row'
 import { HostedDm } from '../lib/place/place'
 import { P2pBadge } from './p2p/p2p_badge'
 import { ChannelListSkeleton, DmListSkeleton, Held } from './skeletons'
-import { channelTarget } from '../lib/viewing'
+import { visibleVoiceUsers } from '../lib/place/voice'
 import { look } from '../lib/motion/play'
 
 const base = 'flex h-full w-60 shrink-0 flex-col bg-surface-container-low md:w-pane-channels'
@@ -98,19 +98,6 @@ export function DmRow({
     />
   )
 }
-
-const NO_ROSTER: string[] = []
-// People in a room closed by a local viewing choice stay unnamed and uncounted.
-const rosterOf = (
-  owner: ReturnType<typeof useAccount>,
-  account: string | null,
-  rosters: Record<number, string[]>,
-  server: string,
-  c: Channel
-) =>
-  owner.viewing.canView(channelTarget(account, 'instance', server, c, owner.conn))
-    ? (rosters[c.id] ?? NO_ROSTER)
-    : NO_ROSTER
 
 const DM_LIST_MENU = 'dm-list'
 
@@ -699,7 +686,7 @@ export function ChannelSidebar() {
     const names = channels
       .flatMap(c =>
         c.kind === 'voice'
-          ? rosterOf(acct, s.me?.username ?? null, s.voiceUsers, voiceServer, c)
+          ? visibleVoiceUsers(acct, s.me?.username ?? null, voiceServer, c, s.voiceUsers[c.id])
           : []
       )
       .filter(u => !isGuestName(u))

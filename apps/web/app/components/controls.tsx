@@ -72,7 +72,7 @@ import {
   type TriTone,
   type WindowButtonKind,
 } from '../lib/controls'
-import type { Said } from '../lib/label'
+import type { Label, Said } from '../lib/label'
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { look, plays } from '../lib/motion/play'
 
@@ -524,6 +524,45 @@ export function Tab<const S extends string = never>({
       {Icon && <Icon size={16} aria-hidden className="shrink-0" />}
       {children}
     </button>
+  )
+}
+
+// Small, overlapping pictures with a single accessible name for the group.
+export function AvatarStack<T>({
+  people,
+  keyOf,
+  picture,
+  label,
+}: {
+  people: readonly T[]
+  keyOf: (person: T) => string
+  picture: (person: T) => ReactNode
+  label: Label
+}) {
+  if (!people.length) return null
+  return (
+    <span
+      role="img"
+      title={label}
+      aria-label={label}
+      className="inline-flex shrink-0 items-center gap-1"
+    >
+      <span aria-hidden className="inline-flex items-center -space-x-1.5">
+        {people.slice(0, 3).map(person => (
+          <span
+            key={keyOf(person)}
+            className="inline-flex shrink-0 rounded-full ring-1 ring-surface-container-low"
+          >
+            {picture(person)}
+          </span>
+        ))}
+      </span>
+      {people.length > 3 && (
+        <span aria-hidden className="text-2xs font-medium text-on-surface-variant">
+          +{people.length - 3}
+        </span>
+      )}
+    </span>
   )
 }
 

@@ -3,6 +3,7 @@ import type { AccountSession } from '../client/session'
 import { voiceSelf } from '../guest_voice'
 import type { P2pApp } from '../p2p/app/runtime'
 import type { MemberView } from '../p2p/server'
+import type { Channel } from '../types'
 import { shownMedia } from '../timeouts'
 import { channelTarget } from '../viewing'
 import { voiceStatus, type VoiceStatus } from '../voice_status'
@@ -55,8 +56,29 @@ const perChannel = (make: (key: string) => Live<VoiceChannelState>) => {
 
 const NOBODY: string[] = []
 
+// A hosted call takes precedence over the last voice room this device reported.
+export const connectedPeerChannel = (
+  room: string,
+  voice: { room: string; ch: string } | null,
+  hostedBusy: boolean
+) => (!hostedBusy && voice?.room === room ? voice.ch : null)
+
+// A channel closed by a viewing choice contributes neither names nor a count.
+export const visibleVoiceUsers = (
+  account: AccountSession,
+  viewer: string | null,
+  server: string,
+  channel: Channel | undefined,
+  users: string[] | undefined
+) =>
+  channel &&
+  users?.length &&
+  account.viewing.canView(channelTarget(viewer, 'instance', server, channel, account.conn))
+    ? users
+    : NOBODY
+
 const hosted = (account: AccountSession, server: string): Voice => {
-  const { store, rtc, viewing, conn } = account
+  const { store, rtc, viewing } = account
   const subscribe = (changed: () => void) => {
     const stops = [store.subscribe(changed), viewing.useViewing.subscribe(changed)]
     return () => stops.forEach(stop => stop())
@@ -84,28 +106,29 @@ const hosted = (account: AccountSession, server: string): Voice => {
         },
         ([channels, users, inRoom, mine, me, selfAudio, , muted, hushedBy, audio, , off]) => {
           const c = channels?.find(x => x.id === id)
-          const open = c && viewing.canView(channelTarget(me, 'instance', server, c, conn))
-          const seats = (open ? (users ?? NOBODY) : NOBODY).map((username): VoiceSeat => {
-            const self = mine === username
-            const silenced = Object.values(muted).some(l => l.includes(username))
-            const hushed = Object.values(hushedBy).some(l => l.includes(username))
-            const peer = inRoom && !self ? rtc.peer(username) : undefined
-            return {
-              key: username,
-              self,
-              face: { kind: 'account', username, server },
-              speaking: inRoom && rtc.isSpeaking(username) && !silenced && !hushed,
-              status: voiceStatus({
-                self: self && inRoom,
-                selfAudio,
-                live: peer ? { muted: peer.muted } : null,
-                roster: audio?.[username] ?? null,
-                forced: hushed ? 'staff' : silenced ? 'timeout' : null,
-              }),
-              live:
-                inRoom && (self ? rtc.sharing : shownMedia(rtc.peer(username), silenced).screen),
+          const seats = visibleVoiceUsers(account, me, server, c, users).map(
+            (username): VoiceSeat => {
+              const self = mine === username
+              const silenced = Object.values(muted).some(l => l.includes(username))
+              const hushed = Object.values(hushedBy).some(l => l.includes(username))
+              const peer = inRoom && !self ? rtc.peer(username) : undefined
+              return {
+                key: username,
+                self,
+                face: { kind: 'account', username, server },
+                speaking: inRoom && rtc.isSpeaking(username) && !silenced && !hushed,
+                status: voiceStatus({
+                  self: self && inRoom,
+                  selfAudio,
+                  live: peer ? { muted: peer.muted } : null,
+                  roster: audio?.[username] ?? null,
+                  forced: hushed ? 'staff' : silenced ? 'timeout' : null,
+                }),
+                live:
+                  inRoom && (self ? rtc.sharing : shownMedia(rtc.peer(username), silenced).screen),
+              }
             }
-          })
+          )
           return { connected: inRoom, seats, off }
         }
       )
@@ -134,7 +157,7 @@ const peer = (app: P2pApp, room: string): Voice => {
   const connected = (key: string) => {
     const s = useP2p.getState()
     const a = owner.store.getState()
-    return s.voice?.room === room && s.voice.ch === key && a.voice === null && a.call === null
+    return connectedPeerChannel(room, s.voice, !!(a.voice || a.call)) === key
   }
   const channel = perChannel(key => {
     const state = (initial: boolean) =>
@@ -147,7 +170,7 @@ const peer = (app: P2pApp, room: string): Voice => {
           return [
             v?.voice[key],
             v?.members,
-            s.voice?.room === room && s.voice.ch === key && a.voice === null && a.call === null,
+            connectedPeerChannel(room, s.voice, !!(a.voice || a.call)) === key,
             s.me,
             s.name,
             a.selfAudio,

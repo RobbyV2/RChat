@@ -3,13 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ChannelList } from '../../components/channel_list'
 import { PlaceHeader } from '../../components/server_header'
 import { AccountProvider } from '../client/react'
-import type { ServerView } from '../p2p/server'
+import type { MemberView, ServerView } from '../p2p/server'
 import { P } from '../p2p/state'
+import { VIEW_MEMBERS } from '../member_list'
 import { channels, unfolded } from '../place/channels'
 import { featureAt, isUnsupported } from '../place/feature'
 import type { RChatState } from '../store_types'
 import type { Channel } from '../types'
-import { serverDetail, textChannel } from './fixtures'
+import { member, serverDetail, textChannel } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 
 // Ann's side of a server or room she manages: one loose channel on screen, and a category with
@@ -161,6 +162,117 @@ placeContract(channels, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain(hosted ? 'data-typing-dots' : '>2<')
+  })
+
+  test('a folded category shows three voice pictures and the count of other people', () => {
+    const here = listed()
+    const { ann, server, room } = world()
+    const users = ['ada', 'bea', 'cal', 'dee']
+    const name = 'Skipper'
+    if (hosted) {
+      const detail = ann.account.store.getState().servers[server]
+      ann.account.store.setState({
+        servers: { [server]: { ...detail, hide_members: false, my_perms: VIEW_MEMBERS } },
+        settings: {
+          ...ann.account.store.getState().settings,
+          server_profiles: true,
+          display_names: true,
+        },
+        memberInfo: {
+          [server]: {
+            ada: member('ada', {
+              profile: { name, avatar_kind: 'color', avatar_color: '#446688', avatar_image: null },
+            }),
+          },
+        },
+        voiceUsers: { 3: [...users, 'ada'] },
+      })
+    } else if (ann.app) {
+      const view = ann.app.useP2p.getState().servers[room]
+      ann.app.useP2p.setState({
+        me: 'A',
+        servers: {
+          [room]: {
+            ...view,
+            owners: [],
+            rules: 3,
+            perms: 0,
+            memberList: { hide: false, roles: null, channels: [] },
+            members: users.map((ik): MemberView => ({
+              ik,
+              m: 'join',
+              name: ik === 'ada' ? name : ik,
+              ...(ik === 'ada' ? { nick: name, av: { kind: 'color', bg: '#446688' } } : {}),
+              owner: false,
+              online: true,
+              contact: false,
+              below: false,
+              waits: false,
+              myInvite: false,
+              unban: false,
+              roles: [],
+              top: null,
+            })),
+            voice: {
+              c3: [...users, 'ada'].map(ik => ({
+                ik,
+                muted: false,
+                deafened: false,
+                video: false,
+              })),
+            },
+          },
+        },
+      })
+    }
+    const markup = () => {
+      Object.assign(ann.account.store.getInitialState(), ann.account.store.getState())
+      if (ann.app) Object.assign(ann.app.useP2p.getInitialState(), ann.app.useP2p.getState())
+      return renderToStaticMarkup(
+        <AccountProvider session={ann.account}>
+          <ChannelList channels={here} state={here.state.get()} voice={() => null} />
+        </AccountProvider>
+      )
+    }
+    expect(markup()).not.toContain('dee in voice')
+    here.setOpen(ids[3], false)
+    expect(markup()).toContain('Skipper, bea, cal, dee in voice')
+    expect(markup()).toContain('#446688')
+    expect(markup()).toContain('>+1<')
+    ann.account.store.setState({ streamer: true })
+    expect(markup()).toContain('aria-label="People in voice"')
+    expect(markup()).not.toContain('Skipper, bea')
+    ann.account.store.setState({ streamer: false })
+    if (hosted) {
+      const current = ann.account.store.getState().servers[server]
+      ann.account.store.setState({
+        servers: {
+          [server]: {
+            ...current,
+            channels: current.channels.map(c => (c.kind === 'voice' ? { ...c, my_perms: 0n } : c)),
+          },
+        },
+      })
+      expect(here.ends.get().voices.has(ids[2])).toBe(false)
+      ann.account.store.setState({ servers: { [server]: current } })
+    } else if (ann.app) {
+      const current = ann.app.useP2p.getState().servers[room]
+      ann.app.useP2p.setState({
+        servers: {
+          [room]: { ...current, memberList: { ...current.memberList, channels: [ids[2]] } },
+        },
+      })
+      expect(here.ends.get().voices.has(ids[2])).toBe(false)
+      ann.app.useP2p.setState({ servers: { [room]: current }, voice: { room, ch: ids[2] } })
+      expect(unfolded(here.state.get().categories[0]).map(c => c.key)).toEqual([ids[2]])
+      expect(markup()).not.toContain('dee in voice')
+      ann.app.useP2p.setState({ voice: null })
+    }
+    expect(markup()).toContain('dee in voice')
+    ann.account.store.setState(s => ({ settings: { ...s.settings, member_lists: false } }))
+    expect(here.ends.get().voices.has(ids[2])).toBe(false)
+    expect(markup()).not.toContain('dee in voice')
+    expect(markup()).not.toContain('>+1<')
   })
 
   test('a new channel is named in the list, in a category or outside any', async () => {
