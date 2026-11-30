@@ -229,6 +229,10 @@ const SCENES: Record<string, Scene> = {
     await settle(page, 2500)
   },
   admin: admin(),
+  'admin-server-detail': async (page, s, f) => {
+    await admin(`servers/${s.club}/`)(page, s, f)
+    await page.locator('[data-roles-section]').waitFor()
+  },
   ...Object.fromEntries(
     ['features', 'branding', 'users', 'servers', 'audit', 'config', 'danger', 'encryption'].map(
       section => [`admin-${section}`, admin(`${section}/`)]

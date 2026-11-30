@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RolesSection } from '../../components/roles_section'
 import { P2pProvider } from '../client/p2p_react'
@@ -7,9 +7,13 @@ import type { ServerView } from '../p2p/server'
 import { P } from '../p2p/state'
 import { featureAt, isUnsupported } from '../place/feature'
 import { roles } from '../place/roles'
+import { unload } from '../perms'
 import type { RChatState } from '../store_types'
 import { role, serverDetail, user } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
+import { loadPerms } from './helpers/perms'
+
+beforeAll(() => loadPerms())
 
 // Ann's side of a server or room she runs, with roles Crew (above) and Fans, and what the side
 // is asked recorded.
@@ -106,6 +110,25 @@ placeContract(roles, (kind, world) => {
     expect(calls[0].slice(0, 3)).toEqual(
       hosted ? ['update', world().server, 2] : ['update', world().room, 'k2']
     )
+  })
+
+  test('a cold role editor waits for the permission rules before reading the roles', async () => {
+    open()
+    const { account, app, place } = world().ann
+    unload()
+    try {
+      expect(
+        renderToStaticMarkup(
+          <AccountProvider session={account}>
+            <P2pProvider identity={app}>
+              <RolesSection place={place} />
+            </P2pProvider>
+          </AccountProvider>
+        )
+      ).toBe('')
+    } finally {
+      await loadPerms()
+    }
   })
 
   test('one section draws either side', () => {

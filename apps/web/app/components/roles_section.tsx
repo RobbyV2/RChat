@@ -199,10 +199,9 @@ function Everyone({
 
 function Body({ roles }: { roles: Roles }) {
   const s = useLive(roles.state)
-  const ready = usePermissionRules()
   const say = useNameLabels()
   const [tab, setTab] = useState<RolesTab>('rank')
-  if (!ready || !s.ready) return null
+  if (!s.ready) return null
   const first = s.fixed[0] ?? s.movable[0]
   return (
     <Stack data-roles-section gap="sm">
@@ -275,10 +274,11 @@ function Body({ roles }: { roles: Roles }) {
 // The roles of a server or a room in its settings.
 export function RolesSection({ place }: { place: Place }) {
   const here = featureAt(rolesFeature, place)
-  return isUnsupported(here) ? null : <Body roles={here} />
+  return isUnsupported(here) ? null : <RolesEditorOf roles={here} />
 }
 
 // The same editor over roles a caller builds (a staff page's copy of a server's details).
 export function RolesEditorOf({ roles }: { roles: Roles }) {
-  return <Body roles={roles} />
+  const ready = usePermissionRules()
+  return ready ? <Body roles={roles} /> : null
 }
