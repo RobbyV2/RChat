@@ -105,7 +105,8 @@ export function mentionables(cx: ServerCtx, room: string) {
 // A message inside our slow-mode interval would be hidden: it isn't signed.
 export function content(cx: ServerCtx, room: string, t: string, c: Record<string, unknown>) {
   const ch = c.ch
-  if ((t !== 'msg' && t !== 'edit') || typeof ch !== 'string')
+  const addition = (t === 'react' || t === 'pin') && c.on === true
+  if ((t !== 'msg' && t !== 'edit' && !addition) || typeof ch !== 'string')
     return cx.emit(room, t, () => c, { L: 'c' })
   return cx.locked(room, async () => {
     const sum = cx.sumOf(room)

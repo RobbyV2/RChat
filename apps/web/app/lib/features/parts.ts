@@ -20,6 +20,8 @@ const filled = (x: unknown) => Array.isArray(x) && x.length > 0
 // The parts an event of type `t` with content `c` carries.
 export const partsOf = (t: string, c: Record<string, unknown>): string[] => {
   const out: string[] = []
+  if (t === 'react' && c.on === true) out.push('react_on')
+  if (t === 'pin' && c.on === true) out.push('pin_on')
   if (t === 'msg' && typeof c.reply === 'string' && c.reply.length > 0) out.push('reply')
   if (t === 'msg' && isRecord(c.fwd)) out.push('fwd')
   if (t === 'msg' && typeof c.thread === 'string' && c.thread.length > 0) out.push('thread')

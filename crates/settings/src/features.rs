@@ -649,6 +649,36 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_FORWARDING, "Messages and files")
     };
+    Reactions REACTIONS = FeatureSwitch {
+        label: "Reactions",
+        subject: Subject::Many("Reactions"),
+        line: "Add emoji reactions to messages.",
+        off_line: Some("Existing reactions stay visible. People can remove their own reactions."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["emoji"],
+        p2p: P2p::Parts(&[Part::ReactOn]),
+        p2p_site: true,
+        ..site(&st::FEATURE_REACTIONS, "Messages and files")
+    };
+    Pins PINS = FeatureSwitch {
+        label: "Pins",
+        subject: Subject::Many("Pins"),
+        line: "Pin messages to a channel or direct message.",
+        off_line: Some("Existing pins stay in the pinned list. People with permission can still unpin them."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["pinned messages"],
+        p2p: P2p::Parts(&[Part::PinOn]),
+        p2p_site: true,
+        ..site(&st::FEATURE_PINS, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

@@ -13,7 +13,7 @@ import { AccountSession } from '../../client/session'
 import { endpointsFrom, InstanceConnection } from '../../instances'
 import { channelTarget } from '../../viewing'
 import { openPollFromPalette } from '../../palette_store'
-import type { BulkJob, Me, Message } from '../../types'
+import { Perm, type BulkJob, type Me, type Message } from '../../types'
 
 await loadPermissionRules()
 
@@ -105,7 +105,7 @@ for (const account of [shown, owner]) {
         layout_version: 0,
         listed: false,
         members_visible: false,
-        my_perms: legacyMask(false, 0n),
+        my_perms: legacyMask(false, account === owner ? Perm.PinMessages : 0n),
         my_profile: null,
         public_read: null,
         role_limits: { channel_denies: [], channel_grants: [], held_above: [] },

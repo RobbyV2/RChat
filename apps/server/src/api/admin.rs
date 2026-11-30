@@ -364,6 +364,10 @@ pub struct SettingsPatch {
     replies: Option<bool>,
     /// Copy messages to another channel or direct message.
     forwarding: Option<bool>,
+    /// Add emoji reactions to messages.
+    reactions: Option<bool>,
+    /// Pin messages to a channel or direct message.
+    pins: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -559,6 +563,8 @@ pub(crate) async fn patch_settings(
         dm_threads,
         replies,
         forwarding,
+        reactions,
+        pins,
         registration,
         upload_expiry_max_days,
         server_creation,
@@ -727,6 +733,8 @@ pub(crate) async fn patch_settings(
         Feature::DmThreads => dm_threads,
         Feature::Replies => replies,
         Feature::Forwarding => forwarding,
+        Feature::Reactions => reactions,
+        Feature::Pins => pins,
     };
     let switches = [
         ("profanity_filter", profanity_filter),

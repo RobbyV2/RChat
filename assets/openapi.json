@@ -16658,7 +16658,7 @@
           "Messages"
         ],
         "summary": "Pin a message",
-        "description": "Pins a top-level message of a channel or DM. Requires a bearer token. Guests cannot pin.\nNeeds read access to the message. In server channels, also needs membership and the channel's\nPin messages and Send messages permissions. In DMs, needs to be a participant. Only normal messages can be pinned\n(not thread replies, call logs or pin notices). A channel or DM has at most 100 pins by default\n(`CHANNEL_PINS_MAX`). Pinning\na pinned message changes nothing. A new pin adds a `pin` message (\"alice pinned a message\";\nempty `content`, `pin_message_id` is the pinned message) and emits `message` with it, unless\nthe same message got a pin notice in the last 10 minutes. In a channel with read-history\nrules the live `message` leaves `pin_message_id` out; the message list has it. Then it emits\n`message_pinned` (`{server, channel_id, dm_id, dm_users, message_id, pinned_at, pinned_by}`,\nids only) to clients that can see the channel, or to both DM participants. General rate-limit\nbucket.",
+        "description": "Pins a top-level message of a channel or DM. Requires a bearer token. Guests cannot pin.\nNeeds read access and Pins enabled in the place. In server channels, also needs membership and the channel's\nPin messages and Send messages permissions. In DMs, needs to be a participant. Only normal messages can be pinned\n(not thread replies, call logs or pin notices). A channel or DM has at most 100 pins by default\n(`CHANNEL_PINS_MAX`). Pinning\na pinned message changes nothing. A new pin adds a `pin` message (\"alice pinned a message\";\nempty `content`, `pin_message_id` is the pinned message) and emits `message` with it, unless\nthe same message got a pin notice in the last 10 minutes. In a channel with read-history\nrules the live `message` leaves `pin_message_id` out; the message list has it. Then it emits\n`message_pinned` (`{server, channel_id, dm_id, dm_users, message_id, pinned_at, pinned_by}`,\nids only) to clients that can see the channel, or to both DM participants. General rate-limit\nbucket.",
         "operationId": "pin_message",
         "parameters": [
           {
@@ -16774,7 +16774,7 @@
           "Messages"
         ],
         "summary": "Unpin a message",
-        "description": "Removes a message from the pinned messages of its channel or DM, with the same access rules\nas pinning. Unpinning adds no message. Unpinning a message that is not pinned changes\nnothing. Emits `message_unpinned` (`{server, channel_id, dm_id, dm_users, message_id}`) to\nclients that can see the channel, or to both DM participants. General rate-limit bucket.",
+        "description": "Removes a message from the pinned messages of its channel or DM, with the same access rules\nas pinning. Pins can be removed even where new pins are disabled. Unpinning adds no message. Unpinning a message that is not pinned changes\nnothing. Emits `message_unpinned` (`{server, channel_id, dm_id, dm_users, message_id}`) to\nclients that can see the channel, or to both DM participants. General rate-limit bucket.",
         "operationId": "unpin_message",
         "parameters": [
           {
@@ -17001,7 +17001,7 @@
           "Messages"
         ],
         "summary": "Add a reaction",
-        "description": "Reacts to a message with one emoji (percent-encoded in the path). All emoji of the Unicode\nemoji list are accepted (skin tones, ZWJ sequences, keycaps, flags). The server stores the\nfully qualified form, so U+2764 and U+2764 U+FE0F (red heart) are one reaction. Requires a bearer token.\nGuests cannot react. Needs read access to the message. In server channels, also needs membership and the\nchannel's Add reactions permission. In DMs, needs to be a participant. Only normal messages take reactions (not\ncall logs). A message has at most 20 different emojis. A repeated reaction changes nothing. A\nnew reaction emits `reaction_added` (`{server, channel_id, dm_id, dm_users, message_id,\nthread_root_id, emoji, username, count}`, `count` = reactors of that emoji after the change)\nto clients that can see the message. If the message is from someone else and the author can\nstill see it, the author gets one `ping` (kind `reaction`) per reactor and emoji. Removing and\nadding the reaction again does not ping again. General rate-limit bucket.",
+        "description": "Reacts to a message with one emoji (percent-encoded in the path). All emoji of the Unicode\nemoji list are accepted (skin tones, ZWJ sequences, keycaps, flags). The server stores the\nfully qualified form, so U+2764 and U+2764 U+FE0F (red heart) are one reaction. Requires a bearer token.\nGuests cannot react. Needs read access and Reactions enabled in the place. In server channels, also needs membership and the\nchannel's Add reactions permission. In DMs, needs to be a participant. Only normal messages take reactions (not\ncall logs). A message has at most 20 different emojis. A repeated reaction changes nothing. A\nnew reaction emits `reaction_added` (`{server, channel_id, dm_id, dm_users, message_id,\nthread_root_id, emoji, username, count}`, `count` = reactors of that emoji after the change)\nto clients that can see the message. If the message is from someone else and the author can\nstill see it, the author gets one `ping` (kind `reaction`) per reactor and emoji. Removing and\nadding the reaction again does not ping again. General rate-limit bucket.",
         "operationId": "add_reaction",
         "parameters": [
           {
@@ -17116,7 +17116,7 @@
           "Messages"
         ],
         "summary": "Remove a reaction",
-        "description": "Removes the caller's reaction with one emoji (percent-encoded in the path, matched like\nadding one, so U+2764 removes U+2764 U+FE0F). Requires a bearer token and read access to the\nmessage; unlike adding, no channel permission is needed, so reactions can be taken back in\nchannels where you may no longer react. Removing a reaction that does not exist changes nothing. A removed reaction emits\n`reaction_removed` (same fields as `reaction_added`) and retracts the author's unseen ping\nfor it; the author then gets `ping_count` with the scope's new unseen count. General\nrate-limit bucket.",
+        "description": "Removes the caller's reaction with one emoji (percent-encoded in the path, matched like\nadding one, so U+2764 removes U+2764 U+FE0F). Requires a bearer token and read access to the\nmessage; unlike adding, no channel permission is needed, so reactions can be taken back in\nchannels where you may no longer react, including where new reactions are disabled. Removing a reaction that does not exist changes nothing. A removed reaction emits\n`reaction_removed` (same fields as `reaction_added`) and retracts the author's unseen ping\nfor it; the author then gets `ping_count` with the scope's new unseen count. General\nrate-limit bucket.",
         "operationId": "remove_reaction",
         "parameters": [
           {
@@ -46933,6 +46933,10 @@
             "type": "boolean",
             "description": "Password sign-in. Off: no new passwords (see `registration`); existing passwords still\nsign in."
           },
+          "pins": {
+            "type": "boolean",
+            "description": "Pin messages to a channel or direct message."
+          },
           "profanity_filter": {
             "type": "boolean",
             "description": "Master switch of the profanity filter. Off by default (`PROFANITY_FILTER`).\nWhen on, content matching a target in `profanity_targets` is rejected with 400\n`Content blocked by profanity filter`."
@@ -46960,6 +46964,10 @@
           "public_reading": {
             "type": "boolean",
             "description": "Whether servers can be read by people who aren't members: a server is readable by its\nname when its own `public_read` is `true`, or `null` while the server has no password\nand `server_joining` is `everyone`. Off: no server is, whatever its option says, and\n`PATCH /api/v1/servers/{name}` refuses `public_read: true` with reason `off_site`."
+          },
+          "reactions": {
+            "type": "boolean",
+            "description": "Add emoji reactions to messages."
           },
           "registration": {
             "$ref": "#/components/schemas/Registration",
@@ -47328,6 +47336,13 @@
             ],
             "description": "Password sign-in. Off: no new passwords (see `registration`); existing passwords still sign\nin."
           },
+          "pins": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Pin messages to a channel or direct message."
+          },
           "profanity_filter": {
             "type": [
               "boolean",
@@ -47381,6 +47396,13 @@
               "null"
             ],
             "description": "Whether servers can be read by people who aren't members: a server is readable by its name\nwhen its own `public_read` is `true`, or `null` while the server has no password and\n`server_joining` is `everyone`. Off: no server is, whatever its option says, and `PATCH\n/api/v1/servers/{name}` refuses `public_read: true` with reason `off_site`."
+          },
+          "reactions": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Add emoji reactions to messages."
           },
           "registration": {
             "oneOf": [

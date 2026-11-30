@@ -729,6 +729,42 @@ describe('thread pings in the inbox', () => {
 })
 
 describe('pins', () => {
+  test('a channel manager can stop new pins and reactions and remove earlier ones', async () => {
+    const { clock, hub, a, room, ch } = await solo()
+    const b = await makeMember(hub, 'Bob', clock)
+    await joinWithCode(clock, a, room, b)
+    const id = await a.servers.send(room, { ch, body: 'Topic' })
+    await a.servers.react(room, id, '✅', true)
+    await a.servers.pin(room, id, true)
+    const row = async () => (await b.servers.loadChannel(room, ch)).messages.find(m => m.id === id)
+    await pump(
+      clock,
+      async () => {
+        const m = await row()
+        return !!m && m.pinned !== null && m.reactions.some(r => r.key === '✅')
+      },
+      'the earlier pin and reaction at Bob'
+    )
+    await a.servers.setChannelFeatures(room, ch, { reactions: false, pins: false })
+    expect(await failure(a.servers.react(room, id, '💡', true))).toBe(
+      'Reactions are turned off in this channel.'
+    )
+    expect(await failure(a.servers.pin(room, id, true))).toBe(
+      'Pins are turned off in this channel.'
+    )
+    expect((await a.servers.loadPins(room, ch)).map(m => m.id)).toEqual([id])
+    await a.servers.react(room, id, '✅', false)
+    await a.servers.pin(room, id, false)
+    await pump(
+      clock,
+      async () => {
+        const m = await row()
+        return !!m && m.pinned === null && !m.reactions.length
+      },
+      'the removals at Bob'
+    )
+  }, 90_000)
+
   test('a pin by a member without Pin messages is refused where it is signed, and makes no pin and no line', async () => {
     const { clock, hub, a, room, ch } = await solo()
     const b = await makeMember(hub, 'Bob', clock)

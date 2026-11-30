@@ -2672,9 +2672,21 @@ macro_rules! message_right {
 }
 
 message_right!(
-    /// The decision that the viewer may pin or unpin a message now.
-    PinRight
+    /// The viewer may remove a pin, even when adding pins is turned off.
+    UnpinRight
 );
+
+/// The viewer may add a pin in a place that accepts new pins.
+pub struct PinRight<'a> {
+    _on: switches::On<'a, rchat_settings::features::Pins>,
+    message: &'a ResolvedMessage,
+}
+
+impl<'a> PinRight<'a> {
+    pub fn message(&self) -> &'a ResolvedMessage {
+        self.message
+    }
+}
 message_right!(
     /// The decision that the viewer may edit a message now.
     EditRight
@@ -2691,6 +2703,7 @@ message_right!(
 /// The decision that the viewer may react to a message now, with the DM write decision for a
 /// DM message.
 pub struct ReactRight<'a> {
+    _on: switches::On<'a, rchat_settings::features::Reactions>,
     message: &'a ResolvedMessage,
     dm: Option<DmWrite>,
 }
@@ -3068,9 +3081,17 @@ impl ResolvedMessage {
     }
 
     /// Reacting to this message now.
-    pub async fn react_right(&self, db: &Db) -> Result<ReactRight<'_>, ApiError> {
+    pub async fn react_right<'a>(
+        &'a self,
+        db: &Db,
+        switches: &'a switches::Switches,
+    ) -> Result<ReactRight<'a>, ApiError> {
         let dm = self.react_gate(db).await?;
-        Ok(ReactRight { message: self, dm })
+        Ok(ReactRight {
+            _on: switches.on()?,
+            message: self,
+            dm,
+        })
     }
 
     /// Voting in this poll now.
@@ -3088,10 +3109,23 @@ impl ResolvedMessage {
         })
     }
 
-    /// Pinning or unpinning this message now.
-    pub async fn pin_right(&self, db: &Db) -> Result<PinRight<'_>, ApiError> {
+    /// Pinning this message where new pins are enabled.
+    pub async fn pin_right<'a>(
+        &'a self,
+        db: &Db,
+        switches: &'a switches::Switches,
+    ) -> Result<PinRight<'a>, ApiError> {
         self.pin_gate(db).await?;
-        Ok(PinRight { message: self })
+        Ok(PinRight {
+            _on: switches.on()?,
+            message: self,
+        })
+    }
+
+    /// Unpinning this message with the place's ordinary permission.
+    pub async fn unpin_right(&self, db: &Db) -> Result<UnpinRight<'_>, ApiError> {
+        self.pin_gate(db).await?;
+        Ok(UnpinRight { message: self })
     }
 
     /// Editing this message now.
@@ -7903,7 +7937,10 @@ mod tests {
             .expect("message");
         assert_eq!(
             resolved
-                .pin_right(db)
+                .pin_right(
+                    db,
+                    &resolved.switches(&crate::api::Settings::cached(db).await)
+                )
                 .await
                 .map(|_| ())
                 .map_err(|e| e.0.as_u16()),
@@ -7928,7 +7965,14 @@ mod tests {
             .await
             .expect("message");
         assert_eq!(
-            resolved.pin_right(db).await.map(|_| ()).map_err(|e| e.1),
+            resolved
+                .pin_right(
+                    db,
+                    &resolved.switches(&crate::api::Settings::cached(db).await)
+                )
+                .await
+                .map(|_| ())
+                .map_err(|e| e.1),
             Err("No permission to send in this channel".to_string())
         );
         let general: i64 = id_of(
@@ -7940,12 +7984,16 @@ mod tests {
         let resolved = resolve_message(db, msg, Some(&carl), &Proof::none())
             .await
             .expect("message");
+        let switches = resolved.switches(&crate::api::Settings::cached(db).await);
         for _ in 1..ACTIONS_MAX {
-            resolved.react_right(db).await.expect("within the pace");
+            resolved
+                .react_right(db, &switches)
+                .await
+                .expect("within the pace");
         }
         assert_eq!(
             resolved
-                .react_right(db)
+                .react_right(db, &switches)
                 .await
                 .map(|_| ())
                 .map_err(|e| e.0.as_u16()),

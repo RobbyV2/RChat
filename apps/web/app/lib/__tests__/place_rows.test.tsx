@@ -38,7 +38,7 @@ const said = (id: string, sender: string, over: Partial<P2pMessage> = {}) =>
 // Ann's side as a member who may write, with her own message and one of Bob's that mentions her
 // in the conversation, and a thread open on Bob's with one reply of hers. Gives the rows of
 // `list` and the two messages as the list shows them.
-const seat = (world: ContractWorld, list: ComposerList) => {
+const seat = (world: ContractWorld, list: ComposerList, pinned = false) => {
   const { place, account } = world.ann
   let own: Message
   let theirs: Message
@@ -48,7 +48,12 @@ const seat = (world: ContractWorld, list: ComposerList) => {
       ? { kind: 'channel', server: world.server, channelId: 1 }
       : { kind: 'dm', dmId: world.dmId }
     const at = { channel_id: inServer ? 1 : null, dm_id: inServer ? null : world.dmId }
-    theirs = msg(5, { author: user('bob'), content: '@ann who brings the map', ...at })
+    theirs = msg(5, {
+      author: user('bob'),
+      content: '@ann who brings the map',
+      pinned_at: pinned ? 5 : null,
+      ...at,
+    })
     own = msg(list === 'main' ? 6 : 7, { author: user('ann'), ...at })
     const state = {
       view,
@@ -66,7 +71,7 @@ const seat = (world: ContractWorld, list: ComposerList) => {
     Object.assign(account.store.getInitialState(), account.store.getState())
   } else {
     const ch = place.kind === 'p2pRoom' ? 'c1' : null
-    const head = said('e5', 'B', { mentions: ['A'], replies: 1 })
+    const head = said('e5', 'B', { mentions: ['A'], replies: 1, pinned: pinned ? 5 : null })
     const mine = said(list === 'main' ? 'e6' : 'e7', 'A')
     const state = {
       me: 'A',
@@ -179,6 +184,21 @@ placeContract(rows, (kind, world) => {
       const row = room.rows.get().of(room.theirs, free)
       expect([row.canReply, row.canForward]).toEqual([replies, forwarding])
       expect(row.thread).not.toBeNull()
+    }
+  })
+
+  test('reactions and pins can be removed after their switches are turned off', () => {
+    const account = world().ann.account.store
+    const settings = account.getState().settings
+    account.setState({ settings: { ...settings, reactions: false, pins: false } })
+    for (const pinned of [false, true]) {
+      const { rows, theirs } = seat(world(), 'main', pinned)
+      expect(rows.get().of(theirs, free)).toMatchObject({
+        canReact: false,
+        canUnreact: true,
+        canPin: pinned,
+      })
+      expect(rows.get().pins).toBe(true)
     }
   })
 

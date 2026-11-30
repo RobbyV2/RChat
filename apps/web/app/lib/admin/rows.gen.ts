@@ -66,6 +66,8 @@ export const ADMIN_ROWS: AdminRow[] = [
   { key: "dm_threads", env: "FEATURE_DM_THREADS", group: "Messages and files", under: "threads", kind: "switch", label: "Threads in DMs", line: "Start threads and add replies in direct messages.", keywords: ["discussion", "replies"], off: "Existing threads in direct messages can be read." },
   { key: "replies", env: "FEATURE_REPLIES", group: "Messages and files", kind: "switch", label: "Replies", line: "Quote another message when replying.", keywords: ["quotes"], off: "Existing quotes stay visible. New messages cannot quote another message." },
   { key: "forwarding", env: "FEATURE_FORWARDING", group: "Messages and files", kind: "switch", label: "Forwarding", line: "Copy messages to another channel or direct message.", keywords: ["copies"], off: "Existing copies stay visible. Messages cannot be forwarded from or into this place." },
+  { key: "reactions", env: "FEATURE_REACTIONS", group: "Messages and files", kind: "switch", label: "Reactions", line: "Add emoji reactions to messages.", keywords: ["emoji"], off: "Existing reactions stay visible. People can remove their own reactions." },
+  { key: "pins", env: "FEATURE_PINS", group: "Messages and files", kind: "switch", label: "Pins", line: "Pin messages to a channel or direct message.", keywords: ["pinned messages"], off: "Existing pins stay in the pinned list. People with permission can still unpin them." },
 ]
 
 export const BRAND_ROWS: BrandRow[] = [
@@ -261,6 +263,8 @@ export const CONTROL_KINDS: Record<string, string> = {
   dm_threads: "switch",
   replies: "switch",
   forwarding: "switch",
+  reactions: "switch",
+  pins: "switch",
   custom_embeds: "switch",
   gifs: "switch",
   docs: "switch",

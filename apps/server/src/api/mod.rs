@@ -1755,6 +1755,12 @@ pub struct Settings {
     /// Copy messages to another channel or direct message.
     #[serde(default = "yes")]
     pub forwarding: bool,
+    /// Add emoji reactions to messages.
+    #[serde(default = "yes")]
+    pub reactions: bool,
+    /// Pin messages to a channel or direct message.
+    #[serde(default = "yes")]
+    pub pins: bool,
     /// Who may create an account with a password: `open`, `sso` (only through single
     /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
     /// `password_login` is on.
@@ -1965,6 +1971,8 @@ impl Settings {
         dm_threads: false,
         replies: false,
         forwarding: false,
+        reactions: false,
+        pins: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         server_creation: ServerCreation::Nobody,
@@ -2059,6 +2067,8 @@ impl Settings {
             dm_threads: feature(Feature::DmThreads),
             replies: feature(Feature::Replies),
             forwarding: feature(Feature::Forwarding),
+            reactions: feature(Feature::Reactions),
+            pins: feature(Feature::Pins),
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
@@ -2165,6 +2175,8 @@ impl Settings {
             dm_threads,
             replies,
             forwarding,
+            reactions,
+            pins,
             registration: _,
             upload_expiry_max_days: _,
             server_creation: _,
@@ -2221,6 +2233,8 @@ impl Settings {
             "dm_threads" => dm_threads,
             "replies" => replies,
             "forwarding" => forwarding,
+            "reactions" => reactions,
+            "pins" => pins,
             "server_search" => server_search,
             "friend_requests" => friend_requests,
             "public_reading" => public_reading,

@@ -48,6 +48,8 @@ export const FEATURE_KEYS = [
   "dm_threads",
   "replies",
   "forwarding",
+  "reactions",
+  "pins",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -98,6 +100,8 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   dm_threads: true,
   replies: true,
   forwarding: true,
+  reactions: true,
+  pins: true,
 }
 
 export const PLACE_GROUPS = [
@@ -943,6 +947,44 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     place: "messages",
     keywords: ["copies"],
     p2p: ["fwd"],
+    p2pSite: true,
+  },
+  {
+    key: "reactions",
+    label: "Reactions",
+    subject: "Reactions",
+    many: true,
+    line: "Add emoji reactions to messages.",
+    off: "Existing reactions stay visible. People can remove their own reactions.",
+    site: "FEATURE_REACTIONS",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["emoji"],
+    p2p: ["react_on"],
+    p2pSite: true,
+  },
+  {
+    key: "pins",
+    label: "Pins",
+    subject: "Pins",
+    many: true,
+    line: "Pin messages to a channel or direct message.",
+    off: "Existing pins stay in the pinned list. People with permission can still unpin them.",
+    site: "FEATURE_PINS",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["pinned messages"],
+    p2p: ["pin_on"],
     p2pSite: true,
   },
 ]

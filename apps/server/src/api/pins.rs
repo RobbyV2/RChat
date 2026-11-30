@@ -53,7 +53,7 @@ fn cannot_pin() -> ApiError {
 /// Pin a message
 ///
 /// Pins a top-level message of a channel or DM. Requires a bearer token. Guests cannot pin.
-/// Needs read access to the message. In server channels, also needs membership and the channel's
+/// Needs read access and Pins enabled in the place. In server channels, also needs membership and the channel's
 /// Pin messages and Send messages permissions. In DMs, needs to be a participant. Only normal messages can be pinned
 /// (not thread replies, call logs or pin notices). A channel or DM has at most 100 pins by default
 /// (`CHANNEL_PINS_MAX`). Pinning
@@ -71,7 +71,8 @@ pub(crate) async fn pin_message(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let resolved = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    let right = resolved.pin_right(&state.db).await?;
+    let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
+    let right = resolved.pin_right(&state.db, &switches).await?;
     let message = load_message(&state.db, id, Quotes::Skip)
         .await?
         .ok_or_else(not_found)?;
@@ -167,7 +168,7 @@ pub(crate) async fn pin_message(
 /// Unpin a message
 ///
 /// Removes a message from the pinned messages of its channel or DM, with the same access rules
-/// as pinning. Unpinning adds no message. Unpinning a message that is not pinned changes
+/// as pinning. Pins can be removed even where new pins are disabled. Unpinning adds no message. Unpinning a message that is not pinned changes
 /// nothing. Emits `message_unpinned` (`{server, channel_id, dm_id, dm_users, message_id}`) to
 /// clients that can see the channel, or to both DM participants. General rate-limit bucket.
 #[utoipa::path(delete, path = "/api/v1/messages/{id}/pin", tag = "Messages", params(("id" = i64, Path, description = "Message id")), responses((status = 200, description = "Unpinned (or was not pinned); body `{\"ok\": true}`", body = OkResp), (status = 400, description = "Non-numeric id (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the channel's server, no Pin messages permission in the channel, or no permission to send in the channel, or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
@@ -177,7 +178,7 @@ pub(crate) async fn unpin_message(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let resolved = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    let right = resolved.pin_right(&state.db).await?;
+    let right = resolved.unpin_right(&state.db).await?;
     let audit = moderated(&state.db, id, right.message(), &user, false).await?;
     let mut tx = state.db.begin().await?;
     let unpinned = store::unpin(&mut tx, &right).await?;
@@ -379,6 +380,52 @@ mod tests {
     }
 
     use crate::api::access::perms::Perm;
+
+    #[tokio::test]
+    async fn disabled_pins_preserve_the_list_and_allow_unpinning() {
+        let (state, path, cid) = world("pins_switch").await;
+        let db = &state.db;
+        let channel_msg = post(db, Some(cid), None, "alice", 10).await;
+        let dm = id_of(
+            db,
+            "INSERT INTO dms(user_a,user_b) VALUES('alice','alice') RETURNING id",
+        )
+        .await;
+        let dm_msg = post(db, None, Some(dm), "alice", 10).await;
+        for (msg, in_dm) in [(channel_msg, false), (dm_msg, true)] {
+            pin(&state, "alice", msg).await.expect("earlier pin");
+            if in_dm {
+                sqlx::query("UPDATE settings SET value='0' WHERE key='pins'")
+                    .execute(db)
+                    .await
+                    .expect("site switch");
+                crate::api::Settings::forget(db);
+            } else {
+                sqlx::query("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES($1,'rchat','pins',0)").bind(cid).execute(db).await.expect("channel switch");
+                assert_eq!(
+                    pins_of(&state, Some("alice"), cid).await.expect("pins"),
+                    vec![msg]
+                );
+            }
+            let refused = pin(&state, "alice", msg)
+                .await
+                .expect_err("pinning disabled");
+            let reason = refused.reason().expect("switch refusal");
+            assert_eq!(reason.control.as_deref(), Some("pins"));
+            assert_eq!(
+                reason.kind,
+                if in_dm {
+                    crate::api::ReasonKind::OffSite
+                } else {
+                    crate::api::ReasonKind::OffChannel
+                }
+            );
+            assert!(pinned_at(db, msg).await.expect("earlier pin").is_some());
+            unpin(&state, "alice", msg).await.expect("remove old pin");
+            assert_eq!(pinned_at(db, msg).await.expect("unpinned"), None);
+        }
+        done(state, path).await;
+    }
 
     #[tokio::test]
     async fn manage_messages_pins_top_level_user_messages_with_a_notice() {

@@ -100,6 +100,8 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         dm_threads: _,
         replies: _,
         forwarding: _,
+        reactions: _,
+        pins: _,
         registration,
         upload_expiry_max_days: _,
         server_creation: _,

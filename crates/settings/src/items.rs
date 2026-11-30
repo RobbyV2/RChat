@@ -215,6 +215,8 @@ settings! {
     FEATURE_DM_THREADS: Switch = switch(true).live("dm_threads");
     FEATURE_REPLIES: Switch = switch(true).live("replies");
     FEATURE_FORWARDING: Switch = switch(true).live("forwarding");
+    FEATURE_REACTIONS: Switch = switch(true).live("reactions");
+    FEATURE_PINS: Switch = switch(true).live("pins");
     FEATURE_CUSTOM_EMBEDS: Switch = switch(true).live("custom_embeds");
     FEATURE_GIFS: Switch = switch(false).live("gifs");
     GIF_PROVIDER: Choice = choice(&["klipy", "giphy"], "klipy");

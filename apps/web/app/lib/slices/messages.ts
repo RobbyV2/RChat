@@ -1805,6 +1805,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     pinMessage: id =>
       act(async () => {
+        const m = findMessage(id)
+        if (m && draftSwitches(get(), messageKey(m.channel_id, m.dm_id)).part('pins') === null)
+          return
         await live(api.pinMessage(id))
         patchReactions(id, m =>
           m.pinned_at ? m : withPinnedAt(m, Math.floor(acct.time.now() / 1000))
@@ -2391,7 +2394,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (!me || guest) return
       const cur = findMessage(m.id) ?? m
       const adding = !reacted(cur, emoji)
-      if (adding && !canAddEmoji(cur, emoji)) return
+      const place = messageKey(cur.channel_id, cur.dm_id)
+      if (
+        adding &&
+        (!canAddEmoji(cur, emoji) || draftSwitches(get(), place).part('reactions') === null)
+      )
+        return
       const key = reactorKey(m.id, emoji)
       const apply = (added: boolean) => {
         forgetReactors(key)

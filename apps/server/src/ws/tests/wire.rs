@@ -297,6 +297,8 @@ fn older_settings_frames_keep_existing_features_enabled() {
         "dm_threads",
         "replies",
         "forwarding",
+        "reactions",
+        "pins",
     ];
     for key in keys {
         frame["settings"]

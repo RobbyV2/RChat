@@ -10,6 +10,7 @@ import { Ended } from './slices/ctx'
 import { canForward } from './forward'
 import { messageLinkUrl } from './message_links'
 import { canPin, isPinned } from './pins'
+import { draftSwitches } from './place/features'
 import { chunked } from './reads'
 import { copyText } from './clipboard'
 import { sharing } from './platform'
@@ -124,8 +125,9 @@ export const canDeleteIn = (s: RChatState, scope: string, m: Message) => {
   )
 }
 
-export const canPinIn = (s: RChatState, scope: string) => {
+export const canPinIn = (s: RChatState, scope: string, adding: boolean) => {
   if (!s.me || s.guest || scope.startsWith('t')) return false
+  if (adding && draftSwitches(s, scope).part('pins') === null) return false
   const { server, channelId, dm } = scopePlace(s, scope)
   if (dm) return true
   const can = channelCan(s, server, channelId)
@@ -430,7 +432,7 @@ export const selectionSlice = (d: SelectionDeps) => {
       busy(pin ? 'Pinning' : 'Unpinning', async () => {
         const s = get()
         const picked = pickedMessages(s).filter(canPin)
-        if (!s.selection || picked.length > PIN_MAX || !canPinIn(s, s.selection.scope)) return
+        if (!s.selection || picked.length > PIN_MAX || !canPinIn(s, s.selection.scope, pin)) return
         const at = sessionMark()
         for (const m of picked) {
           if (at !== sessionMark()) return

@@ -192,6 +192,30 @@ describe('features: a room keeps its feature choices in a register', () => {
     ])
   })
 
+  test('only additions are gated when a room stops reactions and pins', () => {
+    const w = world()
+    const root = w.content('O1', 'msg', { ch: 'c0', body: 'Topic' })
+    const mark = (t: 'react' | 'pin', on: boolean) =>
+      w.content('O1', t, { ch: 'c0', target: root.id, key: '✅', on })
+    const before = [mark('react', true), mark('pin', true)]
+    w.ok('O1', 'chfeatures', { ch: 'c0', sw: { reactions: false, pins: false } })
+    const additions = [mark('react', true), mark('pin', true)]
+    const removals = [mark('react', false), mark('pin', false)]
+    const frames = [root, ...before, ...additions, ...removals].map(trimContent).map(trimContent)
+    const view = new ContentView(w.ref.acl, frames)
+    expect(frames.map(row => view.hidden(row))).toEqual([
+      null,
+      null,
+      null,
+      { why: 'off', key: 'reactions' },
+      { why: 'off', key: 'pins' },
+      null,
+      null,
+    ])
+    expect(view.pinned(frames[0])).toBe(false)
+    expect(view.reactions(frames[0])).toEqual([])
+  })
+
   test('an own send with files is refused while they are off', () => {
     expect(partsOf('msg', { att: [FILE] })).toEqual(['att'])
     expect(partsOf('msg', { fwd: { att: [FILE] } })).toEqual(['fwd', 'att'])

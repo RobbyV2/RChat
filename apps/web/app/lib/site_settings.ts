@@ -61,6 +61,8 @@ export interface SiteSettings {
   dm_threads: boolean
   replies: boolean
   forwarding: boolean
+  reactions: boolean
+  pins: boolean
   registration: Registration
   // Days; 0 or absent: no cap.
   upload_expiry_max_days?: number

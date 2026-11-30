@@ -1245,7 +1245,9 @@ export class Dms {
     return (await this.room(room.id)).id
   }
 
-  private allowFeature(key: 'custom_embeds' | 'dm_threads' | 'replies' | 'forwarding') {
+  private allowFeature(
+    key: 'custom_embeds' | 'dm_threads' | 'replies' | 'forwarding' | 'reactions' | 'pins'
+  ) {
     const site = this.deps.ownFeatureChoices?.() ?? {}
     const decision = Switches.of({ site, server: null, channel: null, textOnly: false }).on(key)
     if (isOff(decision)) throw new DmError(offText(decision.key, decision.at))
@@ -1357,6 +1359,7 @@ export class Dms {
   async react(w: DmRoom, target: string, key: string, on: boolean) {
     const room = await this.live(w)
     await this.ownMessage(room, target)
+    if (on) this.allowFeature('reactions')
     return this.create(room, 'react', { target, key, on })
   }
 
@@ -1364,6 +1367,7 @@ export class Dms {
     const room = await this.live(w)
     await this.ownMessage(room, target)
     if (on) {
+      this.allowFeature('pins')
       const pins = await loadPins(this.db, room, this.me, '', this.local)
       const max = this.local.dm.pinsMax
       if (pins.length >= max) throw new DmError(`You can pin up to ${max} messages`)

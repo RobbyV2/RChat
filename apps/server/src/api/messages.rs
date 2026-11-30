@@ -2996,7 +2996,7 @@ pub(crate) async fn moderated(
         Some(member) => match resolve_message(db, id, Some(member), &Proof::none()).await {
             Ok(m) => match others_only {
                 true => m.delete_right(db).await.is_err(),
-                false => m.pin_right(db).await.is_err(),
+                false => m.unpin_right(db).await.is_err(),
             },
             Err(_) => true,
         },

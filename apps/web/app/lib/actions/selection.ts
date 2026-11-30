@@ -49,9 +49,9 @@ const selected = ({ s, target }: ActionCtx): Picked | null => {
 const offBar = (id: string, { target }: ActionCtx) =>
   !(target.kind === 'selection' && target.more && (PRIMARY.has(id) || id === 'exit'))
 
-const pinnable = (ctx: ActionCtx, p: Picked) => {
+const pinnable = (ctx: ActionCtx, p: Picked, adding: boolean) => {
   const list = p.picked.filter(canPin)
-  return !p.sel.all && list.length > 0 && list.length <= PIN_MAX && canPinIn(ctx.s, p.scope)
+  return !p.sel.all && list.length > 0 && list.length <= PIN_MAX && canPinIn(ctx.s, p.scope, adding)
     ? list
     : null
 }
@@ -126,14 +126,14 @@ export const selectionActions: Action[] = [
     'pin',
     'Pin',
     Pin,
-    (p, ctx) => !!pinnable(ctx, p)?.some(m => !isPinned(m)),
+    (p, ctx) => !!pinnable(ctx, p, true)?.some(m => !isPinned(m)),
     ({ s }) => void s.pinSelection(true)
   ),
   on(
     'unpin',
     'Unpin',
     PinOff,
-    (p, ctx) => !!pinnable(ctx, p)?.every(isPinned),
+    (p, ctx) => !!pinnable(ctx, p, false)?.every(isPinned),
     ({ s }) => void s.pinSelection(false)
   ),
   on(

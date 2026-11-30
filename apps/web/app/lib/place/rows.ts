@@ -7,7 +7,7 @@ import { outranksKnown } from '../hierarchy'
 import { mentionsUser } from '../mentions'
 import { displayName } from '../p2p/contacts'
 import { messageActs, type P2pMessage } from '../p2p/dm'
-import { canPin } from '../pins'
+import { canPin, isPinned } from '../pins'
 import { canQuote, repliesToMe } from '../replies'
 import { canEdit as ownEditable } from '../sed'
 import {
@@ -139,6 +139,8 @@ const rowFeatures = (switches: Switches, dm: boolean) => ({
   thread: switches.part(dm ? 'dm_threads' : 'threads') !== null,
   reply: switches.part('replies') !== null,
   forward: switches.part('forwarding') !== null,
+  react: switches.part('reactions') !== null,
+  pin: switches.part('pins') !== null,
 })
 type RowFeatures = ReturnType<typeof rowFeatures>
 
@@ -187,10 +189,10 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     chip: !thread,
     canDelete: canDelete && !(thread && m.id === w.rootId),
     canTrim: canDelete,
-    canReact: acting && can.react,
+    canReact: w.features.react && acting && can.react,
     canUnreact: signed,
     canVote: canWrite,
-    canPin: w.pins && !timedOut && canPin(m),
+    canPin: w.pins && !timedOut && canPin(m) && (isPinned(m) || w.features.pin),
   }
 }
 
@@ -382,9 +384,14 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     chip: !w.thread && !p.archived,
     canDelete: act && !at.root && (mine || (w.room && held.manage && !at.timedOut)),
     canTrim: act && (mine || (held.manage && !at.timedOut && w.mayModerate?.(p.sender) === true)),
-    canReact: write && held.react,
+    canReact: w.features.react && write && held.react,
     canUnreact: write,
-    canPin: write && !w.thread && !p.thread && (!w.room || held.pin),
+    canPin:
+      write &&
+      !w.thread &&
+      !p.thread &&
+      (!w.room || held.pin) &&
+      (typeof p.pinned === 'number' || w.features.pin),
     canFetch: w.acts && (w.thread || !p.archived),
     sent: mine ? (p.failed ? 'failed' : p.pending ? 'pending' : 'delivered') : undefined,
     sentTip: w.sentTip,

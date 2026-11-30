@@ -449,6 +449,8 @@ pub const ROWS: &[Row] = &[
     feature(&features::DM_THREADS),
     feature(&features::REPLIES),
     feature(&features::FORWARDING),
+    feature(&features::REACTIONS),
+    feature(&features::PINS),
     row(
         &INSTANCE_NAME.setting,
         Place::Branding,

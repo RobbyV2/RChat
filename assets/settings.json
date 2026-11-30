@@ -882,6 +882,58 @@
         "one": "Forwarding"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "reactions",
+      "keywords": ["emoji"],
+      "label": "Reactions",
+      "line": "Add emoji reactions to messages.",
+      "off": "Existing reactions stay visible. People can remove their own reactions.",
+      "p2p": {
+        "parts": ["react_on"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_REACTIONS",
+      "subject": {
+        "many": "Reactions"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "pins",
+      "keywords": ["pinned messages"],
+      "label": "Pins",
+      "line": "Pin messages to a channel or direct message.",
+      "off": "Existing pins stay in the pinned list. People with permission can still unpin them.",
+      "p2p": {
+        "parts": ["pin_on"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_PINS",
+      "subject": {
+        "many": "Pins"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1550,6 +1602,24 @@
       {
         "env": "FEATURE_FORWARDING",
         "name": "FEATURE_FORWARDING",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: adding emoji reactions, on or off."
+      },
+      {
+        "env": "FEATURE_REACTIONS",
+        "name": "FEATURE_REACTIONS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: adding pins in channels and direct messages, on or off."
+      },
+      {
+        "env": "FEATURE_PINS",
+        "name": "FEATURE_PINS",
         "set": false,
         "value": "on"
       },
@@ -5266,6 +5336,22 @@
       "default": "on",
       "env": "FEATURE_FORWARDING",
       "key": "forwarding",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_REACTIONS",
+      "key": "reactions",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_PINS",
+      "key": "pins",
       "kind": "switch",
       "public": true,
       "scope": "live"

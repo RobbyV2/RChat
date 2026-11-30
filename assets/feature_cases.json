@@ -208,5 +208,32 @@
       "forwarding": "off site switch",
       "dm_threads": "on"
     }
+  },
+  {
+    "name": "a channel can turn off reactions and pins independently",
+    "site": {},
+    "server": {
+      "pins": false
+    },
+    "channel": {
+      "reactions": false
+    },
+    "want": {
+      "reactions": "off channel switch",
+      "pins": "off server switch"
+    }
+  },
+  {
+    "name": "the site decides reaction and pin additions in DMs",
+    "site": {
+      "reactions": false,
+      "pins": false
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "reactions": "off site switch",
+      "pins": "off site switch"
+    }
   }
 ]

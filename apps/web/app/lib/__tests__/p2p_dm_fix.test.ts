@@ -139,6 +139,43 @@ describe('own events are validated before they are stored or sent', () => {
     expect(rows.find(m => m.id === shared)?.fwd?.body).toBe('Shared')
   })
 
+  test('a device can undo its pins and reactions and see its peer add both', async () => {
+    let on = true
+    const { a, b, room, clock } = await pair(
+      { ownFeatureChoices: () => ({ reactions: on, pins: on }) },
+      {}
+    )
+    const alice = await a.dms.room(room)
+    const bob = await b.dms.room(room)
+    const id = await a.dms.send(alice, { body: 'Topic' })
+    await eventually(async () => (await bodies(b, a)).includes('Topic'), 'topic at Bob')
+    await a.dms.react(alice, id, '✅', true)
+    await a.dms.pin(alice, id, true)
+    await eventually(async () => {
+      const row = (await view(b, a)).find(m => m.id === id)
+      return !!row && row.pinned !== null && row.reactions.some(r => r.key === '✅')
+    }, 'earlier reaction and pin at Bob')
+    await clock.advance(20)
+    on = false
+    expect(await failure(a.dms.react(alice, id, '💡', true))).toBe(
+      'Reactions are turned off on this site'
+    )
+    expect(await failure(a.dms.pin(alice, id, true))).toBe('Pins are turned off on this site')
+    await a.dms.react(alice, id, '✅', false)
+    await a.dms.pin(alice, id, false)
+    await eventually(async () => {
+      const row = (await view(b, a)).find(m => m.id === id)
+      return !!row && row.pinned === null && !row.reactions.length
+    }, 'removals at Bob')
+    await clock.advance(20)
+    await b.dms.react(bob, id, '💡', true)
+    await b.dms.pin(bob, id, true)
+    await eventually(async () => {
+      const row = (await view(a, b)).find(m => m.id === id)
+      return !!row && row.pinned !== null && row.reactions.some(r => r.key === '💡')
+    }, 'the peer can still add a reaction and a pin')
+  })
+
   test('oversized bodies, edits and forwarded names are refused locally', async () => {
     const { a, b, room } = await pair()
     const sessB = sessionOf(b, room)

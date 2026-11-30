@@ -4,7 +4,7 @@
 use sqlx::any::AnyRow;
 
 use crate::api::access::keys::{ChannelKey, DmKey, MessageKey};
-use crate::api::access::{DeleteRight, EditRight, PinRight, ReactRight, VoteRight};
+use crate::api::access::{DeleteRight, EditRight, PinRight, ReactRight, UnpinRight, VoteRight};
 use crate::db::{Db, LIVE_AUTHOR};
 
 pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body";
@@ -284,7 +284,7 @@ pub(crate) async fn pin_notice(
 /// Unpins the message. `false` when it was not pinned.
 pub(crate) async fn unpin(
     conn: &mut sqlx::AnyConnection,
-    right: &PinRight<'_>,
+    right: &UnpinRight<'_>,
 ) -> sqlx::Result<bool> {
     Ok(sqlx::query(
         "UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = $1 AND pinned_at IS NOT NULL",

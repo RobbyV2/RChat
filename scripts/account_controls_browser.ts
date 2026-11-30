@@ -76,6 +76,30 @@ try {
       )
       await page.keyboard.press('Escape')
     }
+    for (const [reactions, pins] of [
+      [false, true],
+      [true, false],
+    ]) {
+      await page.evaluate(choices => window.accountControls.channelFeatures(choices), {
+        reactions,
+        pins,
+      })
+      await messages
+        .locator('[data-mid="12"]')
+        .getByText('Root message', { exact: true })
+        .click({ button: 'right' })
+      const menu = page.getByRole('menu')
+      await menu.waitFor()
+      assert.equal(
+        await menu.getByRole('button', { name: 'Add reaction', exact: true }).count(),
+        Number(reactions)
+      )
+      assert.equal(
+        await menu.getByRole('menuitem', { name: 'Pin Message', exact: true }).count(),
+        Number(pins)
+      )
+      await page.keyboard.press('Escape')
+    }
     await page.evaluate(() => window.accountControls.channelFeatures({}))
   }
   await draft.fill('')

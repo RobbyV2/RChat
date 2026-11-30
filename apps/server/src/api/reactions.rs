@@ -240,7 +240,7 @@ async fn unping_author(state: &AppState, message_id: i64, actor: &str, emoji: &s
 /// Reacts to a message with one emoji (percent-encoded in the path). All emoji of the Unicode
 /// emoji list are accepted (skin tones, ZWJ sequences, keycaps, flags). The server stores the
 /// fully qualified form, so U+2764 and U+2764 U+FE0F (red heart) are one reaction. Requires a bearer token.
-/// Guests cannot react. Needs read access to the message. In server channels, also needs membership and the
+/// Guests cannot react. Needs read access and Reactions enabled in the place. In server channels, also needs membership and the
 /// channel's Add reactions permission. In DMs, needs to be a participant. Only normal messages take reactions (not
 /// call logs). A message has at most 20 different emojis. A repeated reaction changes nothing. A
 /// new reaction emits `reaction_added` (`{server, channel_id, dm_id, dm_users, message_id,
@@ -256,7 +256,8 @@ pub(crate) async fn add_reaction(
 ) -> Result<Json<OkResp>, ApiError> {
     let emoji = check_emoji(&emoji)?;
     let (resolved, message) = react_target(&state, id, &user).await?;
-    let right = resolved.react_right(&state.db).await?;
+    let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
+    let right = resolved.react_right(&state.db, &switches).await?;
     if !matches!(message.kind.as_str(), "user" | "poll") {
         return Err(ApiError::invalid("Cannot react to this message", "id"));
     }
@@ -301,7 +302,7 @@ pub(crate) async fn add_reaction(
 /// Removes the caller's reaction with one emoji (percent-encoded in the path, matched like
 /// adding one, so U+2764 removes U+2764 U+FE0F). Requires a bearer token and read access to the
 /// message; unlike adding, no channel permission is needed, so reactions can be taken back in
-/// channels where you may no longer react. Removing a reaction that does not exist changes nothing. A removed reaction emits
+/// channels where you may no longer react, including where new reactions are disabled. Removing a reaction that does not exist changes nothing. A removed reaction emits
 /// `reaction_removed` (same fields as `reaction_added`) and retracts the author's unseen ping
 /// for it; the author then gets `ping_count` with the scope's new unseen count. General
 /// rate-limit bucket.
@@ -721,6 +722,55 @@ mod tests {
             }
         }
         assert!(checked > 3500, "checked {checked}");
+    }
+
+    #[tokio::test]
+    async fn disabled_reactions_preserve_history_and_let_people_remove_their_own() {
+        let (state, path, cid) = world("reactions_switch").await;
+        let db = &state.db;
+        let channel_msg = post(db, Some(cid), None, None, "alice").await;
+        let dm =
+            sqlx::query_scalar("INSERT INTO dms(user_a,user_b) VALUES('bob','bob') RETURNING id")
+                .fetch_one(db)
+                .await
+                .expect("self DM");
+        let dm_msg = post(db, None, Some(dm), None, "bob").await;
+        for (msg, level) in [(channel_msg, "server"), (dm_msg, "site")] {
+            react(&state, "bob", msg, "✅")
+                .await
+                .expect("earlier reaction");
+            if level == "server" {
+                sqlx::query("INSERT INTO server_features(server, feature, enabled) VALUES('rchat','reactions',0)").execute(db).await.expect("server switch");
+            } else {
+                sqlx::query("UPDATE settings SET value='0' WHERE key='reactions'")
+                    .execute(db)
+                    .await
+                    .expect("site switch");
+                crate::api::Settings::forget(db);
+            }
+            let refused = react(&state, "bob", msg, "💡")
+                .await
+                .expect_err("new reaction");
+            let reason = refused.reason().expect("switch refusal");
+            assert_eq!(reason.control.as_deref(), Some("reactions"));
+            assert_eq!(
+                reason.kind,
+                if level == "server" {
+                    crate::api::ReasonKind::OffServer
+                } else {
+                    crate::api::ReasonKind::OffSite
+                }
+            );
+            assert_eq!(
+                summary(&state, Some("bob"), msg).await,
+                vec![("✅".into(), 1, true)]
+            );
+            unreact(&state, "bob", msg, "✅")
+                .await
+                .expect("remove old reaction");
+            assert!(summary(&state, Some("bob"), msg).await.is_empty());
+        }
+        done(state, path).await;
     }
 
     #[tokio::test]

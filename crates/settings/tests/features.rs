@@ -179,6 +179,8 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("dm_threads", "FEATURE_DM_THREADS", true),
             ("replies", "FEATURE_REPLIES", true),
             ("forwarding", "FEATURE_FORWARDING", true),
+            ("reactions", "FEATURE_REACTIONS", true),
+            ("pins", "FEATURE_PINS", true),
         ]
     );
 }
