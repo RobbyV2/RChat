@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRef, useState } from 'react'
-import { Eye, Lock } from 'lucide-react'
+import { Eye } from 'lucide-react'
 import { NO_THREADS_TEXT } from '../lib/channel_perms'
 import { accountPrompt } from '../lib/features'
 import { runJoinStep, type JoinStep } from '../lib/join_flow'
@@ -14,8 +14,8 @@ import { time } from '../lib/platform/time'
 import { errorText, useStore } from '../lib/store'
 import { Button, LinkButton } from './controls'
 import { useFocusAsks } from './composer_field'
-import { GateNote } from './gate_note'
-import { Dock, Row, Surface } from './layout'
+import { ClosedComposer } from './composer_frame'
+import { Dock, Row, Stack } from './layout'
 import { Name } from './name'
 import { ElsewhereNotice, MovingBanner } from './p2p/p2p_home'
 import { useAnswered } from './replies'
@@ -23,7 +23,7 @@ import { TextComposer } from './text_composer'
 import { TimedOutBar, useNow } from './timeout_dialog'
 import { FieldError, fieldCls } from './ui'
 
-export const NO_SEND = 'You do not have permission to send messages in this channel.'
+export const NO_SEND = "You can't send messages in this channel."
 
 // What holds a list's composer back now: the gate that stands whatever else holds, else the
 // reader's timeout while it runs, else what stands without one. `shut`: something does.
@@ -53,28 +53,19 @@ function GuestNote({ posting }: { posting: keyof typeof GUEST_LINES }) {
   const logout = useStore(s => s.logout)
   const ask = useStore(s => accountPrompt(s.settings))
   return (
-    <Dock>
-      <Surface data-guest-notice pad="lg" tone="base" radius="xl">
-        <p className="text-sm text-on-surface-variant">
-          {GUEST_LINES[posting]}{' '}
-          <Link href="/login" onClick={() => logout()} className="text-primary underline">
-            {ask}
-          </Link>{' '}
-          to use account features.
-        </p>
-      </Surface>
-    </Dock>
+    <ClosedComposer data-guest-notice>
+      <p className="text-sm text-on-surface-variant">
+        {GUEST_LINES[posting]}{' '}
+        <Link href="/login" onClick={() => logout()} className="text-primary underline">
+          {ask}
+        </Link>{' '}
+        to use account features.
+      </p>
+    </ClosedComposer>
   )
 }
 
-const locked = (line: string) => (
-  <GateNote data-no-send>
-    <Row as="span" gap="sm">
-      <Lock size={16} className="shrink-0" />
-      <span>{line}</span>
-    </Row>
-  </GateNote>
-)
+const locked = (line: string) => <ClosedComposer data-no-send>{line}</ClosedComposer>
 
 // A server you read without being a member: its name and the way in.
 function JoinBar({ name, compose }: { name: string; compose: Compose }) {
@@ -97,8 +88,8 @@ function JoinBar({ name, compose }: { name: string; compose: Compose }) {
   }
 
   return (
-    <Dock>
-      <Surface data-preview-bar pad="lg" tone="base" radius="xl" border="dashed">
+    <ClosedComposer data-preview-bar>
+      <Stack gap="xs" place="min-w-0 flex-1">
         <Row
           as="form"
           onSubmit={e => {
@@ -129,8 +120,8 @@ function JoinBar({ name, compose }: { name: string; compose: Compose }) {
           </Button>
         </Row>
         <FieldError message={error} />
-      </Surface>
-    </Dock>
+      </Stack>
+    </ClosedComposer>
   )
 }
 
@@ -175,45 +166,45 @@ function Bar({ gate, compose, list }: GateProps & { gate: Gate }) {
       return locked(gate.line)
     case 'elsewhere':
       return (
-        <GateNote>
+        <ClosedComposer>
           <ElsewhereNotice />
-        </GateNote>
+        </ClosedComposer>
       )
     case 'moved':
-      return <GateNote>{movedText(gate.at)}</GateNote>
+      return <ClosedComposer>{movedText(gate.at)}</ClosedComposer>
     case 'moving':
       return <MovingBanner bar />
     case 'out':
       return (
-        <GateNote data-p2p-out>
+        <ClosedComposer data-p2p-out>
           {gate.waiting ? <span data-p2p-join-wait>{gate.line}</span> : gate.line}
           {gate.next !== null && (
             <LinkButton onClick={compose.openNext}>Open the new copy</LinkButton>
           )}
           {gate.forget && <LinkButton onClick={compose.forget}>Remove from this device</LinkButton>}
-        </GateNote>
+        </ClosedComposer>
       )
     case 'full':
-      return <GateNote role="status">{gate.line}</GateNote>
+      return <ClosedComposer role="status">{gate.line}</ClosedComposer>
     case 'noContact':
-      return <GateNote>This contact was removed.</GateNote>
+      return <ClosedComposer>This contact was removed.</ClosedComposer>
     case 'blocked':
       return (
-        <GateNote data-blocked>
+        <ClosedComposer data-blocked>
           <span>
             You blocked <Name of={gate.name} look="font-medium" />.
             {gate.unblock ? '' : ' Remove the block to message them again.'}
           </span>
           {gate.unblock && <LinkButton onClick={compose.unblock}>Unblock</LinkButton>}
-        </GateNote>
+        </ClosedComposer>
       )
     case 'notMutual':
       return (
-        <GateNote>
+        <ClosedComposer>
           <span>
             <Name of={gate.name} look="font-medium" /> isn&apos;t a mutual contact right now.
           </span>
-        </GateNote>
+        </ClosedComposer>
       )
   }
 }

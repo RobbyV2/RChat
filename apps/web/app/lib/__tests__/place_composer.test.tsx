@@ -9,7 +9,7 @@ import { featureAt, isUnsupported } from '../place/feature'
 import { PlaceProvider } from '../place/react'
 import type { RChatState } from '../store_types'
 import type { View } from '../view'
-import { msg, user } from './fixtures'
+import { msg, textChannel, user } from './fixtures'
 import { NO_THREADS_TEXT } from '../channel_perms'
 import { ChannelPermBit } from '../types'
 import { ReplyBar } from '../../components/replies'
@@ -19,6 +19,7 @@ import { Composer } from '../../components/composer'
 import { TypingLine } from '../../components/typing_indicator'
 import { AttachButton, ComposerFiles } from '../../components/composer_files'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
+import { peerServerView } from './peer_fixture'
 
 // Ann's side with the conversation on screen and a thread open beside it, a draft in each, and
 // what the side is asked recorded.
@@ -674,6 +675,54 @@ placeContract(composer, (kind, world) => {
     expect(gate).toEqual({ first: null, until: null, then: null })
     expect(drawn(main)).toBe('')
   })
+
+  if (kind === 'hostedServer' || kind === 'p2pRoom') {
+    test('a channel reader sees the disabled message box and attachment control', () => {
+      const { ann, room, server } = world()
+      const main = gated(() => {}, {
+        servers: {
+          [room]: peerServerView(room, 'B', {
+            channels: [
+              {
+                id: 'c1',
+                name: 'general',
+                kind: 'text',
+                pos: 0,
+                send: false,
+                exempt: false,
+                perms: ChannelPermBit.ViewChannels,
+                over: {},
+                everyoneSees: true,
+                cat: null,
+                sync: false,
+              },
+            ],
+          }),
+        },
+      })
+      if (kind === 'hostedServer') {
+        const detail = ann.account.store.getState().servers[server]
+        ann.account.store.setState({
+          servers: {
+            [server]: {
+              ...detail,
+              channels: [{ ...textChannel(1), my_perms: ChannelPermBit.ViewChannels }],
+            },
+          },
+        })
+      }
+      expect(main.gate.get().then).toEqual({ kind: 'noSend' })
+      const box = drawn(main)
+      expect(box).toContain('data-composer-box')
+      expect(box).toContain('rounded-hero')
+      expect(/<button\b(?=[^>]*aria-label="Attach files")(?=[^>]*\bdisabled\b)/.test(box)).toBe(
+        true
+      )
+      expect(box).toContain('aria-disabled="true"')
+      expect(box).toContain('You can&#x27;t send messages in this channel.')
+      expect(/<textarea|type="file"/.test(box)).toBe(false)
+    })
+  }
 
   test('what holds the composer back is said in its place', () => {
     if (hosted) {

@@ -24,7 +24,8 @@ import {
 } from '../lib/timeouts'
 import { UserAvatar } from './user_avatar'
 import { Button, Chip, Pill } from './controls'
-import { Dock, Row, Stack, Surface } from './layout'
+import { Row, Stack, Surface } from './layout'
+import { ClosedComposer } from './composer_frame'
 import { Dialog, fieldCls } from './ui'
 import { time } from '../lib/platform/time'
 
@@ -95,15 +96,13 @@ export function PeerTimeoutBadge({
 export function TimedOutBar({ ends }: { ends: number }) {
   const now = useNow(true)
   return (
-    <Dock>
-      <Surface data-timed-out role="status" row pad="lg" gap="sm" tone="error" radius="xl">
-        <Timer size={16} className="shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 text-sm">{timedOutLine(ends, now)}</span>
-        <span title="Time left" className="shrink-0 text-sm font-medium tabular-nums">
-          {remainingText(ends - now)}
-        </span>
-      </Surface>
-    </Dock>
+    <ClosedComposer data-timed-out role="status">
+      <Timer size={16} className="shrink-0 text-error" aria-hidden />
+      <span className="min-w-0 flex-1 text-sm">{timedOutLine(ends, now)}</span>
+      <span title="Time left" className="shrink-0 text-sm font-medium tabular-nums">
+        {remainingText(ends - now)}
+      </span>
+    </ClosedComposer>
   )
 }
 

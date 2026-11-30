@@ -1,0 +1,45 @@
+import type { HTMLAttributes, ReactNode } from 'react'
+import { Plus } from 'lucide-react'
+import { IconButton } from './controls'
+import { Dock, Inset, Row, Surface } from './layout'
+
+type FrameProps = Pick<HTMLAttributes<HTMLElement>, 'role' | 'onMouseDown'> & {
+  children: ReactNode
+  [data: `data-${string}`]: string | boolean | undefined
+}
+
+export function ComposerFrame({ children, ...props }: FrameProps) {
+  return (
+    <Surface data-composer-box {...props} pad="none" tone="high" radius="hero">
+      {children}
+    </Surface>
+  )
+}
+
+export function ClosedComposer({ children, ...props }: FrameProps) {
+  return (
+    <Dock>
+      <ComposerFrame {...props}>
+        <Inset pad="md" inset="bar" gap="sm" row>
+          <IconButton icon={Plus} label="Attach files" tight disabled />
+          <Row gap="sm" wrap place="min-w-0 flex-1" text="sm" ink="muted">
+            {typeof children === 'string' ? (
+              <span
+                role="textbox"
+                aria-label="Message"
+                aria-disabled="true"
+                aria-readonly="true"
+                aria-placeholder={children}
+                className="text-base md:text-sm"
+              >
+                {children}
+              </span>
+            ) : (
+              children
+            )}
+          </Row>
+        </Inset>
+      </ComposerFrame>
+    </Dock>
+  )
+}

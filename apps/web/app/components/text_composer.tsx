@@ -4,8 +4,9 @@ import { Name } from './name'
 import { useRef, useState, type Ref } from 'react'
 import { errorText } from '../lib/store'
 import { Button, LinkButton } from './controls'
-import { Row, Surface } from './layout'
-import { fieldCls } from './ui'
+import { ComposerFrame } from './composer_frame'
+import { Inset } from './layout'
+import { composerTextLook } from '../lib/controls'
 
 export function TextComposer({
   send,
@@ -48,10 +49,8 @@ export function TextComposer({
     }
   }
   return (
-    <Surface
+    <Inset
       as="form"
-      tone="plain"
-      radius="none"
       pad="sm"
       gap="2xs"
       place="shrink-0"
@@ -60,40 +59,42 @@ export function TextComposer({
         void submit()
       }}
     >
-      {reply && (
-        <Row gap="sm" justify="between" text="xs">
-          <span className="truncate">
-            Reply to <Name of={reply} />
-          </span>
-          <LinkButton onClick={cancelReply}>Cancel reply</LinkButton>
-        </Row>
-      )}
-      <Row gap="sm" align="end">
-        <textarea
-          ref={inputRef}
-          aria-label={label}
-          placeholder={label}
-          rows={1}
-          value={text}
-          disabled={busy}
-          onChange={e => change(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              void submit()
-            }
-          }}
-          className={`${fieldCls} resize-none bg-surface-container-high text-on-surface`}
-        />
-        <Button type="submit" variant="filled" size="md" disabled={busy || !text.trim()}>
-          Send
-        </Button>
-      </Row>
+      <ComposerFrame>
+        {reply && (
+          <Inset row pad="md" inset="bar" gap="sm" justify="between" text="xs">
+            <span className="truncate">
+              Reply to <Name of={reply} />
+            </span>
+            <LinkButton onClick={cancelReply}>Cancel reply</LinkButton>
+          </Inset>
+        )}
+        <Inset row pad="md" inset="bar" gap="sm" align="end">
+          <textarea
+            ref={inputRef}
+            aria-label={label}
+            placeholder={label}
+            rows={1}
+            value={text}
+            disabled={busy}
+            onChange={e => change(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void submit()
+              }
+            }}
+            className={composerTextLook}
+          />
+          <Button type="submit" variant="filled" size="md" disabled={busy || !text.trim()}>
+            Send
+          </Button>
+        </Inset>
+      </ComposerFrame>
       {error && (
         <p role="alert" className="text-sm text-error">
           {error}
         </p>
       )}
-    </Surface>
+    </Inset>
   )
 }

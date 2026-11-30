@@ -79,7 +79,7 @@ import { P2pDm } from '../../lib/place/place'
 import { noticeOf } from '../../lib/place/conversation'
 import { DmListSkeleton } from '../skeletons'
 import { Row, Stack, Surface, Inset } from '../layout'
-import { GateNote } from '../gate_note'
+import { ClosedComposer } from '../composer_frame'
 import { time } from '../../lib/platform/time'
 import { Button, IconButton, LinkButton, Tile, CardButton } from '../controls'
 
@@ -236,9 +236,9 @@ function MovingBannerBody({ bar = false }: { bar?: boolean }) {
   )
   if (bar)
     return (
-      <GateNote role="status" data-p2p-moving>
+      <ClosedComposer role="status" data-p2p-moving>
         {body}
-      </GateNote>
+      </ClosedComposer>
     )
   return (
     <Surface role="status" data-p2p-moving pad="lg" gap="md" align="start">

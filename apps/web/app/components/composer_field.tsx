@@ -26,7 +26,8 @@ import { SendButton, useSendLater } from './scheduled'
 import { EmojiPicker, SHEET_QUERY } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
 import { useTextAssist } from './text_assist'
-import { Inset, Surface } from './layout'
+import { Inset } from './layout'
+import { ComposerFrame } from './composer_frame'
 import { ComposerEmbeds, EmbedButton } from './embed_builder'
 import { EmbedsPreview } from './markdown_message'
 import { EMBEDS_MAX } from '../lib/rich_embeds'
@@ -196,11 +197,7 @@ export function ComposerField({
           preview={list => <EmbedsPreview embeds={list} />}
         />
       )}
-      <Surface
-        data-composer-box
-        pad="none"
-        tone="high"
-        radius="hero"
+      <ComposerFrame
         onMouseDown={e => {
           // Keep the caret and phone keyboard in place until the button receives its click.
           if (
@@ -307,7 +304,7 @@ export function ComposerField({
             draft={sendLater.draft}
           />
         </Inset>
-      </Surface>
+      </ComposerFrame>
     </>
   )
 }

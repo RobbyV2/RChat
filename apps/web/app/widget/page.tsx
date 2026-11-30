@@ -15,6 +15,7 @@ import {
   type FormEvent,
 } from 'react'
 import { Reply } from 'lucide-react'
+import { ClosedComposer } from '../components/composer_frame'
 import { openActionMenu } from '../lib/actions/menu'
 import { defineAction } from '../lib/actions/registry'
 import { messagePlaces, type GroupPlace } from '../lib/message_groups'
@@ -380,9 +381,7 @@ function WidgetChat({ client, rows }: { client: WidgetConnection; rows: Message[
           }}
         />
       ) : (
-        <Surface tone="plain" radius="none" pad="md">
-          <p className="text-sm text-on-surface-variant">{client.heldNotice ?? 'Read-only chat'}</p>
-        </Surface>
+        <ClosedComposer>{client.heldNotice ?? 'Read-only chat'}</ClosedComposer>
       )}
     </>
   )
