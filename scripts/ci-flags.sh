@@ -5,7 +5,7 @@
 # Env: EVENT (github.event_name), REF (github.ref), MESSAGE (head commit message),
 # LABELS (comma separated label names), CHANGED (files changed by a push, one per line; unset
 # when unknown). Tags and labels are ignored for version tags, the schedule and manual runs.
-# A push that changes nothing the mobile apps are built from skips the mobile builds.
+# Known push paths select the mobile builds and the packages affected by workflow-only edits.
 set -euo pipefail
 
 desktop=true
@@ -32,9 +32,13 @@ if [ "$honored" = true ]; then
   if has 'skip e2e'; then e2e=false; fi
 fi
 
-mobile_paths='^(apps/desktop/|apps/web/|assets/|crates/|Cargo\.toml$|Cargo\.lock$|package\.json$|bun\.lock$|\.github/workflows/mobile\.yml$|\.github/actions/next-cache/|scripts/(release\.ts|bundle_docs\.ts|wasm_js\.ts|install-wasm-tools\.sh)$)'
-if [ "$honored" = true ] && [ "${EVENT:-}" = push ] && [ -n "${CHANGED+set}" ] && ! grep -qE -- "$mobile_paths" <<<"$CHANGED"; then
-  mobile=false
+mobile_paths='^(apps/desktop/|apps/web/|assets/|crates/|Cargo\.toml$|Cargo\.lock$|package\.json$|bun\.lock$|bunfig\.toml$|\.github/workflows/(ci|mobile)\.yml$|\.github/actions/next-cache/|scripts/(ci-flags\.sh|release\.ts|bundle_docs\.ts|wasm_js\.ts|install-wasm-tools\.sh)$)'
+if [ "$honored" = true ] && [ "${EVENT:-}" = push ] && [ -n "${CHANGED:-}" ]; then
+  if ! grep -qE -- "$mobile_paths" <<<"$CHANGED"; then mobile=false; fi
+  if ! grep -qvE '^\.github/workflows/(desktop|mobile|docker)\.yml$' <<<"$CHANGED"; then
+    grep -Fxq '.github/workflows/desktop.yml' <<<"$CHANGED" || desktop=false
+    grep -Fxq '.github/workflows/docker.yml' <<<"$CHANGED" || docker=false
+  fi
 fi
 
 # The desktop smoke run (the e2e test) is a desktop job too.

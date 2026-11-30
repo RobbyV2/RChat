@@ -95,4 +95,37 @@ describe('ci flags', () => {
     expect(flags({ EVENT: 'schedule', MESSAGE: '[skip native]' })).toEqual(all)
     expect(flags({ EVENT: 'workflow_dispatch', LABELS: 'skip docker' })).toEqual(all)
   })
+
+  test('packaging workflow edits build the affected packages', () => {
+    const mobile = '.github/workflows/mobile.yml'
+    const desktop = '.github/workflows/desktop.yml'
+    const docker = '.github/workflows/docker.yml'
+    expect(flags({ CHANGED: mobile })).toEqual({
+      ...all,
+      desktop: 'false',
+      docker: 'false',
+      e2e: 'false',
+    })
+    expect(flags({ CHANGED: desktop })).toEqual({ ...all, mobile: 'false', docker: 'false' })
+    expect(flags({ CHANGED: docker })).toEqual({
+      ...all,
+      desktop: 'false',
+      mobile: 'false',
+      e2e: 'false',
+    })
+    expect(flags({ CHANGED: `${mobile}\n${desktop}` })).toEqual({ ...all, docker: 'false' })
+    expect(flags({ CHANGED: `${mobile}\napps/web/app/page.tsx` })).toEqual(all)
+    expect(flags({ CHANGED: `${mobile}\n${docker}`, LABELS: 'skip docker' })).toEqual({
+      ...all,
+      desktop: 'false',
+      docker: 'false',
+      e2e: 'false',
+    })
+    expect(flags({ CHANGED: mobile, EVENT: 'workflow_dispatch' })).toEqual(all)
+  })
+
+  test('an unknown change list and changes to shared build controls exercise every package', () => {
+    for (const path of ['', '.github/workflows/ci.yml', 'scripts/ci-flags.sh', 'bunfig.toml'])
+      expect(flags({ CHANGED: path })).toEqual(all)
+  })
 })

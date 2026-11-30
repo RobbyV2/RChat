@@ -30,7 +30,7 @@ jobs:
 
   # Labels of the pull request a push to main came from count like labels on the pull request.
   # CHANGED (the files of the push, unknown past the compare API's 300 file cap) drives the
-  # mobile path filter.
+  # package selection. Both paths of a rename are build inputs.
   flags:
     runs-on: ubuntu-latest
     permissions:
@@ -59,8 +59,9 @@ jobs:
             LABELS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
               --jq '[.[].labels[].name] | join(",")' 2>/dev/null || true)
             if [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] &&
-              files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename' 2>/dev/null) &&
-              [ -n "$files" ] && [ "$(wc -l <<<"$files")" -lt 300 ]; then
+              files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '
+                .files | select(length > 0 and length < 300) | .[] | .filename, (.previous_filename // empty)
+              ') && [ -n "$files" ]; then
               export CHANGED=$files
             fi
           fi
