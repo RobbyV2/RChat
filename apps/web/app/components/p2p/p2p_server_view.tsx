@@ -1,4 +1,5 @@
 'use client'
+import { roomSwitches } from '../../lib/place/features'
 import { Name, useNameLabel, useNameLabels } from '../name'
 import { labelList, labelWith, roomName, p2pName, unnamed, notAName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
@@ -487,6 +488,9 @@ function P2pChannelPaneBody({
   const reader = useP2p(s => s.reader)
   const elsewhere = useP2p(s => s.elsewhere)
   const searchOpen = useP2p(s => s.panel === 'search')
+  const searchOn = useStore(
+    s => roomSwitches(v, s.settings, openCh).part('message_search') !== null
+  )
   const menuPings = useStore(allPings)
   const voiceCh = v?.channels.find(c => c.id === openCh && c.kind === 'voice')
   const channel = voiceCh ?? v?.channels.find(c => c.id === chat?.ch)
@@ -592,7 +596,7 @@ function P2pChannelPaneBody({
             <HeaderMore scope={null} search={false} />
           </PlaceProvider>
         )}
-        {!v.readOnly && (
+        {!v.readOnly && searchOn && (
           <IconButton
             icon={Search}
             label="Search"

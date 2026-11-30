@@ -27,6 +27,7 @@ export const searchResults = (over: Partial<SearchState> = {}): Load<SearchState
     make =>
       searchLoad(
         {
+          off: null,
           channels: undefined,
           hits: [],
           loading: false,

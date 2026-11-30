@@ -32,7 +32,7 @@ import {
 } from '../lib/place/search'
 import type { Load } from '../lib/load'
 import { Loaded, useLoad } from './loaded'
-import { FailureNotice } from './notices'
+import { FailureNotice, Unavailable } from './notices'
 import { MemberAvatar } from './p2p/p2p_badge'
 import { time } from '../lib/platform/time'
 
@@ -211,6 +211,8 @@ export function SearchView({
         <input
           value={q}
           onChange={e => setQ(e.target.value)}
+          data-message-search
+          aria-label="Search messages"
           placeholder="Search messages"
           autoFocus
           className={fieldCls}
@@ -378,10 +380,31 @@ export default function SearchPanel() {
   return <SearchOf of={isUnsupported(here) ? accountSearch(account) : here} />
 }
 
+function ClosedSearch({ line, peer, close }: { line: string; peer: boolean; close: () => void }) {
+  useEscape(close, 'panel')
+  return (
+    <div className="flex h-full w-full flex-col bg-surface-container-low">
+      <PanelHeader
+        actor={peer ? <PeerActorTag header /> : <ViewActorTag header />}
+        icon={Search}
+        title="Search"
+        closeTitle="Close search"
+        onClose={close}
+      />
+      <Inset pad="md">
+        <Unavailable line={line}>
+          <span>Search messages</span>
+        </Unavailable>
+      </Inset>
+    </div>
+  )
+}
+
 function SearchOf({ of }: { of: SearchFeature }) {
   const state = useLive(of.state)
   const results = useLoad(of.results)
   useEffect(() => of.watch(), [of])
+  if (state.off) return <ClosedSearch line={state.off} peer={state.byIdentity} close={of.close} />
   return (
     <SearchView
       peer={state.byIdentity}

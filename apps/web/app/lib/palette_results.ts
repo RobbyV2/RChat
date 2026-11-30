@@ -2,6 +2,7 @@
 // local index, API operations and help, ranked and grouped. Pure apart from the actions the
 // items run, so it is tested without a DOM.
 
+import { hostedViewSwitches } from './place/features'
 import { channelTarget } from './viewing'
 import {
   AtSign,
@@ -402,7 +403,7 @@ const searchServerItem = (
   q: string,
   acct = client.shown()
 ): Ranked<PaletteItem>[] =>
-  s.view?.kind === 'channel' && q
+  s.view?.kind === 'channel' && q && hostedViewSwitches(s).part('message_search')
     ? [
         {
           item: {

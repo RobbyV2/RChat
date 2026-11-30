@@ -1813,6 +1813,9 @@ pub struct Settings {
     /// Share a screen and its audio in calls and voice channels.
     #[serde(default = "yes")]
     pub screen_share: bool,
+    /// Find messages by their text, author, channel or date.
+    #[serde(default = "yes")]
+    pub message_search: bool,
     /// Who may create an account with a password: `open`, `sso` (only through single
     /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
     /// `password_login` is on.
@@ -2031,6 +2034,7 @@ impl Settings {
         typing: false,
         video: false,
         screen_share: false,
+        message_search: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         server_creation: ServerCreation::Nobody,
@@ -2133,6 +2137,7 @@ impl Settings {
             typing: feature(Feature::Typing),
             video: feature(Feature::Video),
             screen_share: feature(Feature::ScreenShare),
+            message_search: feature(Feature::MessageSearch),
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
@@ -2247,6 +2252,7 @@ impl Settings {
             typing,
             video,
             screen_share,
+            message_search,
             registration: _,
             upload_expiry_max_days: _,
             server_creation: _,
@@ -2311,6 +2317,7 @@ impl Settings {
             "typing" => typing,
             "video" => video,
             "screen_share" => screen_share,
+            "message_search" => message_search,
             "server_search" => server_search,
             "friend_requests" => friend_requests,
             "public_reading" => public_reading,

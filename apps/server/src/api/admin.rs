@@ -380,6 +380,8 @@ pub struct SettingsPatch {
     video: Option<bool>,
     /// Share a screen and its audio in calls and voice channels.
     screen_share: Option<bool>,
+    /// Find messages by their text, author, channel or date.
+    message_search: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -583,6 +585,7 @@ pub(crate) async fn patch_settings(
         typing,
         video,
         screen_share,
+        message_search,
         registration,
         upload_expiry_max_days,
         server_creation,
@@ -759,6 +762,7 @@ pub(crate) async fn patch_settings(
         Feature::Typing => typing,
         Feature::Video => video,
         Feature::ScreenShare => screen_share,
+        Feature::MessageSearch => message_search,
     };
     let switches = [
         ("profanity_filter", profanity_filter),

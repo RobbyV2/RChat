@@ -187,6 +187,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("typing", "FEATURE_TYPING", true),
             ("video", "FEATURE_VIDEO", true),
             ("screen_share", "FEATURE_SCREEN_SHARE", true),
+            ("message_search", "FEATURE_MESSAGE_SEARCH", true),
         ]
     );
 }

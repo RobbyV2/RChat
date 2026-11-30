@@ -69,6 +69,7 @@ export interface SiteSettings {
   typing: boolean
   video: boolean
   screen_share: boolean
+  message_search: boolean
   registration: Registration
   // Days; 0 or absent: no cap.
   upload_expiry_max_days?: number

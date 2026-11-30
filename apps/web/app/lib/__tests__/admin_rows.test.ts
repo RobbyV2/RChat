@@ -66,6 +66,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   typing: true,
   video: true,
   screen_share: true,
+  message_search: true,
   registration: true,
   upload_expiry_max_days: true,
   server_joining: true,

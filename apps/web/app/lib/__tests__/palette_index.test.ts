@@ -345,6 +345,39 @@ describe('following the app', () => {
     expect(ids('walrus')).toEqual(['m5'])
   })
 
+  test('a loaded message stays in history and follows live site, server and channel search choices', () => {
+    start('loaded')
+    const s = st()
+    const detail = s.servers.s
+    const editable = (scope: 'server' | 'channel', on: boolean) => {
+      const features = [{ key: 'message_search', on }]
+      const updated =
+        scope === 'server'
+          ? { ...detail, features }
+          : { ...detail, channels: detail.channels.map(c => (c.id === 2 ? { ...c, features } : c)) }
+      useStore.setState({ servers: { ...s.servers, s: updated } })
+    }
+    const visible = (q: string) =>
+      paletteIndex()!
+        .search(q, { visible: d => docVisible(st(), d) })
+        .map(h => h.doc.id)
+    expect(visible('giraffe')).toHaveLength(1)
+    for (const scope of ['server', 'channel'] as const) {
+      editable(scope, false)
+      expect(visible('giraffe')).toEqual([])
+      expect(visible('otherworld')).toHaveLength(1)
+      expect(st().messages.c2).toBe(s.messages.c2)
+      editable(scope, true)
+      expect(visible('giraffe')).toHaveLength(1)
+    }
+    useStore.setState({ settings: { ...s.settings, message_search: false } })
+    expect(visible('giraffe')).toEqual([])
+    expect(visible('walrus')).toEqual([])
+    useStore.setState({ settings: s.settings })
+    expect(visible('giraffe')).toHaveLength(1)
+    expect(visible('walrus')).toHaveLength(1)
+  })
+
   test('what may be shown is checked again at query time', () => {
     useStore.setState(state())
     const s = st()

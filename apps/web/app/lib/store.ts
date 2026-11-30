@@ -86,6 +86,7 @@ export function createChatStore(acct: AccountSession) {
   const eventTables = () => routed
 
   let trimMessageWindows!: () => void
+  let updateSearchAccess!: (s: RChatState, prev: RChatState) => void
   let forgetChannelViews: (keys: string[]) => void = () => {}
 
   let sessionHub!: ReturnType<typeof sessionSlice>
@@ -371,6 +372,7 @@ export function createChatStore(acct: AccountSession) {
     })
     forgetChannelViews = messagesHub.forgetViews
     trimMessageWindows = messagesHub.trimWindows
+    updateSearchAccess = messagesHub.updateSearchAccess
 
     const tables = [
       presenceHub.handlers,
@@ -686,6 +688,7 @@ export function createChatStore(acct: AccountSession) {
   const unsubscribeStore = chatStore.subscribe((s, prev) => {
     if (s.servers !== prev.servers) hideClosedRoom(s)
     followVoiceRights(s, prev)
+    updateSearchAccess(s, prev)
     if (s.settings !== prev.settings) sessionHub.p2pGate.settings(s.settings)
     if (
       (acct.mode === 'lite' || acct.mode === 'parked') &&

@@ -21,6 +21,7 @@ export const SHORTCUTS: Shortcut[] = [
     keys === null ? [] : [{ keys, action: label, where: 'composer' }]
   ),
   { keys: 'Mod+Shift+L', action: 'Switch account', where: 'anywhere' },
+  { keys: 'Mod+F', action: 'Search messages', where: 'messages' },
   { keys: 'Mod+K', action: 'Open the command palette', where: 'anywhere' },
   { keys: 'Mod+Shift+M', action: 'Mute or unmute in a call', where: 'anywhere' },
   { keys: 'Mod+Shift+D', action: 'Deafen or undeafen in a call', where: 'anywhere' },

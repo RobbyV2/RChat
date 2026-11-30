@@ -223,6 +223,7 @@ settings! {
     FEATURE_TYPING: Switch = switch(true).live("typing");
     FEATURE_VIDEO: Switch = switch(true).live("video");
     FEATURE_SCREEN_SHARE: Switch = switch(true).live("screen_share");
+    FEATURE_MESSAGE_SEARCH: Switch = switch(true).live("message_search");
     FEATURE_CUSTOM_EMBEDS: Switch = switch(true).live("custom_embeds");
     FEATURE_GIFS: Switch = switch(false).live("gifs");
     GIF_PROVIDER: Choice = choice(&["klipy", "giphy"], "klipy");

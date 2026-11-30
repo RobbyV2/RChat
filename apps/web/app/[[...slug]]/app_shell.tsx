@@ -438,10 +438,8 @@ function Chat() {
   const p2pRoom = useP2p(s => s.chat?.room ?? null)
   const p2pServer = useP2p(s => s.server !== null) && me !== null
   const p2pChannel = useP2p(s => (s.server ? `${s.server.room}/${s.server.ch}` : null))
-  // A P2P server channel's thread or search, or the thread of a P2P conversation.
-  const p2pPanelKind = useP2p(s =>
-    s.server ? s.panel : s.home && s.chat && !s.chat.ch && s.panel === 'thread' ? s.panel : null
-  )
+  // The thread or search panel of the open peer conversation.
+  const p2pPanelKind = useP2p(s => (s.server || (s.home && s.chat && !s.chat.ch) ? s.panel : null))
   const p2pPanel = me !== null ? p2pPanelKind : null
   const [opened, setOpened] = useState<{ side: DrawerSide; opener: HTMLElement | null } | null>(
     null
@@ -521,6 +519,46 @@ function Chat() {
 
   const paletteOpen = usePaletteUi(s => s.open)
   const adminOpen = useStore(s => s.adminPage !== null)
+  const sidePanel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if ((!me && !guest) || dialog || confirming || paletteOpen || adminOpen || page !== 'home')
+      return
+    const peer = p2pServer || (p2pHome && !!p2pRoom)
+    if (!peer && (p2pHome || !view)) return
+    const find = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        e.key.toLowerCase() !== 'f'
+      )
+        return
+      e.preventDefault()
+      const field = sidePanel.current?.querySelector<HTMLInputElement>('[data-message-search]')
+      if (field) field.focus()
+      else if (peer) identity?.p2pSearch.open()
+      else store.getState().openSearch()
+    }
+    window.addEventListener('keydown', find)
+    return () => window.removeEventListener('keydown', find)
+  }, [
+    me,
+    guest,
+    dialog,
+    confirming,
+    paletteOpen,
+    adminOpen,
+    page,
+    p2pServer,
+    p2pHome,
+    p2pRoom,
+    view,
+    identity,
+    store,
+  ])
   const swipeTo = useCallback((side: DrawerSide | null) => {
     setOpened(side ? { side, opener: null } : null)
   }, [])
@@ -625,13 +663,13 @@ function Chat() {
           </div>
         )}
         {p2pPanel && (
-          <div className={sidePanelCls}>
+          <div ref={sidePanel} className={sidePanelCls}>
             {p2pPanel === 'thread' ? <P2pThreadPanel /> : <P2pSearchPanel />}
             <PaneHandle pane="panel" edge="start" />
           </div>
         )}
         {panel && !p2pPanel && (
-          <div className={sidePanelCls}>
+          <div ref={sidePanel} className={sidePanelCls}>
             <PaneHandle pane="panel" edge="start" />
             {panel.kind === 'thread' ? (
               <ThreadPanel />

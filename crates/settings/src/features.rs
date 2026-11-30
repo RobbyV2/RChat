@@ -768,6 +768,21 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_SCREEN_SHARE, "Calls")
     };
+    MessageSearch MESSAGE_SEARCH = FeatureSwitch {
+        label: "Message search",
+        subject: Subject::One("Message search"),
+        line: "Find messages by text, author, channel or date.",
+        off_line: Some("Messages can still be read by scrolling."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["search", "find", "history"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_MESSAGE_SEARCH, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

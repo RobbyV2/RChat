@@ -120,6 +120,38 @@ describe('search index', () => {
     expect(first.hits[0]).toMatchObject({ room, ch, thread: null })
   }, 60_000)
 
+  test('old hits follow signed room and channel choices and the local site', async () => {
+    const { clock, hub, a, room, ch } = await solo()
+    let on = true
+    const b = await makeMember(hub, 'Bob', clock, {
+      servers: { ownFeatureChoices: () => ({ message_search: on }) },
+    })
+    await joinWithCode(clock, a, room, b)
+    const other = await a.servers.addChannel(room, 'second')
+    await a.servers.send(room, { ch, body: 'needle one' })
+    await a.servers.send(room, { ch: other, body: 'needle two' })
+    const both = ['needle two', 'needle one']
+    const search = (m: Member) => found(m, { q: 'needle' })
+    await pump(clock, async () => (await search(b)).length === 2, 'old hits reach Bob')
+    const first = await b.servers.search(query({ q: 'needle' }), null, 1)
+    expect(first.next).not.toBeNull()
+    await a.servers.setChannelFeatures(room, ch, { message_search: false })
+    await pump(clock, async () => (await search(b)).length === 1, 'channel choice reaches Bob')
+    expect((await b.servers.search(query({ q: 'needle' }), first.next)).hits).toEqual([])
+    expect(await found(b, { q: 'needle', room, ch })).toEqual([])
+    expect(await search(b)).toEqual(['needle two'])
+    await a.servers.setFeatures(room, { message_search: false })
+    await pump(clock, async () => !(await search(b)).length, 'room choice reaches Bob')
+    await a.servers.setChannelFeatures(room, ch, { message_search: true })
+    await a.servers.setFeatures(room, { message_search: true })
+    await pump(clock, async () => (await search(b)).length === 2, 'old history is searchable again')
+    on = false
+    expect(await search(b)).toEqual([])
+    expect(await search(a)).toEqual(both)
+    on = true
+    expect(await search(b)).toEqual(both)
+  }, 90_000)
+
   test('a message deleted by its author leaves the index; one a moderator hid is not found', async () => {
     const { clock, hub, a, room, ch } = await solo()
     const b = await makeMember(hub, 'Bob', clock)

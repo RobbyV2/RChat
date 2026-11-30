@@ -15,7 +15,7 @@ use crate::api::access::perms::held;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
     Dest, Proof, ResolvedMessage, ThreadHome, channel_manager_servers, granted_servers,
-    member_channel_rights, resolve_channel, resolve_dm, resolve_message,
+    member_channel_rights, resolve_channel, resolve_dm, resolve_message, resolve_server,
 };
 use crate::api::admin::like_pattern;
 use crate::api::audit;
@@ -3406,7 +3406,7 @@ const FTS_ROUNDS: usize = 8;
 /// callers together as many at a time as `MESSAGE_SEARCH_CONCURRENT_LIMIT` allows (by default
 /// half the connections reads use; a search waits up to 2 s for a place shared with former-member lists). A search refused
 /// after its wait or replaced by a newer one does not count. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/search", operation_id = "search_messages", tag = "Search", params(SearchQuery), responses((status = 200, description = "Up to 25 messages from channels the caller can view whose content contains `q` (case-insensitive), newest first; `before`/`after` bound the message id and `before_ts`/`after_ts` bound `created_at` (exclusive, unix seconds). When more results may follow, the `X-Next-Cursor` response header holds a `cursor` for the next page (it is absent once the search reached the oldest message); a page can hold fewer than 25 results and still have a next cursor. Passing the oldest returned id as `before` also works when the page is full. The legacy `offset` is capped at 500. Guests pass the servers to search as repeated `servers` params (`servers=a&servers=b`, max 100)", body = Vec<SearchResult>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "Invalid number or cursor, or text containing a NUL character", body = ApiErrorBody), (status = 401, description = "No valid token and guest access is disabled", body = ApiErrorBody), (status = 429, description = "`Too many searches. Try again in a moment.`: the caller used up its message searches. Or `Another search of yours is still running. Try again when it is done.`: the caller's earlier search did not end within 5 s. Or `A newer search of yours took the place of this one.`: a newer search of the caller started while this one waited. All three are JSON with the reason `rate` and a `Retry-After` header. Or too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "`This site is at capacity for searches right now. Try again in a few seconds.`: the process has no free search place within 2 s. The reason is `capacity` with the control `message_search_concurrent_limit`, with a `Retry-After` header", body = ApiErrorBody)), security((), ("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/search", operation_id = "search_messages", tag = "Search", params(SearchQuery), responses((status = 200, description = "Up to 25 messages from channels the caller can view whose content contains `q` (case-insensitive), newest first; `before`/`after` bound the message id and `before_ts`/`after_ts` bound `created_at` (exclusive, unix seconds). When more results may follow, the `X-Next-Cursor` response header holds a `cursor` for the next page (it is absent once the search reached the oldest message); a page can hold fewer than 25 results and still have a next cursor. Passing the oldest returned id as `before` also works when the page is full. The legacy `offset` is capped at 500. Guests pass the servers to search as repeated `servers` params (`servers=a&servers=b`, max 100)", body = Vec<SearchResult>, headers(("x-next-cursor" = String, description = "Cursor for the next page; absent on the last page"))), (status = 400, description = "Invalid number or cursor, or text containing a NUL character", body = ApiErrorBody), (status = 401, description = "No valid token and guest access is disabled", body = ApiErrorBody), (status = 403, description = "Message search is turned off in the named server or channel (reason `off_server` or `off_channel`, control `message_search`). A wider search omits those channels", body = ApiErrorBody), (status = 404, description = "Message search is turned off on the site (reason `off_site`, control `message_search`)", body = ApiErrorBody), (status = 429, description = "`Too many searches. Try again in a moment.`: the caller used up its message searches. Or `Another search of yours is still running. Try again when it is done.`: the caller's earlier search did not end within 5 s. Or `A newer search of yours took the place of this one.`: a newer search of the caller started while this one waited. All three are JSON with the reason `rate` and a `Retry-After` header. Or too many requests in the general bucket", body = ApiErrorBody), (status = 503, description = "`This site is at capacity for searches right now. Try again in a few seconds.`: the process has no free search place within 2 s. The reason is `capacity` with the control `message_search_concurrent_limit`, with a `Retry-After` header", body = ApiErrorBody)), security((), ("bearer" = [])))]
 pub(crate) async fn search(
     State(state): State<AppState>,
     MaybeAuthed(user): MaybeAuthed,
@@ -3414,7 +3414,7 @@ pub(crate) async fn search(
     RawQuery(raw): RawQuery,
 ) -> Result<Paged<SearchResult>, ApiError> {
     let sq = SearchQuery::parse(raw.as_deref().unwrap_or(""))?;
-    let (sq, resume) = screen_search(&state.read(), user.as_ref(), sq).await?;
+    let (sq, resume) = screen_search(&state.db, user.as_ref(), sq).await?;
     let admitted = crate::api::search_limits::admit(&state, user.as_ref()).await?;
     let (results, next) = admitted
         .run(async move { search_screened(&state, user.as_ref(), &headers, sq, resume).await })
@@ -3439,7 +3439,7 @@ async fn search_paged(
     headers: &HeaderMap,
     sq: SearchQuery,
 ) -> Result<(Vec<SearchResult>, Option<i64>), ApiError> {
-    let (sq, resume) = screen_search(&state.read(), user, sq).await?;
+    let (sq, resume) = screen_search(&state.db, user, sq).await?;
     let (rows, next) = search_screened(state, user, headers, sq, resume).await?;
     Ok((rows, next.and_then(|c| c.before)))
 }
@@ -3531,15 +3531,16 @@ impl SearchCursor {
     }
 }
 
-/// Refuses a search no caller may run, before it counts against any search limit: a guest
-/// while guest access is off, text with a NUL character, or a cursor that is not one. The
-/// cursor becomes `before`.
+/// Check site and guest settings on the primary before admission. An exhausted search read
+/// pool must still let the limiter count, replace or cancel a waiting search. Malformed
+/// requests also leave the caller's budget untouched.
 async fn screen_search(
     db: &Db,
     user: Option<&User>,
     mut sq: SearchQuery,
 ) -> Result<(SearchQuery, Option<Pass>), ApiError> {
     require_guest_ok(db, user).await?;
+    Switches::site(&Settings::cached(db).await).on::<fs::MessageSearch>()?;
     check_nul([&sq.q, &sq.server, &sq.from, &sq.has], &sq.servers)?;
     let mut resume = None;
     if let Some(raw) = sq.cursor.take() {
@@ -3561,9 +3562,16 @@ async fn search_screened(
     let db = &state.read();
     let proof = &Proof::headers(headers, &state.limits);
     sq.offset = sq.offset.map(|n| n.min(SEARCH_OFFSET_MAX));
-    let Some(scope) = search_scope(db, user, proof, sq.servers.take()).await? else {
+    let settings = Settings::cached(&state.db).await;
+    let choices = Switches::site(&settings);
+    let on = choices.on::<fs::MessageSearch>()?;
+    let Some(mut scope) = search_scope(db, user, proof, sq.servers.take()).await? else {
         return Ok((Vec::new(), None));
     };
+    if !scope.allows_named(db, user, proof, &sq, &settings).await? {
+        return Ok((Vec::new(), None));
+    }
+    scope.only_searchable(&on);
     let scope = match (sq.server.as_deref(), sq.channel_id) {
         (Some(server), None) => match on_server(db, scope, server).await? {
             Some(scope) => scope,
@@ -3574,7 +3582,12 @@ async fn search_screened(
     let fts = has_fts(db);
     let found = state
         .replica(async |reader| {
-            search_page(reader, db, &scope, sq.clone(), resume.clone(), fts).await
+            let (mut hits, next) =
+                search_page(reader, db, &scope, sq.clone(), resume.clone(), fts).await?;
+            if reader.connect_options().database_url != db.connect_options().database_url {
+                scope.keep_current(db, &mut hits).await?;
+            }
+            Ok((hits, next))
         })
         .await?;
     if let Some(admin) = user.and_then(User::staff) {
@@ -4449,6 +4462,86 @@ struct Scope {
 }
 
 impl Scope {
+    /// Which places are eligible for every scan, including old cursors and encrypted history.
+    /// The indexed explicit choices are sparse. No row is the registry's open default.
+    fn only_searchable(&mut self, _on: &On<'_, fs::MessageSearch>) {
+        self.place.push("NOT EXISTS (SELECT 1 FROM server_features sf WHERE sf.server = c.server AND sf.feature = 'message_search' AND sf.enabled = 0)".into());
+        self.place.push("NOT EXISTS (SELECT 1 FROM channel_features cf WHERE cf.channel_id = c.id AND cf.feature = 'message_search' AND cf.enabled = 0)".into());
+    }
+
+    /// A replica can still have a channel's old switch, permissions or messages.
+    /// Check the candidate rows together against the primary before returning them.
+    async fn keep_current(&self, db: &Db, hits: &mut Vec<SearchResult>) -> Result<(), ApiError> {
+        if hits.is_empty() {
+            return Ok(());
+        }
+        let ids = placeholders(self.binds.len() + 1, hits.len());
+        let sql = format!(
+            "SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id IN ({ids}) AND {} AND {}",
+            self.place(),
+            self.row()
+        );
+        let mut query = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql)), &self.binds);
+        for hit in hits.iter() {
+            query = query.bind(hit.message.id);
+        }
+        let current = query
+            .fetch_all(db)
+            .await?
+            .iter()
+            .map(|r| r.try_get::<i64, _>(0))
+            .collect::<sqlx::Result<std::collections::HashSet<_>>>()?;
+        hits.retain(|hit| current.contains(&hit.message.id));
+        Ok(())
+    }
+
+    /// A named place gives its own refusal only to someone whose search could reach it.
+    async fn allows_named(
+        &self,
+        db: &Db,
+        user: Option<&User>,
+        proof: &Proof<'_>,
+        sq: &SearchQuery,
+        settings: &Settings,
+    ) -> Result<bool, ApiError> {
+        let (column, target) = match (sq.channel_id, &sq.server) {
+            (Some(id), _) => ("c.id", Bind::I(id)),
+            (None, Some(server)) => ("c.server", Bind::S(server.to_lowercase())),
+            (None, None) => return Ok(true),
+        };
+        let sql = format!(
+            "SELECT c.server FROM channels c WHERE {column} = ${} AND {} LIMIT 1",
+            self.binds.len() + 1,
+            self.place()
+        );
+        let query = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql)), &self.binds);
+        let query = match target {
+            Bind::I(id) => query.bind(id),
+            Bind::S(name) => query.bind(name),
+        };
+        let Some(row) = query.fetch_optional(db).await? else {
+            return Ok(false);
+        };
+        let server: String = row.try_get(0)?;
+        if sq
+            .server
+            .as_ref()
+            .is_some_and(|name| !name.eq_ignore_ascii_case(&server))
+        {
+            return Ok(false);
+        }
+        let switches = match sq.channel_id {
+            Some(id) => resolve_channel(db, id, user, proof)
+                .await?
+                .switches(settings),
+            None => resolve_server(db, &server, user, proof)
+                .await?
+                .switches(settings),
+        };
+        switches.on::<fs::MessageSearch>()?;
+        Ok(true)
+    }
+
     fn place(&self) -> String {
         self.place.join(" AND ")
     }
@@ -7214,6 +7307,114 @@ mod tests {
         sq.server = Some("nowhere".to_string());
         assert!(all_hits(&state, &alice, sq).await.is_empty());
         done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn searches_skip_closed_places_and_explain_a_visible_named_choice() {
+        for (state, temp) in crate::api::test_util::each_db("message_search_choices").await {
+            let db = &state.db;
+            let (hidden, club) = two_servers(db).await;
+            let alice = mem_user("alice", false);
+            let headers = HeaderMap::new();
+            let general = general_id(db).await;
+            let search = async |server: Option<&str>, id| {
+                let mut sq = query(Some("needle"));
+                sq.server = server.map(str::to_string);
+                sq.channel_id = id;
+                search_with(&state, Some(&alice), &headers, sq).await
+            };
+            let mut cached = search(None, None).await.expect("default search");
+            assert!(cached.iter().any(|r| r.message.channel_id == Some(general)));
+            let site = Switches::site(&Settings::cached(db).await);
+            let mut scope = member_scope(db, &alice).await;
+            scope.only_searchable(&site.on::<fs::MessageSearch>().expect("on"));
+            for id in [general, hidden] {
+                sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','message_search',0)")
+                    .bind(id).execute(db).await.expect("turn off search");
+            }
+            scope
+                .keep_current(db, &mut cached)
+                .await
+                .expect("refresh replica hits");
+            assert!(!cached.is_empty());
+            assert!(cached.iter().all(|r| r.message.channel_id == Some(club)));
+            let found = search(None, None).await.expect("open channels");
+            assert!(!found.is_empty());
+            assert!(found.iter().all(|r| r.message.channel_id == Some(club)));
+            assert!(
+                search(Some("rchat"), None)
+                    .await
+                    .expect("server without matching channels")
+                    .is_empty()
+            );
+            let refusal = search(None, Some(general))
+                .await
+                .err()
+                .expect("closed channel");
+            assert_eq!(
+                refusal.reason().map(|r| &r.kind),
+                Some(&crate::api::ReasonKind::OffChannel)
+            );
+            assert!(
+                search(None, Some(hidden))
+                    .await
+                    .expect("hidden channel")
+                    .is_empty()
+            );
+            assert!(
+                search(Some("club"), Some(general))
+                    .await
+                    .expect("another server")
+                    .is_empty()
+            );
+            sqlx::query("INSERT INTO server_features(server,feature,enabled) VALUES('club','message_search',0)")
+                .execute(db).await.expect("turn off server search");
+            let refusal = search(Some("club"), None)
+                .await
+                .err()
+                .expect("closed server");
+            assert_eq!(
+                refusal.reason().map(|r| &r.kind),
+                Some(&crate::api::ReasonKind::OffServer)
+            );
+            assert!(
+                search(None, None)
+                    .await
+                    .expect("no open channels")
+                    .is_empty()
+            );
+            sqlx::query("UPDATE settings SET value='0' WHERE key='message_search'")
+                .execute(db)
+                .await
+                .expect("site");
+            Settings::forget(db);
+            let refusal = search(None, None).await.err().expect("closed site");
+            assert_eq!(
+                refusal.reason().map(|r| &r.kind),
+                Some(&crate::api::ReasonKind::OffSite)
+            );
+            sqlx::query("UPDATE settings SET value='1' WHERE key='message_search'")
+                .execute(db)
+                .await
+                .expect("enable site");
+            Settings::forget(db);
+            sqlx::query(
+                "DELETE FROM channel_features WHERE feature='message_search' AND channel_id=$1",
+            )
+            .bind(general)
+            .execute(db)
+            .await
+            .expect("restore default");
+            let restored = search(None, Some(general))
+                .await
+                .expect("old history searchable again");
+            assert!(
+                restored
+                    .iter()
+                    .any(|r| r.message.channel_id == Some(general))
+            );
+            temp.done(state).await;
+        }
     }
 
     #[tokio::test]

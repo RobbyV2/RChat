@@ -2,7 +2,7 @@ import { flush, testClock, type ManualTime } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import type { SearchArgs } from '../search'
 import { useStore } from '../store'
-import { memoryStorage, result } from './fixtures'
+import { memoryStorage, result, serverDetail, textChannel } from './fixtures'
 import { writeJson } from '../api/masks'
 
 let clock: ManualTime
@@ -115,6 +115,44 @@ afterEach(() => {
 })
 
 describe('search requests', () => {
+  test('a closed channel clears old hits and invalidates a delayed page across re-enabling', async () => {
+    endsOnAbort = false
+    const before = st().servers
+    const channel = textChannel(1)
+    const toggle = (on: boolean) =>
+      useStore.setState({
+        servers: {
+          s: serverDetail('s', {
+            channels: [{ ...channel, features: [{ key: 'message_search', on }] }],
+          }),
+        },
+      })
+    try {
+      toggle(true)
+      ask('ch')
+      await settle()
+      asked[0].answer(found([7], 'next'))
+      await settle()
+      expect(shown().ids).toEqual([7])
+      ask('ch', false)
+      await settle()
+      toggle(false)
+      expect(shown()).toEqual({ ids: [], loading: false, error: null })
+      expect(asked[1].signal?.aborted).toBe(true)
+      toggle(true)
+      asked[1].answer(found([6]))
+      await settle()
+      expect(shown().ids).toEqual([])
+      ask('ch')
+      await settle()
+      asked[2].answer(found([7]))
+      await settle()
+      expect(shown().ids).toEqual([7])
+    } finally {
+      useStore.setState({ servers: before })
+    }
+  })
+
   test('a new search aborts the request in flight', async () => {
     ask('ch')
     await settle()

@@ -56,6 +56,7 @@ export const FEATURE_KEYS = [
   "typing",
   "video",
   "screen_share",
+  "message_search",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -114,6 +115,7 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   typing: true,
   video: true,
   screen_share: true,
+  message_search: true,
 }
 
 export const PLACE_GROUPS = [
@@ -1110,6 +1112,25 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     group: "Calls",
     place: "voice",
     keywords: ["screen", "share", "presentation"],
+    p2p: "own_app",
+    p2pSite: true,
+  },
+  {
+    key: "message_search",
+    label: "Message search",
+    subject: "Message search",
+    many: false,
+    line: "Find messages by text, author, channel or date.",
+    off: "Messages can still be read by scrolling.",
+    site: "FEATURE_MESSAGE_SEARCH",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["search", "find", "history"],
     p2p: "own_app",
     p2pSite: true,
   },

@@ -1082,6 +1082,30 @@
         "one": "Screen share"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "message_search",
+      "keywords": ["search", "find", "history"],
+      "label": "Message search",
+      "line": "Find messages by text, author, channel or date.",
+      "off": "Messages can still be read by scrolling.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_MESSAGE_SEARCH",
+      "subject": {
+        "one": "Message search"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1822,6 +1846,15 @@
       {
         "env": "FEATURE_SCREEN_SHARE",
         "name": "FEATURE_SCREEN_SHARE",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: searching messages, on or off."
+      },
+      {
+        "env": "FEATURE_MESSAGE_SEARCH",
+        "name": "FEATURE_MESSAGE_SEARCH",
         "set": false,
         "value": "on"
       },
@@ -5602,6 +5635,14 @@
       "default": "on",
       "env": "FEATURE_SCREEN_SHARE",
       "key": "screen_share",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_MESSAGE_SEARCH",
+      "key": "message_search",
       "kind": "switch",
       "public": true,
       "scope": "live"

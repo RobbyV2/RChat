@@ -353,5 +353,30 @@
       "video": "on",
       "screen_share": "off site switch"
     }
+  },
+  {
+    "name": "a channel can close message search while another can still search",
+    "site": {},
+    "server": {},
+    "channel": {
+      "message_search": false
+    },
+    "want": {
+      "message_search": "off channel switch",
+      "threads": "on"
+    }
+  },
+  {
+    "name": "message search can be closed across a server",
+    "site": {},
+    "server": {
+      "message_search": false
+    },
+    "channel": {
+      "message_search": true
+    },
+    "want": {
+      "message_search": "off server switch"
+    }
   }
 ]

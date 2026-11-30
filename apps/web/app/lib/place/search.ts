@@ -1,3 +1,4 @@
+import { hostedSwitches, offHere, roomSwitches } from './features'
 import type { AccountSession } from '../client/session'
 import type { P2pApp } from '../p2p/app/runtime'
 import type { MemberView } from '../p2p/server'
@@ -49,6 +50,8 @@ export interface SearchHit {
 }
 
 export interface SearchState {
+  // Why a search opened in this place is unavailable.
+  off: string | null
   // The "in:" choices (the place's channels), or none.
   channels: { id: string; name: string }[] | undefined
   hits: SearchHit[]
@@ -98,11 +101,12 @@ const withResults = (search: Omit<Search, 'results'>): Search => {
   return {
     ...search,
     run: (f, fresh) => {
+      if (search.state.get().off) return
       last = f
       search.run(f, fresh)
     },
     results: fromLive(time(), search.state, searchLoad, () => {
-      if (last) search.run(last, true)
+      if (last && !search.state.get().off) search.run(last, true)
     }),
   }
 }
@@ -119,47 +123,57 @@ const hosted = (account: AccountSession, server: string | null): Search => {
       s.me?.servers,
       s.servers,
       useViewing.getState().revision,
+      s.settings,
+      s.view?.kind === 'channel' && s.view.server === server ? s.view.channelId : null,
     ] as const
   }
   const state = (initial: boolean) =>
-    built(parts(initial), ([search, channels, me, mine]): SearchState => {
+    built(parts(initial), ([search, channels, me, mine, , , , current]): SearchState => {
+      const s = initial ? store.getInitialState() : store.getState()
+      const on = (room: string | null, ch: number | null) =>
+        hostedSwitches(s, room, ch).part('message_search') !== null
       const owns = (name: string) => me !== null && mine?.find(x => x.name === name)?.creator === me
       const open = (r: SearchResult) => () => void store.getState().openResult(r)
       return {
-        channels: channels?.map(c => ({ id: String(c.id), name: c.name })),
-        hits: search.results.map((r): SearchHit => {
-          const t = instanceTarget(store.getState(), r.server, r.message.channel_id ?? -1)
-          if (!t || !canView(t))
+        off: offHere(hostedSwitches(s, server, current), 'message_search'),
+        channels: channels
+          ?.filter(c => on(server, c.id))
+          .map(c => ({ id: String(c.id), name: c.name })),
+        hits: search.results
+          .filter(r => on(r.server, r.message.channel_id))
+          .map((r): SearchHit => {
+            const t = instanceTarget(store.getState(), r.server, r.message.channel_id ?? -1)
+            if (!t || !canView(t))
+              return {
+                key: String(r.message.id),
+                channel: r.channel_name,
+                server: r.server,
+                ownPlace: false,
+                author: null,
+                createdAt: r.message.created_at,
+                content: '',
+                own: false,
+                forwarded: false,
+                file: null,
+                ...(t ? { reveal: t } : {}),
+                onOpen: open(r),
+              }
             return {
               key: String(r.message.id),
               channel: r.channel_name,
               server: r.server,
-              ownPlace: false,
-              author: null,
+              ownPlace: owns(r.server),
+              author: { kind: 'account', user: r.message.author, server: r.server },
               createdAt: r.message.created_at,
-              content: '',
-              own: false,
-              forwarded: false,
-              file: null,
-              ...(t ? { reveal: t } : {}),
+              content: r.message.content,
+              own: !r.message.webhook && r.message.author.username === me,
+              forwarded: !!r.message.forward,
+              file: r.message.media?.filename ?? null,
+              fileSpoiler: r.message.media?.spoiler,
+              ...(r.message.forward ? { copy: { message: r.message, server: r.server } } : {}),
               onOpen: open(r),
             }
-          return {
-            key: String(r.message.id),
-            channel: r.channel_name,
-            server: r.server,
-            ownPlace: owns(r.server),
-            author: { kind: 'account', user: r.message.author, server: r.server },
-            createdAt: r.message.created_at,
-            content: r.message.content,
-            own: !r.message.webhook && r.message.author.username === me,
-            forwarded: !!r.message.forward,
-            file: r.message.media?.filename ?? null,
-            fileSpoiler: r.message.media?.spoiler,
-            ...(r.message.forward ? { copy: { message: r.message, server: r.server } } : {}),
-            onOpen: open(r),
-          }
-        }),
+          }),
         loading: search.loading,
         hasMore: search.hasMore,
         pageKey: `${search.results.length}:${search.cursor ?? ''}`,
@@ -202,6 +216,7 @@ const hosted = (account: AccountSession, server: string | null): Search => {
           seen = s.search.results
           asked = new Set()
         }
+        if (offHere(hostedSwitches(s, server), 'message_search')) return
         for (const r of s.search.results) {
           if (s.servers[r.server] || asked.has(r.server)) continue
           asked.add(r.server)
@@ -218,34 +233,54 @@ const peer = (app: P2pApp, room: string | null): Search => {
   const { useP2p, memberName, p2pSearch } = app
   const parts = (initial: boolean) => () => {
     const s = initial ? useP2p.getInitialState() : useP2p.getState()
-    return [s.search, s.servers, s.me] as const
+    const account = initial ? app.owner.store.getInitialState() : app.owner.store.getState()
+    return [
+      s.search,
+      s.servers,
+      s.me,
+      account.settings,
+      s.server?.room === room ? s.server.ch : null,
+    ] as const
   }
   const state = (initial: boolean) =>
-    built(parts(initial), ([search, servers, me]): SearchState => ({
-      channels: room === null ? undefined : servers[room]?.channels.filter(c => c.kind === 'text'),
-      hits: search.hits.map((h): SearchHit => {
-        const v = servers[h.room]
-        const att = h.m.fwd?.att ?? h.m.att
-        return {
-          key: h.m.id,
-          channel: v?.channels.find(c => c.id === h.ch)?.name ?? '',
-          server: v?.name ?? 'P2P server',
-          ownPlace: ownsP2pServer(v, me),
-          author: {
-            kind: 'key',
-            ik: h.m.sender,
-            name: memberName(h.room, h.m.sender),
-            of: v?.members,
-          },
-          createdAt: Math.floor(h.m.ts / 1000),
-          content: h.m.fwd ? h.m.fwd.body : h.m.body,
-          own: h.m.sender === me,
-          forwarded: !!h.m.fwd,
-          file: att[0]?.name ?? null,
-          fileSpoiler: att[0]?.spoiler,
-          onOpen: () => void p2pSearch.openHit(h),
-        }
-      }),
+    built(parts(initial), ([search, servers, me, settings, current]): SearchState => ({
+      off: offHere(
+        roomSwitches(room === null ? null : servers[room], settings, current),
+        'message_search'
+      ),
+      channels:
+        room === null
+          ? undefined
+          : servers[room]?.channels.filter(
+              c =>
+                c.kind === 'text' &&
+                roomSwitches(servers[room], settings, c.id).part('message_search')
+            ),
+      hits: search.hits
+        .filter(h => roomSwitches(servers[h.room], settings, h.ch).part('message_search'))
+        .map((h): SearchHit => {
+          const v = servers[h.room]
+          const att = h.m.fwd?.att ?? h.m.att
+          return {
+            key: h.m.id,
+            channel: v?.channels.find(c => c.id === h.ch)?.name ?? '',
+            server: v?.name ?? 'P2P server',
+            ownPlace: ownsP2pServer(v, me),
+            author: {
+              kind: 'key',
+              ik: h.m.sender,
+              name: memberName(h.room, h.m.sender),
+              of: v?.members,
+            },
+            createdAt: Math.floor(h.m.ts / 1000),
+            content: h.m.fwd ? h.m.fwd.body : h.m.body,
+            own: h.m.sender === me,
+            forwarded: !!h.m.fwd,
+            file: att[0]?.name ?? null,
+            fileSpoiler: att[0]?.spoiler,
+            onOpen: () => void p2pSearch.openHit(h),
+          }
+        }),
       loading: search.loading,
       hasMore: search.next !== null,
       pageKey: `${search.hits.length}:${search.next ?? ''}`,
@@ -260,7 +295,10 @@ const peer = (app: P2pApp, room: string | null): Search => {
     state: {
       get: state(false),
       initial: state(true),
-      subscribe: changed => useP2p.subscribe(changed),
+      subscribe: changed => {
+        const stops = [useP2p.subscribe(changed), app.owner.store.subscribe(changed)]
+        return () => stops.forEach(stop => stop())
+      },
     },
     run: (f, fresh) =>
       void p2pSearch.run(

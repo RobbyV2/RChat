@@ -2,7 +2,7 @@ import { ask, sendTo } from '../asks'
 // Commands on the open place: its conversation (the open thread, else the channel or DM), the
 // channel, the DM and the server.
 
-import { hostedSwitches } from '../place/features'
+import { hostedSwitches, hostedViewSwitches } from '../place/features'
 import { messageServer } from '../selectors'
 import { openTimeout } from '../place/moderation'
 import { HostedServer } from '../place/place'
@@ -377,7 +377,7 @@ export const placeActions: Action[] = [
     title: 'Search messages on the server',
     scope: 'channel',
     icon: Search,
-    available: textChannel,
+    available: ctx => textChannel(ctx) && hostedViewSwitches(ctx.s).part('message_search') !== null,
     run: ({ acct }) => acct.store.getState().openSearch(),
   },
   {

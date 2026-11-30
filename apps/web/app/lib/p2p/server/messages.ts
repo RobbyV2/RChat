@@ -103,13 +103,13 @@ export function mentionables(cx: ServerCtx, room: string) {
   return out
 }
 
-export function switchesIn(cx: ServerCtx, room: string, ch: string) {
+export function switchesIn(cx: ServerCtx, room: string, ch: string | null) {
   const sum = cx.sumOf(room)
   return roomSwitches(
     resolvedChoices(sum.features),
     cx.deps.ownFeatureChoices?.() ?? null,
-    resolvedChoices(sum.channelFeatures?.[ch]) ?? {},
-    textOnlyChannel(sum.rules, sum.channels[ch])
+    ch === null ? null : (resolvedChoices(sum.channelFeatures?.[ch]) ?? {}),
+    ch !== null && textOnlyChannel(sum.rules, sum.channels[ch])
   )
 }
 

@@ -4,7 +4,7 @@ import type { AccountSession } from '../client/session'
 // Messages and DMs: the loaded windows with their tails and heads, live appends, quotes and
 // edits, pins, link cards, the outbox, embeds, P2P availability and the DM list.
 
-import { draftSwitches, offHere } from '../place/features'
+import { draftSwitches, hostedSwitches, hostedViewSwitches, offHere } from '../place/features'
 import { destinationChannel, textOnlyDestination } from '../channel_content'
 
 import { type PageOpts, type SearchParams, type SendOpts } from '../api'
@@ -401,6 +401,44 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   let searching: AbortController | null = null
   // The filters of the last search run, the only ones its cursor reads on for.
   let searchFor: SearchArgs | null = null
+  const stopSearch = () => {
+    searching?.abort()
+    searching = null
+    searchFor = null
+    epochs.search = (epochs.search ?? 0) + 1
+  }
+
+  // A page asked for under the previous choices cannot restore a result or its cursor.
+  const updateSearchAccess = (s: RChatState, prev: RChatState) => {
+    const pending = s.search
+    if (!pending.loading && !pending.results.length && !pending.hasMore) return
+    if (s.settings === prev.settings && s.servers === prev.servers) return
+    const off = (state: RChatState, room: string | null, ch: number | null = null) =>
+      hostedSwitches(state, room, ch).part('message_search') === null
+    const closed = (room: string, id: number | null) =>
+      off(s, room, id) ||
+      (id !== null && !!s.servers[room] && !s.servers[room].channels.some(c => c.id === id))
+    const hereClosed = !hostedViewSwitches(s).part('message_search')
+    const narrowed =
+      hereClosed ||
+      Object.entries(s.servers).some(([room, after]) => {
+        const before = prev.servers[room]
+        if (before === after) return false
+        if (!off(prev, room) && off(s, room)) return true
+        if (before?.channels === after.channels) return false
+        const remaining = new Set(after.channels.map(c => c.id))
+        return (
+          before?.channels.some(c => !remaining.has(c.id)) ||
+          after.channels.some(c => !off(prev, room, c.id) && off(s, room, c.id))
+        )
+      })
+    if (!narrowed) return
+    stopSearch()
+    const results = hereClosed
+      ? []
+      : pending.results.filter(r => !closed(r.server, r.message.channel_id))
+    set({ search: { ...emptySearch(), results } })
+  }
   // DMs this account closed that a lookup by id returned, so their settings are kept.
   const closedDms = new Map<number, DmSummary>()
 
@@ -1608,8 +1646,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   }
 
   const trimWindows = () => {
-    searching?.abort()
-    searching = null
+    stopSearch()
     heads = new Map()
     historyGen.clear()
     tails.clear()
@@ -2417,11 +2454,21 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     searchRun: (args, reset) =>
       act(async () => {
+        const s = get()
+        if (!hostedViewSwitches(s).part('message_search')) {
+          stopSearch()
+          set({ search: emptySearch() })
+          return
+        }
         if (args.channelId !== null) {
-          const s = get()
           const name = s.view?.kind === 'channel' ? s.view.server : null
           const target = name && instanceTarget(s, name, args.channelId)
-          if (!target || !canView(target)) {
+          if (
+            !target ||
+            !canView(target) ||
+            !hostedSwitches(s, name, args.channelId).part('message_search')
+          ) {
+            stopSearch()
             set({ search: emptySearch() })
             return
           }
@@ -2464,7 +2511,14 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
             return
           }
           if (!current()) return
-          const next = addSearchPage(results, page.items, page.next)
+          const state = get()
+          if (!hostedViewSwitches(state).part('message_search')) {
+            set({ search: emptySearch() })
+            return
+          }
+          const open = (r: SearchResult) =>
+            hostedSwitches(state, r.server, r.message.channel_id).part('message_search') !== null
+          const next = addSearchPage(results.filter(open), page.items.filter(open), page.next)
           results = next.results
           cursor = page.next
           const done =
@@ -2793,6 +2847,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     forgetPending,
     forgetViews,
     trimWindows,
+    updateSearchAccess,
     headLoad,
     historyGen,
     liveKey,

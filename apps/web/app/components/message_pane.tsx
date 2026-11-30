@@ -28,6 +28,7 @@ import { useLive } from '../lib/place/react'
 import { slowTitle } from '../lib/slowmode'
 import { openActionMenu } from '../lib/actions/menu'
 import { HeaderMore } from './header_more'
+import { hostedViewSwitches } from '../lib/place/features'
 import { useStore, viewKey, allPings, type ContextMenuOptions, type Outgoing } from '../lib/store'
 import type { Message, UserRef } from '../lib/types'
 import { UserAvatar } from './user_avatar'
@@ -314,6 +315,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   useLoadedPeople(messages, me ? [me.username] : NO_NAMES)
   const askMarkAllRead = useStore(s => s.askMarkAllRead)
   const openSearch = useStore(s => s.openSearch)
+  const searchOn = useStore(s => hostedViewSwitches(s).part('message_search') !== null)
   const call = useStore(s => s.call)
   const listRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -500,7 +502,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           {scope && <PinsButton narrowHidden />}
           {scope && <ThreadsButton narrowHidden />}
           {!guest && <InboxButton />}
-          {view?.kind === 'channel' && !isVoice && (
+          {view?.kind === 'channel' && !isVoice && searchOn && (
             <IconButton
               icon={Search}
               label="Search"
@@ -510,7 +512,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
               place="@max-sm:hidden"
             />
           )}
-          <HeaderMore scope={scope} search={view?.kind === 'channel' && !isVoice} />
+          <HeaderMore scope={scope} search={view?.kind === 'channel' && !isVoice && searchOn} />
           {view?.kind === 'channel' && (
             <IconButton
               icon={Users}

@@ -7,6 +7,7 @@ import { channelMaskOf, channelOf, isShortId } from '../state'
 import type { VoiceRights } from '../voice'
 import { candidates, matches, words } from '../search'
 import type { P2pMessage } from '../dm'
+import { switchesIn } from './messages'
 import type { ServerCtx } from './context'
 import type { SearchQuery, SearchHit } from './types'
 
@@ -25,6 +26,24 @@ export async function search(
   const rooms = [...cx.rooms.values()]
     .filter(r => !r.invite && !cx.readOnly(r.id) && (q.room === null || r.id === q.room))
     .map(r => r.id)
+    .filter(room => switchesIn(cx, room, q.ch).part('message_search') !== null)
+  // A fresh snapshot for each batch and the final answer: signed changes can arrive between reads.
+  const searchableChannels = () => {
+    const known = new Map<string, boolean>()
+    return (room: string, ch: string) => {
+      const key = room + '/' + ch
+      let on = known.get(key)
+      if (on === undefined) {
+        on =
+          !cx.readOnly(room) &&
+          cx.isChannel(room, ch) &&
+          cx.canViewCh(room, ch) &&
+          switchesIn(cx, room, ch).part('message_search') !== null
+        known.set(key, on)
+      }
+      return on && q.visible?.(room, ch) !== false
+    }
+  }
   const from = q.from ? new Set(q.from) : null
   // A transferred copy: its archive only.
   const keeps = new Map<string, (r: EventRecord) => boolean>()
@@ -43,16 +62,16 @@ export async function search(
     const chunk = scan.slice(i, i + cx.local.server.searchChunk)
     i += chunk.length
     const recs = new Map<string, EventRecord>()
+    const allowed = searchableChannels()
     for (const x of chunk) {
       const r = await cx.db.get('events', x.id)
       if (!r || r.room !== x.room || r.type !== 'msg' || !r.chan || r.purged || r.redacted) continue
-      if ((q.ch !== null && r.chan !== q.ch) || q.visible?.(r.room, r.chan) === false) continue
+      if (q.ch !== null && r.chan !== q.ch) continue
       if (from && !from.has(r.sender)) continue
       if (q.hasFile && !r.atts?.length) continue
       if (q.beforeTs !== null && r.effTs >= q.beforeTs * 1000) continue
       if (q.afterTs !== null && r.effTs <= q.afterTs * 1000) continue
-      // A channel we may no longer view isn't searched either.
-      if (!cx.isChannel(r.room, r.chan) || !cx.canViewCh(r.room, r.chan)) continue
+      if (!allowed(r.room, r.chan)) continue
       const keep = keeps.get(r.room)
       if (keep && !keep(r)) continue
       recs.set(r.id, r)
@@ -76,7 +95,8 @@ export async function search(
     }
   }
   capped ||= i < scan.length || hits.length >= page
-  return { hits, next: capped ? last : null }
+  const visible = searchableChannels()
+  return { hits: hits.filter(h => visible(h.room, h.ch)), next: capped ? last : null }
 }
 
 export async function searchPool(

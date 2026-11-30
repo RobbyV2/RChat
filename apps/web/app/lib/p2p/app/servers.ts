@@ -1,3 +1,4 @@
+import { roomSwitches } from '../../place/features'
 import type { ShownPerson } from '../../people'
 import { resolve as resolveNotify } from '../../notify'
 import type { RoomExtras } from '../../profile_fields'
@@ -452,13 +453,18 @@ export function createServersPart(
 
   let searchAccess: string | null = null
 
+  const searchable = (st: ReturnType<typeof useP2p.getState>, room: string, ch: string) =>
+    parts.viewing.peerVisible(st, room, ch) &&
+    roomSwitches(st.servers[room], scope.owner.store.getState().settings, ch).part(
+      'message_search'
+    ) !== null
   const allowedSearchChannels = () => {
     const st = useP2p.getState()
     return JSON.stringify(
       Object.entries(st.servers)
         .flatMap(([room, server]) =>
           server.channels
-            .filter(ch => parts.viewing.peerVisible(st, room, ch.id))
+            .filter(ch => searchable(st, room, ch.id))
             .map(ch => JSON.stringify([room, ch.id]))
         )
         .sort()
@@ -505,15 +511,25 @@ export function createServersPart(
       const cur = useP2p.getState().search
       if (!fresh && (cur.loading || cur.next === null)) return
       const gen = fresh ? ++searchGen : searchGen
-      const room = useP2p.getState().server?.room ?? null
+      const st = useP2p.getState()
+      const room = st.server?.room ?? null
+      if (
+        !roomSwitches(
+          room === null ? null : st.servers[room],
+          scope.owner.store.getState().settings,
+          st.server?.ch ?? null
+        ).part('message_search')
+      ) {
+        useP2p.setState({ search: emptySearch() })
+        return
+      }
       searchAccess = allowedSearchChannels()
-      if (args.ch && (!room || !parts.viewing.peerVisible(useP2p.getState(), room, args.ch))) {
+      if (args.ch && (!room || !searchable(st, room, args.ch))) {
         useP2p.setState({ search: emptySearch() })
         return
       }
       const q: SearchQuery = {
-        visible: (r, ch) =>
-          gen === searchGen && parts.viewing.peerVisible(useP2p.getState(), r, ch),
+        visible: (r, ch) => gen === searchGen && searchable(useP2p.getState(), r, ch),
         q: args.q,
         from: authorsNamed(args.from),
         room: args.ch ? room : null,
@@ -541,7 +557,7 @@ export function createServersPart(
       useP2p.setState(st => ({
         search: {
           hits: (fresh ? page.hits : [...st.search.hits, ...page.hits]).filter(h =>
-            parts.viewing.peerVisible(st, h.room, h.ch)
+            searchable(st, h.room, h.ch)
           ),
           next: page.next,
           loading: false,
@@ -553,6 +569,7 @@ export function createServersPart(
 
     // Opens a hit where it is (its thread for a reply); the panel closes.
     async openHit(hit: SearchHit) {
+      if (!searchable(useP2p.getState(), hit.room, hit.ch)) return
       p2pSearch.close()
       await parts.inbox.p2pOpenAt(hit.room, hit.ch, hit.m.id)
     },
@@ -1121,7 +1138,7 @@ export function createServersPart(
             ...st.search,
             loading: false,
             next: null,
-            hits: st.search.hits.filter(h => parts.viewing.peerVisible(st, h.room, h.ch)),
+            hits: st.search.hits.filter(h => searchable(st, h.room, h.ch)),
           },
         })
       }
@@ -1157,6 +1174,11 @@ export function createServersPart(
   )
   scope.onDispose(() => banExpiry.stop())
 
+  scope.onDispose(
+    scope.owner.store.subscribe((s, prev) => {
+      if (s.settings !== prev.settings && searchAccess !== null) hidePeerChannel()
+    })
+  )
   scope.onDispose(
     useViewing.subscribe((s, prev) => {
       if (s.revision !== prev.revision) hidePeerChannel()

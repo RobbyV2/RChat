@@ -14,6 +14,7 @@ import {
   siteChoices,
 } from '../features/switches'
 import type { RChatState } from '../store_types'
+import type { ServerDetail } from '../types'
 import type { P2pApp } from '../p2p/app/runtime'
 import { viewCan } from '../p2p/roles'
 import type { ServerView } from '../p2p/server/types'
@@ -96,9 +97,10 @@ const peerCache = placeCache()
 export const hostedSwitches = (
   s: RChatState,
   server: string | null,
-  id: number | null = null
+  id: number | null = null,
+  verified?: Pick<ServerDetail, 'features' | 'channels'>
 ): Switches => {
-  const detail = server === null ? undefined : s.servers[server]
+  const detail = server === null ? undefined : (s.servers[server] ?? verified)
   return hostedCache(
     s.settings,
     server === null ? NO_SERVER : (detail ?? WAITING_SERVER),
@@ -114,6 +116,12 @@ export const hostedSwitches = (
     }
   )
 }
+
+// The switches at the channel on screen, or the site's when outside a channel.
+export const hostedViewSwitches = (s: RChatState) =>
+  s.view?.kind === 'channel'
+    ? hostedSwitches(s, s.view.server, s.view.channelId)
+    : hostedSwitches(s, null)
 
 // Feature choices at the hosted destination of a draft, including its thread's channel.
 export const draftSwitches = (state: RChatState, key: string | null) => {

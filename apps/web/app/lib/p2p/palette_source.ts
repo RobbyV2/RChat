@@ -1,3 +1,4 @@
+import { roomSwitches } from '../place/features'
 import type { IndexDoc, PaletteIndex } from '../palette_index'
 import type { AccountSession } from '../client/session'
 import type { IndexSource } from '../palette_sync'
@@ -83,6 +84,14 @@ const blocked = (st: P2pState, ik: string) =>
 export const p2pDocVisible = (st: P2pState, d: IndexDoc, app: P2pApp) => {
   const at = bucketPlace(d.bucket, app)
   if (!at || !st.enabled || blocked(st, d.author)) return false
+  if (
+    !roomSwitches(
+      at.ch === null ? null : st.servers[at.room],
+      app.owner.store.getState().settings,
+      at.ch
+    ).part('message_search')
+  )
+    return false
   if (at.ch === null) {
     const peer = st.rooms[at.room]?.peer
     return !!peer && st.contacts.some(c => c.ik === peer) && !blocked(st, peer)

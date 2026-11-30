@@ -26,7 +26,8 @@ import {
   type IndexDoc,
 } from './palette_index'
 import type { RChatState } from './store_types'
-import type { Channel, Member, Message, UserRef, WsEvent } from './types'
+import { hostedSwitches } from './place/features'
+import type { ServerDetail, Member, Message, UserRef, WsEvent } from './types'
 import { sleep, type Cancel } from './clock'
 import { statusOf } from './api_errors'
 
@@ -172,7 +173,7 @@ export function createPaletteIndexer(acct: AccountSession) {
   let seenMessages = new Map<string, Message[]>()
   let seenMembers = new Map<string, unknown>()
   // Channel ids of servers that are not loaded in the store, checked with the server.
-  const verified = new Map<string, Map<number, Channel>>()
+  const verified = new Map<string, Pick<ServerDetail, 'features' | 'channels'>>()
   let saveTimer: Cancel | null = null
 
   const paletteIndex = () => index
@@ -236,19 +237,15 @@ export function createPaletteIndexer(acct: AccountSession) {
   // Channel id to server name, over loaded servers and checked ones.
   const channelServers = (s: RChatState) => {
     const out = new Map<number, string>()
-    for (const [server, ids] of verified) for (const id of ids.keys()) out.set(id, server)
+    for (const [server, detail] of verified) for (const c of detail.channels) out.set(c.id, server)
     for (const [server, d] of Object.entries(s.servers))
       for (const c of d.channels) out.set(c.id, server)
     return out
   }
 
   const channelIds = (s: RChatState, server: string): Set<number> | null => {
-    const d = s.servers[server]
-    return d
-      ? new Set(d.channels.map(c => c.id))
-      : verified.has(server)
-        ? new Set(verified.get(server)!.keys())
-        : null
+    const d = s.servers[server] ?? verified.get(server)
+    return d ? new Set(d.channels.map(c => c.id)) : null
   }
 
   const dmBlocked = (s: RChatState, dmId: number) => {
@@ -262,12 +259,12 @@ export function createPaletteIndexer(acct: AccountSession) {
     if (d.source !== 'instance') return sources.get(d.source)?.visible(d, s) ?? false
     if (Object.hasOwn(s.blocked, d.author)) return false
     if (d.kind === 'member') return d.server !== null && channelIds(s, d.server) !== null
-    if (d.dm !== null) return !dmBlocked(s, d.dm)
+    if (d.dm !== null)
+      return hostedSwitches(s, null).part('message_search') !== null && !dmBlocked(s, d.dm)
     if (d.server === null || d.channel === null) return false
-    const detail = s.servers[d.server]
-    const channel = detail
-      ? detail.channels.find(c => c.id === d.channel)
-      : verified.get(d.server)?.get(d.channel)
+    const detail = s.servers[d.server] ?? verified.get(d.server)
+    if (!hostedSwitches(s, d.server, d.channel, detail).part('message_search')) return false
+    const channel = detail?.channels.find(c => c.id === d.channel)
     return (
       !!channel &&
       !!canView(channelTarget(s.me?.username ?? null, 'instance', d.server, channel, home))
@@ -436,6 +433,22 @@ export function createPaletteIndexer(acct: AccountSession) {
           void verifyServer(ev.server, gen)
         break
       }
+      case 'server_updated': {
+        const prior = verified.get(ev.server.name)
+        if (prior) verified.set(ev.server.name, { ...prior, features: ev.server.features ?? [] })
+        n = 1
+        break
+      }
+      case 'channel_updated': {
+        const prior = verified.get(ev.server)
+        if (prior)
+          verified.set(ev.server, {
+            ...prior,
+            channels: prior.channels.map(c => (c.id === ev.channel.id ? ev.channel : c)),
+          })
+        n = 1
+        break
+      }
       case 'server_deleted':
         n = dropServer(ev.name) + 1
         break
@@ -465,7 +478,7 @@ export function createPaletteIndexer(acct: AccountSession) {
       const d = await sendTo(acct, ask.getServer(server))
       if (g !== gen || !index) return
       const ids = new Set(d.channels.map(c => c.id))
-      verified.set(server, new Map(d.channels.map(c => [c.id, c])))
+      verified.set(server, { channels: d.channels, features: d.features ?? [] })
       index.dropWhere(x => x.server === server && x.channel !== null && !ids.has(x.channel))
     } catch (e) {
       if (g !== gen || !index) return
@@ -507,9 +520,10 @@ export function createPaletteIndexer(acct: AccountSession) {
       let channels = s.servers[server]?.channels
       if (!channels) {
         try {
-          channels = (await sendTo(acct, ask.getServer(server))).channels
+          const detail = await sendTo(acct, ask.getServer(server))
+          channels = detail.channels
           if (!live()) return
-          verified.set(server, new Map(channels.map(c => [c.id, c])))
+          verified.set(server, { channels, features: detail.features ?? [] })
         } catch {
           continue
         }
@@ -524,7 +538,7 @@ export function createPaletteIndexer(acct: AccountSession) {
               const st = store.getState()
               const channel = st.servers[server]
                 ? st.servers[server].channels.find(x => x.id === c.id)
-                : verified.get(server)?.get(c.id)
+                : verified.get(server)?.channels.find(row => row.id === c.id)
               if (
                 !channel ||
                 !canView(channelTarget(st.me?.username ?? null, 'instance', server, channel, home))

@@ -74,6 +74,7 @@ export const ADMIN_ROWS: AdminRow[] = [
   { key: "typing", env: "FEATURE_TYPING", group: "Messages and files", kind: "switch", label: "Typing indicators", line: "Shows who is typing.", keywords: ["typing", "indicators"], off: "Nobody sees who is typing." },
   { key: "video", env: "FEATURE_VIDEO", group: "Calls", kind: "switch", label: "Video", line: "Share your camera in calls and voice channels.", keywords: ["camera", "video"], off: "Cameras turn off. Everyone can still use voice." },
   { key: "screen_share", env: "FEATURE_SCREEN_SHARE", group: "Calls", kind: "switch", label: "Screen share", line: "Share your screen and its audio in calls and voice channels.", keywords: ["screen", "share", "presentation"], off: "Running screen shares stop. Everyone can still use voice." },
+  { key: "message_search", env: "FEATURE_MESSAGE_SEARCH", group: "Messages and files", kind: "switch", label: "Message search", line: "Find messages by text, author, channel or date.", keywords: ["search", "find", "history"], off: "Messages can still be read by scrolling." },
 ]
 
 export const BRAND_ROWS: BrandRow[] = [
@@ -277,6 +278,7 @@ export const CONTROL_KINDS: Record<string, string> = {
   typing: "switch",
   video: "switch",
   screen_share: "switch",
+  message_search: "switch",
   custom_embeds: "switch",
   gifs: "switch",
   docs: "switch",

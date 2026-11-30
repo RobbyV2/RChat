@@ -108,6 +108,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         typing: _,
         video: _,
         screen_share: _,
+        message_search: _,
         registration,
         upload_expiry_max_days: _,
         server_creation: _,

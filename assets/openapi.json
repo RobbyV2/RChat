@@ -20594,6 +20594,26 @@
               }
             }
           },
+          "403": {
+            "description": "Message search is turned off in the named server or channel (reason `off_server` or `off_channel`, control `message_search`). A wider search omits those channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Message search is turned off on the site (reason `off_site`, control `message_search`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "`Too many searches. Try again in a moment.`: the caller used up its message searches. Or `Another search of yours is still running. Try again when it is done.`: the caller's earlier search did not end within 5 s. Or `A newer search of yours took the place of this one.`: a newer search of the caller started while this one waited. All three are JSON with the reason `rate` and a `Retry-After` header. Or too many requests in the general bucket",
             "content": {
@@ -47573,6 +47593,10 @@
             "type": "boolean",
             "description": "Notify a channel with @everyone or @here."
           },
+          "message_search": {
+            "type": "boolean",
+            "description": "Find messages by their text, author, channel or date."
+          },
           "onboarding": {
             "type": "boolean",
             "description": "The tour for new accounts."
@@ -47977,6 +48001,13 @@
               "null"
             ],
             "description": "Notify a channel with @everyone or @here."
+          },
+          "message_search": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Find messages by their text, author, channel or date."
           },
           "onboarding": {
             "type": [

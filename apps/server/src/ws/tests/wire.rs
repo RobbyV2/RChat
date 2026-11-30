@@ -305,6 +305,7 @@ fn older_settings_frames_keep_existing_features_enabled() {
         "typing",
         "video",
         "screen_share",
+        "message_search",
     ];
     for key in keys {
         frame["settings"]
