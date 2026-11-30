@@ -205,10 +205,10 @@ export function ComposerBar<const L extends string>({
       inset="line"
       gap="sm"
       tone="base"
-      radius="none"
+      radius="hero"
       text="sm"
       ink="muted"
-      look="@container min-h-9 rounded-t-2xl"
+      look="@container min-h-9 rounded-b-none"
     >
       <div className="min-w-0 flex-1 truncate">{children}</div>
       {actions}

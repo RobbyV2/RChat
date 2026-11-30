@@ -26,7 +26,7 @@ import { SendButton, useSendLater } from './scheduled'
 import { EmojiPicker, SHEET_QUERY } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
 import { useTextAssist } from './text_assist'
-import { Surface } from './layout'
+import { Inset, Surface } from './layout'
 import { ComposerEmbeds, EmbedButton } from './embed_builder'
 import { EmbedsPreview } from './markdown_message'
 import { EMBEDS_MAX } from '../lib/rich_embeds'
@@ -187,7 +187,6 @@ export function ComposerField({
           }
         />
       )}
-      {bar}
       {cards.can && (
         <ComposerEmbeds
           list={cards.held}
@@ -197,108 +196,101 @@ export function ComposerField({
           preview={list => <EmbedsPreview embeds={list} />}
         />
       )}
-      <Surface
-        pad="md"
-        inset="bar"
-        gap="sm"
-        row
-        tone="high"
-        radius="none"
-        align="end"
-        look={`${bar ? 'rounded-b-3xl' : 'rounded-3xl'}`}
-        place="relative"
-      >
-        {assist.popups}
-        <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
-        {tools}
-        <textarea
-          ref={setInput}
-          rows={1}
-          {...inputProps}
-          {...assist.textarea}
-          onFocus={() => {
-            setFocused(true)
-            sendLater.focused()
-          }}
-          onBlur={() => {
-            assist.textarea.onBlur()
-            setFocused(false)
-          }}
-          onKeyDown={e => {
-            if (assist.popupKey(e)) return
-            if (formatting.onKeyDown(e)) return
-            if (
-              e.key === 'ArrowUp' &&
-              !text &&
-              !e.shiftKey &&
-              !e.altKey &&
-              !e.metaKey &&
-              !e.ctrlKey &&
-              !composing(e) &&
-              compose.editLast()
-            ) {
-              e.preventDefault()
-              return
-            }
-            if (e.key === 'Escape' && !e.nativeEvent.isComposing && replying) {
-              e.preventDefault()
-              compose.cancelReply()
-              return
-            }
-            if (sendLater.key(e)) return
-            if (sendKey(e)) {
-              e.preventDefault()
-              onSend()
-            }
-          }}
-          onPaste={e => {
-            if (onPaste?.(e)) e.preventDefault()
-          }}
-          placeholder={placeholder}
-          className={composerTextLook}
-        />
-        {(count > counterFrom(max) || tooLong) && (
-          <span
-            data-too-long={tooLong ? '' : undefined}
-            title={
-              count > max || !tooLong
-                ? limit
-                : 'This message takes too much space. Use fewer special characters.'
-            }
-            className={`shrink-0 self-center text-xs tabular-nums ${tooLong ? 'font-medium text-error' : 'text-on-surface-variant'}`}
-          >
-            {count > max || !tooLong ? max - count : 'Too long'}
-          </span>
-        )}
-        {cards.can && (
-          <EmbedButton
-            disabled={cards.held.length >= EMBEDS_MAX}
-            onClick={() => setBuilder('new')}
+      <Surface data-composer-box pad="none" tone="high" radius="hero">
+        {bar}
+        <Inset pad="md" inset="bar" gap="sm" row align="end" place="relative">
+          {assist.popups}
+          <FormatToolbar open={formatting.selected} onFormat={formatting.apply} />
+          {tools}
+          <textarea
+            ref={setInput}
+            rows={1}
+            {...inputProps}
+            {...assist.textarea}
+            onFocus={() => {
+              setFocused(true)
+              sendLater.focused()
+            }}
+            onBlur={() => {
+              assist.textarea.onBlur()
+              setFocused(false)
+            }}
+            onKeyDown={e => {
+              if (assist.popupKey(e)) return
+              if (formatting.onKeyDown(e)) return
+              if (
+                e.key === 'ArrowUp' &&
+                !text &&
+                !e.shiftKey &&
+                !e.altKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !composing(e) &&
+                compose.editLast()
+              ) {
+                e.preventDefault()
+                return
+              }
+              if (e.key === 'Escape' && !e.nativeEvent.isComposing && replying) {
+                e.preventDefault()
+                compose.cancelReply()
+                return
+              }
+              if (sendLater.key(e)) return
+              if (sendKey(e)) {
+                e.preventDefault()
+                onSend()
+              }
+            }}
+            onPaste={e => {
+              if (onPaste?.(e)) e.preventDefault()
+            }}
+            placeholder={placeholder}
+            className={composerTextLook}
           />
-        )}
-        <IconButton
-          ref={emojiRef}
-          icon={Smile}
-          label="Emoji"
-          tight
-          aria-haspopup="dialog"
-          aria-expanded={pickerOpen}
-          onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
-          onClick={openPicker}
-        />
-        <SendButton
-          buttonRef={sendLater.button}
-          title={
-            tooLong
-              ? 'Message is too long'
-              : slowLeft > 0
-                ? `Slow mode: ${clock(slowLeft)}`
-                : 'Send'
-          }
-          disabled={tooLong || slowLeft > 0 || blocked}
-          onSend={onSend}
-          draft={sendLater.draft}
-        />
+          {(count > counterFrom(max) || tooLong) && (
+            <span
+              data-too-long={tooLong ? '' : undefined}
+              title={
+                count > max || !tooLong
+                  ? limit
+                  : 'This message takes too much space. Use fewer special characters.'
+              }
+              className={`shrink-0 self-center text-xs tabular-nums ${tooLong ? 'font-medium text-error' : 'text-on-surface-variant'}`}
+            >
+              {count > max || !tooLong ? max - count : 'Too long'}
+            </span>
+          )}
+          {cards.can && (
+            <EmbedButton
+              disabled={cards.held.length >= EMBEDS_MAX}
+              onClick={() => setBuilder('new')}
+            />
+          )}
+          <IconButton
+            ref={emojiRef}
+            icon={Smile}
+            label="Emoji"
+            tight
+            aria-haspopup="dialog"
+            aria-expanded={pickerOpen}
+            onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
+            onClick={openPicker}
+          />
+          <SendButton
+            buttonRef={sendLater.button}
+            title={
+              tooLong
+                ? 'Message is too long'
+                : slowLeft > 0
+                  ? `Slow mode: ${clock(slowLeft)}`
+                  : 'Send'
+            }
+            disabled={tooLong || slowLeft > 0 || blocked}
+            onSend={onSend}
+            draft={sendLater.draft}
+          />
+        </Inset>
       </Surface>
     </>
   )

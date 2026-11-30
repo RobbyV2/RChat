@@ -137,7 +137,22 @@ const SCENES: Record<string, Scene> = {
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' })
     await settle(page, 2500)
   },
-  channel,
+  channel: async (page, s, f) => {
+    await channel(page, s, f)
+    const rounded = await page
+      .locator('[data-composer-box]:visible')
+      .first()
+      .evaluate(box => {
+        const style = getComputedStyle(box)
+        return [
+          style.borderTopLeftRadius,
+          style.borderTopRightRadius,
+          style.borderBottomRightRadius,
+          style.borderBottomLeftRadius,
+        ].every(radius => parseFloat(radius) > 0)
+      })
+    if (!rounded) throw new Error('The message box has a square corner')
+  },
   drawer: async (page, s, f) => {
     if (!f.phone) return 'skip'
     await channel(page, s, f)
