@@ -56,6 +56,7 @@ const SWITCHES = [
   'animated_profile_pictures',
   'gifs',
   'custom_embeds',
+  'vanity_links',
   'guests_enabled',
   'public_reading',
   'server_search',

@@ -240,7 +240,7 @@ test('server icon, member', () => {
     'Mute Server',
     'Notification settings',
     'App previews',
-    'Copy invite link',
+    'Copy Server Link',
     'Copy Server ID',
     'Leave Server',
   ])
@@ -260,7 +260,7 @@ test('server icon: a channel manager, inside a folder, and the rchat server', ()
     'Create category',
     'Create separator',
     'App previews',
-    'Copy invite link',
+    'Copy Server Link',
     'Copy Server ID',
     'Remove from folder',
     'Leave Server',
@@ -270,7 +270,6 @@ test('server icon: a channel manager, inside a folder, and the rchat server', ()
     'Mark as read',
     'Mute Server',
     'Notification settings',
-    'Copy invite link',
     'Copy Server ID',
   ])
 })
@@ -280,7 +279,7 @@ test('server icon while signed out, and the previewed server', () => {
   expect(labels(serverAt('s'))).toEqual([
     'Mute Server',
     'Notification settings',
-    'Copy invite link',
+    'Copy Server Link',
     'Copy Server ID',
     'Leave Server',
   ])
@@ -291,7 +290,15 @@ test('server icon while signed out, and the previewed server', () => {
 
 test('each server row item runs its store action', async () => {
   railState({ perms: Perm.ManageChannels })
-  const out = await effects(items(serverAt('s', 'f1', 3)))
+  const api = getHomeSession().api
+  const standing = api.standingInvite
+  api.standingInvite = async name => {
+    expect(name).toBe('s')
+    return { code: 'garden', path: '/i/garden/', custom: true }
+  }
+  const out = await effects(items(serverAt('s', 'f1', 3))).finally(() => {
+    api.standingInvite = standing
+  })
   expect(out).toEqual([
     ['Mark as read', [['markServerRead', 's']]],
     ['15 minutes', [['muteScope', { kind: 'server', name: 's' }, 'later']]],
@@ -308,7 +315,7 @@ test('each server row item runs its store action', async () => {
     ['Create category', [['openDialog', { kind: 'category', server: 's' }]]],
     ['Create separator', [['openDialog', { kind: 'separator', server: 's', category: null }]]],
     ['App previews', [['openDialog', { kind: 'app_preview', server: 's' }]]],
-    ['Copy invite link', [['copy', 'https://chat.test/invite/s/']]],
+    ['Copy Server Link', [['copy', 'https://chat.test/i/garden/']]],
     ['Copy Server ID', [['copy', 's']]],
     ['Remove from folder', [['moveServer', 's', 4]]],
     [
