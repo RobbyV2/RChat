@@ -98,6 +98,8 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         custom_embeds: _,
         threads: _,
         dm_threads: _,
+        replies: _,
+        forwarding: _,
         registration,
         upload_expiry_max_days: _,
         server_creation: _,

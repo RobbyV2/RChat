@@ -166,6 +166,22 @@ placeContract(rows, (kind, world) => {
     expect(state.of(own, free).sent).toBe(hosted ? undefined : 'delivered')
   })
 
+  test('turning off replies and forwarding hides those message actions independently', () => {
+    const room = seat(world(), 'main')
+    const account = world().ann.account.store
+    const settings = account.getState().settings
+    for (const [replies, forwarding] of [
+      [false, true],
+      [true, false],
+      [false, false],
+    ]) {
+      account.setState({ settings: { ...settings, replies, forwarding } })
+      const row = room.rows.get().of(room.theirs, free)
+      expect([row.canReply, row.canForward]).toEqual([replies, forwarding])
+      expect(row.thread).not.toBeNull()
+    }
+  })
+
   test('a row of the conversation can start a thread, a row of a thread cannot', () => {
     const main = seat(world(), 'main')
     expect(main.rows.get().of(main.theirs, free).thread).not.toBeNull()

@@ -544,6 +544,133 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replies_and_forwarded_copies_follow_their_places_and_remain_readable() {
+        use crate::api::messages::{SendTo, send_to};
+
+        let (state, path) = temp_state("reply_forward_switches").await;
+        let db = &state.db;
+        let first = club(db).await;
+        let second:i64 = sqlx::query_scalar("INSERT INTO channels(server,name,kind,created_at) VALUES('club','plans','text',1) RETURNING id").fetch_one(db).await.expect("channel");
+        let original = send(&state, first, text("source", None))
+            .await
+            .expect("original");
+        let other = send(&state, second, text("destination", None))
+            .await
+            .expect("other");
+        let quote =
+            |id| serde_json::from_value(json!({"content":"a reply","reply_to":id})).expect("quote");
+        let forward =
+            |id| serde_json::from_value(json!({"content":"","forward_of":id})).expect("forward");
+        let quoted = send(&state, first, quote(original.id))
+            .await
+            .expect("quote");
+        let sent = send(&state, second, forward(original.id))
+            .await
+            .expect("copy");
+        set_channel(
+            &state,
+            first,
+            "bob",
+            json!({"replies":false,"forwarding":false}),
+        )
+        .await
+        .expect("switches");
+        for (where_to, request, key) in [
+            (first, quote(original.id), "replies"),
+            (first, forward(other.id), "forwarding"),
+            (second, forward(original.id), "forwarding"),
+        ] {
+            let refused = send(&state, where_to, request)
+                .await
+                .err()
+                .expect("refused");
+            let reason = refused.reason().expect("reason");
+            assert_eq!(
+                (refused.0, &reason.kind, reason.control.as_deref()),
+                (StatusCode::FORBIDDEN, &ReasonKind::OffChannel, Some(key))
+            );
+        }
+        let saved = crate::api::messages::load_message(
+            db,
+            quoted.id,
+            crate::api::messages::Quotes::Since(None),
+        )
+        .await
+        .expect("quoted")
+        .expect("existing reply");
+        assert!(saved.reply_to.is_some());
+        let saved =
+            crate::api::messages::load_message(db, sent.id, crate::api::messages::Quotes::Skip)
+                .await
+                .expect("copy")
+                .expect("existing copy");
+        assert!(saved.forward.is_some());
+        send(&state, first, text("normal", None))
+            .await
+            .expect("ordinary text");
+        crate::db::NewUser::plain("carol").add(db).await;
+        let outside: i64 = sqlx::query_scalar(
+            "INSERT INTO dms(user_a,user_b) VALUES('carol','carol') RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .expect("outside DM");
+        for id in [original.id, i64::MAX] {
+            let refused = send_to(
+                &state,
+                &mem_user("carol", false),
+                SendTo::Dm(outside),
+                forward(id),
+                None,
+            )
+            .await
+            .err()
+            .expect("unknown source");
+            assert_eq!(
+                (refused.0, refused.1),
+                (
+                    StatusCode::BAD_REQUEST,
+                    "Cannot forward that message".to_owned()
+                )
+            );
+        }
+
+        send(&state, second, quote(other.id))
+            .await
+            .expect("unaffected channel");
+        let dm: i64 = sqlx::query_scalar(
+            "INSERT INTO dms(user_a,user_b) VALUES('alice','alice') RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .expect("self DM");
+        let alice = mem_user("alice", false);
+        for key in ["replies", "forwarding"] {
+            sqlx::query("UPDATE settings SET value='0' WHERE key=$1")
+                .bind(key)
+                .execute(db)
+                .await
+                .expect("site setting");
+        }
+        crate::api::Settings::forget(db);
+        for (request, key) in [
+            (quote(other.id), "replies"),
+            (forward(other.id), "forwarding"),
+        ] {
+            let refused = send_to(&state, &alice, SendTo::Dm(dm), request, None)
+                .await
+                .err()
+                .expect("site refusal");
+            let reason = refused.reason().expect("reason");
+            assert_eq!(
+                (refused.0, &reason.kind, reason.control.as_deref()),
+                (StatusCode::NOT_FOUND, &ReasonKind::OffSite, Some(key))
+            );
+        }
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn previews_turned_off_in_a_server_leave_new_messages_without_them() {
         let (state, path) = temp_state("server_previews_switch").await;
         let db = &state.db;

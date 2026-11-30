@@ -1,3 +1,4 @@
+import { destinationChannel } from '../channel_content'
 import { operation, sendTo } from '../asks'
 import { ops } from '../api/gen'
 import type { AccountSession } from '../client/session'
@@ -112,6 +113,12 @@ export const hostedSwitches = (
       })
     }
   )
+}
+
+// Feature choices at the hosted destination of a draft, including its thread's channel.
+export const draftSwitches = (state: RChatState, key: string | null) => {
+  const at = destinationChannel(state, key)
+  return hostedSwitches(state, at?.server ?? null, at?.channel.id ?? null)
 }
 
 export const roomSwitches = (

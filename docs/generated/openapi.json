@@ -2790,7 +2790,7 @@
           "Messages"
         ],
         "summary": "Post guest text in a channel",
-        "description": "A first send returns a private session. Present it in X-Guest-Session for later sends.\nPrivate servers also require their live X-Guest-Grant. Guest replies never notify anyone.\nGuests hold what everyone holds in the channel: the first reply of a thread needs Start\nthreads, and without Embed links the message gets no link previews. A thread reply also\nrequires threads to be enabled in the channel.",
+        "description": "A first send returns a private session. Present it in X-Guest-Session for later sends.\nPrivate servers also require their live X-Guest-Grant. Guest replies never notify anyone.\nGuests hold what everyone holds in the channel: the first reply of a thread needs Start\nthreads, and without Embed links the message gets no link previews. A thread reply also\nrequires threads to be enabled in the channel. Quoting a message requires Replies to be\nenabled there.",
         "operationId": "guest_chat_post",
         "parameters": [
           {
@@ -3019,7 +3019,7 @@
           "Messages"
         ],
         "summary": "Post a channel message",
-        "description": "Posts a top-level message with an optional attachment (an uploaded file with `media_id` or a\nP2P file with `p2p`). Requires a bearer token. The profanity filter checks the text when it is\non. In server channels, needs membership and the channel's Send messages permission; a file\nalso needs Attach files and a poll Create polls, and without Embed links the message gets no\nlink previews. With slow mode, members without Bypass slow mode in the channel wait\n`slowmode_seconds` between messages in the channel (thread replies count). Voice channels take no messages. Emits `message` to clients in\nthe server that can see the channel. If the text has links, `embeds_resolved` follows when the\npreviews are fetched. Each `@username` outside code pings that user if they are a member who\ncan see the channel (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` quotes a top-level message of the\nchannel. With `mention_reply` (default), its author gets one `reply` ping instead. With\n`forward_of`, the message is a copy of a message you can read (see `SendReq`). Forwards never\nping. General rate-limit bucket.",
+        "description": "Posts a top-level message with an optional attachment (an uploaded file with `media_id` or a\nP2P file with `p2p`). Requires a bearer token. The profanity filter checks the text when it is\non. In server channels, needs membership and the channel's Send messages permission; a file\nalso needs Attach files and a poll Create polls, and without Embed links the message gets no\nlink previews. With slow mode, members without Bypass slow mode in the channel wait\n`slowmode_seconds` between messages in the channel (thread replies count). Voice channels take no messages. Emits `message` to clients in\nthe server that can see the channel. If the text has links, `embeds_resolved` follows when the\npreviews are fetched. Each `@username` outside code pings that user if they are a member who\ncan see the channel (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` quotes a top-level message of the\nchannel. With `mention_reply` (default), its author gets one `reply` ping instead. With\n`forward_of`, the message is a copy of a message you can read (see `SendReq`). Forwards never\nping. Quotes require Replies at the destination. Copies require Forwarding at both the\nsource and the destination. General rate-limit bucket.",
         "operationId": "send_channel_message",
         "parameters": [
           {
@@ -4738,7 +4738,7 @@
           "Direct messages"
         ],
         "summary": "Send a DM message",
-        "description": "Posts a message, optionally with one attachment, in a direct-message conversation.\nRequires a bearer token and being one of the two participants. Unlike server channels,\nDM text and attachment names are not checked by the profanity filter and there is no slow\nmode. Emits `message` to both participants; when the text has links, `embeds_resolved`\nfollows once previews are fetched. `@username` of the other participant pings them (`ping`\nevent). `reply_to` may quote a message of the same conversation; with `mention_reply`\n(default) its author gets a `reply` ping instead. With `forward_of` the message is a copy\nof a message you can read (see `SendReq`) and pings nobody. General rate-limit bucket.",
+        "description": "Posts a message, optionally with one attachment, in a direct-message conversation.\nRequires a bearer token and being one of the two participants. Unlike server channels,\nDM text and attachment names are not checked by the profanity filter and there is no slow\nmode. Emits `message` to both participants; when the text has links, `embeds_resolved`\nfollows once previews are fetched. `@username` of the other participant pings them (`ping`\nevent). `reply_to` may quote a message of the same conversation; with `mention_reply`\n(default) its author gets a `reply` ping instead. With `forward_of` the message is a copy\nof a message you can read (see `SendReq`) and pings nobody. Quotes require Replies at the\ndestination. Copies require Forwarding at both the source and the destination. General\nrate-limit bucket.",
         "operationId": "send_dm_message",
         "parameters": [
           {
@@ -9769,7 +9769,7 @@
           "Scheduled messages"
         ],
         "summary": "Schedule a message",
-        "description": "Stores a message to send for you at `at` in a channel, a thread or a DM. Rich embeds use\nthe same validation, profanity filter and Embed links permission as an immediate message. The\nplace is checked as for sending (membership, the channel's Send messages permission and, for\nthe first reply of a thread, Start threads; timeouts; a DM's participants and blocks), but\nslow mode only applies when it is sent. In channels and threads the profanity filter checks\nthe text when it is on. At its time everything is checked again as you: a message that may\nnot be sent then fails with a reason, and one held by slow mode or the message rate waits up\nto an hour past its time. Requires a bearer token. Emits `scheduled_updated` to your own\nconnections. General rate-limit bucket.",
+        "description": "Stores a message to send for you at `at` in a channel, a thread or a DM. Rich embeds use\nthe same validation, profanity filter and Embed links permission as an immediate message. The\nplace is checked as for sending (membership, the channel's Send messages permission and, for\nthe first reply of a thread, Start threads; timeouts; a DM's participants and blocks), but\nslow mode only applies when it is sent. A quote requires Replies at the destination when\nscheduled and when sent. In channels and threads the profanity filter checks\nthe text when it is on. At its time everything is checked again as you: a message that may\nnot be sent then fails with a reason, and one held by slow mode or the message rate waits up\nto an hour past its time. Requires a bearer token. Emits `scheduled_updated` to your own\nconnections. General rate-limit bucket.",
         "operationId": "create_scheduled",
         "parameters": [
           {
@@ -12911,7 +12911,7 @@
           "Threads"
         ],
         "summary": "Reply in a thread",
-        "description": "Posts a reply to a top-level channel or DM message and starts the thread if needed. The reply\nis in the channel or DM of the root and has `thread_root_id` set. Requires a bearer token. In\na channel, the profanity filter checks the text when it is on, and it needs membership and\nthe channel's Send messages permission, and the first reply of a thread also its Start threads\npermission; a file also needs Attach files and a poll Create polls, and without Embed links the\nreply gets no link previews. In a DM, it needs being a participant while neither blocked the\nother. Threads must be on in this channel or DM. Existing threads stay readable when off.\nDM text is not checked by the profanity filter. With slow mode, members without\nBypass slow mode in the channel wait `slowmode_seconds` between messages in the channel\n(thread replies count). Emits `message` to clients in the server that can see the channel, or\nto both DM participants. If the text has links, `embeds_resolved` follows when the previews are\nfetched. Each `@username` outside code pings that user if they are a member who can see the\nchannel, or the other DM participant (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` can quote the root or another\nreply of the thread. With `mention_reply` (default), its author gets a `reply` ping instead of\na mention ping. With `forward_of`, the reply is a copy of a message you can read (see\n`SendReq`) and pings nobody. General rate-limit bucket.",
+        "description": "Posts a reply to a top-level channel or DM message and starts the thread if needed. The reply\nis in the channel or DM of the root and has `thread_root_id` set. Requires a bearer token. In\na channel, the profanity filter checks the text when it is on, and it needs membership and\nthe channel's Send messages permission, and the first reply of a thread also its Start threads\npermission; a file also needs Attach files and a poll Create polls, and without Embed links the\nreply gets no link previews. In a DM, it needs being a participant while neither blocked the\nother. Threads must be on in this channel or DM. Existing threads stay readable when off.\nDM text is not checked by the profanity filter. With slow mode, members without\nBypass slow mode in the channel wait `slowmode_seconds` between messages in the channel\n(thread replies count). Emits `message` to clients in the server that can see the channel, or\nto both DM participants. If the text has links, `embeds_resolved` follows when the previews are\nfetched. Each `@username` outside code pings that user if they are a member who can see the\nchannel, or the other DM participant (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` can quote the root or another\nreply of the thread. With `mention_reply` (default), its author gets a `reply` ping instead of\na mention ping. With `forward_of`, the reply is a copy of a message you can read (see\n`SendReq`) and pings nobody. Quotes require Replies at the destination. Forwarded copies\nrequire Forwarding at both their source and their destination. General rate-limit bucket.",
         "operationId": "send_thread_message",
         "parameters": [
           {
@@ -28318,7 +28318,7 @@
           "Webhooks"
         ],
         "summary": "Execute a webhook",
-        "description": "Posts a message into the webhook's channel as the webhook. No bearer token: the URL is the\nsecret. Send JSON (at most 2 MiB), or `multipart/form-data` with the JSON in a `payload_json`\npart (at most 2 MiB) and one file part (only while file uploads are on and the webhook has an\nowner; at most `limits.upload_bytes` of `GET /api/v1/instance`, by default 25 MiB\n(`UPLOAD_MAX_MIB`)). A multipart body takes room for its whole declared length in the\nowner's share of the upload buffer before it is read, like the owner's own uploads. When the\nwebhook can not upload, or a body not declared over 2 MiB and 64 KiB finds no room free at\nonce, the body may be at most 2 MiB and 64 KiB and a file part in it is refused. A body that\nsends nothing for 30 seconds, or takes over 10 minutes in all, is dropped with 408. Files\ncount against the upload budget of the webhook's owner, and the webhooks of one server\ntogether get one more budget of the same size, each file for at most 24 hours like any\nupload. The same rules as a\nuser's message apply: length limit, profanity filter, slow mode (per webhook, no exemption),\nattachment switches, and reply and thread placement inside its channel. The webhook can\nalways send in its own channel and nowhere else; timeouts and blocks do not apply to it.\n`@username` mentions ping as usual unless `allowed_mentions` narrows them; `@everyone`,\n`@here` and roles ping only when `allowed_mentions` asks and the webhook's creator had\nand still has the Mention everyone permission (mentionable roles also when asked). Rate\nlimits: by default 5 per 2 seconds per webhook (`WEBHOOK_HOOK_BURST`), 30 per minute per\nchannel (`WEBHOOK_CHANNEL_PER_MINUTE`), and the webhook bucket per IP. Wrong ids, wrong\ntokens and deleted webhooks all get the same 404.",
+        "description": "Posts a message into the webhook's channel as the webhook. No bearer token: the URL is the\nsecret. Send JSON (at most 2 MiB), or `multipart/form-data` with the JSON in a `payload_json`\npart (at most 2 MiB) and one file part (only while file uploads are on and the webhook has an\nowner; at most `limits.upload_bytes` of `GET /api/v1/instance`, by default 25 MiB\n(`UPLOAD_MAX_MIB`)). A multipart body takes room for its whole declared length in the\nowner's share of the upload buffer before it is read, like the owner's own uploads. When the\nwebhook can not upload, or a body not declared over 2 MiB and 64 KiB finds no room free at\nonce, the body may be at most 2 MiB and 64 KiB and a file part in it is refused. A body that\nsends nothing for 30 seconds, or takes over 10 minutes in all, is dropped with 408. Files\ncount against the upload budget of the webhook's owner, and the webhooks of one server\ntogether get one more budget of the same size, each file for at most 24 hours like any\nupload. The same rules as a\nuser's message apply: length limit, profanity filter, slow mode (per webhook, no exemption),\nattachment switches, and reply and thread placement inside its channel. Quoting a message\nrequires Replies to be enabled in that channel. The webhook can\nalways send in its own channel and nowhere else; timeouts and blocks do not apply to it.\n`@username` mentions ping as usual unless `allowed_mentions` narrows them; `@everyone`,\n`@here` and roles ping only when `allowed_mentions` asks and the webhook's creator had\nand still has the Mention everyone permission (mentionable roles also when asked). Rate\nlimits: by default 5 per 2 seconds per webhook (`WEBHOOK_HOOK_BURST`), 30 per minute per\nchannel (`WEBHOOK_CHANNEL_PER_MINUTE`), and the webhook bucket per IP. Wrong ids, wrong\ntokens and deleted webhooks all get the same 404.",
         "operationId": "execute",
         "parameters": [
           {
@@ -39136,7 +39136,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Optional id of a message to forward here. The server makes the new message as a copy: its\ntext, its server-hosted attachment (unless removed, expired, uploads are off, or 50\nmessages already carry that file; P2P attachments are not forwarded) and its link\npreviews. `forward` names the original author and time. `content`, the attachment fields\nand `reply_to` are then ignored. It must be a `user` message you can read. All else, also unknown ids, gives the same\n`400 Cannot forward that message`. Forwards never ping anyone.",
+            "description": "Optional id of a message to forward here. The server makes the new message as a copy: its\ntext, its server-hosted attachment (unless removed, expired, uploads are off, or 50\nmessages already carry that file; P2P attachments are not forwarded) and its link\npreviews. `forward` names the original author and time. `content`, the attachment fields\nand `reply_to` are then ignored. It must be a `user` message you can read. Unknown and\nunreadable sources both give `400 Cannot forward that message`. Forwarding must be\nenabled at both the source and the destination. Forwards never ping anyone.",
             "example": 42
           },
           "media_alt": {
@@ -39193,7 +39193,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Optional id of a message to reply to inline (quoted above the new message). It must be a\n`user` message you can read in the same place: the same channel outside threads, the\nsame thread (or its root) for thread replies, or the same DM. Anything else, including\nids that do not exist, gives the same `400 Cannot reply to that message`.",
+            "description": "Optional id of a message to reply to inline (quoted above the new message). It must be a\n`user` message you can read in the same place: the same channel outside threads, the\nsame thread (or its root) for thread replies, or the same DM. Anything else, including\nids that do not exist, gives the same `400 Cannot reply to that message`. Replies\nmust be enabled at the destination.",
             "example": 42
           },
           "show_source": {
@@ -40436,6 +40436,10 @@
             "type": "boolean",
             "description": "The compliance archive in new encrypted spaces. Off by default."
           },
+          "forwarding": {
+            "type": "boolean",
+            "description": "Copy messages to another channel or direct message."
+          },
           "friend_requests": {
             "type": "boolean",
             "description": "New friend requests. Off: `POST /api/v1/friends/requests` answers 404, except that it\nstill accepts a request the other user sent. Pending requests can be accepted or\ndenied, and friends stay."
@@ -40535,6 +40539,10 @@
           "registration": {
             "$ref": "#/components/schemas/Registration",
             "description": "Who may create an account with a password: `open`, `sso` (only through single\nsign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and\n`password_login` is on."
+          },
+          "replies": {
+            "type": "boolean",
+            "description": "Quote another message when replying."
           },
           "scheduled_messages": {
             "type": "boolean",

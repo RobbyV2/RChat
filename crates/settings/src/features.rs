@@ -619,6 +619,36 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_DM_THREADS, "Messages and files")
     };
+    Replies REPLIES = FeatureSwitch {
+        label: "Replies",
+        subject: Subject::Many("Replies"),
+        line: "Quote another message when replying.",
+        off_line: Some("Existing quotes stay visible. New messages cannot quote another message."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["quotes"],
+        p2p: P2p::Parts(&[Part::Reply]),
+        p2p_site: true,
+        ..site(&st::FEATURE_REPLIES, "Messages and files")
+    };
+    Forwarding FORWARDING = FeatureSwitch {
+        label: "Forwarding",
+        subject: Subject::One("Forwarding"),
+        line: "Copy messages to another channel or direct message.",
+        off_line: Some("Existing copies stay visible. Messages cannot be forwarded from or into this place."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["copies"],
+        p2p: P2p::Parts(&[Part::Forward]),
+        p2p_site: true,
+        ..site(&st::FEATURE_FORWARDING, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

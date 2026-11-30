@@ -280,6 +280,30 @@ async fn thread_switches_keep_history_and_apply_when_a_scheduled_reply_sends() {
 }
 
 #[tokio::test]
+async fn scheduled_quotes_recheck_replies_when_a_message_is_delivered() {
+    let (state, path) = temp_state("scheduled_quotes_switch").await;
+    let db = &state.db;
+    let home = place(&state).await;
+    let t = ago(300);
+    let place = json!({"channel_id":home.general,"reply_to":home.root});
+    let waiting = due(&state, place.clone(), "answer", t).await;
+    exec(db,&format!("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES({},'rchat','replies',0)",home.general)).await;
+    let mut draft = place;
+    draft["content"] = json!("later");
+    draft["at"] = json!(t + 60);
+    let blocked = schedule(&state, "alice", draft, t)
+        .await
+        .expect_err("closed replies");
+    assert_eq!(
+        (blocked.0, blocked.2, blocked.3.as_deref()),
+        (403, Some(ReasonKind::OffChannel), Some("replies"))
+    );
+    run_due_at(&state, t + 61).await.expect("worker");
+    assert_eq!(status_of(db, waiting.id).await.0, "failed");
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn scheduled_sends_through_the_send_path_at_its_time() {
     let (state, path) = temp_state("scheduled_sends").await;
     let db = &state.db;

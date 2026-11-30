@@ -1,5 +1,5 @@
 import type { RChatState } from '../store_types'
-import { hostedSwitches, roomSwitches, offHere } from './features'
+import { draftSwitches, hostedSwitches, roomSwitches, offHere } from './features'
 import type { AccountSession } from '../client/session'
 import { limitsOf } from '../instance_limits'
 import { chatKey, chatScope, threadKey, threadScope } from '../p2p/app/store'
@@ -740,10 +740,11 @@ const hosted = (account: AccountSession): Composer => {
             key,
             key === null ? null : instanceServer(s, key),
             textOnlyDestination(s, key),
+            draftSwitches(s, key).part('forwarding') !== null,
           ] as const
         },
-        ([key, server, textOnly]): ForwardTo | null =>
-          key === null ? null : { key, destination: { kind: 'instance', server }, textOnly }
+        ([key, server, textOnly, on]): ForwardTo | null =>
+          key === null || !on ? null : { key, destination: { kind: 'instance', server }, textOnly }
       )
     const typers = (initial: boolean) =>
       keptTypers(() => {
@@ -1260,10 +1261,16 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
                   list === 'thread' && s.thread ? threadScope(s.thread) : chatScope(room, ch)
                 ),
             ch !== null && s.servers[room]?.channels.find(c => c.id === ch)?.text_only === true,
+            roomSwitches(
+              ch ? s.servers[room] : null,
+              (initial ? place.account.store.getInitialState() : place.account.store.getState())
+                .settings,
+              ch
+            ).part('forwarding') !== null,
           ] as const
         },
-        ([key, scope, textOnly]): ForwardTo | null =>
-          key === null || scope === null
+        ([key, scope, textOnly, on]): ForwardTo | null =>
+          key === null || scope === null || !on
             ? null
             : { key: scope, destination: p2pDestination(key), textOnly }
       )
@@ -1385,7 +1392,10 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       forwardTo: {
         get: forwardTo(false),
         initial: forwardTo(true),
-        subscribe: changed => useP2p.subscribe(changed),
+        subscribe: both(
+          changed => useP2p.subscribe(changed),
+          changed => place.account.store.subscribe(changed)
+        ),
       },
       forwarded: title => app.p2pHost.toast('Forwarded to', title),
       forward: async showSource => {

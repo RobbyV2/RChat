@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { canForward } from '../forward'
+import { draftSwitches } from '../place/features'
 import { canPin, isPinned } from '../pins'
 import { isEmpty, ruleAuthor, type Selection } from '../selection'
 import { PRIMARY } from '../selection_actions'
@@ -139,7 +140,12 @@ export const selectionActions: Action[] = [
     'forward',
     'Forward',
     Forward,
-    (p, { s }) => !p.sel.all && !s.guest && p.picked.length === 1 && canForward(p.picked[0]),
+    (p, { s }) =>
+      !p.sel.all &&
+      !s.guest &&
+      p.picked.length === 1 &&
+      canForward(p.picked[0]) &&
+      draftSwitches(s, p.scope).part('forwarding') !== null,
     ({ s }) => s.forwardSelection()
   ),
   on(

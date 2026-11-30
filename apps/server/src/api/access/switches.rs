@@ -146,6 +146,12 @@ impl Switches {
         }
     }
 
+    /// Checks a feature only when the caller supplies the optional part it controls.
+    pub fn with<F: Switch, T>(&self, part: Option<T>) -> Result<Option<(On<'_, F>, T)>, ApiError> {
+        part.map(|value| self.on::<F>().map(|on| (on, value)))
+            .transpose()
+    }
+
     /// `F` is on here, for a part a request leaves out while it is off.
     pub fn part<F: Switch>(&self) -> Option<On<'_, F>> {
         On::from_state(self.state_of(F::ITEM))

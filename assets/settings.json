@@ -830,6 +830,58 @@
         "many": "Threads in DMs"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "replies",
+      "keywords": ["quotes"],
+      "label": "Replies",
+      "line": "Quote another message when replying.",
+      "off": "Existing quotes stay visible. New messages cannot quote another message.",
+      "p2p": {
+        "parts": ["reply"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_REPLIES",
+      "subject": {
+        "many": "Replies"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "forwarding",
+      "keywords": ["copies"],
+      "label": "Forwarding",
+      "line": "Copy messages to another channel or direct message.",
+      "off": "Existing copies stay visible. Messages cannot be forwarded from or into this place.",
+      "p2p": {
+        "parts": ["fwd"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_FORWARDING",
+      "subject": {
+        "one": "Forwarding"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1480,6 +1532,24 @@
       {
         "env": "FEATURE_DM_THREADS",
         "name": "FEATURE_DM_THREADS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: quoted replies, on or off."
+      },
+      {
+        "env": "FEATURE_REPLIES",
+        "name": "FEATURE_REPLIES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: forwarding messages between conversations, on or off."
+      },
+      {
+        "env": "FEATURE_FORWARDING",
+        "name": "FEATURE_FORWARDING",
         "set": false,
         "value": "on"
       },
@@ -5180,6 +5250,22 @@
       "default": "on",
       "env": "FEATURE_DM_THREADS",
       "key": "dm_threads",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_REPLIES",
+      "key": "replies",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_FORWARDING",
+      "key": "forwarding",
       "kind": "switch",
       "public": true,
       "scope": "live"

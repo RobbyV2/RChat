@@ -116,6 +116,29 @@ const legacyEvent = async (p: Peer, room: string, body: string) => {
 const TOO_LONG = 'This message is too long to send.'
 
 describe('own events are validated before they are stored or sent', () => {
+  test('a device with replies and forwarding off keeps the copies its contact sends', async () => {
+    let off = false
+    const { a, b, room } = await pair(
+      { ownFeatureChoices: () => ({ replies: !off, forwarding: !off }) },
+      {}
+    )
+    const sender = await a.dms.room(room)
+    const root = await a.dms.send(sender, { body: 'Topic' })
+    await eventually(async () => (await bodies(b, a)).includes('Topic'), 'topic at Bob')
+    const reply = { body: 'Answer', reply: root }
+    const copy = { body: '', fwd: { name: 'Contact', ts: 1, body: 'Shared' } }
+    off = true
+    expect(await failure(a.dms.send(sender, reply))).toBe('Replies are turned off on this site')
+    expect(await failure(a.dms.send(sender, copy))).toBe('Forwarding is turned off on this site')
+    const peer = await b.dms.room(room)
+    const quoted = await b.dms.send(peer, reply)
+    const shared = await b.dms.send(peer, copy)
+    await eventually(async () => (await view(a, b)).some(m => m.id === shared), 'copy at Alice')
+    const rows = await view(a, b)
+    expect(rows.find(m => m.id === quoted)?.reply?.id).toBe(root)
+    expect(rows.find(m => m.id === shared)?.fwd?.body).toBe('Shared')
+  })
+
   test('oversized bodies, edits and forwarded names are refused locally', async () => {
     const { a, b, room } = await pair()
     const sessB = sessionOf(b, room)

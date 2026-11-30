@@ -360,6 +360,10 @@ pub struct SettingsPatch {
     threads: Option<bool>,
     /// Start threads and add replies in direct messages.
     dm_threads: Option<bool>,
+    /// Quote another message when replying.
+    replies: Option<bool>,
+    /// Copy messages to another channel or direct message.
+    forwarding: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -553,6 +557,8 @@ pub(crate) async fn patch_settings(
         custom_embeds,
         threads,
         dm_threads,
+        replies,
+        forwarding,
         registration,
         upload_expiry_max_days,
         server_creation,
@@ -719,6 +725,8 @@ pub(crate) async fn patch_settings(
         Feature::CustomEmbeds => custom_embeds,
         Feature::Threads => threads,
         Feature::DmThreads => dm_threads,
+        Feature::Replies => replies,
+        Feature::Forwarding => forwarding,
     };
     let switches = [
         ("profanity_filter", profanity_filter),

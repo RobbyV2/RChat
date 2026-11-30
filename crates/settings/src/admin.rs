@@ -447,6 +447,8 @@ pub const ROWS: &[Row] = &[
     feature(&features::CUSTOM_EMBEDS),
     feature(&features::THREADS),
     feature(&features::DM_THREADS),
+    feature(&features::REPLIES),
+    feature(&features::FORWARDING),
     row(
         &INSTANCE_NAME.setting,
         Place::Branding,

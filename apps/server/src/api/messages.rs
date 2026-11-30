@@ -98,7 +98,8 @@ pub struct SendReq {
     /// Optional id of a message to reply to inline (quoted above the new message). It must be a
     /// `user` message you can read in the same place: the same channel outside threads, the
     /// same thread (or its root) for thread replies, or the same DM. Anything else, including
-    /// ids that do not exist, gives the same `400 Cannot reply to that message`.
+    /// ids that do not exist, gives the same `400 Cannot reply to that message`. Replies
+    /// must be enabled at the destination.
     #[schema(example = 42)]
     #[serde(default)]
     pub(crate) reply_to: Option<i64>,
@@ -111,8 +112,9 @@ pub struct SendReq {
     /// text, its server-hosted attachment (unless removed, expired, uploads are off, or 50
     /// messages already carry that file; P2P attachments are not forwarded) and its link
     /// previews. `forward` names the original author and time. `content`, the attachment fields
-    /// and `reply_to` are then ignored. It must be a `user` message you can read. All else, also unknown ids, gives the same
-    /// `400 Cannot forward that message`. Forwards never ping anyone.
+    /// and `reply_to` are then ignored. It must be a `user` message you can read. Unknown and
+    /// unreadable sources both give `400 Cannot forward that message`. Forwarding must be
+    /// enabled at both the source and the destination. Forwards never ping anyone.
     #[schema(example = 42)]
     #[serde(default)]
     pub(crate) forward_of: Option<i64>,
@@ -1370,10 +1372,10 @@ async fn quoted(
     db: &Db,
     user: &User,
     place: Place,
-    reply_to: Option<i64>,
+    reply_to: Option<(On<'_, fs::Replies>, i64)>,
     mention: bool,
 ) -> Result<Option<Quoted>, ApiError> {
-    let Some(id) = reply_to else {
+    let Some((_on, id)) = reply_to else {
         return Ok(None);
     };
     let target = allowed(resolve_message(db, id, Some(user), &Proof::none()).await)?
@@ -1775,18 +1777,20 @@ async fn default_origin(
 
 /// Checks and reads `id` for a forward into `dest` (the destination's server, `None` for a
 /// DM). The sender must be able to read it through the access gate and it must be a `user`
-/// message with something left to forward. Every refusal is the same 400, so it tells nothing
-/// about messages the sender cannot read. `show_source` names nothing, or what `shown_source`
+/// message with something left to forward. Inaccessible and missing sources give the same 400.
+/// A readable source must allow forwarding when the copy is made. `show_source` names nothing, or what `shown_source`
 /// allows wherever the copy goes; otherwise, and for staff reads, the default naming applies.
 async fn forwarded(
     db: &Db,
     user: &User,
-    id: i64,
+    (_destination, id): (On<'_, fs::Forwarding>, i64),
     dest: Option<&str>,
     show_source: Option<bool>,
+    settings: &Settings,
 ) -> Result<Forwarded, ApiError> {
     let source = allowed(resolve_message(db, id, Some(user), &Proof::none()).await)?
         .ok_or_else(cannot_forward)?;
+    source.switches(settings).on::<fs::Forwarding>()?;
     let origin = match (source.channel(), source.scope().dm_id()) {
         (Some(channel), _) => {
             let same = dest == Some(channel.server().name());
@@ -2172,9 +2176,17 @@ async fn deliver(
     };
     let lacks = |bits| rights.is_some_and(|held| !held.holds(bits));
     let plain = lacks(held::EMBED) || switches.part::<fs::AssetPreviews>().is_none();
-    let (message, quote, previews) = match req.forward_of {
+    let (message, quote, previews) = match switches.with::<fs::Forwarding, _>(req.forward_of)? {
         Some(source) => {
-            let fwd = forwarded(db, user, source, server.as_deref(), req.show_source).await?;
+            let fwd = forwarded(
+                db,
+                user,
+                source,
+                server.as_deref(),
+                req.show_source,
+                settings,
+            )
+            .await?;
             if fwd.media.is_some() {
                 switches.on::<fs::Attachments>()?;
             }
@@ -2208,7 +2220,8 @@ async fn deliver(
                     "CreatePolls",
                 ));
             }
-            let quote = quoted(db, user, place, req.reply_to, req.mention_reply).await?;
+            let reply = switches.with::<fs::Replies, _>(req.reply_to)?;
+            let quote = quoted(db, user, place, reply, req.mention_reply).await?;
             let groups = match (&scope, place) {
                 (PingScope::Channel(channel), Place::Channel(_)) => {
                     let roles_max = state.limits.message_role_mentions_max;
@@ -2338,7 +2351,7 @@ pub(crate) async fn check_reply(
     db: &Db,
     user: &User,
     to: SendTo,
-    reply_to: Option<i64>,
+    reply_to: Option<(On<'_, fs::Replies>, i64)>,
 ) -> Result<(), ApiError> {
     let place = match to {
         SendTo::Channel(id) => Place::Channel(id),
@@ -2764,7 +2777,8 @@ async fn read_channel_page(
 /// `GET /api/v1/unreads` and sent as a `ping` event. `reply_to` quotes a top-level message of the
 /// channel. With `mention_reply` (default), its author gets one `reply` ping instead. With
 /// `forward_of`, the message is a copy of a message you can read (see `SendReq`). Forwards never
-/// ping. General rate-limit bucket.
+/// ping. Quotes require Replies at the destination. Copies require Forwarding at both the
+/// source and the destination. General rate-limit bucket.
 #[utoipa::path(post, path = "/api/v1/channels/{id}/messages", tag = "Messages", params(("id" = i64, Path, description = "Channel id")), request_body = SendReq, responses((status = 200, description = "The posted message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "Blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), voice channel, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not a member of the channel's server, no permission to send in the channel (or to attach files, create polls or start a thread there, for a message that does), or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the channel's server (`Files are turned off in this server`, reason `off_server`, control `attachments`)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such channel, a channel you cannot see, or one in a server you have no access to (password-protected without access, or banned); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_channel_message(
     State(state): State<AppState>,
@@ -2833,7 +2847,8 @@ pub(crate) async fn thread_messages(
 /// `GET /api/v1/unreads` and sent as a `ping` event. `reply_to` can quote the root or another
 /// reply of the thread. With `mention_reply` (default), its author gets a `reply` ping instead of
 /// a mention ping. With `forward_of`, the reply is a copy of a message you can read (see
-/// `SendReq`) and pings nobody. General rate-limit bucket.
+/// `SendReq`) and pings nobody. Quotes require Replies at the destination. Forwarded copies
+/// require Forwarding at both their source and their destination. General rate-limit bucket.
 #[utoipa::path(post, path = "/api/v1/messages/{id}/thread", tag = "Threads", params(("id" = i64, Path, description = "Id of the thread's root message")), request_body = SendReq, responses((status = 200, description = "The posted thread reply; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "The root is itself a reply, a call log or a notice (`Threads only start on top-level messages`), blocked by the profanity filter (text or the file name of a server upload; P2P file names are never checked), text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Threads are turned off in the server or channel, or Not a member of the server, no permission to send in the channel, or `media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or files are turned off in the server (`Files are turned off in this server`, reason `off_server`, control `attachments`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "Threads are turned off on this site or in DMs (reason `off_site`), or `Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Slow mode: the channel has `slowmode_seconds` and you posted in it (including thread replies) less than that long ago; JSON `Slow mode: wait Ns`. Or too many requests in the general bucket (`Too Many Requests! Wait for Ns`). Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_thread_message(
     State(state): State<AppState>,
@@ -2882,7 +2897,9 @@ pub(crate) async fn dm_messages(
 /// follows once previews are fetched. `@username` of the other participant pings them (`ping`
 /// event). `reply_to` may quote a message of the same conversation; with `mention_reply`
 /// (default) its author gets a `reply` ping instead. With `forward_of` the message is a copy
-/// of a message you can read (see `SendReq`) and pings nobody. General rate-limit bucket.
+/// of a message you can read (see `SendReq`) and pings nobody. Quotes require Replies at the
+/// destination. Copies require Forwarding at both the source and the destination. General
+/// rate-limit bucket.
 #[utoipa::path(post, path = "/api/v1/dms/{id}/messages", tag = "Direct messages", params(("id" = i64, Path, description = "DM conversation id")), request_body = SendReq, responses((status = 200, description = "The posted DM message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such DM, you are not a participant, or a participant's account is being deleted; identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket. Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn send_dm_message(
     State(state): State<AppState>,

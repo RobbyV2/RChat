@@ -699,6 +699,10 @@ describe('selection store', () => {
     ])
     st().toggleSelect('c1', general[1])
     expect(selectionActions(st()).map(a => a.id)).toContain('forward')
+    const settings = st().settings
+    useStore.setState({ settings: { ...settings, forwarding: false } })
+    expect(selectionActions(st()).map(a => a.id)).not.toContain('forward')
+    useStore.setState({ settings })
   })
 
   test('the selection menu, the bar and its More menu come from the registry', async () => {

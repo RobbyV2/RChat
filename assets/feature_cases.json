@@ -180,5 +180,33 @@
       "threads": "off site switch",
       "dm_threads": "off site parent"
     }
+  },
+  {
+    "name": "replies and forwarding follow their own switches",
+    "site": {},
+    "server": {
+      "replies": false
+    },
+    "channel": {
+      "forwarding": false
+    },
+    "want": {
+      "replies": "off server switch",
+      "forwarding": "off channel switch"
+    }
+  },
+  {
+    "name": "the site can turn off DM replies and forwarding independently of threads",
+    "site": {
+      "replies": false,
+      "forwarding": false
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "replies": "off site switch",
+      "forwarding": "off site switch",
+      "dm_threads": "on"
+    }
   }
 ]

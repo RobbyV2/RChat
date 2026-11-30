@@ -46,6 +46,8 @@ export const FEATURE_KEYS = [
   "custom_embeds",
   "threads",
   "dm_threads",
+  "replies",
+  "forwarding",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -94,6 +96,8 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   custom_embeds: true,
   threads: true,
   dm_threads: true,
+  replies: true,
+  forwarding: true,
 }
 
 export const PLACE_GROUPS = [
@@ -901,6 +905,44 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     place: null,
     keywords: ["discussion", "replies"],
     p2p: "own_app",
+    p2pSite: true,
+  },
+  {
+    key: "replies",
+    label: "Replies",
+    subject: "Replies",
+    many: true,
+    line: "Quote another message when replying.",
+    off: "Existing quotes stay visible. New messages cannot quote another message.",
+    site: "FEATURE_REPLIES",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["quotes"],
+    p2p: ["reply"],
+    p2pSite: true,
+  },
+  {
+    key: "forwarding",
+    label: "Forwarding",
+    subject: "Forwarding",
+    many: false,
+    line: "Copy messages to another channel or direct message.",
+    off: "Existing copies stay visible. Messages cannot be forwarded from or into this place.",
+    site: "FEATURE_FORWARDING",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["copies"],
+    p2p: ["fwd"],
     p2pSite: true,
   },
 ]

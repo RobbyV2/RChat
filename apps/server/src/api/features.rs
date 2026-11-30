@@ -37,10 +37,12 @@ pub enum Feature {
     CustomEmbeds,
     Threads,
     DmThreads,
+    Replies,
+    Forwarding,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 31] = [
+    pub const ALL: [Feature; 33] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -72,6 +74,8 @@ impl Feature {
         Feature::CustomEmbeds,
         Feature::Threads,
         Feature::DmThreads,
+        Feature::Replies,
+        Feature::Forwarding,
     ];
 
     /// Its feature switch in the registry.
@@ -108,6 +112,8 @@ impl Feature {
             Feature::CustomEmbeds => &fs::CUSTOM_EMBEDS,
             Feature::Threads => &fs::THREADS,
             Feature::DmThreads => &fs::DM_THREADS,
+            Feature::Replies => &fs::REPLIES,
+            Feature::Forwarding => &fs::FORWARDING,
         }
     }
 

@@ -291,7 +291,13 @@ fn older_settings_frames_keep_existing_features_enabled() {
     let mut frame: Value =
         serde_json::from_str(vectors["settings_changed"]["bus"].as_str().expect("bus"))
             .expect("settings");
-    let keys = ["custom_embeds", "threads", "dm_threads"];
+    let keys = [
+        "custom_embeds",
+        "threads",
+        "dm_threads",
+        "replies",
+        "forwarding",
+    ];
     for key in keys {
         frame["settings"]
             .as_object_mut()

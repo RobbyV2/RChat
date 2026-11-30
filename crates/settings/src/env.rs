@@ -295,6 +295,10 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FEATURE_THREADS.setting, "on"),
         n("# Admin page: allow threads in direct messages while threads are on, on or off."),
         shown(&FEATURE_DM_THREADS.setting, "on"),
+        n("# Admin page: quoted replies, on or off."),
+        shown(&FEATURE_REPLIES.setting, "on"),
+        n("# Admin page: forwarding messages between conversations, on or off."),
+        shown(&FEATURE_FORWARDING.setting, "on"),
         n(
             "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none.",
         ),

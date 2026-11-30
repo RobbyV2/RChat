@@ -59,6 +59,8 @@ export interface SiteSettings {
   custom_embeds: boolean
   threads: boolean
   dm_threads: boolean
+  replies: boolean
+  forwarding: boolean
   registration: Registration
   // Days; 0 or absent: no cap.
   upload_expiry_max_days?: number

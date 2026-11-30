@@ -4,6 +4,7 @@ import type { AccountSession } from '../client/session'
 // Messages and DMs: the loaded windows with their tails and heads, live appends, quotes and
 // edits, pins, link cards, the outbox, embeds, P2P availability and the DM list.
 
+import { draftSwitches } from '../place/features'
 import { destinationChannel, textOnlyDestination } from '../channel_content'
 
 import { type PageOpts, type SearchParams, type SendOpts } from '../api'
@@ -21,6 +22,7 @@ import {
   locatedQuote,
   quoteSource,
   sourceAccess,
+  sourceForwards,
   sourceServer,
 } from '../forward_viewing'
 import { locateOnce, locatedNow } from '../forward_locate'
@@ -1726,7 +1728,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     startReply: (key, m) => {
       const username = get().me?.username
-      if (!username && !get().guest) return
+      if ((!username && !get().guest) || !draftSwitches(get(), key).part('replies')) return
       const mention = !!username && replyMentionSetting.read(home, username)
       set(s => ({
         replying: { ...s.replying, [key]: { message: m, mention } },
@@ -1744,6 +1746,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const stage = (quoted?: ForwardClip['source']) => {
         if (
           get().me?.username !== me.username ||
+          !sourceForwards(get(), clip.source, acct) ||
           sourceAccess(get(), clip.source, undefined, acct) === 'hidden' ||
           (quoted && sourceAccess(get(), quoted, undefined, acct) !== 'open')
         )
@@ -1833,6 +1836,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         guest ||
         !clip ||
         !clipAllowed(get(), clip, acct) ||
+        !draftSwitches(get(), key).part('forwarding') ||
         (textOnlyDestination(get(), key) && !clip.p2p && (clip.has_media || clip.has_poll)) ||
         forwardPending(get().outbox[key], clip.id)
       )

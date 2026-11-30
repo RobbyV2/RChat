@@ -1046,10 +1046,13 @@ async fn hook_quote(
     db: &Db,
     channel: i64,
     place: Place,
-    reply_to: Option<i64>,
+    reply_to: Option<(
+        crate::api::access::switches::On<'_, rchat_settings::features::Replies>,
+        i64,
+    )>,
     mention: bool,
 ) -> Result<Option<Quoted>, ApiError> {
-    let Some(id) = reply_to else {
+    let Some((_on, id)) = reply_to else {
         return Ok(None);
     };
     let sql = format!(
@@ -1279,7 +1282,8 @@ async fn post(
     channel.slowmode_for(db, &author_key(hook.id)).await?;
     let mentions = allowed_mentions.clone();
     let replied_ping = mentions.as_ref().is_none_or(|m| m.replied_user);
-    let quote = hook_quote(db, hook.channel_id, place, reply_to, replied_ping).await?;
+    let reply = switches.with::<rchat_settings::features::Replies, _>(reply_to)?;
+    let quote = hook_quote(db, hook.channel_id, place, reply, replied_ping).await?;
     let user = poster(hook, &name, kind, color.clone());
     let groups = match (place, &mentions) {
         (Place::Channel(_), Some(m)) => {
@@ -1464,7 +1468,8 @@ async fn post(
 /// together get one more budget of the same size, each file for at most 24 hours like any
 /// upload. The same rules as a
 /// user's message apply: length limit, profanity filter, slow mode (per webhook, no exemption),
-/// attachment switches, and reply and thread placement inside its channel. The webhook can
+/// attachment switches, and reply and thread placement inside its channel. Quoting a message
+/// requires Replies to be enabled in that channel. The webhook can
 /// always send in its own channel and nowhere else; timeouts and blocks do not apply to it.
 /// `@username` mentions ping as usual unless `allowed_mentions` narrows them; `@everyone`,
 /// `@here` and roles ping only when `allowed_mentions` asks and the webhook's creator had
@@ -4479,6 +4484,23 @@ mod tests {
         .expect("thread");
         assert_eq!(thread.thread_root_id, Some(posted.id));
         assert!(thread.reply_to.is_some());
+        exec(db, &format!("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES({cid}, 'rchat', 'replies', 0)")).await;
+        HOOK_PACE.forget_prefix(&format!("{}\n", crate::db::pool_key(db)));
+        let closed = run(
+            &state,
+            &id,
+            &made.token,
+            json!({"content":"later","reply_to":posted.id}),
+        )
+        .await;
+        assert_eq!(
+            code(closed),
+            (
+                StatusCode::FORBIDDEN,
+                "Replies are turned off in this channel".into()
+            )
+        );
+
         exec(db, &format!("INSERT INTO channel_features(channel_id, server, feature, enabled) VALUES({}, 'rchat', 'threads', 0)", posted.channel_id.expect("channel"))).await;
         HOOK_PACE.forget_prefix(&format!("{}\n", crate::db::pool_key(db)));
         let off = run(

@@ -186,7 +186,8 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
         const switches = roomSwitches(room, scope.owner.store.getState().settings, target.ch)
         const off =
           (target.ch && offHere(switches, 'scheduled_messages')) ||
-          (target.thread && offHere(switches, target.ch ? 'threads' : 'dm_threads'))
+          (target.thread && offHere(switches, target.ch ? 'threads' : 'dm_threads')) ||
+          (m.reply && offHere(switches, 'replies'))
         if (off) return off
       }
       const { draft = m.body, ...row } = m

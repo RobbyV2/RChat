@@ -134,6 +134,41 @@ afterEach(() => {
 })
 
 describe('sending a forward', () => {
+  test('a copied forward rechecks the source and destination before sending', async () => {
+    const server = st().servers.s
+    const original = server.channels[0]
+    const other = { ...original, id: 78, name: 'next' }
+    const switches = (sourceOn: boolean, destinationOn: boolean) =>
+      useStore.setState({
+        servers: {
+          s: {
+            ...server,
+            channels: [
+              { ...original, features: [{ key: 'forwarding', on: sourceOn }] },
+              { ...other, features: [{ key: 'forwarding', on: destinationOn }] },
+            ],
+          },
+        },
+      })
+    switches(true, true)
+    st().copyForward(source)
+    expect(st().forwardClip?.id).toBe(source.id)
+    for (const [from, to] of [
+      [false, true],
+      [true, false],
+    ]) {
+      switches(from, to)
+      st().sendForward('c78')
+      await tick()
+      expect(posts).toEqual([])
+      expect(st().forwardClip?.id).toBe(source.id)
+    }
+    switches(false, true)
+    st().clearForward()
+    st().copyForward(source)
+    expect(st().forwardClip).toBeNull()
+  })
+
   test('posts only forward_of, then clears the clipboard and toasts', async () => {
     st().copyForward(source)
     st().sendForward('c77')

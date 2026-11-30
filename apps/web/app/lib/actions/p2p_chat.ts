@@ -27,7 +27,7 @@ import { P2pRoom } from '../place/place'
 import { fmtSize } from '../bytes'
 import { P2P_IP_HINT, ROUTE_LABEL } from '../call_choice'
 import type { AccountSession } from '../client/session'
-import { sourceAccess } from '../forward_viewing'
+import { sourceAccess, sourceForwards } from '../forward_viewing'
 import {
   forwardSourceDefault,
   fwdSource,
@@ -122,7 +122,9 @@ export const peerChat = identityActions(identity => {
   ) => {
     const source = sourceOf(draftKey)
     const allowed = () =>
-      ownsSource(acct) && sourceAccess(acct.store.getState(), source, undefined, acct) === 'open'
+      ownsSource(acct) &&
+      sourceForwards(acct.store.getState(), source, acct) &&
+      sourceAccess(acct.store.getState(), source, undefined, acct) === 'open'
     if (!allowed()) return
     const target = await identity().p2pDm.ensureRoom(ik)
     if (!target || !allowed()) return

@@ -171,14 +171,16 @@ const controls = {
         ? { scope: sel.scope, ids: [...sel.ids], all: sel.all, ranging: sel.ranging }
         : null
     }),
-  channelThreads(on: boolean) {
+  channelFeatures(choices: Record<string, boolean>) {
     const server = owner.store.getState().servers.garden
     owner.store.setState({
       servers: {
         garden: {
           ...server,
           channels: server.channels.map(channel =>
-            channel.id === 1 ? { ...channel, features: [{ key: 'threads', on }] } : channel
+            channel.id === 1
+              ? { ...channel, features: Object.entries(choices).map(([key, on]) => ({ key, on })) }
+              : channel
           ),
         },
       },

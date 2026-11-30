@@ -1245,7 +1245,7 @@ export class Dms {
     return (await this.room(room.id)).id
   }
 
-  private allowFeature(key: 'custom_embeds' | 'dm_threads') {
+  private allowFeature(key: 'custom_embeds' | 'dm_threads' | 'replies' | 'forwarding') {
     const site = this.deps.ownFeatureChoices?.() ?? {}
     const decision = Switches.of({ site, server: null, channel: null, textOnly: false }).on(key)
     if (isOff(decision)) throw new DmError(offText(decision.key, decision.at))
@@ -1273,10 +1273,15 @@ export class Dms {
       this.allowFeature('dm_threads')
       content.thread = msg.thread
     }
-    if (msg.reply) content.reply = msg.reply
+    if (msg.reply) {
+      this.allowFeature('replies')
+      content.reply = msg.reply
+    }
     if (msg.att?.length) content.att = msg.att
-    if (msg.fwd) content.fwd = msg.fwd
-    else {
+    if (msg.fwd) {
+      this.allowFeature('forwarding')
+      content.fwd = msg.fwd
+    } else {
       if (msg.emb?.length) {
         this.allowFeature('custom_embeds')
         content.emb = msg.emb

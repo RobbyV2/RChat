@@ -64,6 +64,8 @@ export const ADMIN_ROWS: AdminRow[] = [
   { key: "custom_embeds", env: "FEATURE_CUSTOM_EMBEDS", group: "Messages and files", kind: "switch", label: "Custom embeds", line: "Attach cards with text and links to messages.", keywords: ["cards", "webhooks"], off: "Members and webhooks cannot post new cards. Existing cards stay." },
   { key: "threads", env: "FEATURE_THREADS", group: "Messages and files", kind: "switch", label: "Threads", line: "Start discussions alongside a message.", keywords: ["discussion", "replies"], off: "Existing threads can be read. Nobody can start one or add replies." },
   { key: "dm_threads", env: "FEATURE_DM_THREADS", group: "Messages and files", under: "threads", kind: "switch", label: "Threads in DMs", line: "Start threads and add replies in direct messages.", keywords: ["discussion", "replies"], off: "Existing threads in direct messages can be read." },
+  { key: "replies", env: "FEATURE_REPLIES", group: "Messages and files", kind: "switch", label: "Replies", line: "Quote another message when replying.", keywords: ["quotes"], off: "Existing quotes stay visible. New messages cannot quote another message." },
+  { key: "forwarding", env: "FEATURE_FORWARDING", group: "Messages and files", kind: "switch", label: "Forwarding", line: "Copy messages to another channel or direct message.", keywords: ["copies"], off: "Existing copies stay visible. Messages cannot be forwarded from or into this place." },
 ]
 
 export const BRAND_ROWS: BrandRow[] = [
@@ -257,6 +259,8 @@ export const CONTROL_KINDS: Record<string, string> = {
   animated_profile_pictures: "switch",
   threads: "switch",
   dm_threads: "switch",
+  replies: "switch",
+  forwarding: "switch",
   custom_embeds: "switch",
   gifs: "switch",
   docs: "switch",

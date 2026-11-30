@@ -1749,6 +1749,12 @@ pub struct Settings {
     /// Whether threads are writable in direct messages while threads are enabled on the site.
     #[serde(default = "yes")]
     pub dm_threads: bool,
+    /// Quote another message when replying.
+    #[serde(default = "yes")]
+    pub replies: bool,
+    /// Copy messages to another channel or direct message.
+    #[serde(default = "yes")]
+    pub forwarding: bool,
     /// Who may create an account with a password: `open`, `sso` (only through single
     /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
     /// `password_login` is on.
@@ -1957,6 +1963,8 @@ impl Settings {
         custom_embeds: false,
         threads: false,
         dm_threads: false,
+        replies: false,
+        forwarding: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         server_creation: ServerCreation::Nobody,
@@ -2049,6 +2057,8 @@ impl Settings {
             custom_embeds: feature(Feature::CustomEmbeds),
             threads: feature(Feature::Threads),
             dm_threads: feature(Feature::DmThreads),
+            replies: feature(Feature::Replies),
+            forwarding: feature(Feature::Forwarding),
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
@@ -2153,6 +2163,8 @@ impl Settings {
             custom_embeds,
             threads,
             dm_threads,
+            replies,
+            forwarding,
             registration: _,
             upload_expiry_max_days: _,
             server_creation: _,
@@ -2207,6 +2219,8 @@ impl Settings {
             "custom_embeds" => custom_embeds,
             "threads" => threads,
             "dm_threads" => dm_threads,
+            "replies" => replies,
+            "forwarding" => forwarding,
             "server_search" => server_search,
             "friend_requests" => friend_requests,
             "public_reading" => public_reading,

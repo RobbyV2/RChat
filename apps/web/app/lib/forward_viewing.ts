@@ -1,3 +1,4 @@
+import { hostedSwitches, roomSwitches } from './place/features'
 import { locatedNow, type Located } from './forward_locate'
 import {
   hostedSourceNames,
@@ -93,7 +94,32 @@ export const sourceAccess = (
   return target ? (account.viewing.canView(target) ? 'open' : 'hidden') : 'unknown'
 }
 
+// Whether the place this copy comes from currently allows it to be forwarded.
+export const sourceForwards = (
+  s: RChatState,
+  source: ForwardSource | undefined,
+  account: AccountSession
+) => {
+  if (source?.kind === 'p2p') {
+    const peer = account.identities.get(source.identity)
+    return (
+      peer?.isCurrent() === true &&
+      roomSwitches(peer.useP2p.getState().servers[source.room], s.settings, source.ch).part(
+        'forwarding'
+      ) !== null
+    )
+  }
+  if (source?.kind === 'channel')
+    return (
+      hostedSwitches(s, sourceServer(s, source.id) ?? source.server ?? null, source.id).part(
+        'forwarding'
+      ) !== null
+    )
+  return hostedSwitches(s, null).part('forwarding') !== null
+}
+
 export const clipAllowed = (s: RChatState, clip: ForwardClip, account: AccountSession) =>
+  sourceForwards(s, clip.source, account) &&
   sourceAccess(s, clip.source, undefined, account) === 'open' &&
   (!clip.quoted || sourceAccess(s, clip.quoted, undefined, account) === 'open')
 

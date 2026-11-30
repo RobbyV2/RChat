@@ -171,9 +171,30 @@ describe('features: a room keeps its feature choices in a register', () => {
     expect(offPart('msg', inThread, roomSwitches({}, { threads: false }, {}))?.key).toBe('threads')
   })
 
+  test('replies and forwarded copies follow the channel at their signed time', () => {
+    const w = world()
+    const root = w.content('O1', 'msg', { ch: 'c0', body: 'topic' })
+    const quoted = { ch: 'c0', reply: root.id, body: 'answer' }
+    const copied = { ch: 'c0', fwd: { name: 'Other', ts: 1, body: 'copy' } }
+    const originals = [quoted, copied].map(row => w.content('O1', 'msg', row))
+    w.ok('O1', 'chfeatures', { ch: 'c0', sw: { replies: false, forwarding: false } })
+    const stopped = [quoted, copied].map(row => w.content('O1', 'msg', row))
+    const plain = w.content('O1', 'msg', { ch: 'c0', body: 'another' })
+    const frames = [root, ...originals, ...stopped, plain].map(trimContent).map(trimContent)
+    const view = new ContentView(w.ref.acl, frames)
+    expect(frames.map(row => view.hidden(row))).toEqual([
+      null,
+      null,
+      null,
+      { why: 'off', key: 'replies' },
+      { why: 'off', key: 'forwarding' },
+      null,
+    ])
+  })
+
   test('an own send with files is refused while they are off', () => {
     expect(partsOf('msg', { att: [FILE] })).toEqual(['att'])
-    expect(partsOf('msg', { fwd: { att: [FILE] } })).toEqual(['att'])
+    expect(partsOf('msg', { fwd: { att: [FILE] } })).toEqual(['fwd', 'att'])
     expect(partsOf('msg', { att: [] })).toEqual([])
     expect(offPart('msg', { att: [FILE] }, roomSwitches({ attachments: false }))).toEqual({
       on: false,

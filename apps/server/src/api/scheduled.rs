@@ -946,7 +946,8 @@ pub(crate) async fn list(
 /// the same validation, profanity filter and Embed links permission as an immediate message. The
 /// place is checked as for sending (membership, the channel's Send messages permission and, for
 /// the first reply of a thread, Start threads; timeouts; a DM's participants and blocks), but
-/// slow mode only applies when it is sent. In channels and threads the profanity filter checks
+/// slow mode only applies when it is sent. A quote requires Replies at the destination when
+/// scheduled and when sent. In channels and threads the profanity filter checks
 /// the text when it is on. At its time everything is checked again as you: a message that may
 /// not be sent then fails with a reason, and one held by slow mode or the message rate waits up
 /// to an hour past its time. Requires a bearer token. Emits `scheduled_updated` to your own
@@ -1005,7 +1006,14 @@ pub(crate) async fn create_at(
     };
     let spot = gate(db, user, to, &settings, !embeds.is_empty()).await?;
     let cards = Cards::member(embeds, spot.rights.as_ref(), &settings, &spot.switches)?;
-    check_reply(db, user, spot.to, reply_to).await?;
+    check_reply(
+        db,
+        user,
+        spot.to,
+        spot.switches
+            .with::<rchat_settings::features::Replies, _>(reply_to)?,
+    )
+    .await?;
     if spot.channel_id.is_some() {
         check_profanity(db, ProfanityTarget::Messages, &content).await?;
     }

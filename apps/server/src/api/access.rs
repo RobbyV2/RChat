@@ -2997,6 +2997,14 @@ impl ResolvedMessage {
         self.channel.as_ref()
     }
 
+    /// The feature switches where the viewer can read this message, including its parent channel's choices for a thread.
+    pub(crate) fn switches(&self, settings: &crate::api::Settings) -> switches::Switches {
+        self.channel().map_or_else(
+            || switches::Switches::site(settings),
+            |ch| ch.switches(settings),
+        )
+    }
+
     /// A thread root of a channel: a top-level `user` or `poll` message there.
     pub fn thread_channel(&self) -> Result<&ResolvedChannel, ApiError> {
         match self.thread_home()? {

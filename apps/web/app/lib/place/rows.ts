@@ -27,6 +27,7 @@ import { defineFeature, featureAt, isUnsupported } from './feature'
 import { built, type Live } from './live'
 import { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
+import type { Switches } from '../features/switches'
 import { hostedSwitches, roomSwitches } from './features'
 
 // What the row of one message may do and how it stands, whichever place lists it.
@@ -133,12 +134,20 @@ const hostedPins = (
   can: ChannelCan
 ) => signed && !thread && (inDm || (member && can.pin && can.send))
 
+// The switches shared by all rows of a message list.
+const rowFeatures = (switches: Switches, dm: boolean) => ({
+  thread: switches.part(dm ? 'dm_threads' : 'threads') !== null,
+  reply: switches.part('replies') !== null,
+  forward: switches.part('forwarding') !== null,
+})
+type RowFeatures = ReturnType<typeof rowFeatures>
+
 // Where a hosted message is listed, and what the reader holds there.
 interface HostedWhere {
   server: string | null
   channel: number | null
   inDm: boolean
-  threadOn: boolean
+  features: RowFeatures
   // The list is a thread; `rootId` heads it.
   thread: boolean
   rootId: number | null
@@ -164,14 +173,14 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     server,
     mentioned: mentionsMe(m, me?.username) || (!thread && groupMentionsMe(s, m)),
     canEdit: canWrite && ownEditable(m, me?.username),
-    canReply: access.quote && canQuote(m),
-    canForward: signed && canForward(m),
+    canReply: w.features.reply && access.quote && canQuote(m),
+    canForward: w.features.forward && signed && canForward(m),
     thread:
       !thread &&
       canQuote(m) &&
       access.thread &&
-      (m.reply_count > 0 || (w.threadOn && (!member || can.threads)))
-        ? w.threadOn
+      (m.reply_count > 0 || (w.features.thread && (!member || can.threads)))
+        ? w.features.thread
           ? 'Reply in thread'
           : 'View thread'
         : null,
@@ -205,8 +214,7 @@ export const messageFlags = (
     {
       server,
       channel: m.channel_id,
-      threadOn:
-        hostedSwitches(s, server, m.channel_id).part(inDm ? 'dm_threads' : 'threads') !== null,
+      features: rowFeatures(hostedSwitches(s, server, m.channel_id), inDm),
       inDm,
       thread,
       rootId: thread ? Number(list.slice(1)) : null,
@@ -286,8 +294,7 @@ const hosted = (account: AccountSession): Rows =>
           const where: HostedWhere = {
             server,
             channel,
-            threadOn:
-              hostedSwitches(s, server, channel).part(inDm ? 'dm_threads' : 'threads') !== null,
+            features: rowFeatures(hostedSwitches(s, server, channel), inDm),
             inDm,
             thread,
             rootId,
@@ -334,7 +341,7 @@ export interface PeerWhere {
   // A room's list (its moderators delete, its channel says who pins); else a conversation's.
   room: boolean
   mayModerate?: (author: string) => boolean
-  threadOn: boolean
+  features: RowFeatures
   thread: boolean
   sentTip?: string
 }
@@ -369,9 +376,9 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
       !mine &&
       ((me !== null && p.mentions.includes(me)) || p.reply?.sender === me || p.everyone === true),
     canEdit: can.edit,
-    canReply: can.reply,
-    canForward: can.forward,
-    thread: w.thread ? null : threadAct(p, write && held.threads && w.threadOn),
+    canReply: w.features.reply && can.reply,
+    canForward: w.features.forward && can.forward,
+    thread: w.thread ? null : threadAct(p, write && held.threads && w.features.thread),
     chip: !w.thread && !p.archived,
     canDelete: act && !at.root && (mine || (w.room && held.manage && !at.timedOut)),
     canTrim: act && (mine || (held.manage && !at.timedOut && w.mayModerate?.(p.sender) === true)),
@@ -427,9 +434,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             place.kind === 'p2pDm' ? s.contacts.find(c => c.ik === peerIk) : undefined,
             place.kind === 'p2pDm' && list === 'main' && s.rooms[room]?.peerFull === true,
             maskOf(site),
-            roomSwitches(place.kind === 'p2pDm' ? null : v, site.settings, ch).part(
-              place.kind === 'p2pDm' ? 'dm_threads' : 'threads'
-            ) !== null,
+            roomSwitches(place.kind === 'p2pDm' ? null : v, site.settings, ch),
             initial && shown.initial ? shown.initial() : shown.get(),
           ] as const
         },
@@ -444,7 +449,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
           contact,
           peerFull,
           masked,
-          threadOn,
+          switches,
           rows,
         ]): RowsState => {
           const held = mask === null ? CAN_ALL : canOf(mask)
@@ -468,7 +473,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             acts,
             held,
             room: place.kind === 'p2pRoom',
-            threadOn,
+            features: rowFeatures(switches, place.kind === 'p2pDm'),
             thread: list === 'thread',
             sentTip,
           }

@@ -130,7 +130,8 @@ pub(crate) async fn status(
 /// Private servers also require their live X-Guest-Grant. Guest replies never notify anyone.
 /// Guests hold what everyone holds in the channel: the first reply of a thread needs Start
 /// threads, and without Embed links the message gets no link previews. A thread reply also
-/// requires threads to be enabled in the channel.
+/// requires threads to be enabled in the channel. Quoting a message requires Replies to be
+/// enabled there.
 #[utoipa::path(post, path = "/api/v1/channels/{id}/guest-messages", operation_id = "guest_chat_post", tag = "Messages", params(("id" = i64, Path, description = "Text channel id")), request_body = GuestText, responses((status = 200, description = "Message sent", body = Posted), (status = 400, description = "Invalid text or reply"), (status = 401, description = "Guest session expired"), (status = 403, description = "Guest posting paused, or threads turned off in the server or channel"), (status = 404, description = "Channel unavailable, or the first reply of a thread where everyone may not start threads"), (status = 429, description = "Slow mode, the message rate of the client address (`Sending too fast, try again in a moment`, with `Retry-After`) or request limit")))]
 pub(crate) async fn post(
     State(state): State<AppState>,
@@ -161,16 +162,15 @@ pub(crate) async fn post(
         return Err(ApiError::invalid("Message is empty", "content"));
     }
     check_profanity(db, ProfanityTarget::Messages, &content).await?;
+    let switches = channel.switches(&settings);
     if let Some(root) = thread_root_id {
         let root = resolve_message(db, root, None, &proof).await?;
         if root.thread_channel()?.id() != id {
             return Err(not_found());
         }
-        channel
-            .switches(&settings)
-            .on::<rchat_settings::features::Threads>()?;
+        switches.on::<rchat_settings::features::Threads>()?;
     }
-    if let Some(target) = reply_to {
+    if let Some((_on, target)) = switches.with::<rchat_settings::features::Replies, _>(reply_to)? {
         let message = super::allowed(resolve_message(db, target, None, &proof).await)?
             .ok_or_else(cannot_reply)?;
         let at = message.scope();
@@ -294,7 +294,13 @@ impl Stored<'_> {
         let view = overwrite_sql(masks::VIEW, None);
         let send = overwrite_sql(masks::SEND, None);
         let threads = overwrite_sql(held::THREADS, None);
-        let threads_on = "NOT EXISTS(SELECT 1 FROM settings WHERE key='threads' AND value='0') AND NOT EXISTS(SELECT 1 FROM server_features WHERE server=s.name AND feature='threads' AND enabled=0) AND NOT EXISTS(SELECT 1 FROM channel_features WHERE channel_id=c.id AND feature='threads' AND enabled=0)";
+        let feature_on = |key: &'static str| {
+            format!(
+                "NOT EXISTS(SELECT 1 FROM settings WHERE key='{key}' AND value='0') AND NOT EXISTS(SELECT 1 FROM server_features WHERE server=s.name AND feature='{key}' AND enabled=0) AND NOT EXISTS(SELECT 1 FROM channel_features WHERE channel_id=c.id AND feature='{key}' AND enabled=0)"
+            )
+        };
+        let threads_on = feature_on(rchat_settings::features::THREADS.key);
+        let replies_on = feature_on(rchat_settings::features::REPLIES.key);
         let embed = overwrite_sql(held::EMBED, None);
         let scope = Scope::Channel(self.channel);
         let writer = crate::api::seal::writer_of(db, tx, scope).await?;
@@ -315,7 +321,7 @@ impl Stored<'_> {
             None => "",
         };
         let insert = format!(
-            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} THEN 1 ELSE 0 END{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {view} AND {send} AND ($2 IS NULL OR (({threads_on}) AND ({threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2)))) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
+            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} THEN 1 ELSE 0 END{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {view} AND {send} AND ($2 IS NULL OR (({threads_on}) AND ({threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2)))) AND ($5 IS NULL OR ({replies_on})) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
         );
         let query = sqlx::query(sqlx::AssertSqlSafe(insert))
             .bind(self.channel)
@@ -886,6 +892,16 @@ mod tests {
             200,
             "a reply is no root"
         );
+        exec(db,&format!("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES({general},'rchat','replies',0)")).await;
+        let refused = post(serde_json::json!({"content":"closed","reply_to":root}))
+            .await
+            .err()
+            .expect("quotes disabled");
+        assert_eq!(
+            refused,
+            (403, "Replies are turned off in this channel".into())
+        );
+
         done(state, path).await;
     }
 

@@ -45,13 +45,38 @@ try {
   await draft.fill('For later')
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 })
-    await page.evaluate(() => window.accountControls.channelThreads(false))
+    await page.evaluate(() => window.accountControls.channelFeatures({ threads: false }))
     await thread.getByText('Threads are turned off in this channel.', { exact: true }).waitFor()
     assert.equal(await draft.count(), 0)
     assert.equal(await thread.getByText('Thread reply', { exact: true }).isVisible(), true)
-    await page.evaluate(() => window.accountControls.channelThreads(true))
+    await page.evaluate(() => window.accountControls.channelFeatures({ threads: true }))
     await draft.waitFor()
     assert.equal(await draft.inputValue(), 'For later')
+    for (const [replies, forwarding] of [
+      [false, true],
+      [true, false],
+    ]) {
+      await page.evaluate(choices => window.accountControls.channelFeatures(choices), {
+        replies,
+        forwarding,
+      })
+      await messages
+        .locator('[data-mid="12"]')
+        .getByText('Root message', { exact: true })
+        .click({ button: 'right' })
+      const menu = page.getByRole('menu')
+      await menu.waitFor()
+      assert.equal(
+        await menu.getByRole('menuitem', { name: 'Reply', exact: true }).count(),
+        Number(replies)
+      )
+      assert.equal(
+        await menu.getByRole('menuitem', { name: 'Forward', exact: true }).count(),
+        Number(forwarding)
+      )
+      await page.keyboard.press('Escape')
+    }
+    await page.evaluate(() => window.accountControls.channelFeatures({}))
   }
   await draft.fill('')
   await page.setViewportSize({ width: 1280, height: 900 })
