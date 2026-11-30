@@ -649,6 +649,7 @@ export interface Embed {
   image_url: string | null
   media_kind: PreviewKind | null
   ord: number
+  placeholder: FilePlaceholder | null
   site_name: string | null
   title: string | null
   url: string
@@ -3720,7 +3721,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: ref(() => decode.UserRef), seal: ref(() => decode.SealView) }) as Schema<DmSummary>),
   EditReq: ref((): Schema<EditReq> => obj({ content: str(), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
   EditStub: ref((): Schema<EditStub> => obj({ edited_at: orNull(int()), id: int(), stub: bool, thread_root_id: orNull(int()) }) as Schema<EditStub>),
-  Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(ref(() => decode.PreviewKind)), ord: int(), site_name: orNull(str()), title: orNull(str()), url: str() }) as Schema<Embed>),
+  Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(ref(() => decode.PreviewKind)), ord: int(), placeholder: orNull(ref(() => decode.FilePlaceholder)), site_name: orNull(str()), title: orNull(str()), url: str() }) as Schema<Embed>),
   EmbedAuthor: ref((): Schema<EmbedAuthor> => obj({ name: str(), url: opt(nullable(str())) }) as Schema<EmbedAuthor>),
   EmbedField: ref((): Schema<EmbedField> => obj({ inline: opt(bool), name: str(), value: str() }) as Schema<EmbedField>),
   EmbedFooter: ref((): Schema<EmbedFooter> => obj({ text: str() }) as Schema<EmbedFooter>),

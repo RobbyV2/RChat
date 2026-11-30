@@ -60,6 +60,7 @@ describe('link preview images', () => {
     title: 'Page',
     description: null,
     image_url,
+    placeholder: null,
     banner_removed: false,
     color: null,
     media_kind: null,
@@ -75,6 +76,28 @@ describe('link preview images', () => {
     const html = render('/api/messages/5/embeds/0/image?v=0123456789abcdef')
     expect(html).toContain('/messages/5/embeds/0/image?v=0123456789abcdef')
     expect(html).toContain('referrerPolicy="no-referrer"')
+  })
+
+  test('only a visible banner on the site gets a local, sized image placeholder', () => {
+    const path = '/api/messages/5/embeds/0/image?v=0123456789abcdef'
+    const placeholder = { width: 240, height: 130, thumbhash: '1QcSHQRnh493V4dIh4eXh1h4kJUI' }
+    const banner = (image: string, removed = false) =>
+      renderToStaticMarkup(
+        <MarkdownMessage
+          message={msg(5, {
+            content: 'see https://page.example/',
+            embeds: [{ ...embed(image), placeholder, banner_removed: removed }],
+          })}
+        />
+      )
+    const shown = banner(path)
+    expect(shown).toContain('data-placeholder')
+    expect(shown).toContain('data:image/png;base64,')
+    expect(shown).toContain('width="240" height="130"')
+    expect(banner('https://outside.example/picture.png')).not.toContain('data-placeholder')
+    expect(banner(path, true)).not.toContain('data-placeholder')
+    Object.assign(initial, { streamer: true })
+    expect(banner(path)).not.toContain('data-placeholder')
   })
 
   test('a remote image address is never loaded', () => {

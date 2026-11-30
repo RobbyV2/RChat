@@ -84,6 +84,7 @@ import { longPress } from './context_menu'
 import { useFileMenu } from './file_card'
 import { Masked, useEscape } from './ui'
 import { Row, Surface, Inset } from './layout'
+import { ProgressiveImage } from './progressive_image'
 import { useCopied } from '../lib/use_copied'
 import { IconButton, MediaButton } from './controls'
 import { notAName, type Said, unnamed } from '../lib/names'
@@ -288,9 +289,10 @@ export function ViewableImage({
     >
       <span {...gif.point} className="relative block w-fit max-w-full">
         <MediaButton ref={buttonRef} onClick={view} zoom label={notAName(`Open ${shown}`)}>
-          <img
-            ref={imgRef}
+          <ProgressiveImage
+            imageRef={imgRef}
             src={item.src}
+            placeholder={item.placeholder}
             alt={alt ?? shown}
             width={width}
             height={height}
@@ -895,7 +897,9 @@ export function LightboxView({
                     <img
                       src={item.placeholder}
                       alt=""
-                      className="max-h-full max-w-full rounded-lg object-contain opacity-80 blur-sm"
+                      width={item.w}
+                      height={item.h}
+                      className="h-full w-full rounded-lg object-contain"
                     />
                   ) : (
                     <span

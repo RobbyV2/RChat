@@ -116,6 +116,7 @@ import { cardMenu, fileKind, type FileExtra } from '../lib/file_card'
 import { hostedVideo } from '../lib/video_attachment'
 import { useNearView, VideoAttachment, VideoPlaceholder } from './video_attachment'
 import { ViewableImage } from './media_lightbox'
+import { ProgressiveImage } from './progressive_image'
 import { altText } from '../lib/alt_text'
 import { cause, logError } from '../lib/log'
 import { Row, Surface, Inset } from './layout'
@@ -932,6 +933,7 @@ export function MediaAttachment({
     media: { mediaModeFor, saveMedia },
   } = account
   const previews = useStore(s => s.settings.asset_previews)
+  const streamer = useStore(s => s.streamer)
   const server = useStore(s => (s.view?.kind === 'channel' ? s.view.server : undefined))
   const [revealed, setRevealed] = useState(false)
   const always = useSpoilersOpen()
@@ -981,7 +983,9 @@ export function MediaAttachment({
       </Row>
     ) : null
   const waiting =
-    image && !hidden && media.placeholder ? placeholderUrl(media.placeholder.thumbhash) : null
+    image && !hidden && !streamer && media.placeholder
+      ? placeholderUrl(media.placeholder.thumbhash)
+      : null
   if (image && src === undefined && waiting && media.placeholder)
     return (
       <img
@@ -1034,7 +1038,12 @@ export function MediaAttachment({
           fileMask: true,
           size: media.size,
           alt: altText(media.alt),
+          placeholder: waiting,
+          w: media.placeholder?.width,
+          h: media.placeholder?.height,
         }}
+        width={media.placeholder?.width}
+        height={media.placeholder?.height}
         menu={cardMenu(filename, { primary, progress: null, menu })}
         bytes={() => sendTo(account, ask.mediaBlob(id, server))}
         className="max-h-80 max-w-full rounded-xl"
@@ -1185,6 +1194,9 @@ function EmbedCard({
   const server = useStore(s => (s.view?.kind === 'channel' ? s.view.server : undefined))
   const path = banner_removed ? null : previewPath(message.id, ord, image_url)
   const src = usePreviewSrc(path, server)
+  const streamer = useStore(s => s.streamer)
+  const facts = path && src !== null && !streamer ? embed.placeholder : null
+  const placeholder = placeholderUrl(facts?.thumbhash)
   const [broken, setBroken] = useState<string | null>(null)
   const url = useMemo(() => postedUrl(message.content, embed.url), [message.content, embed.url])
 
@@ -1203,16 +1215,19 @@ function EmbedCard({
         data-picture-link={embed.media_kind}
         className="msg-part group/embed relative w-fit max-w-md"
       >
-        {src && broken !== src ? (
+        {(src && broken !== src) || (placeholder && !src) ? (
           <>
-            <img
-              ref={picture}
+            <ProgressiveImage
+              imageRef={picture}
+              placeholder={placeholder}
+              width={facts?.width}
+              height={facts?.height}
               src={src}
               alt=""
               referrerPolicy="no-referrer"
               loading="lazy"
-              onError={() => setBroken(src)}
-              className={`max-h-80 max-w-full rounded-md${gif.plays ? '' : ' invisible'}`}
+              onError={() => setBroken(src ?? null)}
+              className={`max-h-80 max-w-full rounded-md${src && !gif.plays ? ' invisible' : ''}`}
             />
             <StillFrame img={picture} shown={!gif.plays} look="rounded-md" />
           </>
@@ -1269,13 +1284,16 @@ function EmbedCard({
             <Masked text={description} />
           </p>
         )}
-        {src && broken !== src && (
-          <img
+        {((src && broken !== src) || (placeholder && !src)) && (
+          <ProgressiveImage
             src={src}
+            placeholder={placeholder}
+            width={facts?.width}
+            height={facts?.height}
             alt={title ?? url}
             referrerPolicy="no-referrer"
             loading="lazy"
-            onError={() => setBroken(src)}
+            onError={() => setBroken(src ?? null)}
             className="max-h-60 max-w-full rounded-md"
           />
         )}

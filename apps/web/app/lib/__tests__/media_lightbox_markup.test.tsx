@@ -129,6 +129,17 @@ describe('images in messages', () => {
           messageId: 5,
         })
       )
+    const thumb = { width: 240, height: 130, thumbhash: '1QcSHQRnh493V4dIh4eXh1h4kJUI' }
+    const withPreview = hosted({ placeholder: thumb })
+    expect(withPreview.props.item?.placeholder?.startsWith('data:image/png;base64,')).toBe(true)
+    expect(withPreview.props.item).toMatchObject({ w: 240, h: 130 })
+    expect(renderToStaticMarkup(withPreview)).toContain('data-placeholder')
+    expect(renderToStaticMarkup(hosted({ placeholder: thumb, spoiler: true }))).not.toContain(
+      'data:image/png;base64,'
+    )
+    Object.assign(initial, { streamer: true })
+    expect(hosted({ placeholder: thumb }).props.item?.placeholder).toBeNull()
+    Object.assign(initial, { streamer: false })
     const shown = hosted({})
     expect(viewable(shown)).toBe(true)
     expect(shown.props.item?.src.endsWith('/media/f5')).toBe(true)

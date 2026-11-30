@@ -1033,6 +1033,9 @@ pub struct Embed {
     /// (`/api/messages/{id}/embeds/{ord}/image?v=...`), or `null` when there is none or it was
     /// removed. The instance fetches the image itself; the page's image host is never named.
     pub image_url: Option<String>,
+    /// Dimensions and ThumbHash of the cached preview image, when one is available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<FilePlaceholder>,
     /// The preview image was removed; the text part stays.
     pub banner_removed: bool,
     /// The page's accent color as `#rrggbb` (lowercase), from its `theme-color` meta tag (the

@@ -213,6 +213,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("embeds", "color TEXT"),
     ("embeds", "media_kind TEXT"),
     ("media", "thumbhash TEXT"),
+    ("preview_images", "placeholder TEXT"),
     ("media", "width {INT}"),
     ("media", "height {INT}"),
     ("scheduled_messages", "embeds TEXT"),
@@ -390,7 +391,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 86: features turned on or off per channel (`channel_features`).
 /// 87: rich embeds on scheduled messages (`scheduled_messages.embeds`).
 /// 88: the index of plaintext account pictures awaiting site encryption.
-pub const SCHEMA_VERSION: i64 = 88;
+/// 89: the dimensions and ThumbHash of a cached link preview image.
+pub const SCHEMA_VERSION: i64 = 89;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

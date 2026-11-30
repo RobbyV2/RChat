@@ -32193,6 +32193,17 @@
             "format": "int64",
             "description": "Position of the link among the message's previewed links, from 0."
           },
+          "placeholder": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilePlaceholder",
+                "description": "Dimensions and ThumbHash of the cached preview image, when one is available."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "site_name": {
             "type": [
               "string",

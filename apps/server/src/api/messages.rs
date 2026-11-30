@@ -1036,9 +1036,8 @@ pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), A
             site_name: r.try_get(4)?,
             title: r.try_get(5)?,
             description: r.try_get(6)?,
-            image_url: source
-                .filter(|_| !banner_removed)
-                .map(|source| crate::api::embeds::proxied_image(message_id, ord, &source)),
+            image_url: source,
+            placeholder: None,
             banner_removed,
             color: r.try_get(8)?,
             media_kind: crate::api::PreviewKind::parse(
@@ -1046,6 +1045,13 @@ pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), A
             ),
         });
     }
+    super::preview_images::show_images(
+        db,
+        map.iter_mut()
+            .flat_map(|(message, embeds)| embeds.iter_mut().map(move |embed| (*message, embed)))
+            .collect(),
+    )
+    .await?;
     for m in msgs.iter_mut() {
         if let Some(mut embeds) = map.remove(&m.id) {
             if m.content.contains("||") {

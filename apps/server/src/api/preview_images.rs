@@ -17,7 +17,8 @@ use crate::api::access::{Proof, resolve_message};
 use crate::api::budget::slow_down;
 use crate::api::embeds::preview_policy;
 use crate::api::{
-    ApiError, ApiErrorBody, Settings, request_token, require_guest_ok, user_for_token,
+    ApiError, ApiErrorBody, Embed, FilePlaceholder, Settings, request_token, require_guest_ok,
+    user_for_token,
 };
 use crate::db::{Db, now};
 use crate::limits::Limits;
@@ -276,6 +277,58 @@ fn cache_key(source: &str) -> String {
     hex::encode(sha2::Sha256::digest(source.as_bytes()))
 }
 
+/// Replaces each source address with the message's own image route. Only fresh images
+/// already in the shared cache carry a placeholder; listing messages never fetches a picture.
+pub(super) async fn show_images(db: &Db, entries: Vec<(i64, &mut Embed)>) -> sqlx::Result<()> {
+    let mut images: HashMap<String, Vec<&mut Embed>> = HashMap::new();
+    for (message, embed) in entries {
+        embed.placeholder = None;
+        let Some(source) = embed.image_url.take() else {
+            continue;
+        };
+        if embed.banner_removed {
+            continue;
+        }
+        let key = cache_key(&source);
+        embed.image_url = Some(format!(
+            "/api/messages/{message}/embeds/{}/image?v={}",
+            embed.ord,
+            &key[..16]
+        ));
+        images.entry(key).or_default().push(embed);
+    }
+    if images.is_empty() {
+        return Ok(());
+    }
+    let params = (2..images.len() + 2)
+        .map(|at| format!("${at}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let sql = format!(
+        "SELECT key, placeholder FROM preview_images WHERE fetched_at > $1 AND placeholder IS NOT NULL AND key IN ({params})"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(now() - crate::db::opened_limits(db).preview_cache_secs());
+    for key in images.keys() {
+        query = query.bind(key);
+    }
+    for row in query.fetch_all(db).await? {
+        let key: String = row.try_get(0)?;
+        let json: String = row.try_get(1)?;
+        if let Ok(p) = serde_json::from_str::<FilePlaceholder>(&json)
+            && p.width > 0
+            && p.height > 0
+            && rchat_avatar::placeholder_ok(&p.thumbhash)
+            && let Some(embeds) = images.get_mut(&key)
+        {
+            for embed in embeds {
+                embed.placeholder = Some(p.clone());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A cached copy: the image's type and size, or `None` for a fetch that failed lately. A fetched
 /// image is served for `PREVIEW_CACHE_DAYS` before it is fetched again.
 async fn cached(
@@ -319,14 +372,18 @@ async fn remember(
     found: Option<(&str, &[u8])>,
 ) -> sqlx::Result<()> {
     let (mime, data) = found.unwrap_or(("", &[]));
+    let placeholder = super::media::placeholder_of(data).await.map(|p| {
+        serde_json::json!({"width": p.width, "height": p.height, "thumbhash": p.hash}).to_string()
+    });
     sqlx::query(
-        "INSERT INTO preview_images(key, mime, data, size, fetched_at) VALUES($1, $2, $3, $4, $5) ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, data = excluded.data, size = excluded.size, fetched_at = excluded.fetched_at",
+        "INSERT INTO preview_images(key, mime, data, size, fetched_at, placeholder) VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, data = excluded.data, size = excluded.size, fetched_at = excluded.fetched_at, placeholder = excluded.placeholder",
     )
     .bind(key)
     .bind(mime)
     .bind(data.to_vec())
     .bind(data.len() as i64)
     .bind(now())
+    .bind(placeholder)
     .execute(db)
     .await?;
     trim(db, limits).await
@@ -925,6 +982,83 @@ mod tests {
         let (mime, data) = fetch(fine).await.expect("png");
         assert_eq!(mime, "image/png", "the type comes from the bytes");
         assert_eq!(data, png(10, 10));
+    }
+
+    #[tokio::test]
+    async fn cached_preview_placeholders_follow_the_image_and_its_visibility() {
+        use crate::api::test_util::each_db;
+        let source = "https://example.test/banner.png";
+        let px = rchat_avatar::samples::png(&rchat_avatar::samples::halves(24, 12));
+        let banner = |ord, removed| Embed {
+            ord,
+            url: "https://example.test/".into(),
+            site_name: None,
+            title: None,
+            description: None,
+            image_url: Some(source.into()),
+            placeholder: None,
+            banner_removed: removed,
+            color: None,
+            media_kind: None,
+        };
+        for (state, temp) in each_db("cached_preview_placeholder").await {
+            let db = &state.db;
+            let key = cache_key(source);
+            let mut first = banner(0, false);
+            show_images(db, vec![(1, &mut first)])
+                .await
+                .expect("first view");
+            assert!(first.placeholder.is_none());
+            assert_eq!(
+                first.image_url.as_deref(),
+                Some(format!("/api/messages/1/embeds/0/image?v={}", &key[..16]).as_str())
+            );
+            remember(db, &state.limits, &key, Some(("image/png", &px)))
+                .await
+                .expect("cache image");
+            let mut rows = [banner(0, false), banner(2, false), banner(1, true)];
+            show_images(
+                db,
+                rows.iter_mut()
+                    .enumerate()
+                    .map(|(n, e)| (3 + n as i64, e))
+                    .collect(),
+            )
+            .await
+            .expect("cached views");
+            let p = rows[0].placeholder.as_ref().expect("preview");
+            assert_eq!((p.width, p.height), (24, 12));
+            assert!(rchat_avatar::placeholder_ok(&p.thumbhash));
+            assert_eq!(rows[1].placeholder.as_ref(), Some(p));
+            assert!(
+                rows[1]
+                    .image_url
+                    .as_deref()
+                    .is_some_and(|u| u.starts_with("/api/messages/4/embeds/2/image?v="))
+            );
+            assert!(rows[2].image_url.is_none() && rows[2].placeholder.is_none());
+            sqlx::query("UPDATE preview_images SET fetched_at = 0 WHERE key = $1")
+                .bind(&key)
+                .execute(db)
+                .await
+                .expect("expire cache");
+            let mut expired = banner(0, false);
+            show_images(db, vec![(7, &mut expired)])
+                .await
+                .expect("expired");
+            assert!(expired.placeholder.is_none());
+            remember(db, &state.limits, &key, None)
+                .await
+                .expect("failed fetch");
+            let cached: Option<String> =
+                sqlx::query_scalar("SELECT placeholder FROM preview_images WHERE key = $1")
+                    .bind(&key)
+                    .fetch_one(db)
+                    .await
+                    .expect("cached failure");
+            assert!(cached.is_none());
+            temp.done(state).await;
+        }
     }
 
     #[tokio::test]

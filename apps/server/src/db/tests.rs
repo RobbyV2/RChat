@@ -9688,6 +9688,26 @@ async fn sealed_pictures_are_added_to_an_old_database() {
 }
 
 #[tokio::test]
+async fn cached_preview_placeholders_are_added_to_an_old_database() {
+    on_each_database("preview_placeholder_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        sqlx::query("ALTER TABLE preview_images DROP COLUMN placeholder").execute(&db).await.expect("old cache");
+        sqlx::query("INSERT INTO preview_images(key, mime, data, size, fetched_at) VALUES('old', 'image/png', $1, 3, 17)")
+            .bind(vec![1u8, 2, 3]).execute(&db).await.expect("old picture");
+        sqlx::query("UPDATE settings SET value = '88' WHERE key = 'schema_version'").execute(&db).await.expect("version");
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            let bytes: Vec<u8> = sqlx::query_scalar("SELECT data FROM preview_images WHERE key='old' AND mime='image/png' AND size=3 AND fetched_at=17 AND placeholder IS NULL")
+                .fetch_one(&db).await.expect("the existing image");
+            assert_eq!(bytes, [1,2,3]);
+            close(&db).await;
+        }
+    }).await;
+}
+
+#[tokio::test]
 async fn the_plain_account_picture_index_is_added_to_an_old_database() {
     on_each_database("plain_account_picture_index", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

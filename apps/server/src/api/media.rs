@@ -1026,7 +1026,7 @@ static PLACEHOLDERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(
 
 /// The placeholder of an uploaded image (PNG, JPEG, GIF or WebP, recognized from its bytes),
 /// decoded off the request threads; none for other files or one that does not decode.
-async fn placeholder_of(data: &[u8]) -> Option<rchat_avatar::Placeholder> {
+pub(super) async fn placeholder_of(data: &[u8]) -> Option<rchat_avatar::Placeholder> {
     crate::api::preview_images::sniff(data)?;
     let _permit = PLACEHOLDERS.acquire().await.ok()?;
     let bytes = data.to_vec();

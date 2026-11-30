@@ -803,7 +803,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
   const withoutEmbed = (embeds: Embed[], ord: number, banner: boolean) =>
     banner
-      ? embeds.map(e => (e.ord === ord ? { ...e, banner_removed: true } : e))
+      ? embeds.map(e =>
+          e.ord === ord ? { ...e, banner_removed: true, image_url: null, placeholder: null } : e
+        )
       : embeds.filter(e => e.ord !== ord)
 
   // A message is gone (deleted alone or in a bulk delete): drops it from every list, the open

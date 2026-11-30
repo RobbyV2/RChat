@@ -110,9 +110,10 @@ function Tile({
   const done = v?.state === 'done'
   const url = useFileUrl(att.h, done && !!v.type && kindOf(v.type) !== null)
   const { label } = useInstanceLabel()
-  const jpeg = useThumb(done ? undefined : att.thumb)
-  const kept = useThumb(done ? att.thumb : undefined)
-  const hashed = placeholderUrl(att.th)
+  const streamer = useStore(s => s.streamer)
+  const jpeg = useThumb(!done && !streamer ? att.thumb : undefined)
+  const kept = useThumb(done && !streamer ? att.thumb : undefined)
+  const hashed = streamer ? null : placeholderUrl(att.th)
   const thumb = jpeg ?? (done ? null : hashed)
   const placeholder = kept ?? (done ? hashed : null)
   useEffect(() => {

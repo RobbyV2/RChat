@@ -526,6 +526,7 @@ async fn resolve_once(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Opt
         title,
         description,
         image_url,
+        placeholder: None,
         banner_removed: false,
         color,
         media_kind,
@@ -741,18 +742,6 @@ pub async fn unfurl(state: &AppState, job: UnfurlJob) {
     unfurl_with(state, job, &preview_policy()).await
 }
 
-/// The path that serves a preview's image from this instance, versioned by the image's source
-/// so a changed image is never served from a stale browser cache. The source URL itself never
-/// reaches clients.
-pub(crate) fn proxied_image(message_id: i64, ord: i64, source: &str) -> String {
-    use sha2::Digest;
-    let digest = hex::encode(sha2::Sha256::digest(source.as_bytes()));
-    format!(
-        "/api/messages/{message_id}/embeds/{ord}/image?v={}",
-        &digest[..16]
-    )
-}
-
 async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let Some(previews) = switches.part::<AssetPreviews>() else {
@@ -806,11 +795,14 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
         thread_root_id,
         edited_at,
     } = stored;
-    for embed in &mut embeds {
-        embed.image_url = embed
-            .image_url
-            .as_deref()
-            .map(|source| proxied_image(message_id, embed.ord, source));
+    if let Err(e) = super::preview_images::show_images(
+        &state.db,
+        embeds.iter_mut().map(|embed| (message_id, embed)).collect(),
+    )
+    .await
+    {
+        tracing::debug!("the resolved images of message {message_id} could not be read: {e}");
+        return;
     }
     let event = match (&server, edited_at) {
         (Some(_), Some(_)) => WsEvent::MessageUpdated {
@@ -1206,6 +1198,7 @@ mod tests {
             title: Some("T".to_string()),
             description: None,
             image_url: None,
+            placeholder: None,
             banner_removed: false,
             color: None,
             media_kind: None,

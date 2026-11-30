@@ -145,10 +145,17 @@ describe('media / embeds patching via patchMessage', () => {
   })
 
   test('embeds_removed banner marks banner_removed; full removes the embed', () => {
-    useStore.setState({ messages: { c1: [msg(90, { embeds: [embed(0), embed(1)] })] } })
+    const placeholder = { width: 32, height: 18, thumbhash: '1QcSHQRnh493V4dIh4eXh1h4kJUI' }
+    useStore.setState({
+      messages: { c1: [msg(90, { embeds: [embed(0, { placeholder }), embed(1)] })] },
+    })
     dispatch({ type: 'embeds_removed', ...scoped, message_id: 90, ord: 0, banner: true })
     let embeds = st().messages.c1[0].embeds
-    expect(embeds.find(e => e.ord === 0)?.banner_removed).toBe(true)
+    expect(embeds.find(e => e.ord === 0)).toMatchObject({
+      banner_removed: true,
+      image_url: null,
+      placeholder: null,
+    })
     expect(embeds.find(e => e.ord === 1)?.banner_removed).toBe(false)
     dispatch({ type: 'embeds_removed', ...scoped, message_id: 90, ord: 1, banner: false })
     embeds = st().messages.c1[0].embeds
