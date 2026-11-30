@@ -4,6 +4,7 @@ import { ListedRow } from '../../components/listed_row'
 import { registerAppActions } from '../actions/index'
 import { AccountProvider } from '../client/react'
 import { P2pProvider } from '../client/p2p_react'
+import { RULES_VERSION } from '../p2p/acl/rules'
 import type { P2pMessage } from '../p2p/dm'
 import type { ComposerList } from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
@@ -106,6 +107,8 @@ const seat = (world: ContractWorld, list: ComposerList, pinned = false) => {
             servers: {
               [world.room]: {
                 id: world.room,
+                rules: RULES_VERSION,
+                perms: 0,
                 me: 'join',
                 members: [
                   { ik: 'A', name: 'Ann', m: 'join' },
