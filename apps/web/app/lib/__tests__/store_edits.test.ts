@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { useStore } from '../store'
 import { parseSed } from '../sed'
 import type { Message, MessageMedia, ReplyRef, WsEvent } from '../types'
-import { me, memoryStorage, msg, serverDetail, until, user } from './fixtures'
+import { embed, me, memoryStorage, msg, serverDetail, until, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -52,6 +52,18 @@ beforeEach(() => {
       patches.push({ url, body })
       if (refuse !== null) return new Response(writeJson({ error: refuse }), { status: 400 })
       const id = Number(url.split('/').at(-1))
+      if (typeof body.embeds_hidden === 'boolean') {
+        const current = st().messages.c1.find(m => m.id === id)!
+        return new Response(
+          writeJson({
+            ...current,
+            no_previews: body.embeds_hidden,
+            embeds_hidden: body.embeds_hidden,
+            embeds: body.embeds_hidden ? [] : [embed(0)],
+          }),
+          { status: 200 }
+        )
+      }
       const saved: Message = msg(id, {
         author: bob,
         content: String(body.content),
@@ -117,6 +129,29 @@ describe('message_updated', () => {
     finish!()
     await removing
     expect(st().messages.c1[0].rich_embeds).toEqual(left)
+  })
+
+  test('a visibility-only patch preserves text and ignores late resolved cards while hidden', async () => {
+    await st().setPreviewsHidden(mine.id, true)
+    expect(patches).toEqual([{ url: '/api/messages/10', body: { embeds_hidden: true } }])
+    expect(st().messages.c1[1]).toMatchObject({
+      content: mine.content,
+      embeds: [],
+      embeds_hidden: true,
+    })
+    dispatch({
+      type: 'embeds_resolved',
+      message_id: mine.id,
+      embeds: [embed(0)],
+      server: null,
+      channel_id: 1,
+      dm_id: null,
+      dm_users: [],
+    })
+    expect(st().messages.c1[1].embeds).toEqual([])
+    await st().setPreviewsHidden(mine.id, false)
+    expect(st().messages.c1[1].embeds).toEqual([embed(0)])
+    expect(st().messages.c1[1].edited_at).toBe(mine.edited_at)
   })
 
   test('replaces the text, keeps reactions and updates quotes of it', () => {

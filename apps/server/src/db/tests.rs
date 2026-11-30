@@ -8003,6 +8003,24 @@ async fn guest_participation_requires_explicit_choices_across_restarts() {
 }
 
 #[tokio::test]
+async fn existing_previews_stay_visible_on_upgrade_and_a_visibility_change_survives_restart() {
+    on_each_database("preview_visibility_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("old db");
+        let cid = general_id(&db).await;
+        let mid: i64 = sqlx::query_scalar("INSERT INTO messages(channel_id,author,content,created_at) VALUES($1,'alice','history',1) RETURNING id").bind(cid).fetch_one(&db).await.expect("existing history");
+        sqlx::query("ALTER TABLE messages DROP COLUMN embeds_hidden").execute(&db).await.expect("old layout");
+        sqlx::query("UPDATE settings SET value = '89' WHERE key = 'schema_version'").execute(&db).await.expect("old version");
+        close(&db).await;
+        for hidden in 0..=1 {
+            let db = open_started(Some(&url)).await.expect("startup");
+            assert_eq!(count(&db, &format!("SELECT embeds_hidden FROM messages WHERE id = {mid} AND content = 'history' AND no_previews = 0")).await,hidden);
+            sqlx::query("UPDATE messages SET embeds_hidden = 1 WHERE id = $1").bind(mid).execute(&db).await.expect("hide");
+            close(&db).await;
+        }
+    }).await;
+}
+
+#[tokio::test]
 async fn text_only_preserves_channels_and_existing_messages() {
     on_each_database("text_only_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

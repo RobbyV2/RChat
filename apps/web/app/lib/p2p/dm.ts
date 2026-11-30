@@ -1,6 +1,7 @@
 import { Switches, isOff, offText } from '../features/switches'
 import type { FeatureChoices } from '../features/state'
 import type { PictureGate } from './picture_gate'
+import { latestPreview, previewChoice, type PreviewChoice } from './preview_visibility'
 import { withAlts } from '../alt_text'
 import { removalProblem, visibleCards, type PeerEmbeds } from './embed_removal'
 import type { RichEmbed } from '../types'
@@ -32,6 +33,7 @@ import { buildEvent, isLate, validate, type Invalid, type Wire } from './event_v
 import {
   isEventId,
   removedCardKey,
+  previewHidden,
   LIMITS as EV,
   fitForward,
   shownReaction,
@@ -98,6 +100,8 @@ export interface P2pMessage extends PeerEmbeds {
   sortKey: string
   seq: number
   body: string
+  embedsHidden?: boolean
+  previewChange?: string
   reply: { id: string; sender: string | null; body: string | null } | null
   mentions: string[]
   fwd: Fwd | null
@@ -206,7 +210,14 @@ export const pinOf = (related: EventRecord[]): number | null => {
 
 // The latest edit by the message's own sender wins.
 export const editOf = (msg: EventRecord, related: EventRecord[]) =>
-  pick(related, r => r.type === 'edit' && r.sender === msg.sender && r.wire.c !== null)
+  pick(
+    related,
+    r =>
+      r.type === 'edit' &&
+      r.sender === msg.sender &&
+      r.wire.c !== null &&
+      previewHidden(r.wire.c) === undefined
+  )
 
 // The same visible body supplies conversation rows and quotations of a message.
 const dmCards = (
@@ -231,6 +242,7 @@ const dmCards = (
             r.type === 'edit' &&
             r.sender === msg.sender &&
             !!r.wire.c &&
+            previewHidden(r.wire.c) === undefined &&
             Object.hasOwn(r.wire.c, 'emb')
         )
       : edit
@@ -261,6 +273,13 @@ export const deriveMessage = (
   const c = msg.wire.c as MsgContent | null
   if (!c || msg.redacted || isRedactedBy(msg, related)) return null
   const edit = c.fwd ? null : editOf(msg, related)
+  const choices: PreviewChoice[] = []
+  for (const r of related) {
+    if (r.type !== 'edit' || r.sender !== msg.sender || r.redacted) continue
+    const choice = previewChoice(r.id, r.wire.ev.ts, r.wire.c)
+    if (choice) choices.push(choice)
+  }
+  const visibility = latestPreview(choices)
   const o = outbox.get(msg.id)
   let reply: P2pMessage['reply'] = null
   if (c.reply) {
@@ -281,6 +300,7 @@ export const deriveMessage = (
     sortKey: msg.sortKey,
     seq: msg.seq,
     ...dmCards(msg, c, edit, related),
+    ...(visibility ? { embedsHidden: visibility.hidden, previewChange: visibility.id } : {}),
     reply,
     mentions: c.fwd ? [] : (c.mentions ?? []),
     fwd: c.fwd ?? null,
@@ -1329,6 +1349,29 @@ export class Dms {
       body,
       ...(alts ? { alts } : {}),
       ...(emb ? { emb } : {}),
+    })
+  }
+
+  async setPreviewsHidden(w: DmRoom, target: string, hidden: boolean) {
+    const room = await this.live(w)
+    const r = await this.ownMessage(room, target)
+    if (r.sender !== this.me) throw new DmError("You can't change these previews")
+    const row = deriveMessage(
+      r,
+      await related(this.db, room, target),
+      null,
+      [],
+      this.me,
+      new Map(),
+      ''
+    )
+    if (!row || row.unreadable || !row.body.trim()) throw new DmError('Message not found')
+    if (!!row.embedsHidden === hidden) return target
+    return this.create(room, 'edit', {
+      target,
+      body: row.body,
+      noemb: hidden,
+      ...(row.previewChange ? { noemb_after: row.previewChange } : {}),
     })
   }
 

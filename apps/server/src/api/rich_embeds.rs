@@ -660,6 +660,114 @@ mod tests {
         }
     }
 
+    async fn visibility(
+        state: &AppState,
+        who: &str,
+        id: i64,
+        hidden: bool,
+    ) -> Result<Message, u16> {
+        let body = serde_json::from_value(json!({"embeds_hidden": hidden})).expect("visibility");
+        edit_message(
+            State(state.clone()),
+            Path(id),
+            Authed(mem_user(who, false)),
+            Json(body),
+        )
+        .await
+        .map(|r| r.0)
+        .map_err(|e| e.0.as_u16())
+    }
+
+    #[tokio::test]
+    async fn generated_previews_can_be_hidden_by_moderators_and_restored_only_by_the_author() {
+        for (state, tmp) in each_db_keyed("generated_preview_visibility").await {
+            let db = &state.db;
+            for name in ["alice", "bob", "carol"] {
+                crate::db::NewUser::plain(name).add(db).await;
+                add_member(db, "rchat", name, i64::from(name == "alice"), 0, 1).await;
+            }
+            let cid: i64 = sqlx::query_scalar(
+                "SELECT id FROM channels WHERE server = 'rchat' ORDER BY id LIMIT 1",
+            )
+            .fetch_one(db)
+            .await
+            .expect("channel");
+            let dm: i64 = sqlx::query_scalar(
+                "INSERT INTO dms(user_a,user_b) VALUES('alice','bob') RETURNING id",
+            )
+            .fetch_one(db)
+            .await
+            .expect("dm");
+            let url = "https://page.example/";
+            sqlx::query("INSERT INTO embeds(url,title,fetched_at) VALUES ($1,'Existing card',1)")
+                .bind(url)
+                .execute(db)
+                .await
+                .expect("cache");
+            for direct in [false, true] {
+                let id: i64 = sqlx::query_scalar("INSERT INTO messages(channel_id,dm_id,author,content,created_at,edited_at,webhook_embeds) VALUES ($1,$2,'bob',$3,1,10,$4) RETURNING id").bind((!direct).then_some(cid)).bind(direct.then_some(dm)).bind(url).bind(r#"[{"title":"Keep"}]"#).fetch_one(db).await.expect("existing message");
+                sqlx::query("INSERT INTO message_embeds(message_id,ord,url,banner_removed,removed) VALUES ($1,0,$2,0,0)").bind(id).bind(url).execute(db).await.expect("attached preview");
+                assert_eq!(
+                    visibility(&state, "carol", id, true).await.err(),
+                    Some(if direct { 404 } else { 403 })
+                );
+                if direct {
+                    assert_eq!(visibility(&state, "alice", id, true).await.err(), Some(403));
+                }
+                let actor = if direct { "bob" } else { "alice" };
+                for _ in 0..2 {
+                    let out = visibility(&state, actor, id, true).await.expect("hidden");
+                    assert!(out.embeds_hidden && out.no_previews && out.embeds.is_empty());
+                    assert_eq!(
+                        (
+                            out.content.as_str(),
+                            out.edited_at,
+                            out.rich_embeds.as_slice()
+                        ),
+                        (url, Some(10), &[card("Keep")][..])
+                    );
+                }
+                if !direct {
+                    let seen = page(&state, cid)
+                        .await
+                        .into_iter()
+                        .find(|m| m.id == id)
+                        .expect("reader");
+                    assert!(seen.embeds_hidden && seen.embeds.is_empty());
+                }
+                assert_eq!(
+                    visibility(&state, "alice", id, false).await.err(),
+                    Some(403)
+                );
+                let changed = edit(&state, id, json!({"content":format!("See {url}")}))
+                    .await
+                    .expect("edit the text");
+                assert!(changed.embeds_hidden && changed.embeds.is_empty());
+                let restored = visibility(&state, "bob", id, false)
+                    .await
+                    .expect("restored");
+                assert!(!restored.embeds_hidden && !restored.no_previews);
+                assert_eq!(restored.embeds[0].title.as_deref(), Some("Existing card"));
+                assert_eq!(restored.rich_embeds, [card("Keep")]);
+                assert_eq!(restored.edited_at, changed.edited_at);
+                assert_eq!(
+                    edit(
+                        &state,
+                        id,
+                        json!({"content":"overwrite","embeds_hidden":true})
+                    )
+                    .await
+                    .err()
+                    .expect("mixed changes")
+                    .0
+                    .as_u16(),
+                    400
+                );
+            }
+            tmp.done(state).await;
+        }
+    }
+
     #[tokio::test]
     async fn a_dm_takes_embeds_without_a_permission() {
         for (state, temp) in each_db_keyed("dm_embeds").await {

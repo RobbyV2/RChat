@@ -1,7 +1,15 @@
 'use client'
 
 import { StillFrame, useGifPlays } from './media_motion'
-import { IconButton, IconLink, CardButton, Hotspot, MediaButton, Pill } from './controls'
+import {
+  IconButton,
+  IconLink,
+  CardButton,
+  Hotspot,
+  LinkButton,
+  MediaButton,
+  Pill,
+} from './controls'
 import { ask, mediaUrlOf, sendTo } from '../lib/asks'
 import { Name, useNameLabel, useNameLabels } from './name'
 import { handleName, labelWith, personCalled, unnamed, type Said, notAName } from '../lib/names'
@@ -1489,14 +1497,17 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   canDelete = false,
   event,
   editor,
+  canRestorePreviews = true,
 }: {
   message: Message
   canDelete?: boolean
   event?: string
   editor?: ReactNode
+  canRestorePreviews?: boolean
 }) {
   const deleteMedia = useStore(s => s.deleteMedia)
-  const previews = useStore(s => s.settings.asset_previews) && !message.no_previews
+  const plainLinks = !!(message.no_previews || message.embeds_hidden)
+  const previews = useStore(s => s.settings.asset_previews) && !plainLinks
   const uploads = useStore(s => s.settings.asset_uploads)
   const p2pOn = useStore(s => s.settings.p2p_attachments)
   const attachmentsOff = (m: MessageMedia) =>
@@ -1585,7 +1596,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
             <MaskPlain>
               <MaskedWords>
                 <SpoilerPieces>
-                  <PlainLinks.Provider value={!!message.no_previews}>
+                  <PlainLinks.Provider value={plainLinks}>
                     <ReactMarkdown
                       urlTransform={messageUrl}
                       remarkPlugins={plugins}
@@ -1604,6 +1615,18 @@ export const MarkdownMessage = memo(function MarkdownMessage({
               </p>
             )
           ))}
+        {message.embeds_hidden && mineCards && !widget && (
+          <p className="msg-part text-xs text-on-surface-variant">
+            Embeds removed.{' '}
+            <LinkButton
+              disabled={!canRestorePreviews}
+              label="Show Embeds"
+              onClick={() => chat.setPreviewsHidden(message, false, event)}
+            >
+              Show
+            </LinkButton>
+          </p>
+        )}
         {media !== null && (
           <div className="group/att relative w-fit max-w-full">
             {!media.removed && attachmentsOff(media) ? (
@@ -1663,7 +1686,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
             )}
           />
         )}
-        {!message.no_previews &&
+        {!plainLinks &&
           chat.fetches &&
           messageLinks.map(l =>
             widgetCards ? (
@@ -1672,7 +1695,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
               <MessageLinkCard key={l.id} link={l} />
             )
           )}
-        {!message.no_previews &&
+        {!plainLinks &&
           chat.fetches &&
           !widget &&
           invites.map(i => (

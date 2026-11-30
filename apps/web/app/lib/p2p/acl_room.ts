@@ -1,3 +1,4 @@
+import { previewChoice } from './preview_visibility'
 import {
   AclReplica,
   decide,
@@ -138,6 +139,7 @@ export interface Shown {
   edit: string | null
   removedCards?: string[]
   cardEdit?: string
+  previewChoice?: { id: string; hidden: boolean }
   reactions: { id: string; a: string; key: string }[]
   pin: { id: string; on: boolean } | null
   everyone: boolean
@@ -185,6 +187,11 @@ export const trimContent = (m: ContentEv): ContentEv => {
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
   // Only whether an edit set cards is needed to locate it later. The cards stay in storage.
   if (m.t === 'edit' && Object.hasOwn(c, 'emb')) t.emb = true
+  const visibility = m.t === 'edit' || m.t === 'unembed' ? previewChoice(m.id, m.ts, c) : null
+  if (visibility) {
+    t.noemb = visibility.hidden
+    if (visibility.after) t.noemb_after = visibility.after
+  }
   const parts = m.parts ?? partsOf(m.t, c)
   return parts.length ? { ...m, c: t, parts } : { ...m, c: t }
 }
@@ -1002,6 +1009,8 @@ export class AclRoom {
         pin: pin ? { id: pin.id, on: pin.c?.on === true } : null,
         everyone: v.mentionsEveryone(m),
       }
+      const visibility = v.previewChoice(m)
+      if (visibility) out.previewChoice = { id: visibility.id, hidden: visibility.hidden }
       const removed = v.removedCards(m)
       if (removed.length) {
         out.removedCards = removed

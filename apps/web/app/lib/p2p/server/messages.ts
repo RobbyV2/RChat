@@ -251,7 +251,7 @@ async function removable(cx: ServerCtx, room: string, target: string) {
   return r
 }
 
-export async function removeEmbed(cx: ServerCtx, room: string, target: string, key: string) {
+async function removablePreview(cx: ServerCtx, room: string, target: string) {
   const r = await removable(cx, room, target)
   if (r.type !== 'msg' || !r.chan || !cx.canViewCh(room, r.chan))
     throw new ServerError('Message not found')
@@ -261,9 +261,36 @@ export async function removeEmbed(cx: ServerCtx, room: string, target: string, k
   )
     throw new ServerError("You can't remove this embed")
   const [row] = await cx.rows(room, [r])
-  const problem = row ? removalProblem(row, key) : 'Message not found'
+  if (!row || row.unavailable || row.archived) throw new ServerError('Message not found')
+  return { row, ch: r.chan }
+}
+
+export async function setPreviewsHidden(
+  cx: ServerCtx,
+  room: string,
+  target: string,
+  hidden: boolean
+) {
+  const { row, ch } = await removablePreview(cx, room, target)
+  if (!hidden && row.sender !== cx.me)
+    throw new ServerError('Only the author can show these previews')
+  if (!!row.embedsHidden === hidden) return target
+  const change = {
+    target,
+    ch,
+    noemb: hidden,
+    ...(row.previewChange ? { noemb_after: row.previewChange } : {}),
+  }
+  if (row.sender !== cx.me) return cx.content(room, 'unembed', change)
+  if (!row.body.trim()) throw new ServerError('Message not found')
+  return cx.content(room, 'edit', { ...change, body: row.body })
+}
+
+export async function removeEmbed(cx: ServerCtx, room: string, target: string, key: string) {
+  const { row, ch } = await removablePreview(cx, room, target)
+  const problem = removalProblem(row, key)
   if (problem) throw new ServerError(problem)
-  return cx.content(room, 'unembed', { target, key, ch: r.chan })
+  return cx.content(room, 'unembed', { target, key, ch })
 }
 
 export async function redact(cx: ServerCtx, room: string, target: string) {

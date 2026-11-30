@@ -5,6 +5,8 @@ import { UNREADABLE_TEXT } from '../lib/sealing'
 import { memo, type ReactNode } from 'react'
 import { Check, CircleAlert, Clock, EyeOff, MessageSquareText, Reply, Trash2 } from 'lucide-react'
 import { hiddenRemovedText, SLOW_HIDDEN_TEXT } from '../lib/p2p/flows'
+import { previewAction } from '../lib/embed_links'
+import { useChat } from '../lib/place/use_chat'
 import { canQuote } from '../lib/replies'
 import { isNotice } from '../lib/system_messages'
 import type { Message } from '../lib/types'
@@ -238,6 +240,7 @@ export interface RowProps {
   canDelete: boolean
   // Whether the row's files and cards offer their own removal.
   canTrim?: boolean
+  canRestorePreviews?: boolean
   canReact: boolean
   canUnreact: boolean
   canVote?: boolean
@@ -329,6 +332,15 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   const look = useMessageLook(inThread)
   const size = look.avatar ?? 0
   const actions: ToolbarAction[] = []
+  const chat = useChat()
+  const previews = previewAction(m, canTrim, props.canRestorePreviews ?? props.canEdit)
+  if (previews)
+    actions.push({
+      key: 'previews',
+      label: notAName(previews),
+      icon: EyeOff,
+      onClick: () => chat.setPreviewsHidden(m, !m.embeds_hidden, props.event),
+    })
   if (props.canEdit && !editing) actions.push(editAction(() => on.edit(m)))
   if (props.canReply && canQuote(m)) actions.push(replyAction(() => on.reply(m)))
   if (props.canForward) actions.push(forwardAction(() => on.forward(m)))
@@ -359,12 +371,24 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
           {UNREADABLE_TEXT}
         </p>
       ) : m.forward ? (
-        <ForwardCard m={m} canDelete={canTrim} local={local} />
+        <ForwardCard
+          m={m}
+          canDelete={canTrim}
+          local={local}
+          event={props.event}
+          canRestorePreviews={props.canRestorePreviews}
+        />
       ) : m.kind === 'poll' ? (
         <PollCard m={m} canVote={props.canVote ?? false} />
       ) : (
         (!local || m.content.trim() !== '' || !!m.rich_embeds?.length || editor) && (
-          <MarkdownMessage message={m} canDelete={canTrim} event={props.event} editor={editor} />
+          <MarkdownMessage
+            message={m}
+            canDelete={canTrim}
+            event={props.event}
+            editor={editor}
+            canRestorePreviews={props.canRestorePreviews}
+          />
         )
       )}
       {local && <RowFiles m={m} canFetch={props.canFetch === true} />}

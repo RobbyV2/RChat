@@ -28,6 +28,7 @@ export interface Chat {
   openReactPicker: (m: Message, anchor: HTMLElement | null) => void
   // The removal bound to the card currently shown, including the stable event id in a peer list.
   removeEmbed: (m: Message, index: number, event?: string) => (() => void) | null
+  setPreviewsHidden: (m: Message, hidden: boolean, event?: string) => void
   // Your own identity here, as authors carry it in `username`.
   self: Live<string | null>
   // The candidates that are people here, newline-joined.
@@ -62,6 +63,7 @@ const hosted = (
     loadReactors: (id, emoji) => store.getState().loadReactors(id, emoji),
     openReactPicker: (m, anchor) => store.getState().openReactPicker(m, anchor),
     removeEmbed: (m, index) => () => store.getState().removeEmbed(m, index),
+    setPreviewsHidden: (m, hidden) => void store.getState().setPreviewsHidden(m.id, hidden),
     self: fromStore(store, s => s.me?.username ?? null),
     known: (m, candidates) => fromStore(store, s => knownMentions(s, m, candidates)),
     mention: username =>
@@ -106,6 +108,10 @@ const peer = (place: P2pRoom | P2pDm) => {
       if (!row || row.archived || row.emb !== m.rich_embeds) return null
       const key = removalKey(row, index)
       return key ? () => void app.p2pDm.removeEmbed(row.id, key) : null
+    },
+    setPreviewsHidden: (_m, hidden, event) => {
+      const row = event ? shown.get().message(event) : undefined
+      if (row && !row.archived) void app.p2pDm.setPreviewsHidden(row.id, hidden)
     },
     self: derived(shown, s => s.me),
     known: (_m, candidates) =>

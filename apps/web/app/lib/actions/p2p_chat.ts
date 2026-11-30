@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  EyeOff,
   Flag,
   Forward,
   Hash,
@@ -22,6 +23,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
+import { previewAction } from '../embed_links'
 import { openReport } from '../place/moderation'
 import { P2pRoom } from '../place/place'
 import { fmtSize } from '../bytes'
@@ -289,6 +291,24 @@ export const peerChat = identityActions(identity => {
       run: ctx => {
         const t = rowOf(ctx)
         if (t) identity().p2pDm.startEdit(t.chat.draftKey, t.p.id)
+      },
+    },
+    {
+      id: 'p2p_message_previews',
+      title: 'Remove Embeds',
+      label: ctx => unnamed(rowOf(ctx)?.m.embeds_hidden ? 'Show Embeds' : 'Remove Embeds'),
+      icon: EyeOff,
+      ...onMessage,
+      order: 115,
+      available: ctx => {
+        const t = rowOf(ctx)
+        return (
+          !!t && !!previewAction(t.m, !!t.row.canTrim, t.row.canRestorePreviews ?? t.row.canEdit)
+        )
+      },
+      run: ctx => {
+        const t = rowOf(ctx)
+        if (t) void identity().p2pDm.setPreviewsHidden(t.p.id, !t.m.embeds_hidden)
       },
     },
     {

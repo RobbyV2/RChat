@@ -9,6 +9,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  EyeOff,
   Flag,
   Forward,
   Hash,
@@ -26,6 +27,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
+import { previewAction } from '../embed_links'
 import { isGuestName } from '../guest_voice'
 import { locatedNow } from '../forward_locate'
 import { hostedPill } from '../forward_pill'
@@ -151,6 +153,22 @@ export const messageActions: Action[] = [
     order: 100,
     available: ctx => !!flags(ctx)?.canEdit,
     run: withMessage((m, list, ctx) => ctx.acct.store.getState().startEdit(list, m)),
+  },
+  {
+    id: 'message_previews',
+    title: 'Remove Embeds',
+    label: ctx => unnamed(onMessage(ctx)?.m.embeds_hidden ? 'Show Embeds' : 'Remove Embeds'),
+    icon: EyeOff,
+    ...message,
+    order: 105,
+    available: ctx => {
+      const at = onMessage(ctx)
+      const f = flags(ctx)
+      return !!at && !!f && !!previewAction(at.m, !!f.canTrim, f.canRestorePreviews ?? f.canEdit)
+    },
+    run: withMessage(
+      (m, _list, ctx) => void ctx.acct.store.getState().setPreviewsHidden(m.id, !m.embeds_hidden)
+    ),
   },
   {
     id: 'message_reply',
@@ -476,9 +494,7 @@ export const embedActions: Action[] = [
     available: ctx => onEmbed(ctx) !== null,
     run: ctx => {
       const t = onEmbed(ctx)
-      if (t)
-        for (const e of t.message.embeds)
-          void ctx.acct.store.getState().deleteEmbed(t.message.id, e.ord, false)
+      if (t) void ctx.acct.store.getState().setPreviewsHidden(t.message.id, true)
     },
   },
   {

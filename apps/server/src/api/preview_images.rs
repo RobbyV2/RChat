@@ -582,7 +582,7 @@ async fn source_of(
     gifs: Option<On<'_, Gifs>>,
 ) -> sqlx::Result<Option<(String, FileKind)>> {
     let row = sqlx::query(
-        "SELECT me.url, e.image_url, m.content, m.channel_id, m.dm_id, m.author, m.body, e.media_kind FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.message_id = $1 AND me.ord = $2 AND me.removed = 0 AND me.banner_removed = 0 AND (CAST($3 AS BIGINT) != 0 OR COALESCE(e.media_kind, '') NOT IN ('gif','gif_video'))",
+        "SELECT me.url, e.image_url, m.content, m.channel_id, m.dm_id, m.author, m.body, e.media_kind FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.message_id = $1 AND me.ord = $2 AND me.removed = 0 AND me.banner_removed = 0 AND m.embeds_hidden = 0 AND (CAST($3 AS BIGINT) != 0 OR COALESCE(e.media_kind, '') NOT IN ('gif','gif_video'))",
     )
     .bind(message_id)
     .bind(ord)
@@ -1406,6 +1406,22 @@ mod tests {
             .expect("cached");
         assert_eq!(again.status(), StatusCode::OK);
         assert_eq!(up.hits(), 1, "the second view comes from the cache");
+        sqlx::query("UPDATE messages SET embeds_hidden = 1 WHERE id = $1")
+            .bind(mid)
+            .execute(db)
+            .await
+            .expect("hide");
+        assert_eq!(
+            status(&serve(&state, &bearer(&alice), mid, 0, &policy).await),
+            StatusCode::NOT_FOUND,
+            "an existing cached image is hidden too"
+        );
+        assert_eq!(up.hits(), 1);
+        sqlx::query("UPDATE messages SET embeds_hidden = 0 WHERE id = $1")
+            .bind(mid)
+            .execute(db)
+            .await
+            .expect("show");
         let spoilered = serve(&state, &bearer(&alice), mid, 1, &policy).await;
         assert_eq!(status(&spoilered), StatusCode::NOT_FOUND, "spoilered link");
         sqlx::query(

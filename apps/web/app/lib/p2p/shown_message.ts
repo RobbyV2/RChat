@@ -63,6 +63,7 @@ export const asMessage = (
   reply_count: m.replies ?? 0,
   media: null,
   embeds: [],
+  ...(m.embedsHidden ? { embeds_hidden: true, no_previews: true } : {}),
   rich_embeds: m.emb ?? [],
   kind: m.system ? m.system.kind : m.call ? 'call' : 'user',
   call: callLogOf(m),

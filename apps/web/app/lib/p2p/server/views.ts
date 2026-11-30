@@ -830,6 +830,9 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       sortKey: r.sortKey,
       seq: r.seq,
       ...(await cards(r, c, edit, sh)),
+      ...(sh.previewChoice
+        ? { embedsHidden: sh.previewChoice.hidden, previewChange: sh.previewChoice.id }
+        : {}),
       reply,
       mentions: c.fwd ? [] : (c.mentions ?? []),
       fwd: c.fwd ?? null,

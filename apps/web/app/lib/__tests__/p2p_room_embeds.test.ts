@@ -59,6 +59,38 @@ describe('embeds in a P2P room', () => {
       false
     )
   })
+  test('the author restores a moderator-hidden link after both devices reopen the room', async () => {
+    const hub = new Hub()
+    const clock = new ManualClock()
+    let a = await makeMember(hub, 'Alice', clock)
+    let b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Previews')
+    await joinWithCode(clock, a, room, b)
+    const ch = a.servers.view(room)!.channels[0].id
+    const body = 'https://example.com/keep'
+    const id = await b.servers.send(room, { ch, body })
+    const read = async (peer: typeof a) =>
+      (await peer.servers.loadChannel(room, ch)).messages.find(m => m.id === id)
+    await pump(clock, async () => !!(await read(a)), 'moderator sees message')
+    await a.servers.setPreviewsHidden(room, id, true)
+    await pump(clock, async () => (await read(b))?.embedsHidden === true, 'author sees removal')
+    expect(await read(b)).toMatchObject({ body, edited: null })
+    const refused = await a.servers.setPreviewsHidden(room, id, false).then(
+      () => null,
+      (error: Error) => error.message
+    )
+    expect(refused).toBe('Only the author can show these previews')
+    stopMember(a)
+    stopMember(b)
+    a = await restart(hub, a, clock)
+    b = await restart(hub, b, clock)
+    expect((await read(a))?.embedsHidden).toBe(true)
+    expect((await read(b))?.embedsHidden).toBe(true)
+    await b.servers.setPreviewsHidden(room, id, false)
+    await pump(clock, async () => !(await read(a))?.embedsHidden, 'restored for moderator')
+    expect(await read(a)).toMatchObject({ body, edited: null })
+  })
+
   test('the author and moderators remove individual copies across edits and a restart', async () => {
     const hub = new Hub()
     const clock = new ManualClock()

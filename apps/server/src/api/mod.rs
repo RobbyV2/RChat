@@ -1191,6 +1191,9 @@ pub struct Message {
     /// Suppress generated link cards for this message.
     #[serde(default)]
     pub no_previews: bool,
+    /// The author or a moderator hid the generated link previews. The author can show them again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub embeds_hidden: bool,
     /// `user` for a normal message, `poll` for a poll (`poll`; `content` is the question),
     /// `call` for a direct-message call log, `pin` when someone pinned a message
     /// (`pin_message_id`; empty `content`), or `join` / `leave` when the author joined or left

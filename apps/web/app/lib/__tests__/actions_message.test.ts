@@ -1224,13 +1224,7 @@ test('each embed and timestamp row runs its action', async () => {
     ['Open Link', [['openDialog', { href: 'https://e1.com', kind: 'external_link', label: null }]]],
     ['Remove embed', [['deleteEmbed', 34, 1, false]]],
     ['Remove banner', [['deleteEmbed', 34, 1, true]]],
-    [
-      'Remove all embeds',
-      [
-        ['deleteEmbed', 34, 1, false],
-        ['deleteEmbed', 34, 2, false],
-      ],
-    ],
+    ['Remove all embeds', [['setPreviewsHidden', 34, true]]],
   ])
   state({ guest: true })
   expect(
@@ -1357,7 +1351,8 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
     .map(a => a.id)
     .filter(id => /^(message|poll|embed|timestamp|inbox)_/.test(id))
   expect(added).toContain('message_pause_guest')
-  expect(added.length).toBe(29)
+  expect(added).toContain('message_previews')
+  expect(added.length).toBe(30)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

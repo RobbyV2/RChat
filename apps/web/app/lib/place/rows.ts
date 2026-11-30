@@ -47,6 +47,7 @@ export interface RowFlags {
   chip?: boolean
   canDelete: boolean
   canTrim?: boolean
+  canRestorePreviews?: boolean
   canReact: boolean
   canUnreact: boolean
   canVote?: boolean
@@ -175,6 +176,9 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     server,
     mentioned: mentionsMe(m, me?.username) || (!thread && groupMentionsMe(s, m)),
     canEdit: canWrite && ownEditable(m, me?.username),
+    ...(m.embeds_hidden
+      ? { canRestorePreviews: canWrite && me?.username === m.author.username && !m.webhook }
+      : {}),
     canReply: w.features.reply && access.quote && canQuote(m),
     canForward: w.features.forward && signed && canForward(m),
     thread:
@@ -378,6 +382,9 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
       !mine &&
       ((me !== null && p.mentions.includes(me)) || p.reply?.sender === me || p.everyone === true),
     canEdit: can.edit,
+    ...(p.embedsHidden
+      ? { canRestorePreviews: write && mine && !p.unavailable && !p.removed }
+      : {}),
     canReply: w.features.reply && can.reply,
     canForward: w.features.forward && can.forward,
     thread: w.thread ? null : threadAct(p, write && held.threads && w.features.thread),

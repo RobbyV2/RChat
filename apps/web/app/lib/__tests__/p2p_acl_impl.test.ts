@@ -1,3 +1,4 @@
+import { latestPreview, previewChoice } from '../p2p/preview_visibility'
 import { describe, expect, test } from 'bun:test'
 import { contentHash } from '../p2p/content'
 import { AclReplica } from '../p2p/acl/admit'
@@ -482,6 +483,56 @@ describe('display rules', () => {
     w.content('U1', 'unembed', can)
     expect(w.view().removedCards(ordinary)).toEqual([key])
     expect(w.view().visible(ordinary)).toBe(true)
+  })
+
+  test('a restore follows the hide it names across reordered delivery and skewed clocks', () => {
+    const hide = contentHash({ action: 'hide' })
+    const show = contentHash({ action: 'show' })
+    const other = contentHash({ action: 'other' })
+    const h = previewChoice(hide, 90, { noemb: true })!
+    const r = previewChoice(show, 2, { noemb: false, noemb_after: hide })!
+    const o = previewChoice(other, 80, { noemb: true })!
+    expect(previewChoice(other, 99, { noemb: 'false' })).toBeNull()
+    expect(latestPreview([r])?.hidden).toBe(false)
+    for (const order of [
+      [r, h, o],
+      [o, h, r],
+      [h, r, o],
+    ]) {
+      expect(latestPreview(order)?.id).toBe(show)
+    }
+    const again = previewChoice(contentHash({ action: 'again' }), 1, {
+      noemb: true,
+      noemb_after: show,
+    })!
+    expect(latestPreview([again, o, r, h])?.hidden).toBe(true)
+  })
+
+  test('preview visibility admits an author edit or a higher moderator hide in the same channel', () => {
+    const w = base(P.ViewChannel | P.SendMessages)
+    const mod = role(w, 5, MESSAGES)
+    const high = role(w, 8, 0)
+    for (const dev of ['M1', 'U1', 'H1', 'X1']) join(w, dev)
+    give(w, 'M', mod)
+    give(w, 'H', high)
+    w.ok('O1', 'channel', { id: 'c1', name: 'other' })
+    const t = w.content('U1')
+    const higher = w.content('H1')
+    const q = { ch: 'c0', target: t.id, noemb: true }
+    w.content('X1', 'unembed', q)
+    w.content('M1', 'unembed', { ...q, ch: 'c1' })
+    w.content('M1', 'unembed', { ...q, target: higher.id })
+    w.content('M1', 'edit', { ...q, body: 'wrong' })
+    expect(w.view().previewChoice(t)?.hidden ?? false).toBe(false)
+    expect(w.view().previewChoice(higher)?.hidden ?? false).toBe(false)
+    w.content('M1', 'unembed', q)
+    w.content('M1', 'unembed', { ...q, noemb: false })
+    w.content('X1', 'edit', { ...q, noemb: false, body: 'wrong' })
+    const text = w.content('U1', 'edit', { target: t.id, body: 'new text' })
+    expect(w.view().previewChoice(t)?.hidden ?? false).toBe(true)
+    w.content('U1', 'edit', { ...q, noemb: false, body: 'older text' }, { ts: text.ts + 1 })
+    expect(w.view().previewChoice(t)?.hidden ?? false).toBe(false)
+    expect(w.view().editOf(t)?.id).toBe(text.id)
   })
 
   test('pins need Manage messages; the latest visible pin of a target decides', () => {

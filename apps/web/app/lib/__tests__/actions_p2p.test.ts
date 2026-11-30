@@ -1364,7 +1364,8 @@ test('P2P chat rows stay out of the palette', () => {
   const added = allActions()
     .map(a => a.id)
     .filter(id => /^p2p_(message|pin|call|badge)_/.test(id))
-  expect(added.length).toBe(21)
+  expect(added).toContain('p2p_message_previews')
+  expect(added.length).toBe(22)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

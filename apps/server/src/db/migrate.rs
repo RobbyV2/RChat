@@ -76,6 +76,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("messages", "call_video {INT}"),
     ("channels", "topic TEXT"),
     ("messages", "no_previews {INT} NOT NULL DEFAULT 0"),
+    ("messages", "embeds_hidden {INT} NOT NULL DEFAULT 0"),
     ("channels", "text_only {INT} NOT NULL DEFAULT 0"),
     ("channels", "sensitive {INT} NOT NULL DEFAULT 0"),
     ("channels", "category_id {INT}"),
@@ -392,7 +393,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 87: rich embeds on scheduled messages (`scheduled_messages.embeds`).
 /// 88: the index of plaintext account pictures awaiting site encryption.
 /// 89: the dimensions and ThumbHash of a cached link preview image.
-pub const SCHEMA_VERSION: i64 = 89;
+/// 90: reversible suppression of a message's link previews.
+pub const SCHEMA_VERSION: i64 = 90;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

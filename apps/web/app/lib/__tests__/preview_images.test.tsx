@@ -6,7 +6,7 @@ import { previewPath } from '../media_src'
 import { resetSessionCaches, useStore } from '../store'
 import { MarkdownMessage } from '../../components/markdown_message'
 import type { MessageMedia } from '../types'
-import { me, msg } from './fixtures'
+import { me, msg, user } from './fixtures'
 import { Secret } from '../secret'
 
 describe('link preview images', () => {
@@ -99,6 +99,28 @@ describe('link preview images', () => {
     expect(banner(path, true)).not.toContain('data-placeholder')
     Object.assign(initial, { streamer: true })
     expect(banner(path)).not.toContain('data-placeholder')
+  })
+
+  test('a hidden preview keeps the URL and author cards; only the author sees Show', () => {
+    const row = msg(5, {
+      author: user('alice'),
+      embeds_hidden: true,
+      content: 'https://page.example/',
+      embeds: [embed('/api/messages/5/embeds/0/image')],
+      rich_embeds: [{ title: 'Own card' }],
+    })
+    const own = renderToStaticMarkup(<MarkdownMessage message={row} />)
+    expect(own).toContain('Embeds removed.')
+    expect(own).toContain('aria-label="Show Embeds"')
+    expect(own).toContain('Own card')
+    expect(own).toContain('https://page.example/')
+    expect(own).not.toContain('/embeds/0/image')
+    const other = renderToStaticMarkup(
+      <MarkdownMessage message={{ ...row, author: user('bob') }} />
+    )
+    expect(other).not.toContain('Embeds removed.')
+    expect(other).not.toContain('Show Embeds')
+    expect(other).not.toContain('/embeds/0/image')
   })
 
   test('a remote image address is never loaded', () => {

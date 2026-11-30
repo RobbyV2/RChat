@@ -2009,6 +2009,10 @@ export class Servers {
     return messages.edit(ctx(this), room, target, body, alts, emb)
   }
 
+  setPreviewsHidden(room: string, target: string, hidden: boolean) {
+    return messages.setPreviewsHidden(ctx(this), room, target, hidden)
+  }
+
   removeEmbed(room: string, target: string, key: string) {
     return messages.removeEmbed(ctx(this), room, target, key)
   }

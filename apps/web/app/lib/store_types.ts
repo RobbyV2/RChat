@@ -715,6 +715,7 @@ export interface RChatState {
   editLast: (key: string) => boolean
   sedEdit: (key: string, sed: Sed) => Promise<boolean>
   // Takes the rich embed at `index` off your message `m`.
+  setPreviewsHidden: (id: number, hidden: boolean) => Promise<void>
   removeEmbed: (m: Message, index: number) => void
   sendMessage: (
     content: string,

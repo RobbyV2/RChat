@@ -97,6 +97,9 @@ export interface MsgContent {
 export interface EditContent {
   target: string
   body: string
+  // A preview-only edit carries the currently shown body for readers of earlier versions.
+  noemb?: boolean
+  noemb_after?: string
   // New descriptions of the message's images by root hash (empty removes one), read only when
   // shown (`withAlts`).
   alts?: Record<string, string>
@@ -173,6 +176,10 @@ export const isEventId = (x: unknown): x is string => bytesOf(x, ID_LEN) !== nul
 
 // Older peers hold this content kind as opaque. Read its known fields only at display.
 export const removedCardKey = (c: unknown) => (isRecord(c) && isEventId(c.key) ? c.key : null)
+
+// Read this display field at the edge. Other values have no effect on older or newer events.
+export const previewHidden = (c: unknown) =>
+  isRecord(c) && typeof c.noemb === 'boolean' ? c.noemb : undefined
 
 // Calls are named by 16 random bytes (b64u).
 export const CALL_ID_LEN = 16

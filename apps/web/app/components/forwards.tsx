@@ -582,10 +582,14 @@ export function ForwardCard({
   canDelete,
   sending = false,
   local = false,
+  event,
+  canRestorePreviews,
 }: {
   m: Message
   canDelete: boolean
   sending?: boolean
+  event?: string
+  canRestorePreviews?: boolean
   // A snapshot in a P2P conversation: its pill comes from the viewer's identity.
   local?: boolean
 }) {
@@ -692,7 +696,12 @@ export function ForwardCard({
         {m.poll?.snapshot ? (
           <PollCard m={m} />
         ) : (
-          <MarkdownMessage message={m} canDelete={canDelete} />
+          <MarkdownMessage
+            message={m}
+            canDelete={canDelete}
+            event={event}
+            canRestorePreviews={canRestorePreviews}
+          />
         )}
         {fwd.dropped && (
           <p className="msg-part text-xs text-on-surface-variant italic">

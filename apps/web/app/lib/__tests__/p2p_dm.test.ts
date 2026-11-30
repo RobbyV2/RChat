@@ -449,6 +449,30 @@ describe('P2P DMs', () => {
     expect((await read(b, a))?.emb).toEqual([cards[1]])
   })
 
+  test('only the author changes DM preview visibility and text edits keep that choice', async () => {
+    const { a, b, room } = await pair()
+    const aw = await a.dms.room(room)
+    const bw = await b.dms.room(room)
+    const body = 'https://example.com/one'
+    const id = await a.dms.send(aw, { body, emb: [{ title: 'Keep' }] })
+    const read = async () => (await view(b, a)).find(m => m.id === id)
+    await eventually(async () => !!(await read()), 'delivered')
+    expect(await failure(b.dms.setPreviewsHidden(bw, id, true))).toBe(
+      "You can't change these previews"
+    )
+    await a.dms.setPreviewsHidden(aw, id, true)
+    await eventually(async () => (await read())?.embedsHidden === true, 'hidden')
+    expect(await read()).toMatchObject({ body, edited: null, emb: [{ title: 'Keep' }] })
+    await a.dms.edit(aw, id, body + ' changed')
+    await eventually(async () => (await read())?.body.endsWith(' changed') === true, 'text edit')
+    expect((await read())?.embedsHidden).toBe(true)
+    const edited = (await read())?.edited
+    await a.dms.setPreviewsHidden(aw, id, false)
+    await eventually(async () => !(await read())?.embedsHidden, 'restored')
+    expect((await read())?.edited).toBe(edited)
+    expect((await read())?.body).toBe(body + ' changed')
+  })
+
   test('a message with an embed shows it on the other side', async () => {
     const { a, b, room } = await pair()
     const card = { title: 'Card', description: 'Shown to Bob' }

@@ -7,7 +7,7 @@ use crate::api::access::keys::{ChannelKey, DmKey, MessageKey};
 use crate::api::access::{DeleteRight, EditRight, PinRight, ReactRight, UnpinRight, VoteRight};
 use crate::db::{Db, LIVE_AUTHOR};
 
-pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body";
+pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body, m.embeds_hidden";
 /// A run of messages in one place, read in id order.
 #[derive(Clone, Copy)]
 pub(crate) enum Run<'a> {
@@ -314,6 +314,26 @@ pub(crate) async fn edit_facts(db: &Db, right: &EditRight<'_>) -> sqlx::Result<O
         .bind(right.message().key())
         .fetch_optional(db)
         .await
+}
+
+/// Hiding link previews takes the same right as removing a card. Restoring them takes the
+/// author's right to edit the message.
+pub(crate) enum PreviewChange<'a> {
+    Hide(DeleteRight<'a>),
+    Show(EditRight<'a>),
+}
+
+pub(crate) async fn change_previews(db: &Db, change: PreviewChange<'_>) -> sqlx::Result<bool> {
+    let (message, hidden) = match &change {
+        PreviewChange::Hide(right) => (right.message(), 1_i64),
+        PreviewChange::Show(right) => (right.message(), 0_i64),
+    };
+    sqlx::query("UPDATE messages SET embeds_hidden = $1 WHERE id = $2 AND embeds_hidden <> $1")
+        .bind(hidden)
+        .bind(message.key())
+        .execute(db)
+        .await
+        .map(|r| r.rows_affected() != 0)
 }
 
 /// The options and values `voter` chose in the poll, by value then option.

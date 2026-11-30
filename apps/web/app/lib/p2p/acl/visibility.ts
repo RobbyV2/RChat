@@ -1,4 +1,5 @@
-import { removedCardKey } from '../content'
+import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
+import { previewHidden, removedCardKey } from '../content'
 import type { ProofHeader } from './admit'
 import { offParts, partsOf, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
@@ -524,16 +525,38 @@ export class ContentView {
     return mayDelete(F, r.a, chOf(r)) && gt(rank(F, r.a), rank(F, t.a))
   }
 
+  private canRemovePreview(t: ContentEv, r: ContentEv) {
+    const F = this.stateOf(r).facts
+    return (
+      (r.a === t.a || (F.timeouts.get(r.a) ?? -Infinity) <= r.ts) &&
+      canView(F, r.a, chOf(r)) &&
+      this.canRemove(t, r)
+    )
+  }
+
+  previewChoice(t: ContentEv): PreviewChoice | null {
+    if (t.t !== 'msg') return null
+    const choices: PreviewChoice[] = []
+    for (const r of this.aimed.get(t.id) ?? []) {
+      if ((r.t !== 'edit' && r.t !== 'unembed') || !sameCh(t, r)) continue
+      const choice = previewChoice(r.id, r.ts, r.c)
+      if (!choice) continue
+      const allowed =
+        r.t === 'edit'
+          ? r.a === t.a && this.after(t, r) && this.visible(r)
+          : choice.hidden && this.canRemovePreview(t, r)
+      if (allowed) choices.push(choice)
+    }
+    return latestPreview(choices)
+  }
+
   removedCards(t: ContentEv): string[] {
     if (t.t !== 'msg') return []
     const removed = new Set<string>()
     for (const r of this.aimed.get(t.id) ?? []) {
       if (r.t !== 'unembed') continue
       const key = removedCardKey(r.c)
-      if (!key || !sameCh(t, r)) continue
-      const F = this.stateOf(r).facts
-      if (r.a !== t.a && (F.timeouts.get(r.a) ?? -Infinity) > r.ts) continue
-      if (!canView(F, r.a, chOf(r)) || !this.canRemove(t, r)) continue
+      if (!key || !sameCh(t, r) || !this.canRemovePreview(t, r)) continue
       removed.add(key)
     }
     return [...removed].sort()
@@ -559,7 +582,7 @@ export class ContentView {
   editOf(t: ContentEv, cardsOnly = false): ContentEv | null {
     let best: ContentEv | null = null
     for (const e of this.aimed.get(t.id) ?? []) {
-      if (cardsOnly && !e.c?.emb) continue
+      if (previewHidden(e.c) !== undefined || (cardsOnly && !e.c?.emb)) continue
       if (e.t !== 'edit' || e.a !== t.a || !sameCh(t, e) || !this.after(t, e) || !this.visible(e))
         continue
       if (!best || later(e, best)) best = e

@@ -1180,6 +1180,8 @@ export const endpoints = (c: ApiClient) => ({
   sendDmMessage: (id: number, content: string, opts: SendOpts = {}) =>
     c.call(ops.send_dm_message, { path: { id }, body: { content, ...opts } }),
   deleteMessage: (id: number) => c.call(ops.delete_message, { path: { id } }),
+  setPreviewsHidden: (id: number, hidden: boolean) =>
+    c.call(ops.edit_message, { path: { id }, body: { embeds_hidden: hidden } }),
   deleteRichEmbed: (id: number, index: number, expected: RichEmbed[]) =>
     c.call(ops.delete_rich_embed, { path: { id, index }, body: expected }),
   bulkDelete: (req: BulkDeleteReq) => c.call(ops.bulk_delete, { body: req }),

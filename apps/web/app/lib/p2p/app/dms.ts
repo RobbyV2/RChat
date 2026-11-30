@@ -776,6 +776,17 @@ export function createDmsPart(
       )
     },
 
+    setPreviewsHidden(id: string, hidden: boolean) {
+      const key = openKey()
+      return key
+        ? onTarget(
+            key,
+            (d, r) => d.setPreviewsHidden(r, id, hidden),
+            (sv, r) => sv.setPreviewsHidden(r, id, hidden)
+          )
+        : Promise.resolve(null)
+    },
+
     removeEmbed(id: string, card: string) {
       const key = openKey()
       return key

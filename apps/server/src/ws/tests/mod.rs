@@ -62,6 +62,7 @@ fn message() -> Message {
         media: None,
         embeds: Vec::new(),
         no_previews: false,
+        embeds_hidden: false,
         kind: "user".to_string(),
         call: None,
         reactions: Vec::new(),

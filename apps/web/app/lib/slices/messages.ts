@@ -302,7 +302,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       ? list
       : list.map(m => {
           const e = pendingEmbeds.get(m.id)
-          return e && e !== m.embeds ? { ...m, embeds: e } : m
+          return e && !m.embeds_hidden && e !== m.embeds ? { ...m, embeds: e } : m
         })
 
   const {
@@ -662,6 +662,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   // its reactions, and quotes of it take the new text.
   const applyUpdated = (m: Message) => {
     const next = withQuote(m)
+    if (next.embeds_hidden) pendingEmbeds.delete(next.id)
     patchReactions(next.id, updatedRow(next))
     readQuote(next)
     for (const [id, q] of quotes) {
@@ -1607,6 +1608,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     | 'editLast'
     | 'sedEdit'
     | 'removeEmbed'
+    | 'setPreviewsHidden'
     | 'toggleReplyMention'
     | 'setAtBottom'
     | 'retryOutgoing'
@@ -2042,6 +2044,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       get().startEdit(key, m)
       return get().editing?.id === m.id
     },
+
+    setPreviewsHidden: (id, hidden) =>
+      act(async () => {
+        applyUpdated(await live(api.setPreviewsHidden(id, hidden)))
+      }),
 
     removeEmbed: (m, index) =>
       act(async () => {
@@ -2609,6 +2616,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       )
     },
     embeds_resolved: ev => {
+      if (findMessage(ev.message_id)?.embeds_hidden) return
       rememberEmbeds(ev.message_id, ev.embeds)
       patchMessage(ev.message_id, m => ({ ...m, embeds: ev.embeds }))
     },

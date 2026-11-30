@@ -171,6 +171,7 @@
     "setMemberList",
     "setName",
     "setOverwrite",
+    "setPreviewsHidden",
     "setProfileMode",
     "setReportStatus",
     "setRoleBit",

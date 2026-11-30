@@ -467,6 +467,7 @@ fn row_message(
         ),
         None => user_from(refs, &r.try_get::<String, _>(4)?),
     };
+    let embeds_hidden = r.try_get::<i64, _>(43)? != 0;
     Ok(Message {
         id: r.try_get(0)?,
         channel_id,
@@ -479,7 +480,8 @@ fn row_message(
         reply_count: r.try_get(11)?,
         media,
         embeds: Vec::new(),
-        no_previews: r.try_get::<i64, _>(40)? != 0,
+        no_previews: r.try_get::<i64, _>(40)? != 0 || embeds_hidden,
+        embeds_hidden,
         kind,
         call,
         reactions: Vec::new(),
@@ -1018,7 +1020,7 @@ pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), A
     }
     let ph: Vec<String> = (1..=msgs.len()).map(|n| format!("${n}")).collect();
     let sql = format!(
-        "SELECT me.message_id, me.ord, me.url, me.banner_removed, e.site_name, e.title, e.description, e.image_url, e.color, e.media_kind FROM message_embeds me JOIN embeds e ON e.url = me.url WHERE me.removed = 0 AND me.message_id IN ({}) ORDER BY me.message_id, me.ord",
+        "SELECT me.message_id, me.ord, me.url, me.banner_removed, e.site_name, e.title, e.description, e.image_url, e.color, e.media_kind FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.removed = 0 AND m.embeds_hidden = 0 AND me.message_id IN ({}) ORDER BY me.message_id, me.ord",
         ph.join(", ")
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
@@ -1641,6 +1643,7 @@ pub(crate) async fn insert_message(
         media,
         embeds: Vec::new(),
         no_previews,
+        embeds_hidden: false,
         kind: match poll {
             Some(_) => "poll",
             None => "user",
@@ -2059,6 +2062,7 @@ async fn insert_forward(
         media,
         embeds: Vec::new(),
         no_previews: text_only,
+        embeds_hidden: false,
         kind: "user".to_string(),
         call: None,
         reactions: Vec::new(),
@@ -3006,14 +3010,14 @@ pub(crate) async fn moderated(
     Ok(Some((server.name().to_string(), actor, found)))
 }
 
-/// New text for a message.
+/// Changes to message content or generated preview visibility.
 #[derive(Deserialize, ToSchema)]
 pub struct EditReq {
     /// The new text, at most `limits.message_chars` characters (Unicode code points; by default
     /// 4000, `MESSAGE_MAX_CHARS`). It may only be blank when
     /// the message has an attachment.
     #[schema(example = "Hello again")]
-    content: String,
+    content: Option<String>,
     /// New description of the attached image (see `media_alt` of `POST /api/v1/channels/{id}/messages`);
     /// `null` or blank removes it, omit to keep it. Needs an attachment.
     #[serde(default, deserialize_with = "crate::api::auth::present")]
@@ -3023,13 +3027,19 @@ pub struct EditReq {
     /// `POST /api/v1/channels/{id}/messages`); `[]` removes them, omit to keep them.
     #[serde(default)]
     embeds: Option<Vec<RichEmbed>>,
+    /// Hide or restore only the link previews. Send this field by itself. Restoring them is
+    /// restricted to the author. Changing their visibility keeps the text and edit time.
+    #[serde(default)]
+    embeds_hidden: Option<bool>,
 }
 
 /// Edit a message
 ///
 /// Replaces the text of your own message, with `media_alt` the description of its image and
-/// with `embeds` its rich embeds, and sets `edited_at`. Requires a bearer token. Only the
-/// author can edit, only `user` messages (not call logs), and only while the author can still
+/// with `embeds` its rich embeds, and sets `edited_at`. Alternatively, send only
+/// `embeds_hidden` to hide the generated link previews or show them again. Hiding requires the
+/// right to delete the message. Showing them requires the author's edit rights. Requires a bearer token. Only the
+/// author may change the text, only on `user` messages (not call logs), and only while the author can still
 /// send there: in server channels, membership and the send permission (slow mode does not
 /// apply); in DMs, being a participant. The text is checked like a new message (length, blank
 /// text without attachment or embeds, profanity filter in server channels); new embeds need
@@ -3052,9 +3062,22 @@ pub(crate) async fn edit_message(
         content,
         media_alt,
         embeds: new_cards,
+        embeds_hidden,
     } = req;
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
+    if let Some(hidden) = embeds_hidden {
+        if content.is_some() || media_alt.is_some() || new_cards.is_some() {
+            return Err(ApiError::invalid(
+                "Change preview visibility separately",
+                "embeds_hidden",
+            ));
+        }
+        set_preview_visibility(&state, &message, hidden).await?;
+        return edited_for(&state, &user, &message).await;
+    }
     let right = message.edit_right(&state.db).await?;
+    let content =
+        content.ok_or_else(|| ApiError::invalid("Message text is required", "content"))?;
     let row = crate::db::messages::edit_facts(&state.db, &right)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
@@ -3111,10 +3134,6 @@ pub(crate) async fn edit_message(
         )?,
         None => old_alt.clone(),
     };
-    let floor = match message.channel() {
-        Some(channel) => channel.read_since(&state.db).await?,
-        None => None,
-    };
     if content != old || alt != old_alt || cards != old_cards {
         let relink = embeds::extract_urls(&content) != embeds::extract_urls(&old);
         let rich = !cards.is_empty() && cards != old_cards;
@@ -3170,13 +3189,81 @@ pub(crate) async fn edit_message(
             });
         }
     }
+    edited_for(&state, &user, &message).await
+}
+
+async fn set_preview_visibility(
+    state: &AppState,
+    message: &ResolvedMessage,
+    hidden: bool,
+) -> Result<(), ApiError> {
+    use crate::db::messages::PreviewChange;
+    let db = &state.db;
+    let change = if hidden {
+        PreviewChange::Hide(message.delete_right(db).await?)
+    } else {
+        PreviewChange::Show(message.edit_right(db).await?)
+    };
+    let scope = message.scope();
+    if scope.kind() != "user" {
+        return Err(ApiError::invalid("Cannot edit this message", "id"));
+    }
+    if !crate::db::messages::change_previews(db, change).await? {
+        return Ok(());
+    }
+    let Some(updated) = load_broadcast(db, scope.id()).await? else {
+        return Ok(());
+    };
+    let server = scope.server().map(str::to_string);
+    let users = scope.dm_users().map(<[String]>::to_vec);
+    if !hidden && !updated.no_previews && updated.embeds.is_empty() {
+        let settings = Settings::cached(db).await;
+        let switches = message
+            .channel()
+            .map_or_else(|| Switches::site(&settings), |c| c.switches(&settings));
+        if switches.part::<fs::AssetPreviews>().is_some() {
+            embeds::spawn_unfurl(
+                state,
+                server.clone(),
+                scope.channel_id(),
+                scope.dm_id(),
+                users.clone(),
+                (updated.id, &updated.content),
+                switches.part::<fs::Gifs>(),
+            );
+        }
+    }
+    let update = if server.is_some() {
+        Updated::stub(updated.id, updated.thread_root_id, updated.edited_at)
+    } else {
+        Updated::full(updated)
+    };
+    state.hub.broadcast(WsEvent::MessageUpdated {
+        server,
+        channel_id: scope.channel_id(),
+        update,
+        dm_users: users.unwrap_or_default(),
+    });
+    Ok(())
+}
+
+async fn edited_for(
+    state: &AppState,
+    user: &User,
+    message: &ResolvedMessage,
+) -> Result<Json<Message>, ApiError> {
+    let id = message.scope().id();
+    let floor = match message.channel() {
+        Some(channel) => channel.read_since(&state.db).await?,
+        None => None,
+    };
     let Some(edited) = load_message(&state.db, id, Quotes::Since(floor)).await? else {
         return Err(crate::api::access::not_found());
     };
     let mut msgs = [edited];
     attach_embeds(&state.db, &mut msgs).await?;
-    attach_reactions(&state.db, &mut msgs, Some(&user)).await?;
-    crate::api::polls::personalize(&state.db, &mut msgs, Some(&user)).await?;
+    attach_reactions(&state.db, &mut msgs, Some(user)).await?;
+    crate::api::polls::personalize(&state.db, &mut msgs, Some(user)).await?;
     let [edited] = msgs;
     Ok(Json(edited))
 }
@@ -12207,9 +12294,10 @@ mod tests {
             Path(id),
             Authed(mem_user(who, false)),
             Json(EditReq {
-                content: content.to_string(),
+                content: Some(content.to_string()),
                 media_alt: None,
                 embeds: None,
+                embeds_hidden: None,
             }),
         )
         .await
@@ -12414,9 +12502,10 @@ mod tests {
                     Path(id),
                     Authed(mem_user("alice", true)),
                     Json(EditReq {
-                        content: format!("final {n} https://example.com/{n}"),
+                        content: Some(format!("final {n} https://example.com/{n}")),
                         media_alt: None,
                         embeds: None,
+                        embeds_hidden: None,
                     }),
                 )
                 .await
@@ -13758,9 +13847,10 @@ mod tests {
             Path(copy.id),
             Authed(mem_user("alice", false)),
             Json(EditReq {
-                content: "forged".to_string(),
+                content: Some("forged".to_string()),
                 media_alt: None,
                 embeds: None,
+                embeds_hidden: None,
             }),
         )
         .await;
@@ -14263,9 +14353,10 @@ mod tests {
             Path(plain.id),
             Authed(mem_user("alice", false)),
             Json(EditReq {
-                content: "@everyone now".to_string(),
+                content: Some("@everyone now".to_string()),
                 media_alt: None,
                 embeds: None,
+                embeds_hidden: None,
             }),
         )
         .await

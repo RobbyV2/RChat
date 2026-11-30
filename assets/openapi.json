@@ -15997,7 +15997,7 @@
           "Messages"
         ],
         "summary": "Edit a message",
-        "description": "Replaces the text of your own message, with `media_alt` the description of its image and\nwith `embeds` its rich embeds, and sets `edited_at`. Requires a bearer token. Only the\nauthor can edit, only `user` messages (not call logs), and only while the author can still\nsend there: in server channels, membership and the send permission (slow mode does not\napply); in DMs, being a participant. The text is checked like a new message (length, blank\ntext without attachment or embeds, profanity filter in server channels); new embeds need\nEmbed links in server channels and are refused in text-only channels. The same text again\nchanges nothing. Edits never ping and keep the reply quote, reactions and attachment. If the links\nchange, old link previews are removed and new ones are fetched. In server channels, clients\nthat can see the channel get a `message_updated` stub without content (`id`,\n`thread_root_id`, `edited_at`, `stub: true`; sent again when new previews are stored). They\nread the message again through the message list (`around=id`), which applies the\nread-history rules. In DMs, both participants get `message_updated` with the full message, and\nnew previews as `embeds_resolved`. General rate-limit bucket.",
+        "description": "Replaces the text of your own message, with `media_alt` the description of its image and\nwith `embeds` its rich embeds, and sets `edited_at`. Alternatively, send only\n`embeds_hidden` to hide the generated link previews or show them again. Hiding requires the\nright to delete the message. Showing them requires the author's edit rights. Requires a bearer token. Only the\nauthor may change the text, only on `user` messages (not call logs), and only while the author can still\nsend there: in server channels, membership and the send permission (slow mode does not\napply); in DMs, being a participant. The text is checked like a new message (length, blank\ntext without attachment or embeds, profanity filter in server channels); new embeds need\nEmbed links in server channels and are refused in text-only channels. The same text again\nchanges nothing. Edits never ping and keep the reply quote, reactions and attachment. If the links\nchange, old link previews are removed and new ones are fetched. In server channels, clients\nthat can see the channel get a `message_updated` stub without content (`id`,\n`thread_root_id`, `edited_at`, `stub: true`; sent again when new previews are stored). They\nread the message again through the message list (`around=id`), which applies the\nread-history rules. In DMs, both participants get `message_updated` with the full message, and\nnew previews as `embeds_resolved`. General rate-limit bucket.",
         "operationId": "edit_message",
         "parameters": [
           {
@@ -37764,13 +37764,13 @@
       },
       "EditReq": {
         "type": "object",
-        "description": "New text for a message.",
-        "required": [
-          "content"
-        ],
+        "description": "Changes to message content or generated preview visibility.",
         "properties": {
           "content": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "The new text, at most `limits.message_chars` characters (Unicode code points; by default\n4000, `MESSAGE_MAX_CHARS`). It may only be blank when\nthe message has an attachment.",
             "example": "Hello again"
           },
@@ -37783,6 +37783,13 @@
               "$ref": "#/components/schemas/RichEmbed"
             },
             "description": "New rich embeds, replacing the message's own (checked like `embeds` of\n`POST /api/v1/channels/{id}/messages`); `[]` removes them, omit to keep them."
+          },
+          "embeds_hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Hide or restore only the link previews. Send this field by itself. Restoring them is\nrestricted to the author. Changing their visibility keeps the text and edit time."
           },
           "media_alt": {
             "type": [
@@ -41025,6 +41032,10 @@
               "$ref": "#/components/schemas/Embed"
             },
             "description": "Link previews; empty until they are fetched, then delivered by the `embeds_resolved`\nWebSocket event and included in later reads."
+          },
+          "embeds_hidden": {
+            "type": "boolean",
+            "description": "The author or a moderator hid the generated link previews. The author can show them again."
           },
           "forward": {
             "oneOf": [

@@ -1,3 +1,4 @@
+import type { Message } from './types'
 import { overlapsSpoiler, spoilerParts, spoilerSpans } from './spoilers'
 
 const SECRET_PARAMS = new Set([
@@ -102,3 +103,15 @@ export const pictureLinkOnly = (
     embeds.some(e => e.url === url && !e.banner_removed && (!!e.media_kind || !!e.video))
   )
 }
+
+// Generated link previews may be hidden together. An author who can edit may restore them.
+export const previewAction = (m: Message, canTrim: boolean, canEdit: boolean) =>
+  m.kind !== 'user' || m.unreadable
+    ? null
+    : m.embeds_hidden
+      ? canEdit
+        ? 'Show Embeds'
+        : null
+      : canTrim && !m.no_previews && (m.embeds.length || previewUrls(m.content).length)
+        ? 'Remove Embeds'
+        : null
