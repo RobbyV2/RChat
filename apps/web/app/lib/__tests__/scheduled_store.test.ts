@@ -3,8 +3,10 @@ import { ManualTime } from './helpers/test_clock'
 import type { PollReq, ScheduledQuery, ScheduleReq } from '../api'
 import type { AccountSession } from '../client/session'
 import { hostedTarget, scheduledInitial, scheduledSlice } from '../scheduled_store'
+import { useStore } from '../store'
 import type { RChatState } from '../store_types'
-import type { Message, ScheduledMessage, ScheduledPage, WsEvent } from '../types'
+import { me, msg, serverDetail, textChannel } from './fixtures'
+import type { ScheduledMessage, ScheduledPage, WsEvent } from '../types'
 
 const row = (over: Partial<ScheduledMessage> = {}): ScheduledMessage => ({
   media: null,
@@ -44,17 +46,19 @@ const rig = () => {
   } = { listed: [], created: [], patched: [], uploaded: [] }
   const toasts: [string, string | undefined][] = []
   const pages: ScheduledPage[] = []
-  let state = {
-    me: { username: 'alice' },
-    drafts: { c3: 'see you' } as Record<string, string>,
+  let state: RChatState = {
+    ...useStore.getInitialState(),
+    me: me('alice'),
+    drafts: { c3: 'see you' },
     pending: {},
     instance: null,
-    panel: null,
+    panel: { kind: 'thread', root: msg(7, { channel_id: 3 }) },
+    servers: { club: serverDetail('club', { channels: [textChannel(3)] }) },
     replying: {
-      c3: { message: { id: 42 } as Message, mention: false },
-    } as RChatState['replying'],
+      c3: { message: msg(42), mention: false },
+    },
     ...scheduledInitial(),
-  } as unknown as RChatState
+  }
   state = {
     ...state,
     setDraft: (key: string, text: string) => {
@@ -64,7 +68,7 @@ const rig = () => {
       const { [key]: _gone, ...rest } = state.replying
       state = { ...state, replying: rest }
     },
-  } as RChatState
+  }
   const api = {
     listScheduled: async (q: ScheduledQuery = {}) => {
       calls.listed.push(q)
@@ -186,6 +190,13 @@ describe('hosted scheduled messages', () => {
     expect(r.calls.created[0]).toEqual({ thread_root_id: 7, content: '', poll, at: 2000 })
     expect(r.get().scheduled.items['h:9'].poll).toBe('Lunch?')
     expect(r.toasts.length).toBe(1)
+
+    const channel = { ...textChannel(3), features: [{ key: 'polls', on: false }] }
+    r.set({ servers: { club: serverDetail('club', { channels: [channel] }) } })
+    expect(await r.slice.actions.schedulePoll({ kind: 'thread', id: 7 }, poll, 2_000_000)).toBe(
+      'Polls are turned off in this channel'
+    )
+    expect(r.calls.created).toHaveLength(1)
   })
 
   test('resuming a paused one asks the site and shows it waiting again', async () => {
