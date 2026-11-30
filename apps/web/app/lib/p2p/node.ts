@@ -490,7 +490,11 @@ export class P2pNode {
   // The picture rides beside the signed profile: a peer that does not know it reads the rest.
   private profileMsg(ik: string, peer: string): Message {
     const binding = this.bindingFor(ik, peer)
-    const pic = cleanPic(this.self.pic)
+    const contact = this.contacts.get(ik)
+    const seesPicture =
+      contact?.state === 'mutual' ||
+      (contact?.state !== 'blocked' && this.exts.some(x => x.member?.(ik) === true))
+    const pic = seesPicture ? cleanPic(this.self.pic) : undefined
     return {
       t: 'profile',
       profile: this.self.profile,
@@ -896,6 +900,10 @@ export class P2pNode {
     this.dials.delete(ik)
     this.touch(ik)
     this.changed()
+    // An explicit removal travels on reconnect too. An identity that never chose a picture
+    // already sent its profile in the hello.
+    if (this.self.pic !== undefined && this.contacts.get(ik)?.state === 'mutual')
+      void s.send(this.profileMsg(ik, s.peer)).catch(() => {})
     for (const x of this.exts) x.ready(s)
   }
 
@@ -1508,10 +1516,11 @@ export class P2pNode {
   }
 
   async accept(ik: string) {
-    if (!(await this.update(ik, cur => (cur ? accept(cur) : null)))) return
+    const contact = await this.update(ik, cur => (cur ? accept(cur) : null))
+    if (!contact) return
     this.dials.delete(ik)
     this.schedule(true)
-    if (this.binding)
+    if (contact.state === 'mutual' && (this.self.pic !== undefined || this.binding))
       for (const s of this.sessionsOf(ik)) void s.send(this.profileMsg(ik, s.peer)).catch(() => {})
   }
 

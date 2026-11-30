@@ -22,6 +22,8 @@ import { P2pStore, removeP2pDb, type SelfRecord } from '../p2p/db'
 import { keyId, newKeyPair, peerId, signCert, signRevocation, withSuffix } from '../p2p/keys'
 import { encodeCard, makeCard } from '../p2p/card'
 import { requests } from '../p2p/contacts'
+import { b64u } from '../p2p/canonical'
+import { parsePic, picWire } from '../p2p/pictures'
 import { TabLeader, type ChannelLike, type LockLike } from '../p2p/leader'
 import { Session } from '../p2p/session'
 
@@ -79,6 +81,71 @@ describe('P2P node', () => {
     b.stop()
     await waitFor(() => a.presence(b.ik) === 'offline', 'offline')
     expect(a.contact(b.ik)?.lastSeen !== null).toBe(true)
+  })
+
+  test('mutual contacts receive their current pictures on pairing and reconnection', async () => {
+    const { out } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    const file = (n: number) => ({ h: b64u(new Uint8Array(32).fill(n)), size: 64 })
+    const alice = { s: file(1), l: file(2), a: file(3) }
+    const bob = { s: file(4), l: file(5) }
+    await a.setPic(alice)
+    await b.setPic(bob)
+    await a.addContact(await b.myCard())
+    await waitFor(() => b.contact(a.ik)?.state === 'incoming')
+    expect(b.contact(a.ik)?.pic).toBeUndefined()
+    expect(a.contact(b.ik)?.pic).toBeUndefined()
+    await b.accept(a.ik)
+    await waitFor(() => !!a.contact(b.ik)?.pic && !!b.contact(a.ik)?.pic, 'both pictures')
+    expect(a.contact(b.ik)?.pic).toEqual(picWire(bob))
+    expect(b.contact(a.ik)?.pic).toEqual(picWire(alice))
+
+    await b.setPaused(true)
+    await waitFor(() => a.presence(b.ik) === 'offline')
+    await a.setPic(null)
+    const changed = { ...bob, a: file(6) }
+    await b.setPic(changed)
+    await b.setPaused(false)
+    await waitFor(
+      () => b.contact(a.ik)?.pic === null && !!parsePic(a.contact(b.ik)?.pic)?.a,
+      'the changed and removed pictures'
+    )
+    expect(a.contact(b.ik)?.pic).toEqual(picWire(changed))
+    await b.block(a.ik)
+    await waitFor(() => a.presence(b.ik) === 'offline')
+    await a.setPic(alice)
+    expect(b.contact(a.ik)?.pic).toBeNull()
+  })
+
+  test('a peer session receives a picture when its identity shares a room with the owner', async () => {
+    const { out } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    const profiles: unknown[] = []
+    let sharesRoom = false
+    a.use({
+      attach: () => {},
+      ready: () => {},
+      wanted: () => true,
+      member: ik => sharesRoom && ik === b.ik,
+    })
+    b.use({
+      attach: session =>
+        session.on('profile', message => {
+          profiles.push(message.pic)
+        }),
+      ready: () => {},
+    })
+    await b.dialPeer(a.peerId, {})
+    await waitFor(() => kept(a, b))
+    const file = { h: b64u(new Uint8Array(32).fill(1)), size: 64 }
+    await a.setPic({ s: file, l: file })
+    await waitFor(() => profiles.length > 0)
+    expect(profiles).toEqual([undefined])
+    sharesRoom = true
+    await a.setName('Annie')
+    await waitFor(() => profiles.length === 2)
+    expect(profiles[1]).toEqual(picWire({ s: file, l: file }))
+    expect(b.contact(a.ik)).toBeUndefined()
   })
 
   test('a newer peer: hello and session fields it adds cost nothing; an unknown relation changes nothing', async () => {
