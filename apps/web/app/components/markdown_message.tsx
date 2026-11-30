@@ -114,7 +114,13 @@ import { useUploadLifetime } from './upload_expiry'
 import { ExpiryLine, FileCard } from './file_card'
 import { cardMenu, fileKind, type FileExtra } from '../lib/file_card'
 import { hostedVideo } from '../lib/video_attachment'
-import { useNearView, VideoAttachment, VideoPlaceholder } from './video_attachment'
+import {
+  useNearView,
+  VideoAttachment,
+  VideoAttachmentBody,
+  VideoPlaceholder,
+} from './video_attachment'
+import { RowSelecting } from './selection'
 import { ViewableImage } from './media_lightbox'
 import { ProgressiveImage } from './progressive_image'
 import { altText } from '../lib/alt_text'
@@ -1192,25 +1198,95 @@ function EmbedCard({
 
   const { ord, site_name, title, description, image_url, banner_removed } = embed
   const server = useStore(s => (s.view?.kind === 'channel' ? s.view.server : undefined))
-  const path = banner_removed ? null : previewPath(message.id, ord, image_url)
-  const src = usePreviewSrc(path, server)
+  const path = banner_removed ? null : previewPath(message.id, ord, embed.video?.url ?? image_url)
+  const src = usePreviewSrc(path, server, embed.video ? 'video' : 'image')
+  const selecting = useContext(RowSelecting)
   const streamer = useStore(s => s.streamer)
   const facts = path && src !== null && !streamer ? embed.placeholder : null
   const placeholder = placeholderUrl(facts?.thumbhash)
   const [broken, setBroken] = useState<string | null>(null)
   const url = useMemo(() => postedUrl(message.content, embed.url), [message.content, embed.url])
 
+  const download = path
+    ? () => {
+        void acct.media.savePreview(path, server, embed.url).catch((err: unknown) => {
+          if (!(err instanceof Ended)) acct.store.getState().setError(errorText(err))
+        })
+      }
+    : undefined
   const menu = (x: number, y: number) =>
-    openActionMenu(x, y, { kind: 'embed', message, ord, banner: path !== null }, undefined, acct)
+    openActionMenu(
+      x,
+      y,
+      { kind: 'embed', message, ord, banner: path !== null, download },
+      undefined,
+      acct
+    )
   const theme = useStore(s => s.theme)
   const accent = previewAccent(embed, theme)
   const picture = useRef<HTMLImageElement>(null)
-  const gif = useGifPlays(embed.media_kind === 'gif')
+  const shownTitle = useMask(false)(title || 'Video')
+  const gif = useGifPlays(embed.media_kind === 'gif' || !!embed.video?.looping)
+  const loop = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const player = loop.current
+    if (!player) return
+    if (gif.plays) {
+      void player.play().catch(() => {})
+    } else {
+      player.pause()
+      player.currentTime = 0
+    }
+  }, [gif.plays, src])
+  if (embed.video) {
+    if (!src || broken === src) {
+      return (
+        <MessageLink href={url} className="text-sm break-all text-primary hover:underline">
+          {url}
+        </MessageLink>
+      )
+    }
+    if (embed.video.looping)
+      return (
+        <div
+          {...(!selecting ? longPress(menu) : {})}
+          {...gif.point}
+          data-picture-link="gif"
+          className="msg-part relative w-fit max-w-md"
+        >
+          <video
+            ref={loop}
+            src={src}
+            muted
+            loop
+            autoPlay={gif.plays}
+            playsInline
+            preload="metadata"
+            aria-label="GIF"
+            tabIndex={0}
+            onError={() => setBroken(src)}
+            className="max-h-80 max-w-full rounded-md"
+          />
+          <Pill place="absolute top-2 left-2 pointer-events-none">GIF</Pill>
+        </div>
+      )
+    return (
+      <VideoAttachmentBody
+        src={src}
+        name={title || 'Video'}
+        shown={shownTitle}
+        primary={{ label: 'Download', onClick: download }}
+        open={selecting ? null : menu}
+        onError={() => setBroken(src)}
+        data={{ 'data-picture-link': 'video' }}
+      />
+    )
+  }
 
   if (embed.media_kind)
     return (
       <div
-        {...(canDelete ? longPress(menu) : {})}
+        {...(!selecting ? longPress(menu) : {})}
         {...gif.point}
         data-picture-link={embed.media_kind}
         className="msg-part group/embed relative w-fit max-w-md"
@@ -1257,7 +1333,7 @@ function EmbedCard({
       style={accent ? ({ '--embed-accent': accent } as CSSProperties) : undefined}
     >
       <Surface
-        {...(canDelete ? longPress(menu) : {})}
+        {...(!selecting ? longPress(menu) : {})}
         pad="md"
         inset="bar"
         gap="2xs"
@@ -1489,7 +1565,8 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   const links = useMemo(
     () =>
       embeds.filter(e => {
-        if (e.media_kind === 'gif' && !gifs) return false
+        if (!gifs && (e.media_kind === 'gif' || e.video?.looping)) return false
+        if (e.banner_removed && (e.media_kind || e.video)) return false
         if (hidden.includes(e.url)) return false
         if (local.some(origin => parseInvite(e.url, origin) !== null)) return false
         if (parseMessageLink(e.url, local)) return false

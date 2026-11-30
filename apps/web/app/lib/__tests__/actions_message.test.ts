@@ -1022,6 +1022,26 @@ test('the embed menu: its link, then remove, the banner when it has one, all', (
     embeds: withEmbeds.embeds.map(e => (e.ord === 1 ? { ...e, media_kind: 'gif' as const } : e)),
   }
   expect(labels(embedAt(gif, 1, true))[0]).toBe('Copy GIF Link')
+  const video = {
+    ...withEmbeds,
+    embeds: withEmbeds.embeds.map(e => ({ ...e, video: { url: 'proxy', looping: false } })),
+  }
+  let saves = 0
+  const clip: Target = {
+    kind: 'embed',
+    message: video,
+    ord: 1,
+    banner: true,
+    download: () => {
+      saves += 1
+    },
+  }
+  expect(labels(clip)).toEqual(['Copy Video Link', 'Open Link', 'Download'])
+  items(clip)
+    .find(i => i.label === 'Download')
+    ?.action?.()
+  expect(saves).toBe(1)
+
   const removed: number[] = []
   const card = (remove: boolean): Target => ({
     kind: 'rich_embed',
@@ -1337,7 +1357,7 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
     .map(a => a.id)
     .filter(id => /^(message|poll|embed|timestamp|inbox)_/.test(id))
   expect(added).toContain('message_pause_guest')
-  expect(added.length).toBe(28)
+  expect(added.length).toBe(29)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 

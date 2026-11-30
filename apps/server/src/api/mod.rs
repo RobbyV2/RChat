@@ -1050,6 +1050,36 @@ pub struct Embed {
     /// that is only the link shows only the picture). `null` for a page.
     #[serde(default)]
     pub media_kind: Option<PreviewKind>,
+    /// A proxied video to play inline. Older readers can still show the original link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<PreviewVideo>,
+}
+
+/// A preview video fetched by the instance, behind the message's normal read permission.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct PreviewVideo {
+    /// The message's local preview-media path.
+    pub url: String,
+    /// A muted loop from a GIF provider. Other videos have ordinary playback controls.
+    pub looping: bool,
+}
+
+impl PreviewVideo {
+    pub(super) fn looping(stored: Option<&str>) -> Option<bool> {
+        match stored? {
+            "video" => Some(false),
+            "gif_video" => Some(true),
+            _ => None,
+        }
+    }
+
+    pub(super) fn take(stored: Option<&str>, source: &mut Option<String>) -> Option<Self> {
+        let looping = Self::looping(stored)?;
+        Some(Self {
+            url: source.take()?,
+            looping,
+        })
+    }
 }
 
 /// What a link preview shows when its link leads straight to a picture.

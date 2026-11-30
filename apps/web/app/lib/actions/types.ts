@@ -90,7 +90,7 @@ export type Target =
   // The DM list's sort and filter button.
   | { kind: 'dm_list' }
   // A link preview under a message; `banner`: it shows an image.
-  | { kind: 'embed'; message: Message; ord: number; banner: boolean }
+  | { kind: 'embed'; message: Message; ord: number; banner: boolean; download?: () => void }
   // A file card, hosted or P2P: `now` reads the card as it is, null once it is gone.
   | { kind: 'file'; now(): FileMenu | null }
   | { kind: 'picture'; subject: PictureSubject }

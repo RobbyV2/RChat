@@ -87,10 +87,18 @@ export const spoileredUrls = (content: string) => {
 // picture shows. Text around the link, or a link in `<...>`, keeps the text.
 export const pictureLinkOnly = (
   content: string,
-  embeds: readonly { url: string; media_kind?: string | null }[]
+  embeds: readonly {
+    url: string
+    media_kind?: string | null
+    video?: { url: string } | null
+    banner_removed?: boolean
+  }[]
 ) => {
   const text = content.trim()
   if (text === '' || /\s/.test(text) || text.startsWith('<')) return false
   const url = scrubUrl(text)
-  return url !== null && embeds.some(e => e.url === url && !!e.media_kind)
+  return (
+    url !== null &&
+    embeds.some(e => e.url === url && !e.banner_removed && (!!e.media_kind || !!e.video))
+  )
 }

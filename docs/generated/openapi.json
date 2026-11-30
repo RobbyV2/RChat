@@ -11664,8 +11664,8 @@
         "tags": [
           "Messages"
         ],
-        "summary": "Get a link preview's image",
-        "description": "Serves the image of one link preview, as `Embed.image_url` names it. The instance fetches\nthe image from the linked page's host (public addresses only, at most 5 MiB, PNG, JPEG, GIF\nor WebP recognized from its bytes, at most 8192 pixels a side) and keeps a copy for a week,\nso viewers never contact that host. `Content-Type` comes from the bytes, with\n`X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. The `v` query\nparameter only versions the address and is ignored.\n\nVisible to anyone who can read the message (same checks as listing messages: the bearer\ntoken or the `rchat_token` cookie, or `X-Guest-Grant` for guests), while link previews are\non and the preview and its image are not removed. A preview whose link is only inside a\nspoiler has no image. General rate-limit bucket, and at most 120 image requests per minute\nper client address (an IPv6 /64 as one). The instance fetches only a few images at once; an\nimage it could not fetch in time answers 404 and is tried again on a later view.",
+        "summary": "Get a link preview's image or video",
+        "description": "Serves the local path in `Embed.image_url` or `Embed.video.url`. The instance fetches\nup to 5 MiB from a public address. It recognizes PNG, JPEG, GIF, WebP, MP4, WebM and\nQuickTime from their bytes. Raster images also have the pixel and side limits. Videos\nsupport a single byte range. Each response has a sniffed content type, `nosniff` and a\nsandboxing content security policy. The `v` query versions the path.\n\nVisible to anyone who can read the message (same checks as listing messages: the bearer\ntoken or the `rchat_token` cookie, or `X-Guest-Grant` for guests), while link previews are\non and the preview and its image are not removed. A preview whose link is only inside a\nspoiler has no image. General rate-limit bucket, and at most 120 image requests per minute\nper client address (an IPv6 /64 as one). The instance fetches only a few images at once; an\nimage it could not fetch in time answers 404 and is tried again on a later view.",
         "operationId": "preview_image",
         "parameters": [
           {
@@ -11705,6 +11705,9 @@
           "200": {
             "description": "Image bytes. Carries an `ETag`, `Cache-Control: private, max-age=86400` and `Vary: X-Guest-Grant`"
           },
+          "206": {
+            "description": "The requested byte range of a video"
+          },
           "304": {
             "description": "`If-None-Match` matched the image's ETag and you may see it"
           },
@@ -11737,6 +11740,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "The requested video range starts beyond the file"
           },
           "429": {
             "description": "Too many requests in the general bucket, or too many image requests from this address (JSON `Too many attempts. Try again later`)",
@@ -32222,6 +32228,17 @@
             "type": "string",
             "description": "The linked URL.",
             "example": "https://example.com/post"
+          },
+          "video": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PreviewVideo",
+                "description": "A proxied video to play inline. Older readers can still show the original link."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -36751,6 +36768,24 @@
           "image",
           "gif"
         ]
+      },
+      "PreviewVideo": {
+        "type": "object",
+        "description": "A preview video fetched by the instance, behind the message's normal read permission.",
+        "required": [
+          "url",
+          "looping"
+        ],
+        "properties": {
+          "looping": {
+            "type": "boolean",
+            "description": "A muted loop from a GIF provider. Other videos have ordinary playback controls."
+          },
+          "url": {
+            "type": "string",
+            "description": "The message's local preview-media path."
+          }
+        }
       },
       "Privacy": {
         "type": "object",

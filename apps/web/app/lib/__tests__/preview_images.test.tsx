@@ -64,6 +64,7 @@ describe('link preview images', () => {
     banner_removed: false,
     color: null,
     media_kind: null,
+    video: null,
   })
   const render = (image_url: string | null) =>
     renderToStaticMarkup(
@@ -105,6 +106,35 @@ describe('link preview images', () => {
     expect(html).toContain('Page')
     expect(html.includes('tracker.example')).toBe(false)
     expect(html.includes('<img')).toBe(false)
+  })
+
+  test('a standalone video uses the message proxy and keeps the URL when removed', () => {
+    const url = 'https://media.example/film.mp4'
+    const path = '/api/messages/5/embeds/0/image?v=0123456789abcdef'
+    const renderVideo = (src: string, removed = false, content = url, looping = false) =>
+      renderToStaticMarkup(
+        <MarkdownMessage
+          message={msg(5, {
+            content,
+            embeds: [
+              { ...embed(null), url, video: { url: src, looping }, banner_removed: removed },
+            ],
+          })}
+        />
+      )
+    const video = renderVideo(path)
+    expect(video).toContain('data-video-attachment')
+    expect(video).toContain('controls=""')
+    expect(video).toContain('Download')
+    expect(video).not.toContain(url)
+    expect(renderVideo(path, false, `see ${url}`)).toContain(`>${url}<`)
+    expect(renderVideo(path, true)).toContain(`>${url}<`)
+    expect(renderVideo(path, true)).not.toContain('<video')
+    expect(renderVideo('https://outside.example/bad.mp4')).not.toContain('outside.example')
+    expect(renderVideo(path, false, url, true)).not.toContain('<video')
+    expect(renderVideo(path, false, url, true)).toContain(`>${url}<`)
+    Object.assign(initial, { settings: { ...initial.settings, gifs: true } })
+    expect(renderVideo(path, false, url, true)).toContain('>GIF<')
   })
 
   test('a site with GIFs enabled shows a lone GIF link with its badge', () => {

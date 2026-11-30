@@ -36,11 +36,10 @@ pub(crate) fn preview_policy() -> Policy {
     crate::api::webhooks::previews_policy()
 }
 
-/// What a link leads to: a page, or a picture (`image/png`, `image/jpeg`, `image/webp`, or
-/// `image/gif` for a GIF) shown in place of a card.
+/// A linked page or the verified kind of a file displayed in place of a card.
 enum Page {
     Html(Url, String),
-    Picture(&'static str),
+    Media(&'static str),
 }
 
 /// The picture types a link may lead to.
@@ -77,15 +76,61 @@ async fn fetch_html(start: &Url, policy: &Policy) -> anyhow::Result<Page> {
         if !resp.status().is_success() {
             anyhow::bail!("status {}", resp.status());
         }
-        let ct = resp
+        let declared = resp
             .headers()
             .get("content-type")
             .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if let Some(picture) = picture_type(ct) {
-            return Ok(Page::Picture(picture));
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let ext = url
+            .path()
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let picture = picture_type(&declared).is_some();
+        let video = matches!(
+            declared.as_str(),
+            "video/mp4" | "video/webm" | "video/quicktime"
+        ) || (declared.is_empty() || declared == "application/octet-stream")
+            && matches!(ext.as_str(), "mp4" | "webm" | "mov");
+        if picture || video {
+            if resp
+                .content_length()
+                .is_some_and(|n| n > super::preview_images::IMAGE_MAX as u64)
+            {
+                anyhow::bail!("preview file too large");
+            }
+            let mut head = Vec::new();
+            while head.len() < 64 {
+                let Some(chunk) = resp.chunk().await? else {
+                    break;
+                };
+                head.extend_from_slice(&chunk[..chunk.len().min(64 - head.len())]);
+            }
+            let kind = if picture {
+                if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+                    Some("gif")
+                } else if head.starts_with(b"\x89PNG\r\n\x1a\n")
+                    || head.starts_with(&[0xff, 0xd8, 0xff])
+                    || head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP")
+                {
+                    Some("image")
+                } else {
+                    None
+                }
+            } else {
+                super::preview_images::video_type(&head).map(|_| "video")
+            };
+            return Ok(Page::Media(
+                kind.ok_or_else(|| anyhow::anyhow!("unrecognized preview file"))?,
+            ));
         }
-        if !ct.contains("html") {
+        if !declared.contains("html") {
             anyhow::bail!("not html");
         }
         let mut buf: Vec<u8> = Vec::new();
@@ -124,11 +169,13 @@ fn image_url(raw: &str, base: &Url) -> Option<String> {
     }
 }
 
+#[derive(Default)]
 struct Meta {
     site_name: Option<String>,
     title: Option<String>,
     description: Option<String>,
     image: Option<String>,
+    video: Option<String>,
     color: Option<String>,
 }
 
@@ -138,6 +185,7 @@ impl Meta {
             && self.title.is_none()
             && self.description.is_none()
             && self.image.is_none()
+            && self.video.is_none()
     }
 }
 
@@ -177,18 +225,13 @@ pub(crate) fn parse_color(raw: &str) -> Option<String> {
 }
 
 fn parse_meta(html: &str, base: &Url) -> Meta {
-    let mut meta = Meta {
-        site_name: None,
-        title: None,
-        description: None,
-        image: None,
-        color: None,
-    };
+    let mut meta = Meta::default();
     let mut fallback_title: Option<String> = None;
     let mut fallback_desc: Option<String> = None;
     let mut theme: Option<String> = None;
     let mut theme_media: Option<String> = None;
     let mut tile: Option<String> = None;
+    let mut video_type = None;
     let dom = match tl::parse(html, tl::ParserOptions::default()) {
         Ok(dom) => dom,
         Err(_) => return meta,
@@ -227,6 +270,12 @@ fn parse_meta(html: &str, base: &Url) -> Meta {
             "og:image" | "og:image:url" if meta.image.is_none() => {
                 meta.image = image_url(&content, base)
             }
+            "og:video" | "og:video:url" | "og:video:secure_url" if meta.video.is_none() => {
+                meta.video = image_url(&content, base)
+            }
+            "og:video:type" if video_type.is_none() => {
+                video_type = Some(content.trim().to_ascii_lowercase())
+            }
             "twitter:title" if meta.title.is_none() => meta.title = cap(&content, 300),
             "twitter:description" if meta.description.is_none() => {
                 meta.description = cap(&content, 600)
@@ -249,6 +298,12 @@ fn parse_meta(html: &str, base: &Url) -> Meta {
             }
             _ => {}
         }
+    }
+    if video_type
+        .as_deref()
+        .is_some_and(|mime| !matches!(mime, "video/mp4" | "video/webm" | "video/quicktime"))
+    {
+        meta.video = None;
     }
     meta.title = meta.title.or(fallback_title);
     meta.description = meta.description.or(fallback_desc);
@@ -519,7 +574,8 @@ async fn resolve(
 }
 
 async fn resolve_once(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Option<Embed>> {
-    let embed = |site_name, title, description, image_url, color, media_kind| Embed {
+    let embed = |site_name, title, description, mut image_url, color, stored| Embed {
+        video: super::PreviewVideo::take(stored, &mut image_url),
         ord: 0,
         url: url.to_string(),
         site_name,
@@ -529,7 +585,7 @@ async fn resolve_once(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Opt
         placeholder: None,
         banner_removed: false,
         color,
-        media_kind,
+        media_kind: PreviewKind::parse(stored),
     };
     let cached = sqlx::query(
         "SELECT site_name, title, description, image_url, color, media_kind FROM embeds WHERE url = $1 AND fetched_at > $2",
@@ -545,72 +601,71 @@ async fn resolve_once(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Opt
             r.try_get(2)?,
             r.try_get(3)?,
             r.try_get(4)?,
-            PreviewKind::parse(r.try_get::<Option<String>, _>(5)?.as_deref()),
+            r.try_get::<Option<String>, _>(5)?.as_deref(),
         )));
     }
     let parsed = Url::parse(url)?;
     let fetching = fetches().fetching.clone();
     let _permit = fetching.acquire().await?;
-    let (final_url, html) = match tokio::time::timeout(
-        Duration::from_secs(5),
-        fetch_html(&parsed, policy),
-    )
-    .await??
-    {
-        Page::Html(at, html) => (at, html),
-        Page::Picture(mime) => {
-            let kind = match mime {
-                "image/gif" => PreviewKind::Gif,
-                _ => PreviewKind::Image,
-            };
-            sqlx::query(
-                    "INSERT INTO embeds(url, site_name, title, description, image_url, color, media_kind, fetched_at) VALUES($1, NULL, NULL, NULL, $1, NULL, $2, $3) ON CONFLICT(url) DO UPDATE SET site_name = NULL, title = NULL, description = NULL, image_url = excluded.image_url, color = NULL, media_kind = excluded.media_kind, fetched_at = excluded.fetched_at",
-                )
-                .bind(url)
-                .bind(kind.as_str())
-                .bind(now())
-                .execute(db)
-                .await?;
-            return Ok(Some(embed(
-                None,
-                None,
-                None,
-                Some(url.to_string()),
-                None,
+    let (meta, kind) =
+        match tokio::time::timeout(Duration::from_secs(5), fetch_html(&parsed, policy)).await?? {
+            Page::Media(kind) => (
+                Meta {
+                    image: Some(url.to_owned()),
+                    ..Meta::default()
+                },
                 Some(kind),
-            )));
-        }
-    };
-    let meta = parse_meta(&html, &final_url);
-    if meta.is_empty() {
-        return Ok(None);
-    }
-    let Meta {
-        site_name,
-        title,
-        description,
-        image,
-        color,
-    } = meta;
+            ),
+            Page::Html(at, html) => {
+                let mut meta = parse_meta(&html, &at);
+                if meta.is_empty() {
+                    return Ok(None);
+                }
+                let gif_site = at.host_str().is_some_and(|host| {
+                    ["giphy.com", "klipy.com"].iter().any(|&site| {
+                        host == site
+                            || host
+                                .strip_suffix(site)
+                                .is_some_and(|prefix| prefix.ends_with('.'))
+                    })
+                });
+                let kind = if let Some(video) = meta.video.take() {
+                    meta.image = Some(video);
+                    Some(if gif_site { "gif_video" } else { "video" })
+                } else if gif_site
+                    && meta
+                        .image
+                        .as_ref()
+                        .and_then(|s| Url::parse(s).ok())
+                        .is_some_and(|u| u.path().to_ascii_lowercase().ends_with(".gif"))
+                {
+                    Some("gif")
+                } else {
+                    None
+                };
+                (meta, kind)
+            }
+        };
     sqlx::query(
-        "INSERT INTO embeds(url, site_name, title, description, image_url, color, media_kind, fetched_at) VALUES($1, $2, $3, $4, $5, $6, NULL, $7) ON CONFLICT(url) DO UPDATE SET site_name = excluded.site_name, title = excluded.title, description = excluded.description, image_url = excluded.image_url, color = excluded.color, media_kind = NULL, fetched_at = excluded.fetched_at",
+        "INSERT INTO embeds(url, site_name, title, description, image_url, color, media_kind, fetched_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT(url) DO UPDATE SET site_name = excluded.site_name, title = excluded.title, description = excluded.description, image_url = excluded.image_url, color = excluded.color, media_kind = excluded.media_kind, fetched_at = excluded.fetched_at",
     )
     .bind(url)
-    .bind(&site_name)
-    .bind(&title)
-    .bind(&description)
-    .bind(&image)
-    .bind(&color)
+    .bind(&meta.site_name)
+    .bind(&meta.title)
+    .bind(&meta.description)
+    .bind(&meta.image)
+    .bind(&meta.color)
+    .bind(kind)
     .bind(now())
     .execute(db)
     .await?;
     Ok(Some(embed(
-        site_name,
-        title,
-        description,
-        image,
-        color,
-        None,
+        meta.site_name,
+        meta.title,
+        meta.description,
+        meta.image,
+        meta.color,
+        kind,
     )))
 }
 
@@ -766,7 +821,10 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
             continue;
         }
         match resolve(&previews, &state.db, url, policy).await {
-            Ok(Some(embed)) if embed.media_kind == Some(PreviewKind::Gif) && !gifs => {}
+            Ok(Some(embed))
+                if !gifs
+                    && (embed.media_kind == Some(PreviewKind::Gif)
+                        || embed.video.as_ref().is_some_and(|v| v.looping)) => {}
             Ok(Some(mut embed)) => {
                 embed.ord = embeds.len() as i64;
                 embeds.push(embed);
@@ -1202,6 +1260,7 @@ mod tests {
             banner_removed: false,
             color: None,
             media_kind: None,
+            video: None,
         };
         let count = |db: Db| async move {
             sqlx::query("SELECT COUNT(*) FROM message_embeds WHERE message_id = $1")
@@ -1274,7 +1333,7 @@ mod tests {
         let picture = upstream(response(
             "200 OK",
             &[("content-type", "image/gif".to_string())],
-            &png(4, 4),
+            b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0",
         ))
         .await;
         let url = picture.url("/cat.gif");
@@ -1293,6 +1352,17 @@ mod tests {
             .expect("a preview");
         assert_eq!(cached.media_kind, Some(PreviewKind::Gif));
         assert_eq!(picture.hits(), 1, "the second answer came from the cache");
+        let labeled_gif = upstream(response(
+            "200 OK",
+            &[("content-type", "image/gif".into())],
+            &png(4, 4),
+        ))
+        .await;
+        let actual = resolve_once(&db, &labeled_gif.url("/image"), &labeled_gif.policy())
+            .await
+            .expect("resolve")
+            .expect("picture");
+        assert_eq!(actual.media_kind, Some(PreviewKind::Image));
         assert_eq!(picture_type("image/png; charset=binary"), Some("image/png"));
         assert_eq!(picture_type("image/svg+xml"), None, "no vector pictures");
         sqlx::query("INSERT INTO settings(key, value) VALUES('gifs', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -1328,6 +1398,75 @@ mod tests {
                     .expect("preview rows");
             assert_eq!(stored, expected);
         }
+        crate::api::test_util::done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn direct_and_page_video_previews_keep_the_source_on_the_server() {
+        use super::super::preview_images::{
+            fake::{response, upstream},
+            show_images,
+        };
+        let (state, path) = crate::api::test_util::temp_state("preview_video_links").await;
+        let video = upstream(response(
+            "200 OK",
+            &[("content-type", "video/quicktime".into())],
+            b"\0\0\0\x14ftypqt  \0\0\0\0qt  ",
+        ))
+        .await;
+        let url = video.url("/movie.mov");
+        let page = upstream(response("200 OK", &[("content-type", "text/html".into())],
+            format!(r#"<title>Clip</title><meta property="og:video:type" content="video/quicktime"><meta property="og:video" content="{url}">"#).as_bytes())).await;
+        for (link, policy) in [(&url, video.policy()), (&page.url("/clip"), page.policy())] {
+            let mut card = resolve_once(&state.db, link, &policy)
+                .await
+                .expect("resolve")
+                .expect("clip");
+            assert_eq!(
+                card.video.as_ref().map(|v| (v.url.as_str(), v.looping)),
+                Some((url.as_str(), false))
+            );
+            assert!(card.image_url.is_none() && card.media_kind.is_none());
+            show_images(&state.db, vec![(7, &mut card)])
+                .await
+                .expect("proxy path");
+            assert!(
+                card.video
+                    .expect("video")
+                    .url
+                    .starts_with("/api/messages/7/embeds/0/image?v=")
+            );
+            let mut again = resolve_once(&state.db, link, &policy)
+                .await
+                .expect("cache")
+                .expect("clip");
+            again.banner_removed = true;
+            show_images(&state.db, vec![(7, &mut again)])
+                .await
+                .expect("removed");
+            assert!(again.video.is_none() && again.image_url.is_none());
+        }
+        assert_eq!((video.hits(), page.hits()), (1, 1));
+        let wrong = upstream(response(
+            "200 OK",
+            &[("content-type", "video/mp4".into())],
+            b"ordinary text",
+        ))
+        .await;
+        assert!(
+            resolve_once(&state.db, &wrong.url("/fake.mp4"), &wrong.policy())
+                .await
+                .is_err()
+        );
+        let fallback = parse_meta(
+            r#"<meta property="og:video" content="/play"><meta property="og:video:type" content="text/html"><meta property="og:image" content="/cover.png">"#,
+            &Url::parse("https://site.example").expect("base"),
+        );
+        assert!(fallback.video.is_none());
+        assert_eq!(
+            fallback.image.as_deref(),
+            Some("https://site.example/cover.png")
+        );
         crate::api::test_util::done(state, path).await;
     }
 

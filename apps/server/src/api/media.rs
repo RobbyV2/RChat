@@ -1806,7 +1806,7 @@ pub(crate) fn wanted_range(header: Option<&str>, size: u64) -> Wanted {
 
 /// Whether a `Range` may be served: no `If-Range`, or one naming `etag` exactly. Dates never
 /// match, since media responses carry no `Last-Modified`.
-fn if_range_ok(headers: &axum::http::HeaderMap, etag: &str) -> bool {
+pub(super) fn if_range_ok(headers: &axum::http::HeaderMap, etag: &str) -> bool {
     headers
         .get(header::IF_RANGE)
         .is_none_or(|v| v.to_str().is_ok_and(|v| v.trim() == etag))

@@ -1031,20 +1031,20 @@ pub(crate) async fn attach_embeds(db: &Db, msgs: &mut [Message]) -> Result<(), A
         let message_id: i64 = r.try_get(0)?;
         let ord: i64 = r.try_get(1)?;
         let banner_removed = r.try_get::<i64, _>(3)? != 0;
-        let source: Option<String> = r.try_get(7)?;
+        let mut source: Option<String> = r.try_get(7)?;
+        let stored: Option<String> = r.try_get(9)?;
         map.entry(message_id).or_default().push(Embed {
             ord,
             url: r.try_get(2)?,
             site_name: r.try_get(4)?,
             title: r.try_get(5)?,
             description: r.try_get(6)?,
+            video: super::PreviewVideo::take(stored.as_deref(), &mut source),
             image_url: source,
             placeholder: None,
             banner_removed,
             color: r.try_get(8)?,
-            media_kind: crate::api::PreviewKind::parse(
-                r.try_get::<Option<String>, _>(9)?.as_deref(),
-            ),
+            media_kind: crate::api::PreviewKind::parse(stored.as_deref()),
         });
     }
     super::preview_images::show_images(

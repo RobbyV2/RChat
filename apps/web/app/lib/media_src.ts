@@ -300,16 +300,54 @@ export function createMediaSrc(account: AccountSession) {
     cache.urge(key(plain, server, kind), on)
   }
   const videoFailures = failureMemory()
-  async function saveMedia(id: string, server: string | undefined, filename: string) {
+  async function saveFile(
+    load: (signal: AbortSignal) => Promise<Blob>,
+    name: (blob: Blob) => string
+  ) {
     const ctrl = new AbortController()
     saves.add(ctrl)
     try {
-      const blob = await live(mediaBlobOf(conn, id, server, ctrl.signal))
+      const blob = await live(load(ctrl.signal))
       if (!ctrl.signal.aborted)
-        sharing(account).saveBlob(downloadName(filename), new Blob([blob], { type: NEUTRAL_TYPE }))
+        sharing(account).saveBlob(
+          downloadName(name(blob)),
+          new Blob([blob], { type: NEUTRAL_TYPE })
+        )
     } finally {
       saves.delete(ctrl)
     }
+  }
+  function saveMedia(id: string, server: string | undefined, filename: string) {
+    return saveFile(
+      signal => mediaBlobOf(conn, id, server, signal),
+      () => filename
+    )
+  }
+  function savePreview(path: string, server: string | undefined, url: string) {
+    return saveFile(
+      signal => blobOf(conn, previewUrlOf(account, path), server, signal),
+      blob => {
+        const extensions: Record<string, string> = {
+          'image/png': 'png',
+          'image/jpeg': 'jpg',
+          'image/webp': 'webp',
+          'image/gif': 'gif',
+          'video/mp4': 'mp4',
+          'video/webm': 'webm',
+          'video/quicktime': 'mov',
+        }
+        const extension = extensions[blob.type.toLowerCase()]
+        let name = 'preview'
+        try {
+          name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'preview')
+        } catch {
+          /* use the fallback */
+        }
+        return extension && !name.toLowerCase().endsWith(`.${extension}`)
+          ? `${name}.${extension}`
+          : name
+      }
+    )
   }
   function clear() {
     ++generation
@@ -325,6 +363,7 @@ export function createMediaSrc(account: AccountSession) {
     urge,
     clear,
     saveMedia,
+    savePreview,
     mediaModeFor,
     subscribe,
     videoFailures,
@@ -469,7 +508,11 @@ export const previewPath = (messageId: number, ord: number, imageUrl: string | n
   return m[1]
 }
 
-export const usePreviewSrc = (path: string | null, server: string | undefined) => {
+export const usePreviewSrc = (
+  path: string | null,
+  server: string | undefined,
+  kind: PreviewKind = 'image'
+) => {
   const account = useAccount()
   const { media } = account
   const fetched = useMediaMode(media, server) === 'blob'
@@ -478,7 +521,8 @@ export const usePreviewSrc = (path: string | null, server: string | undefined) =
     path === null ? '' : previewUrlOf(account, path),
     server,
     path !== null,
-    fetched
+    fetched,
+    kind
   )
   return path === null ? null : src
 }

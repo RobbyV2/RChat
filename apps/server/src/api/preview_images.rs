@@ -182,6 +182,57 @@ fn acceptable(bytes: &[u8]) -> Option<&'static str> {
     fits.then_some(mime)
 }
 
+/// Passive video containers recognized by the same signatures as the client.
+pub(super) fn video_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.get(4..8) == Some(b"ftyp") {
+        return match bytes.get(8..12)? {
+            b"qt  " => Some("video/quicktime"),
+            b"isom" | b"iso2" | b"iso3" | b"iso4" | b"iso5" | b"iso6" | b"mp41" | b"mp42"
+            | b"avc1" | b"M4V " | b"dash" | b"mmp4" => Some("video/mp4"),
+            _ => None,
+        };
+    }
+    let head = &bytes[..bytes.len().min(64)];
+    (head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+        && head[4..]
+            .windows(7)
+            .any(|field| field == b"\x42\x82\x84webm"))
+    .then_some("video/webm")
+}
+
+/// Picture and video fetches validate different formats and occupy separate cache entries.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileKind {
+    Picture,
+    Video,
+}
+
+impl FileKind {
+    fn key(self, source: &str) -> String {
+        match self {
+            Self::Picture => cache_key(source),
+            Self::Video => cache_key(&format!("video:{source}")),
+        }
+    }
+
+    fn accept(self) -> &'static str {
+        match self {
+            Self::Picture => "image/png, image/jpeg, image/gif, image/webp",
+            Self::Video => "video/mp4, video/webm, video/quicktime",
+        }
+    }
+
+    fn allows(self, declared: &str) -> bool {
+        if declared.is_empty() || declared == "application/octet-stream" {
+            return true;
+        }
+        match self {
+            Self::Picture => declared.starts_with("image/") && !declared.contains("svg"),
+            Self::Video => matches!(declared, "video/mp4" | "video/webm" | "video/quicktime"),
+        }
+    }
+}
+
 /// The URLs to try for an image: an `http` URL on the default port is tried over `https` first.
 fn attempts(url: &Url) -> Vec<Url> {
     let mut out = Vec::new();
@@ -203,9 +254,17 @@ pub(crate) async fn fetch_image(
     start: &Url,
     policy: &Policy,
 ) -> anyhow::Result<(&'static str, Vec<u8>)> {
+    fetch_file(start, policy, FileKind::Picture).await
+}
+
+async fn fetch_file(
+    start: &Url,
+    policy: &Policy,
+    kind: FileKind,
+) -> anyhow::Result<(&'static str, Vec<u8>)> {
     let mut last = anyhow::anyhow!("no attempt");
     for first in attempts(start) {
-        match fetch_from(&first, policy).await {
+        match fetch_from(&first, policy, kind).await {
             Ok(found) => return Ok(found),
             Err(e) => last = e,
         }
@@ -213,7 +272,11 @@ pub(crate) async fn fetch_image(
     Err(last)
 }
 
-async fn fetch_from(start: &Url, policy: &Policy) -> anyhow::Result<(&'static str, Vec<u8>)> {
+async fn fetch_from(
+    start: &Url,
+    policy: &Policy,
+    kind: FileKind,
+) -> anyhow::Result<(&'static str, Vec<u8>)> {
     let mut url = start.clone();
     for _ in 0..5 {
         let checked = crate::net_guard::check(&url, policy).await?;
@@ -224,10 +287,7 @@ async fn fetch_from(start: &Url, policy: &Policy) -> anyhow::Result<(&'static st
                 "user-agent",
                 crate::outbound::Value::Fixed("rchat-embed/1.0"),
             )
-            .header(
-                "accept",
-                crate::outbound::Value::Fixed("image/png, image/jpeg, image/gif, image/webp"),
-            )
+            .header("accept", crate::outbound::Value::Fixed(kind.accept()))
             .send()
             .await?;
         if resp.status().is_redirection() {
@@ -251,20 +311,21 @@ async fn fetch_from(start: &Url, policy: &Policy) -> anyhow::Result<(&'static st
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
             .to_ascii_lowercase();
-        if !declared.is_empty()
-            && !(declared.starts_with("image/") || declared.starts_with("application/octet-stream"))
-            || declared.contains("svg")
-        {
-            anyhow::bail!("not an image");
+        if !kind.allows(declared.split(';').next().unwrap_or("").trim()) {
+            anyhow::bail!("unsupported media type");
         }
         let mut buf: Vec<u8> = Vec::new();
         while let Some(chunk) = resp.chunk().await? {
-            buf.extend_from_slice(&chunk);
-            if buf.len() > IMAGE_MAX {
+            if chunk.len() > IMAGE_MAX - buf.len() {
                 anyhow::bail!("too large");
             }
+            buf.extend_from_slice(&chunk);
         }
-        let mime = acceptable(&buf).ok_or_else(|| anyhow::anyhow!("not an accepted image"))?;
+        let mime = match kind {
+            FileKind::Picture => acceptable(&buf),
+            FileKind::Video => video_type(&buf),
+        }
+        .ok_or_else(|| anyhow::anyhow!("unrecognized preview file"))?;
         return Ok((mime, buf));
     }
     anyhow::bail!("too many redirects")
@@ -283,6 +344,18 @@ pub(super) async fn show_images(db: &Db, entries: Vec<(i64, &mut Embed)>) -> sql
     let mut images: HashMap<String, Vec<&mut Embed>> = HashMap::new();
     for (message, embed) in entries {
         embed.placeholder = None;
+        if let Some(mut video) = embed.video.take() {
+            if !embed.banner_removed {
+                let key = FileKind::Video.key(&video.url);
+                video.url = format!(
+                    "/api/messages/{message}/embeds/{}/image?v={}",
+                    embed.ord,
+                    &key[..16]
+                );
+                embed.video = Some(video);
+            }
+            continue;
+        }
         let Some(source) = embed.image_url.take() else {
             continue;
         };
@@ -372,9 +445,14 @@ async fn remember(
     found: Option<(&str, &[u8])>,
 ) -> sqlx::Result<()> {
     let (mime, data) = found.unwrap_or(("", &[]));
-    let placeholder = super::media::placeholder_of(data).await.map(|p| {
-        serde_json::json!({"width": p.width, "height": p.height, "thumbhash": p.hash}).to_string()
-    });
+    let placeholder = if mime.starts_with("image/") {
+        super::media::placeholder_of(data).await.map(|p| {
+            serde_json::json!({"width": p.width, "height": p.height, "thumbhash": p.hash})
+                .to_string()
+        })
+    } else {
+        None
+    };
     sqlx::query(
         "INSERT INTO preview_images(key, mime, data, size, fetched_at, placeholder) VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, data = excluded.data, size = excluded.size, fetched_at = excluded.fetched_at, placeholder = excluded.placeholder",
     )
@@ -422,14 +500,15 @@ async fn trim_to(db: &Db, bytes: i64, rows: i64) -> sqlx::Result<()> {
 /// The type and size of the image at `source`, from the cache or fetched once (concurrent
 /// requests for the same image wait for one fetch, and at most `FETCHES_MAX` fetches run at
 /// once). `None` when it can't be shown.
-pub(crate) async fn image(
+async fn image(
     _previews: &On<'_, AssetPreviews>,
     db: &Db,
     limits: &Limits,
     source: &str,
     policy: &Policy,
+    kind: FileKind,
 ) -> sqlx::Result<Option<(String, i64)>> {
-    let key = cache_key(source);
+    let key = kind.key(source);
     if let Some(hit) = cached(db, limits, &key).await? {
         return Ok(hit);
     }
@@ -444,8 +523,11 @@ pub(crate) async fn image(
             Ok(Ok(permit)) => {
                 let fetched = match Url::parse(source) {
                     Ok(url) => {
-                        tokio::time::timeout(Duration::from_secs(10), fetch_image(&url, policy))
-                            .await
+                        tokio::time::timeout(
+                            Duration::from_secs(10),
+                            fetch_file(&url, policy, kind),
+                        )
+                        .await
                     }
                     Err(e) => Ok(Err(e.into())),
                 };
@@ -498,9 +580,9 @@ async fn source_of(
     message_id: i64,
     ord: i64,
     gifs: Option<On<'_, Gifs>>,
-) -> sqlx::Result<Option<String>> {
+) -> sqlx::Result<Option<(String, FileKind)>> {
     let row = sqlx::query(
-        "SELECT me.url, e.image_url, m.content, m.channel_id, m.dm_id, m.author, m.body FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.message_id = $1 AND me.ord = $2 AND me.removed = 0 AND me.banner_removed = 0 AND (CAST($3 AS BIGINT) != 0 OR COALESCE(e.media_kind, '') <> 'gif')",
+        "SELECT me.url, e.image_url, m.content, m.channel_id, m.dm_id, m.author, m.body, e.media_kind FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.message_id = $1 AND me.ord = $2 AND me.removed = 0 AND me.banner_removed = 0 AND (CAST($3 AS BIGINT) != 0 OR COALESCE(e.media_kind, '') NOT IN ('gif','gif_video'))",
     )
     .bind(message_id)
     .bind(ord)
@@ -525,7 +607,13 @@ async fn source_of(
     if content.contains("||") && crate::api::embeds::spoilered_urls(&content).contains(&url) {
         return Ok(None);
     }
-    Ok(source)
+    let stored: Option<String> = r.try_get(7)?;
+    let kind = if super::PreviewVideo::looping(stored.as_deref()).is_some() {
+        FileKind::Video
+    } else {
+        FileKind::Picture
+    };
+    Ok(source.map(|source| (source, kind)))
 }
 
 pub(crate) async fn serve(
@@ -560,20 +648,22 @@ pub(crate) async fn serve(
             true => e,
             false => not_found(),
         })?;
-    let source = source_of(db, message_id, ord, switches.part::<Gifs>())
+    let (source, kind) = source_of(db, message_id, ord, switches.part::<Gifs>())
         .await?
         .ok_or_else(not_found)?;
-    let (mime, size) = image(&previews, db, &state.limits, &source, policy)
+    let (mime, size) = image(&previews, db, &state.limits, &source, policy, kind)
         .await?
         .ok_or_else(not_found)?;
-    let etag = format!("\"{}\"", &cache_key(&source)[..32]);
+    let key = kind.key(&source);
+    let image_etag = format!("\"{}\"", &key[..32]);
     let cache = "private, max-age=86400";
-    let fresh = headers
-        .get(header::IF_NONE_MATCH)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag));
+    let fresh = |etag: &str| {
+        headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.split(',').any(|t| t.trim() == etag))
+    };
     let res = Response::builder()
-        .header(header::ETAG, &etag)
         .header(header::CACHE_CONTROL, cache)
         .header(header::VARY, "X-Guest-Grant")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
@@ -582,8 +672,9 @@ pub(crate) async fn serve(
             "default-src 'none'; sandbox",
         )
         .header(header::REFERRER_POLICY, "no-referrer");
-    if fresh {
+    if kind == FileKind::Picture && fresh(&image_etag) {
         return res
+            .header(header::ETAG, image_etag)
             .status(StatusCode::NOT_MODIFIED)
             .body(Body::empty())
             .map_err(ApiError::internal);
@@ -601,11 +692,49 @@ pub(crate) async fn serve(
         .ok()
         .and_then(Result::ok)
         .ok_or_else(busy)?;
-    let data = blob(db, &cache_key(&source)).await?.ok_or_else(not_found)?;
-    let len = data.len();
+    let data = blob(db, &key).await?.ok_or_else(not_found)?;
+    let total = data.len();
+    let mut chunks = axum::body::Bytes::from(data);
+    let etag = match kind {
+        FileKind::Video => format!("\"{}\"", hex::encode(sha2::Sha256::digest(&chunks))),
+        FileKind::Picture => image_etag,
+    };
+    let mut res = res.header(header::ETAG, &etag);
+    if kind == FileKind::Video {
+        if fresh(&etag) {
+            return res
+                .status(StatusCode::NOT_MODIFIED)
+                .body(Body::empty())
+                .map_err(ApiError::internal);
+        }
+        use super::media::{Wanted, if_range_ok, wanted_range};
+        res = res.header(header::ACCEPT_RANGES, "bytes");
+        let wanted = headers
+            .get(header::RANGE)
+            .and_then(|v| v.to_str().ok())
+            .filter(|_| if_range_ok(headers, &etag));
+        match wanted_range(wanted, total as u64) {
+            Wanted::Part { start, end } => {
+                chunks = chunks.slice(start as usize..=end as usize);
+                res = res.status(StatusCode::PARTIAL_CONTENT).header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {start}-{end}/{total}"),
+                );
+            }
+            Wanted::Unsatisfiable => {
+                return res
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(header::CONTENT_RANGE, format!("bytes */{total}"))
+                    .header(header::CONTENT_LENGTH, 0)
+                    .body(Body::empty())
+                    .map_err(ApiError::internal);
+            }
+            Wanted::Whole => {}
+        }
+    }
+    let len = chunks.len();
     // The permits stay held until the body is sent or dropped.
     let held = (serving, bytes);
-    let chunks = axum::body::Bytes::from(data);
     let body = futures_util::stream::iter((0..len).step_by(SERVE_CHUNK).map(move |at| {
         let _ = &held;
         Ok::<_, std::convert::Infallible>(chunks.slice(at..len.min(at + SERVE_CHUNK)))
@@ -619,14 +748,13 @@ pub(crate) async fn serve(
 /// The size of the pieces a preview image is sent in.
 const SERVE_CHUNK: usize = 64 * 1024;
 
-/// Get a link preview's image
+/// Get a link preview's image or video
 ///
-/// Serves the image of one link preview, as `Embed.image_url` names it. The instance fetches
-/// the image from the linked page's host (public addresses only, at most 5 MiB, PNG, JPEG, GIF
-/// or WebP recognized from its bytes, at most 8192 pixels a side) and keeps a copy for a week,
-/// so viewers never contact that host. `Content-Type` comes from the bytes, with
-/// `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`. The `v` query
-/// parameter only versions the address and is ignored.
+/// Serves the local path in `Embed.image_url` or `Embed.video.url`. The instance fetches
+/// up to 5 MiB from a public address. It recognizes PNG, JPEG, GIF, WebP, MP4, WebM and
+/// QuickTime from their bytes. Raster images also have the pixel and side limits. Videos
+/// support a single byte range. Each response has a sniffed content type, `nosniff` and a
+/// sandboxing content security policy. The `v` query versions the path.
 ///
 /// Visible to anyone who can read the message (same checks as listing messages: the bearer
 /// token or the `rchat_token` cookie, or `X-Guest-Grant` for guests), while link previews are
@@ -634,7 +762,7 @@ const SERVE_CHUNK: usize = 64 * 1024;
 /// spoiler has no image. General rate-limit bucket, and at most 120 image requests per minute
 /// per client address (an IPv6 /64 as one). The instance fetches only a few images at once; an
 /// image it could not fetch in time answers 404 and is tried again on a later view.
-#[utoipa::path(get, path = "/api/v1/messages/{id}/embeds/{ord}/image", tag = "Messages", params(("id" = i64, Path, description = "Message id"), ("ord" = i64, Path, description = "Position of the preview in the message's `embeds` (its `ord`)"), ("X-Guest-Grant" = Option<String>, Header, description = "Guest grants from `POST /api/v1/servers/{name}/guest_access`, comma-separated, up to 100. Only read for guests viewing a password-protected server")), responses((status = 200, description = "Image bytes. Carries an `ETag`, `Cache-Control: private, max-age=86400` and `Vary: X-Guest-Grant`"), (status = 304, description = "`If-None-Match` matched the image's ETag and you may see it"), (status = 400, description = "Non-numeric id or ord (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Guest access is disabled and no valid token was sent", body = ApiErrorBody), (status = 404, description = "`Image not found`: link previews are off, no such message or you cannot read it, no such preview, the preview or its image was removed, it has no image, or the image could not be fetched or is not an accepted image; identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or too many image requests from this address (JSON `Too many attempts. Try again later`)", body = ApiErrorBody), (status = 503, description = "`Too many preview images right now, try again in a moment`: the instance holds as many preview images in memory as it allows", body = ApiErrorBody)), security((), ("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/messages/{id}/embeds/{ord}/image", tag = "Messages", params(("id" = i64, Path, description = "Message id"), ("ord" = i64, Path, description = "Position of the preview in the message's `embeds` (its `ord`)"), ("X-Guest-Grant" = Option<String>, Header, description = "Guest grants from `POST /api/v1/servers/{name}/guest_access`, comma-separated, up to 100. Only read for guests viewing a password-protected server")), responses((status = 200, description = "Image bytes. Carries an `ETag`, `Cache-Control: private, max-age=86400` and `Vary: X-Guest-Grant`"), (status = 206, description = "The requested byte range of a video"), (status = 416, description = "The requested video range starts beyond the file"), (status = 304, description = "`If-None-Match` matched the image's ETag and you may see it"), (status = 400, description = "Non-numeric id or ord (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "Guest access is disabled and no valid token was sent", body = ApiErrorBody), (status = 404, description = "`Image not found`: link previews are off, no such message or you cannot read it, no such preview, the preview or its image was removed, it has no image, or the image could not be fetched or is not an accepted image; identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or too many image requests from this address (JSON `Too many attempts. Try again later`)", body = ApiErrorBody), (status = 503, description = "`Too many preview images right now, try again in a moment`: the instance holds as many preview images in memory as it allows", body = ApiErrorBody)), security((), ("bearer" = [])))]
 pub(crate) async fn preview_image(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -844,6 +972,7 @@ mod tests {
                     &limits,
                     &format!("http://127.0.0.1:{port}/{n}.png"),
                     &policy,
+                    FileKind::Picture,
                 )
                 .await
                 .expect("image")
@@ -1000,6 +1129,7 @@ mod tests {
             banner_removed: removed,
             color: None,
             media_kind: None,
+            video: None,
         };
         for (state, temp) in each_db("cached_preview_placeholder").await {
             let db = &state.db;
@@ -1106,6 +1236,100 @@ mod tests {
             format!("Bearer {token}").parse().expect("header"),
         );
         h
+    }
+
+    #[tokio::test]
+    async fn preview_video_ranges_require_a_readable_message_and_recognized_bytes() {
+        use axum::body::to_bytes;
+        let (state, path) = temp_state("preview_video_ranges").await;
+        let db = &state.db;
+        let alice = token(db, "alice").await;
+        let _bob = token(db, "bob").await;
+        let carol = token(db, "carol").await;
+        let dm: i64 = sqlx::query_scalar(
+            "INSERT INTO dms(user_a, user_b) VALUES('alice','bob') RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .expect("dm");
+        let page = "https://page.example/clip";
+        let mid: i64 = sqlx::query_scalar("INSERT INTO messages(dm_id,author,content,created_at) VALUES($1,'alice',$2,1) RETURNING id")
+            .bind(dm).bind(page).fetch_one(db).await.expect("message");
+        let bytes = b"\0\0\0\x14ftypmp42\0\0\0\0isom";
+        let up = upstream(response(
+            "200 OK",
+            &[("content-type", "video/mp4".into())],
+            bytes,
+        ))
+        .await;
+        let source = up.url("/clip.mp4");
+        sqlx::query(
+            "INSERT INTO embeds(url,image_url,media_kind,fetched_at) VALUES($1,$2,'video',$3)",
+        )
+        .bind(page)
+        .bind(&source)
+        .bind(now())
+        .execute(db)
+        .await
+        .expect("video");
+        sqlx::query("INSERT INTO message_embeds(message_id,ord,url,banner_removed,removed) VALUES($1,0,$2,0,0)").bind(mid).bind(page).execute(db).await.expect("card");
+        let policy = up.policy();
+        assert!(matches!(
+            serve(&state, &bearer(&carol), mid, 0, &policy).await,
+            Err(ApiError(StatusCode::NOT_FOUND, _, _))
+        ));
+        assert_eq!(up.hits(), 0);
+        assert!(
+            fetch_image(&Url::parse(&source).expect("source"), &policy)
+                .await
+                .is_err(),
+            "GIF files and image previews never accept video"
+        );
+        let mut request = bearer(&alice);
+        request.insert(header::RANGE, "bytes=4-7".parse().expect("range"));
+        let part = serve(&state, &request, mid, 0, &policy)
+            .await
+            .expect("range");
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.headers()[header::CONTENT_TYPE], "video/mp4");
+        assert_eq!(
+            part.headers()[header::CONTENT_RANGE],
+            format!("bytes 4-7/{}", bytes.len()).as_str()
+        );
+        let etag = part.headers()[header::ETAG].clone();
+        assert_eq!(
+            &to_bytes(part.into_body(), 1024).await.expect("body")[..],
+            b"ftyp"
+        );
+        request.insert(header::IF_RANGE, "\"different\"".parse().expect("etag"));
+        let whole = serve(&state, &request, mid, 0, &policy)
+            .await
+            .expect("full");
+        assert_eq!(whole.status(), StatusCode::OK);
+        assert_eq!(
+            &to_bytes(whole.into_body(), 1024).await.expect("body")[..],
+            bytes
+        );
+        request.insert(header::IF_RANGE, etag);
+        request.insert(header::RANGE, "bytes=1204-".parse().expect("range"));
+        assert_eq!(
+            serve(&state, &request, mid, 0, &policy)
+                .await
+                .expect("range")
+                .status(),
+            StatusCode::RANGE_NOT_SATISFIABLE
+        );
+        assert_eq!(
+            up.hits(),
+            2,
+            "one rejected picture fetch and one authorized video fetch"
+        );
+        assert_eq!(
+            video_type(b"\x1a\x45\xdf\xa3\x87\x42\x82\x84webm"),
+            Some("video/webm")
+        );
+        assert_eq!(video_type(b"\0\0\0\x14ftypavif"), None);
+        done(state, path).await;
     }
 
     #[tokio::test]

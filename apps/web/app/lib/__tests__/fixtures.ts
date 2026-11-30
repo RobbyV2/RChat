@@ -129,6 +129,7 @@ export const embed = (ord: number, over: Partial<Embed> = {}): Embed => ({
   banner_removed: false,
   color: null,
   media_kind: null,
+  video: null,
   ...over,
 })
 

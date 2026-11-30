@@ -806,7 +806,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   const withoutEmbed = (embeds: Embed[], ord: number, banner: boolean) =>
     banner
       ? embeds.map(e =>
-          e.ord === ord ? { ...e, banner_removed: true, image_url: null, placeholder: null } : e
+          e.ord === ord
+            ? { ...e, banner_removed: true, image_url: null, placeholder: null, video: null }
+            : e
         )
       : embeds.filter(e => e.ord !== ord)
 

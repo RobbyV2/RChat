@@ -7,6 +7,7 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   Flag,
   Forward,
@@ -397,12 +398,15 @@ export const embedActions: Action[] = [
     id: 'embed_copy_link',
     title: 'Copy Link',
     label: ({ target }) => {
-      const kind =
-        target.kind === 'embed'
-          ? target.message.embeds.find(e => e.ord === target.ord)?.media_kind
-          : null
+      const card =
+        target.kind === 'embed' ? target.message.embeds.find(e => e.ord === target.ord) : null
+      if (card?.video) return unnamed(card.video.looping ? 'Copy GIF Link' : 'Copy Video Link')
       return unnamed(
-        kind === 'gif' ? 'Copy GIF Link' : kind === 'image' ? 'Copy Image Link' : 'Copy Link'
+        card?.media_kind === 'gif'
+          ? 'Copy GIF Link'
+          : card?.media_kind === 'image'
+            ? 'Copy Image Link'
+            : 'Copy Link'
       )
     },
     icon: Link2,
@@ -413,6 +417,17 @@ export const embedActions: Action[] = [
       if (target.kind !== 'embed') return
       const url = target.message.embeds.find(e => e.ord === target.ord)?.url
       if (url) void copyText(url, 'Copied', acct)
+    },
+  },
+  {
+    id: 'embed_download',
+    title: 'Download',
+    icon: Download,
+    ...embed,
+    order: 30,
+    available: ({ target }) => target.kind === 'embed' && !!target.download,
+    run: ({ target }) => {
+      if (target.kind === 'embed') target.download?.()
     },
   },
   {
