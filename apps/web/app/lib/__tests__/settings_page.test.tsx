@@ -290,11 +290,14 @@ test('the section header and close button sit above the content, which scrolls a
   expect(header.split(' ')).toContain('border-b')
   const after = html.slice(html.indexOf('<h1'))
   expect(after).toContain('title="Close grouped" aria-label="Close grouped"')
-  expect(
-    /overflow-y-auto[^"]*"><div class="[^"]*"><div class="[^"]*mx-auto max-w-3xl"><div><div data-section-body="one" class="[^"]*"><p>One body/.test(
+  const content =
+    /overflow-y-auto[^"]*"><div class="[^"]*"><div class="([^"]*)"><div><div data-section-body="one" class="[^"]*"><p>One body/.exec(
       after
-    )
-  ).toBe(true)
+    )?.[1]
+  const classes = content?.split(' ')
+  expect(classes).toContain('mx-auto')
+  expect(classes).toContain('w-full')
+  expect(classes).toContain('max-w-3xl')
 })
 
 test('wide screens mark the shown section current; the narrow list marks only an open one', () => {

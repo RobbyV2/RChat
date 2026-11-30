@@ -607,7 +607,7 @@ export function SettingsPage({
           </Inset>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <Inset pad="lg" safe>
-              <Stack gap="lg" place="mx-auto max-w-3xl">
+              <Stack gap="lg" place="mx-auto w-full max-w-3xl">
                 {results}
                 <div ref={playsOn('route', shown ?? '')}>
                   {lead}
