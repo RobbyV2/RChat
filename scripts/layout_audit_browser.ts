@@ -42,13 +42,14 @@ const account = async (username: string): Promise<string> => {
 
 interface Seed {
   token: string
+  friend: string
   club: string
   general: number
 }
 
 async function seed(): Promise<Seed> {
   const token = await account('audit-owner')
-  await account('audit-friend')
+  const friend = await account('audit-friend')
   let club
   try {
     club = await api('POST', '/servers', { name: 'audit-club' }, token)
@@ -64,11 +65,11 @@ async function seed(): Promise<Seed> {
   )
   await api('PUT', `/messages/${hello.id}/reactions/${encodeURIComponent('👍')}`, undefined, token)
   await api('PATCH', `/channels/${general}`, { topic: 'Audit topic line' }, token)
-  return { token, club: club.name, general }
+  return { token, friend, club: club.name, general }
 }
 
 async function friendInClub(s: Seed) {
-  const token = await account('audit-friend')
+  const token = s.friend
   const me = await api('GET', '/me', undefined, token)
   const member = me.servers.some((server: { name: string }) => server.name === s.club)
   if (!member) await api('POST', `/servers/${s.club}/join`, {}, token)
@@ -115,6 +116,8 @@ const channel: Scene = async (page, s) => {
 
 const press = async (page: Page, f: Frame, target: ReturnType<Page['locator']>) => {
   if (f.phone) {
+    // Scroll the message into view and wait for the sheet or keyboard to finish moving.
+    await target.click({ trial: true })
     const box = await target.boundingBox()
     if (!box) throw new Error('nothing to press')
     const cdp = await page.context().newCDPSession(page)
@@ -357,7 +360,7 @@ const SCENES: Record<string, Scene> = {
     if (!f.phone) return 'skip'
     await channel(page, s, f)
     const nav = page.getByRole('navigation', { name: 'Phone navigation' })
-    const friend = await account('audit-friend')
+    const friend = s.friend
     const dm = await api('POST', '/dms', { username: 'audit-owner' }, friend)
     const body = `@audit-owner phone inbox ${f.theme}`
     const msg = await api('POST', `/dms/${dm.id}/messages`, { content: body }, friend)
