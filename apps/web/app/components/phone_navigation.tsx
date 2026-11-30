@@ -1,11 +1,12 @@
 'use client'
 
-import { useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useSyncExternalStore, type KeyboardEvent, type MouseEvent } from 'react'
 import { Bell, House, Phone, Settings, UserRound, UsersRound } from 'lucide-react'
 import { accountHistoryState } from '../lib/client/account_paths'
 import { client } from '../lib/client/client'
 import { useAccount } from '../lib/client/react'
 import { accountLabel } from '../lib/names'
+import { time } from '../lib/platform/time'
 import { useStore } from '../lib/store'
 import { ActorAvatar } from './account_tag'
 import { useActiveSwitcherRow } from './account_switcher'
@@ -61,6 +62,35 @@ export function usePhonePage(local: string | null) {
     if (read() === 'inbox') show('home')
   }
   return { page, show, returnFromInbox }
+}
+
+// A blur can restore the navigation and move the entire chat between pressing a control and
+// releasing it. Let the browser focus its target normally, and keep the layout through the click.
+export function holdComposerLayout(event: MouseEvent<HTMLElement>) {
+  const shell = event.currentTarget
+  const field = document.activeElement
+  if (
+    event.button !== 0 ||
+    field === event.target ||
+    !field?.matches('[data-composer]') ||
+    !shell.contains(field) ||
+    shell.hasAttribute('data-composer-press')
+  )
+    return
+  shell.setAttribute('data-composer-press', '')
+  const gesture = new AbortController()
+  const release = () => {
+    if (gesture.signal.aborted) return
+    gesture.abort()
+    shell.removeAttribute('data-composer-press')
+  }
+  const options = { capture: true, once: true, signal: gesture.signal }
+  window.addEventListener('click', release, options)
+  window.addEventListener('pointercancel', release, options)
+  window.addEventListener('blur', release, { once: true, signal: gesture.signal })
+  // Releasing outside the target or ending a long press need not produce a click.
+  window.addEventListener('pointerup', () => time().frame(release), options)
+  window.addEventListener('mouseup', () => time().frame(release), options)
 }
 
 export function PhoneNavigation({

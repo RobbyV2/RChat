@@ -1226,7 +1226,7 @@ body {
 
 @custom-variant keyboard (&:where([data-keyboard], [data-keyboard] *));
 
-[data-phone-shell]:has([data-composer]:focus) [data-phone-nav] {
+[data-phone-shell]:is(:has([data-composer]:focus), [data-composer-press]) [data-phone-nav] {
   display: none;
 }
 
@@ -1235,7 +1235,8 @@ body {
   min-height: 44px;
 }
 
-[data-phone-shell]:has([data-phone-nav]):not(:has([data-composer]:focus)) [data-app-dock] {
+[data-phone-shell]:has([data-phone-nav]):not(:has([data-composer]:focus), [data-composer-press])
+  [data-app-dock] {
   margin-bottom: var(--space-md);
 }
 @custom-variant pressed (&[aria-pressed='true']);

@@ -73,7 +73,12 @@ import ThreadPanel from '../components/thread_panel'
 import SearchPanel from '../components/search_panel'
 import FriendsPanel, { AddFriendsDialog } from '../components/friends'
 import { InboxHost, InboxPanel, useTotalInboxCount } from '../components/inbox'
-import { PhoneNavigation, PhoneYou, usePhonePage } from '../components/phone_navigation'
+import {
+  holdComposerLayout,
+  PhoneNavigation,
+  PhoneYou,
+  usePhonePage,
+} from '../components/phone_navigation'
 import { PaletteHost } from '../components/palette'
 import { MotionHost } from '../components/motion_host'
 import { usePaletteUi } from '../lib/palette_store'
@@ -568,6 +573,8 @@ function Chat() {
   return (
     <div
       data-phone-shell
+      onPointerDownCapture={narrow ? holdComposerLayout : undefined}
+      onMouseDownCapture={narrow ? holdComposerLayout : undefined}
       ref={swipe.root}
       className="flex h-app flex-col overflow-hidden safe-x"
       style={paneVars(widths) as CSSProperties}

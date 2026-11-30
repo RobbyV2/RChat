@@ -356,6 +356,41 @@ const SCENES: Record<string, Scene> = {
     await tab('Home').click()
     await page.getByText('Audit hello', { exact: true }).first().waitFor()
   },
+  'phone-message-tap': async (page, s, f) => {
+    if (!f.phone) return 'skip'
+    await channel(page, s, f)
+    const { id } = await api(
+      'POST',
+      `/channels/${s.general}/messages`,
+      { content: 'Phone tap check', embeds: [{ title: 'Remove this card' }] },
+      s.token
+    )
+    try {
+      const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+      const card = page.locator(`[data-row][data-mid="${id}"] [data-rich-embed]`)
+      const remove = card.getByRole('button', { name: 'Remove embed 1' })
+      await remove.waitFor()
+      await page.locator('[data-composer]:visible').first().focus()
+      await nav.waitFor({ state: 'hidden' })
+      await remove.scrollIntoViewIfNeeded()
+      const box = await remove.boundingBox()
+      if (!box) throw new Error('The remove button has no touch target')
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await page.mouse.down()
+      try {
+        if (!(await remove.evaluate(el => document.activeElement === el)))
+          throw new Error('Pressing the message button did not give it focus')
+        if (await nav.isVisible())
+          throw new Error('Phone navigation moved the message during a press')
+      } finally {
+        await page.mouse.up()
+      }
+      await card.waitFor({ state: 'detached' })
+      await nav.waitFor()
+    } finally {
+      await api('DELETE', `/messages/${id}`, undefined, s.token)
+    }
+  },
   'phone-inbox-jump': async (page, s, f) => {
     if (!f.phone) return 'skip'
     await channel(page, s, f)
