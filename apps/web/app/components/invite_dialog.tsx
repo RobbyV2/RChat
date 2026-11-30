@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Eye } from 'lucide-react'
 import { nameText, serverCalled } from '../lib/names'
 import { featureAt, isUnsupported } from '../lib/place/feature'
@@ -22,6 +22,7 @@ import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Name, NameInput, NameSelect } from './name'
 import { CopyButton, QrCode } from './share_code'
+import { SettingsSectionVisible } from './settings_section_visible'
 import { Dialog, FieldError, fieldCls } from './ui'
 
 const areaCls = `${fieldCls} w-full resize-none font-mono text-xs break-all md:text-xs`
@@ -235,7 +236,8 @@ function InviteRows({ invites }: { invites: Invites }) {
 }
 
 function WatchedRows({ invites }: { invites: Invites }) {
-  useEffect(() => invites.watch(), [invites])
+  const visible = useContext(SettingsSectionVisible)
+  useEffect(() => (visible ? invites.watch() : undefined), [invites, visible])
   return <InviteRows invites={invites} />
 }
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
   Hash,
@@ -27,6 +27,7 @@ import { time } from '../lib/platform/time'
 import { useStable } from '../lib/stable_key'
 import { fullTimeOf, relativeTime } from '../lib/timestamps'
 import { AuditFilterBar } from './audit_log'
+import { SettingsSectionVisible } from './settings_section_visible'
 import { CardButton } from './controls'
 import { Covered } from './covered'
 import { Grid, Inset, Row, Stack, Surface } from './layout'
@@ -225,6 +226,7 @@ function Entries({
 }
 
 function Body({ place, log }: { place: HostedServer | P2pRoom; log: Modlog }) {
+  const visible = useContext(SettingsSectionVisible)
   const ready = usePermissionRules()
   const state = useLive(log.state)
   const [raw, setRaw] = useState<AuditFilters>(NO_FILTERS)
@@ -237,7 +239,7 @@ function Body({ place, log }: { place: HostedServer | P2pRoom; log: Modlog }) {
   return (
     <Stack data-modlog gap="md">
       {bar}
-      <Entries log={log} filters={filters} filtered={filtered} />
+      {visible && <Entries log={log} filters={filters} filtered={filtered} />}
     </Stack>
   )
 }

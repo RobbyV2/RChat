@@ -232,6 +232,60 @@ try {
   }
 
   {
+    // Returning to a list reads what changed while another section was open and keeps its filters.
+    const { page, errors } = await open(browser, 'server')
+    const section = (id: string) => page.locator(`[data-settings-section="${id}"]`).click()
+    await page.getByText('No invites yet.').waitFor()
+    await page.route('**/servers/garden/audit*', route => route.fulfill({ json: [] }))
+    await page.route('**/servers/garden/passwords*', route =>
+      route.fulfill({
+        json: {
+          closed: false,
+          protected: false,
+          permanent: false,
+          next: null,
+          passwords: [
+            {
+              id: 1,
+              kind: 'link',
+              label: 'Game night',
+              created_by: 'reader',
+              created_at: 1,
+              uses: 0,
+              status: 'live',
+              stopped: null,
+              channel_id: null,
+              expires_at: null,
+              max_uses: null,
+              link: null,
+              tail: null,
+            },
+          ],
+        },
+      })
+    )
+    await section('audit')
+    await page.getByText('Nothing has been logged yet.').waitFor()
+    const target = page.getByRole('searchbox', { name: 'Target name' })
+    await target.fill('Garden')
+    await page.getByText('Nothing matches these filters.').waitFor()
+    await section('invites')
+    await page.getByText('Game night', { exact: true }).waitFor()
+    const refreshed = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return (
+        url.pathname.endsWith('/servers/garden/audit') &&
+        url.searchParams.get('target') === 'Garden'
+      )
+    })
+    await section('audit')
+    await refreshed
+    assert.equal(await target.inputValue(), 'Garden')
+    assert.deepEqual(errors, [])
+    await page.close()
+  }
+
+  {
     // Switching sections keeps unsaved edits; the sections left stay hidden.
     const { page, errors } = await open(browser, 'server')
     await page.locator('[data-settings-section="overview"]').click()

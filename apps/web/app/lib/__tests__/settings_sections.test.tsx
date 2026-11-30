@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { sharedSection, type SettingsPlace } from '../../components/settings_sections'
 import { P2pProvider } from '../client/p2p_react'
@@ -8,7 +8,10 @@ import { P } from '../p2p/state'
 import type { RChatState } from '../store_types'
 import { serverDetail, user } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
+import { loadPerms } from './helpers/perms'
 import { settings } from '../place/settings'
+
+beforeAll(() => loadPerms())
 
 // Ann's side of a server or room she runs.
 const seat = (world: ContractWorld) => {

@@ -115,6 +115,22 @@ placeContract(invites, (kind, world) => {
     return here
   }
 
+  test('invite rows stay until the last view closes, including when a read is in flight', async () => {
+    const here = open()
+    const closeSettings = here.watch()
+    const closeDialog = here.watch()
+    await flush()
+    closeSettings()
+    expect(here.state.get().rows).toHaveLength(2)
+    closeDialog()
+    expect(here.state.get().ready).toBe(false)
+
+    const closeAgain = here.watch()
+    closeAgain()
+    await flush()
+    expect(here.state.get().ready).toBe(false)
+  })
+
   test('who manages invites sees whose they are and revokes all of one member', async () => {
     const calls: unknown[][] = []
     const here = seat(world(), calls, true, true)

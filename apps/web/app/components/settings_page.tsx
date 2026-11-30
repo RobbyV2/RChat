@@ -30,6 +30,7 @@ import { useSlotPlays } from '../lib/motion/use_motion'
 import { IconButton, ListRow } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { Dialog } from './ui'
+import { SettingsSectionVisible } from './settings_section_visible'
 import { time } from '../lib/platform/time'
 import { notAName, type Label, unnamed } from '../lib/names'
 
@@ -614,7 +615,9 @@ export function SettingsPage({
                     .filter(s => kept.includes(s.id))
                     .map(s => (
                       <Stack key={s.id} data-section-body={s.id} hidden={s.id !== shown} gap="xl">
-                        {s.render()}
+                        <SettingsSectionVisible value={currentEntry(s.id, { shown, active, wide })}>
+                          {s.render()}
+                        </SettingsSectionVisible>
                       </Stack>
                     ))}
                 </div>

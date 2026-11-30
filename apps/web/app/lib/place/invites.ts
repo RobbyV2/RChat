@@ -132,15 +132,37 @@ const choicesOf = (side: InviteSide) => {
 const errorOf = (e: unknown) =>
   e instanceof Error && e.message ? e.message : "Couldn't make the invite."
 
-// A list read from the side, kept here while the dialog is open.
-const cell = <T>() => {
+// The settings section and invite dialog can watch the same list. Only the latest read can
+// update it, and closing the last view releases its rows.
+const watchedList = <T>(read: () => Promise<T>, empty: T) => {
   let value: T | null = null
+  let viewers = 0
+  let revision = 0
   const heard = new Set<() => void>()
+  const set = (next: T | null) => {
+    value = next
+    for (const changed of heard) changed()
+  }
+  const refresh = () => {
+    if (!viewers) return
+    const mine = ++revision
+    const accept = (rows: T) => {
+      if (mine === revision) set(rows)
+    }
+    void read().then(accept, () => accept(empty))
+  }
   return {
     get: () => value,
-    set: (next: T | null) => {
-      value = next
-      for (const changed of heard) changed()
+    refresh,
+    watch: () => {
+      viewers++
+      refresh()
+      return () => {
+        if (--viewers === 0) {
+          revision++
+          set(null)
+        }
+      }
     },
     subscribe: (changed: () => void) => {
       heard.add(changed)
@@ -155,16 +177,14 @@ export const invitePerms = (s: RChatState, server: string) =>
 
 const hosted = (account: AccountSession, server: string): Invites => {
   const { store } = account
-  const list = cell<{ rows: ServerPassword[]; me: string | null }>()
+  const list = watchedList<{ rows: ServerPassword[]; me: string | null }>(
+    async () => {
+      const res = await sendTo(account, ask.listPasswords(server))
+      return { rows: res.passwords, me: store.getState().me?.username ?? null }
+    },
+    { rows: [], me: null }
+  )
   const made = new Map<number, Made>()
-  const load = () =>
-    void sendTo(account, ask.listPasswords(server)).then(
-      res => {
-        const s = store.getState()
-        list.set({ rows: res.passwords, me: s.me?.username ?? null })
-      },
-      () => list.set({ rows: [], me: null })
-    )
   const state = (initial: boolean) =>
     built(
       () => {
@@ -260,7 +280,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
         if (!res.link) return { error: "Couldn't make the invite." }
         const link: Made = { kind: 'link', url: codeUrl(res.link.code, account.shareOrigin) }
         made.set(res.id, link)
-        load()
+        list.refresh()
         return { made: link }
       } catch (e) {
         return { error: errorOf(e) }
@@ -269,7 +289,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
     revoke: async id => {
       try {
         await sendTo(account, ask.revokePassword(server, Number(id)))
-        load()
+        list.refresh()
         return null
       } catch (e) {
         return errorOf(e)
@@ -291,7 +311,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
     revokeAll: async maker => {
       try {
         await sendTo(account, ask.revokeLinksOf(server, maker))
-        load()
+        list.refresh()
         return null
       } catch (e) {
         return errorOf(e)
@@ -309,10 +329,7 @@ const hosted = (account: AccountSession, server: string): Invites => {
         return e instanceof Error && e.message ? e.message : "Couldn't send the invite."
       }
     },
-    watch: () => {
-      load()
-      return () => list.set(null)
-    },
+    watch: list.watch,
   }
 }
 
@@ -331,12 +348,7 @@ interface PeerCode {
 
 const peer = (app: P2pApp, room: string): Invites => {
   const { useP2p, p2pServer, p2p } = app
-  const list = cell<PeerCode[]>()
-  const load = () =>
-    void p2pServer.codes(room).then(
-      rows => list.set(rows ?? []),
-      () => list.set([])
-    )
+  const list = watchedList<PeerCode[]>(async () => (await p2pServer.codes(room)) ?? [], [])
   const state = (initial: boolean) =>
     built(
       () => {
@@ -400,7 +412,7 @@ const peer = (app: P2pApp, room: string): Invites => {
         ...(channel === null ? {} : { ch: channel }),
         ...(uses === null ? {} : { max: uses }),
       })
-      load()
+      list.refresh()
       return text ? { made: { kind: 'code', text } } : { error: "Couldn't make the invite." }
     },
     // The room's dialog invites contacts itself (`add {to}`), so it lists none here.
@@ -413,7 +425,7 @@ const peer = (app: P2pApp, room: string): Invites => {
       const now = time().now()
       for (const c of (await p2pServer.codes(room)) ?? [])
         if (c.by === maker && !c.revoked && c.exp > now) await p2pServer.revokeCode(room, c.hash)
-      load()
+      list.refresh()
       return null
     },
     send: async key => {
@@ -422,13 +434,10 @@ const peer = (app: P2pApp, room: string): Invites => {
     },
     revoke: async id => {
       await p2pServer.revokeCode(room, id)
-      load()
+      list.refresh()
       return null
     },
-    watch: () => {
-      load()
-      return () => list.set(null)
-    },
+    watch: list.watch,
   }
 }
 
