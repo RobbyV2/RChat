@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ResizeSplit } from '../../components/layout'
+import { ResizeSplit } from '../../components/layout/resize_split'
 
 test('a resize handle is a labelled separator with its size and bounds, hidden on phones', () => {
   const html = renderToStaticMarkup(
