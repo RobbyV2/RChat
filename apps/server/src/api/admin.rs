@@ -374,6 +374,8 @@ pub struct SettingsPatch {
     mention_everyone: Option<bool>,
     /// Edit the text of a sent message.
     edits: Option<bool>,
+    /// Show who is typing.
+    typing: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -574,6 +576,7 @@ pub(crate) async fn patch_settings(
         polls,
         mention_everyone,
         edits,
+        typing,
         registration,
         upload_expiry_max_days,
         server_creation,
@@ -747,6 +750,7 @@ pub(crate) async fn patch_settings(
         Feature::Polls => polls,
         Feature::MentionEveryone => mention_everyone,
         Feature::Edits => edits,
+        Feature::Typing => typing,
     };
     let switches = [
         ("profanity_filter", profanity_filter),

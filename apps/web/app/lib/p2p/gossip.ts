@@ -103,6 +103,7 @@ export interface GossipDeps {
   channel?: (room: string, ch: string) => boolean
   sees?: (room: string, ch: string, ik: string) => boolean
   onPresence: (room: string) => void
+  typingAllowed?: (room: string, ch: string) => boolean
   onTyping: (room: string, ch: string, ik: string, on: boolean) => void
   limits?: Partial<GossipLimits>
 }
@@ -606,6 +607,7 @@ export class Gossip {
   // Typing in a channel (`gtyping`), or in one of its threads (`ttyping`, with the root): its own
   // op, so older clients ignore it and older relays don't pass it on as channel typing.
   typing(room: string, ch: string, on: boolean, root?: string) {
+    if (this.deps.typingAllowed?.(room, ch) === false) return
     const frame = root ? { t: 'ttyping', room, ch, root, on } : { t: 'gtyping', room, ch, on }
     for (const l of this.deps.links(room))
       if (this.full(room, l.ik) && this.sees(room, ch, l.ik) && this.allow(l.session, 'out'))
@@ -627,6 +629,7 @@ export class Gossip {
       return s.strike(malformed('typing'))
     if (!this.fullLink(s, room) || !this.allow(s, 'in')) return
     if (this.deps.channel && !this.deps.channel(room, ch)) return
+    if (this.deps.typingAllowed?.(room, ch) === false) return
     const ik = (m.ik as string | undefined) ?? from
     if (ik === this.deps.me() || !this.deps.members(room).includes(ik)) return
     const root = thread ? (m.root as string) : null
@@ -689,6 +692,17 @@ export class Gossip {
   // Stops showing someone typing (their message arrived).
   stopTyping(room: string, ch: string, ik: string, root: string | null = null) {
     this.typed(room, placeOf(ch, root), ik, false)
+  }
+
+  clearClosedTyping(room?: string) {
+    for (const key of this.typers.keys()) {
+      const [r, place, ik] = key.split('\n')
+      if (room !== undefined && r !== room) continue
+      if (this.deps.typingAllowed?.(r, place.split('#')[0]) === false) {
+        this.typed(r, place, ik, false)
+        this.relayed.delete(key)
+      }
+    }
   }
 
   typingIn(room: string, ch: string, root: string | null = null) {

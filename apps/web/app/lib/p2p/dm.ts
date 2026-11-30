@@ -1496,10 +1496,11 @@ export class Dms {
 
   // `thread`: typing in the thread of that root.
   typing(room: string, on: boolean, thread: string | null = null) {
-    this.sync.typing(room, on, thread)
+    if (this.switches().part('typing') !== null) this.sync.typing(room, on, thread)
   }
 
   private typed(room: string, ik: string, on: boolean, thread: string | null = null) {
+    if (on && this.switches().part('typing') === null) return
     const key = `${typingScope(room, thread)}\n${ik}`
     const cur = this.typers.get(key)
     if (cur) this.clock.clear(cur.timer)
@@ -1516,6 +1517,16 @@ export class Dms {
       timer: this.clock.set(() => this.typed(room, ik, false, thread), ttl),
     })
     if (!cur) this.changed(room)
+  }
+
+  clearTyping() {
+    const rooms = new Set<string>()
+    for (const [key, entry] of this.typers) {
+      this.clock.clear(entry.timer)
+      rooms.add(key.split('\n')[0].split('#')[0])
+    }
+    this.typers.clear()
+    for (const room of rooms) this.changed(room)
   }
 
   // Who types in the conversation, or in the thread of `thread`.

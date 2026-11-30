@@ -6,7 +6,7 @@ use super::access::Access;
 use super::event::WsEvent;
 use super::{TYPING_BURST, TYPING_RATE, TYPING_REFRESH, TYPING_SCOPE_MAX, TYPING_TTL};
 
-use crate::api::access::{TypingPlace, typing_scope, ws_typing_place};
+use crate::api::access::{TypingPlace, typing_scope, with_typing_right};
 use crate::db::{Db, now};
 use crate::limits::bucket::{Policy, Single};
 use crate::state::AppState;
@@ -35,7 +35,7 @@ fn typing_event(place: &TypingPlace, scope: &str, username: &str, until: i64) ->
 // gate whenever it is shown again. Starts are paced; a stop only ends the one shown.
 pub(super) struct Typer {
     pub(super) bucket: Single,
-    active: Option<(String, TypingPlace, Instant)>,
+    active: Option<(String, Instant)>,
 }
 
 impl Typer {
@@ -52,10 +52,26 @@ impl Typer {
         }
     }
 
-    pub(super) fn stop(&mut self, user: &str) -> Option<WsEvent> {
-        let (scope, place, at) = self.active.take()?;
-        (at.elapsed() < Duration::from_secs(TYPING_TTL as u64))
-            .then(|| typing_event(&place, &scope, user, 0))
+    // Switches and DM blocks take effect when their write commits on the primary.
+    pub(super) async fn from_connection(
+        &mut self,
+        state: &AppState,
+        user: &str,
+        scope: String,
+        on: bool,
+    ) -> Vec<WsEvent> {
+        self.command(&state.db, user, scope, on).await
+    }
+
+    pub(super) async fn stop(&mut self, db: &Db, user: &str) -> Option<WsEvent> {
+        let (scope, at) = self.active.take()?;
+        if at.elapsed() >= Duration::from_secs(TYPING_TTL as u64) {
+            return None;
+        }
+        with_typing_right(&crate::ws::LAYER, db, user, &scope, |right| {
+            typing_event(&right.place, &scope, user, 0)
+        })
+        .await
     }
 
     // The events a `typing` (`on`) or `typing_stop` command gives, in order.
@@ -74,15 +90,15 @@ impl Typer {
         else {
             return Vec::new();
         };
-        let same = self.active.as_ref().is_some_and(|(s, _, _)| *s == scope);
+        let same = self.active.as_ref().is_some_and(|(s, _)| *s == scope);
         if !on {
             return match same {
-                true => self.stop(user).into_iter().collect(),
+                true => self.stop(db, user).await.into_iter().collect(),
                 false => Vec::new(),
             };
         }
         if same
-            && let Some((_, _, since)) = &self.active
+            && let Some((_, since)) = &self.active
             && at.duration_since(*since) < TYPING_REFRESH
         {
             return Vec::new();
@@ -90,27 +106,21 @@ impl Typer {
         if self.bucket.spend(1.0, at) < 0.0 {
             return Vec::new();
         }
-        let place = ws_typing_place(&crate::ws::LAYER, db, user, &scope).await;
-        let mut out: Vec<WsEvent> = match (same, &place) {
-            (true, Some(_)) => {
-                self.active = None;
-                Vec::new()
-            }
-            (_, _) => self.stop(user).into_iter().collect(),
+        let start = with_typing_right(&crate::ws::LAYER, db, user, &scope, |right| {
+            typing_event(&right.place, &scope, user, now() + TYPING_TTL)
+        })
+        .await;
+        let mut out: Vec<WsEvent> = if same {
+            self.active = None;
+            Vec::new()
+        } else {
+            self.stop(db, user).await.into_iter().collect()
         };
-        if let Some(place) = place {
-            out.push(typing_event(&place, &scope, user, now() + TYPING_TTL));
-            self.active = Some((scope, place, at));
+        if let Some(event) = start {
+            out.push(event);
+            self.active = Some((scope, at));
         }
         out
-    }
-}
-
-// DM typing is checked against blocks on the primary, so a block takes effect at once.
-pub(super) fn typing_db(state: &AppState, scope: &str) -> Db {
-    match scope.starts_with('d') {
-        true => state.db.clone(),
-        false => state.read(),
     }
 }
 
@@ -127,10 +137,7 @@ pub(super) async fn type_in(
     if on && access.retry.pending() {
         return;
     }
-    for ev in typer
-        .command(&typing_db(state, &scope), user, scope, on)
-        .await
-    {
+    for ev in typer.from_connection(state, user, scope, on).await {
         let shows = matches!(&ev, WsEvent::Typing { until, .. } if *until > 0);
         if !shows || state.hub.typing_ok(user) {
             state.hub.broadcast(ev);

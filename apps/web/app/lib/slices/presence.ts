@@ -1,3 +1,4 @@
+import { draftSwitches, hostedSwitches } from '../place/features'
 import type { AccountSession } from '../client/session'
 // Presence and typing: the queued presence changes and their flush, the snapshots and logs that
 // newer member pages are checked against, and who is typing where.
@@ -209,6 +210,15 @@ export const presenceSlice = (set: SetState, get: GetState, { acct }: { acct: Ac
     presenceDrops.clear()
   }
 
+  // A thread indicator can arrive before its root is open. Keep its actual delivery place
+  // alongside the active indicators, so later switch changes can clear the right thread.
+  const places = new Map<string, { server: string | null; channel: number | null }>()
+  const allowsTyping = (scope: string) => {
+    const s = get()
+    const place = places.get(scope)
+    const choices = place ? hostedSwitches(s, place.server, place.channel) : draftSwitches(s, scope)
+    return choices.part('typing') !== null
+  }
   let outgoing: TypingOut = IDLE
   let typingTimer: Cancel | null = null
 
@@ -219,7 +229,9 @@ export const presenceSlice = (set: SetState, get: GetState, { acct }: { acct: Ac
   const armTyping = () => {
     typingTimer?.()
     typingTimer = null
-    const next = nextTypingExpiry(get().typing)
+    const typing = get().typing
+    for (const scope of places.keys()) if (!typing[scope]) places.delete(scope)
+    const next = nextTypingExpiry(typing)
     if (next === null) return
     typingTimer = acct.time.after(Math.max(next - acct.time.now() + 50, 50), () => {
       typingTimer = null
@@ -231,9 +243,21 @@ export const presenceSlice = (set: SetState, get: GetState, { acct }: { acct: Ac
   const forgetTyping = (sendStop: boolean) => {
     if (sendStop) sendTyping(stopTyping(outgoing))
     outgoing = IDLE
+    places.clear()
     typingTimer?.()
     typingTimer = null
     set({ typing: {} })
+  }
+
+  const refreshTypingFeatures = () => {
+    if (outgoing.scope !== null && !allowsTyping(outgoing.scope)) outgoing = IDLE
+    const { typing } = get()
+    const denied = Object.keys(typing).filter(scope => !allowsTyping(scope))
+    if (!denied.length) return
+    const next = { ...typing }
+    for (const scope of denied) delete next[scope]
+    set({ typing: next })
+    armTyping()
   }
 
   const noteTyper = (scope: string, username: string, name: string, on: boolean) => {
@@ -251,7 +275,7 @@ export const presenceSlice = (set: SetState, get: GetState, { acct }: { acct: Ac
 
   const noteTyping = (scope: string, active: boolean) => {
     const { typingOn, me, guest } = get()
-    if (!typingOn || !me || guest) return
+    if (!typingOn || !me || guest || !allowsTyping(scope)) return
     // The instance thread panel can remain open alongside the peer conversation.
     const visible = scope.startsWith('t') || !acct.identities.coversView()
     const { next, send } = nextTyping(outgoing, scope, active && visible, acct.time.now())
@@ -274,6 +298,15 @@ export const presenceSlice = (set: SetState, get: GetState, { acct }: { acct: Ac
     typing: ev => {
       const { typingOn, me, blocked } = get()
       if (!typingOn || ev.username === me?.username || blocked[ev.username]) return
+      if (ev.until > 0) {
+        const allowed =
+          ev.server !== undefined
+            ? hostedSwitches(get(), ev.server, ev.channel_id)
+            : draftSwitches(get(), ev.scope)
+        if (allowed.part('typing') === null) return
+        if (ev.server !== undefined)
+          places.set(ev.scope, { server: ev.server, channel: ev.channel_id })
+      }
       const name = nameWithUsername({ username: ev.username, display_name: ev.display_name })
       noteTyper(ev.scope, ev.username, name, ev.until > 0)
     },
@@ -289,6 +322,7 @@ export const presenceSlice = (set: SetState, get: GetState, { acct }: { acct: Ac
     forgetServer,
     forget,
     forgetTyping,
+    refreshTypingFeatures,
     noteTyper,
     noteTyping,
   }

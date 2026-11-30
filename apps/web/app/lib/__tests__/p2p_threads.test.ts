@@ -543,6 +543,38 @@ describe('threads', () => {
     ])
   }, 90_000)
 
+  test('a channel switch clears active typing and ignores later typing frames', async () => {
+    const { clock, hub, a, room, ch } = await solo()
+    const b = await makeMember(hub, 'Bob', clock)
+    await joinWithCode(clock, a, room, b)
+    const root = await a.servers.send(room, { ch, body: 'Topic' })
+    await pump(clock, async () => (await b.servers.loadThread(room, root)) !== null, 'root')
+    a.servers.typing(room, ch, true, root)
+    await pump(clock, () => b.servers.typingIn(room, ch, root).length === 1, 'typing', 100)
+    await a.servers.setChannelFeatures(room, ch, { typing: false })
+    await pump(
+      clock,
+      () => b.servers.view(room)?.channels.find(c => c.id === ch)?.features?.typing === false,
+      'channel update'
+    )
+    expect(b.servers.typingIn(room, ch, root)).toEqual([])
+    a.servers.typing(room, ch, true)
+    const link = a.node.readySessions(b.node.ik)[0]
+    for (const frame of [
+      { t: 'gtyping', room, ch, on: true },
+      { t: 'ttyping', room, ch, root, on: true },
+    ])
+      await link.send(frame)
+    const marker = await a.servers.send(room, { ch, body: 'Ready' })
+    await pump(
+      clock,
+      async () => (await b.servers.loadChannel(room, ch)).messages.some(m => m.id === marker),
+      'message'
+    )
+    expect(b.servers.typingIn(room, ch, root)).toEqual([])
+    expect(b.servers.typingIn(room, ch)).toEqual([])
+  }, 90_000)
+
   test('typing in a thread shows in that thread only (ttyping), and a reply ends it', async () => {
     const { clock, hub, a, room, ch } = await solo()
     const b = await makeMember(hub, 'Bob', clock)

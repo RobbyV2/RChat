@@ -239,6 +239,7 @@ export function createChatStore(acct: AccountSession) {
     const scheduledHub = scheduledSlice({ acct, set, get, toast, errorText })
 
     const serversHub = serversSlice(set, get, {
+      refreshTypingFeatures: presenceHub.refreshTypingFeatures,
       acct,
       act,
       noteMemberTimeouts,

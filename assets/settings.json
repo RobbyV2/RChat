@@ -1010,6 +1010,30 @@
         "many": "Message edits"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "typing",
+      "keywords": ["typing", "indicators"],
+      "label": "Typing indicators",
+      "line": "Shows who is typing.",
+      "off": "Nobody sees who is typing.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_TYPING",
+      "subject": {
+        "many": "Typing indicators"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1723,6 +1747,15 @@
       {
         "env": "FEATURE_EDITS",
         "name": "FEATURE_EDITS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: typing indicators, on or off."
+      },
+      {
+        "env": "FEATURE_TYPING",
+        "name": "FEATURE_TYPING",
         "set": false,
         "value": "on"
       },
@@ -5479,6 +5512,14 @@
       "default": "on",
       "env": "FEATURE_EDITS",
       "key": "edits",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_TYPING",
+      "key": "typing",
       "kind": "switch",
       "public": true,
       "scope": "live"

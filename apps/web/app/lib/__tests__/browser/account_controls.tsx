@@ -175,18 +175,25 @@ const controls = {
         : null
     }),
   channelFeatures(choices: Record<string, boolean>) {
-    const server = owner.store.getState().servers.garden
-    owner.store.setState({
-      servers: {
-        garden: {
-          ...server,
-          channels: server.channels.map(channel =>
-            channel.id === 1
-              ? { ...channel, features: Object.entries(choices).map(([key, on]) => ({ key, on })) }
-              : channel
-          ),
-        },
-      },
+    const state = owner.store.getState()
+    const channel = state.servers.garden.channels.find(ch => ch.id === 1)!
+    state.applyWsEvent({
+      type: 'channel_updated',
+      server: 'garden',
+      channel: { ...channel, features: Object.entries(choices).map(([key, on]) => ({ key, on })) },
+    })
+  },
+  noteTyping() {
+    owner.store.getState().applyWsEvent({
+      type: 'typing',
+      server: 'garden',
+      channel_id: 1,
+      dm_id: null,
+      dm_users: null,
+      scope: 'c1',
+      username: 'guest_typer',
+      display_name: 'Guest typer',
+      until: 100,
     })
   },
   rootPicture(on: boolean) {

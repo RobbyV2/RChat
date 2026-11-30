@@ -53,6 +53,7 @@ export const FEATURE_KEYS = [
   "polls",
   "mention_everyone",
   "edits",
+  "typing",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -108,6 +109,7 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   polls: true,
   mention_everyone: true,
   edits: true,
+  typing: true,
 }
 
 export const PLACE_GROUPS = [
@@ -1048,6 +1050,25 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     place: "messages",
     keywords: ["editing", "corrections"],
     p2p: ["edit_body"],
+    p2pSite: true,
+  },
+  {
+    key: "typing",
+    label: "Typing indicators",
+    subject: "Typing indicators",
+    many: true,
+    line: "Shows who is typing.",
+    off: "Nobody sees who is typing.",
+    site: "FEATURE_TYPING",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["typing", "indicators"],
+    p2p: "own_app",
     p2pSite: true,
   },
 ]

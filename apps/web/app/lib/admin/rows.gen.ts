@@ -71,6 +71,7 @@ export const ADMIN_ROWS: AdminRow[] = [
   { key: "polls", env: "FEATURE_POLLS", group: "Messages and files", kind: "switch", label: "Polls", line: "Create polls and vote in them.", keywords: ["votes", "surveys"], off: "Existing results stay visible. People can close an open poll." },
   { key: "mention_everyone", env: "FEATURE_MENTION_EVERYONE", group: "Messages and files", kind: "switch", label: "Mentions of everyone and here", line: "Notify a channel with @everyone or @here.", keywords: ["mentions", "pings", "everyone", "here"], off: "Messages keep the text without notifying the channel. Individual and role mentions still work." },
   { key: "edits", env: "FEATURE_EDITS", group: "Messages and files", kind: "switch", label: "Message edits", line: "Edit the text of a sent message.", keywords: ["editing", "corrections"], off: "Existing edits stay visible. Image descriptions can be changed." },
+  { key: "typing", env: "FEATURE_TYPING", group: "Messages and files", kind: "switch", label: "Typing indicators", line: "Shows who is typing.", keywords: ["typing", "indicators"], off: "Nobody sees who is typing." },
 ]
 
 export const BRAND_ROWS: BrandRow[] = [
@@ -271,6 +272,7 @@ export const CONTROL_KINDS: Record<string, string> = {
   polls: "switch",
   mention_everyone: "switch",
   edits: "switch",
+  typing: "switch",
   custom_embeds: "switch",
   gifs: "switch",
   docs: "switch",

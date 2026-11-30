@@ -637,7 +637,7 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
     drop(inbox);
     state.hub.close(conn);
     if let Some(user) = &access.user {
-        if let Some(ev) = typer.stop(user) {
+        if let Some(ev) = typer.stop(&state.db, user).await {
             state.hub.broadcast(ev);
         }
         let (ends, drop) = state.hub.drop_conn(user, conn).await;

@@ -292,5 +292,27 @@
     "want": {
       "edits": "off site switch"
     }
+  },
+  {
+    "name": "a channel can hide its typing indicators",
+    "site": {},
+    "server": {},
+    "channel": {
+      "typing": false
+    },
+    "want": {
+      "typing": "off channel switch"
+    }
+  },
+  {
+    "name": "direct messages get their typing choice from the site",
+    "site": {
+      "typing": false
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "typing": "off site switch"
+    }
   }
 ]

@@ -1,6 +1,6 @@
 use super::*;
 use crate::ws::filter::wants;
-use crate::ws::typing::{Typer, typing_db};
+use crate::ws::typing::Typer;
 
 #[tokio::test]
 async fn dm_typing_reads_blocks_from_the_primary() {
@@ -32,7 +32,7 @@ async fn dm_typing_reads_blocks_from_the_primary() {
     );
     assert!(
         Typer::new()
-            .command(&typing_db(&lagging, "d77"), "bob", s("d77"), true)
+            .from_connection(&lagging, "bob", s("d77"), true)
             .await
             .is_empty()
     );
@@ -183,7 +183,7 @@ async fn typing_follows_the_send_gate() {
             .await
             .is_empty()
     );
-    assert!(typer.stop(user).is_none());
+    assert!(typer.stop(db, user).await.is_none());
     typer.bucket.set_remaining(0.0, tokio::time::Instant::now());
     assert!(
         typer
@@ -216,7 +216,7 @@ async fn typing_follows_the_send_gate() {
     typer.command(db, user, format!("d{dm}"), true).await;
     assert!(typer.bucket.remaining(tokio::time::Instant::now()) >= 0.0);
     assert!(matches!(
-        typer.stop(user),
+        typer.stop(db, user).await,
         Some(WsEvent::Typing { until: 0, .. })
     ));
     let mut flood = Typer::new();
@@ -294,4 +294,66 @@ fn typing_is_paced_per_account() {
     let shown = (0..40).filter(|_| hub.typing_ok("bob")).count();
     assert_eq!(shown, crate::hub::TYPING_USER_BURST as usize);
     assert!(hub.typing_ok("carol"));
+}
+
+#[tokio::test]
+async fn typing_drops_frames_in_a_closed_channel_thread_server_or_dm() {
+    let (state, path) = crate::api::test_util::temp_state("typing_choices").await;
+    let db = &state.db;
+    for name in ["bob", "carol"] {
+        add_user_row(db, name).await;
+        crate::api::test_util::add_member(db, "rchat", name, 0, 0, 0).await;
+    }
+    let ch = insert_id(
+        db,
+        "INSERT INTO channels(server,name,created_at) VALUES('rchat','chat',0) RETURNING id",
+    )
+    .await;
+    let other = insert_id(
+        db,
+        "INSERT INTO channels(server,name,created_at) VALUES('rchat','second',0) RETURNING id",
+    )
+    .await;
+    let thread = insert_id(db, "INSERT INTO messages(channel_id,author,content,created_at) SELECT id,'bob','hello',1 FROM channels WHERE name='chat' RETURNING id").await;
+    let dm = insert_id(
+        db,
+        "INSERT INTO dms(user_a,user_b) VALUES('bob','carol') RETURNING id",
+    )
+    .await;
+    let can_type = async |scope: String| {
+        !Typer::new()
+            .command(db, "bob", scope, true)
+            .await
+            .is_empty()
+    };
+    let mut active = Typer::new();
+    assert_eq!(
+        active
+            .command(db, "bob", format!("t{thread}"), true)
+            .await
+            .len(),
+        1
+    );
+    sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','typing',0)")
+        .bind(ch).execute(db).await.expect("channel switch");
+    assert!(!can_type(format!("c{ch}")).await);
+    assert!(!can_type(format!("t{thread}")).await);
+    assert!(
+        active
+            .command(db, "bob", format!("t{thread}"), false)
+            .await
+            .is_empty()
+    );
+    assert!(can_type(format!("c{other}")).await);
+    exec(
+        db,
+        "INSERT INTO server_features(server,feature,enabled) VALUES('rchat','typing',0)",
+    )
+    .await;
+    assert!(!can_type(format!("c{other}")).await);
+    assert!(can_type(format!("d{dm}")).await);
+    exec(db, "UPDATE settings SET value='0' WHERE key='typing'").await;
+    crate::api::Settings::forget(db);
+    assert!(!can_type(format!("d{dm}")).await);
+    crate::api::test_util::done(state, path).await;
 }

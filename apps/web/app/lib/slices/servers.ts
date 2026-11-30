@@ -84,6 +84,7 @@ import type { Secret } from '../secret'
 import { came, recorded, refused } from '../tried'
 
 export interface ServersDeps {
+  refreshTypingFeatures: () => void
   acct: AccountSession
   act: (fn: () => Promise<void>) => Promise<void>
   noteMemberTimeouts: (
@@ -822,6 +823,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       ...d,
       channels: withChannel(d.channels, ev.channel),
     }))
+    deps.refreshTypingFeatures()
   }
 
   // Member rows fetched while a server's mode or the site's switches left a part of the looks out:
@@ -837,6 +839,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     acct.inviteUpdates.staleInvites(old_name)
     const shownBefore = shownParts(get(), old_name)
     set(s => applyServerChange(s, ev))
+    deps.refreshTypingFeatures()
     saveLayout(renameServer(get().layout, old_name, server.name))
     saveNotify(renameServerRule(get().notifyPrefs, old_name, server.name))
     serverGen += 1
@@ -2015,6 +2018,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
       const p2pFlip = settings.p2p_attachments !== get().settings.p2p_attachments
       const looksBefore = get()
       set({ settings, ...(p2pFlip ? { p2pAvailability: {} } : {}) })
+      deps.refreshTypingFeatures()
       for (const server of new Set([
         ...Object.keys(looksBefore.members),
         ...Object.keys(looksBefore.memberInfo),

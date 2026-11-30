@@ -265,6 +265,7 @@ export class Servers {
       idle: s => this.idle(s),
       onTick: () => this.tick(),
       channel: (room, ch) => this.isChannel(room, ch),
+      typingAllowed: (room, ch) => messages.switchesIn(ctx(this), room, ch).part('typing') !== null,
       sees: (room, ch, ik) => (channelPermsOf(this.sumOf(room), ik, ch) & P.ViewChannel) !== 0,
       settled: (room, ik) =>
         this.myMembership(room) === 'join' && membershipOf(this.sumOf(room), ik) === 'join',

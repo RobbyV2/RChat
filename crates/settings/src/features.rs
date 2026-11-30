@@ -723,6 +723,21 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_EDITS, "Messages and files")
     };
+    Typing TYPING = FeatureSwitch {
+        label: "Typing indicators",
+        subject: Subject::Many("Typing indicators"),
+        line: "Shows who is typing.",
+        off_line: Some("Nobody sees who is typing."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["typing", "indicators"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_TYPING, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

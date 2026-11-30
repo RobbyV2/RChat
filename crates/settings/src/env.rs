@@ -309,6 +309,8 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FEATURE_MENTION_EVERYONE.setting, "on"),
         n("# Admin page: editing sent message text, on or off."),
         shown(&FEATURE_EDITS.setting, "on"),
+        n("# Admin page: typing indicators, on or off."),
+        shown(&FEATURE_TYPING.setting, "on"),
         n(
             "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none.",
         ),

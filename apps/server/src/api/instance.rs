@@ -105,6 +105,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         polls: _,
         mention_everyone: _,
         edits: _,
+        typing: _,
         registration,
         upload_expiry_max_days: _,
         server_creation: _,

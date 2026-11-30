@@ -266,6 +266,30 @@ describe('conversation threads', () => {
     await eventually(async () => a.dms.typingIn(room).length === 1, 'typing in the conversation')
   })
 
+  test('the site typing switch prevents outgoing and incoming DM typing', async () => {
+    let on = true
+    const { a, b, room } = await pair(() => ({ typing: on }))
+    const root = await a.dms.send(await a.dms.room(room), { body: 'Topic' })
+    b.dms.typing(room, true, root)
+    await eventually(async () => a.dms.typingIn(room, root).length === 1, 'thread typing')
+    on = false
+    a.dms.clearTyping()
+    for (const thread of [null, root]) {
+      a.dms.typing(room, true, thread)
+      b.dms.typing(room, true, thread)
+    }
+    const sync = await b.dms.send(await b.dms.room(room), { body: 'Ready' })
+    await eventually(async () => (await main(a, b, room)).some(m => m.id === sync), 'message')
+    for (const thread of [null, root]) {
+      expect(a.dms.typingIn(room, thread)).toEqual([])
+      expect(b.dms.typingIn(room, thread)).toEqual([])
+    }
+    on = true
+    expect(a.dms.typingIn(room, root)).toEqual([])
+    b.dms.typing(room, true, root)
+    await eventually(async () => a.dms.typingIn(room, root).length === 1, 'typing resumes')
+  })
+
   test('a deleted root takes no replies', async () => {
     const { a, room } = await pair()
     const root = await a.dms.send(await a.dms.room(room), { body: 'root' })

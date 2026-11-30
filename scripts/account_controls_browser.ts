@@ -100,6 +100,14 @@ try {
       )
       await page.keyboard.press('Escape')
     }
+    await page.evaluate(() => {
+      window.accountControls.channelFeatures({ typing: true })
+      window.accountControls.noteTyping()
+    })
+    const typers = messages.locator('[data-typing]')
+    await typers.waitFor()
+    await page.evaluate(() => window.accountControls.channelFeatures({ typing: false }))
+    await typers.waitFor({ state: 'hidden' })
     const row = messages.locator('[data-mid="12"]')
     await page.evaluate(() => window.accountControls.channelFeatures({ edits: true }))
     await row.getByText('Root message', { exact: true }).click({ button: 'right' })

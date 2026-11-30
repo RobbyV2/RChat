@@ -47662,6 +47662,10 @@
             "type": "boolean",
             "description": "Whether people may start threads or post thread replies. Existing threads stay readable."
           },
+          "typing": {
+            "type": "boolean",
+            "description": "Show who is typing."
+          },
           "upload_expiry_max_days": {
             "type": "integer",
             "format": "int64",
@@ -48172,6 +48176,13 @@
               "null"
             ],
             "description": "Start threads and add replies."
+          },
+          "typing": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Show who is typing."
           },
           "upload_expiry_max_days": {
             "type": [

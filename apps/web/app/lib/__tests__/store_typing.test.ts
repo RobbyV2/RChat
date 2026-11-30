@@ -3,7 +3,7 @@ import { home } from './home_instance'
 import { useStore } from '../store'
 import type { TypingMsg } from '../typing'
 import type { WsEvent } from '../types'
-import { me, memoryStorage, msg, user } from './fixtures'
+import { me, memoryStorage, msg, serverDetail, textChannel, user } from './fixtures'
 
 const st = () => useStore.getState()
 const dispatch = (ev: WsEvent) => st().applyWsEvent(ev)
@@ -63,6 +63,36 @@ describe('typing in the store', () => {
       message: msg(5, { channel_id: 1, dm_id: null, author: user('carol') }),
     })
     expect(st().typing.c1).toBeUndefined()
+  })
+
+  test('a channel can stop typing in its channel and threads while another channel continues', () => {
+    const prior = st().servers
+    const ch = textChannel(1)
+    const next = textChannel(2)
+    useStore.setState({ servers: { club: serverDetail('club', { channels: [ch, next] }) } })
+    try {
+      dispatch(typing('bob', 't17', 99))
+      dispatch(typing('bob', 'c1', 99))
+      dispatch({ ...typing('carol', 'c2', 99), channel_id: 2 } as WsEvent)
+      st().noteTyping('c1', true)
+      dispatch({
+        type: 'channel_updated',
+        server: 'club',
+        channel: { ...ch, features: [{ key: 'typing', on: false }] },
+      })
+      expect(Object.keys(st().typing)).toEqual(['c2'])
+      const count = sent.length
+      st().noteTyping('c1', true)
+      dispatch(typing('bob', 't17', 99))
+      expect(sent.length).toBe(count)
+      expect(st().typing.t17).toBeUndefined()
+      dispatch({ type: 'channel_updated', server: 'club', channel: ch })
+      expect(st().typing.t17).toBeUndefined()
+      st().noteTyping('c1', true)
+      expect(sent.length).toBe(count + 1)
+    } finally {
+      useStore.setState({ servers: prior })
+    }
   })
 
   test('off sends nothing, shows nothing, and is saved per account', () => {

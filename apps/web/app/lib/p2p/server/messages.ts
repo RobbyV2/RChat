@@ -103,6 +103,16 @@ export function mentionables(cx: ServerCtx, room: string) {
   return out
 }
 
+export function switchesIn(cx: ServerCtx, room: string, ch: string) {
+  const sum = cx.sumOf(room)
+  return roomSwitches(
+    resolvedChoices(sum.features),
+    cx.deps.ownFeatureChoices?.() ?? null,
+    resolvedChoices(sum.channelFeatures?.[ch]) ?? {},
+    textOnlyChannel(sum.rules, sum.channels[ch])
+  )
+}
+
 // A message inside our slow-mode interval would be hidden: it isn't signed.
 export function content(cx: ServerCtx, room: string, t: string, c: Record<string, unknown>) {
   const ch = c.ch
@@ -113,12 +123,7 @@ export function content(cx: ServerCtx, room: string, t: string, c: Record<string
     const sum = cx.sumOf(room)
     if (t === 'msg' && textOnlyChannel(sum.rules, sum.channels[ch]) && richMessage(c))
       throw new ServerError('This channel only accepts text.')
-    const switches = roomSwitches(
-      resolvedChoices(sum.features),
-      cx.deps.ownFeatureChoices?.() ?? null,
-      resolvedChoices(sum.channelFeatures?.[ch]) ?? {},
-      textOnlyChannel(sum.rules, sum.channels[ch])
-    )
+    const switches = switchesIn(cx, room, ch)
     const off = offPart(t, c, switches)
     if (off) throw new ServerError(`${offText(off.key, off.at)}.`)
     if (t === 'edit' && previewHidden(c) === undefined) {

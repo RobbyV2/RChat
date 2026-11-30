@@ -369,6 +369,9 @@ export async function applyDelta(cx: ServerCtx, room: string, delta: SumDelta) {
   const rt = cx.ensureRt(room)
   const before = rt.sum
   syncPart(rt).sum = applySummary(rt.sum, delta)
+  if (before.features !== rt.sum.features || before.channelFeatures !== rt.sum.channelFeatures)
+    cx.gossip.clearClosedTyping(room)
+
   if (delta.top && 'store' in delta.top) await followStore(cx, room)
   // Only removals of the last day, and not from an empty copy (a start without a cache).
   const reached = before.count ? reachedBy(before, rt.sum, cx.me, cx.clock.now()) : []

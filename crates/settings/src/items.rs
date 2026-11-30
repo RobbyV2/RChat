@@ -220,6 +220,7 @@ settings! {
     FEATURE_POLLS: Switch = switch(true).live("polls");
     FEATURE_MENTION_EVERYONE: Switch = switch(true).live("mention_everyone");
     FEATURE_EDITS: Switch = switch(true).live("edits");
+    FEATURE_TYPING: Switch = switch(true).live("typing");
     FEATURE_CUSTOM_EMBEDS: Switch = switch(true).live("custom_embeds");
     FEATURE_GIFS: Switch = switch(false).live("gifs");
     GIF_PROVIDER: Choice = choice(&["klipy", "giphy"], "klipy");

@@ -3929,21 +3929,35 @@ pub(crate) fn typing_scope(scope: &str) -> Option<(&str, i64)> {
     Some((kind, id))
 }
 
-pub(crate) async fn ws_typing_place(
+/// Authority to start one typing indicator. Only the access gate constructs it, after
+/// resolving send rights and the effective site, server and channel switches.
+pub(crate) struct TypingRight<'a> {
+    _on: switches::On<'a, rchat_settings::features::Typing>,
+    pub place: TypingPlace,
+}
+
+pub(crate) async fn with_typing_right<T>(
     _: &crate::ws::Layer,
     db: &Db,
     username: &str,
     scope: &str,
-) -> Option<TypingPlace> {
+    start: impl FnOnce(TypingRight<'_>) -> T,
+) -> Option<T> {
     let (kind, id) = typing_scope(scope)?;
     let user = crate::db::get_user(db, username).await.ok()??;
     let display_name = user.display_name.clone();
-    let channel = |channel: &ResolvedChannel| TypingPlace {
-        server: Some(channel.server.name().to_string()),
-        channel_id: Some(channel.id),
-        dm_id: None,
-        dm_users: None,
-        display_name: display_name.clone(),
+    let settings = crate::api::Settings::cached(db).await;
+    let channel = |channel: &ResolvedChannel| {
+        (
+            channel.switches(&settings),
+            TypingPlace {
+                server: Some(channel.server.name().to_string()),
+                channel_id: Some(channel.id),
+                dm_id: None,
+                dm_users: None,
+                display_name: display_name.clone(),
+            },
+        )
     };
     let dm = async |id: i64| {
         let write = resolve_dm(db, id, &user)
@@ -3952,22 +3966,24 @@ pub(crate) async fn ws_typing_place(
             .writable(db)
             .await
             .ok()?;
-        let users = write.users().to_vec();
-        Some(TypingPlace {
-            server: None,
-            channel_id: None,
-            dm_id: Some(id),
-            dm_users: Some(users),
-            display_name: display_name.clone(),
-        })
+        Some((
+            switches::Switches::site(&settings),
+            TypingPlace {
+                server: None,
+                channel_id: None,
+                dm_id: Some(id),
+                dm_users: Some(write.users().to_vec()),
+                display_name: display_name.clone(),
+            },
+        ))
     };
-    match kind {
+    let (switches, place) = match kind {
         "c" => {
             let resolved = resolve_channel(db, id, Some(&user), &Proof::none())
                 .await
                 .ok()?;
             resolved.send_rights(db).await.ok()?;
-            Some(channel(&resolved))
+            channel(&resolved)
         }
         "t" => {
             let root = resolve_message(db, id, Some(&user), &Proof::none())
@@ -3976,14 +3992,28 @@ pub(crate) async fn ws_typing_place(
             match root.thread_home().ok()? {
                 ThreadHome::Channel(resolved) => {
                     resolved.send_rights(db).await.ok()?;
-                    Some(channel(resolved))
+                    channel(resolved)
                 }
-                ThreadHome::Dm { id, users: _ } => dm(id).await,
+                ThreadHome::Dm { id, users: _ } => dm(id).await?,
             }
         }
-        "d" => dm(id).await,
-        _ => None,
-    }
+        "d" => dm(id).await?,
+        _ => return None,
+    };
+    Some(start(TypingRight {
+        _on: switches.part::<rchat_settings::features::Typing>()?,
+        place,
+    }))
+}
+
+#[cfg(test)]
+pub(crate) async fn ws_typing_place(
+    layer: &crate::ws::Layer,
+    db: &Db,
+    username: &str,
+    scope: &str,
+) -> Option<TypingPlace> {
+    with_typing_right(layer, db, username, scope, |right| right.place).await
 }
 
 #[cfg(test)]

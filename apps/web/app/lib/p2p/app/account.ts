@@ -591,6 +591,10 @@ export function createAccountPart(
           if (s.closed) return stopSite()
           if (now.settings.encryption_required !== was.settings.encryption_required)
             void followSite(s)
+          if (!now.settings.typing && was.settings.typing) {
+            state.dms?.clearTyping()
+            state.servers?.gossip.clearClosedTyping()
+          }
         })
       }
       const deps = startDeps(username)
