@@ -85,6 +85,80 @@ fn alt_of(m: &Message) -> Option<&str> {
 }
 
 #[tokio::test]
+async fn a_channel_can_close_text_edits_and_keep_image_descriptions_editable() {
+    for (state, temp) in each_db("alt_edit_switch").await {
+        let db = &state.db;
+        let cid = general(db).await;
+        NewUser::plain("alice").add(db).await;
+        add_member(db, "rchat", "alice", 0, 0, 1).await;
+        let sent = send(&state, cid, "alice", picture(&"ab".repeat(16), Some("Cat")))
+            .await
+            .expect("post an image");
+        let first = edit(
+            &state,
+            sent.id,
+            "alice",
+            json!({ "content": "what the fuck" }),
+        )
+        .await
+        .expect("edit the caption");
+        sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','edits',0)")
+            .bind(cid).execute(db).await.expect("channel switch");
+        profanity_on(db).await;
+        let denied = edit(
+            &state,
+            sent.id,
+            "alice",
+            json!({ "content": "Away", "media_alt": "Wrong" }),
+        )
+        .await;
+        assert_eq!(
+            denied.err().expect("text refused").1,
+            "Message edits are turned off in this channel"
+        );
+        let same = edit(
+            &state,
+            sent.id,
+            "alice",
+            json!({ "content": "what the fuck" }),
+        )
+        .await
+        .expect("unchanged");
+        assert_eq!(same.edited_at, first.edited_at);
+        assert_eq!(alt_of(&same), Some("Cat"));
+        let changed = edit(
+            &state,
+            sent.id,
+            "alice",
+            json!({ "content": "what the fuck", "media_alt": "Sleeping cat" }),
+        )
+        .await
+        .expect("change only the image description");
+        assert_eq!(changed.content, "what the fuck");
+        assert_eq!(alt_of(&changed), Some("Sleeping cat"));
+        assert!(changed.edited_at.is_some());
+        let cleared = edit(
+            &state,
+            sent.id,
+            "alice",
+            json!({ "content": "what the fuck", "media_alt": null }),
+        )
+        .await
+        .expect("clear");
+        assert_eq!(alt_of(&cleared), None);
+        for hidden in [true, false] {
+            let visibility = edit(&state, sent.id, "alice", json!({ "embeds_hidden": hidden }))
+                .await
+                .expect("preview visibility stays available");
+            assert_eq!(visibility.embeds_hidden, hidden);
+            assert_eq!(visibility.edited_at, cleared.edited_at);
+            assert_eq!(visibility.content, "what the fuck");
+        }
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn an_image_keeps_its_description_through_sends_edits_and_reads() {
     for (state, temp) in each_db("alt_text").await {
         let db = &state.db;

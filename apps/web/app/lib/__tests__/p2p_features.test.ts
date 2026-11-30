@@ -206,6 +206,29 @@ describe('features: a room keeps its feature choices in a register', () => {
     expect(frames.map(row => view.mentionsEveryone(row))).toEqual([true, false, true])
   })
 
+  test('signed edits keep permitted text and independently apply descriptions', () => {
+    const w = world()
+    const topic = w.content('O1', 'msg', { ch: 'c0', body: 'First' })
+    const patch = (body: string, extra: Record<string, unknown> = {}) =>
+      w.content('O1', 'edit', { ch: 'c0', target: topic.id, body, ...extra })
+    const allowed = patch('Second')
+    w.ok('O1', 'chfeatures', { ch: 'c0', sw: { edits: false } })
+    const mixed = patch('Hidden', { alts: { picture: 'Sleeping cat' } })
+    const denied = patch('Hidden too')
+    const hidden = patch('Preview snapshot', { noemb: true })
+    w.ok('O1', 'chfeatures', { ch: 'c0', sw: { edits: true } })
+    const input = [topic, allowed, mixed, denied, hidden]
+    for (const frames of [input, input.map(trimContent).map(trimContent)]) {
+      const view = new ContentView(w.ref.acl, frames)
+      expect(view.editsOf(frames[0]).body?.id).toBe(allowed.id)
+      expect(view.editsOf(frames[0]).alts?.id).toBe(mixed.id)
+      expect(view.previewChoice(frames[0])?.hidden).toBe(true)
+    }
+    const resumed = patch('Third')
+    expect(w.view().editsOf(topic).body?.id).toBe(resumed.id)
+    expect(w.view().editsOf(topic).alts?.id).toBe(mixed.id)
+  })
+
   test('only additions are gated when a room stops reactions and pins', () => {
     const w = world()
     const root = w.content('O1', 'msg', { ch: 'c0', body: 'Topic' })

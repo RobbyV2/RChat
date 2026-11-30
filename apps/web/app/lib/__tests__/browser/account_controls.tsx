@@ -189,6 +189,30 @@ const controls = {
       },
     })
   },
+  rootPicture(on: boolean) {
+    const s = owner.store.getState()
+    const picture: Message['media'] = {
+      id: 'picture',
+      filename: 'cat.png',
+      kind: 'server',
+      hoster: null,
+      expires_at: null,
+      size: null,
+      mime: 'image/png',
+      removed: false,
+      removed_by_author: false,
+      placeholder: null,
+      spoiler: false,
+      alt: 'A cat',
+      sha256: null,
+    }
+    owner.store.setState({
+      messages: {
+        ...s.messages,
+        c1: s.messages.c1.map(m => (m.id === root.id ? { ...m, media: on ? picture : null } : m)),
+      },
+    })
+  },
   writable(ownerCanWrite: boolean) {
     for (const account of [shown, owner]) {
       const server = account.store.getState().servers.garden

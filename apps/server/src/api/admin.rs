@@ -372,6 +372,8 @@ pub struct SettingsPatch {
     polls: Option<bool>,
     /// Notify a channel with @everyone or @here.
     mention_everyone: Option<bool>,
+    /// Edit the text of a sent message.
+    edits: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -571,6 +573,7 @@ pub(crate) async fn patch_settings(
         pins,
         polls,
         mention_everyone,
+        edits,
         registration,
         upload_expiry_max_days,
         server_creation,
@@ -743,6 +746,7 @@ pub(crate) async fn patch_settings(
         Feature::Pins => pins,
         Feature::Polls => polls,
         Feature::MentionEveryone => mention_everyone,
+        Feature::Edits => edits,
     };
     let switches = [
         ("profanity_filter", profanity_filter),

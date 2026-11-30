@@ -52,6 +52,7 @@ export const FEATURE_KEYS = [
   "pins",
   "polls",
   "mention_everyone",
+  "edits",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -106,6 +107,7 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   pins: true,
   polls: true,
   mention_everyone: true,
+  edits: true,
 }
 
 export const PLACE_GROUPS = [
@@ -1027,6 +1029,25 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     place: "messages",
     keywords: ["mentions", "pings", "everyone", "here"],
     p2p: ["everyone"],
+    p2pSite: true,
+  },
+  {
+    key: "edits",
+    label: "Message edits",
+    subject: "Message edits",
+    many: true,
+    line: "Edit the text of a sent message.",
+    off: "Existing edits stay visible. Image descriptions can be changed.",
+    site: "FEATURE_EDITS",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: false,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["editing", "corrections"],
+    p2p: ["edit_body"],
     p2pSite: true,
   },
 ]

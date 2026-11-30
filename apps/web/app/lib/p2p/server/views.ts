@@ -799,6 +799,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     // Not decided here yet (our own message on its way in), or hidden.
     if (!sh || sh.hidden || !c || r.redacted) continue
     const edit = sh.edit && !c.fwd ? await cx.db.get('events', sh.edit) : undefined
+    const alt = sh.altEdit && !c.fwd ? await cx.db.get('events', sh.altEdit) : edit
     const reacts = (await getEvents(
       cx.db,
       room,
@@ -836,8 +837,8 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       reply,
       mentions: c.fwd ? [] : (c.mentions ?? []),
       fwd: c.fwd ?? null,
-      att: withAlts(c.att ?? [], edit ? serverWire(edit).c : null),
-      edited: edit ? edit.effTs : null,
+      att: withAlts(c.att ?? [], alt ? serverWire(alt).c : null),
+      edited: edit && alt ? Math.max(edit.effTs, alt.effTs) : (edit?.effTs ?? alt?.effTs ?? null),
       reactions: reactionsOf(reacts, cx.me),
       pinned: sh.pin?.on && pin && !thread ? pin.effTs : null,
       late: r.sender !== cx.me && r.receivedAt - r.effTs > EV.lateMs,

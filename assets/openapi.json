@@ -16067,7 +16067,7 @@
           "Messages"
         ],
         "summary": "Edit a message",
-        "description": "Replaces the text of your own message, with `media_alt` the description of its image and\nwith `embeds` its rich embeds, and sets `edited_at`. Alternatively, send only\n`embeds_hidden` to hide the generated link previews or show them again. Hiding requires the\nright to delete the message. Showing them requires the author's edit rights. Requires a bearer token. Only the\nauthor may change the text, only on `user` messages (not call logs), and only while the author can still\nsend there: in server channels, membership and the send permission (slow mode does not\napply); in DMs, being a participant. The text is checked like a new message (length, blank\ntext without attachment or embeds, profanity filter in server channels); new embeds need\nEmbed links in server channels and are refused in text-only channels. The same text again\nchanges nothing. Edits never ping and keep the reply quote, reactions and attachment. If the links\nchange, old link previews are removed and new ones are fetched. In server channels, clients\nthat can see the channel get a `message_updated` stub without content (`id`,\n`thread_root_id`, `edited_at`, `stub: true`; sent again when new previews are stored). They\nread the message again through the message list (`around=id`), which applies the\nread-history rules. In DMs, both participants get `message_updated` with the full message, and\nnew previews as `embeds_resolved`. General rate-limit bucket.",
+        "description": "Replaces the text of your own message, with `media_alt` the description of its image and\nwith `embeds` its rich embeds, and sets `edited_at`. Changing text needs message edits\nenabled at the site and in the destination. Image descriptions can be changed independently.\nSend `embeds_hidden` by itself to hide or show generated link previews. Hiding requires the\nright to delete the message. Showing them requires the author's edit rights. Requires a bearer\ntoken. Only the author may change the text, only on `user` messages (not call logs), and only\nwhile the author can still send there: in server channels, membership and the send permission (slow mode does not\napply); in DMs, being a participant. The text is checked like a new message (length, blank\ntext without attachment or embeds, profanity filter in server channels); new embeds need\nEmbed links in server channels and are refused in text-only channels. The same text again\nchanges nothing. Edits never ping and keep the reply quote, reactions and attachment. If the links\nchange, old link previews are removed and new ones are fetched. In server channels, clients\nthat can see the channel get a `message_updated` stub without content (`id`,\n`thread_root_id`, `edited_at`, `stub: true`; sent again when new previews are stored). They\nread the message again through the message list (`around=id`), which applies the\nread-history rules. In DMs, both participants get `message_updated` with the full message, and\nnew previews as `embeds_resolved`. General rate-limit bucket.",
         "operationId": "edit_message",
         "parameters": [
           {
@@ -16132,7 +16132,7 @@
             }
           },
           "403": {
-            "description": "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)",
+            "description": "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker). A changed message body also returns this status when the server or channel disables message edits (reason `off_server` or `off_channel`, control `edits`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16142,7 +16142,7 @@
             }
           },
           "404": {
-            "description": "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses",
+            "description": "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses. A changed body when the site disables edits returns reason `off_site` and control `edits`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -47497,6 +47497,10 @@
             "type": "boolean",
             "description": "The compliance archive in new encrypted spaces. Off by default."
           },
+          "edits": {
+            "type": "boolean",
+            "description": "Edit the text of a sent message."
+          },
           "forwarding": {
             "type": "boolean",
             "description": "Copy messages to another channel or direct message."
@@ -47824,6 +47828,13 @@
               "null"
             ],
             "description": "The compliance archive in new encrypted spaces. Off by default."
+          },
+          "edits": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Edit the text of a sent message."
           },
           "forwarding": {
             "type": [

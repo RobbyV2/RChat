@@ -231,6 +231,8 @@ export interface RowProps {
   // The server whose members the row's notices name; null without one.
   server: string | null
   canEdit: boolean
+  canEditAlt?: boolean
+  editsOff?: boolean
   canReply: boolean
   canForward: boolean
   // What starting or opening the row's thread is called; null when it has none to offer.
@@ -341,7 +343,8 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       icon: EyeOff,
       onClick: () => chat.setPreviewsHidden(m, !m.embeds_hidden, props.event),
     })
-  if (props.canEdit && !editing) actions.push(editAction(() => on.edit(m)))
+  if ((props.canEdit || props.canEditAlt) && !editing)
+    actions.push(editAction(() => on.edit(m), props.canEditAlt))
   if (props.canReply && canQuote(m)) actions.push(replyAction(() => on.reply(m)))
   if (props.canForward) actions.push(forwardAction(() => on.forward(m)))
   if (props.thread !== null && !isNotice(m))
@@ -363,7 +366,9 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       danger: true,
       onClick: e => on.remove(m, e.shiftKey),
     })
-  const editor = editing ? <MessageEditor binding={editing} /> : undefined
+  const editor = editing ? (
+    <MessageEditor binding={editing} bodyOn={!props.editsOff} currentText={m.content} />
+  ) : undefined
   const body = (
     <>
       {m.unreadable ? (

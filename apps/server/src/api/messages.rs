@@ -3052,11 +3052,12 @@ pub struct EditReq {
 /// Edit a message
 ///
 /// Replaces the text of your own message, with `media_alt` the description of its image and
-/// with `embeds` its rich embeds, and sets `edited_at`. Alternatively, send only
-/// `embeds_hidden` to hide the generated link previews or show them again. Hiding requires the
-/// right to delete the message. Showing them requires the author's edit rights. Requires a bearer token. Only the
-/// author may change the text, only on `user` messages (not call logs), and only while the author can still
-/// send there: in server channels, membership and the send permission (slow mode does not
+/// with `embeds` its rich embeds, and sets `edited_at`. Changing text needs message edits
+/// enabled at the site and in the destination. Image descriptions can be changed independently.
+/// Send `embeds_hidden` by itself to hide or show generated link previews. Hiding requires the
+/// right to delete the message. Showing them requires the author's edit rights. Requires a bearer
+/// token. Only the author may change the text, only on `user` messages (not call logs), and only
+/// while the author can still send there: in server channels, membership and the send permission (slow mode does not
 /// apply); in DMs, being a participant. The text is checked like a new message (length, blank
 /// text without attachment or embeds, profanity filter in server channels); new embeds need
 /// Embed links in server channels and are refused in text-only channels. The same text again
@@ -3067,7 +3068,7 @@ pub struct EditReq {
 /// read the message again through the message list (`around=id`), which applies the
 /// read-history rules. In DMs, both participants get `message_updated` with the full message, and
 /// new previews as `embeds_resolved`. General rate-limit bucket.
-#[utoipa::path(patch, path = "/api/v1/messages/{id}", tag = "Messages", params(("id" = i64, Path, description = "Message id")), request_body = EditReq, responses((status = 200, description = "The edited message", body = Message), (status = 400, description = "Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 409, description = "The rich embeds changed during the edit. Retry with the current message", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(patch, path = "/api/v1/messages/{id}", tag = "Messages", params(("id" = i64, Path, description = "Message id")), request_body = EditReq, responses((status = 200, description = "The edited message", body = Message), (status = 400, description = "Blocked by the profanity filter, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), blank text on a message without attachment or embeds (`Message is empty`), invalid embeds (`reason.field` `embeds`), embeds in a text-only channel (`This channel only accepts text`), or not a user message (`Cannot edit this message`). A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "Not your message (`You can only edit your own messages`), no longer a member of the server, or no permission to send in the channel, new embeds without Embed links (`No permission to embed links in this channel`), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker). A changed message body also returns this status when the server or channel disables message edits (reason `off_server` or `off_channel`, control `edits`).", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses. A changed body when the site disables edits returns reason `off_site` and control `edits`.", body = ApiErrorBody), (status = 409, description = "The rich embeds changed during the edit. Retry with the current message", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket, or `Too many attempts. Try again later` (JSON) after more than 30 reactions, pins and edits in 10 seconds", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn edit_message(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -3114,7 +3115,6 @@ pub(crate) async fn edit_message(
         Some(_) => return Err(ApiError::invalid("Cannot edit this message", "id")),
         None => return Err(crate::api::access::not_found()),
     };
-    check_len(&content, state.limits.message_max_chars, "Message")?;
     let attached = message.scope().media_id().is_some() && media_removed == 0;
     let rights = match message.channel() {
         Some(channel) => Some(channel.member_rights(&state.db).await?),
@@ -3125,6 +3125,13 @@ pub(crate) async fn edit_message(
         || Switches::site(&settings),
         |channel| channel.switches(&settings),
     );
+    let body = switches.with::<fs::Edits, _>((content != old).then_some(content.as_str()))?;
+    if let Some((_, text)) = &body {
+        check_len(text, state.limits.message_max_chars, "Message")?;
+        if message.channel().is_some() {
+            check_profanity(&state.db, ProfanityTarget::Messages, text).await?;
+        }
+    }
     let cards = match new_cards {
         Some(list) if list == old_cards.list() => old_cards.clone(),
         Some(list) => Cards::member(list, rights.as_ref(), &settings, &switches)?,
@@ -3133,9 +3140,7 @@ pub(crate) async fn edit_message(
     if content.trim().is_empty() && !attached && cards.is_empty() {
         return Err(ApiError::invalid("Message is empty", "content"));
     }
-    if message.channel().is_some() {
-        check_profanity(&state.db, ProfanityTarget::Messages, &content).await?;
-    }
+
     let alt = match media_alt {
         Some(_) if !attached => {
             return Err(ApiError::invalid(
@@ -3155,8 +3160,8 @@ pub(crate) async fn edit_message(
         let rich = !cards.is_empty() && cards != old_cards;
         let edit = Edit {
             id,
-            content: &content,
-            alt: alt.as_deref(),
+            content: body,
+            alt: (alt != old_alt).then_some(alt.as_deref()),
             cards,
             expected_cards: old_cards,
             may_embed: rights.as_ref().is_none_or(|held| held.holds(held::EMBED))
@@ -3290,8 +3295,8 @@ pub(crate) use sealed::forget as forget_sealed;
 /// An edit of the message `id`, decided before its transaction begins.
 struct Edit<'a> {
     id: i64,
-    content: &'a str,
-    alt: Option<&'a str>,
+    content: Option<(On<'a, fs::Edits>, &'a str)>,
+    alt: Option<Option<&'a str>>,
     cards: Cards,
     expected_cards: Cards,
     may_embed: bool,
@@ -3327,12 +3332,14 @@ async fn store_edit(
     if Cards::stored(parts.embeds.as_deref()) != expected_cards {
         return Err(crate::api::rich_embeds::cards_changed());
     }
-    let parts = Parts {
-        content: content.to_owned(),
-        alt: alt.map(str::to_owned),
-        embeds: cards.stored_form(),
-        ..parts
-    };
+    let mut parts = parts;
+    if let Some((_, body)) = content {
+        parts.content = body.to_owned();
+    }
+    if let Some(alt) = alt {
+        parts.alt = alt.map(str::to_owned);
+    }
+    parts.embeds = cards.stored_form();
     crate::api::seal::store_parts(&mut tx, writer.as_ref(), id, &author, &parts).await?;
     sqlx::query("UPDATE messages SET edited_at = $1, no_previews = $3 WHERE id = $2")
         .bind(at)
@@ -12324,6 +12331,56 @@ mod tests {
         std::iter::from_fn(|| rx.try_recv().ok())
             .filter(|ev| matches!(ev, WsEvent::MessageUpdated { .. } | WsEvent::Ping { .. }))
             .collect()
+    }
+
+    #[tokio::test]
+    async fn message_edits_follow_the_server_and_the_dm_site_setting() {
+        let (state, path) = temp_state("edit_levels").await;
+        let db = &state.db;
+        let cid = general_id(db).await;
+        for name in ["alice", "bob"] {
+            add_user(db, name, name).await;
+            add_member(db, "rchat", name, 0, 0, 1).await;
+        }
+        let dm: i64 =
+            sqlx::query("INSERT INTO dms(user_a,user_b) VALUES('alice','bob') RETURNING id")
+                .fetch_one(db)
+                .await
+                .expect("DM")
+                .get(0);
+        let channel = say(&state, (Some(cid), None, None), "alice", "Room").await;
+        let direct = say(&state, (None, Some(dm), None), "alice", "Direct").await;
+        sqlx::query(
+            "INSERT INTO server_features(server,feature,enabled) VALUES('rchat','edits',0)",
+        )
+        .execute(db)
+        .await
+        .expect("server switch");
+        assert_eq!(
+            edit(&state, channel.id, "alice", "New room")
+                .await
+                .err()
+                .expect("server off")
+                .1,
+            "Message edits are turned off in this server"
+        );
+        let before = edit(&state, direct.id, "alice", "New direct")
+            .await
+            .expect("DM remains open");
+        set_switch(db, "edits", false).await;
+        assert_eq!(
+            edit(&state, direct.id, "alice", "Another change")
+                .await
+                .err()
+                .expect("site off")
+                .1,
+            "Message edits are turned off on this site"
+        );
+        let saved = edit(&state, direct.id, "alice", "New direct")
+            .await
+            .expect("unchanged text");
+        assert_eq!(saved.edited_at, before.edited_at);
+        done(state, path).await;
     }
 
     #[tokio::test]

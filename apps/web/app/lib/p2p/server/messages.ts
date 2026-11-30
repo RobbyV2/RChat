@@ -1,6 +1,6 @@
 import { offPart, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
-import { offText } from '../../features/switches'
+import { isOff, offText } from '../../features/switches'
 import type { RichEmbed } from '../../types'
 import {
   contentLack,
@@ -21,6 +21,7 @@ import { serverWire, type ChanCounts, type EventRecord } from '../db'
 import {
   fitContent,
   fitForward,
+  previewHidden,
   LIMITS as EV,
   type Attachment,
   type Fwd,
@@ -120,6 +121,14 @@ export function content(cx: ServerCtx, room: string, t: string, c: Record<string
     )
     const off = offPart(t, c, switches)
     if (off) throw new ServerError(`${offText(off.key, off.at)}.`)
+    if (t === 'edit' && previewHidden(c) === undefined) {
+      const edit = switches.on('edits')
+      if (isOff(edit)) {
+        const target = await cx.message(room, String(c.target))
+        const [row] = await cx.rows(room, [target])
+        if (!row || c.body !== row.body) throw new ServerError(`${offText(edit.key, edit.at)}.`)
+      }
+    }
     let body = c
     if (t === 'msg') {
       if (c.everyone === true && switches.part('mention_everyone') === null) {

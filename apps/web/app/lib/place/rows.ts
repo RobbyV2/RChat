@@ -1,4 +1,5 @@
 import type { AccountSession } from '../client/session'
+import { describable, describableFile } from '../alt_text'
 import { CAN_ALL, canOf, p2pMask, type ChannelCan } from '../channel_perms'
 import { time } from '../platform/time'
 import { canForward } from '../forward'
@@ -40,6 +41,8 @@ export interface RowFlags {
   local?: boolean
   mentioned: boolean
   canEdit: boolean
+  canEditAlt?: boolean
+  editsOff?: boolean
   canReply: boolean
   canForward: boolean
   // What the thread action is called; null without one.
@@ -138,6 +141,7 @@ const hostedPins = (
 // The switches shared by all rows of a message list.
 const rowFeatures = (switches: Switches, dm: boolean) => ({
   thread: switches.part(dm ? 'dm_threads' : 'threads') !== null,
+  edit: switches.part('edits') !== null,
   reply: switches.part('replies') !== null,
   forward: switches.part('forwarding') !== null,
   react: switches.part('reactions') !== null,
@@ -170,13 +174,16 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
   const acting = w.acts && (w.inDm || !timedOut)
   const canWrite = acting && can.send
   const access = replyAccess(s, server, channel, canWrite, w.inDm)
+  const edit = canWrite && ownEditable(m, me?.username)
   const canDelete =
     signed && me !== null && (m.author.username === me.username || w.outranks(m.author.username))
   const member = server !== null && w.acts
   return {
     server,
     mentioned: mentionsMe(m, me?.username) || (!thread && groupMentionsMe(s, m)),
-    canEdit: canWrite && ownEditable(m, me?.username),
+    canEdit: edit && w.features.edit,
+    ...(!w.features.edit ? { editsOff: true } : {}),
+    canEditAlt: edit && !w.features.edit && describable(m.media),
     ...(m.embeds_hidden
       ? { canRestorePreviews: canWrite && me?.username === m.author.username && !m.webhook }
       : {}),
@@ -382,7 +389,13 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     mentioned:
       !mine &&
       ((me !== null && p.mentions.includes(me)) || p.reply?.sender === me || p.everyone === true),
-    canEdit: can.edit,
+    canEdit: can.edit && w.features.edit,
+    ...(!w.features.edit ? { editsOff: true } : {}),
+    canEditAlt:
+      can.edit &&
+      !w.features.edit &&
+      !!p.body.trim() &&
+      p.att.some(a => describableFile(a.name, a.mime)),
     ...(p.embedsHidden
       ? { canRestorePreviews: write && mine && !p.unavailable && !p.removed }
       : {}),

@@ -984,6 +984,32 @@
         "many": "Mentions of everyone and here"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "edits",
+      "keywords": ["editing", "corrections"],
+      "label": "Message edits",
+      "line": "Edit the text of a sent message.",
+      "off": "Existing edits stay visible. Image descriptions can be changed.",
+      "p2p": {
+        "parts": ["edit_body"]
+      },
+      "p2p_site": true,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_EDITS",
+      "subject": {
+        "many": "Message edits"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1688,6 +1714,15 @@
       {
         "env": "FEATURE_MENTION_EVERYONE",
         "name": "FEATURE_MENTION_EVERYONE",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: editing sent message text, on or off."
+      },
+      {
+        "env": "FEATURE_EDITS",
+        "name": "FEATURE_EDITS",
         "set": false,
         "value": "on"
       },
@@ -5436,6 +5471,14 @@
       "default": "on",
       "env": "FEATURE_MENTION_EVERYONE",
       "key": "mention_everyone",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_EDITS",
+      "key": "edits",
       "kind": "switch",
       "public": true,
       "scope": "live"

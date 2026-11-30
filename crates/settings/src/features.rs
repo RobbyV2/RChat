@@ -708,6 +708,21 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_MENTION_EVERYONE, "Messages and files")
     };
+    Edits EDITS = FeatureSwitch {
+        label: "Message edits",
+        subject: Subject::Many("Message edits"),
+        line: "Edit the text of a sent message.",
+        off_line: Some("Existing edits stay visible. Image descriptions can be changed."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["editing", "corrections"],
+        p2p: P2p::Parts(&[Part::EditBody]),
+        p2p_site: true,
+        ..site(&st::FEATURE_EDITS, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

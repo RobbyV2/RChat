@@ -577,16 +577,35 @@ export class ContentView {
     return this.pinOf(t)?.c?.on === true
   }
 
-  // The edit that shows: the latest (ts, id) visible edit by t's author at or after t.
-  editOf(t: ContentEv, cardsOnly = false): ContentEv | null {
-    let best: ContentEv | null = null
+  // A message's latest text, descriptions and rich cards can come from different signed edits.
+  // The text follows the switch when it was signed. Descriptions and cards keep their own rules.
+  editsOf(t: ContentEv) {
+    let body: ContentEv | null = null
+    let alts: ContentEv | null = null
+    let cards: ContentEv | null = null
     for (const e of this.aimed.get(t.id) ?? []) {
-      if (previewHidden(e.c) !== undefined || (cardsOnly && !e.c?.emb)) continue
-      if (e.t !== 'edit' || e.a !== t.a || !sameCh(t, e) || !this.after(t, e) || !this.visible(e))
+      if (
+        e.t !== 'edit' ||
+        e.a !== t.a ||
+        previewHidden(e.c) !== undefined ||
+        !sameCh(t, e) ||
+        !this.after(t, e) ||
+        !this.visible(e)
+      )
         continue
-      if (!best || later(e, best)) best = e
+      if (
+        (!body || later(e, body)) &&
+        switchesAt(this.stateOf(e).facts, chOf(e)).part('edits') !== null
+      )
+        body = e
+      if (e.c?.alts && (!alts || later(e, alts))) alts = e
+      if (e.c?.emb && (!cards || later(e, cards))) cards = e
     }
-    return best
+    return { body, alts, cards }
+  }
+
+  editOf(t: ContentEv): ContentEv | null {
+    return this.editsOf(t).body
   }
 
   // The reactions on t that show: per (author, key), the latest visible one, if it is on.

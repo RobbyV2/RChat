@@ -139,6 +139,7 @@ export interface Shown {
   edit: string | null
   removedCards?: string[]
   cardEdit?: string
+  altEdit?: string
   previewChoice?: { id: string; hidden: boolean }
   reactions: { id: string; a: string; key: string }[]
   pin: { id: string; on: boolean } | null
@@ -185,8 +186,9 @@ export const trimContent = (m: ContentEv): ContentEv => {
   if (!c) return m
   const t: Record<string, unknown> = {}
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
-  // Only whether an edit set cards is needed to locate it later. The cards stay in storage.
+  // Presence bits locate the latest edit with cards or descriptions. Their contents stay in storage.
   if (m.t === 'edit' && Object.hasOwn(c, 'emb')) t.emb = true
+  if (m.t === 'edit' && Object.hasOwn(c, 'alts')) t.alts = true
   const visibility = m.t === 'edit' || m.t === 'unembed' ? previewChoice(m.id, m.ts, c) : null
   if (visibility) {
     t.noemb = visibility.hidden
@@ -1002,9 +1004,10 @@ export class AclRoom {
       const hidden = v.hidden(m)
       if (hidden) return { hidden, edit: null, reactions: [], pin: null, everyone: false }
       const pin = v.pinOf(m)
+      const edits = v.editsOf(m)
       const out: Shown = {
         hidden: null,
-        edit: v.editOf(m)?.id ?? null,
+        edit: edits.body?.id ?? null,
         reactions: v.reactions(m).map(r => ({ id: r.id, a: r.a, key: String(r.c?.key) })),
         pin: pin ? { id: pin.id, on: pin.c?.on === true } : null,
         everyone: v.mentionsEveryone(m),
@@ -1012,11 +1015,9 @@ export class AclRoom {
       const visibility = v.previewChoice(m)
       if (visibility) out.previewChoice = { id: visibility.id, hidden: visibility.hidden }
       const removed = v.removedCards(m)
-      if (removed.length) {
-        out.removedCards = removed
-        const cardEdit = v.editOf(m, true)
-        if (cardEdit && cardEdit.id !== out.edit) out.cardEdit = cardEdit.id
-      }
+      if (removed.length) out.removedCards = removed
+      if (edits.cards && edits.cards.id !== out.edit) out.cardEdit = edits.cards.id
+      if (edits.alts && edits.alts.id !== out.edit) out.altEdit = edits.alts.id
       if (m.t === 'pin')
         out.pins = mayPin(v.stateOf(m).facts, m.a, typeof m.c?.ch === 'string' ? m.c.ch : '')
       return out

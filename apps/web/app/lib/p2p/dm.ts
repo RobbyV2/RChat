@@ -1265,11 +1265,15 @@ export class Dms {
     return (await this.room(room.id)).id
   }
 
+  private switches() {
+    const site = this.deps.ownFeatureChoices?.() ?? {}
+    return Switches.of({ site, server: null, channel: null, textOnly: false })
+  }
+
   private allowFeature(
     key: 'custom_embeds' | 'dm_threads' | 'replies' | 'forwarding' | 'reactions' | 'pins'
   ) {
-    const site = this.deps.ownFeatureChoices?.() ?? {}
-    const decision = Switches.of({ site, server: null, channel: null, textOnly: false }).on(key)
+    const decision = this.switches().on(key)
     if (isOff(decision)) throw new DmError(offText(decision.key, decision.at))
   }
 
@@ -1343,6 +1347,12 @@ export class Dms {
     const r = await this.ownMessage(room, target)
     if (r.sender !== this.me || (r.wire.c as MsgContent | null)?.fwd)
       throw new DmError("You can't edit this message")
+    const decision = this.switches().on('edits')
+    if (isOff(decision)) {
+      const rel = await related(this.db, room, target)
+      const row = deriveMessage(r, rel, null, [], this.me, new Map(), '')
+      if (!row || body !== row.body) throw new DmError(offText(decision.key, decision.at))
+    }
     if (emb?.length) this.allowFeature('custom_embeds')
     return this.create(room, 'edit', {
       target,

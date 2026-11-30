@@ -270,5 +270,27 @@
       "mention_everyone": "off channel switch",
       "replies": "on"
     }
+  },
+  {
+    "name": "editing text follows its channel and can be turned off for DMs at the site",
+    "site": {},
+    "server": {},
+    "channel": {
+      "edits": false
+    },
+    "want": {
+      "edits": "off channel switch"
+    }
+  },
+  {
+    "name": "the site decides text edits in DMs",
+    "site": {
+      "edits": false
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "edits": "off site switch"
+    }
   }
 ]

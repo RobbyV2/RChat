@@ -149,10 +149,14 @@ export const messageActions: Action[] = [
   {
     id: 'message_edit',
     title: 'Edit Message',
+    label: ctx => unnamed(flags(ctx)?.canEditAlt ? 'Edit Image Description' : 'Edit Message'),
     icon: Pencil,
     ...message,
     order: 100,
-    available: ctx => !!flags(ctx)?.canEdit,
+    available: ctx => {
+      const row = flags(ctx)
+      return !!row && (row.canEdit || !!row.canEditAlt)
+    },
     run: withMessage((m, list, ctx) => ctx.acct.store.getState().startEdit(list, m)),
   },
   {

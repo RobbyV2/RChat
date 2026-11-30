@@ -1801,6 +1801,9 @@ pub struct Settings {
     /// Notify a channel with @everyone or @here.
     #[serde(default = "yes")]
     pub mention_everyone: bool,
+    /// Edit the text of a sent message.
+    #[serde(default = "yes")]
+    pub edits: bool,
     /// Who may create an account with a password: `open`, `sso` (only through single
     /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
     /// `password_login` is on.
@@ -2015,6 +2018,7 @@ impl Settings {
         pins: false,
         polls: false,
         mention_everyone: false,
+        edits: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         server_creation: ServerCreation::Nobody,
@@ -2113,6 +2117,7 @@ impl Settings {
             pins: feature(Feature::Pins),
             polls: feature(Feature::Polls),
             mention_everyone: feature(Feature::MentionEveryone),
+            edits: feature(Feature::Edits),
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
@@ -2223,6 +2228,7 @@ impl Settings {
             pins,
             polls,
             mention_everyone,
+            edits,
             registration: _,
             upload_expiry_max_days: _,
             server_creation: _,
@@ -2283,6 +2289,7 @@ impl Settings {
             "pins" => pins,
             "polls" => polls,
             "mention_everyone" => mention_everyone,
+            "edits" => edits,
             "server_search" => server_search,
             "friend_requests" => friend_requests,
             "public_reading" => public_reading,

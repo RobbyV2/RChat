@@ -176,6 +176,27 @@ describe('own events are validated before they are stored or sent', () => {
     }, 'the peer can still add a reaction and a pin')
   })
 
+  test('a contact can edit their own message when this device has edits off', async () => {
+    let on = true
+    const { a, b, room, clock } = await pair({ ownFeatureChoices: () => ({ edits: on }) }, {})
+    const alice = await a.dms.room(room)
+    const bob = await b.dms.room(room)
+    const local = await a.dms.send(alice, { body: 'My caption' })
+    const remote = await b.dms.send(bob, { body: 'Their caption' })
+    await eventually(async () => (await bodies(a, b)).includes('Their caption'), 'first caption')
+    await clock.advance(10)
+    await a.dms.edit(alice, local, 'My new caption')
+    await eventually(async () => (await bodies(b, a)).includes('My new caption'), 'earlier edit')
+    on = false
+    expect(await failure(a.dms.edit(alice, local, 'Another caption'))).toBe(
+      'Message edits are turned off on this site'
+    )
+    await a.dms.edit(alice, local, 'My new caption', { image: 'Cat' })
+    await b.dms.edit(bob, remote, 'Their new caption')
+    await eventually(async () => (await bodies(a, b)).includes('Their new caption'), 'contact edit')
+    expect(await bodies(a, b)).toContain('My new caption')
+  })
+
   test('oversized bodies, edits and forwarded names are refused locally', async () => {
     const { a, b, room } = await pair()
     const sessB = sessionOf(b, room)

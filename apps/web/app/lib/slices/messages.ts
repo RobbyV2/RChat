@@ -4,7 +4,7 @@ import type { AccountSession } from '../client/session'
 // Messages and DMs: the loaded windows with their tails and heads, live appends, quotes and
 // edits, pins, link cards, the outbox, embeds, P2P availability and the DM list.
 
-import { draftSwitches } from '../place/features'
+import { draftSwitches, offHere } from '../place/features'
 import { destinationChannel, textOnlyDestination } from '../channel_content'
 
 import { type PageOpts, type SearchParams, type SendOpts } from '../api'
@@ -720,7 +720,14 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       sentWaiters.set(tempId, [...(sentWaiters.get(tempId) ?? []), resolve])
     })
 
+  const editOff = (key: string | null) => offHere(draftSwitches(get(), key), 'edits')
+
   const sedOn = async (m: Message, sed: Sed) => {
+    const off = editOff(messageKey(m.channel_id, m.dm_id))
+    if (off) {
+      fail(new Error(off))
+      return false
+    }
     const next = applySed(m.content, sed)
     if (next === null) {
       fail(new Error('No match in your last message'))
@@ -1967,6 +1974,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const { me, guest } = get()
       if (guest || !me || m.author.username !== me.username || m.kind !== 'user' || m.forward)
         return
+      if (!describable(m.media) && editOff(key)) return
       set({
         editing: {
           key,
@@ -2003,11 +2011,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         return
       }
       const text = ed.text
+      if (text !== m.content && editOff(ed.key)) return
       if (!text.trim() && !attached(m)) {
         confirmDeleteMessage(m.id)
         return
       }
-      if (charCount(text) > limitsOf(get().instance).message_chars) return
+      if (text !== m.content && charCount(text) > limitsOf(get().instance).message_chars) return
       if (ed.alt !== undefined && altError(ed.alt)) return
       const alt =
         ed.alt !== undefined && altText(ed.alt) !== (m.media?.alt ?? null)
@@ -2031,6 +2040,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     },
 
     editLast: key => {
+      if (editOff(key)) return false
       const ed = get().editing
       if (ed && liveKey(ed.key)) {
         set({ editing: { ...ed, focus: (ed.focus ?? 0) + 1 } })
@@ -2062,6 +2072,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       }),
 
     sedEdit: async (key, sed) => {
+      const off = editOff(key)
+      if (off) {
+        fail(new Error(off))
+        return false
+      }
       const sending = (get().outbox[key] ?? []).at(-1)
       if (sending) {
         if (sending.status === 'failed') {

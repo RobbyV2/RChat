@@ -15,9 +15,9 @@ import { Row, Stack, Surface } from './layout'
 import type { EditBinding } from '../lib/place/row_acts'
 import { unnamed } from '../lib/names'
 
-export const editAction = (onClick: () => void): ToolbarAction => ({
+export const editAction = (onClick: () => void, altOnly = false): ToolbarAction => ({
   key: 'edit',
-  label: unnamed('Edit'),
+  label: unnamed(altOnly ? 'Edit image description' : 'Edit'),
   icon: Pencil,
   onClick,
 })
@@ -38,7 +38,15 @@ export function EditedMark({ at }: { at: number }) {
 
 const POPUP_ROOM = 340
 
-export function MessageEditor({ binding }: { binding: EditBinding }) {
+export function MessageEditor({
+  binding,
+  bodyOn = true,
+  currentText,
+}: {
+  binding: EditBinding
+  bodyOn?: boolean
+  currentText?: string
+}) {
   const { max, text, listKey, alt } = binding
   const focusAsk = binding.focus
   const setEditText = binding.setText
@@ -46,6 +54,7 @@ export function MessageEditor({ binding }: { binding: EditBinding }) {
   const cancelEdit = binding.cancel
   const fine = useMedia('(pointer: fine)')
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const altRef = useRef<HTMLInputElement>(null)
   const [below, setBelow] = useState(false)
   useLayoutEffect(() => {
     const el = inputRef.current
@@ -72,6 +81,10 @@ export function MessageEditor({ binding }: { binding: EditBinding }) {
   })
 
   useEffect(() => {
+    if (!bodyOn) {
+      altRef.current?.focus({ preventScroll: true })
+      return
+    }
     const el = inputRef.current
     if (!el) return
     el.focus({ preventScroll: true })
@@ -80,11 +93,14 @@ export function MessageEditor({ binding }: { binding: EditBinding }) {
     el.scrollTop = el.scrollHeight
     el.scrollIntoView({ block: 'nearest' })
     trackCaret(el)
-  }, [focusAsk])
+  }, [focusAsk, bodyOn])
 
   const count = charCount(text)
-  const tooLong = count > max
-  const blocked = tooLong || (alt !== undefined && altError(alt.text) !== null)
+  const tooLong = text !== currentText && count > max
+  const blocked =
+    (!bodyOn && (!alt || text !== currentText)) ||
+    tooLong ||
+    (alt !== undefined && altError(alt.text) !== null)
   const save = () => saveEdit(fine)
   const cancel = () => cancelEdit(fine)
 
@@ -96,50 +112,70 @@ export function MessageEditor({ binding }: { binding: EditBinding }) {
       onTouchStart={e => e.stopPropagation()}
     >
       <Stack gap="xs">
-        <Surface
-          pad="md"
-          inset="bar"
-          gap="sm"
-          row
-          tone="high"
-          radius="lg"
-          align="end"
-          place="relative"
-        >
-          {assist.popups}
-          <FormatToolbar open={formatting.selected} onFormat={formatting.apply} below={below} />
-          <textarea
-            ref={inputRef}
-            rows={1}
-            aria-label="Edit message"
-            {...assist.textarea}
-            onKeyDown={e => {
-              if (assist.popupKey(e)) return
-              if (formatting.onKeyDown(e)) return
-              if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                cancel()
-                return
-              }
-              if (sendKey(e)) {
-                e.preventDefault()
-                save()
-              }
-            }}
-            className="max-h-80 min-w-0 flex-1 resize-none bg-transparent text-base leading-relaxed outline-none md:text-sm"
-          />
-          {count > counterFrom(max) && (
-            <span
-              title={`Messages can be up to ${max} characters`}
-              className={`shrink-0 self-center text-xs tabular-nums ${tooLong ? 'font-medium text-error' : 'text-on-surface-variant'}`}
-            >
-              {max - count}
-            </span>
-          )}
-        </Surface>
+        {bodyOn ? (
+          <Surface
+            pad="md"
+            inset="bar"
+            gap="sm"
+            row
+            tone="high"
+            radius="lg"
+            align="end"
+            place="relative"
+          >
+            {assist.popups}
+            <FormatToolbar open={formatting.selected} onFormat={formatting.apply} below={below} />
+            <textarea
+              ref={inputRef}
+              rows={1}
+              aria-label="Edit message"
+              {...assist.textarea}
+              onKeyDown={e => {
+                if (assist.popupKey(e)) return
+                if (formatting.onKeyDown(e)) return
+                if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  cancel()
+                  return
+                }
+                if (sendKey(e)) {
+                  e.preventDefault()
+                  save()
+                }
+              }}
+              className="max-h-80 min-w-0 flex-1 resize-none bg-transparent text-base leading-relaxed outline-none md:text-sm"
+            />
+            {count > counterFrom(max) && (
+              <span
+                title={`Messages can be up to ${max} characters`}
+                className={`shrink-0 self-center text-xs tabular-nums ${tooLong ? 'font-medium text-error' : 'text-on-surface-variant'}`}
+              >
+                {max - count}
+              </span>
+            )}
+          </Surface>
+        ) : (
+          <p className="text-sm text-on-surface-variant">
+            Message text editing is turned off here.
+          </p>
+        )}
         {alt && (
           <div data-alt-field className="w-full max-w-md">
-            <AltField value={alt.text} onChange={alt.set} />
+            <AltField
+              value={alt.text}
+              onChange={alt.set}
+              inputRef={altRef}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  cancel()
+                } else if (sendKey(e)) {
+                  e.preventDefault()
+                  if (!blocked) save()
+                }
+              }}
+            />
           </div>
         )}
         <div className="text-xs text-on-surface-variant pointer-coarse:hidden">

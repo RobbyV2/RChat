@@ -301,6 +301,7 @@ fn older_settings_frames_keep_existing_features_enabled() {
         "pins",
         "polls",
         "mention_everyone",
+        "edits",
     ];
     for key in keys {
         frame["settings"]

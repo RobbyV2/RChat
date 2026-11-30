@@ -1,6 +1,7 @@
 import { altError, altText, describableFile, editAltsFor } from '../../alt_text'
 import { resolve as resolveNotify } from '../../notify'
 import { applySed, parseSed } from '../../sed'
+import { roomSwitches, offHere } from '../../place/features'
 import type { RichEmbed, UserRef } from '../../types'
 import { embField, sentBody, shownBody } from '../../rich_embeds'
 import { dmRootOf, type RoomRecord } from '../db'
@@ -336,6 +337,16 @@ export function createDmsPart(
     }
   }
 
+  const editOff = (key: string) => {
+    const t = targetOf(key)
+    const settings = scope.owner.store.getState().settings
+    const switches =
+      t.kind === 'server'
+        ? roomSwitches(useP2p.getState().servers[t.room], settings, t.ch)
+        : roomSwitches(null, settings)
+    return offHere(switches, 'edits')
+  }
+
   // The open conversation or channel, as a draft key.
   const openKey = () => {
     const c = useP2p.getState().chat
@@ -616,6 +627,11 @@ export function createDmsPart(
       if (!body && !files && !emb.length) return false
       const sed = files || emb.length ? null : parseSed(text)
       if (sed) {
+        const off = editOff(room)
+        if (off) {
+          p2pHost.toast(off)
+          return false
+        }
         const last = lastEditable(room)
         const next = last ? applySed(last.body, sed) : null
         if (!last || next === null) return false
@@ -718,6 +734,7 @@ export function createDmsPart(
       if (!m) return
       // An edit needs text, so a message without any can't change its description.
       const image = m.body.trim() ? m.att.find(a => describableFile(a.name, a.mime)) : undefined
+      if (!image && editOff(room)) return
       const was = image ? altText(image.alt) : null
       useP2p.setState(st => ({
         editing: {
@@ -737,6 +754,7 @@ export function createDmsPart(
       ),
 
     editLast(room: string) {
+      if (editOff(room)) return false
       const m = lastEditable(room)
       if (!m) return false
       p2pDm.startEdit(room, m.id)
@@ -759,6 +777,7 @@ export function createDmsPart(
       if (!e) return
       const m = findMessage(e.id)
       const body = e.text.trim()
+      if (m && e.text !== shownBody(m.body, m.emb ?? []) && editOff(e.room)) return
       if (body && bodyTooLong(e.text)) return p2pHost.toast(TOO_LONG_TEXT)
       const tooLong = e.alt ? altError(e.alt.text) : null
       if (tooLong) return p2pHost.toast(tooLong)

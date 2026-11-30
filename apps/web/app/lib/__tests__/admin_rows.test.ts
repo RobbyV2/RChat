@@ -62,6 +62,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   pins: true,
   polls: true,
   mention_everyone: true,
+  edits: true,
   registration: true,
   upload_expiry_max_days: true,
   server_joining: true,

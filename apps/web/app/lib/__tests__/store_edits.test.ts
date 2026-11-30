@@ -219,6 +219,37 @@ describe('inline editing', () => {
     expect(st().editing).toEqual({ key: 'c1', id: 10, text: 'teh plan' })
   })
 
+  test('a closed edit switch keeps the image description and protects a text draft', async () => {
+    const settings = st().settings
+    const pic = msg(13, {
+      author: bob,
+      content: 'Home',
+      media: media({ filename: 'cat.png', alt: 'Cat' }),
+    })
+    useStore.setState({ settings: { ...settings, edits: false }, messages: { c1: [mine, pic] } })
+    try {
+      st().startEdit('c1', mine)
+      expect(st().editing).toBeNull()
+      expect(st().editLast('c1')).toBe(false)
+      expect(await st().sedEdit('c1', parseSed('s/Home//')!)).toBe(false)
+      expect(st().confirm).toBeNull()
+      st().startEdit('c1', pic)
+      st().setEditText('Changed text')
+      st().setEditAlt('Gray cat')
+      st().saveEdit(false)
+      expect(st().editing?.text).toBe('Changed text')
+      expect(patches).toEqual([])
+      st().setEditText('Home')
+      st().saveEdit(false)
+      await tick()
+      expect(patches).toEqual([
+        { url: '/api/messages/13', body: { content: 'Home', media_alt: 'Gray cat' } },
+      ])
+    } finally {
+      useStore.setState({ settings })
+    }
+  })
+
   test('an image keeps its description in the edit, and a change to it alone is sent', async () => {
     const media: MessageMedia = {
       id: 'f',

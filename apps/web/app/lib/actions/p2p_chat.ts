@@ -284,10 +284,14 @@ export const peerChat = identityActions(identity => {
     {
       id: 'p2p_message_edit',
       title: 'Edit Message',
+      label: ctx => unnamed(rowOf(ctx)?.row.canEditAlt ? 'Edit Image Description' : 'Edit Message'),
       icon: Pencil,
       ...onMessage,
       order: 110,
-      available: ctx => !!rowOf(ctx)?.row.canEdit,
+      available: ctx => {
+        const row = rowOf(ctx)?.row
+        return !!row && (row.canEdit || !!row.canEditAlt)
+      },
       run: ctx => {
         const t = rowOf(ctx)
         if (t) identity().p2pDm.startEdit(t.chat.draftKey, t.p.id)

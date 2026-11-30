@@ -1,7 +1,7 @@
 'use client'
 
 import { IconButton } from './controls'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEventHandler, type Ref } from 'react'
 import { X } from 'lucide-react'
 import { charCount } from '../lib/rules'
 import { ALT_MAX, altAnnouncement, altError, cleanAlt } from '../lib/alt_text'
@@ -97,16 +97,22 @@ export function AltField({
   value,
   onChange,
   compact = false,
+  inputRef,
+  onKeyDown,
 }: {
   value: string
   onChange: (value: string) => void
   compact?: boolean
+  inputRef?: Ref<HTMLInputElement>
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>
 }) {
   const count = charCount(cleanAlt(value))
   const tooLong = altError(value)
   return (
     <Stack as="span" gap="3xs" place={compact ? undefined : 'w-full'}>
       <input
+        ref={inputRef}
+        onKeyDown={onKeyDown}
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder="Describe this image"
