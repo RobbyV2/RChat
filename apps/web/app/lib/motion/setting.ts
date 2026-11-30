@@ -21,6 +21,8 @@ export interface AnimPrefs {
   motion: MotionChoice
   style: AnimStyle
   custom: CustomChoices
+  // Existing accounts play GIFs automatically until they turn this off.
+  autoplayGifs?: boolean
 }
 
 const NO_CHOICES: CustomChoices = Object.freeze({})
@@ -61,13 +63,14 @@ export const parseAnim = (raw: string | null): AnimPrefs => {
   try {
     const data = jsonOr(raw, jsonObject, null)
     if (typeof data !== 'object' || data === null || Array.isArray(data)) return ANIM_DEFAULT
-    const { v, on, motion, style, custom } = data as Record<string, unknown>
+    const { v, on, motion, style, custom, autoplayGifs } = data as Record<string, unknown>
     if (v !== 1) return ANIM_DEFAULT
     return {
       on: typeof on === 'boolean' ? on : ANIM_DEFAULT.on,
       motion: isMotionChoice(motion) ? motion : ANIM_DEFAULT.motion,
       style: isStyle(style) ? style : ANIM_DEFAULT.style,
       custom: cleanChoices(custom),
+      ...(autoplayGifs === false ? { autoplayGifs: false } : {}),
     }
   } catch {
     return ANIM_DEFAULT
@@ -77,8 +80,15 @@ export const parseAnim = (raw: string | null): AnimPrefs => {
 const sorted = (c: CustomChoices) =>
   Object.fromEntries(Object.entries(c).sort(([a], [b]) => (a < b ? -1 : 1)))
 
-export const animValue = ({ on, motion, style, custom }: AnimPrefs) =>
-  JSON.stringify({ v: 1, on, motion, style, custom: sorted(custom) })
+export const animValue = ({ on, motion, style, custom, autoplayGifs }: AnimPrefs) =>
+  JSON.stringify({
+    v: 1,
+    on,
+    motion,
+    style,
+    custom: sorted(custom),
+    ...(autoplayGifs === false ? { autoplayGifs: false } : {}),
+  })
 
 export const animSetting = defineSetting<AnimPrefs, [string | null]>({
   scope: 'account',

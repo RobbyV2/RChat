@@ -11,6 +11,7 @@ import {
   percent,
   type MessageLook,
 } from '../lib/display'
+import { useStore } from '../lib/store'
 import { useDisplay, useMessageLook } from '../lib/display_store'
 import { notAName, personCalled } from '../lib/names'
 import { shortcutLabel } from '../lib/shortcuts'
@@ -263,8 +264,16 @@ function GifChoice() {
   const mode = useDisplay(s => s.display.gifs)
   const change = useDisplay(s => s.change)
   const full = useMotionAllowed() === 'full'
+  const anim = useStore(s => s.anim)
+  const setAnim = useStore(s => s.setAnim)
+  const autoplay = anim.autoplayGifs !== false
   return (
     <Stack gap="sm">
+      <SwitchRow
+        label="Autoplay GIFs"
+        checked={autoplay}
+        onClick={() => setAnim({ ...anim, autoplayGifs: !autoplay })}
+      />
       <Choice
         label="GIFs while motion is reduced"
         value={mode}
@@ -273,7 +282,7 @@ function GifChoice() {
       />
       <p className="text-xs text-on-surface-variant">
         {full
-          ? 'Motion is not reduced now, so GIFs play. Set Motion to Reduced under Animations, or reduce motion on your device.'
+          ? 'Motion is not reduced now. Change Motion under Animations or in your device settings.'
           : 'GIFs in messages and the GIF picker. An opened GIF always plays.'}
       </p>
     </Stack>

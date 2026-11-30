@@ -368,6 +368,7 @@ const cleanAnimations = (x: unknown): AnimPrefs | null =>
         motion: x.motion,
         style: isStyle(x.style) ? x.style : ANIM_DEFAULT.style,
         custom: cleanChoices(x.custom),
+        ...(x.autoplayGifs === false ? { autoplayGifs: false } : {}),
       }
     : null
 

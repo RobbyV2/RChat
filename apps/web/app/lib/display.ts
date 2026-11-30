@@ -152,14 +152,19 @@ export const displayVars = (d: Display): Record<string, string> => ({
   '--app-message-group-gap': d.gap === 'none' ? '0px' : `var(--space-${d.gap})`,
 })
 
-// Whether a picture plays: still ones always, animated ones with full motion, and otherwise as
-// the GIF choice says.
+// Whether a GIF plays automatically or only during interaction, subject to the account's
+// autoplay choice and the device's reduced-motion setting.
 export const gifPlays = (
   animated: boolean,
   motion: 'off' | 'reduced' | 'full',
   mode: GifMode,
-  pointed: boolean
-) => !animated || motion === 'full' || mode === 'play' || (mode === 'hover' && pointed)
+  pointed: boolean,
+  autoplay = true
+) => {
+  if (!animated) return true
+  if (motion !== 'full' && mode === 'still') return false
+  return pointed || (autoplay && (motion === 'full' || mode === 'play'))
+}
 
 // A file that may move, by its name.
 export const animatedName = (name: string) => /\.gif$/i.test(name)

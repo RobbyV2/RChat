@@ -202,6 +202,8 @@ describe('GIFs', () => {
   test('with full motion every GIF plays, and a picture that never moves always draws', () => {
     for (const mode of ['play', 'hover', 'still'] as const) {
       expect(gifPlays(true, 'full', mode, false)).toBe(true)
+      expect(gifPlays(true, 'full', mode, false, false)).toBe(false)
+      expect(gifPlays(true, 'full', mode, true, false)).toBe(true)
       expect(gifPlays(false, 'off', mode, false)).toBe(true)
     }
   })
@@ -212,6 +214,9 @@ describe('GIFs', () => {
       expect(gifPlays(true, motion, 'hover', false)).toBe(false)
       expect(gifPlays(true, motion, 'hover', true)).toBe(true)
       expect(gifPlays(true, motion, 'still', true)).toBe(false)
+      expect(gifPlays(true, motion, 'play', false, false)).toBe(false)
+      expect(gifPlays(true, motion, 'play', true, false)).toBe(true)
+      expect(gifPlays(true, motion, 'still', true, false)).toBe(false)
     }
   })
 

@@ -26,6 +26,12 @@ import { reducedMotionNow, watchReducedMotion } from '../motion/use_motion'
 
 const MOTIONS: MotionChoice[] = ['device', 'still', 'always']
 
+test('the account keeps its GIF autoplay choice across a restart', () => {
+  const saved = { ...ANIM_DEFAULT, autoplayGifs: false }
+  expect(parseAnim(animValue(saved))).toEqual(saved)
+  expect(parseAnim(animValue({ ...saved, autoplayGifs: true }))).toEqual(ANIM_DEFAULT)
+})
+
 describe('the Animations setting', () => {
   test('off by default, following the device, saved per account', () => {
     expect(ANIM_DEFAULT).toEqual({ on: false, motion: 'device', style: 'subtle', custom: {} })

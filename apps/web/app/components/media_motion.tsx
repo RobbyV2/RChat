@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { gifPlays } from '../lib/display'
 import { useDisplay } from '../lib/display_store'
+import { useStore } from '../lib/store'
 import { useMotionAllowed } from '../lib/motion/use_motion'
 
 // Whether an animated picture plays here now, with the handlers that tell it the pointer is
@@ -10,12 +11,16 @@ import { useMotionAllowed } from '../lib/motion/use_motion'
 export function useGifPlays(animated: boolean) {
   const motion = useMotionAllowed()
   const mode = useDisplay(s => s.display.gifs)
+  const autoplay = useStore(s => s.anim.autoplayGifs !== false)
   const [pointed, setPointed] = useState(false)
+  const [focused, setFocused] = useState(false)
   return {
-    plays: gifPlays(animated, motion, mode, pointed),
+    plays: gifPlays(animated, motion, mode, pointed || focused, autoplay),
     point: {
       onPointerEnter: () => setPointed(true),
       onPointerLeave: () => setPointed(false),
+      onFocus: () => setFocused(true),
+      onBlur: () => setFocused(false),
     },
   }
 }

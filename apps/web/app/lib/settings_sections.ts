@@ -277,8 +277,8 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     },
     {
       id: 'user_display_gifs',
-      label: 'GIFs while motion is reduced',
-      keywords: ['gif', 'autoplay', 'animation', 'reduced motion', 'accessibility'],
+      label: 'Autoplay GIFs',
+      keywords: ['gif', 'animation', 'reduced motion', 'accessibility', 'when pointed at'],
     },
   ],
   notifications: [
