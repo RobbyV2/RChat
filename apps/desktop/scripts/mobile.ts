@@ -80,8 +80,27 @@ const icons = () => {
 }
 
 const android = () => {
-  const app = join(gen, 'android', 'app', 'src', 'main')
+  const project = join(gen, 'android')
+  const app = join(project, 'app', 'src', 'main')
   if (!existsSync(app)) throw new Error('Run init first: no Android project in src-tauri/gen')
+
+  const build = join(project, 'app', 'build.gradle.kts')
+  writeFileSync(
+    build,
+    read(build)
+      .replace(
+        /^android \{/m,
+        'extensions.configure<com.android.build.api.dsl.ApplicationExtension> {'
+      )
+      .replaceAll('JavaVersion.VERSION_1_8', 'JavaVersion.VERSION_17')
+      .replaceAll('JvmTarget.JVM_1_8', 'JvmTarget.JVM_17')
+  )
+  // Each bundled plugin ships its consumer rules. Let Gradle report a missing rule at build time.
+  const properties = join(project, 'gradle.properties')
+  writeFileSync(
+    properties,
+    read(properties).replace(/^android\.proguard\.failOnMissingFiles=false\r?\n/m, '')
+  )
 
   const activity = findFile(join(app, 'java'), 'MainActivity.kt')
   if (!activity) throw new Error('MainActivity.kt not found')
