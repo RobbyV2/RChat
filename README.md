@@ -42,7 +42,7 @@ Runs on Linux, Windows, macOS, iOS, Android and in your browser.
 
 ## Setup
 
-Install Rust, Bun 1.4 or newer and [just](https://github.com/casey/just) 1.37 or newer (on Windows, use the installers on [rustup.rs](https://rustup.rs) and [bun.sh](https://bun.sh)):
+Install Rust, Bun 1.4 or newer and [just](https://github.com/casey/just) 1.54 or newer (on Windows, use the installers on [rustup.rs](https://rustup.rs) and [bun.sh](https://bun.sh)):
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh

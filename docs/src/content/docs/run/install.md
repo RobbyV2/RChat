@@ -11,7 +11,7 @@ An instance is one server process that serves the web app, the API, realtime con
 
 - Rust (stable)
 - Bun 1.4 or newer
-- [just](https://github.com/casey/just) 1.37 or newer
+- [just](https://github.com/casey/just) 1.54 or newer
 
 ## First run
 

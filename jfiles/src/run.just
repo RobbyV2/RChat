@@ -3,19 +3,13 @@ import "../common.just"
 # Full mode (default)
 
 # Run full-stack development (Rust proxy + Next.js dev)
+[continue]
 dev: build-wasm-dev
-  #!/usr/bin/env bash
-  set -euo pipefail
-  cd "{{ROOT}}"
-  trap 'kill 0' SIGINT
-  {{DOTENVX}} bash -c 'FRONTEND_HOST=${FRONTEND_HOST:-127.0.0.1} exec bun run dev' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
-  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
-  sleep 2
-  {{DOTENVX}} cargo run --bin server 2>&1 | awk '{ print "[RUST] " $0; fflush() }' &
-  wait
+  cd {{ROOT}} && exec bun scripts/full_stack.ts dev
 
 # Usage: just src prod, just src prod rebuild, just src prod reuse
 [doc("Build and run full-stack production; asks to reuse the last build when nothing changed")]
+[continue]
 prod mode="ask": deps
   #!/usr/bin/env bash
   set -euo pipefail
@@ -104,6 +98,7 @@ static api_url: deps build-wasm
   bunx serve apps/web/out -l {{env_var_or_default('PORT', '3001')}} -s
 
 # Run production (assumes already built)
+[continue]
 start-prod: deps
   #!/usr/bin/env bash
   set -euo pipefail
@@ -112,12 +107,7 @@ start-prod: deps
     echo "Run just src build-all to build the production server and frontend." >&2
     exit 1
   fi
-  trap 'kill 0' SIGINT
-  {{DOTENVX}} bash -c 'HOSTNAME=${FRONTEND_HOST:-127.0.0.1} exec bun ./apps/web/.next/standalone/apps/web/server.js' 2>&1 | awk '{ print "[WEB] " $0; fflush() }' &
-  {{DOTENVX}} bash -c 'bun deploy/peer/server.mjs --wanted && exec bun deploy/peer/server.mjs' 2>&1 | awk '{ print "[PEER] " $0; fflush() }' &
-  sleep 2
-  {{DOTENVX}} "{{CARGO_TARGET}}/release/server" 2>&1 | awk '{ print "[RUST] " $0; fflush() }' &
-  wait
+  exec bun scripts/full_stack.ts prod "{{CARGO_TARGET}}/release/server"
 
 # Serve the client-only app with SPA fallback
 client: deps build-client
