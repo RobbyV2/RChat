@@ -45,3 +45,10 @@ export const logError = <const W extends string>(what: Literal<W>, ...fields: Fi
 
 export const logWarn = <const W extends string>(what: Literal<W>, ...fields: Field[]) =>
   console.warn(what, ...fields.map(shown))
+
+export const warnAboutPasting = () =>
+  console.warn(
+    '%cStop.%c\nThis browser console is a developer tool. If someone told you to paste something here, it is a scam that can hand them your accounts. Only run code here if you understand exactly what it does.',
+    'color: #e5484d; font-size: 2rem; font-weight: bold',
+    'font-size: 1rem'
+  )

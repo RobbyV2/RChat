@@ -62,6 +62,16 @@ describe('log lines', () => {
     logWarn('localStorage write failed', cause('full'))
     expect(lines).toEqual([{ level: 'warn', args: ['localStorage write failed', 'full'] }])
   })
+
+  test('starting the browser client prints the paste warning once', async () => {
+    const lines = capture()
+    await import('../../../instrumentation-client')
+    await import('../../../instrumentation-client')
+    expect(lines).toHaveLength(1)
+    expect(lines[0].level).toBe('warn')
+    expect(lines[0].args[0]).toContain('paste something here')
+    expect(lines[0].args[0]).toContain('your accounts')
+  })
 })
 
 // Type checks only: a line's text is written in the code, and a field is never free text.
