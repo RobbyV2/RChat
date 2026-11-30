@@ -14,20 +14,22 @@ export const skipped = (env: Record<string, string | undefined>) =>
 
 export function bundleDocs(
   args = process.argv.slice(2),
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  rootDir = root
 ) {
-  const out = join(root, 'apps/web/out')
-  const site = join(root, 'docs/dist')
+  const out = join(rootDir, 'apps/web/out')
+  const site = join(rootDir, 'docs/dist')
   if (skipped(env)) return 'skipped'
   if (!existsSync(out)) throw new Error('apps/web/out is missing: build the static app first')
-  const stage = mkdtempSync(join(out, '.docs-'))
+  const scratch = mkdtempSync(join(out, '.docs-'))
+  const stage = join(scratch, 'site')
   try {
     if (args.includes('--built')) {
       if (!existsSync(join(site, 'index.html'))) throw new Error('docs/dist holds no built site')
       cpSync(site, stage, { recursive: true, filter: bundled })
     } else {
       const built = spawnSync('bun', ['run', 'build:docs'], {
-        cwd: root,
+        cwd: rootDir,
         stdio: 'inherit',
         env: { ...env, PUBLIC_URL: '', RCHAT_BUNDLED_DOCS_DIR: stage },
       })
@@ -39,7 +41,7 @@ export function bundleDocs(
     renameSync(stage, target)
     return 'bundled'
   } finally {
-    rmSync(stage, { recursive: true, force: true })
+    rmSync(scratch, { recursive: true, force: true })
   }
 }
 

@@ -1,10 +1,20 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
-import { bundled, finish, scriptHash } from '../docs/scripts/finish'
-import { skipped } from './bundle_docs'
+import { finish, scriptHash } from '../docs/scripts/finish'
+import { bundleDocs, skipped } from './bundle_docs'
 
 const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
@@ -15,11 +25,29 @@ describe('docs in the static app', () => {
     for (const v of [undefined, '', 'on', '0']) expect(skipped({ DOCS_BUILD: v })).toBe(false)
   })
 
-  test('compressed copies stay out of the app', () => {
-    expect(bundled('/x/docs/dist/index.html')).toBe(true)
-    expect(bundled('/x/docs/dist/_astro/page.js')).toBe(true)
-    expect(bundled('/x/docs/dist/index.html.gz')).toBe(false)
-    expect(bundled('/x/docs/dist/index.html.br')).toBe(false)
+  test('bundling a hosted site keeps its directory permissions and plain pages', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rchat-app-docs-'))
+    try {
+      const site = join(root, 'docs/dist')
+      const out = join(root, 'apps/web/out')
+      const target = join(out, 'docs')
+      mkdirSync(site, { recursive: true })
+      mkdirSync(target, { recursive: true })
+      chmodSync(site, 0o755)
+      writeFileSync(join(target, 'old.html'), 'old')
+      expect(() => bundleDocs(['--built'], {}, root)).toThrow('no built site')
+      expect(readFileSync(join(target, 'old.html'), 'utf8')).toBe('old')
+      writeFileSync(join(site, 'index.html'), 'docs')
+      writeFileSync(join(site, 'index.html.gz'), 'gzip')
+      writeFileSync(join(site, 'index.html.br'), 'brotli')
+      expect(bundleDocs(['--built'], {}, root)).toBe('bundled')
+      expect(readdirSync(out)).toEqual(['docs'])
+      expect(readdirSync(target)).toEqual(['index.html'])
+      expect(readFileSync(join(target, 'index.html'), 'utf8')).toBe('docs')
+      expect(statSync(target).mode & 0o777).toBe(statSync(site).mode & 0o777)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test('hosted and bundled docs keep the same page and script hashes', () => {
