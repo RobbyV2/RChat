@@ -8,3 +8,4 @@ pub mod pixmap;
 pub mod server;
 pub mod settings;
 pub mod tray_menu;
+pub mod voice_keys;

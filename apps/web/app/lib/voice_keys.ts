@@ -57,16 +57,23 @@ export const voiceKey = (
   type: 'down' | 'up',
   e: KeyPress,
   typing: boolean,
-  act: VoiceAct
+  act: VoiceAct,
+  reserved: (bind: Bind) => boolean = () => false
 ): boolean =>
   feed(
     gate,
     type,
-    bind => pressStarts(bind, e) && !(typing && typingKey(bind)),
+    bind => !reserved(bind) && pressStarts(bind, e) && !(typing && typingKey(bind)),
     bind => releaseEnds(bind, e.code),
     act,
     e.repeat
   )
+
+// Middle, back and forward in the focused desktop app.
+export const voiceMouse = (gate: MicGate, button: number, down: boolean, act: VoiceAct) => {
+  const is = (bind: Bind) => bind.kind === 'mouse' && bind.button === button
+  return feed(gate, down ? 'down' : 'up', is, is, act)
+}
 
 // Feeds a gamepad button going down or up.
 export const voicePad = (gate: MicGate, button: number, down: boolean, act: VoiceAct) => {

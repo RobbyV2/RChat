@@ -71,6 +71,7 @@ export interface VoiceInput {
   release: ReleaseDelay
   // A short tone when the microphone opens and closes in push to talk.
   sounds: boolean
+  direct: boolean
   binds: Binds
 }
 
@@ -98,6 +99,7 @@ export const DEFAULT_VOICE_INPUT: VoiceInput = {
   mode: 'activity',
   release: DEFAULT_RELEASE,
   sounds: false,
+  direct: false,
   binds: defaultBinds(),
 }
 
@@ -113,6 +115,7 @@ const stored = obj({
   mode: choice(...INPUT_MODES),
   release: int({ min: 0, max: 60_000 }),
   sounds: bool,
+  direct: opt(bool),
   binds: obj({
     talk: bindList,
     mute: bindList,
@@ -127,6 +130,7 @@ const stored = obj({
     ? (r.release as ReleaseDelay)
     : DEFAULT_RELEASE,
   sounds: r.sounds,
+  direct: r.direct ?? false,
   binds: fillBinds(r.binds),
 }))
 
@@ -136,7 +140,7 @@ export const VOICE_INPUT = defineSetting<VoiceInput>({
   ...versioned(
     1,
     stored,
-    v => ({ mode: v.mode, release: v.release, sounds: v.sounds, binds: v.binds }),
+    v => ({ mode: v.mode, release: v.release, sounds: v.sounds, direct: v.direct, binds: v.binds }),
     DEFAULT_VOICE_INPUT
   ),
 })

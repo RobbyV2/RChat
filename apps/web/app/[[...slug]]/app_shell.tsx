@@ -133,7 +133,7 @@ function markEntry(account: AccountSession) {
 
 function CallKeys() {
   const claim = useCallClaim()
-  return <VoiceKeys active={claim !== null} act={callAct} />
+  return <VoiceKeys active={claim !== null} systemCall={claim} act={callAct} />
 }
 
 export default function AppShell() {

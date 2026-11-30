@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Plus, X } from 'lucide-react'
 import type { Cancel } from '../lib/clock'
 import { micGate } from '../lib/mic_gate'
-import { haptic, inShell, time } from '../lib/platform'
+import { desktopInfo, haptic, inShell, time } from '../lib/platform'
+import { desktopVoice, shortcutMouse } from '../lib/platform/voice_shortcuts'
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
 import {
   loadVoiceInput,
@@ -14,6 +15,7 @@ import {
   typesText,
   usesPad,
   voiceKey,
+  voiceMouse,
   voicePad,
   type VoiceAct,
 } from '../lib/voice_keys'
@@ -66,8 +68,17 @@ export const useTalking = (): boolean =>
 // The voice keys of this page, while it has the focus: keys and gamepad buttons. Losing the focus
 // or hiding the page lets go of every key, so the microphone never stays open. `act` runs the press
 // actions of the call there is, and is null outside one (then no key is taken from the page).
-export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAct }) {
-  const hasPad = usesPad(useVoiceInput())
+export function VoiceKeys({
+  active,
+  act,
+  systemCall,
+}: {
+  active: boolean
+  act: () => VoiceAct
+  systemCall?: { current(): boolean } | null
+}) {
+  const input = useVoiceInput()
+  const hasPad = usesPad(input)
   const recording = useSyncExternalStore(
     subscribe,
     () => micGate.recordingKeys(),
@@ -75,10 +86,34 @@ export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAc
   )
   useEffect(() => loadVoiceInput(), [])
   useEffect(() => {
+    if (!systemCall || !active || recording || !inShell() || !desktopInfo()) return
+    const close = desktopVoice.join(input, {
+      gate: micGate,
+      act,
+      current: systemCall.current,
+      focused: () => document.hasFocus(),
+      typing: () => typesText(document.activeElement),
+    })
+    const heartbeat = time().every(30_000, () => {
+      if (systemCall.current()) void desktopVoice.renew()
+      else close()
+    })
+    const focus = () => void desktopVoice.check(input.direct)
+    window.addEventListener('focus', focus)
+    window.addEventListener('pagehide', close)
+    return () => {
+      window.removeEventListener('focus', focus)
+      window.removeEventListener('pagehide', close)
+      heartbeat()
+      close()
+    }
+  }, [act, active, input, recording, systemCall])
+  useEffect(() => {
     if (!active || recording) return
     const inCall = () => act() !== null
     const key = (type: 'down' | 'up') => (e: KeyboardEvent) => {
-      if (voiceKey(micGate, type, e, typesText(e.target), act())) e.preventDefault()
+      if (voiceKey(micGate, type, e, typesText(e.target), act(), b => desktopVoice.portalOwns(b)))
+        e.preventDefault()
     }
     let stopPads: Cancel | null = null
     const startPads = () => {
@@ -92,6 +127,21 @@ export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAc
         for (const b of pads) if (!now.has(b)) voicePad(micGate, b, false, run)
         pads = now
       })
+    }
+    const mouse = (down: boolean) => (e: MouseEvent) => {
+      if (!shortcutMouse(e.button) || desktopVoice.portalOwns({ kind: 'mouse', button: e.button }))
+        return
+      if (voiceMouse(micGate, e.button, down, act())) e.preventDefault()
+    }
+    const mouseDown = mouse(true)
+    const mouseUp = mouse(false)
+    const click = (e: MouseEvent) => {
+      if (
+        actionsFor(micGate.settings().mode).some(a =>
+          micGate.settings().binds[a].some(b => b.kind === 'mouse' && b.button === e.button)
+        )
+      )
+        e.preventDefault()
     }
     const down = key('down')
     const up = key('up')
@@ -112,6 +162,11 @@ export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAc
       talking = now
       if (micGate.settings().sounds && micGate.settings().mode === 'ptt' && inCall()) pttTone(now)
     })
+    if (systemCall && inShell() && desktopInfo()) {
+      window.addEventListener('mousedown', mouseDown, true)
+      window.addEventListener('mouseup', mouseUp, true)
+      window.addEventListener('auxclick', click, true)
+    }
     window.addEventListener('keydown', down, true)
     window.addEventListener('keyup', up, true)
     window.addEventListener('focus', focus)
@@ -120,6 +175,9 @@ export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAc
     document.addEventListener('visibilitychange', focus)
     return () => {
       off()
+      window.removeEventListener('mousedown', mouseDown, true)
+      window.removeEventListener('mouseup', mouseUp, true)
+      window.removeEventListener('auxclick', click, true)
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
       window.removeEventListener('focus', focus)
@@ -128,7 +186,7 @@ export function VoiceKeys({ active, act }: { active: boolean; act: () => VoiceAc
       document.removeEventListener('visibilitychange', focus)
       away()
     }
-  }, [act, active, hasPad, recording])
+  }, [act, active, hasPad, recording, systemCall])
   return null
 }
 
@@ -212,6 +270,29 @@ function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop:
       done.current.onBind({ kind: 'pad', button: fresh as number })
       done.current.onStop()
     })
+    const mouse = (e: MouseEvent) => {
+      if (!inShell() || !desktopInfo() || !shortcutMouse(e.button)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.type !== 'mouseup') return
+      // Some desktop webviews deliver the button's release without an auxiliary click. Other
+      // webviews send an auxiliary click afterwards, which would navigate back or paste.
+      const button = e.button
+      const consume = (click: MouseEvent) => {
+        if (click.button !== button) return
+        click.preventDefault()
+        click.stopPropagation()
+        window.removeEventListener('auxclick', consume, true)
+        remove()
+      }
+      const remove = time().after(250, () => window.removeEventListener('auxclick', consume, true))
+      window.addEventListener('auxclick', consume, true)
+      done.current.onBind({ kind: 'mouse', button: e.button })
+      done.current.onStop()
+    }
+    window.addEventListener('mousedown', mouse, true)
+    window.addEventListener('mouseup', mouse, true)
+    window.addEventListener('auxclick', mouse, true)
     const down = step('down')
     const up = step('up')
     const stop = () => done.current.onStop()
@@ -220,6 +301,9 @@ function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop:
     window.addEventListener('blur', stop)
     return () => {
       micGate.setRecording(false)
+      window.removeEventListener('mousedown', mouse, true)
+      window.removeEventListener('mouseup', mouse, true)
+      window.removeEventListener('auxclick', mouse, true)
       stopPads()
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
@@ -228,7 +312,10 @@ function KeyRecorder({ onBind, onStop }: { onBind: (bind: Bind) => void; onStop:
   }, [])
   return (
     <p role="status" className="text-sm text-primary">
-      Press a key or a gamepad button. Escape cancels.
+      {inShell() && desktopInfo()
+        ? 'Press a key, a middle or side mouse button, or a gamepad button.'
+        : 'Press a key or a gamepad button.'}{' '}
+      Escape cancels.
     </p>
   )
 }
@@ -279,6 +366,67 @@ function ActionKeys({
         />
       )}
     </Stack>
+  )
+}
+
+function SystemShortcutSettings({
+  input,
+  save,
+}: {
+  input: VoiceInput
+  save: (input: VoiceInput) => void
+}) {
+  const status = useSyncExternalStore(desktopVoice.subscribe, desktopVoice.status, () => null)
+  const os = inShell() ? desktopInfo()?.os : undefined
+  const inCall = useSyncExternalStore(desktopVoice.subscribe, desktopVoice.inCall, () => false)
+  useEffect(() => {
+    if (!os) return
+    const update = () => {
+      void desktopVoice.check(input.direct)
+    }
+    update()
+    window.addEventListener('focus', update)
+    return () => window.removeEventListener('focus', update)
+  }, [os, input.direct, inCall])
+  return (
+    <>
+      {os === 'linux' && (
+        <SettingSwitch
+          label="Direct input"
+          hint="Use readable Linux input devices for shortcuts while your login session is unlocked."
+          value={input.direct}
+          onChange={direct => save({ ...input, direct })}
+        />
+      )}
+      <p className="text-xs text-on-surface-variant">
+        {!os
+          ? inShell()
+            ? 'The keys work while the app has the focus.'
+            : 'The keys work while this tab has the focus.'
+          : status === 'focused'
+            ? "System-wide keys aren't available on this desktop. They work while the app is focused."
+            : status === 'permission'
+              ? 'Allow Input Monitoring to use voice keys while other apps have focus.'
+              : status === 'setup' && !inCall
+                ? 'Join a call to set up system-wide keys with your desktop.'
+                : status === 'setup'
+                  ? 'Set up your voice shortcuts with your desktop.'
+                  : status === 'ready' || status === 'portal'
+                    ? 'System-wide keys work during a call.'
+                    : 'Voice keys work while the app has the focus.'}{' '}
+        A key that types is ignored while you type in a text field.
+      </p>
+      {os && status === 'permission' && (
+        <Button variant="tonal" onClick={() => void desktopVoice.check(input.direct, true)}>
+          Allow Input Monitoring
+        </Button>
+      )}
+      {os && (status === 'setup' || status === 'portal') && inCall && (
+        <Button variant="tonal" onClick={() => desktopVoice.setUp()}>
+          Set up system-wide keys
+        </Button>
+      )}
+    </>
   )
 }
 
@@ -335,12 +483,7 @@ export function VoiceInputSetting() {
             save={save}
           />
         ))}
-        <p className="text-xs text-on-surface-variant">
-          {inShell()
-            ? 'The keys work while the app has the focus.'
-            : 'The keys work while this tab has the focus.'}{' '}
-          A key that types is ignored while you type in a text field.
-        </p>
+        <SystemShortcutSettings input={input} save={save} />
       </SettingNotes>
     </Stack>
   )

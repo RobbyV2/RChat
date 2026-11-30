@@ -2,6 +2,8 @@ mod files;
 mod links;
 #[cfg(all(desktop, feature = "server"))]
 mod server;
+#[cfg(desktop)]
+mod voice_shortcuts;
 // A build without the app's own server: none runs, and the tray has no server block.
 #[cfg(all(desktop, not(feature = "server")))]
 mod server {
@@ -50,6 +52,8 @@ struct Shell {
     links: Mutex<links::PendingLinks>,
     saves: files::Saves,
     #[cfg(desktop)]
+    voice: Mutex<voice_shortcuts::CallShortcuts>,
+    #[cfg(desktop)]
     tray: Mutex<Option<tray::Tray>>,
     #[cfg(desktop)]
     reported: Mutex<tray::Reported>,
@@ -68,6 +72,8 @@ impl Shell {
             settings: Mutex::new(settings),
             links: Mutex::default(),
             saves: files::Saves::default(),
+            #[cfg(desktop)]
+            voice: Mutex::default(),
             #[cfg(desktop)]
             tray: Mutex::new(None),
             #[cfg(desktop)]
@@ -711,6 +717,8 @@ fn create_main(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .on_page_load(|webview, payload| {
             if let PageLoadEvent::Started = payload.event() {
                 webview.state::<Shell>().saves.clear();
+                #[cfg(desktop)]
+                lock(&webview.state::<Shell>().voice).reset();
             }
         })
         .on_new_window(move |url, _| {
@@ -783,6 +791,16 @@ pub fn run() {
             desktop::update_install,
             #[cfg(desktop)]
             desktop::set_tray_state,
+            #[cfg(desktop)]
+            voice_shortcuts::voice_shortcut_page,
+            #[cfg(desktop)]
+            voice_shortcuts::voice_shortcut_status,
+            #[cfg(desktop)]
+            voice_shortcuts::voice_shortcuts,
+            #[cfg(desktop)]
+            voice_shortcuts::renew_voice_shortcuts,
+            #[cfg(desktop)]
+            voice_shortcuts::stop_voice_shortcuts,
             #[cfg(all(desktop, feature = "server"))]
             server::server_status,
             #[cfg(all(desktop, feature = "server"))]
@@ -858,7 +876,12 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             #[cfg(desktop)]
-            desktop::on_window_event(window, event);
+            {
+                desktop::on_window_event(window, event);
+                if window.label() == MAIN && matches!(event, tauri::WindowEvent::Destroyed) {
+                    lock(&window.state::<Shell>().voice).reset();
+                }
+            }
             #[cfg(mobile)]
             let _ = (window, event);
         })
@@ -871,7 +894,10 @@ pub fn run() {
                     desktop::on_exit_requested(app, *code, api);
                 }
                 // The server ends with the app: open requests get their time to finish.
-                tauri::RunEvent::Exit => server::stop_now(app),
+                tauri::RunEvent::Exit => {
+                    lock(&app.state::<Shell>().voice).reset();
+                    server::stop_now(app);
+                }
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Reopen { .. } => show_main(app),
                 _ => {}
