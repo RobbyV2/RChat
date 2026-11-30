@@ -459,6 +459,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
     'Copy Channel ID',
     'Rename Channel',
     'Permissions',
+    'Channel features',
     'Delete Channel',
   ])
   expect(labels(channelAt(talk))).toEqual([
@@ -467,6 +468,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
     'Copy Channel ID',
     'Rename Channel',
     'Permissions',
+    'Channel features',
     'Delete Channel',
   ])
   expect(row(channelAt(talk), 'Delete Channel')?.danger).toBe(true)
@@ -493,6 +495,7 @@ test('channel rows: mark read, copy, rename and delete', async () => {
     ['Copy Channel ID', [['copy', '1']]],
     ['Rename Channel', []],
     ['Permissions', [['openDialog', { kind: 'perms', server: 's', channel: 1 }]]],
+    ['Channel features', [['openDialog', { kind: 'channel_features', server: 's', channel: 1 }]]],
     [
       'Delete Channel',
       [
@@ -542,6 +545,7 @@ test('a channel row acts on its own channel, not the open one', async () => {
     ['Copy Channel ID', [['copy', '2']]],
     ['Rename Channel', []],
     ['Permissions', [['openDialog', { kind: 'perms', server: 's', channel: 2 }]]],
+    ['Channel features', [['openDialog', { kind: 'channel_features', server: 's', channel: 2 }]]],
     ['Sync Permissions', [['syncChannelPerms', 's', 2]]],
     [
       'Delete Channel',

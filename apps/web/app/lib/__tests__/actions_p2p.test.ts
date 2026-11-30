@@ -494,6 +494,7 @@ describe("a P2P channel's menu", () => {
       'Notification settings',
       'Edit Channel',
       'Permissions',
+      'Channel features',
       'Delete Channel',
       'Copy Channel ID',
     ])
@@ -539,6 +540,7 @@ describe("a P2P channel's menu", () => {
       'Join Voice',
       'Edit Channel',
       'Permissions',
+      'Channel features',
       'Delete Channel',
       'Copy Channel ID',
     ])
