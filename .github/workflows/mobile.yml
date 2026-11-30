@@ -71,6 +71,17 @@ jobs:
       # The profanity filter's wasm, built by the Tauri beforeBuildCommand (`bun run build:tauri`).
       - run: bash scripts/install-wasm-tools.sh
       - run: bun apps/desktop/scripts/mobile.ts init android
+      - name: Cache Android build dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2/files-*
+            ~/.gradle/caches/modules-2/metadata-*
+            ~/.gradle/caches/modules-2/resources-*
+          key: android-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/src-tauri/gen/android/**/*.gradle*', 'apps/desktop/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'apps/desktop/plugins/**/android/*.gradle*', 'Cargo.lock') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-${{ runner.arch }}-
       - name: Build debug APK
         if: ${{ !inputs.release }}
         working-directory: apps/desktop/src-tauri
