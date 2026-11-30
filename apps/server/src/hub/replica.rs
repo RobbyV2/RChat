@@ -542,6 +542,8 @@ pub enum Op {
         relays: Vec<String>,
     },
     CallAccept {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<CallKind>,
         user: String,
         conn: u64,
         dm_id: i64,
@@ -726,6 +728,7 @@ impl Op {
                 relays: _,
             }
             | Op::CallAccept {
+                kind: _,
                 user: _,
                 conn: _,
                 dm_id: _,
@@ -2202,16 +2205,19 @@ impl Replica {
                 Ok(())
             }),
             Op::CallAccept {
+                kind,
                 user,
                 conn,
                 dm_id,
                 peer_id,
                 relays,
             } => Outcome::Accepted('accept: {
-                let valid = self
-                    .calls
-                    .get(&dm_id)
-                    .is_some_and(|c| !c.active && c.from != user && c.dm_users.contains(&user));
+                let valid = self.calls.get(&dm_id).is_some_and(|c| {
+                    !c.active
+                        && c.from != user
+                        && c.dm_users.contains(&user)
+                        && kind.is_none_or(|expected| c.kind == expected)
+                });
                 if !valid {
                     break 'accept Err("No incoming call".to_string());
                 }

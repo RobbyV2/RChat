@@ -151,6 +151,7 @@ async fn earlier_messages_of_a_server_are_encrypted_and_back() {
         let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
         let (file, _) = save_within(
             &state,
+            &crate::api::access::switches::On::fixture(),
             "earlier.bin",
             "application/octet-stream",
             &data,
@@ -800,6 +801,7 @@ async fn sealed_file(db: &Db, id: &str) -> bool {
 async fn upload(state: &AppState, data: &[u8]) -> String {
     save_within(
         state,
+        &crate::api::access::switches::On::fixture(),
         "kept.bin",
         "application/octet-stream",
         data,

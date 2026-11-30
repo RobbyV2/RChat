@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
 
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
     ProfileRight, Proof, ServerAccess, USER_SCOPE_SMALL, acting_on, grants, not_found,
     resolve_server,
@@ -23,6 +24,7 @@ use crate::crypt::copies::{self, SERVER_BIOS, server_bio_binding};
 use crate::db::{AvatarKind, Db, User, now};
 use crate::state::AppState;
 use crate::ws::WsEvent;
+use rchat_settings::features::ServerProfiles;
 
 /// What members of a server may set in their server profile.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -540,6 +542,7 @@ pub(crate) async fn forget(
 /// Writes the profile of `username` in `server`. Its description follows what seals the server
 /// at this write: a record in `bio_sealed` with the plain column empty, or the plain column.
 async fn store(
+    _profiles: &On<'_, ServerProfiles>,
     db: &Db,
     conn: &mut sqlx::AnyConnection,
     server: &str,
@@ -716,6 +719,8 @@ async fn save(
     change: impl FnOnce(Stored) -> Stored,
 ) -> Result<Stored, ApiError> {
     let (key, username) = (right.server(), right.username());
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
     let Some((mut tx, before)) = open_member(&state.db, key, username).await? else {
         return Err(ApiError::perm("Not a member", "member"));
     };
@@ -723,7 +728,7 @@ async fn save(
     if before == next {
         return Ok(next);
     }
-    store(&state.db, &mut tx, key, username, &next).await?;
+    store(&profiles, &state.db, &mut tx, key, username, &next).await?;
     if before.look.name != next.look.name {
         audit::record(
             &mut tx,
@@ -1154,6 +1159,8 @@ pub(crate) async fn reset_member_profile(
     let moderated = granted.moderate(&state.db, &target).await?;
     let (key, target, actor) = (moderated.server(), moderated.target(), moderated.actor());
     let t = state.clock.unix();
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
     let Some((mut tx, before)) = open_member(&state.db, key, target).await? else {
         return Err(not_found());
     };
@@ -1168,7 +1175,7 @@ pub(crate) async fn reset_member_profile(
         .filter(|f| fields.contains(f))
         .map(ProfileField::as_str)
         .collect();
-    store(&state.db, &mut tx, key, target, &next).await?;
+    store(&profiles, &state.db, &mut tx, key, target, &next).await?;
     let details = Details::new().set("fields", reset).set(
         "old_name",
         before
@@ -1238,6 +1245,8 @@ pub(crate) async fn unlock_member_profile(
     let moderated = granted.moderate(&state.db, &target).await?;
     let (key, target, actor) = (moderated.server(), moderated.target(), moderated.actor());
     let t = state.clock.unix();
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let profiles = switches.part::<ServerProfiles>().ok_or_else(not_found)?;
     let Some((mut tx, before)) = open_member(&state.db, key, target).await? else {
         return Err(not_found());
     };
@@ -1246,7 +1255,7 @@ pub(crate) async fn unlock_member_profile(
         ..before.clone()
     };
     if before != next {
-        store(&state.db, &mut tx, key, target, &next).await?;
+        store(&profiles, &state.db, &mut tx, key, target, &next).await?;
     }
     let lifted = before.locked(t);
     if let Some(until) = lifted {

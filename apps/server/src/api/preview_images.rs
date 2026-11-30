@@ -12,6 +12,7 @@ use sqlx::Row;
 use tokio::sync::Semaphore;
 use url::Url;
 
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, resolve_message};
 use crate::api::budget::slow_down;
 use crate::api::embeds::preview_policy;
@@ -23,6 +24,7 @@ use crate::limits::Limits;
 use crate::limits::bucket::{self, Keyed};
 use crate::net_guard::Policy;
 use crate::state::AppState;
+use rchat_settings::features::AssetPreviews;
 
 /// Largest preview image the server fetches and serves.
 pub(crate) const IMAGE_MAX: usize = 5 * 1024 * 1024;
@@ -364,6 +366,7 @@ async fn trim_to(db: &Db, bytes: i64, rows: i64) -> sqlx::Result<()> {
 /// requests for the same image wait for one fetch, and at most `FETCHES_MAX` fetches run at
 /// once). `None` when it can't be shown.
 pub(crate) async fn image(
+    _previews: &On<'_, AssetPreviews>,
     db: &Db,
     limits: &Limits,
     source: &str,
@@ -485,9 +488,8 @@ pub(crate) async fn serve(
         None => None,
     };
     require_guest_ok(db, user.as_ref()).await?;
-    if !Settings::cached(db).await.asset_previews {
-        return Err(not_found());
-    }
+    let switches = Switches::site(&Settings::cached(db).await);
+    let previews = switches.part::<AssetPreviews>().ok_or_else(not_found)?;
     let proof = Proof::headers(headers, &state.limits);
     resolve_message(db, message_id, user.as_ref(), &proof)
         .await
@@ -498,7 +500,7 @@ pub(crate) async fn serve(
     let source = source_of(db, message_id, ord)
         .await?
         .ok_or_else(not_found)?;
-    let (mime, size) = image(db, &state.limits, &source, policy)
+    let (mime, size) = image(&previews, db, &state.limits, &source, policy)
         .await?
         .ok_or_else(not_found)?;
     let etag = format!("\"{}\"", &cache_key(&source)[..32]);
@@ -774,6 +776,7 @@ mod tests {
             tokio::spawn(async move {
                 let limits = Limits::default();
                 image(
+                    &On::fixture(),
                     &db,
                     &limits,
                     &format!("http://127.0.0.1:{port}/{n}.png"),

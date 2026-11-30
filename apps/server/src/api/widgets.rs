@@ -1,7 +1,9 @@
+use super::access::switches::{On, Switches};
 use axum::Json;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header, request::Parts};
 use hmac::{Hmac, KeyInit, Mac};
+use rchat_settings::features::{Calls, WidgetChat, WidgetReadLinks, Widgets};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sqlx::Row;
@@ -132,11 +134,6 @@ impl Widget {
         }
         self
     }
-    fn enabled(&self, settings: &Settings) -> bool {
-        settings.widgets
-            && self.config.enabled
-            && (self.config.mode != Mode::ReadLink || settings.widget_read_links)
-    }
     pub(crate) fn valid_ticket(&self, ticket: &str, parent: &str) -> bool {
         let Some((until, tag)) = ticket.split_once('.') else {
             return false;
@@ -164,6 +161,36 @@ async fn fetch(db: &Db, id: &str) -> Result<Widget, ApiError> {
     )
 }
 
+impl Mode {
+    fn available<'a>(&self, switches: &'a Switches) -> Option<On<'a, Widgets>> {
+        if *self == Mode::ReadLink {
+            switches.part::<WidgetReadLinks>()?;
+        }
+        switches.part::<Widgets>()
+    }
+}
+
+async fn enabled(db: &Db, id: &str) -> Result<Widget, ApiError> {
+    let widget = fetch(db, id).await?;
+    let switches = Switches::site(&Settings::cached(db).await);
+    let on = widget
+        .config
+        .mode
+        .available(&switches)
+        .ok_or_else(not_found)?;
+    widget.enabled(&on)
+}
+
+impl Widget {
+    fn enabled(self, _on: &On<'_, Widgets>) -> Result<Widget, ApiError> {
+        if self.config.enabled {
+            Ok(self)
+        } else {
+            Err(not_found())
+        }
+    }
+}
+
 /// Return the configured frame ancestors for the widget document.
 ///
 /// The widget document uses this value for its frame-ancestors policy. Disabled and unknown widgets return 404.
@@ -172,10 +199,7 @@ pub(crate) async fn framing(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<String>, ApiError> {
-    let w = fetch(&state.db, &id).await?;
-    if !w.enabled(&Settings::cached(&state.db).await) {
-        return Err(not_found());
-    }
+    let w = enabled(&state.db, &id).await?;
     if w.config.origins.is_empty() {
         let channel = resolve_channel(&state.db, w.config.channel_id, None, &Proof::none())
             .await
@@ -295,10 +319,8 @@ async fn save(
 ) -> Result<Json<Widget>, ApiError> {
     let db = &state.db;
     let access = manager(db, name, user).await?;
-    let settings = Settings::cached(db).await;
-    if config.enabled
-        && (!settings.widgets || config.mode == Mode::ReadLink && !settings.widget_read_links)
-    {
+    let switches = Switches::site(&Settings::cached(db).await);
+    if config.enabled && config.mode.available(&switches).is_none() {
         return Err(ApiError::off_site(
             StatusCode::BAD_REQUEST,
             "Widgets of this kind are turned off on this site",
@@ -441,12 +463,10 @@ pub(crate) async fn open(
     {
         return Err(not_found());
     }
-    let w = fetch(&state.db, &id).await?;
+    let w = enabled(&state.db, &id).await?;
     let parent = origin(&req.parent).map_err(|_| not_found())?;
     let own = state.instance.origin(None, &headers);
-    if !w.enabled(&Settings::cached(&state.db).await)
-        || !w.config.origins.is_empty() && parent != own && !w.config.origins.contains(&parent)
-    {
+    if !w.config.origins.is_empty() && parent != own && !w.config.origins.contains(&parent) {
         return Err(not_found());
     }
     if w.config.mode == Mode::ReadLink
@@ -484,8 +504,8 @@ pub(crate) async fn scoped(
     ticket: &str,
     parent: &str,
 ) -> Result<Widget, ApiError> {
-    let w = fetch(&state.db, id).await?;
-    if !w.enabled(&Settings::cached(&state.db).await) || !w.valid_ticket(ticket, parent) {
+    let w = enabled(&state.db, id).await?;
+    if !w.valid_ticket(ticket, parent) {
         return Err(not_found());
     }
     Ok(w)
@@ -546,13 +566,16 @@ pub(crate) async fn room(
     let (widget, channel) = authorized_channel(state, id, ticket, parent, user, proof).await?;
     let config = &widget.config;
     let settings = Settings::cached(db).await;
+    let switches = Switches::site(&settings);
     let interactive = match channel.kind() {
         ChannelKind::Text => {
             matches!(config.mode, Mode::PublicChat | Mode::Members)
                 && config.composer
-                && settings.widget_chat
+                && switches.part::<WidgetChat>().is_some()
         }
-        ChannelKind::Voice => matches!(config.mode, Mode::Voice | Mode::Members) && settings.calls,
+        ChannelKind::Voice => {
+            matches!(config.mode, Mode::Voice | Mode::Members) && switches.part::<Calls>().is_some()
+        }
     };
     let may_stay = interactive
         && channel.kind() == ChannelKind::Voice

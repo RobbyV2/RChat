@@ -15,6 +15,7 @@ use tokio::sync::Semaphore;
 use utoipa::ToSchema;
 
 use crate::api::access::not_found;
+use crate::api::access::switches::{On, Switches};
 use crate::api::dms::{DmOrder, dm_page};
 use crate::api::names::Refusal;
 use crate::api::rare::{self, Rare};
@@ -33,6 +34,7 @@ use crate::db::{
 use crate::limits::Limits;
 use crate::state::AppState;
 use crate::ws::WsEvent;
+use rchat_settings::features::DisplayNames;
 
 /// The signed-in user's own account, with the first page of their servers and DMs.
 #[derive(Serialize, ToSchema)]
@@ -1343,6 +1345,7 @@ pub(crate) async fn shaped_display_name(db: &Db, raw: &str) -> Result<String, Ap
 /// username's own keys that passes for another account's username
 /// (`names::capitals_pass_for_another`). Checking any other new name is a rare request.
 pub(crate) async fn clean_display_name(
+    _names: &On<'_, DisplayNames>,
     state: &AppState,
     user: &User,
     raw: &str,
@@ -1441,10 +1444,11 @@ pub(crate) async fn patch_me(
         banner_color,
         bio,
     } = req;
-    let display_name = match display_name {
-        Some(_) if !Settings::cached(&state.db).await.display_names => return Err(not_found()),
-        Some(raw) => Some(clean_display_name(&state, &user, &raw).await?),
-        None => None,
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let display_name = match (display_name, switches.part::<DisplayNames>()) {
+        (Some(_), None) => return Err(not_found()),
+        (Some(raw), Some(names)) => Some(clean_display_name(&names, &state, &user, &raw).await?),
+        (None, _) => None,
     };
     let avatar = match avatar_kind {
         Some(kind) => Some((kind, check_avatar(kind, avatar_color)?)),

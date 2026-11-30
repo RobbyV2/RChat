@@ -116,10 +116,8 @@ pub(crate) async fn status(
 ) -> Result<Json<Option<i64>>, ApiError> {
     let db = &state.db;
     let channel = resolve_channel(db, id, None, &Proof::headers(&headers, &state.limits)).await?;
-    let on = Settings::cached(db)
-        .await
-        .guest_chat()
-        .ok_or_else(not_found)?;
+    let settings = Settings::cached(db).await;
+    let on = settings.guest_chat().ok_or_else(not_found)?;
     channel.guest_send(&on)?;
     Ok(Json(
         paused_until(db, channel.server().name(), &headers).await?,
@@ -148,10 +146,8 @@ pub(crate) async fn post(
     let db = &state.db;
     let proof = Proof::headers(&headers, &state.limits);
     let resolved = resolve_channel(db, id, None, &proof).await?;
-    let on = Settings::cached(db)
-        .await
-        .guest_chat()
-        .ok_or_else(not_found)?;
+    let settings = Settings::cached(db).await;
+    let on = settings.guest_chat().ok_or_else(not_found)?;
     let right = resolved.guest_send(&on)?;
     let channel = right.channel();
     let GuestText {

@@ -531,6 +531,14 @@ pub enum Choice {
 }
 
 impl Choice {
+    fn enabled(self, default_on: bool) -> bool {
+        match self {
+            Choice::Unset => default_on,
+            Choice::On => true,
+            Choice::Off => false,
+        }
+    }
+
     pub const fn of(on: bool) -> Choice {
         match on {
             true => Choice::On,
@@ -628,13 +636,6 @@ impl State {
     }
 }
 
-#[derive(Clone, Copy)]
-enum At {
-    Site,
-    Server,
-    Channel,
-}
-
 fn choice_at(all: &[&FeatureSwitch], f: &FeatureSwitch, choices: &[Choice]) -> Choice {
     all.iter()
         .position(|g| g.key == f.key)
@@ -643,52 +644,60 @@ fn choice_at(all: &[&FeatureSwitch], f: &FeatureSwitch, choices: &[Choice]) -> C
 }
 
 /// Whether `f` is off at one level, and why, ignoring the levels above.
-fn off_at(all: &[&FeatureSwitch], f: &FeatureSwitch, at: At, l: &Levels) -> Option<Why> {
-    let own = match at {
-        At::Site => f.site.map(|_| (l.site, f.site_default())),
-        At::Server => match (f.server.exists(), l.server) {
-            (true, Some(choices)) => Some((choices, f.server.default_on())),
-            (true, None) | (false, _) => None,
-        },
-        At::Channel => match (f.channel.exists(), l.channel) {
-            (true, Some(choices)) => Some((choices, f.channel.default_on())),
-            (true, None) | (false, _) => None,
-        },
+fn off_at(
+    f: &FeatureSwitch,
+    at: OffAt,
+    choice: &impl Fn(OffAt, &FeatureSwitch) -> Option<Choice>,
+    text_only: bool,
+) -> Option<Why> {
+    let default_on = match at {
+        OffAt::Site => f.site.map(|_| f.site_default()),
+        OffAt::Server => f.server.exists().then(|| f.server.default_on()),
+        OffAt::Channel => f.channel.exists().then(|| f.channel.default_on()),
     };
-    if let Some((choices, default_on)) = own {
-        let on = match choice_at(all, f, choices) {
-            Choice::Unset => default_on,
-            Choice::On => true,
-            Choice::Off => false,
-        };
-        if !on {
-            return Some(Why::Switch);
-        }
+    if let Some(default_on) = default_on
+        && let Some(value) = choice(at, f)
+        && !value.enabled(default_on)
+    {
+        return Some(Why::Switch);
     }
     if let Some(parent) = f.parent
-        && off_at(all, parent, at, l).is_some()
+        && off_at(parent, at, choice, text_only).is_some()
     {
         return Some(Why::Parent(parent));
     }
-    match at {
-        At::Channel if f.text_only && l.text_only && l.channel.is_some() => Some(Why::TextOnly),
-        At::Site | At::Server | At::Channel => None,
-    }
+    (at == OffAt::Channel && text_only && f.text_only).then_some(Why::TextOnly)
 }
 
-/// `f`'s state in a place of `all`: the site's choice, then the server's, then the channel's,
-/// each also off while its parent is off there; the first level that turns it off says so.
-pub fn state_in(all: &[&FeatureSwitch], f: &FeatureSwitch, l: &Levels) -> State {
-    for (at, off) in [
-        (At::Site, OffAt::Site),
-        (At::Server, OffAt::Server),
-        (At::Channel, OffAt::Channel),
-    ] {
-        if let Some(why) = off_at(all, f, at, l) {
-            return State::Off { at: off, why };
+/// The first level that turns the feature off. The reader returns `None` for a level outside
+/// this place and `Some(Choice::Unset)` for a level following its default.
+pub fn state_for(
+    f: &FeatureSwitch,
+    choice: impl Fn(OffAt, &FeatureSwitch) -> Option<Choice>,
+    text_only_channel: bool,
+) -> State {
+    for at in [OffAt::Site, OffAt::Server, OffAt::Channel] {
+        if let Some(why) = off_at(f, at, &choice, text_only_channel) {
+            return State::Off { at, why };
         }
     }
     State::On
+}
+
+/// The feature's state with choices indexed by their position in `all`.
+pub fn state_in(all: &[&FeatureSwitch], f: &FeatureSwitch, l: &Levels) -> State {
+    state_for(
+        f,
+        |at, feature| {
+            let choices = match at {
+                OffAt::Site => l.site,
+                OffAt::Server => l.server?,
+                OffAt::Channel => l.channel?,
+            };
+            Some(choice_at(all, feature, choices))
+        },
+        l.text_only && l.channel.is_some(),
+    )
 }
 
 pub fn state(f: &FeatureSwitch, l: &Levels) -> State {

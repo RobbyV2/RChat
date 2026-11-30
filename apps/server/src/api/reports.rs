@@ -21,6 +21,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::members::Roster;
 use crate::api::access::subjects::{Caller, resolve_user};
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
     Proof, ReportMode, ReportScope, Via, denied, not_found, report_scope, report_servers,
     resolve_message, resolve_server,
@@ -36,6 +37,7 @@ use crate::state::AppState;
 use crate::ws::WsEvent;
 use forms::{Answer, Base, FieldKind, Form, OTHER, StoredAnswer, validate_answers};
 use limits::{Class, caps_of};
+use rchat_settings::features::{InstanceReports, ServerReports};
 use snapshot::{Place, SnapUser, Snapshot};
 
 /// The longest note of a report, in characters.
@@ -93,6 +95,30 @@ impl ReportKind {
         match self {
             ReportKind::Server => Feature::ServerReports,
             ReportKind::Instance => Feature::InstanceReports,
+        }
+    }
+
+    fn destination(self, switches: &Switches) -> Result<Destination<'_>, ApiError> {
+        match self {
+            Self::Server => switches.part::<ServerReports>().map(Destination::Server),
+            Self::Instance => switches
+                .part::<InstanceReports>()
+                .map(Destination::Instance),
+        }
+        .ok_or_else(|| crate::api::policy::refused(self.feature().item(), not_found()))
+    }
+}
+
+enum Destination<'a> {
+    Server(On<'a, ServerReports>),
+    Instance(On<'a, InstanceReports>),
+}
+
+impl Destination<'_> {
+    fn kind(&self) -> ReportKind {
+        match self {
+            Self::Server(_on) => ReportKind::Server,
+            Self::Instance(_on) => ReportKind::Instance,
         }
     }
 }
@@ -644,28 +670,39 @@ pub(crate) async fn create_report(
     Authed(user): Authed,
     Json(req): Json<CreateReport>,
 ) -> Result<Json<Created>, ApiError> {
-    let settings = Settings::cached(&state.db).await;
-    let feature = req.to.feature();
-    if !settings.on(feature) {
-        return Err(crate::api::policy::refused(feature.item(), not_found()));
-    }
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let dest = req.to.destination(&switches)?;
     let held = lookup::unmissed(&state, Some(&user))?;
     lookup::counted(
         held,
-        create_at(&state, &user, req, state.clock.unix()).await,
+        submit(&state, &user, req, dest, state.clock.unix()).await,
     )
     .map(Json)
 }
 
 /// `create_report` at the time `t`.
+#[cfg(test)]
 pub(crate) async fn create_at(
     state: &AppState,
     user: &User,
     req: CreateReport,
     t: i64,
 ) -> Result<Created, ApiError> {
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let dest = req.to.destination(&switches)?;
+    submit(state, user, req, dest, t).await
+}
+
+async fn submit(
+    state: &AppState,
+    user: &User,
+    req: CreateReport,
+    dest: Destination<'_>,
+    t: i64,
+) -> Result<Created, ApiError> {
+    let to = dest.kind();
     let CreateReport {
-        to,
+        to: _,
         target,
         reason,
         note,
@@ -717,7 +754,7 @@ pub(crate) async fn create_at(
         },
     };
     let row = store::NewReport {
-        kind: to,
+        dest,
         placed: &placed,
         reporter: &user.username,
         form: &form.id,
@@ -1622,10 +1659,10 @@ pub(crate) async fn escalate(
     Path(id): Path<i64>,
     Json(EscalateBody { note }): Json<EscalateBody>,
 ) -> Result<Json<ReportDetail>, ApiError> {
-    let feature = Feature::InstanceReports;
-    if !Settings::cached(&state.db).await.on(feature) {
-        return Err(crate::api::policy::refused(feature.item(), not_found()));
-    }
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let on = switches
+        .part::<InstanceReports>()
+        .ok_or_else(|| crate::api::policy::refused(Feature::InstanceReports.item(), not_found()))?;
     let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
     if note.is_some_and(|n| n.chars().count() > NOTE_MAX) {
         return Err(invalid(
@@ -1638,7 +1675,17 @@ pub(crate) async fn escalate(
     if scope.server.is_none() {
         return Err(invalid("id", NOT_ESCALATABLE));
     }
-    if store::escalate(db, &scope, &user.username, id, note, state.clock.unix()).await? {
+    if store::escalate(
+        &on,
+        db,
+        &scope,
+        &user.username,
+        id,
+        note,
+        state.clock.unix(),
+    )
+    .await?
+    {
         let audience = store::audience(db, id).await?;
         announce(&state, scope.server.as_deref(), audience.clone());
         announce(&state, None, audience);

@@ -20,9 +20,14 @@ pub const ENV: &str = rchat_settings::items::REPORT_FORMS_FILE.env();
 
 /// The report switches of `settings`.
 pub fn switches(settings: &Settings) -> Switches {
+    let site = crate::api::access::switches::Switches::site(settings);
     Switches {
-        server_reports: settings.server_reports,
-        instance_reports: settings.instance_reports,
+        server_reports: site
+            .part::<rchat_settings::features::ServerReports>()
+            .is_some(),
+        instance_reports: site
+            .part::<rchat_settings::features::InstanceReports>()
+            .is_some(),
     }
 }
 

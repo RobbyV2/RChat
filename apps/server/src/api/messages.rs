@@ -12,6 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::api::access::keys::ChannelKey;
 use crate::api::access::overwrite_sql::overwrite_sql;
 use crate::api::access::perms::held;
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
     Dest, Proof, ResolvedMessage, ThreadHome, channel_manager_servers, granted_servers,
     member_channel_rights, resolve_channel, resolve_dm, resolve_message,
@@ -44,6 +45,7 @@ use crate::limits::shared::Rate;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
 use rchat_perms::masks;
+use rchat_settings::features::{AssetUploads, P2pAttachments};
 
 pub(crate) use crate::db::messages::COLS;
 /// Top-level messages of a DM.
@@ -1140,6 +1142,7 @@ pub(crate) async fn recent_channel_messages(
 /// server charged for a time longer than the default.
 async fn claim_media(
     db: &Db,
+    _uploads: &On<'_, AssetUploads>,
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     id: &str,
     username: &str,
@@ -1226,14 +1229,24 @@ fn attachments_off(what: &str) -> ApiError {
     )
 }
 
-/// Whether the instance takes this kind of attachment: server files need uploads on, P2P files
-/// need P2P attachments on; with both off nothing but text is accepted.
-fn attachments_allowed(settings: &Settings, server: bool, p2p: bool) -> Result<(), ApiError> {
-    match (server || p2p, settings.text_only()) {
+/// The attachments the instance takes: server files need uploads on, P2P files need P2P
+/// attachments on; with both off nothing but text is accepted.
+type Attachable<'a> = (Option<On<'a, AssetUploads>>, Option<On<'a, P2pAttachments>>);
+
+fn attachments_allowed<'a>(
+    switches: &'a Switches,
+    server: bool,
+    p2p: bool,
+) -> Result<Attachable<'a>, ApiError> {
+    let (uploads, files) = (
+        switches.part::<AssetUploads>(),
+        switches.part::<P2pAttachments>(),
+    );
+    match (server || p2p, uploads.is_none() && files.is_none()) {
         (true, true) => Err(attachments_off("Attachments")),
-        (_, _) if server && !settings.asset_uploads => Err(attachments_off("File uploads")),
-        (_, _) if p2p && !settings.p2p_attachments => Err(attachments_off("P2P attachments")),
-        (_, _) => Ok(()),
+        (_, _) if server && uploads.is_none() => Err(attachments_off("File uploads")),
+        (_, _) if p2p && files.is_none() => Err(attachments_off("P2P attachments")),
+        (_, _) => Ok((uploads, files)),
     }
 }
 
@@ -1245,6 +1258,7 @@ fn valid_sha256(hash: &str) -> bool {
 /// never stand in as a reference to someone else's upload, nor a P2P file another user hosts,
 /// so nobody can post their own bytes under someone else's attachment id.
 async fn p2p_media(
+    _p2p: &On<'_, P2pAttachments>,
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     p2p: P2pAttachment,
     user: &User,
@@ -1455,7 +1469,8 @@ pub(crate) async fn insert_message(
     };
     check_len(&content, state.limits.message_max_chars, "Message")?;
     let spoiler = media_spoiler.unwrap_or(false);
-    attachments_allowed(&settings, media_id.is_some(), p2p.is_some())?;
+    let switches = Switches::site(&settings);
+    let (uploads, files) = attachments_allowed(&switches, media_id.is_some(), p2p.is_some())?;
     let (mut tx, text_only, writer) = begin_message_write(
         db,
         channel_id,
@@ -1485,9 +1500,17 @@ pub(crate) async fn insert_message(
                 }
                 None => crate::api::upload_expiry::Keep::default(),
             };
-            Some(claim_media(db, &mut tx, id, &user.username, spoiler, &keep).await?)
+            let uploads = uploads
+                .as_ref()
+                .ok_or_else(|| attachments_off("File uploads"))?;
+            Some(claim_media(db, uploads, &mut tx, id, &user.username, spoiler, &keep).await?)
         }
-        (None, Some(p2p)) => Some(p2p_media(&mut tx, p2p, user, spoiler).await?),
+        (None, Some(p2p)) => {
+            let files = files
+                .as_ref()
+                .ok_or_else(|| attachments_off("P2P attachments"))?;
+            Some(p2p_media(files, &mut tx, p2p, user, spoiler).await?)
+        }
         (None, None) => None,
     };
     // P2P files are never checked by the instance filter, even when offered in a channel.

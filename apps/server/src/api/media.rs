@@ -10,6 +10,7 @@ use rand::Rng;
 use s3::Bucket;
 use sqlx::Row;
 
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, resolve_message};
 use crate::api::audit;
 use crate::api::form_heads::Heads;
@@ -21,6 +22,7 @@ use crate::crypt::media::{Facts, MediaKey, chunk_len, chunks};
 use crate::db::{Db, MediaKind, User, now};
 use crate::state::AppState;
 use crate::ws::WsEvent;
+use rchat_settings::features::AssetUploads;
 
 #[cfg(test)]
 pub(crate) mod s3_stub;
@@ -1173,13 +1175,14 @@ pub(crate) async fn upload_media(
     Query(UploadQuery { place }): Query<UploadQuery>,
     UploadForm(mut multipart, watch): UploadForm,
 ) -> Result<Json<MediaRef>, ApiError> {
-    if !Settings::cached(&state.db).await.asset_uploads {
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let Some(uploads) = switches.part::<AssetUploads>() else {
         return Err(ApiError::off_site(
             StatusCode::FORBIDDEN,
             "File uploads are disabled",
             &rchat_settings::items::FEATURE_FILE_UPLOADS,
         ));
-    }
+    };
     let key = match place.as_deref() {
         Some(text) => {
             let place = sealed::Place::parse(text)
@@ -1202,6 +1205,7 @@ pub(crate) async fn upload_media(
     let body = read_file(field, max, held, &watch).await?;
     let (id, uploaded_at) = save_within(
         &state,
+        &uploads,
         &filename,
         &mime,
         &body.data,
@@ -1233,6 +1237,7 @@ pub(crate) async fn save_upload(
 ) -> Result<(String, i64), ApiError> {
     save_within(
         state,
+        &On::fixture(),
         filename,
         mime,
         data,
@@ -1248,6 +1253,7 @@ pub(crate) async fn save_upload(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn save_within(
     state: &AppState,
+    _uploads: &On<'_, AssetUploads>,
     filename: &str,
     mime: &str,
     data: &[u8],
@@ -2517,9 +2523,11 @@ mod tests {
         let kib = 1024u64;
         let budget = 10 * kib;
         let data = vec![7u8; kib as usize];
+        let on = crate::api::access::switches::On::fixture();
         let uploads = (0..40).map(|_| {
             save_within(
                 &state,
+                &on,
                 "a.bin",
                 NEUTRAL_MIME,
                 &data,
@@ -3558,6 +3566,7 @@ mod tests {
             async move {
                 save_within(
                     &state,
+                    &crate::api::access::switches::On::fixture(),
                     "a.bin",
                     NEUTRAL_MIME,
                     &data,

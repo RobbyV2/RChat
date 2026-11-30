@@ -21,6 +21,7 @@ use url::Url;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::perms::Perm;
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
     Proof, ResolvedChannel, ServerAccess, denied, plain_member_perms, resolve_channel,
     resolve_message, resolve_server, timed_out_error, webhook_channel,
@@ -53,6 +54,7 @@ use crate::net_guard::{self, AllowedHost, Http, Policy};
 use crate::outbound::Value;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
+use rchat_settings::features::{IncomingWebhooks, OutgoingWebhooks};
 
 /// Longest webhook name.
 pub const NAME_MAX: usize = 80;
@@ -254,17 +256,17 @@ fn signed(secret: &str, timestamp: i64, body: &[u8]) -> Vec<u8> {
 
 /// Refuses while the instance has incoming webhooks off: the same answer for every caller,
 /// server, webhook and token, before any of them is looked at.
-async fn switched_on(db: &Db) -> Result<(), ApiError> {
-    match crate::api::policy::effective(db, None)
-        .await
-        .incoming_webhooks()
-    {
-        true => Ok(()),
-        false => Err(crate::api::policy::refused(
+fn switched_on(switches: &Switches) -> Result<On<'_, IncomingWebhooks>, ApiError> {
+    switches.part::<IncomingWebhooks>().ok_or_else(|| {
+        crate::api::policy::refused(
             &rchat_settings::items::FEATURE_INCOMING_WEBHOOKS,
             crate::api::access::not_found(),
-        )),
-    }
+        )
+    })
+}
+
+async fn site_switches(db: &Db) -> Switches {
+    Switches::site(&Settings::cached(db).await)
 }
 
 fn unknown() -> ApiError {
@@ -305,7 +307,12 @@ fn hook_row(r: &sqlx::any::AnyRow) -> sqlx::Result<Hook> {
 
 /// The webhook `id` answers to `token`. Unknown ids, deleted webhooks and wrong tokens get the
 /// same 404 after the same work.
-async fn hook_for(db: &Db, id: &str, token: &str) -> Result<Hook, ApiError> {
+async fn hook_for(
+    _on: &On<'_, IncomingWebhooks>,
+    db: &Db,
+    id: &str,
+    token: &str,
+) -> Result<Hook, ApiError> {
     let pepper = pepper(db).await?;
     let given = token_hash(&pepper, token);
     let row = match id.parse::<i64>() {
@@ -613,7 +620,7 @@ pub(crate) async fn create_webhook(
     Path(name): Path<String>,
     Json(req): Json<NewWebhook>,
 ) -> Result<Json<WebhookSecret>, ApiError> {
-    switched_on(&state.db).await?;
+    switched_on(&site_switches(&state.db).await)?;
     let NewWebhook {
         channel_id,
         name: hook_name,
@@ -824,7 +831,7 @@ pub(crate) async fn reset_token(
     Authed(user): Authed,
     Path((name, id)): Path<(String, i64)>,
 ) -> Result<Json<WebhookSecret>, ApiError> {
-    switched_on(&state.db).await?;
+    switched_on(&site_switches(&state.db).await)?;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
     let (hook, _) = managed_hook(db, &access, &user, id).await?;
@@ -1336,19 +1343,21 @@ async fn post(
             mime,
             data,
         }) => {
-            if !settings.asset_uploads {
+            let switches = crate::api::access::switches::Switches::site(&settings);
+            let Some(uploads) = switches.part::<rchat_settings::features::AssetUploads>() else {
                 return Err(ApiError::off_site(
                     StatusCode::FORBIDDEN,
                     "File uploads are turned off on this server",
                     &rchat_settings::items::FEATURE_FILE_UPLOADS,
                 ));
-            }
+            };
             settings.check_profanity(ProfanityTarget::FileNames, &filename)?;
             let charge = upload_charge(db, hook).await?;
             let place = media::sealed::Place::Channel(hook.channel_id);
             let key = media::sealed::place_key(db, place).await?;
             let (id, _) = media::save_within(
                 state,
+                &uploads,
                 &filename,
                 &mime,
                 &data.data,
@@ -1467,8 +1476,9 @@ pub(crate) async fn execute(
     Query(query): Query<ExecuteQuery>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    switched_on(&state.db).await?;
-    let hook = hook_for(&state.db, &id, &token).await?;
+    let switches = site_switches(&state.db).await;
+    let on = switched_on(&switches)?;
+    let hook = hook_for(&on, &state.db, &id, &token).await?;
     paced(&state, &hook)?;
     let (body, file) = read_execute(&state, &hook, req).await?;
     let message = post(&state, &hook, body, file).await?;
@@ -1487,7 +1497,8 @@ pub(crate) async fn webhook_info(
     State(state): State<AppState>,
     Path((id, token)): Path<(String, String)>,
 ) -> Result<Json<WebhookInfo>, ApiError> {
-    switched_on(&state.db).await?;
+    let switches = site_switches(&state.db).await;
+    let on = switched_on(&switches)?;
     let Hook {
         id,
         server: _,
@@ -1497,7 +1508,7 @@ pub(crate) async fn webhook_info(
         avatar_color,
         creator: _,
         creator_mentions: _,
-    } = hook_for(&state.db, &id, &token).await?;
+    } = hook_for(&on, &state.db, &id, &token).await?;
     Ok(Json(WebhookInfo {
         id,
         channel_id,
@@ -1553,8 +1564,9 @@ pub(crate) async fn edit_hook_message(
         embeds: cards,
     } = req;
     let db = &state.db;
-    switched_on(db).await?;
-    let hook = hook_for(db, &id, &token).await?;
+    let switches = site_switches(db).await;
+    let on = switched_on(&switches)?;
+    let hook = hook_for(&on, db, &id, &token).await?;
     paced(&state, &hook)?;
     let mid = own_message(db, &hook, &message_id).await?;
     let settings = Settings::cached(db).await;
@@ -1666,8 +1678,9 @@ pub(crate) async fn delete_hook_message(
     Path((id, token, message_id)): Path<(String, String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let db = &state.db;
-    switched_on(db).await?;
-    let hook = hook_for(db, &id, &token).await?;
+    let switches = site_switches(db).await;
+    let on = switched_on(&switches)?;
+    let hook = hook_for(&on, db, &id, &token).await?;
     paced(&state, &hook)?;
     let mid = own_message(db, &hook, &message_id).await?;
     let root: Option<i64> = sqlx::query("SELECT thread_root_id FROM messages WHERE id = $1")
@@ -3161,7 +3174,10 @@ async fn enqueue(state: &AppState, ev: WsEvent) -> Result<(), ApiError> {
         return Ok(());
     };
     let db = &state.db;
-    if !Settings::cached(db).await.outgoing_webhooks {
+    if Switches::site(&Settings::cached(db).await)
+        .part::<OutgoingWebhooks>()
+        .is_none()
+    {
         return Ok(());
     }
     let rows = sqlx::query(
@@ -3230,18 +3246,31 @@ fn refusal_text(r: net_guard::Refusal) -> &'static str {
     }
 }
 
-/// POSTs `body` to `url` once: the address is checked and pinned for this request, redirects
+struct DeliveryRequest<'a> {
+    url: &'a str,
+    secret: &'a str,
+    event: &'a str,
+    delivery: i64,
+    body: &'a [u8],
+    at: i64,
+}
+
+/// POSTs the delivery once: the address is checked and pinned for this request, redirects
 /// are not followed, and at most `RESPONSE_CAP` bytes of the response are read and dropped,
 /// all within the request timeout.
-pub async fn send(
+async fn send(
+    _on: &On<'_, OutgoingWebhooks>,
     policy: &Policy,
-    url: &str,
-    secret: &str,
-    event: &str,
-    delivery: i64,
-    body: &[u8],
-    at: i64,
+    request: DeliveryRequest<'_>,
 ) -> Attempt {
+    let DeliveryRequest {
+        url,
+        secret,
+        event,
+        delivery,
+        body,
+        at,
+    } = request;
     let started = Instant::now();
     let ms = |s: Instant| s.elapsed().as_millis().min(i64::MAX as u128) as i64;
     let fail = |error: &str, s: Instant| Attempt {
@@ -3498,7 +3527,8 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         record.as_deref(),
         stored,
     );
-    let off = !Settings::cached(db).await.outgoing_webhooks;
+    let switches = Switches::site(&Settings::cached(db).await);
+    let delivering = switches.part::<OutgoingWebhooks>();
     let give_up = async |why: &str| {
         finish(
             state,
@@ -3514,14 +3544,17 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         )
         .await
     };
-    if off || enabled == 0 {
-        give_up(match off {
-            true => "Outgoing webhooks are turned off on this instance",
-            false => "This webhook is off",
-        })
-        .await?;
-        return Ok(false);
-    }
+    let on = match (delivering, enabled) {
+        (Some(on), enabled) if enabled != 0 => on,
+        (delivering, _) => {
+            give_up(match delivering {
+                None => "Outgoing webhooks are turned off on this instance",
+                Some(_) => "This webhook is off",
+            })
+            .await?;
+            return Ok(false);
+        }
+    };
     let secret = match open_or(
         db,
         HOOK_TABLE,
@@ -3576,13 +3609,16 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
             .await?;
     }
     let attempt = send(
+        &on,
         policy,
-        &url,
-        &secret,
-        event,
-        id,
-        body.as_bytes(),
-        state.clock.unix(),
+        DeliveryRequest {
+            url: &url,
+            secret: &secret,
+            event,
+            delivery: id,
+            body: body.as_bytes(),
+            at: state.clock.unix(),
+        },
     )
     .await;
     let tries = attempts + 1;
@@ -5914,13 +5950,16 @@ mod tests {
         };
         let started = tokio::time::Instant::now();
         let attempt = send(
+            &On::fixture(),
             &policy,
-            &format!("http://{host}:{port}/hook"),
-            "whsec_test",
-            "ping",
-            1,
-            b"{}",
-            1,
+            DeliveryRequest {
+                url: &format!("http://{host}:{port}/hook"),
+                secret: "whsec_test",
+                event: "ping",
+                delivery: 1,
+                body: b"{}",
+                at: 1,
+            },
         )
         .await;
         assert_eq!(attempt.error.as_deref(), Some("timed out"));

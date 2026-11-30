@@ -12,6 +12,7 @@ use tokio::sync::Semaphore;
 use url::Url;
 use utoipa::IntoParams;
 
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{Proof, resolve_message};
 use crate::api::{ApiError, ApiErrorBody, Authed, Embed, OkResp, PreviewKind, Settings, ok};
 use crate::db::{Db, now};
@@ -20,6 +21,7 @@ use crate::limits::Limits;
 use crate::net_guard::Policy;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
+use rchat_settings::features::AssetPreviews;
 
 const MAX_BODY: usize = 1024 * 1024;
 const CACHE_TTL: i64 = 86400;
@@ -484,7 +486,12 @@ fn note_failure(url: &str, now: Instant) {
     }
 }
 
-async fn resolve(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Option<Embed>> {
+async fn resolve(
+    _previews: &On<'_, AssetPreviews>,
+    db: &Db,
+    url: &str,
+    policy: &Policy,
+) -> anyhow::Result<Option<Embed>> {
     let lock = match IN_FLIGHT.lock() {
         Ok(mut map) => map.entry(url.to_string()).or_default().clone(),
         Err(_) => Arc::default(),
@@ -744,9 +751,10 @@ pub(crate) fn proxied_image(message_id: i64, ord: i64, source: &str) -> String {
 }
 
 async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
-    if !Settings::cached(&state.db).await.asset_previews {
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let Some(previews) = switches.part::<AssetPreviews>() else {
         return;
-    }
+    };
     let UnfurlJob {
         server,
         channel_id,
@@ -763,7 +771,7 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
         if own_origin(&state.instance, url) || secret_path(url) {
             continue;
         }
-        match resolve(&state.db, url, policy).await {
+        match resolve(&previews, &state.db, url, policy).await {
             Ok(Some(mut embed)) => {
                 embed.ord = embeds.len() as i64;
                 embeds.push(embed);

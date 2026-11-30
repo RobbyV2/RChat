@@ -1188,7 +1188,14 @@ async fn a_voice_snapshot_with_many_muted_seats_fits_a_small_outbox() {
             let conn = state.hub.next_conn();
             state
                 .hub
-                .voice_join_with(&format!("u{n}x{seat}"), conn, ("rchat", cid), 0, muted)
+                .voice_join_with(
+                    &crate::api::access::switches::On::fixture(),
+                    &format!("u{n}x{seat}"),
+                    conn,
+                    ("rchat", cid),
+                    0,
+                    muted,
+                )
                 .await
                 .expect("seat");
         }

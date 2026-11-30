@@ -2651,17 +2651,20 @@ pub(crate) async fn search_servers(
     Query(sq): Query<ServerSearchQuery>,
 ) -> Result<Json<Vec<ServerMatch>>, ApiError> {
     let db = &state.read();
-    if !crate::api::policy::effective(db, viewer.as_ref())
-        .await
-        .server_search()
-    {
-        return Err(crate::api::policy::refused(
-            &rchat_settings::items::SERVER_SEARCH,
-            crate::api::access::not_found(),
-        ));
-    }
+    let switches = super::access::switches::Switches::site(&Settings::cached(db).await);
+    let on = switches.server_search()?;
     require_guest_ok(db, viewer.as_ref()).await?;
     lookup::take(&state, LookupClass::Search, viewer.as_ref())?;
+    find_servers(&on, &state, viewer.as_ref(), sq).await
+}
+
+async fn find_servers(
+    _on: &super::access::switches::On<'_, rchat_settings::features::ServerSearch>,
+    state: &AppState,
+    viewer: Option<&User>,
+    sq: ServerSearchQuery,
+) -> Result<Json<Vec<ServerMatch>>, ApiError> {
+    let db = &state.read();
     let q = sq.q.as_deref().unwrap_or("").trim().to_lowercase();
     if q.is_empty() {
         return Ok(Json(Vec::new()));
@@ -2675,7 +2678,7 @@ pub(crate) async fn search_servers(
         .replica(async |db| {
             Ok(sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(like_pattern(&q, fuzzy))
-                .bind(viewer.as_ref().map(|u| u.username.clone()))
+                .bind(viewer.map(|u| &u.username))
                 .fetch_all(db)
                 .await?)
         })

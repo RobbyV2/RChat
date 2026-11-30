@@ -6,7 +6,7 @@ use super::limits::{Caps, Class, allowed};
 use super::query::visible;
 use super::snapshot::Snapshot;
 use super::text::{self, BLANK_DETAIL, Text};
-use super::{Audience, ModAction, MutedReporter, Placed, ReportKind, Status};
+use super::{Audience, Destination, ModAction, MutedReporter, Placed, ReportKind, Status};
 use crate::api::access::ReportScope;
 use crate::api::audit::{
     self, Action, ChannelRef, Details, Entry, Target, TargetKind, like_escape,
@@ -22,7 +22,7 @@ const FORGET_BATCH: i64 = 200;
 
 /// A report about to be stored.
 pub(super) struct NewReport<'a> {
-    pub kind: ReportKind,
+    pub dest: Destination<'a>,
     pub placed: &'a Placed,
     pub reporter: &'a str,
     pub form: &'a str,
@@ -72,7 +72,7 @@ pub(super) async fn insert(
     t: i64,
 ) -> Result<Option<i64>, ApiError> {
     let NewReport {
-        kind,
+        dest,
         placed,
         reporter,
         form,
@@ -83,6 +83,7 @@ pub(super) async fn insert(
         note,
         answers,
     } = report;
+    let kind = dest.kind();
     let server = placed.server.as_ref().map(|(name, _)| name.as_str());
     let mut tx = db.begin().await?;
     sqlx::query("INSERT INTO report_pace(reporter, kind, last_at) VALUES($1, $2, $3) ON CONFLICT(reporter, kind) DO UPDATE SET last_at = excluded.last_at")
@@ -464,6 +465,7 @@ pub(super) async fn note(
 /// content, the reason, the reporter and their note and answers. `false` when it was passed
 /// on before: there is never a second copy.
 pub(super) async fn escalate(
+    _on: &super::On<'_, super::InstanceReports>,
     db: &Db,
     scope: &ReportScope,
     actor: &str,

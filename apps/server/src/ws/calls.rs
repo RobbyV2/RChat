@@ -11,12 +11,15 @@ use super::p2p::{CALLING_TOO_OFTEN, RECONNECTING, TOO_FAST};
 use super::protocol::{ClientMsg, Refused};
 use super::{CallKind, SIGNAL_MAX};
 
+use crate::api::Settings;
 use crate::api::access::perms::held;
+use crate::api::access::switches::On;
 use crate::api::access::{ws_dm_users, ws_voice_channel, ws_voice_rights, ws_voice_silenced};
 use crate::api::messages::load_broadcast;
 use crate::db::{ChannelKind, touch_interaction};
 use crate::hub::{Audio, CallEnd, VOICE_EVERY};
 use crate::state::AppState;
+use rchat_settings::features::{Calls, P2pFeature};
 
 /// The refusal of a voice join without Connect in the channel.
 pub(crate) const NO_CONNECT: &str = "You can't join this voice channel";
@@ -133,23 +136,50 @@ const CALLS_ENDED: &str = "Calls were turned off";
 pub(crate) const CALLS_OFF: &str = "Calls are turned off on this site";
 pub(crate) const P2P_OFF: &str = "P2P is turned off on this site";
 
-/// Whether the instance lets calls of `kind` run: voice channels and calls through the instance
-/// follow `calls`, P2P calls follow `p2p`. The refusal names the switch. A site admin follows
-/// the same rule as everyone.
-pub(super) async fn switched_on(state: &AppState, kind: CallKind) -> Result<(), Refused> {
-    let allowed = crate::api::policy::effective(&state.db, None).await;
-    match kind {
-        CallKind::Rtc if !allowed.calls() => Err(crate::api::policy::refused(
+pub(crate) enum CallRight<'a> {
+    Rtc(On<'a, Calls>),
+    P2p(On<'a, P2pFeature>),
+}
+
+impl CallRight<'_> {
+    pub(crate) fn kind(&self) -> CallKind {
+        match self {
+            Self::Rtc(_on) => CallKind::Rtc,
+            Self::P2p(_on) => CallKind::P2p,
+        }
+    }
+}
+
+#[cfg(test)]
+impl CallRight<'static> {
+    pub(crate) fn fixture(kind: CallKind) -> Self {
+        match kind {
+            CallKind::Rtc => Self::Rtc(On::fixture()),
+            CallKind::P2p => Self::P2p(On::fixture()),
+        }
+    }
+}
+
+pub(super) fn voice_on(settings: &Settings) -> Result<On<'_, Calls>, Refused> {
+    On::at_site(settings).ok_or_else(|| {
+        crate::api::policy::refused(
             &rchat_settings::items::FEATURE_CALLS,
             crate::api::ApiError::perm(CALLS_OFF, "member"),
         )
-        .into()),
-        CallKind::P2p if !allowed.p2p() => Err(crate::api::policy::refused(
-            crate::api::features::Feature::P2p.item(),
-            crate::api::ApiError::perm(P2P_OFF, "member"),
-        )
-        .into()),
-        CallKind::Rtc | CallKind::P2p => Ok(()),
+        .into()
+    })
+}
+
+fn switched_on(settings: &Settings, kind: CallKind) -> Result<CallRight<'_>, Refused> {
+    match kind {
+        CallKind::Rtc => voice_on(settings).map(CallRight::Rtc),
+        CallKind::P2p => On::at_site(settings).map(CallRight::P2p).ok_or_else(|| {
+            crate::api::policy::refused(
+                crate::api::features::Feature::P2p.item(),
+                crate::api::ApiError::perm(P2P_OFF, "member"),
+            )
+            .into()
+        }),
     }
 }
 
@@ -179,8 +209,8 @@ pub(crate) async fn end_switched_off(state: &AppState) {
 /// A call of `kind` just started or grew: when its switch went off meanwhile, it ends with the
 /// rest and the caller gets the refusal.
 pub(super) async fn still_on(state: &AppState, kind: CallKind) -> Result<(), Refused> {
-    match switched_on(state, kind).await {
-        Ok(()) => Ok(()),
+    match switched_on(&Settings::cached(&state.db).await, kind) {
+        Ok(_) => Ok(()),
         Err(refusal) => {
             end_switched_off(state).await;
             Err(Refused::AfterJoin(Box::new(refusal)))
@@ -200,7 +230,8 @@ pub(super) async fn voice_msg(
             muted,
             deafened,
         } => {
-            switched_on(state, CallKind::Rtc).await?;
+            let settings = Settings::cached(&state.db).await;
+            let on = voice_on(&settings)?;
             let channel =
                 ws_voice_channel(&crate::ws::LAYER, &state.read(), user, channel_id).await?;
             if channel.kind() != ChannelKind::Voice {
@@ -221,6 +252,7 @@ pub(super) async fn voice_msg(
             let ends = state
                 .hub
                 .voice_join_with(
+                    &on,
                     user,
                     conn,
                     (&server, channel_id),
@@ -267,7 +299,8 @@ pub(super) async fn voice_msg(
                 true => CallKind::P2p,
                 false => CallKind::Rtc,
             };
-            switched_on(state, kind).await?;
+            let settings = Settings::cached(&state.db).await;
+            let on = switched_on(&settings, kind)?;
             let peer_id = call_peer_id(peer_id)?;
             let relays = match p2p {
                 true => crate::p2p::relay_hosts(relays)?,
@@ -299,7 +332,7 @@ pub(super) async fn voice_msg(
                     conn,
                     dm_id,
                     dm_users.clone(),
-                    (kind, video),
+                    (&on, video),
                     log_id,
                     (peer_id, relays),
                 )
@@ -332,9 +365,10 @@ pub(super) async fn voice_msg(
                 .await?
                 .ok_or_else(|| "No incoming call".to_string())?;
             let ringing = state.hub.call_kind(dm_id);
-            if let Some(kind) = ringing {
-                switched_on(state, kind).await?;
-            }
+            let settings = Settings::cached(&state.db).await;
+            let on = ringing
+                .map(|kind| switched_on(&settings, kind))
+                .transpose()?;
             let relays = match ringing {
                 Some(CallKind::P2p) => crate::p2p::relay_hosts(relays)?,
                 Some(CallKind::Rtc) | None => Vec::new(),
@@ -344,15 +378,13 @@ pub(super) async fn voice_msg(
                 false => &a,
             };
             crate::api::blocks::check_dm(&state.db, user, other).await?;
+            let on = on.ok_or_else(|| "No incoming call".to_string())?;
             let (log_id, dm_users) = state
                 .hub
-                .call_accept_from(user, conn, dm_id, (peer_id, relays))
+                .call_accept_from(&on, user, conn, dm_id, (peer_id, relays))
                 .await?;
             answer_call_log(state, dm_users, log_id).await;
-            match ringing {
-                Some(kind) => still_on(state, kind).await,
-                None => Ok(()),
-            }
+            still_on(state, on.kind()).await
         }
         ClientMsg::CallDecline { dm_id } => {
             let end = state.hub.call_end(user, dm_id).await?;

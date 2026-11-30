@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::CallKind;
 use super::access::Access;
-use super::calls::{finalize_call_log, relay_signal, still_on, switched_on};
+use super::calls::{finalize_call_log, relay_signal, still_on, voice_on};
 use super::protocol::{ClientMsg, Refused};
 
 use crate::api::access::{ws_channel_now, ws_guest_voice_channel};
@@ -50,16 +50,17 @@ pub(super) async fn guest_voice(
             muted,
             deafened,
         } => {
-            switched_on(state, CallKind::Rtc).await?;
+            let settings = crate::api::Settings::cached(&state.db).await;
+            let on = voice_on(&settings)?;
             let server = admit(state, access, channel_id).await?;
             let ends = state
                 .hub
                 .guest_join_with(
-                    name,
+                    &on,
+                    (name, access.addr),
                     conn,
                     (&server, channel_id),
                     state.limits.voice_room_max,
-                    access.addr,
                     Audio { muted, deafened },
                 )
                 .await?;
@@ -96,7 +97,7 @@ pub(super) async fn guest_voice(
                 state.hub.evict_voice(name, channel_id);
                 return Err(e);
             }
-            switched_on(state, CallKind::Rtc).await?;
+            voice_on(&crate::api::Settings::cached(&state.db).await)?;
             relay_signal(state, name, to, Some(channel_id), None, payload).await
         }
         ClientMsg::RtcSignal {

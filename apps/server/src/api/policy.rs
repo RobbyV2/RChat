@@ -532,12 +532,18 @@ impl Effective<'_> {
 
     /// Whether servers may be readable by people who aren't members.
     pub fn public_reading(&self) -> bool {
-        self.settings.public_reading
+        super::access::switches::On::<rchat_settings::features::PublicReading>::at_site(
+            &self.settings,
+        )
+        .is_some()
     }
 
     /// Whether the user may search servers.
     pub fn server_search(&self) -> bool {
-        self.settings.server_search
+        super::access::switches::On::<rchat_settings::features::ServerSearch>::at_site(
+            &self.settings,
+        )
+        .is_some()
     }
 
     /// Who the user may start a direct conversation with.
@@ -548,22 +554,30 @@ impl Effective<'_> {
     /// Whether the user may join voice channels and start or accept DM calls that run through
     /// the instance.
     pub fn calls(&self) -> bool {
-        self.settings.calls
+        super::access::switches::On::<rchat_settings::features::Calls>::at_site(&self.settings)
+            .is_some()
     }
 
     /// Whether incoming webhooks may be created and may post.
     pub fn incoming_webhooks(&self) -> bool {
-        self.settings.incoming_webhooks
+        super::access::switches::On::<rchat_settings::features::IncomingWebhooks>::at_site(
+            &self.settings,
+        )
+        .is_some()
     }
 
     /// Whether the user may use peer-to-peer features, P2P calls included.
     pub fn p2p(&self) -> bool {
-        self.settings.p2p
+        super::access::switches::On::<rchat_settings::features::P2pFeature>::at_site(&self.settings)
+            .is_some()
     }
 
     /// Whether the user may send new friend requests.
     pub fn friend_requests(&self) -> bool {
-        self.settings.friend_requests
+        super::access::switches::On::<rchat_settings::features::FriendRequests>::at_site(
+            &self.settings,
+        )
+        .is_some()
     }
 
     /// Whether the user may create a server with `POST /api/v1/servers`. A site admin follows

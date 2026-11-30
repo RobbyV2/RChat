@@ -347,7 +347,8 @@ async fn p2p_calls_carry_the_relays_each_side_declared() {
             .collect()
     };
     let (alice, bob) = (hub.next_conn(), hub.next_conn());
-    let p2p = (CallKind::P2p, false);
+    let on = CallRight::fixture(CallKind::P2p);
+    let p2p = (&on, false);
     hub.call_start_from(
         "alice",
         alice,
@@ -359,9 +360,15 @@ async fn p2p_calls_carry_the_relays_each_side_declared() {
     )
     .await
     .unwrap();
-    hub.call_accept_from("bob", bob, 9, (Some(s("pb")), vec![s("turn.b.example")]))
-        .await
-        .unwrap();
+    hub.call_accept_from(
+        &on,
+        "bob",
+        bob,
+        9,
+        (Some(s("pb")), vec![s("turn.b.example")]),
+    )
+    .await
+    .unwrap();
     let evs = relays_of(drain(&mut rx));
     assert_eq!(
         evs[0],
@@ -407,7 +414,7 @@ async fn p2p_calls_carry_the_relays_each_side_declared() {
         alice,
         9,
         dm_users(),
-        (CallKind::Rtc, false),
+        (&CallRight::fixture(CallKind::Rtc), false),
         72,
         (None, vec![s("turn.a.example")]),
     )
@@ -599,9 +606,16 @@ async fn voice_audio_reaches_every_instance() {
         muted: true,
         deafened: false,
     };
-    b.voice_join_with("amy", conn, ("club", 5), 0, muted)
-        .await
-        .expect("in");
+    b.voice_join_with(
+        &crate::api::access::switches::On::fixture(),
+        "amy",
+        conn,
+        ("club", 5),
+        0,
+        muted,
+    )
+    .await
+    .expect("in");
     a.flush().await;
     let seats = |hub: &Hub| {
         hub.voice_snapshot()

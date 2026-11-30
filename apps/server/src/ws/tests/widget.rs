@@ -389,12 +389,26 @@ async fn a_frame_hears_audio_only_in_the_call_of_its_channel() {
     };
     state
         .hub
-        .voice_join_with("alice", alice, ("rchat", room), 0, muted)
+        .voice_join_with(
+            &crate::api::access::switches::On::fixture(),
+            "alice",
+            alice,
+            ("rchat", room),
+            0,
+            muted,
+        )
         .await
         .expect("alice joins");
     state
         .hub
-        .voice_join_with("carol", carol, ("rchat", other), 0, muted)
+        .voice_join_with(
+            &crate::api::access::switches::On::fixture(),
+            "carol",
+            carol,
+            ("rchat", other),
+            0,
+            muted,
+        )
         .await
         .expect("carol joins");
     assert!(

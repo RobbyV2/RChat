@@ -1,3 +1,5 @@
+use super::access::switches::{On, Switches};
+use rchat_settings::features::P2pFeature;
 use std::net::{IpAddr, SocketAddr};
 
 use axum::extract::{ConnectInfo, FromRequestParts, State};
@@ -332,15 +334,10 @@ pub(crate) async fn p2p_binding(
         cr,
         chain,
     } = req;
-    if !crate::api::policy::effective(&state.db, Some(&user))
-        .await
-        .p2p()
-    {
-        return Err(crate::api::policy::refused(
-            crate::api::features::Feature::P2p.item(),
-            not_found(),
-        ));
-    }
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let on = switches.part::<P2pFeature>().ok_or_else(|| {
+        crate::api::policy::refused(crate::api::features::Feature::P2p.item(), not_found())
+    })?;
     rare::take(&state, Rare::P2pBinding, Some(&user))?;
     if user.username.contains('@') {
         return Err(ApiError::conflict(
@@ -377,23 +374,42 @@ pub(crate) async fn p2p_binding(
         }
     };
     let claims = BindingClaims {
-        iss: iss.clone(),
-        sub: sub.clone(),
-        aud: BINDING_AUD.to_string(),
-        ik: ik.clone(),
-        iat,
-        exp: iat + BINDING_TTL_SECS,
-        head: head.clone(),
-    };
-    let token = state.instance.keys.sign(&claims)?;
-    Ok(Json(Binding {
-        token,
         iss,
         sub,
+        aud: BINDING_AUD.to_string(),
         ik,
-        expires_at: claims.exp,
+        iat,
+        exp: iat + BINDING_TTL_SECS,
         head,
-    }))
+    };
+    Binding::sign(&on, &state.instance.keys, claims).map(Json)
+}
+
+impl Binding {
+    fn sign(
+        _on: &On<'_, P2pFeature>,
+        keys: &crate::identity::Keyring,
+        claims: BindingClaims,
+    ) -> Result<Binding, ApiError> {
+        let token = keys.sign(&claims)?;
+        let BindingClaims {
+            iss,
+            sub,
+            aud: _,
+            ik,
+            iat: _,
+            exp,
+            head,
+        } = claims;
+        Ok(Binding {
+            token,
+            iss,
+            sub,
+            ik,
+            expires_at: exp,
+            head,
+        })
+    }
 }
 
 /// The account and host of a P2P binding this instance signed, while it lasts: the `sub` of a

@@ -1,3 +1,6 @@
+use crate::api::access::switches::On;
+use crate::ws::calls::CallRight;
+use rchat_settings::features::Calls;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -832,6 +835,7 @@ impl Hub {
         !matches!(self.ask(Op::Broadcast { event: ev }).await, Outcome::Lost)
     }
 
+    #[cfg(test)]
     pub async fn voice_join(
         &self,
         user: &str,
@@ -844,6 +848,7 @@ impl Hub {
             .unwrap_or_default()
     }
 
+    #[cfg(test)]
     pub async fn voice_join_capped(
         &self,
         user: &str,
@@ -864,8 +869,9 @@ impl Hub {
     }
 
     /// `voice_join_capped`, with what the user says about their own `audio` from the start.
-    pub async fn voice_join_with(
+    pub(crate) async fn voice_join_with(
         &self,
+        _on: &On<'_, Calls>,
         user: &str,
         conn: u64,
         (server, channel_id): (&str, i64),
@@ -878,6 +884,7 @@ impl Hub {
 
     /// `voice_join_capped` for the guest connection named `name`, from `addr`: refused while
     /// staff keep that name or address out of the server's voice.
+    #[cfg(test)]
     pub async fn guest_voice_join(
         &self,
         name: &str,
@@ -888,24 +895,24 @@ impl Hub {
         addr: Option<IpAddr>,
     ) -> Result<Vec<CallEnd>, String> {
         self.guest_join_with(
-            name,
+            &On::fixture(),
+            (name, addr),
             conn,
             (server, channel_id),
             cap,
-            addr,
             Audio::default(),
         )
         .await
     }
 
     /// `guest_voice_join`, with what the guest says about its own `audio` from the start.
-    pub async fn guest_join_with(
+    pub(crate) async fn guest_join_with(
         &self,
-        name: &str,
+        _on: &On<'_, Calls>,
+        (name, addr): (&str, Option<IpAddr>),
         conn: u64,
         (server, channel_id): (&str, i64),
         cap: usize,
-        addr: Option<IpAddr>,
         audio: Audio,
     ) -> Result<Vec<CallEnd>, String> {
         let addr = addr.map(|a| crate::api::budget::group(a).to_string());
@@ -978,19 +985,27 @@ impl Hub {
         peer_id: Option<String>,
     ) -> Result<(), String> {
         let side = (peer_id, Vec::new());
-        self.call_start_from(user, conn, dm_id, dm_users, (kind, video), log_id, side)
-            .await
+        self.call_start_from(
+            user,
+            conn,
+            dm_id,
+            dm_users,
+            (&CallRight::fixture(kind), video),
+            log_id,
+            side,
+        )
+        .await
     }
 
     // `side` is the caller's tab peer id and the relay hosts it declared.
     #[allow(clippy::too_many_arguments)]
-    pub async fn call_start_from(
+    pub(crate) async fn call_start_from(
         &self,
         user: &str,
         conn: u64,
         dm_id: i64,
         dm_users: Vec<String>,
-        (kind, video): (CallKind, bool),
+        (on, video): (&CallRight<'_>, bool),
         log_id: i64,
         (peer_id, relays): (Option<String>, Vec<String>),
     ) -> Result<(), String> {
@@ -999,7 +1014,7 @@ impl Hub {
             conn,
             dm_id,
             dm_users,
-            kind,
+            kind: on.kind(),
             video,
             log_id,
             call_id: crate::identity::random_id(),
@@ -1020,18 +1035,29 @@ impl Hub {
         dm_id: i64,
         peer_id: Option<String>,
     ) -> Result<(i64, Vec<String>), String> {
-        self.call_accept_from(user, conn, dm_id, (peer_id, Vec::new()))
-            .await
+        let kind = self
+            .call_kind(dm_id)
+            .ok_or_else(|| "No incoming call".to_string())?;
+        self.call_accept_from(
+            &CallRight::fixture(kind),
+            user,
+            conn,
+            dm_id,
+            (peer_id, Vec::new()),
+        )
+        .await
     }
 
-    pub async fn call_accept_from(
+    pub(crate) async fn call_accept_from(
         &self,
+        on: &CallRight<'_>,
         user: &str,
         conn: u64,
         dm_id: i64,
         (peer_id, relays): (Option<String>, Vec<String>),
     ) -> Result<(i64, Vec<String>), String> {
         let op = Op::CallAccept {
+            kind: Some(on.kind()),
             user: user.to_string(),
             conn,
             dm_id,

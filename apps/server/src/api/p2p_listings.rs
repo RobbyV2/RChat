@@ -265,17 +265,18 @@ pub(crate) async fn search_listings(
 ) -> Result<Json<Vec<P2pMatch>>, ApiError> {
     let db = &state.read();
     listings_on(db).await?;
-    if !crate::api::policy::effective(db, Some(&user))
-        .await
-        .server_search()
-    {
-        return Err(crate::api::policy::refused(
-            &rchat_settings::items::SERVER_SEARCH,
-            not_found(),
-        ));
-    }
+    let switches = super::access::switches::Switches::site(&Settings::cached(db).await);
+    let on = switches.server_search()?;
     crate::api::lookup::take(&state, crate::api::lookup::LookupClass::Search, Some(&user))?;
-    let q = q.unwrap_or_default().trim().to_lowercase();
+    find_listings(&on, db, q.as_deref().unwrap_or_default()).await
+}
+
+async fn find_listings(
+    _on: &super::access::switches::On<'_, rchat_settings::features::ServerSearch>,
+    db: &Db,
+    q: &str,
+) -> Result<Json<Vec<P2pMatch>>, ApiError> {
+    let q = q.trim().to_lowercase();
     if q.is_empty() || q.chars().count() > listing::NAME_MAX {
         return Ok(Json(Vec::new()));
     }

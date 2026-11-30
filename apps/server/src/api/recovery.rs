@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::api::access::not_found;
+use crate::api::access::switches::{On, Switches};
 use crate::api::auth::{
     AuthResp, PICK_WORDS, Secret, hash_password, in_word_set, me_payload, new_token, secret_from,
     throttle_attempt,
@@ -19,6 +20,7 @@ use crate::api::{ApiError, ApiErrorBody, NAME_MAX, Settings, check_len, unauthor
 use crate::db::{User, secret_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
+use rchat_settings::features::BackupPhrase;
 
 /// The account a recovery challenge is for.
 #[derive(Deserialize, ToSchema)]
@@ -288,6 +290,25 @@ pub(crate) async fn status(AuthedSession(session): AuthedSession) -> Json<Recove
 /// Setting and removing the backup phrase are rare requests of one kind: at most
 /// `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account by
 /// default. Successful changes count toward the limit. After the limit every try
+/// Stores `key` as the recovery key of `username`, set at `t`. The rows changed.
+async fn store_phrase(
+    _phrases: &On<'_, BackupPhrase>,
+    conn: &mut sqlx::AnyConnection,
+    username: &str,
+    key: &str,
+    t: i64,
+) -> sqlx::Result<u64> {
+    Ok(
+        sqlx::query("UPDATE users SET recovery_pub = $1, recovery_set_at = $2 WHERE username = $3")
+            .bind(key)
+            .bind(t)
+            .bind(username)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected(),
+    )
+}
+
 /// is refused.
 #[utoipa::path(put, path = "/api/v1/me/recovery", tag = "Account", request_body = RecoverySet, responses((status = 200, description = "The new phrase is set. Every other session of the account is revoked and its live connections close", body = RecoveryStatus), (status = 400, description = "`key must be a base64url Ed25519 public key`, or not exactly one way to confirm in `reauth`. Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "Missing, unknown or just revoked bearer token (`Unauthorized`), `Wrong password`, `Wrong backup phrase` (no phrase set, a used, expired or foreign nonce, or a wrong signature), or `Confirm with your password` (`fresh_session`)", body = ApiErrorBody), (status = 404, description = "`Not found`: the `backup_phrase` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Less than 3 seconds since this session's last try (JSON `Wait 3 seconds between attempts`), or too many requests in the strict or general bucket", body = ApiErrorBody), (status = 503, description = "The token could not be checked (the database is unavailable). The session is not ended; retry later", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn set_phrase(
@@ -305,9 +326,8 @@ pub(crate) async fn set_phrase_at(
     t: i64,
 ) -> Result<Json<RecoveryStatus>, ApiError> {
     let RecoverySet { key, reauth } = req;
-    if !Settings::cached(&state.db).await.backup_phrase {
-        return Err(not_found());
-    }
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let phrases = switches.part::<BackupPhrase>().ok_or_else(not_found)?;
     if crate::identity::p2p_key(&key).is_none() {
         return Err(ApiError::invalid(BAD_KEY, "key"));
     }
@@ -322,14 +342,7 @@ pub(crate) async fn set_phrase_at(
         created_at: _,
     } = session;
     let mut tx = state.db.begin().await?;
-    let stored =
-        sqlx::query("UPDATE users SET recovery_pub = $1, recovery_set_at = $2 WHERE username = $3")
-            .bind(&key)
-            .bind(t)
-            .bind(&user.username)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let stored = store_phrase(&phrases, &mut tx, &user.username, &key, t).await?;
     if stored != 1 || !holds(&mut tx, &user.username, &token).await? {
         return Err(unauthorized());
     }

@@ -79,6 +79,7 @@ async fn upload(state: &AppState, place: Option<Place>, name: &str, data: &[u8])
     let charge = Charge::own("alice");
     save_within(
         state,
+        &crate::api::access::switches::On::fixture(),
         name,
         "image/png",
         data,

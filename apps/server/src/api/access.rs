@@ -37,6 +37,7 @@ mod rules;
 pub mod subjects;
 #[cfg(test)]
 pub(crate) mod subjects_walk;
+pub mod switches;
 
 use overwrite_sql::{denied_to_some_sql, everyone_stage_sql, overwrite_sql, private_sql};
 use perms::{
@@ -2095,7 +2096,7 @@ impl ResolvedChannel {
     /// post, for a guest, while the site's guest chat switch is on.
     pub fn guest_send(
         &self,
-        _: &crate::api::guest_switch::GuestSwitch<crate::api::guest_switch::Chat>,
+        _: &switches::On<'_, rchat_settings::features::GuestChat>,
     ) -> Result<GuestSend<'_>, ApiError> {
         match self.guest_takes_part(ChannelKind::Text) {
             true => Ok(GuestSend { channel: self }),
@@ -2106,7 +2107,7 @@ impl ResolvedChannel {
     /// A guest's seat in this voice channel, under the same rule for voice.
     pub fn guest_seat(
         &self,
-        _: &crate::api::guest_switch::GuestSwitch<crate::api::guest_switch::Voice>,
+        _: &switches::On<'_, rchat_settings::features::GuestVoice>,
     ) -> Result<GuestSeat<'_>, ApiError> {
         match self.guest_takes_part(ChannelKind::Voice) {
             true => Ok(GuestSeat { channel: self }),

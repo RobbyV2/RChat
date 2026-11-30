@@ -126,6 +126,7 @@ async fn file(state: &AppState) -> String {
     let data: Vec<u8> = (0..70_000u32).map(|i| (i % 239) as u8).collect();
     save_within(
         state,
+        &crate::api::access::switches::On::fixture(),
         "kept.bin",
         "application/octet-stream",
         &data,

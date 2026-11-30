@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::api::access::switches::{On, Switches};
 use crate::api::blocks::{is_blocked, prefix_pattern};
 use crate::api::pings::{Ping, PingKind};
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, OkResp, Paged, UserRef, cursor_int, decode_cursor,
+    ApiError, ApiErrorBody, Authed, OkResp, Paged, Settings, UserRef, cursor_int, decode_cursor,
     encode_cursor, ok,
 };
 use crate::db::{AvatarKind, Db, User, get_user};
@@ -20,6 +21,7 @@ use crate::limits::bucket::{Keyed, Policy};
 use crate::limits::shared::Rate;
 use crate::state::AppState;
 use crate::ws::WsEvent;
+use rchat_settings::features::FriendRequests;
 
 /// Most pending friend requests one account can have sent.
 pub const OUTGOING_MAX: i64 = 100;
@@ -851,10 +853,9 @@ pub(crate) async fn send_request(
 ) -> Result<Json<RequestOutcome>, ApiError> {
     let FriendReq { username } = req;
     let target = target_name(&username);
-    let on = crate::api::policy::effective(&state.db, Some(&user))
-        .await
-        .friend_requests();
-    if !on && !requested(&state.db, &target, &user.username).await? {
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let on = switches.part::<FriendRequests>();
+    if on.is_none() && !requested(&state.db, &target, &user.username).await? {
         return Err(crate::api::policy::refused(
             &rchat_settings::items::FEATURE_FRIEND_REQUESTS,
             refused(),
@@ -892,7 +893,7 @@ pub(crate) async fn send_request(
     if are_friends(&state.db, &user.username, &other.username).await? {
         return outcome(RequestStatus::Friends);
     }
-    if !on {
+    let Some(on) = on else {
         return match befriend(&state, &user, &other).await {
             Ok(_) => outcome(RequestStatus::Accepted),
             Err(e) if e.status() == StatusCode::NOT_FOUND => Err(crate::api::policy::refused(
@@ -901,22 +902,19 @@ pub(crate) async fn send_request(
             )),
             Err(e) => Err(e),
         };
-    }
+    };
     let t = state.clock.unix();
     let mut tx = state.db.begin().await?;
     lock_users(&mut tx, &state.db, &[&user.username, &other.username]).await?;
-    let added = sqlx::query(
-        "INSERT INTO friend_requests(sender, recipient, created_at) SELECT $1, $2, $3 WHERE (SELECT COUNT(*) FROM friend_requests WHERE sender = $1) < $4 AND (SELECT COUNT(*) FROM friend_requests WHERE recipient = $2) < $5 AND NOT EXISTS(SELECT 1 FROM friend_requests WHERE sender = $2 AND recipient = $1) AND NOT EXISTS(SELECT 1 FROM friends WHERE username = $1 AND friend = $2) AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker = $1 AND blocked = $2) OR (blocker = $2 AND blocked = $1)) AND (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'everyone' OR (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'servers' AND EXISTS(SELECT 1 FROM members x JOIN members y ON y.server = x.server WHERE x.username = $1 AND y.username = $2))) ON CONFLICT(sender, recipient) DO NOTHING",
+    let added = add_request(
+        &on,
+        &mut tx,
+        &user.username,
+        &other.username,
+        t,
+        state.limits.friend_requests_in_max,
     )
-    .bind(&user.username)
-    .bind(&other.username)
-    .bind(t)
-    .bind(OUTGOING_MAX)
-    .bind(state.limits.friend_requests_in_max)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        > 0;
+    .await?;
     tx.commit().await?;
     if !added {
         if requested(&state.db, &other.username, &user.username).await? {
@@ -1406,6 +1404,30 @@ pub(crate) async fn patch_privacy(
         privacy: next,
     });
     Ok(Json(next))
+}
+
+/// Adds `sender`'s friend request to `recipient` unless a cap, a block, the recipient's
+/// privacy or an earlier request or friendship stops it. `false` when it was not added.
+async fn add_request(
+    _on: &On<'_, FriendRequests>,
+    conn: &mut sqlx::AnyConnection,
+    sender: &str,
+    recipient: &str,
+    at: i64,
+    incoming_max: i64,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query(
+        "INSERT INTO friend_requests(sender, recipient, created_at) SELECT $1, $2, $3 WHERE (SELECT COUNT(*) FROM friend_requests WHERE sender = $1) < $4 AND (SELECT COUNT(*) FROM friend_requests WHERE recipient = $2) < $5 AND NOT EXISTS(SELECT 1 FROM friend_requests WHERE sender = $2 AND recipient = $1) AND NOT EXISTS(SELECT 1 FROM friends WHERE username = $1 AND friend = $2) AND NOT EXISTS(SELECT 1 FROM blocks WHERE (blocker = $1 AND blocked = $2) OR (blocker = $2 AND blocked = $1)) AND (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'everyone' OR (COALESCE((SELECT friend_requests FROM privacy WHERE username = $2), 'everyone') = 'servers' AND EXISTS(SELECT 1 FROM members x JOIN members y ON y.server = x.server WHERE x.username = $1 AND y.username = $2))) ON CONFLICT(sender, recipient) DO NOTHING",
+    )
+    .bind(sender)
+    .bind(recipient)
+    .bind(at)
+    .bind(OUTGOING_MAX)
+    .bind(incoming_max)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected()
+        > 0)
 }
 
 #[cfg(test)]

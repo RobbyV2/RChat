@@ -818,6 +818,7 @@ fn indexes_follow_every_op() {
             relays: Vec::new(),
         },
         Op::CallAccept {
+            kind: None,
             user: s("gina"),
             conn: (3 << 32) | 3,
             dm_id: 4,
@@ -998,7 +999,21 @@ fn dm_call_signals_relay_only_while_the_call_is_active() {
         Outcome::Started(Ok(()))
     ));
     assert_eq!(relay(&mut replica), 0);
+    let wrong_kind = Op::CallAccept {
+        kind: Some(CallKind::P2p),
+        user: s("bob"),
+        conn: 2,
+        dm_id: 9,
+        peer_id: None,
+        relays: Vec::new(),
+    };
+    assert!(matches!(
+        replica.apply(2, wrong_kind, T0).outcome,
+        Outcome::Accepted(Err(_))
+    ));
+    assert_eq!(relay(&mut replica), 0);
     let accept = Op::CallAccept {
+        kind: Some(CallKind::Rtc),
         user: s("bob"),
         conn: 2,
         dm_id: 9,

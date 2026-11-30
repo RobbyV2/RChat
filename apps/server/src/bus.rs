@@ -1514,6 +1514,7 @@ mod tests {
         deliver(out.try_recv().unwrap());
         calling.await.unwrap().unwrap();
         let accept = Op::CallAccept {
+            kind: None,
             user: "bob".to_string(),
             conn: bob,
             dm_id: 3,

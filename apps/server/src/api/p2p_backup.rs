@@ -10,6 +10,7 @@ use sqlx::{AnyConnection, Row};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::not_found;
+use crate::api::access::switches::{On, Switches};
 use crate::api::media::{Held, declared_length, read_raw, reading_slot, reserve, send_held};
 use crate::api::rare::{self, Rare};
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check_at};
@@ -18,6 +19,7 @@ use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, ok};
 use crate::crypt::copies::{BACKUPS, Opener, backup_binding};
 use crate::db::{Db, PURGE_BATCH, PURGING_HASH, User};
 use crate::state::AppState;
+use rchat_settings::features::{P2pBackup, P2pFeature};
 
 /// The newest versions of an identity's backup that are always kept.
 pub const BACKUP_LAST: usize = 3;
@@ -638,10 +640,11 @@ pub(crate) async fn put_at(
 ) -> Result<Json<BackupEntry>, PutError> {
     let max = capable(state)?;
     let username = user.username.as_str();
-    let settings = Settings::cached(&state.db).await;
-    if !(settings.p2p_backup && settings.p2p) {
+    let switches = Switches::site(&Settings::cached(&state.db).await);
+    let (Some(backups), Some(p2p)) = (switches.part::<P2pBackup>(), switches.part::<P2pFeature>())
+    else {
         return Err(not_found().into());
-    }
+    };
     check_ik(ik)?;
     let read = state.read();
     let early = latest(&mut *read.acquire().await?, username, ik).await?;
@@ -686,19 +689,16 @@ pub(crate) async fn put_at(
     let sealer = crate::api::seal::copy_sealer_of(&state.db, &mut tx, Source::Site).await?;
     let record = sealer
         .map(|sealer| sealer.seal(BACKUPS, &backup_binding(username, ik, version), &data.data));
-    sqlx::query("INSERT INTO p2p_backups(username, ik, version, size, updated_at, data, data_sealed) VALUES($1, $2, $3, $4, $5, $6, $7)")
-        .bind(username)
-        .bind(ik)
-        .bind(version)
-        .bind(new.size)
-        .bind(t)
-        .bind(match record {
-            Some(_) => &[][..],
-            None => data.data.as_slice(),
-        })
-        .bind(record.as_deref())
-        .execute(&mut *tx)
-        .await?;
+    store_backup(
+        (&backups, &p2p),
+        &mut tx,
+        username,
+        ik,
+        &new,
+        &data.data,
+        record.as_deref(),
+    )
+    .await?;
     for (each, versions) in &stored {
         let keep = next.get(each).map(Vec::as_slice).unwrap_or_default();
         drop_versions(&mut tx, username, each, gone(versions, keep)).await?;
@@ -796,6 +796,33 @@ pub(crate) async fn delete_at(
     }
     tx.commit().await?;
     Ok(ok())
+}
+
+/// Stores version `new` of the backup of `ik`: sealed as `record` when given, else `data` as it
+/// is.
+async fn store_backup(
+    _on: (&On<'_, P2pBackup>, &On<'_, P2pFeature>),
+    conn: &mut AnyConnection,
+    username: &str,
+    ik: &str,
+    new: &Stored,
+    data: &[u8],
+    record: Option<&[u8]>,
+) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO p2p_backups(username, ik, version, size, updated_at, data, data_sealed) VALUES($1, $2, $3, $4, $5, $6, $7)")
+        .bind(username)
+        .bind(ik)
+        .bind(new.version)
+        .bind(new.size)
+        .bind(new.at)
+        .bind(match record {
+            Some(_) => &[][..],
+            None => data,
+        })
+        .bind(record)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]
