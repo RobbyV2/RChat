@@ -192,6 +192,10 @@ export class WidgetConnection {
       if (this.heldDraft && this.heldDraft.channel !== room.channel_id) this.heldDraft = null
       if (this.room?.channel_id !== room.channel_id) this.linkCards = new Map()
       this.room = room
+      this.rtc.setMediaChoices({
+        cameraAllowed: room.video_off !== true,
+        screenAllowed: room.screen_share_off !== true,
+      })
       void this.loadLinkCards(room, confirmed, seq, retryRevision)
       if (!this.token && !room.participate && (this.inVoice || this.joining)) this.release()
       if (reconnect && !this.socket) this.connect()

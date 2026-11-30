@@ -4,6 +4,7 @@
 // turned the feature off and becomes a refusal.
 
 import { loaded } from '../perms'
+import type { MediaSelection } from '../negotiation'
 import { offChannel, offServer, offSite, type Refusal } from '../refusal'
 import { FEATURES, type FeatureKey } from './registry.gen'
 import type { FeatureItem } from './item'
@@ -110,3 +111,9 @@ export const p2pSiteChoices = (own: FeatureChoices | null): FeatureChoices =>
       own !== null && f.p2pSite ? own[f.key] !== false : true,
     ])
   )
+
+// The two independently configurable video sources of a call.
+export const callMediaChoices = (switches: Switches): MediaSelection => ({
+  cameraAllowed: switches.part('video') !== null,
+  screenAllowed: switches.part('screen_share') !== null,
+})

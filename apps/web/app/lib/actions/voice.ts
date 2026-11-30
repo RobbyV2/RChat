@@ -13,6 +13,7 @@ import { displayHost, hostOf, manualRelays, ownTurn } from '../relays'
 import type { RChatState } from '../store_types'
 import type { DmSummary } from '../types'
 import type { Action, ActionCtx } from './types'
+import { hostedSwitches } from '../place/features'
 import { notAName } from '../names'
 
 // Whether a call with the DM's other person can go direct (P2P) now.
@@ -30,7 +31,11 @@ export const hidesIp = (s: RChatState) =>
   relayOnly(s.instance?.ice, s.iceHelpers, s.iceRelay, ownTurn(s.relayPrefs))
 
 const callOf = ({ s, target }: ActionCtx) =>
-  target.kind === 'call' && s.canStartCall(target.dm.id) ? target : null
+  target.kind === 'call' &&
+  s.canStartCall(target.dm.id) &&
+  (!target.video || hostedSwitches(s, null).part('video'))
+    ? target
+    : null
 
 const routeOf = (ctx: ActionCtx): CallRoute | null => {
   const at = callOf(ctx)

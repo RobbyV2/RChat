@@ -3,6 +3,8 @@ import type { AccountSession } from '../client/session'
 
 import type { CallRoute } from '../call_choice'
 import { accountPrompt } from '../features'
+import { callMediaChoices } from '../features/switches'
+import { hostedSwitches, offHere } from '../place/features'
 import { guestVoiceOff, voiceSelf } from '../guest_voice'
 
 import { JoinTracker } from '../negotiation'
@@ -415,7 +417,14 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     const claim = client.calls.current()
     if (claim?.account === acct) return claimApp(claim)
   }
+  const applyMedia = (s: RChatState) => {
+    const v = s.voice
+    if (rtc.active())
+      rtc.setMediaChoices(callMediaChoices(hostedSwitches(s, v?.server ?? null, v?.channelId)))
+    if (p2p.mediaActive()) p2p.setMediaChoices(callMediaChoices(hostedSwitches(s, null)))
+  }
   const applyMic = () => {
+    applyMedia(get())
     const forced = forcedMute()
     const peerVoice = peerMedia()?.p2pVoice
     const unheard = peerVoice !== undefined && peerVoice.active() && !peerVoice.speaks()
@@ -473,6 +482,12 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   // roles or your membership): the mic, camera and share follow it.
   const followVoiceRights = (s: RChatState, prev: RChatState) => {
     const v = s.voice
+    if (
+      s.settings !== prev.settings ||
+      v !== prev.voice ||
+      (v && s.servers[v.server] !== prev.servers[v.server])
+    )
+      applyMedia(s)
     if (!v || prev.voice?.server !== v.server || prev.voice.channelId !== v.channelId) return
     if (
       s.servers === prev.servers &&
@@ -703,6 +718,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     startCall: (dmId, video) =>
       act(async () => {
         const me = caller()
+        const off = video && offHere(hostedSwitches(get(), null), 'video')
+        if (off) throw new Error(off)
         const claim = await acquire(HostedDm.open(acct, dmId), {
           dmId,
           from: me.username,
@@ -733,6 +750,8 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     startP2pCall: (dmId, video, relay) =>
       act(async () => {
         const me = caller()
+        const off = video && offHere(hostedSwitches(get(), null), 'video')
+        if (off) throw new Error(off)
         const at = sessionMark()
         const plan = await relayBook.check(relay ?? relayBook.prefs.choice)
         if (at !== sessionMark()) return

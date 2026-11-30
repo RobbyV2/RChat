@@ -3,7 +3,7 @@ use axum::Json;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header, request::Parts};
 use hmac::{Hmac, KeyInit, Mac};
-use rchat_settings::features::{Calls, WidgetChat, WidgetReadLinks, Widgets};
+use rchat_settings::features::{Calls, ScreenShare, Video, WidgetChat, WidgetReadLinks, Widgets};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sqlx::Row;
@@ -676,6 +676,12 @@ pub struct View {
     name: String,
     /// Whether the viewer may send text or join voice here.
     participate: bool,
+    /// Cameras are turned off in the voice channel.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    video_off: bool,
+    /// Screen sharing is turned off in the voice channel.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    screen_share_off: bool,
     /// Readable top-level chat history, oldest first.
     messages: Vec<Message>,
     /// Voice participants visible to this viewer.
@@ -733,10 +739,22 @@ pub(crate) async fn view(
     } else {
         vec![]
     };
+    let (video_off, screen_share_off) = match channel.kind() {
+        ChannelKind::Voice => {
+            let choices = channel.switches(&Settings::cached(&state.db).await);
+            (
+                choices.part::<Video>().is_none(),
+                choices.part::<ScreenShare>().is_none(),
+            )
+        }
+        ChannelKind::Text => (false, false),
+    };
     Ok(Json(View {
         room: RoomMetadata::from_channel(&channel),
         name: channel.name().into(),
         participate,
+        video_off,
+        screen_share_off,
         messages,
         users,
     }))
@@ -1328,6 +1346,26 @@ mod tests {
         let mut off = config(text, "public_chat", &[]);
         off["enabled"] = false.into();
         made(&state, off).await;
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_voice_widget_receives_the_channels_camera_and_screen_choices() {
+        let (state, path, _, voice) = world("widget_voice_media").await;
+        let widget = made(&state, config(voice, "voice", &[HOST])).await;
+        let t = ticket(&state, &widget.id, HOST, None, None)
+            .await
+            .expect("ticket");
+        let read = || view_of(&state, &widget.id, scope(&t, HOST, &[]), None);
+        let initial = read().await.expect("guest view");
+        assert!(initial.participate && !initial.video_off && !initial.screen_share_off);
+        sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','screen_share',0)")
+            .bind(voice).execute(&state.db).await.expect("channel choice");
+        let screen_off = read().await.expect("screen disabled");
+        assert!(screen_off.participate && !screen_off.video_off && screen_off.screen_share_off);
+        site_sets(&state, serde_json::json!({ "video": false })).await;
+        let both_off = read().await.expect("camera disabled");
+        assert!(both_off.participate && both_off.video_off && both_off.screen_share_off);
         done(state, path).await;
     }
 

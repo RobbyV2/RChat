@@ -1,4 +1,16 @@
+import { mediaError } from './rules'
+
 // Screen capture shared by the hub-relayed and the P2P call paths.
+
+export async function captureCamera(video: true | MediaTrackConstraints) {
+  const stream = await navigator.mediaDevices.getUserMedia({ video }).catch((e: unknown) => {
+    throw mediaError(e, 'camera', 'turn on video')
+  })
+  const camera = stream.getVideoTracks()[0]
+  for (const track of stream.getTracks()) if (track !== camera) track.stop()
+  if (!camera) throw new Error('No camera available')
+  return camera
+}
 
 export const SCREEN_BITRATE = 2_500_000
 export const SCREEN_FPS = 30
@@ -14,6 +26,11 @@ export interface ScreenCapture {
   audio: MediaStreamTrack | null
   // System audio was left out by the echo rule below, so the sharer is told.
   audioNote: boolean
+}
+
+export function stopScreen(capture: ScreenCapture) {
+  capture.video.stop()
+  capture.audio?.stop()
 }
 
 let shares = 0

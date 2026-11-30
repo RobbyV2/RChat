@@ -1,3 +1,4 @@
+import { loadPermissionRules } from '../../perms_load'
 import { callSource } from '../helpers/call_source'
 import SsoPage from '../../../sso/page'
 import { setupCallControls } from './call_controls'
@@ -26,6 +27,8 @@ import { AccountSession } from '../../client/session'
 import { endpointsFrom, InstanceConnection } from '../../instances'
 import type { Me } from '../../types'
 import { Secret } from '../../secret'
+
+await loadPermissionRules()
 
 const shown = client.shown()
 const owner = new AccountSession(new InstanceConnection(endpointsFrom('https://owner.test', null)))
@@ -174,6 +177,15 @@ function EnrollmentFixture() {
     </>
   )
 }
+function AccountMenu() {
+  const open = useStore(s => s.contextMenu !== null)
+  return (
+    <div data-account-menu-open={open}>
+      <ContextMenu />
+    </div>
+  )
+}
+
 const root = createRoot(document.body.appendChild(document.createElement('main')))
 if (location.pathname === '/sso/') {
   shown.credentialTarget = me.username
@@ -279,7 +291,7 @@ if (location.pathname === '/sso/') {
         Owner settings
       </button>
       <section aria-label="Shown account overlays">
-        <ContextMenu />
+        <AccountMenu />
         <AppPreview />
       </section>
       <button onClick={ring}>Ring owner</button>
@@ -298,7 +310,7 @@ if (location.pathname === '/sso/') {
           <AppRouterContext.Provider value={router}>
             <ServerRail />
           </AppRouterContext.Provider>
-          <ContextMenu />
+          <AccountMenu />
           <AppPreview />
         </section>
       </AccountProvider>

@@ -45,10 +45,12 @@ pub enum Feature {
     MentionEveryone,
     Edits,
     Typing,
+    Video,
+    ScreenShare,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 39] = [
+    pub const ALL: [Feature; 41] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -88,6 +90,8 @@ impl Feature {
         Feature::MentionEveryone,
         Feature::Edits,
         Feature::Typing,
+        Feature::Video,
+        Feature::ScreenShare,
     ];
 
     /// Its feature switch in the registry.
@@ -132,6 +136,8 @@ impl Feature {
             Feature::MentionEveryone => &fs::MENTION_EVERYONE,
             Feature::Edits => &fs::EDITS,
             Feature::Typing => &fs::TYPING,
+            Feature::Video => &fs::VIDEO,
+            Feature::ScreenShare => &fs::SCREEN_SHARE,
         }
     }
 

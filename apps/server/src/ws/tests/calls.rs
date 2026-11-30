@@ -917,6 +917,121 @@ fn mutes(rx: &mut tokio::sync::broadcast::Receiver<WsEvent>) -> Vec<(String, boo
 }
 
 #[tokio::test]
+async fn camera_and_screen_signals_follow_separate_choices_in_voice_and_dms() {
+    use crate::api::ReasonKind::{OffChannel, OffServer, OffSite};
+    let (state, path) = crate::api::test_util::temp_state("call_media_choices").await;
+    let db = &state.db;
+    for user in ["alice", "bob"] {
+        add_user_row(db, user).await;
+        crate::api::test_util::add_member(db, "rchat", user, 0, 0, 0).await;
+    }
+    crate::db::NewUser::plain("root")
+        .hash("x")
+        .admin(true)
+        .add(db)
+        .await;
+    let cid = insert_id(db, "INSERT INTO channels(server,name,kind,created_at) VALUES('rchat','voice','voice',0) RETURNING id").await;
+    let dm = insert_id(
+        db,
+        "INSERT INTO dms(user_a,user_b) VALUES('alice','bob') RETURNING id",
+    )
+    .await;
+    for user in ["alice", "bob"] {
+        voice_msg(&state, user, 1, join_msg(cid))
+            .await
+            .expect("join voice");
+    }
+    let signal = |channel_id, dm_id, payload| {
+        voice_msg(
+            &state,
+            "alice",
+            1,
+            ClientMsg::RtcSignal {
+                to: s("bob"),
+                channel_id,
+                dm_id,
+                payload,
+            },
+        )
+    };
+    let camera = serde_json::json!({"cam": true, "screen": false});
+    let screen = serde_json::json!({"cam": false, "screen": true});
+    let stop = serde_json::json!({"cam": false, "screen": false});
+    let denied = |result: Result<(), crate::ws::protocol::Refused>| {
+        let reason = result
+            .expect_err("closed switch")
+            .into_parts()
+            .1
+            .expect("reason");
+        (reason.kind, reason.control)
+    };
+    sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','video',0)")
+        .bind(cid).execute(db).await.expect("turn off cameras");
+    assert_eq!(
+        denied(signal(Some(cid), None, camera.clone()).await),
+        (OffChannel, Some(s("video")))
+    );
+    signal(Some(cid), None, screen.clone())
+        .await
+        .expect("screen stays");
+    exec(
+        db,
+        "INSERT INTO server_features(server,feature,enabled) VALUES('rchat','screen_share',0)",
+    )
+    .await;
+    assert_eq!(
+        denied(signal(Some(cid), None, screen.clone()).await),
+        (OffServer, Some(s("screen_share")))
+    );
+    signal(Some(cid), None, stop.clone())
+        .await
+        .expect("stopping is always possible");
+    signal(Some(cid), None, serde_json::json!({"muted": true}))
+        .await
+        .expect("audio still works");
+    for user in ["alice", "bob"] {
+        voice_msg(&state, user, 1, ClientMsg::VoiceLeave)
+            .await
+            .expect("leave voice");
+    }
+    site_sets(&state, serde_json::json!({"video": false})).await;
+    for p2p in [false, true] {
+        let video = ClientMsg::CallStart {
+            attempt_id: None,
+            dm_id: dm,
+            p2p,
+            video: true,
+            peer_id: None,
+            relays: Vec::new(),
+        };
+        assert_eq!(
+            denied(voice_msg(&state, "alice", 1, video).await),
+            (OffSite, Some(s("video")))
+        );
+    }
+    voice_msg(&state, "alice", 1, rtc_call(dm, false))
+        .await
+        .expect("start voice call");
+    voice_msg(&state, "bob", 2, accept(dm))
+        .await
+        .expect("accept");
+    assert_eq!(
+        denied(signal(None, Some(dm), camera).await),
+        (OffSite, Some(s("video")))
+    );
+    signal(None, Some(dm), screen.clone())
+        .await
+        .expect("screen in a DM");
+    site_sets(&state, serde_json::json!({"screen_share": false})).await;
+    assert_eq!(
+        denied(signal(None, Some(dm), screen).await),
+        (OffSite, Some(s("screen_share")))
+    );
+    signal(None, Some(dm), stop).await.expect("keep the call");
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn voice_follows_connect_speak_and_video() {
     use crate::api::access::perms::held;
     use crate::ws::calls::{NO_CONNECT, NO_VIDEO};

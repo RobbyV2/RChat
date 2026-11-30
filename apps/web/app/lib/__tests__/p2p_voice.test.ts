@@ -51,6 +51,10 @@ interface Node {
 }
 
 class FakeMedia implements VoiceMedia {
+  choices = { cameraAllowed: true, screenAllowed: true }
+  setMediaChoices(choices: typeof this.choices) {
+    this.choices = choices
+  }
   users: string[] = []
   joined = false
   // A join waits for this while set.

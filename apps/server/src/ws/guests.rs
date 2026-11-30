@@ -95,12 +95,20 @@ pub(super) async fn guest_voice(
             if !state.hub.rtc_shared(name, &to, Some(channel_id), None) {
                 return Err(Refused::NoSharedVoice);
             }
-            if let Err(e) = admit(state, access, channel_id).await {
+            let (_, switches) = admit(state, access, channel_id).await.inspect_err(|_| {
                 state.hub.evict_voice(name, channel_id);
-                return Err(e);
-            }
+            })?;
             voice_on(&crate::api::Settings::cached(&state.db).await)?;
-            relay_signal(state, name, to, Some(channel_id), None, payload).await
+            relay_signal(
+                state,
+                name,
+                to,
+                Some(channel_id),
+                None,
+                payload,
+                Some(switches),
+            )
+            .await
         }
         ClientMsg::RtcSignal {
             to: _,

@@ -12,6 +12,7 @@ import { Phone, PhoneOff, Video } from 'lucide-react'
 import { useAccount } from '../../lib/client/react'
 import { openActionMenu } from '../../lib/actions/menu'
 import { useStore } from '../../lib/store'
+import { roomSwitches } from '../../lib/place/features'
 import { CALL_ELSEWHERE } from '../../lib/p2p/app'
 import { Row, Surface } from '../layout'
 
@@ -71,6 +72,7 @@ function P2pCallButtonsBody({
   canCall: boolean
 }) {
   const called = useNameLabel(name, 'This contact')
+  const video = useStore(s => roomSwitches(null, s.settings).part('video') !== null)
   const elsewhere = useP2p(s => s.reader || s.elsewhere)
   const there = useP2p(s => s.callElsewhere)
   const busy = useP2p(
@@ -103,7 +105,7 @@ function P2pCallButtonsBody({
   return (
     <Row gap="2xs">
       <SplitCall peer={peer} video={false} why={why} />
-      <SplitCall peer={peer} video why={why} />
+      {video && <SplitCall peer={peer} video why={why} />}
     </Row>
   )
 }

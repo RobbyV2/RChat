@@ -98,6 +98,82 @@ export const SLOT_KIND: Record<Slot, 'audio' | 'video'> = {
   screen: 'video',
 }
 
+export interface MediaSelection {
+  cameraAllowed: boolean
+  screenAllowed: boolean
+}
+
+// One device chooser per source. A choice made after revocation or leaving the call must
+// release its tracks, even if permission has returned or another call has started.
+class CaptureChoice {
+  private enabled = true
+  private chooser: object | null = null
+
+  get allowed() {
+    return this.enabled
+  }
+
+  set(allowed: boolean) {
+    this.enabled = allowed
+    if (!allowed) this.cancel()
+  }
+
+  cancel() {
+    this.chooser = null
+  }
+
+  async pick<T>(
+    open: () => Promise<T | null>,
+    use: (capture: T) => void | Promise<void>,
+    stop: (capture: T) => void
+  ) {
+    if (!this.allowed || this.chooser) return
+    const request = {}
+    this.chooser = request
+    try {
+      const capture = await open()
+      if (capture === null) return
+      if (request !== this.chooser) stop(capture)
+      else await use(capture)
+    } catch (error) {
+      if (request === this.chooser) throw error
+    } finally {
+      if (request === this.chooser) this.chooser = null
+    }
+  }
+}
+
+export class MediaChoices {
+  readonly camera = new CaptureChoice()
+  readonly screen = new CaptureChoice()
+
+  set(camera: boolean, screen: boolean): boolean {
+    if (camera === this.camera.allowed && screen === this.screen.allowed) return false
+    this.camera.set(camera)
+    this.screen.set(screen)
+    return true
+  }
+
+  cancelPickers() {
+    this.camera.cancel()
+    this.screen.cancel()
+  }
+
+  // A legacy camera slot carries either a camera or a screen. Both must be allowed to show it.
+  receives(slot: Slot, legacy: boolean): boolean {
+    if (slot === 'mic') return true
+    if (slot === 'cam') return this.camera.allowed && (!legacy || this.screen.allowed)
+    return this.screen.allowed
+  }
+
+  track(slot: Slot, track: MediaStreamTrack | null, legacy: boolean): MediaStreamTrack | null {
+    if (!track || slot === 'mic') return track
+    const allowed = this.receives(slot, legacy)
+    track.enabled = allowed
+    return allowed ? track : null
+  }
+}
+
 // What goes out on the camera and screen slots. A legacy peer (its cam messages have no screen) shows only the camera
 // slot. While the camera is off, it gets the screen there. It never gets the screen slot,
 // because it cannot show it.

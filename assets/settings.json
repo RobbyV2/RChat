@@ -1034,6 +1034,54 @@
         "many": "Typing indicators"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Calls",
+      "key": "video",
+      "keywords": ["camera", "video"],
+      "label": "Video",
+      "line": "Share your camera in calls and voice channels.",
+      "off": "Cameras turn off. Everyone can still use voice.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "place": "voice",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_VIDEO",
+      "subject": {
+        "one": "Video"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Calls",
+      "key": "screen_share",
+      "keywords": ["screen", "share", "presentation"],
+      "label": "Screen share",
+      "line": "Share your screen and its audio in calls and voice channels.",
+      "off": "Running screen shares stop. Everyone can still use voice.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "place": "voice",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_SCREEN_SHARE",
+      "subject": {
+        "one": "Screen share"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1756,6 +1804,24 @@
       {
         "env": "FEATURE_TYPING",
         "name": "FEATURE_TYPING",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: sharing a camera in calls and voice channels, on or off."
+      },
+      {
+        "env": "FEATURE_VIDEO",
+        "name": "FEATURE_VIDEO",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: sharing a screen in calls and voice channels, on or off."
+      },
+      {
+        "env": "FEATURE_SCREEN_SHARE",
+        "name": "FEATURE_SCREEN_SHARE",
         "set": false,
         "value": "on"
       },
@@ -5520,6 +5586,22 @@
       "default": "on",
       "env": "FEATURE_TYPING",
       "key": "typing",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_VIDEO",
+      "key": "video",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_SCREEN_SHARE",
+      "key": "screen_share",
       "kind": "switch",
       "public": true,
       "scope": "live"

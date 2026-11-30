@@ -13,13 +13,13 @@ use super::{CallKind, SIGNAL_MAX};
 
 use crate::api::Settings;
 use crate::api::access::perms::held;
-use crate::api::access::switches::On;
+use crate::api::access::switches::{On, Switches};
 use crate::api::access::{ws_dm_users, ws_voice_channel, ws_voice_rights, ws_voice_silenced};
 use crate::api::messages::load_broadcast;
 use crate::db::{ChannelKind, touch_interaction};
 use crate::hub::{Audio, CallEnd, VOICE_EVERY};
 use crate::state::AppState;
-use rchat_settings::features::{Calls, P2pFeature};
+use rchat_settings::features::{Calls, P2pFeature, ScreenShare, Video};
 
 /// The refusal of a voice join without Connect in the channel.
 pub(crate) const NO_CONNECT: &str = "You can't join this voice channel";
@@ -330,6 +330,9 @@ pub(super) async fn voice_msg(
                 false => &a,
             };
             crate::api::blocks::check_dm(&state.db, user, other).await?;
+            if video {
+                Switches::site(&settings).on::<Video>()?;
+            }
             if let Some(busy) = state.hub.call_busy(user, other) {
                 return Err(busy.into());
             }
@@ -411,7 +414,7 @@ pub(super) async fn voice_msg(
             channel_id,
             dm_id,
             payload,
-        } => relay_signal(state, user, to, channel_id, dm_id, payload).await,
+        } => relay_signal(state, user, to, channel_id, dm_id, payload, None).await,
         ClientMsg::Auth { token: _ }
         | ClientMsg::Viewing { server: _ }
         | ClientMsg::Subscribe {
@@ -442,6 +445,7 @@ pub(super) async fn relay_signal(
     channel_id: Option<i64>,
     dm_id: Option<i64>,
     payload: serde_json::Value,
+    guest: Option<Switches>,
 ) -> Result<(), Refused> {
     let to = to.to_lowercase();
     let size = serde_json::to_string(&payload).map_or(usize::MAX, |p| p.len());
@@ -454,25 +458,43 @@ pub(super) async fn relay_signal(
     if !state.hub.rtc_shared(user, &to, channel_id, dm_id) {
         return Err(Refused::NoSharedVoice);
     }
-    if let Some(cid) = channel_id
-        && shows_video(&payload)
-        && let Some(server) = state.hub.room_server(cid)
-    {
-        if crate::api::access::timed_out(&state.db, &server, user)
-            .await?
-            .is_some()
-        {
-            return Err(crate::api::access::timed_out_error().into());
-        }
-        if !ws_voice_rights(&crate::ws::LAYER, &state.read(), &server, cid, user)
-            .await
-            .holds(held::VIDEO)
-        {
-            return Err(NO_VIDEO.into());
-        }
-    }
     if dm_id.is_some() {
         crate::api::blocks::check_dm(&state.db, user, &to).await?;
+    }
+    let camera = payload.get("cam").and_then(serde_json::Value::as_bool) == Some(true);
+    let screen = payload.get("screen").and_then(serde_json::Value::as_bool) == Some(true);
+    if camera || screen {
+        let settings = Settings::cached(&state.db).await;
+        let switches = match channel_id {
+            Some(cid) => {
+                let server = state.hub.room_server(cid).ok_or(Refused::NoSharedVoice)?;
+                if crate::api::access::timed_out(&state.db, &server, user)
+                    .await?
+                    .is_some()
+                {
+                    return Err(crate::api::access::timed_out_error().into());
+                }
+                if !ws_voice_rights(&crate::ws::LAYER, &state.db, &server, cid, user)
+                    .await
+                    .holds(held::VIDEO)
+                {
+                    return Err(NO_VIDEO.into());
+                }
+                match guest {
+                    Some(choices) => choices,
+                    None => ws_voice_channel(&crate::ws::LAYER, &state.db, user, cid)
+                        .await?
+                        .switches(&settings),
+                }
+            }
+            None => Switches::site(&settings),
+        };
+        if camera {
+            switches.on::<Video>()?;
+        }
+        if screen {
+            switches.on::<ScreenShare>()?;
+        }
     }
     state.hub.broadcast(WsEvent::RtcSignal {
         to,
@@ -482,13 +504,6 @@ pub(super) async fn relay_signal(
         payload,
     });
     Ok(())
-}
-
-/// Whether an RTC signal turns on (or announces) a camera or a screen share.
-fn shows_video(payload: &serde_json::Value) -> bool {
-    ["cam", "screen"]
-        .iter()
-        .any(|k| payload.get(k).and_then(serde_json::Value::as_bool) == Some(true))
 }
 
 pub(super) fn call_peer_id(peer_id: Option<String>) -> Result<Option<String>, String> {

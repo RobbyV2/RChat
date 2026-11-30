@@ -1,3 +1,4 @@
+import { callMediaChoices } from '../../features/switches'
 import type { RichEmbed } from '../../types'
 import { knownRules } from '../acl/rules'
 import { emptySummary, type SumDelta, type Summary } from '../acl/summary'
@@ -292,6 +293,7 @@ export class Servers {
       },
       audio: () => deps.audio?.() ?? { muted: false, deafened: false },
       allowed: (room, ch, ik) => this.voiceAllowed(room, ch, ik),
+      mediaChoices: (room, ch) => callMediaChoices(messages.switchesIn(ctx(this), room, ch)),
       rights: (room, ch, ik) => search.voiceRights(ctx(this), room, ch, ik),
       certs: ik => {
         const d = node.anyDevicesOf(ik)

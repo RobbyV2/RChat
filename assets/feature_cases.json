@@ -314,5 +314,44 @@
     "want": {
       "typing": "off site switch"
     }
+  },
+  {
+    "name": "a channel can keep screen sharing and turn off cameras",
+    "site": {},
+    "server": {},
+    "channel": {
+      "video": false
+    },
+    "want": {
+      "video": "off channel switch",
+      "screen_share": "on"
+    }
+  },
+  {
+    "name": "a server can keep cameras and turn off screen sharing",
+    "site": {},
+    "server": {
+      "screen_share": false
+    },
+    "channel": {
+      "screen_share": true
+    },
+    "want": {
+      "screen_share": "off server switch",
+      "video": "on"
+    }
+  },
+  {
+    "name": "camera and screen choices apply separately in direct calls",
+    "site": {
+      "video": true,
+      "screen_share": false
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "video": "on",
+      "screen_share": "off site switch"
+    }
   }
 ]

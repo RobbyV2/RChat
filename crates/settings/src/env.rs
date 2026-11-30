@@ -311,6 +311,10 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FEATURE_EDITS.setting, "on"),
         n("# Admin page: typing indicators, on or off."),
         shown(&FEATURE_TYPING.setting, "on"),
+        n("# Admin page: sharing a camera in calls and voice channels, on or off."),
+        shown(&FEATURE_VIDEO.setting, "on"),
+        n("# Admin page: sharing a screen in calls and voice channels, on or off."),
+        shown(&FEATURE_SCREEN_SHARE.setting, "on"),
         n(
             "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none.",
         ),

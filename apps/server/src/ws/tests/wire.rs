@@ -303,6 +303,8 @@ fn older_settings_frames_keep_existing_features_enabled() {
         "mention_everyone",
         "edits",
         "typing",
+        "video",
+        "screen_share",
     ];
     for key in keys {
         frame["settings"]

@@ -766,6 +766,57 @@ describe('screen share', () => {
     return { alice, bob }
   }
 
+  test('camera and screen choices stop outgoing and incoming tracks independently', async () => {
+    display(true)
+    const { alice, bob } = await pair()
+    await Promise.all([alice.camera(true), bob.camera(true), alice.share(true), bob.share(true)])
+    await settle()
+    const cam = alice.videoTrack as unknown as FakeTrack
+    const capture = alice.screen as unknown as { video: FakeTrack; audio: FakeTrack }
+    alice.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
+    expect(cam.stopped).toBe(true)
+    expect(alice.peer('bob')?.stream?.getVideoTracks()).toHaveLength(0)
+    expect(alice.peer('bob')?.screenOn).toBe(true)
+    expect(alice.remoteStreams().map(([key]) => key)).toContain('bob:screen')
+    await bob.camera(false)
+    await bob.camera(true)
+    await settle()
+    expect(alice.peer('bob')?.camOn).toBe(false)
+    expect(alice.peer('bob')?.stream?.getAudioTracks()).toHaveLength(1)
+    alice.setMediaChoices({ cameraAllowed: true, screenAllowed: false })
+    await settle()
+    expect(capture.video.stopped && capture.audio.stopped).toBe(true)
+    expect(alice.sharing).toBe(false)
+    expect(alice.videoTrack).toBe(null)
+    expect(alice.peer('bob')?.screenOn).toBe(false)
+    expect(alice.peer('bob')?.screen?.getTracks() ?? []).toHaveLength(0)
+    expect(alice.remoteStreams().map(([key]) => key)).toEqual(['bob'])
+    await alice.camera(true)
+    await alice.share(true)
+    expect(alice.videoTrack).not.toBe(null)
+    expect(alice.sharing).toBe(false)
+    expect(connected(alice, 'bob')).toBe(true)
+  })
+
+  test('a picker opened before a choice was switched off cannot restart that capture', async () => {
+    display(true)
+    const { alice } = await pair()
+    const nav = g.navigator as { mediaDevices: Record<string, unknown> }
+    let picked: (stream: FakeStream) => void = () => {}
+    nav.mediaDevices.getUserMedia = () =>
+      new Promise(resolve => {
+        picked = resolve
+      })
+    const pending = alice.camera(true)
+    alice.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
+    alice.setMediaChoices({ cameraAllowed: true, screenAllowed: true })
+    const track = new FakeTrack('video')
+    picked(new FakeStream([track]))
+    await pending
+    expect(track.stopped).toBe(true)
+    expect(alice.videoTrack).toBe(null)
+  })
+
   test('a share with the camera on goes out on its own slots, with no renegotiation', async () => {
     display(true)
     const { alice, bob } = await pair()
@@ -872,6 +923,13 @@ describe('screen share', () => {
     expect(cam() === (alice.screen?.video as unknown)).toBe(true)
     expect(screen()).toBe(null)
     expect(bob.peer('alice')?.camOn).toBe(true)
+    alice.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
+    await settle()
+    expect(cam()).toBe(null)
+    expect(bob.peer('alice')?.camOn).toBe(false)
+    alice.setMediaChoices({ cameraAllowed: true, screenAllowed: true })
+    await settle()
+    expect(cam() === (alice.screen?.video as unknown)).toBe(true)
     await alice.camera(true)
     await settle()
     expect(cam() === alice.videoTrack).toBe(true)

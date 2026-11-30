@@ -49,6 +49,17 @@ export function setupCallControls(owner: AccountSession) {
   )
   return (
     <>
+      <button
+        onClick={() => {
+          const state = owner.store.getState()
+          state.applyWsEvent({
+            type: 'settings_changed',
+            settings: { ...state.settings, video: !state.settings.video },
+          })
+        }}
+      >
+        Toggle site cameras
+      </button>
       <section aria-label="Other DM">
         <CallButtons dm={dm} />
       </section>

@@ -174,6 +174,76 @@ describe('p2p mute state', () => {
 })
 
 describe('p2p screen share', () => {
+  test('direct calls drop the selected media and ignore further announcements', async () => {
+    const { m, x, conn, sending } = call()
+    await m.toggleCamera()
+    await m.toggleShare()
+    conn.emit('data', { type: 'cam', on: true, screen: true })
+    const first = x.cameraTrack
+    const capture = x.screen
+    m.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
+    await settle()
+    expect(first?.stopped).toBe(true)
+    expect(m.remoteCamOn).toBe(false)
+    expect(m.remote?.getVideoTracks()).toHaveLength(0)
+    expect(m.remoteScreenOn).toBe(true)
+    expect(sending().screen).toBe(capture?.video ?? null)
+    m.setMediaChoices({ cameraAllowed: true, screenAllowed: false })
+    conn.emit('data', { type: 'cam', on: true, screen: true })
+    expect(m.remoteCamOn).toBe(true)
+    expect(m.remoteScreenOn).toBe(false)
+    expect(m.remoteScreen?.getTracks() ?? []).toHaveLength(0)
+    expect(capture?.video.stopped && capture.audio?.stopped).toBe(true)
+    expect(m.camOn).toBe(false)
+    expect(m.remote?.getAudioTracks()).toHaveLength(1)
+  })
+
+  test('a receiver identifies the camera slot before playing it with screens disabled', () => {
+    const { m, conn } = call()
+    m.setMediaChoices({ cameraAllowed: true, screenAllowed: false })
+    expect(m.remote?.getVideoTracks()).toHaveLength(0)
+    conn.emit('data', { type: 'cam', on: true, share: true })
+    expect(m.remote?.getVideoTracks()).toHaveLength(0)
+    conn.emit('data', { type: 'cam', on: true, screen: false })
+    expect(m.remote?.getVideoTracks()).toHaveLength(1)
+    expect(m.remoteCamOn).toBe(true)
+  })
+
+  test('each source opens one picker while the other source stays available', async () => {
+    const { m } = call()
+    const cameras: ((stream: FakeStream) => void)[] = []
+    const screens: ((stream: FakeStream) => void)[] = []
+    camera = () => new Promise(resolve => cameras.push(resolve))
+    display = () => new Promise(resolve => screens.push(resolve))
+    const pending = [m.toggleCamera(), m.toggleCamera(), m.toggleShare(), m.toggleShare()]
+    expect([cameras.length, screens.length]).toEqual([1, 1])
+    const cam = new FakeTrack('video')
+    const screen = new FakeTrack('video')
+    const audio = new FakeTrack('audio')
+    cameras[0](new FakeStream([cam]))
+    screens[0](new FakeStream([screen, audio]))
+    await Promise.all(pending)
+    m.setMediaChoices({ cameraAllowed: false, screenAllowed: false })
+    expect([cam.stopped, screen.stopped, audio.stopped]).toEqual([true, true, true])
+  })
+
+  test('a screen picked after the switch closes and reopens is stopped', async () => {
+    const { m } = call()
+    let picked: (stream: FakeStream) => void = () => {}
+    display = () =>
+      new Promise(resolve => {
+        picked = resolve
+      })
+    const pending = m.toggleShare()
+    m.setMediaChoices({ cameraAllowed: true, screenAllowed: false })
+    m.setMediaChoices({ cameraAllowed: true, screenAllowed: true })
+    const late = new FakeTrack('video')
+    picked(new FakeStream([late]))
+    await pending
+    expect(late.stopped).toBe(true)
+    expect(m.shareOn).toBe(false)
+  })
+
   test('a share goes out on the screen slots and is announced apart from the camera', async () => {
     const { m, x, conn, sending } = call()
     await m.toggleShare()
@@ -204,6 +274,13 @@ describe('p2p screen share', () => {
     expect(sending().cam).toBe(x.screen?.video ?? null)
     expect(sending().screen).toBe(x.screenPlaceholder)
     expect([conn.sent.at(-1)?.on, conn.sent.at(-1)?.share]).toEqual([true, true])
+    m.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
+    await settle()
+    expect(sending().cam).toBe(x.placeholder)
+    expect(conn.sent.at(-1)?.on).toBe(false)
+    m.setMediaChoices({ cameraAllowed: true, screenAllowed: true })
+    await settle()
+    expect(sending().cam).toBe(x.screen?.video ?? null)
     await m.toggleCamera()
     await settle()
     expect(sending().cam).toBe(x.cameraTrack)

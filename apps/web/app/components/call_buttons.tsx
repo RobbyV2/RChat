@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, Phone, Video } from 'lucide-react'
 import { useAccount } from '../lib/client/react'
 import { openActionMenu } from '../lib/actions/menu'
+import { hostedSwitches } from '../lib/place/features'
 import { p2pCallOk } from '../lib/actions/voice'
 import { ROUTE_LABEL, routeFor } from '../lib/call_choice'
 import { fmtDuration } from '../lib/voice_layout'
@@ -190,10 +191,11 @@ function SplitCall({ dm, video }: { dm: DmSummary; video: boolean }) {
 
 // Call and Video, each with a chevron to pick how it connects.
 export function CallButtons({ dm }: { dm: DmSummary }) {
+  const video = useStore(s => hostedSwitches(s, null).part('video') !== null)
   return (
     <Row gap="2xs">
       <SplitCall dm={dm} video={false} />
-      <SplitCall dm={dm} video />
+      {video && <SplitCall dm={dm} video />}
     </Row>
   )
 }

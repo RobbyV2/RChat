@@ -4,6 +4,10 @@ import { general, joinWithCode, makeMember, pump, type Member } from './p2p_serv
 import { NO_VOICE, type VoiceMedia } from '../p2p/voice'
 
 class FakeMedia implements VoiceMedia {
+  choices = { cameraAllowed: true, screenAllowed: true }
+  setMediaChoices(choices: typeof this.choices) {
+    this.choices = choices
+  }
   users: string[] = []
   async join() {}
   sync(users: string[]) {
@@ -70,6 +74,20 @@ describe('P2P server voice channels', () => {
       'everyone connects media to the other two',
       2_000
     )
+    await a.servers.setChannelFeatures(room, ch, { video: false })
+    await pump(
+      clock,
+      () => [a, b, c].every(m => !media.get(m)!.choices.cameraAllowed),
+      'camera switch arrives'
+    )
+    expect([a, b, c].every(m => media.get(m)!.choices.screenAllowed)).toBe(true)
+    await a.servers.setFeatures(room, { screen_share: false })
+    await pump(
+      clock,
+      () => [a, b, c].every(m => !media.get(m)!.choices.screenAllowed),
+      'screen switch arrives'
+    )
+    expect([a, b, c].every(m => media.get(m)!.users.length === 3)).toBe(true)
     // Sessions with participants are kept outside the rooms' budget.
     expect(a.servers.voice.keeps(b.node.ik)).toBe(true)
     expect(a.servers.voice.keeps(c.node.ik)).toBe(true)

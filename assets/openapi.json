@@ -47657,6 +47657,10 @@
             "type": "boolean",
             "description": "Scheduled messages: people may have this site send a message for them at a time they\npick (`POST /api/v1/me/scheduled`). Off: no new ones (403 with reason `off_site`); those\nalready scheduled still send, and can be edited, sent now or deleted."
           },
+          "screen_share": {
+            "type": "boolean",
+            "description": "Share a screen and its audio in calls and voice channels."
+          },
           "server_creation": {
             "$ref": "#/components/schemas/ServerCreation",
             "description": "Who may create servers: `everyone`, `nobody` or `some` (listed accounts and role\nholders; the list is not public). `POST /api/v1/servers` answers 404 to everyone else.\nExisting servers are not affected."
@@ -47702,6 +47706,10 @@
           "vanity_links": {
             "type": "boolean",
             "description": "Server managers may choose a custom code for their server link."
+          },
+          "video": {
+            "type": "boolean",
+            "description": "Share a camera in calls and voice channels."
           },
           "widget_bridge": {
             "type": "boolean",
@@ -48130,6 +48138,13 @@
             ],
             "description": "Scheduled messages this site sends for people later."
           },
+          "screen_share": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Share a screen and its audio in calls and voice channels."
+          },
           "server_creation": {
             "oneOf": [
               {
@@ -48236,6 +48251,13 @@
               "null"
             ],
             "description": "Server managers may choose a custom code for their server link."
+          },
+          "video": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Share a camera in calls and voice channels."
           },
           "widget_bridge": {
             "type": [
@@ -49297,12 +49319,20 @@
                 "type": "boolean",
                 "description": "Whether the viewer may send text or join voice here."
               },
+              "screen_share_off": {
+                "type": "boolean",
+                "description": "Screen sharing is turned off in the voice channel."
+              },
               "users": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
                 "description": "Voice participants visible to this viewer."
+              },
+              "video_off": {
+                "type": "boolean",
+                "description": "Cameras are turned off in the voice channel."
               }
             }
           }

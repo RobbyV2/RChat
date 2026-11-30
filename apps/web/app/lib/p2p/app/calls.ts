@@ -1,3 +1,5 @@
+import { callMediaChoices } from '../../features/switches'
+import { roomSwitches, offHere } from '../../place/features'
 import { resolve as resolveNotify } from '../../notify'
 import { P2pStore } from '../db'
 import type { MissedCall } from '../dm'
@@ -88,7 +90,12 @@ export function createCallsPart(
   // The media of calls with contacts and of voice channels in P2P servers (one at a time): rtc.ts,
   // signaled over the sessions and with the ICE plan of the call or channel (relays.ts), so relay
   // only and the relay prompt work as in instance P2P calls.
+  const dmSwitches = () => roomSwitches(null, scope.owner.store.getState().settings)
   const callRtc = new RtcManager({
+    mediaFor: target =>
+      target.p2pRoom !== undefined && target.ch !== undefined && state.servers
+        ? state.servers.voice.mediaChoices(target.p2pRoom, target.ch)
+        : callMediaChoices(dmSwitches()),
     signaler: {
       send: (to, target, payload) =>
         target.ch !== undefined
@@ -101,6 +108,12 @@ export function createCallsPart(
         : (state.calls?.config() ?? { iceServers: [], iceTransportPolicy: 'relay' }),
     gate: micGate,
   })
+
+  const refreshMedia = () => {
+    const voice = state.servers?.voice
+    if (voice?.current()) voice.refreshMedia()
+    else callRtc.setMediaChoices(callMediaChoices(dmSwitches()))
+  }
 
   const ELSEWHERE_TEXT = 'P2P is open in another tab.'
   const NO_VIDEO_TEXT = "You can't share video in this voice channel"
@@ -206,6 +219,8 @@ export function createCallsPart(
       const c = state.calls
       if (!c) return p2pHost.toast(ELSEWHERE_TEXT)
       try {
+        const off = video && offHere(dmSwitches(), 'video')
+        if (off) throw new Error(off)
         const started = await c.start(ik, video, choice)
         if (started && video && state.calls === c && c.view()) await callRtc.camera(true)
       } catch (e) {
@@ -275,6 +290,7 @@ export function createCallsPart(
     publishCall,
     ringing,
     callRtc,
+    refreshMedia,
     CALL_ELSEWHERE,
     ELSEWHERE_TEXT,
     p2pVoice,

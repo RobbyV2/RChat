@@ -11,6 +11,8 @@ Joining a voice channel connects you to everyone in it. A voice channel holds up
 
 A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by default). The site admin can turn calls through the instance off (`FEATURE_CALLS`), which also ends running calls. P2P calls follow the P2P switch (`FEATURE_P2P`).
 
+The site, server or voice channel can turn cameras and screen sharing off separately. When either is turned off during a call, the app stops sharing and showing that media. In direct calls, the site makes those choices.
+
 ## How calls connect
 
 Audio and video go between browsers over WebRTC. The instance relays the signaling to set up each connection and, by default, nothing else.

@@ -1,4 +1,3 @@
-import { placeShareUrl } from '../message_links'
 // The menus of P2P conversations, channels and threads: a message, a pin line, the call
 // buttons' chevrons, an account badge and the rail's P2P tile.
 
@@ -25,6 +24,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { previewAction } from '../embed_links'
+import { placeShareUrl } from '../message_links'
+import { roomSwitches } from '../place/features'
 import { openReport } from '../place/moderation'
 import { P2pRoom } from '../place/place'
 import { fmtSize } from '../bytes'
@@ -558,7 +559,10 @@ export const peerChat = identityActions(identity => {
     },
   ]
 
-  const callOf = ({ target }: ActionCtx) => (target.kind === 'p2p_call' ? target : null)
+  const callOf = ({ target, s }: ActionCtx) =>
+    target.kind === 'p2p_call' && (!target.video || roomSwitches(null, s.settings).part('video'))
+      ? target
+      : null
 
   const onCall = { scope: 'p2p', targets: ['p2p_call'] } as const
 

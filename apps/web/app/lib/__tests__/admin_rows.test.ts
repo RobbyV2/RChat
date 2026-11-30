@@ -64,6 +64,8 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   mention_everyone: true,
   edits: true,
   typing: true,
+  video: true,
+  screen_share: true,
   registration: true,
   upload_expiry_max_days: true,
   server_joining: true,

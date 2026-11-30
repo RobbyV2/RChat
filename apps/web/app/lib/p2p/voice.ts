@@ -1,6 +1,7 @@
 import type { CallClaim, ClaimMedia } from '../client/calls'
 import { isRecord } from '../bytes'
 import { declaredHosts } from '../relays'
+import type { MediaSelection } from '../negotiation'
 import type { RtcTarget, Signaler } from '../rtc'
 import type { RtcPayload } from '../types'
 import { bytesOf, hasKeys } from './canonical'
@@ -337,6 +338,7 @@ export class VoiceRoster {
 export interface VoiceMedia {
   join(me: string, target: RtcTarget, muted: boolean): Promise<void>
   sync(users: string[]): void
+  setMediaChoices(choices: MediaSelection): void
   leave(): void
   onSignal(from: string, payload: RtcPayload, scope: { p2pRoom: string; ch: string }): Promise<void>
   // What a participant's frame says about its mic, for media that hasn't heard it from them.
@@ -389,6 +391,8 @@ export interface VoiceDeps {
   audio: () => { muted: boolean; deafened: boolean }
   // A member who may be in the channel.
   allowed: (room: string, ch: string, ik: string) => boolean | Promise<boolean>
+  // Camera and screen sharing in the channel, including this device's site settings.
+  mediaChoices?: (room: string, ch: string) => MediaSelection
   // Whether a member's audio and video count there (default: both).
   rights?: (room: string, ch: string, ik: string) => VoiceRights
   certs: (ik: string) => { ik: string; certs: Cert[] } | null
@@ -496,6 +500,17 @@ export class Voice implements Signaler {
   }
 
   // What we may send in the channel we are in.
+  mediaChoices(room: string, ch: string): MediaSelection {
+    return this.deps.mediaChoices?.(room, ch) ?? { cameraAllowed: true, screenAllowed: true }
+  }
+
+  refreshMedia(room?: string) {
+    const m = this.mine
+    if (m && (room === undefined || m.room === room)) {
+      this.media?.setMediaChoices(this.mediaChoices(m.room, m.ch))
+    }
+  }
+
   myRights(): VoiceRights {
     const m = this.mine
     return m ? this.rights(m.room, m.ch, this.deps.me()) : EVERY_RIGHT
@@ -756,6 +771,7 @@ export class Voice implements Signaler {
       audioTimer: null,
     }
     this.mine = m
+    this.refreshMedia(room)
     this.changed()
     try {
       await media.join(this.deps.me(), { p2pRoom: room, ch }, muted)
@@ -887,11 +903,19 @@ export class Voice implements Signaler {
       all.push({ ik: this.deps.me(), ch: m.ch, video: m.video, muted, deafened, since: m.since })
     }
     all.sort((a, b) => a.since - b.since || (a.ik < b.ik ? -1 : 1))
+    const channelMedia = new Map<string, boolean>()
     for (const { ik, ch, video, muted, deafened } of all) {
       const may = this.rights(room, ch, ik)
-      const user: VoiceUser = { ik, video: video && may.video, muted, deafened }
+      let allowed = channelMedia.get(ch)
+      if (allowed === undefined) {
+        const choices = this.mediaChoices(room, ch)
+        allowed = choices.cameraAllowed || choices.screenAllowed
+        channelMedia.set(ch, allowed)
+      }
+      const visible = may.video && allowed
+      const user: VoiceUser = { ik, video: video && visible, muted, deafened }
       if (!may.speak) user.silenced = true
-      if (!may.video) user.unseen = true
+      if (!visible) user.unseen = true
       ;(out[ch] ??= []).push(user)
     }
     return out

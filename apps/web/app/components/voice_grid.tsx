@@ -535,16 +535,18 @@ function CallControls({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
           pressed={deafened}
           onClick={toggleDeafen}
         />
-        <CallButton
-          icon={camera ? Video : VideoOff}
-          tone={camera ? 'on' : 'idle'}
-          size={lg ? 'lg' : 'bar'}
-          label={camTitle}
-          pressed={camera}
-          disabled={sightless}
-          onClick={() => void toggleCamera()}
-        />
-        {canShareScreen() && (
+        {state.cameraAllowed && (
+          <CallButton
+            icon={camera ? Video : VideoOff}
+            tone={camera ? 'on' : 'idle'}
+            size={lg ? 'lg' : 'bar'}
+            label={camTitle}
+            pressed={camera}
+            disabled={sightless}
+            onClick={() => void toggleCamera()}
+          />
+        )}
+        {state.screenAllowed && canShareScreen() && (
           <CallButton
             icon={sharing ? ScreenShareOff : ScreenShare}
             tone={sharing ? 'on' : 'idle'}

@@ -591,6 +591,11 @@ export function createAccountPart(
           if (s.closed) return stopSite()
           if (now.settings.encryption_required !== was.settings.encryption_required)
             void followSite(s)
+          if (
+            now.settings.video !== was.settings.video ||
+            now.settings.screen_share !== was.settings.screen_share
+          )
+            parts.calls.refreshMedia()
           if (!now.settings.typing && was.settings.typing) {
             state.dms?.clearTyping()
             state.servers?.gossip.clearClosedTyping()

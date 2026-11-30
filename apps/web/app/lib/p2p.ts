@@ -20,8 +20,16 @@ import { kindOf, NEUTRAL_TYPE, safeType, SNIFF_BYTES, type PreviewKind } from '.
 import { SpeakingDetector } from './vad'
 import { mediaError } from './rules'
 import type { VoiceMsg, WsEvent } from './types'
-import { slotLayout, videoPlan, type Slot } from './negotiation'
-import { captureScreen, nextShareId, syncStream, tuneScreen, type ScreenCapture } from './screen'
+import { MediaChoices, slotLayout, videoPlan, type MediaSelection, type Slot } from './negotiation'
+import {
+  captureCamera,
+  captureScreen,
+  nextShareId,
+  stopScreen,
+  syncStream,
+  tuneScreen,
+  type ScreenCapture,
+} from './screen'
 import { cause, logError } from './log'
 import { time } from './platform/time'
 import { sleep, type Cancel } from './clock'
@@ -488,6 +496,7 @@ export class P2pManager {
   private screenPlaceholder: MediaStreamTrack | null = null
   private silence: MediaStreamTrack | null = null
   private silenceCtx: AudioContext | null = null
+  private choices = new MediaChoices()
   private cameraTrack: MediaStreamTrack | null = null
   private screen: ScreenCapture | null = null
   // Bumped whenever the call's media ends, so a camera or screen that was
@@ -495,7 +504,7 @@ export class P2pManager {
   // the next one.
   private gen = 0
   // A legacy peer, told apart by its cam messages, which lack screen.
-  private remoteLegacy = false
+  private remoteLegacy: boolean | undefined
   local: MediaStream | null = null
   camView: MediaStream | null = null
   screenView: MediaStream | null = null
@@ -1658,8 +1667,9 @@ export class P2pManager {
   private trackFor(slot: Slot): MediaStreamTrack | null {
     if (slot === 'mic') return this.local?.getAudioTracks()[0] ?? null
     if (slot === 'screenAudio') return this.screen?.audio ?? this.silence
-    const plan = videoPlan(this.cameraTrack, this.screen?.video ?? null, this.remoteLegacy)
-    return plan[slot] ?? (slot === 'cam' ? this.placeholder : this.screenPlaceholder)
+    const plan = videoPlan(this.cameraTrack, this.screen?.video ?? null, this.remoteLegacy === true)
+    const video = slot === 'cam' && !this.choices.camera.allowed ? null : plan[slot]
+    return video ?? (slot === 'cam' ? this.placeholder : this.screenPlaceholder)
   }
 
   private callStream(): MediaStream {
@@ -1691,36 +1701,43 @@ export class P2pManager {
     }
   }
 
+  setMediaChoices({ cameraAllowed: camera, screenAllowed: screen }: MediaSelection) {
+    if (!this.choices.set(camera, screen)) return
+    if (!camera && this.camOn) this.setCamera(null)
+    else if (this.remoteLegacy && this.shareOn && screen) {
+      this.place('cam')
+      this.sendCam()
+    }
+    if (!screen && this.shareOn) this.stopShare()
+    if (!this.choices.receives('cam', this.remoteLegacy !== false)) this.remoteCamOn = false
+    if (!screen) {
+      this.remoteScreenOn = false
+      this.remoteShareId = null
+    }
+    if (this.media) this.hear()
+    this.onChange()
+  }
+
   async toggleCamera() {
     if (!this.local) return
-    if (this.camOn) {
-      this.cameraTrack?.stop()
-      this.cameraTrack = null
-      this.camView = null
-      this.camOn = false
-      this.place('cam')
-    } else {
-      const gen = this.gen
-      const cam = (
-        await navigator.mediaDevices
-          .getUserMedia({ video: { facingMode: 'user' } })
-          .catch((e: unknown) => {
-            throw mediaError(e, 'camera', 'turn on video')
-          })
-      ).getVideoTracks()[0]
-      if (!cam) throw new Error('No camera available')
-      cam.onended = () => {
-        if (this.cameraTrack === cam && this.camOn) void this.toggleCamera()
+    if (this.camOn) return this.setCamera(null)
+    await this.choices.camera.pick(
+      () => captureCamera({ facingMode: 'user' }),
+      cam => this.setCamera(cam),
+      cam => cam.stop()
+    )
+  }
+
+  private setCamera(track: MediaStreamTrack | null) {
+    this.cameraTrack?.stop()
+    this.cameraTrack = track
+    this.camOn = track !== null
+    this.camView = track ? new MediaStream([track]) : null
+    if (track)
+      track.onended = () => {
+        if (this.cameraTrack === track) this.setCamera(null)
       }
-      if (gen !== this.gen || !this.local) {
-        cam.stop()
-        return
-      }
-      this.cameraTrack = cam
-      this.camView = new MediaStream([cam])
-      this.camOn = true
-      this.place('cam')
-    }
+    this.place('cam')
     this.sendCam()
     this.onChange()
   }
@@ -1728,29 +1745,26 @@ export class P2pManager {
   async toggleShare() {
     if (!this.local) return
     if (this.shareOn) return this.stopShare()
-    const gen = this.gen
-    const capture = await captureScreen()
-    if (!capture) return
-    if (gen !== this.gen || !this.local) {
-      capture.video.stop()
-      capture.audio?.stop()
-      return
-    }
-    capture.video.onended = () => {
-      if (this.screen === capture) this.stopShare()
-    }
-    this.screen = capture
-    this.screenView = new MediaStream([capture.video])
-    this.shareId = nextShareId('p')
-    this.shareOn = true
-    this.place('cam', 'screen', 'screenAudio')
-    this.sendCam()
-    this.onChange()
+    await this.choices.screen.pick(
+      captureScreen,
+      capture => {
+        capture.video.onended = () => {
+          if (this.screen === capture) this.stopShare()
+        }
+        this.screen = capture
+        this.screenView = new MediaStream([capture.video])
+        this.shareId = nextShareId('p')
+        this.shareOn = true
+        this.place('cam', 'screen', 'screenAudio')
+        this.sendCam()
+        this.onChange()
+      },
+      stopScreen
+    )
   }
 
   private stopShare() {
-    this.screen?.video.stop()
-    this.screen?.audio?.stop()
+    if (this.screen) stopScreen(this.screen)
     this.screen = null
     this.screenView = null
     this.shareId = null
@@ -1767,16 +1781,18 @@ export class P2pManager {
     if (control?.open)
       void control.send({
         type: 'cam',
-        on: this.camOn || (this.remoteLegacy && this.shareOn),
+        on:
+          this.camOn || (this.choices.camera.allowed && this.remoteLegacy === true && this.shareOn),
         share: this.shareOn,
         screen: this.shareOn,
         muted: this.muted,
       })
   }
 
-  private setLegacy(legacy: boolean) {
+  private setLegacy(legacy: boolean | undefined) {
     if (legacy === this.remoteLegacy) return
     this.remoteLegacy = legacy
+    if (this.media) this.hear()
     this.place('cam', 'screen')
     if (this.shareOn) this.sendCam()
   }
@@ -1852,16 +1868,17 @@ export class P2pManager {
   private attachControl(conn: DataConnection) {
     this.control?.close()
     this.control = conn
-    this.setLegacy(false)
+    this.setLegacy(undefined)
     conn.on('open', () => this.sendCam())
     conn.on('data', d => {
       const msg = d as WireMsg
       if (msg?.type !== 'cam' || this.control !== conn) return
       this.setLegacy(!('screen' in msg))
-      const screen = msg.screen === true
+      const screen = msg.screen === true && this.choices.screen.allowed
       if (screen && !this.remoteScreenOn) this.remoteShareId = nextShareId('p')
       if (!screen) this.remoteShareId = null
-      this.remoteCamOn = msg.on
+      this.remoteCamOn =
+        msg.on === true && this.choices.receives('cam', this.remoteLegacy !== false)
       this.remoteScreenOn = screen
       this.remoteMuted = msg.muted === true
       this.onChange()
@@ -1918,7 +1935,8 @@ export class P2pManager {
   // screen and the screen's audio make the other one.
   private hear() {
     const at = this.transceivers()
-    const track = (slot: Slot) => at[slot]?.receiver.track ?? null
+    const track = (slot: Slot) =>
+      this.choices.track(slot, at[slot]?.receiver.track ?? null, this.remoteLegacy !== false)
     const mic = track('mic')
     const fresh = !this.remote
     this.remote = syncStream(this.remote, [mic, track('cam')])
@@ -1935,12 +1953,13 @@ export class P2pManager {
 
   endMedia() {
     this.gen += 1
+    this.choices.cancelPickers()
     this.binding = null
     this.callIce = null
     this.awaiting?.()
     this.awaiting = null
     this.dropHeld()
-    this.remoteLegacy = false
+    this.remoteLegacy = undefined
     this.detector.clear()
     this.media?.close()
     this.media = null
@@ -1965,8 +1984,7 @@ export class P2pManager {
     this.silenceCtx = null
     this.cameraTrack?.stop()
     this.cameraTrack = null
-    this.screen?.video.stop()
-    this.screen?.audio?.stop()
+    if (this.screen) stopScreen(this.screen)
     this.screen = null
     this.camView = null
     this.screenView = null

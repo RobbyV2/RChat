@@ -156,6 +156,43 @@ test('local viewing permission precedes room content and can close an open subsc
   )
 })
 
+test('a live widget refresh applies independent media choices to its receiver', async () => {
+  const room = { server: 'music', channel_id: 15, kind: 'voice' }
+  let off: { video_off?: boolean; screen_share_off?: boolean } = {}
+  await withWidget(
+    async url => {
+      if (url.endsWith('/session')) return Response.json({ mode: 'voice', ticket: 'ticket' })
+      if (url.endsWith('/room')) return Response.json(room)
+      if (url.endsWith('/view'))
+        return Response.json({
+          ...room,
+          ...off,
+          name: 'Stage',
+          participate: true,
+          users: [],
+          messages: [],
+        })
+      throw Error('Unexpected request')
+    },
+    async (client, sockets, _, __, deliver) => {
+      const choices: Parameters<typeof client.rtc.setMediaChoices>[0][] = []
+      client.rtc.setMediaChoices = choice => choices.push(choice)
+      await client.start()
+      expect(choices.at(-1)).toEqual({ cameraAllowed: true, screenAllowed: true })
+      off = { screen_share_off: true }
+      deliver({ type: 'widget_refresh' })
+      await flush()
+      expect(choices.at(-1)).toEqual({ cameraAllowed: true, screenAllowed: false })
+      off = { video_off: true }
+      deliver({ type: 'widget_refresh' })
+      await flush()
+      expect(choices.at(-1)).toEqual({ cameraAllowed: false, screenAllowed: true })
+      expect(sockets).toHaveLength(1)
+      expect(client.room?.participate).toBe(true)
+    }
+  )
+})
+
 test('a changed shared label returns the frame to discovery before the room opens', async () => {
   let marked = false
   let accepted = false

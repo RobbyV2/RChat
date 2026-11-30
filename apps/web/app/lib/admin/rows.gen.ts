@@ -72,6 +72,8 @@ export const ADMIN_ROWS: AdminRow[] = [
   { key: "mention_everyone", env: "FEATURE_MENTION_EVERYONE", group: "Messages and files", kind: "switch", label: "Mentions of everyone and here", line: "Notify a channel with @everyone or @here.", keywords: ["mentions", "pings", "everyone", "here"], off: "Messages keep the text without notifying the channel. Individual and role mentions still work." },
   { key: "edits", env: "FEATURE_EDITS", group: "Messages and files", kind: "switch", label: "Message edits", line: "Edit the text of a sent message.", keywords: ["editing", "corrections"], off: "Existing edits stay visible. Image descriptions can be changed." },
   { key: "typing", env: "FEATURE_TYPING", group: "Messages and files", kind: "switch", label: "Typing indicators", line: "Shows who is typing.", keywords: ["typing", "indicators"], off: "Nobody sees who is typing." },
+  { key: "video", env: "FEATURE_VIDEO", group: "Calls", kind: "switch", label: "Video", line: "Share your camera in calls and voice channels.", keywords: ["camera", "video"], off: "Cameras turn off. Everyone can still use voice." },
+  { key: "screen_share", env: "FEATURE_SCREEN_SHARE", group: "Calls", kind: "switch", label: "Screen share", line: "Share your screen and its audio in calls and voice channels.", keywords: ["screen", "share", "presentation"], off: "Running screen shares stop. Everyone can still use voice." },
 ]
 
 export const BRAND_ROWS: BrandRow[] = [
@@ -273,6 +275,8 @@ export const CONTROL_KINDS: Record<string, string> = {
   mention_everyone: "switch",
   edits: "switch",
   typing: "switch",
+  video: "switch",
+  screen_share: "switch",
   custom_embeds: "switch",
   gifs: "switch",
   docs: "switch",

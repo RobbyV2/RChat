@@ -60,6 +60,13 @@ try {
       await page.route('**/*', async route => {
         const req = route.request()
         const url = new URL(req.url())
+        if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname))
+          return route.fulfill({
+            path: local('apps/web/public' + url.pathname),
+            contentType: url.pathname.endsWith('.wasm')
+              ? 'application/wasm'
+              : 'application/javascript',
+          })
         if (url.pathname.includes('/config_shares')) {
           calls.push([url.host, req.headers().authorization, req.method(), url.pathname])
           let result
@@ -213,9 +220,16 @@ try {
       } else {
         await tile.click({ button: 'right' })
       }
-      const previews = owner.getByRole('menuitem', { name: 'App previews', exact: true })
+      const previews = page.getByRole('menuitem', { name: 'App previews', exact: true })
       await previews.waitFor()
-      assert.equal(await shown.getByRole('menu').count(), 0)
+      assert.equal(
+        await owner.locator('[data-account-menu-open]').getAttribute('data-account-menu-open'),
+        'true'
+      )
+      assert.equal(
+        await shown.locator('[data-account-menu-open]').getAttribute('data-account-menu-open'),
+        'false'
+      )
       if (viewport.width < 500) await previews.tap()
       else await previews.click()
       await owner.getByRole('dialog', { name: 'App previews' }).waitFor()
@@ -265,13 +279,21 @@ try {
       const dm = page.getByRole('region', { name: 'Other DM' })
       const handoff = page.getByRole('dialog', { name: 'Switch call?' })
       const contact = page.getByRole('region', { name: 'Online contact' })
+      const cameras = [dm, contact].map(region => region.locator('[data-call-split="video"]'))
+      await Promise.all(cameras.map(camera => camera.waitFor()))
+      await button('Toggle site cameras').click()
+      await Promise.all(cameras.map(camera => camera.waitFor({ state: 'hidden' })))
+      assert.equal(await dm.locator('[data-call-split="voice"]').isVisible(), true)
+      assert.equal(await contact.locator('[data-call-split="voice"]').isVisible(), true)
+      await button('Toggle site cameras').click()
+      await Promise.all(cameras.map(camera => camera.waitFor()))
       await contact.getByRole('button', { name: 'Call, direct (P2P)', exact: true }).click()
       await handoff.getByRole('button', { name: 'Cancel' }).click()
       await dm.getByRole('button', { name: 'Call', exact: true }).click()
       await handoff.getByRole('button', { name: 'Cancel' }).click()
 
       const options = dm.getByRole('button', { name: 'Call options', exact: true })
-      const route = owner.getByRole('menuitemradio', { name: 'Through server' })
+      const route = page.getByRole('menuitemradio', { name: 'Through server' })
       if (viewport.width < 500)
         await hold(dm.getByRole('button', { name: 'Call', exact: true }), route)
       else if (colorScheme === 'dark') await options.click()

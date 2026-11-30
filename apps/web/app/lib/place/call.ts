@@ -5,11 +5,14 @@ import type { P2pApp } from '../p2p/app/runtime'
 import type { LinkQuality } from '../voice_layout'
 import { channelCan, myTimeoutEnds, voiceHushedIn, voiceMutedIn } from '../selectors'
 import { defineFeature } from './feature'
+import { hostedSwitches, roomSwitches } from './features'
+import { callMediaChoices } from '../features/switches'
+import type { MediaSelection } from '../negotiation'
 import { built, type Live } from './live'
 import type { HostedDm, HostedServer, P2pDm, P2pRoom } from './place'
 
 // The call or voice channel a place holds, as its stage and dock draw it.
-export interface CallState {
+export interface CallState extends MediaSelection {
   // The place holds the media now.
   live: boolean
   // A voice channel (else a one-to-one call).
@@ -60,6 +63,8 @@ const idle = (channel: boolean): CallState => ({
   quality: 'connecting',
   camera: false,
   sharing: false,
+  cameraAllowed: false,
+  screenAllowed: false,
   audioNote: false,
   muted: false,
   deafened: false,
@@ -108,6 +113,7 @@ const hostedVoice = ({ account, server }: HostedServer): Call => {
           s.voiceHushed,
           s.me,
           s.servers[server],
+          s.settings,
         ] as const
       },
       ([voice]): CallState => {
@@ -120,6 +126,7 @@ const hostedVoice = ({ account, server }: HostedServer): Call => {
           live: true,
           channel: true,
           connected: rtc.active(),
+          ...callMediaChoices(hostedSwitches(s, server, voice.channelId)),
           quality: rtc.quality(),
           camera: rtc.videoTrack !== null,
           sharing: rtc.sharing,
@@ -155,13 +162,16 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
       () => {
         const s = initial ? store.getInitialState() : store.getState()
         const call = s.call?.dmId === dmId && !s.voice ? s.call : null
-        return [call, s.rtcTick, s.selfAudio] as const
+        return [call, s.rtcTick, s.selfAudio, s.settings] as const
       },
       ([call, , self]): CallState => {
         if (!call) return idle(false)
         const peer = call.kind === 'p2p'
         return {
           ...idle(false),
+          ...callMediaChoices(
+            hostedSwitches(initial ? store.getInitialState() : store.getState(), null)
+          ),
           live: true,
           connected: peer ? p2p.mediaActive() : rtc.active(),
           quality: peer ? (p2p.remote ? 'good' : 'connecting') : rtc.quality(),
@@ -217,9 +227,9 @@ const roomVoice = (place: P2pRoom): Call => {
         const p = initial ? useP2p.getInitialState() : useP2p.getState()
         const s = initial ? store.getInitialState() : store.getState()
         const voice = p.voice?.room === room ? p.voice : null
-        return [voice, p.servers[room], s.rtcTick, s.selfAudio] as const
+        return [voice, p.servers[room], s.rtcTick, s.selfAudio, s.settings] as const
       },
-      ([voice, v, , self]): CallState => {
+      ([voice, v, , self, settings]): CallState => {
         if (!voice) return idle(true)
         const mask = v ? p2pMask(v, voice.ch) : null
         const timeouts = (v?.members ?? []).flatMap(m =>
@@ -227,6 +237,7 @@ const roomVoice = (place: P2pRoom): Call => {
         )
         return {
           ...idle(true),
+          ...callMediaChoices(roomSwitches(v, settings, voice.ch)),
           live: true,
           ...peerMedia(app),
           muted: self.muted,
@@ -263,13 +274,14 @@ const contactCall = (place: P2pDm): Call => {
         const p = initial ? useP2p.getInitialState() : useP2p.getState()
         const s = initial ? store.getInitialState() : store.getState()
         const call = p.call?.room === room ? p.call : null
-        return [call, s.rtcTick, s.selfAudio] as const
+        return [call, s.rtcTick, s.selfAudio, s.settings] as const
       },
-      ([call, , self]): CallState =>
+      ([call, , self, settings]): CallState =>
         !call
           ? idle(false)
           : {
               ...idle(false),
+              ...callMediaChoices(roomSwitches(null, settings)),
               live: true,
               ...peerMedia(app),
               muted: self.muted,

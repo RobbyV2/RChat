@@ -738,6 +738,36 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_TYPING, "Messages and files")
     };
+    Video VIDEO = FeatureSwitch {
+        label: "Video",
+        subject: Subject::One("Video"),
+        line: "Share your camera in calls and voice channels.",
+        off_line: Some("Cameras turn off. Everyone can still use voice."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Voice),
+        keywords: &["camera", "video"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_VIDEO, "Calls")
+    };
+    ScreenShare SCREEN_SHARE = FeatureSwitch {
+        label: "Screen share",
+        subject: Subject::One("Screen share"),
+        line: "Share your screen and its audio in calls and voice channels.",
+        off_line: Some("Running screen shares stop. Everyone can still use voice."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        before: true,
+        place_group: Some(PlaceGroup::Voice),
+        keywords: &["screen", "share", "presentation"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_SCREEN_SHARE, "Calls")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".
