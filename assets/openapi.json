@@ -18152,7 +18152,7 @@
           "Polls"
         ],
         "summary": "Close a poll",
-        "description": "Ends voting now. Only the poll's author (while they can still send there) or, in server\nchannels, a member with the Manage messages permission in the channel. Closing a closed poll\nchanges nothing. Votes that were still on their way are refused. Emits `poll_updated`. Shares\nthe reactions, pins and edits limit.",
+        "description": "A poll can still be closed when Polls is turned off.\nEnds voting now. Only the poll's author (while they can still send there) or, in server\nchannels, a member with the Manage messages permission in the channel. Closing a closed poll\nchanges nothing. Votes that were still on their way are refused. Emits `poll_updated`. Shares\nthe reactions, pins and edits limit.",
         "operationId": "close_poll",
         "parameters": [
           {
@@ -18378,7 +18378,7 @@
           "Polls"
         ],
         "summary": "Reopen a poll",
-        "description": "Takes votes again. A deadline that has passed is removed; a later one stays. Same rules as\nclosing; reopening an open poll changes nothing. Emits `poll_updated`.",
+        "description": "Polls must be enabled in the place to reopen one.\nTakes votes again. A deadline that has passed is removed; a later one stays. Same rules as\nclosing; reopening an open poll changes nothing. Emits `poll_updated`.",
         "operationId": "reopen_poll",
         "parameters": [
           {
@@ -18602,7 +18602,7 @@
           "Polls"
         ],
         "summary": "Take back a vote",
-        "description": "Removes the caller's vote from an open poll that allows changing votes. Removing a vote that\ndoes not exist changes nothing. Same access rules as voting; emits `poll_updated` like a\nvote.",
+        "description": "Requires Polls to be enabled in the place. Removes the caller's vote from an open poll that allows changing votes. Removing a vote that\ndoes not exist changes nothing. Same access rules as voting; emits `poll_updated` like a\nvote.",
         "operationId": "retract_vote",
         "parameters": [
           {
@@ -42429,7 +42429,7 @@
       },
       "PollReq": {
         "type": "object",
-        "description": "A poll to post as a message (`SendReq.poll`). The message text is the question.",
+        "description": "A poll to post as a message (`SendReq.poll`). Polls must be enabled in the destination.\nThe message text is the question.",
         "required": [
           "question",
           "kind"
@@ -46983,6 +46983,10 @@
             "type": "boolean",
             "description": "Pin messages to a channel or direct message."
           },
+          "polls": {
+            "type": "boolean",
+            "description": "Create polls and vote in them."
+          },
           "profanity_filter": {
             "type": "boolean",
             "description": "Master switch of the profanity filter. Off by default (`PROFANITY_FILTER`).\nWhen on, content matching a target in `profanity_targets` is rejected with 400\n`Content blocked by profanity filter`."
@@ -47388,6 +47392,13 @@
               "null"
             ],
             "description": "Pin messages to a channel or direct message."
+          },
+          "polls": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Create polls and vote in them."
           },
           "profanity_filter": {
             "type": [

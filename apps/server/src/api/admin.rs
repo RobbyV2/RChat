@@ -368,6 +368,8 @@ pub struct SettingsPatch {
     reactions: Option<bool>,
     /// Pin messages to a channel or direct message.
     pins: Option<bool>,
+    /// Create polls and vote in them.
+    polls: Option<bool>,
     /// Who may create an account with a password: `open`, `sso` (only through single sign-on) or
     /// `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and `password_login`
     /// is on.
@@ -565,6 +567,7 @@ pub(crate) async fn patch_settings(
         forwarding,
         reactions,
         pins,
+        polls,
         registration,
         upload_expiry_max_days,
         server_creation,
@@ -735,6 +738,7 @@ pub(crate) async fn patch_settings(
         Feature::Forwarding => forwarding,
         Feature::Reactions => reactions,
         Feature::Pins => pins,
+        Feature::Polls => polls,
     };
     let switches = [
         ("profanity_filter", profanity_filter),

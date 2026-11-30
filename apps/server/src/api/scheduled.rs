@@ -1028,7 +1028,11 @@ pub(crate) async fn create_at(
         Some(given) => {
             let req = serde_json::from_value(given.clone())
                 .map_err(|_| ApiError::invalid("Invalid poll", "poll"))?;
-            crate::api::polls::validate(req, in_channel.then_some(&settings))?;
+            crate::api::polls::validate(
+                req,
+                in_channel.then_some(&settings),
+                spot.switches.on::<rchat_settings::features::Polls>()?,
+            )?;
             Some(given.to_string())
         }
         None => None,

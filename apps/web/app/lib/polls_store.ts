@@ -4,6 +4,8 @@ import type { AccountSession } from './client/session'
 import type { PollReq } from './api'
 
 import { mergePoll } from './polls'
+import { draftSwitches } from './place/features'
+import { isOff, offText, type Switches } from './features/switches'
 
 import type { RChatState } from './store_types'
 import type { Message, Poll, WsEvent } from './types'
@@ -12,6 +14,18 @@ import type { Cancel } from './clock'
 // Where a new poll goes.
 export type PollTarget =
   { kind: 'channel'; id: number } | { kind: 'dm'; id: number } | { kind: 'thread'; id: number }
+
+export const pollTargetSwitches = (s: RChatState, target: PollTarget) =>
+  draftSwitches(s, (target.kind === 'channel' ? 'c' : target.kind === 'dm' ? 'd' : 't') + target.id)
+
+export const pollStop = (switches: Switches) => {
+  const value = switches.on('polls')
+  if (!isOff(value)) return null
+  return value.why === 'text_only' ? 'This channel only accepts text' : offText(value.key, value.at)
+}
+
+export const pollOpenHere = (s: RChatState, m: Message) =>
+  draftSwitches(s, m.channel_id === null ? null : 'c' + m.channel_id).part('polls') !== null
 
 export interface PollsDeps {
   acct: AccountSession
@@ -57,6 +71,8 @@ export const pollsSlice = (d: PollsDeps) => {
 
   const actions = {
     createPoll: async (target: PollTarget, req: PollReq): Promise<string | null> => {
+      const stopped = pollStop(pollTargetSwitches(d.get(), target))
+      if (stopped) return stopped
       try {
         const opts = { poll: req }
         if (target.kind === 'channel') await api.sendChannelMessage(target.id, '', opts)

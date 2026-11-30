@@ -1018,7 +1018,7 @@ const onMessage = (p: P2pMessage, at = facts()): Target => ({
       acts: at.acts,
       held: CAN_ALL,
       room: at.room,
-      features: { thread: true, reply: true, forward: true, react: true, pin: true },
+      features: { thread: true, reply: true, forward: true, react: true, pin: true, poll: false },
       thread: !at.room,
     },
     { timedOut: at.timedOut }

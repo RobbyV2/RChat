@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import { managesPoll } from '../lib/actions/message'
+import { pollOpenHere } from '../lib/polls_store'
 import {
   KIND_HINTS,
   KIND_LABELS,
@@ -534,6 +535,7 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
   const closePoll = useStore(s => s.closePoll)
   const reopenPoll = useStore(s => s.reopenPoll)
   const manage = useStore(s => managesPoll(s, m))
+  const canReopen = useStore(s => pollOpenHere(s, m))
   const openDialog = useStore(s => s.openDialog)
   const [picked, setPicked] = useState<number[]>(poll?.mine ?? [])
   const [editing, setEditing] = useState(false)
@@ -683,7 +685,7 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
               Add option
             </LinkButton>
           )}
-          {manage && !static_ && (
+          {manage && !static_ && (!closed || canReopen) && (
             <LinkButton onClick={() => void (closed ? reopenPoll(m.id) : closePoll(m.id))}>
               {closed ? <LockOpen size={12} /> : <Lock size={12} />}
               {closed ? 'Reopen' : 'Close poll'}

@@ -16,11 +16,10 @@ import {
   writtenKind,
   type PollDraft,
 } from '../lib/polls'
-import type { PollTarget } from '../lib/polls_store'
+import { pollStop, pollTargetSwitches, type PollTarget } from '../lib/polls_store'
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
 import type { PollKind, ShowResults } from '../lib/types'
-import { hostedSwitches } from '../lib/place/features'
 import { EmojiPicker } from './emoji_picker'
 import { Button, IconButton } from './controls'
 import { Row, Stack, Surface } from './layout'
@@ -80,12 +79,9 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
   const { inSession } = useAccount().lifetime
   const createPoll = useStore(s => s.createPoll)
   const schedulePoll = useStore(s => s.schedulePoll)
+  const stopped = useStore(s => pollStop(pollTargetSwitches(s, target)))
   const canSchedule = useStore(
-    s =>
-      hostedSwitches(
-        s,
-        target.kind !== 'dm' && s.view?.kind === 'channel' ? s.view.server : null
-      ).part('scheduled_messages') !== null
+    s => pollTargetSwitches(s, target).part('scheduled_messages') !== null
   )
   const [later, setLater] = useState(false)
   const [d, setD] = useState<PollDraft>(emptyDraft)
@@ -106,7 +102,7 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
   const count = d.options.filter(o => o.text.trim()).length
   const duration = custom ? Math.round(Number(amount) * mult) : d.duration
   const draft = { ...d, duration }
-  const problem = draftError(draft)
+  const problem = stopped ?? draftError(draft)
   const submit = async () => {
     if (problem) {
       setError(problem)
@@ -324,7 +320,7 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
             />
           )}
         </Section>
-        <FieldError message={error} />
+        <FieldError message={stopped ?? error} />
         <Row gap="sm" justify="end">
           <Button size="md" onClick={onClose}>
             Cancel
@@ -333,7 +329,7 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
             <Button
               size="md"
               data-poll-later
-              disabled={busy}
+              disabled={busy || stopped !== null}
               onClick={() => (problem ? setError(problem) : setLater(true))}
             >
               Send later
@@ -343,7 +339,7 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
             variant="filled"
             size="md"
             data-poll-create
-            disabled={busy}
+            disabled={busy || stopped !== null}
             onClick={() => void submit()}
           >
             Post poll

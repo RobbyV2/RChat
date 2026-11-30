@@ -1845,6 +1845,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         !clipAllowed(get(), clip, acct) ||
         !draftSwitches(get(), key).part('forwarding') ||
         (textOnlyDestination(get(), key) && !clip.p2p && (clip.has_media || clip.has_poll)) ||
+        (!clip.p2p && clip.has_poll && draftSwitches(get(), key).part('polls') === null) ||
         forwardPending(get().outbox[key], clip.id)
       )
         return

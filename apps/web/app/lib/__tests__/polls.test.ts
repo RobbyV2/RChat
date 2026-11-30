@@ -373,6 +373,19 @@ describe('poll store', () => {
     expect(await st().addPollOption(10, 'Late', null)).toBe('This poll is closed')
   })
 
+  test('turning off polls stops posting and scheduling in a DM', async () => {
+    const settings = st().settings
+    useStore.setState({ settings: { ...settings, polls: false } })
+    const to = { kind: 'dm' as const, id: 4 }
+    const req = draftRequest(draft())
+    expect(await st().createPoll(to, req)).toBe('Polls are turned off on this site')
+    expect(await st().schedulePoll(to, req, Date.now() + 120000)).toBe(
+      'Polls are turned off on this site'
+    )
+    expect(requests).toEqual([])
+    useStore.setState({ settings })
+  })
+
   test('creating a poll posts it as a message', async () => {
     respond = () => new Response(writeJson(msg(11, { kind: 'poll' })), { status: 200 })
     const req = draftRequest(draft())

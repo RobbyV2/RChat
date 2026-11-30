@@ -501,6 +501,17 @@ placeContract(composer, (kind, world) => {
     expect(dropped).toEqual(['cat.png'])
   })
 
+  test('the hosted composer follows poll settings while peers keep their existing controls', () => {
+    const main = seat(world(), [])
+    const store = world().ann.account.store
+    const settings = store.getState().settings
+    const before = main.state.get().poll
+    store.setState({ settings: { ...settings, polls: false } })
+    expect(main.state.get().poll).toEqual(hosted ? null : before)
+    store.setState({ settings })
+    expect(main.state.get().poll).toEqual(before)
+  })
+
   test('the field says what it writes to, and one composer draws either side', () => {
     const thread = seat(world(), [], 'thread')
     const main = gated(() => {})

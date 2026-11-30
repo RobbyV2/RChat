@@ -1487,6 +1487,7 @@ pub(crate) async fn insert_message(
         Some(req) => Some(crate::api::polls::validate(
             req,
             channel_id.map(|_| &settings),
+            switches.on::<fs::Polls>()?,
         )?),
         None => None,
     };
@@ -1930,9 +1931,10 @@ async fn insert_forward(
     thread_root_id: Option<i64>,
     user: &User,
     fwd: Forwarded,
-    preview: (bool, Option<On<'_, fs::Gifs>>),
+    features: (&Switches, bool),
 ) -> Result<(Message, bool), ApiError> {
-    let (plain, gifs) = preview;
+    let (switches, plain) = features;
+    let gifs = switches.part::<fs::Gifs>();
     let db = &state.db;
     let Forwarded {
         id: source_id,
@@ -1944,6 +1946,7 @@ async fn insert_forward(
         dropped,
         snapshot,
     } = fwd;
+    let snapshot = switches.with::<fs::Polls, _>(snapshot)?;
     if channel_id.is_some() {
         let settings = Settings::cached(db).await;
         settings.check_profanity(ProfanityTarget::Messages, &content)?;
@@ -1953,7 +1956,7 @@ async fn insert_forward(
         if let Some(alt) = media.as_ref().and_then(|m| m.alt.as_deref()) {
             settings.check_profanity(ProfanityTarget::Messages, alt)?;
         }
-        if let Some(data) = &snapshot {
+        if let Some((_, data)) = &snapshot {
             crate::api::polls::check_snapshot(&settings, data)?;
         }
     }
@@ -2039,8 +2042,8 @@ async fn insert_forward(
         .execute(&mut *tx)
         .await?
         .rows_affected();
-    if let Some(data) = &snapshot {
-        crate::api::polls::store_snapshot(&mut tx, id, data, writer.as_ref()).await?;
+    if let Some((on, data)) = &snapshot {
+        crate::api::polls::store_snapshot(on, &mut tx, id, data, writer.as_ref()).await?;
     }
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
@@ -2206,7 +2209,7 @@ async fn deliver(
                 thread_root_id,
                 user,
                 fwd,
-                (plain, switches.part::<fs::Gifs>()),
+                (switches, plain),
             )
             .await?;
             (message, None, previews)

@@ -60,6 +60,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   forwarding: true,
   reactions: true,
   pins: true,
+  polls: true,
   registration: true,
   upload_expiry_max_days: true,
   server_joining: true,

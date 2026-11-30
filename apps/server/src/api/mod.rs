@@ -1794,6 +1794,9 @@ pub struct Settings {
     /// Pin messages to a channel or direct message.
     #[serde(default = "yes")]
     pub pins: bool,
+    /// Create polls and vote in them.
+    #[serde(default = "yes")]
+    pub polls: bool,
     /// Who may create an account with a password: `open`, `sso` (only through single
     /// sign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and
     /// `password_login` is on.
@@ -2006,6 +2009,7 @@ impl Settings {
         forwarding: false,
         reactions: false,
         pins: false,
+        polls: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         server_creation: ServerCreation::Nobody,
@@ -2102,6 +2106,7 @@ impl Settings {
             forwarding: feature(Feature::Forwarding),
             reactions: feature(Feature::Reactions),
             pins: feature(Feature::Pins),
+            polls: feature(Feature::Polls),
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
@@ -2210,6 +2215,7 @@ impl Settings {
             forwarding,
             reactions,
             pins,
+            polls,
             registration: _,
             upload_expiry_max_days: _,
             server_creation: _,
@@ -2268,6 +2274,7 @@ impl Settings {
             "forwarding" => forwarding,
             "reactions" => reactions,
             "pins" => pins,
+            "polls" => polls,
             "server_search" => server_search,
             "friend_requests" => friend_requests,
             "public_reading" => public_reading,

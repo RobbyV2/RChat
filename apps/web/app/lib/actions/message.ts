@@ -35,6 +35,7 @@ import { messageLinkUrl } from '../message_links'
 import { openMessageLink } from '../link_open'
 import { copyText } from '../clipboard'
 import { pollClosed, votersShown } from '../polls'
+import { pollOpenHere } from '../polls_store'
 import { selectable } from '../selection'
 import { canDeleteIn } from '../selection_store'
 import { channelCan, messageServer, myPerms, myTimeoutEnds } from '../store'
@@ -276,7 +277,12 @@ export const messageActions: Action[] = [
     order: 320,
     available: ctx => {
       const at = onMessage(ctx)
-      return !!at?.m.poll && managesPoll(ctx.s, at.m) && pollClosed(at.m.poll)
+      return (
+        !!at?.m.poll &&
+        managesPoll(ctx.s, at.m) &&
+        pollClosed(at.m.poll) &&
+        pollOpenHere(ctx.s, at.m)
+      )
     },
     run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().reopenPoll(m.id)),
   },

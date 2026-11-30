@@ -102,6 +102,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         forwarding: _,
         reactions: _,
         pins: _,
+        polls: _,
         registration,
         upload_expiry_max_days: _,
         server_creation: _,

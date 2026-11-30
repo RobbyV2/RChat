@@ -41,10 +41,11 @@ pub enum Feature {
     Forwarding,
     Reactions,
     Pins,
+    Polls,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 35] = [
+    pub const ALL: [Feature; 36] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -80,6 +81,7 @@ impl Feature {
         Feature::Forwarding,
         Feature::Reactions,
         Feature::Pins,
+        Feature::Polls,
     ];
 
     /// Its feature switch in the registry.
@@ -120,6 +122,7 @@ impl Feature {
             Feature::Forwarding => &fs::FORWARDING,
             Feature::Reactions => &fs::REACTIONS,
             Feature::Pins => &fs::PINS,
+            Feature::Polls => &fs::POLLS,
         }
     }
 

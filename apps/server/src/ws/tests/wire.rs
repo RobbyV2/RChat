@@ -299,6 +299,7 @@ fn older_settings_frames_keep_existing_features_enabled() {
         "forwarding",
         "reactions",
         "pins",
+        "polls",
     ];
     for key in keys {
         frame["settings"]

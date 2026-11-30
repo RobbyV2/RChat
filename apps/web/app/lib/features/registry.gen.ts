@@ -50,6 +50,7 @@ export const FEATURE_KEYS = [
   "forwarding",
   "reactions",
   "pins",
+  "polls",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -102,6 +103,7 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   forwarding: true,
   reactions: true,
   pins: true,
+  polls: true,
 }
 
 export const PLACE_GROUPS = [
@@ -986,5 +988,24 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     keywords: ["pinned messages"],
     p2p: ["pin_on"],
     p2pSite: true,
+  },
+  {
+    key: "polls",
+    label: "Polls",
+    subject: "Polls",
+    many: true,
+    line: "Create polls and vote in them.",
+    off: "Existing results stay visible. People can close an open poll.",
+    site: "FEATURE_POLLS",
+    server: { default: true, linked: null },
+    channel: { default: true, linked: null },
+    parent: null,
+    dms: true,
+    textOnly: true,
+    group: "Messages and files",
+    place: "messages",
+    keywords: ["votes", "surveys"],
+    p2p: "not_built",
+    p2pSite: false,
   },
 ]

@@ -427,7 +427,7 @@ const hosted = (account: AccountSession): Composer => {
             s.me?.username,
             key !== null && s.composerFocus?.key === key ? s.composerFocus.n : 0,
             channelOf(s) === null ? 0 : (s.slowUntil[channelOf(s) as number] ?? 0),
-            textOnlyDestination(s, key) ||
+            draftSwitches(s, key).part('polls') === null ||
             !(s.view?.kind !== 'channel' || channelCan(s, s.view.server, channelOf(s)).polls)
               ? null
               : list === 'thread'

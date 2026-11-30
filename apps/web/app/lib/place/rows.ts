@@ -142,6 +142,7 @@ const rowFeatures = (switches: Switches, dm: boolean) => ({
   forward: switches.part('forwarding') !== null,
   react: switches.part('reactions') !== null,
   pin: switches.part('pins') !== null,
+  poll: switches.part('polls') !== null,
 })
 type RowFeatures = ReturnType<typeof rowFeatures>
 
@@ -195,7 +196,7 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     canTrim: canDelete,
     canReact: w.features.react && acting && can.react,
     canUnreact: signed,
-    canVote: canWrite,
+    canVote: w.features.poll && canWrite,
     canPin: w.pins && !timedOut && canPin(m) && (isPinned(m) || w.features.pin),
   }
 }

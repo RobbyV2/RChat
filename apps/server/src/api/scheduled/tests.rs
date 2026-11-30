@@ -304,6 +304,30 @@ async fn scheduled_quotes_recheck_replies_when_a_message_is_delivered() {
 }
 
 #[tokio::test]
+async fn scheduled_polls_recheck_the_destination_before_delivery() {
+    let (state, path) = temp_state("scheduled_polls_switch").await;
+    let db = &state.db;
+    let here = place(&state).await;
+    let t = ago(300);
+    let place = json!({"channel_id":here.general,"poll":{"kind":"yes_no","question":"Ready?"}});
+    let waiting = due(&state, place.clone(), "", t).await;
+    exec(db,&format!("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES({},'rchat','polls',0)",here.general)).await;
+    let mut draft = place;
+    draft["at"] = json!(t + 60);
+    draft["content"] = json!("");
+    let refused = schedule(&state, "alice", draft, t)
+        .await
+        .expect_err("polls disabled");
+    assert_eq!(
+        (refused.0, refused.2, refused.3.as_deref()),
+        (403, Some(ReasonKind::OffChannel), Some("polls"))
+    );
+    run_due_at(&state, t + 61).await.expect("worker");
+    assert_eq!(status_of(db, waiting.id).await.0, "failed");
+    crate::api::test_util::done(state, path).await;
+}
+
+#[tokio::test]
 async fn scheduled_sends_through_the_send_path_at_its_time() {
     let (state, path) = temp_state("scheduled_sends").await;
     let db = &state.db;

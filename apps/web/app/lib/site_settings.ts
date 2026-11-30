@@ -63,6 +63,7 @@ export interface SiteSettings {
   forwarding: boolean
   reactions: boolean
   pins: boolean
+  polls: boolean
   registration: Registration
   // Days; 0 or absent: no cap.
   upload_expiry_max_days?: number

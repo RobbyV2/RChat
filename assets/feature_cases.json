@@ -235,5 +235,28 @@
       "reactions": "off site switch",
       "pins": "off site switch"
     }
+  },
+  {
+    "name": "a text-only channel closes polls even when its switch is on",
+    "site": {},
+    "server": {},
+    "channel": {
+      "polls": true
+    },
+    "text_only": true,
+    "want": {
+      "polls": "off channel text_only"
+    }
+  },
+  {
+    "name": "the site decides polls in DMs",
+    "site": {
+      "polls": false
+    },
+    "server": null,
+    "channel": null,
+    "want": {
+      "polls": "off site switch"
+    }
   }
 ]

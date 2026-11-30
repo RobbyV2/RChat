@@ -133,6 +133,17 @@ try {
   assert.equal(await question.inputValue(), 'Lunch?')
   await page.getByLabel('Option 1', { exact: true }).fill('Soup')
   await page.getByLabel('Option 2', { exact: true }).fill('Sandwich')
+  const postPoll = page.getByRole('button', { name: 'Post poll' })
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.evaluate(() => window.accountControls.channelFeatures({ polls: false }))
+    await page.getByText('Polls are turned off in this channel', { exact: true }).waitFor()
+    assert.equal(await postPoll.isDisabled(), true)
+    assert.equal(await question.inputValue(), 'Lunch?')
+    await page.evaluate(() => window.accountControls.channelFeatures({}))
+    assert.equal(await postPoll.isEnabled(), true)
+  }
+  await page.setViewportSize({ width: 1280, height: 900 })
   await page.getByRole('button', { name: 'Post poll' }).click()
   assert.equal(await page.locator('body').getAttribute('data-post'), 'owner.test/thread/12')
   await page.evaluate(() => window.accountControls.replacePoll())

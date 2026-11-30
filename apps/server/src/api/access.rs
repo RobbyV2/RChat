@@ -2695,10 +2695,17 @@ message_right!(
     /// The decision that the viewer may delete a message now.
     DeleteRight
 );
-message_right!(
-    /// The decision that the viewer may vote in a poll now.
-    VoteRight
-);
+/// The viewer may vote in a poll whose place accepts votes.
+pub struct VoteRight<'a> {
+    _on: switches::On<'a, rchat_settings::features::Polls>,
+    message: &'a ResolvedMessage,
+}
+
+impl<'a> VoteRight<'a> {
+    pub fn message(&self) -> &'a ResolvedMessage {
+        self.message
+    }
+}
 
 /// The decision that the viewer may react to a message now, with the DM write decision for a
 /// DM message.
@@ -3095,9 +3102,16 @@ impl ResolvedMessage {
     }
 
     /// Voting in this poll now.
-    pub async fn vote_right(&self, db: &Db) -> Result<VoteRight<'_>, ApiError> {
+    pub async fn vote_right<'a>(
+        &'a self,
+        db: &Db,
+        switches: &'a switches::Switches,
+    ) -> Result<VoteRight<'a>, ApiError> {
         self.vote_gate(db).await?;
-        Ok(VoteRight { message: self })
+        Ok(VoteRight {
+            _on: switches.on()?,
+            message: self,
+        })
     }
 
     /// Closing or reopening this poll now.

@@ -1,4 +1,6 @@
 'use client'
+import { draftSwitches } from '../lib/place/features'
+import { pollStop } from '../lib/polls_store'
 import type { ComposerList } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { useCompose } from '../lib/place/use_composer'
@@ -134,6 +136,9 @@ export function ForwardBar({ list, sent }: { list: ComposerList; sent?: () => vo
   // A copy from a device to the instance carries no files or poll: text fits anywhere.
   const blocked =
     !!to?.textOnly && !(onInstance && clip?.p2p) && (clip?.has_media || clip?.has_poll)
+  const pollBlocked = useStore(s =>
+    to && onInstance && !clip?.p2p && clip?.has_poll ? pollStop(draftSwitches(s, draftKey)) : null
+  )
   const busy = useStore(s => (clip ? forwardPending(s.outbox[draftKey], clip.id) : false))
   const clearForward = useStore(s => s.clearForward)
   const setShowSource = useStore(s => s.setForwardShowSource)
@@ -204,11 +209,13 @@ export function ForwardBar({ list, sent }: { list: ComposerList; sent?: () => vo
             title={
               blocked
                 ? 'This channel only accepts text'
-                : waiting
-                  ? "Checking where it's from"
-                  : 'Forward here'
+                : pollBlocked
+                  ? notAName(pollBlocked)
+                  : waiting
+                    ? "Checking where it's from"
+                    : 'Forward here'
             }
-            disabled={busy || blocked || waiting}
+            disabled={busy || blocked || pollBlocked !== null || waiting}
             onClick={send}
             place="shrink-0"
           >

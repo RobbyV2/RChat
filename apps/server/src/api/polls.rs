@@ -12,7 +12,8 @@ use sha2::Sha256;
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::{Proof, ResolvedMessage, VoteRight, not_found, resolve_message};
+use crate::api::access::switches::On;
+use crate::api::access::{Proof, ResolvedMessage, not_found, resolve_message};
 use crate::api::audit;
 use crate::api::reactions::canonical_emoji;
 use crate::api::{
@@ -25,6 +26,7 @@ use crate::db::messages as store;
 use crate::db::{Db, User, is_sqlite, now, pool_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
+use rchat_settings::features::Polls;
 
 pub const QUESTION_MAX: usize = 300;
 pub const OPTION_MAX: usize = 100;
@@ -136,7 +138,8 @@ pub struct PollOptionReq {
     pub emoji: Option<String>,
 }
 
-/// A poll to post as a message (`SendReq.poll`). The message text is the question.
+/// A poll to post as a message (`SendReq.poll`). Polls must be enabled in the destination.
+/// The message text is the question.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct PollReq {
     /// The question, 1 to 300 characters after trimming.
@@ -320,7 +323,8 @@ pub struct PollVoter {
 }
 
 /// A validated new poll.
-pub(crate) struct PollSpec {
+pub(crate) struct PollSpec<'a> {
+    _on: On<'a, Polls>,
     kind: PollKind,
     question: String,
     options: Vec<(String, Option<String>)>,
@@ -334,7 +338,7 @@ pub(crate) struct PollSpec {
     duration: Option<i64>,
 }
 
-impl PollSpec {
+impl PollSpec<'_> {
     pub(crate) fn question(&self) -> &str {
         &self.question
     }
@@ -360,7 +364,11 @@ fn option_emoji(emoji: Option<String>) -> Result<Option<String>, ApiError> {
 
 /// Checks a new poll. The profanity filter (server channels only) runs on the question and
 /// every option.
-pub(crate) fn validate(req: PollReq, settings: Option<&Settings>) -> Result<PollSpec, ApiError> {
+pub(crate) fn validate<'a>(
+    req: PollReq,
+    settings: Option<&Settings>,
+    on: On<'a, Polls>,
+) -> Result<PollSpec<'a>, ApiError> {
     let PollReq {
         question,
         kind,
@@ -456,6 +464,7 @@ pub(crate) fn validate(req: PollReq, settings: Option<&Settings>) -> Result<Poll
         }
     }
     Ok(PollSpec {
+        _on: on,
         kind,
         question,
         options,
@@ -475,11 +484,12 @@ pub(crate) fn validate(req: PollReq, settings: Option<&Settings>) -> Result<Poll
 pub(crate) async fn insert(
     conn: &mut sqlx::AnyConnection,
     id: i64,
-    spec: &PollSpec,
+    spec: &PollSpec<'_>,
     created_at: i64,
     writer: Option<&Writer>,
 ) -> sqlx::Result<()> {
     let PollSpec {
+        _on: _,
         kind,
         question,
         options,
@@ -1335,6 +1345,7 @@ pub(crate) fn check_snapshot(settings: &Settings, data: &str) -> Result<(), ApiE
 }
 
 pub(crate) async fn store_snapshot(
+    _on: &On<'_, Polls>,
     conn: &mut sqlx::AnyConnection,
     id: i64,
     data: &str,
@@ -1400,17 +1411,6 @@ pub(crate) async fn forget_voter(
         bump(conn, *id).await?;
     }
     Ok(changed)
-}
-
-/// Voting needs read access (checked by `resolve_message`) and the rights of a reaction: a
-/// member who may send in the channel, or a DM participant past the DM write guard (blocks and
-/// friends-only DMs). A member timed out in the channel's server is refused (DMs know no
-/// timeouts).
-pub(crate) async fn can_vote<'a>(
-    db: &Db,
-    resolved: &'a ResolvedMessage,
-) -> Result<VoteRight<'a>, ApiError> {
-    resolved.vote_right(db).await
 }
 
 /// The audit log context of a moderator closing or reopening someone else's channel poll: the
@@ -1568,7 +1568,9 @@ pub(crate) async fn vote(
     Json(req): Json<VoteReq>,
 ) -> Result<Json<Poll>, ApiError> {
     let resolved = poll_target(&state, id, &user).await?;
-    let right = can_vote(&state.db, &resolved).await?;
+    let settings = Settings::cached(&state.db).await;
+    let switches = resolved.switches(&settings);
+    let right = resolved.vote_right(&state.db, &switches).await?;
     let db = &state.db;
     crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
@@ -1613,7 +1615,7 @@ fn voted(state: &AppState, user: &User, id: i64) {
 
 /// Take back a vote
 ///
-/// Removes the caller's vote from an open poll that allows changing votes. Removing a vote that
+/// Requires Polls to be enabled in the place. Removes the caller's vote from an open poll that allows changing votes. Removing a vote that
 /// does not exist changes nothing. Same access rules as voting; emits `poll_updated` like a
 /// vote.
 #[utoipa::path(delete, path = "/api/v1/polls/{id}/vote", tag = "Polls", params(("id" = i64, Path, description = "Id of the poll message")), responses((status = 200, description = "The poll without the vote", body = Poll), (status = 400, description = "`This poll is closed`, or `Votes in this poll cannot be changed`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "As for voting", body = ApiErrorBody), (status = 404, description = "`Not found`: no such poll, or you cannot read it; identical responses", body = ApiErrorBody), (status = 429, description = "As for voting", body = ApiErrorBody)), security(("bearer" = [])))]
@@ -1623,7 +1625,9 @@ pub(crate) async fn retract_vote(
     Authed(user): Authed,
 ) -> Result<Json<Poll>, ApiError> {
     let resolved = poll_target(&state, id, &user).await?;
-    let right = can_vote(&state.db, &resolved).await?;
+    let settings = Settings::cached(&state.db).await;
+    let switches = resolved.switches(&settings);
+    let right = resolved.vote_right(&state.db, &switches).await?;
     let db = &state.db;
     crate::db::pepper(db).await?;
     let mut tx = db.begin().await?;
@@ -1665,13 +1669,13 @@ pub(crate) async fn add_option(
 ) -> Result<Json<Poll>, ApiError> {
     let AddOptionReq { text, emoji } = req;
     let resolved = poll_target(&state, id, &user).await?;
-    let right = can_vote(&state.db, &resolved).await?;
+    let settings = Settings::cached(&state.db).await;
+    let switches = resolved.switches(&settings);
+    let right = resolved.vote_right(&state.db, &switches).await?;
     let text = option_text(&text)?;
     let emoji = option_emoji(emoji)?;
     if resolved.channel().is_some() {
-        Settings::cached(&state.db)
-            .await
-            .check_profanity(ProfanityTarget::Messages, &text)?;
+        settings.check_profanity(ProfanityTarget::Messages, &text)?;
     }
     let own = resolved.scope().author() == user.username;
     let db = &state.db;
@@ -1748,6 +1752,11 @@ async fn set_closed(
 ) -> Result<Json<Poll>, ApiError> {
     let resolved = poll_target(state, id, user).await?;
     let moderator = resolved.poll_manage(&state.db).await?.moderator();
+    if !close {
+        resolved
+            .switches(&Settings::cached(&state.db).await)
+            .on::<Polls>()?;
+    }
     let db = &state.db;
     let audit = match moderator {
         true => moderated(db, id, &resolved).await?,
@@ -1798,6 +1807,7 @@ async fn set_closed(
 
 /// Close a poll
 ///
+/// A poll can still be closed when Polls is turned off.
 /// Ends voting now. Only the poll's author (while they can still send there) or, in server
 /// channels, a member with the Manage messages permission in the channel. Closing a closed poll
 /// changes nothing. Votes that were still on their way are refused. Emits `poll_updated`. Shares
@@ -1813,6 +1823,7 @@ pub(crate) async fn close_poll(
 
 /// Reopen a poll
 ///
+/// Polls must be enabled in the place to reopen one.
 /// Takes votes again. A deadline that has passed is removed; a later one stays. Same rules as
 /// closing; reopening an open poll changes nothing. Emits `poll_updated`.
 #[utoipa::path(post, path = "/api/v1/polls/{id}/reopen", tag = "Polls", params(("id" = i64, Path, description = "Id of the poll message")), responses((status = 200, description = "The reopened poll", body = Poll), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "As for closing", body = ApiErrorBody), (status = 404, description = "`Not found`: no such poll, or you cannot read it; identical responses", body = ApiErrorBody), (status = 429, description = "As for voting", body = ApiErrorBody)), security(("bearer" = [])))]
@@ -3397,6 +3408,112 @@ mod tests {
             (Some(vec![1, 0]), 1),
             "still one vote per person"
         );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn disabled_polls_keep_their_results_and_can_be_closed() {
+        let (state, path, cid) = world("polls_switch").await;
+        let db = &state.db;
+        let poll = post_poll(&state, "alice", cid, lunch())
+            .await
+            .expect("earlier poll");
+        let option = poll.poll.as_ref().expect("poll").options[0].id;
+        cast(&state, "bob", poll.id, ballot(&[option]))
+            .await
+            .expect("early vote");
+        sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','polls',0)").bind(cid).execute(db).await.expect("channel switch");
+        let off = Some((
+            StatusCode::FORBIDDEN,
+            "Polls are turned off in this channel".to_owned(),
+        ));
+        assert_eq!(code(post_poll(&state, "alice", cid, lunch()).await), off);
+        assert_eq!(
+            code(cast(&state, "alice", poll.id, ballot(&[option])).await),
+            off
+        );
+        let actor = || Authed(account("alice", false));
+        assert_eq!(
+            code(
+                retract_vote(
+                    State(state.clone()),
+                    Path(poll.id),
+                    Authed(account("bob", false))
+                )
+                .await
+            ),
+            off
+        );
+        assert_eq!(
+            code(
+                add_option(
+                    State(state.clone()),
+                    Path(poll.id),
+                    actor(),
+                    Json(AddOptionReq {
+                        text: "Other".into(),
+                        emoji: None
+                    })
+                )
+                .await
+            ),
+            off
+        );
+        let copied =
+            serde_json::from_value(json!({"content":"","forward_of":poll.id})).expect("copy");
+        assert_eq!(
+            code(
+                crate::api::messages::send_channel_message(
+                    State(state.clone()),
+                    Path(cid),
+                    actor(),
+                    Json(copied)
+                )
+                .await
+            ),
+            off
+        );
+        assert_eq!(
+            seen(&state, Some("bob"), poll.id)
+                .await
+                .expect("results")
+                .mine,
+            Some(vec![option])
+        );
+        assert!(
+            close_poll(State(state.clone()), Path(poll.id), actor())
+                .await
+                .expect("author closes")
+                .closed
+        );
+        assert_eq!(
+            code(reopen_poll(State(state.clone()), Path(poll.id), actor()).await),
+            off
+        );
+
+        let dm = int(
+            db,
+            "INSERT INTO dms(user_a,user_b) VALUES('alice','alice') RETURNING id",
+        )
+        .await;
+        let direct = post_dm_poll(&state, "alice", dm, lunch())
+            .await
+            .expect("DM uses the site");
+        sqlx::query("UPDATE settings SET value='0' WHERE key='polls'")
+            .execute(db)
+            .await
+            .expect("site switch");
+        Settings::forget(db);
+        let off = Some((
+            StatusCode::NOT_FOUND,
+            "Polls are turned off on this site".to_owned(),
+        ));
+        assert_eq!(code(post_dm_poll(&state, "alice", dm, lunch()).await), off);
+        assert_eq!(
+            code(cast(&state, "alice", direct.id, ballot(&[1])).await),
+            off
+        );
+        assert!(seen(&state, Some("alice"), direct.id).await.is_ok());
         done(state, path).await;
     }
 

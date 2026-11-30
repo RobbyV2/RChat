@@ -4305,6 +4305,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn webhooks_respect_the_channel_poll_switch() {
+        let (state, path, cid) = setup("hook_poll_switch").await;
+        let made = create(&state, "owner", cid, "Deploys")
+            .await
+            .expect("webhook");
+        let id = made.webhook.id.to_string();
+        let body = json!({"poll":{"kind":"yes_no","question":"Ready?"}});
+        run(&state, &id, &made.token, body.clone())
+            .await
+            .expect("enabled poll");
+        sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','polls',0)").bind(cid).execute(&state.db).await.expect("channel switch");
+        assert_eq!(
+            code(run(&state, &id, &made.token, body).await),
+            (
+                StatusCode::FORBIDDEN,
+                "Polls are turned off in this channel".into()
+            )
+        );
+        run(
+            &state,
+            &id,
+            &made.token,
+            json!({"content":"Still listening"}),
+        )
+        .await
+        .expect("ordinary message");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn webhooks_in_text_only_channels_post_links_and_reject_cards_and_polls() {
         let (state, path, cid) = setup("text_only_hooks").await;
         let made = create(&state, "owner", cid, "Deploys")

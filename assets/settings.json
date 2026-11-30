@@ -934,6 +934,30 @@
         "many": "Pins"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": true,
+      "group": "Messages and files",
+      "key": "polls",
+      "keywords": ["votes", "surveys"],
+      "label": "Polls",
+      "line": "Create polls and vote in them.",
+      "off": "Existing results stay visible. People can close an open poll.",
+      "p2p": "not_built",
+      "p2p_site": false,
+      "place": "messages",
+      "server": {
+        "rows": true
+      },
+      "site": "FEATURE_POLLS",
+      "subject": {
+        "many": "Polls"
+      },
+      "text_only": true
     }
   ],
   "file": [
@@ -1620,6 +1644,15 @@
       {
         "env": "FEATURE_PINS",
         "name": "FEATURE_PINS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: creating and voting in polls, on or off."
+      },
+      {
+        "env": "FEATURE_POLLS",
+        "name": "FEATURE_POLLS",
         "set": false,
         "value": "on"
       },
@@ -5352,6 +5385,14 @@
       "default": "on",
       "env": "FEATURE_PINS",
       "key": "pins",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_POLLS",
+      "key": "polls",
       "kind": "switch",
       "public": true,
       "scope": "live"

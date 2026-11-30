@@ -8,7 +8,7 @@ import { altToSend } from './alt_text'
 import type { PollReq, ScheduleReq } from './api'
 import { uploadPlace } from './attachments'
 import { limitsOf, tooLargeText } from './instance_limits'
-import type { PollTarget } from './polls_store'
+import { pollTargetSwitches, pollStop, type PollTarget } from './polls_store'
 import { wireEmbed } from './rich_embeds'
 import type { Cancel } from './clock'
 import {
@@ -199,8 +199,10 @@ export const scheduledSlice = (d: ScheduledDeps) => {
       }
     },
     // Schedules a poll for `at` (ms) in `target`.
-    schedulePoll: (target: PollTarget, poll: PollReq, at: number): Promise<string | null> =>
-      run(async () => {
+    schedulePoll: async (target: PollTarget, poll: PollReq, at: number): Promise<string | null> => {
+      const stopped = pollStop(pollTargetSwitches(get(), target))
+      if (stopped) return stopped
+      return run(async () => {
         const place =
           target.kind === 'channel'
             ? { channel_id: target.id }
@@ -215,7 +217,8 @@ export const scheduledSlice = (d: ScheduledDeps) => {
         })
         patch(h => ({ ...h, items: { ...h.items, [hostedKey(row.id)]: fromHosted(row) } }))
         d.toast(`Scheduled for ${whenText(at, acct.time.now())}`)
-      }),
+      })
+    },
     editScheduled: (key: string, content: string) =>
       run(async () => {
         const row = await api.patchScheduled(idOf(key), { content })

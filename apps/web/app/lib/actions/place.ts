@@ -43,7 +43,7 @@ import {
 import { openPollFromPalette } from '../palette_store'
 import { askEmbed } from '../place/embed_ask'
 import { copyText } from '../clipboard'
-import type { PollTarget } from '../polls_store'
+import { pollTargetSwitches, type PollTarget } from '../polls_store'
 import { dayEndTs } from '../search'
 import { Ended } from '../slices/ctx'
 import {
@@ -255,7 +255,7 @@ const may =
   ({ s, server }: ActionCtx) =>
     signedIn(s) && server !== null && perms.some(p => hasPerm(myPerms(s, server), p))
 
-const pollTarget = ({ s, server, channel }: ActionCtx): PollTarget | null => {
+const composerTarget = ({ s, server, channel }: ActionCtx): PollTarget | null => {
   if (!signedIn(s)) return null
   if (s.panel?.kind === 'thread') {
     const root = s.panel.root
@@ -269,6 +269,11 @@ const pollTarget = ({ s, server, channel }: ActionCtx): PollTarget | null => {
   if (!channel || channel.kind !== 'text' || server === null) return null
   if (s.servers[server]?.read_only?.includes(channel.id)) return null
   return { kind: 'channel', id: channel.id }
+}
+
+const pollTarget = (ctx: ActionCtx): PollTarget | null => {
+  const target = composerTarget(ctx)
+  return target && pollTargetSwitches(ctx.s, target).part('polls') ? target : null
 }
 
 const inDm = ({ s, dm }: ActionCtx) => signedIn(s) && dm !== null && !dm.is_self
@@ -547,7 +552,7 @@ export const placeActions: Action[] = [
     scope: 'channel',
     icon: PanelTop,
     keywords: ['card', 'rich'],
-    available: ctx => pollTarget(ctx) !== null,
+    available: ctx => composerTarget(ctx) !== null,
     run: () => askEmbed(),
   },
   {

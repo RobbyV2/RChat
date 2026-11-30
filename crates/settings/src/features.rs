@@ -679,6 +679,21 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_PINS, "Messages and files")
     };
+    Polls POLLS = FeatureSwitch {
+        label: "Polls",
+        subject: Subject::Many("Polls"),
+        line: "Create polls and vote in them.",
+        off_line: Some("Existing results stay visible. People can close an open poll."),
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        dms: Dms::Site,
+        text_only: true,
+        before: true,
+        place_group: Some(PlaceGroup::Messages),
+        keywords: &["votes", "surveys"],
+        p2p: P2p::NotBuilt,
+        ..site(&st::FEATURE_POLLS, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".
