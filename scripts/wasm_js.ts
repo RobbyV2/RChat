@@ -69,12 +69,15 @@ const convert = async (source: string, tools: string) => {
       entry,
       readFileSync(entry, 'utf8').replaceAll(`./${name}_bg.wasm"`, `./${converted}"`)
     )
-    const out = await Bun.build({ entrypoints: [entry], format: 'esm', target: 'browser' })
-    if (!out.success) throw new AggregateError(out.logs, 'bundling the converted module failed')
+    // Bundle from the scratch directory so generated source comments use stable module paths.
+    const js = join(work, 'fallback.js')
+    await $`${process.execPath} build ${name + '.js'} --target=browser --format=esm --outfile ${js}`.cwd(
+      work
+    )
     // Converted memory grows into a new buffer and leaves the old one attached, so the glue's
     // cached views are renewed whenever the buffer is another one.
     const stale = (view: string) => `${view}.buffer !== wasm.memory.buffer`
-    const bundled = (await out.outputs[0].text())
+    const bundled = readFileSync(js, 'utf8')
       .replace(/(cached\w+Memory0)\.byteLength === 0/g, (_, view: string) => stale(view))
       .replace(
         /(cachedDataViewMemory0)\.buffer\.detached === true \|\|[^{]*\) \{/g,
