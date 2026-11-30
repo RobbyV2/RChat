@@ -121,5 +121,6 @@ jobs:
         working-directory: apps/web
         env:
           RCHAT_WASM: required
+      - run: wasm-pack test --mode no-install --release --headless --chrome crates/wasm
       - run: bun run build
       - run: cargo build --release --bin server

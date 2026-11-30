@@ -191,7 +191,8 @@ pub fn is_profane(text: &str) -> bool {
 mod tests {
     use super::*;
 
-    const FIXTURE: &str = "../../apps/web/app/lib/__tests__/fixtures/profanity.json";
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
     fn fixture() -> serde_json::Value {
         rchat_profanity::SAMPLES
@@ -208,9 +209,11 @@ mod tests {
     }
 
     // `UPDATE_FIXTURES=1 cargo test -p rust-next-wasm` rewrites the bun fixture (then prettier it).
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn bun_fixture_matches_the_matcher() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FIXTURE);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../apps/web/app/lib/__tests__/fixtures/profanity.json");
         let want = fixture();
         if std::env::var_os("UPDATE_FIXTURES").is_some() {
             let text = serde_json::to_string_pretty(&want).expect("json");
@@ -223,5 +226,15 @@ mod tests {
             got, want,
             "run UPDATE_FIXTURES=1 cargo test -p rust-next-wasm"
         );
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn browser_matches_the_same_fixture() {
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../apps/web/app/lib/__tests__/fixtures/profanity.json"
+        ))
+        .expect("fixture json");
+        assert_eq!(fixture(), expected);
     }
 }
