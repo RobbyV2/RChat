@@ -4,11 +4,13 @@ import SettingsMenu from '../../../components/settings_menu'
 import ServerSettings from '../../../components/server_settings'
 import WebhooksDialog from '../../../components/webhooks_dialog'
 import AuditLogDialog from '../../../components/audit_log'
+import { MotionHost } from '../../../components/motion_host'
 import { P2pDialogs } from '../../../components/p2p/p2p_home'
 import { Dialog } from '../../../components/ui'
 import { client } from '../../client/client'
 import { AccountProvider } from '../../client/react'
 import type { ServerView } from '../../p2p/server'
+import { loadPermissionRules } from '../../perms_load'
 import { NO_ABOUT } from '../../server_about'
 import type { RChatState } from '../../store_types'
 import type { Me, Member } from '../../types'
@@ -19,6 +21,7 @@ import { Secret } from '../../secret'
 // `server/member` (as a member whose permissions open no section), `p2p[/tab]` or `nested`.
 // `?anim` turns animations on. The app sits below a 32px band, as in the desktop app.
 
+await loadPermissionRules()
 const shown = client.shown()
 const [scene, part] = location.hash.slice(1).split('/')
 // A member admin whose only permission, deleting messages, opens no section of its own.
@@ -251,6 +254,7 @@ function Opener() {
 const root = createRoot(document.body.appendChild(document.createElement('main')))
 root.render(
   <AccountProvider session={shown}>
+    <MotionHost />
     <div className="fixed inset-x-0 top-app bottom-0 overflow-hidden bg-surface text-on-surface">
       <div className="grid grid-cols-3 gap-4 p-6">
         {scene === 'focus' && <Opener />}

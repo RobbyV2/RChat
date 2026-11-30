@@ -40,6 +40,12 @@ const open = async (
     const url = new URL(route.request().url())
     if (url.pathname === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript; charset=utf-8', body: js })
+    if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(url.pathname)) {
+      return route.fulfill({
+        path: local('apps/web/public' + url.pathname),
+        contentType: url.pathname.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',
+      })
+    }
     if (url.pathname !== '/') return route.fulfill({ status: 404, json: { error: 'Not found' } })
     await route.fulfill({
       contentType: 'text/html',
@@ -48,6 +54,7 @@ const open = async (
   })
   await page.goto(`https://settings.test/${anim ? '?anim' : ''}#${hash}`)
   await page.locator('main > *').first().waitFor({ state: 'attached' })
+  if (anim) await page.locator(':root[data-motion="subtle"]').waitFor({ state: 'attached' })
   return { page, errors }
 }
 

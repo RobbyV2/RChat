@@ -35,7 +35,7 @@ import { maskOf } from '../store'
 import type { RChatState } from '../store_types'
 import type { AuditEntry } from '../types'
 import { defineFeature, notInDms } from './feature'
-import type { Live } from './live'
+import { constant, type Live } from './live'
 
 // A piece of what a log line says: plain text, or a name (drawn as the place draws names).
 export type LogPart = { text: string } | { name: NameValue | Label; withUsername?: boolean }
@@ -145,10 +145,7 @@ export const hostedEntry = (
 }
 
 const hosted = (account: AccountSession, server: string): Modlog => ({
-  state: {
-    get: () => ({ ready: true, filters: true, end: 'Entries are kept for 90 days.' }),
-    subscribe: () => () => {},
-  },
+  state: constant({ ready: true, filters: true, end: 'Entries are kept for 90 days.' }),
   entries: filters => {
     const query = auditQuery(filters)
     return fromPages(
@@ -214,10 +211,7 @@ const peer = (app: P2pApp, room: string): Modlog => {
     }))
   }
   return {
-    state: {
-      get: () => ({ ready: true, filters: false, end: null }),
-      subscribe: () => () => {},
-    },
+    state: constant({ ready: true, filters: false, end: null }),
     entries: () => {
       const source = fromPages(
         time(),

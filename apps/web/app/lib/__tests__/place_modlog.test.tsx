@@ -92,6 +92,12 @@ placeContract(modlog, (kind, world) => {
   }
   const hosted = kind === 'hostedServer'
 
+  test('reading the log settings twice returns the same snapshot', () => {
+    const log = seat(world(), [])
+    if (isUnsupported(log)) throw new Error(log.line)
+    expect(log.state.get()).toBe(log.state.get())
+  })
+
   test('a kick shows as one line on either side, and one row draws it', async () => {
     const asked: unknown[] = []
     const here = seat(world(), asked)
