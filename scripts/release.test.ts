@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import {
   TEMPLATES,
   altstoreSource,
@@ -159,6 +159,33 @@ describe('app builds', () => {
         expect(job).toContain('bash scripts/install-wasm-tools.sh')
         expect(job).toContain('wasm32-unknown-unknown')
       }
+    }
+  })
+
+  test('Xcode builds for the selected SDK and respects a requested device', () => {
+    const bin = mkdtempSync(join(tmpdir(), 'rchat-xcode-'))
+    const launcher = join(import.meta.dir, '../apps/desktop/scripts/ios/xcodebuild')
+    try {
+      writeFileSync(join(bin, 'xcrun'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+      const run = (args: string[], added: string[] = []) => {
+        const result = spawnSync('sh', [launcher, ...args], {
+          env: { ...process.env, PATH: [bin, process.env.PATH].join(delimiter) },
+          encoding: 'utf8',
+        })
+        expect(result.status).toBe(0)
+        expect(result.stdout.trimEnd().split('\n')).toEqual(['xcodebuild', ...args, ...added])
+      }
+      run(
+        ['-sdk', 'iphoneos', '-scheme', 'Chat App', 'archive'],
+        ['-destination', 'generic/platform=iOS']
+      )
+      run(['build', '-sdk', 'iphonesimulator'], ['-destination', 'generic/platform=iOS Simulator'])
+      run(['-sdk', 'iphoneos', 'build', '-destination', 'id=123'])
+      run(['-sdk', 'macosx', 'build'])
+      run(['-sdk', 'iphoneos', '-showBuildSettings'])
+      run(['-exportArchive'])
+    } finally {
+      rmSync(bin, { force: true, recursive: true })
     }
   })
 

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Tauri supplies the SDK. Select its generic build destination when no device is requested.
+set -eu
+sdk=''
+previous=''
+build=false
+for arg do
+  case "$arg" in
+    -destination) exec xcrun xcodebuild "$@" ;;
+    build|archive) build=true ;;
+  esac
+  if [ "$previous" = -sdk ]; then sdk=$arg; fi
+  previous=$arg
+done
+if [ "$build" = true ]; then
+  case "$sdk" in
+    iphoneos) set -- "$@" -destination 'generic/platform=iOS' ;;
+    iphonesimulator) set -- "$@" -destination 'generic/platform=iOS Simulator' ;;
+  esac
+fi
+exec xcrun xcodebuild "$@"

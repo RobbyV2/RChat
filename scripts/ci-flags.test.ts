@@ -78,6 +78,13 @@ describe('ci flags', () => {
     expect(flags({ MESSAGE: 'x', CHANGED: 'src/db.rs\napps/web/app/page.tsx' })).toEqual(all)
     expect(flags({ MESSAGE: 'x', CHANGED: 'Cargo.lock' })).toEqual(all)
     expect(flags({ MESSAGE: 'x', CHANGED: 'crates/profanity/src/lib.rs' })).toEqual(all)
+    for (const path of [
+      '.github/actions/next-cache/action.yml',
+      'scripts/install-wasm-tools.sh',
+      'scripts/wasm_js.ts',
+      'scripts/bundle_docs.ts',
+    ])
+      expect(flags({ CHANGED: path })).toEqual(all)
     expect(flags({ MESSAGE: 'x' })).toEqual(all)
     expect(flags({ EVENT: 'workflow_dispatch', CHANGED: 'src/db.rs' })).toEqual(all)
     expect(flags({ EVENT: 'pull_request', CHANGED: 'src/db.rs' })).toEqual(all)

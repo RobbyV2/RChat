@@ -24,7 +24,7 @@ install_archive() (
   else
     (cd "$work" && echo "$digest  tools.tgz" | shasum -a 256 -c -)
   fi
-  tar -xzf "$work/tools.tgz" -C "$work"
+  (cd "$work" && tar -xzf tools.tgz)
   for name do
     chmod 755 "$work/$archive/$name$ext"
     mv -f "$work/$archive/$name$ext" "$bin/$name$ext"
