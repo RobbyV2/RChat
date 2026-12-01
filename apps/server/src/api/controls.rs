@@ -984,6 +984,7 @@ mod tests {
                     }
                     ["any", "narrower", "site"] => "expected any, narrower or site".to_string(),
                     ["required", "encouraged"] => "expected required or encouraged".to_string(),
+                    ["full", "truncated", "off"] => "expected full, truncated or off".to_string(),
                     other => panic!("{other:?} has no expected text"),
                 },
                 Kind::Targets => format!(

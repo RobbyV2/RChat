@@ -756,7 +756,9 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Sign-ups from one network (an IPv4 address or an IPv6 /48) a day, 0 to 1000000. 0 means no limit. All copies count together when REDIS_URL is set.",
         ),
         shown(&SIGNUPS_PER_NETWORK_PER_DAY.setting, "0"),
-        n("# Admin page: session addresses, full, truncated (IPv4 /24 and IPv6 /48), or off."),
+        n(
+            "# Admin page session addresses can be full, truncated or off. Truncated addresses use IPv4 /24 and IPv6 /48.",
+        ),
         shown(&SESSION_ADDRESSES.setting, "full"),
         n(
             "# Local GeoIP2 or GeoLite2 City or Country .mmdb file for approximate session locations.",
