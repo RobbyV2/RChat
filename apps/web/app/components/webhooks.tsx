@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 import { personCalled } from '../lib/names'
 import { Name } from './name'
 
@@ -44,7 +45,7 @@ function CardTime({ seconds }: { seconds: number }) {
   const clock = useClock()
   const ms = seconds * 1000
   return (
-    <time dateTime={new Date(ms).toISOString()} title={fullTime(ms)}>
+    <time dateTime={new Date(ms).toISOString()} {...tooltipText(fullTime(ms))}>
       {formatStamp(ms, 'f', clock.now())}
     </time>
   )

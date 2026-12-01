@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 
 import { useContext, useMemo, useState, type ReactNode } from 'react'
 import {
@@ -102,7 +103,10 @@ export function LogRow({ entry }: { entry: LogEntry }) {
             )
           )}
         </span>
-        <span className="block text-xs text-on-surface-variant" title={fullTimeOf(entry.at / 1000)}>
+        <span
+          className="block text-xs text-on-surface-variant"
+          {...tooltipText(fullTimeOf(entry.at / 1000))}
+        >
           {relativeTime(entry.at, time().now())}
           {entry.hidden && ' · Details hidden'}
           {entry.undone && ' · Not in force'}

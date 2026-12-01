@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 
 import { ask, sendTo } from '../lib/asks'
 import { Name, NameInput } from './name'
@@ -190,7 +191,7 @@ function PasswordRow({
             {expires_at === null ? (
               live && <span>No expiry</span>
             ) : live ? (
-              <span title={absoluteTime(expires_at)}>{countdown(expires_at, now)}</span>
+              <span {...tooltipText(absoluteTime(expires_at))}>{countdown(expires_at, now)}</span>
             ) : (
               status === 'expired' && <span>Expired {absoluteTime(expires_at)}</span>
             )}

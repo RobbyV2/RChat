@@ -54,8 +54,8 @@ describe('a grouped instance row', () => {
     expect(html.slice(html.indexOf('</span><div')).includes('Ally')).toBe(false)
   })
 
-  test('keeps hours and minutes in the gutter, the full date and time in its title', () => {
-    expect(html).toContain(`title="${fullTime(ms)}"`)
+  test('keeps hours and minutes in the gutter, the full date and time in its tooltip', () => {
+    expect(html).toContain(`data-tooltip="${fullTime(ms)}"`)
     expect(html).toContain(`>${formatStamp(ms, 't', ms)}</time>`)
     const cls = html.match(/<time [^>]*class="([^"]*)"/)?.[1].split(' ') ?? []
     expect(cls).toContain('opacity-0')

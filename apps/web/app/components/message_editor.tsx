@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 import { Button, LinkButton } from './controls'
 import { altError } from '../lib/alt_text'
 import { AltField } from './alt_text'
@@ -27,7 +28,7 @@ export function EditedMark({ at }: { at: number }) {
   return (
     <span
       data-edited
-      title={when}
+      {...tooltipText(when)}
       aria-label={`Edited ${when}`}
       className="cursor-default align-baseline text-2xs text-on-surface-variant select-none"
     >

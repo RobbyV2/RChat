@@ -1,4 +1,6 @@
 'use client'
+import { tooltipText } from '../lib/controls'
+import { OverflowTip } from './tooltip'
 
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
@@ -201,18 +203,20 @@ export function FileCardBody({
           <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-surface-container-highest text-on-surface-variant">
             <Icon size={24} aria-hidden />
           </span>
-          <div className="min-w-0 flex-1" title={shown}>
+          <div className="min-w-0 flex-1">
             <MaskedTogether word={`file:${name}`}>
-              <div className="flex min-w-0 text-sm leading-5">
-                <span className="truncate font-semibold text-on-surface">
-                  <MaskedText text={base} shown={shownBase} />
-                </span>
-                {ext && (
-                  <span data-file-ext="" className="shrink-0 text-on-surface-variant">
-                    <MaskedText text={ext} shown={shownExt} />
+              <OverflowTip content={shown}>
+                <div className="flex min-w-0 text-sm leading-5">
+                  <span data-tip-text="" className="truncate font-semibold text-on-surface">
+                    <MaskedText text={base} shown={shownBase} />
                   </span>
-                )}
-              </div>
+                  {ext && (
+                    <span data-file-ext="" className="shrink-0 text-on-surface-variant">
+                      <MaskedText text={ext} shown={shownExt} />
+                    </span>
+                  )}
+                </div>
+              </OverflowTip>
             </MaskedTogether>
             {(percent !== null || sizeLine) && (
               <div className="text-xs text-on-surface-variant tabular-nums">
@@ -259,7 +263,7 @@ export function FileCardBody({
 export function ExpiryLine({ at }: { at: number }) {
   useLiveNow(at * 1000)
   return (
-    <p title={expiryTitle(at)} className="msg-part text-xs text-on-surface-variant">
+    <p {...tooltipText(expiryTitle(at))} className="msg-part text-xs text-on-surface-variant">
       {expiryLabel(at, Math.floor(time().now() / 1000))}
     </p>
   )

@@ -464,10 +464,10 @@ describe('the viewer', () => {
 
     test('a hosted name reads as a file name, a P2P name and every description as text', () => {
       const hosted = render([one({ name: 'cun.ts' })], 0)
-      expect(hosted).toContain('title="cun.ts"')
+      expect(hosted).toContain('data-tooltip="cun.ts"')
       const p2p = render([one({ name: 'cun.ts', fileMask: false })], 0)
-      expect(p2p).toContain('title="***.**"')
-      expect(p2p.includes('title="cun.ts"')).toBe(false)
+      expect(p2p).toContain('data-tooltip="***.**"')
+      expect(p2p.includes('data-tooltip="cun.ts"')).toBe(false)
       const described = render([one({ alt: 'see cun.ts' })], 0)
       expect(described).toContain('alt="see ***.**"')
       expect(described.includes('see cun.ts')).toBe(false)

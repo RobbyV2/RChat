@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 
 import { Button, LinkButton } from './controls'
 import { UNREADABLE_TEXT } from '../lib/sealing'
@@ -315,7 +316,7 @@ function Late({ at }: { at: number }) {
   return (
     <span
       data-late
-      title={`Sent ${new Date(at).toLocaleString()}`}
+      {...tooltipText(`Sent ${new Date(at).toLocaleString()}`)}
       className="shrink-0 text-2xs text-on-surface-variant italic"
     >
       sent earlier, arrived later

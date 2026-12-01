@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 
 import { shallow } from 'zustand/shallow'
 import { asAccount } from '../lib/people'
@@ -413,7 +414,7 @@ function TicketNote({ invite, now, center }: { invite: Invite; now: number; cent
       text="xs"
       ink="muted"
     >
-      {ends !== null && <span title={absoluteTime(ends)}>{countdown(ends, now)}</span>}
+      {ends !== null && <span {...tooltipText(absoluteTime(ends))}>{countdown(ends, now)}</span>}
       {ends !== null && left !== null && <span aria-hidden>·</span>}
       {left !== null && <span>{usesLeftText(left)}</span>}
     </Row>

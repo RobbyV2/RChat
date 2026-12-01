@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 import { useAccount } from '../lib/client/react'
 
 import { useEffect, useSyncExternalStore } from 'react'
@@ -35,7 +36,7 @@ export function Stamp({ ms, style, token }: { ms: number; style: StampStyle; tok
       )}
       data-stamp={style}
       dateTime={new Date(ms).toISOString()}
-      title={full}
+      {...tooltipText(full)}
       className={inlineChipCls}
     >
       {text}
@@ -47,7 +48,11 @@ export function Stamp({ ms, style, token }: { ms: number; style: StampStyle; tok
 export function ShortTime({ ts, className }: { ts: number; className?: string }) {
   const ms = ts * 1000
   return (
-    <time dateTime={new Date(ms).toISOString()} title={fullTime(ms)} className={className}>
+    <time
+      dateTime={new Date(ms).toISOString()}
+      {...tooltipText(fullTime(ms))}
+      className={className}
+    >
       {formatStamp(ms, 't', ms)}
     </time>
   )
@@ -58,7 +63,11 @@ export function MessageTime({ ts, className }: { ts: number; className?: string 
   const ms = ts * 1000
   useSyncExternalStore(subscribeDay, daySnapshot, daySnapshot)
   return (
-    <time dateTime={new Date(ms).toISOString()} title={fullTime(ms)} className={className}>
+    <time
+      dateTime={new Date(ms).toISOString()}
+      {...tooltipText(fullTime(ms))}
+      className={className}
+    >
       {messageTime(ms, time().now())}
     </time>
   )

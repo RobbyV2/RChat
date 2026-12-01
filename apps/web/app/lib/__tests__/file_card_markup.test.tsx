@@ -36,8 +36,8 @@ describe('file card', () => {
     expect(classOf(html, /<span data-file-ext="" class="([^"]*)">\.zip<\/span>/)).toContain(
       'shrink-0'
     )
-    expect(classOf(html, /<span class="([^"]*)">Mandy Save<\/span>/)).toContain('truncate')
-    expect(html).toContain('title="Mandy Save.zip"')
+    expect(classOf(html, /<span data-tip-text="" class="([^"]*)">Mandy Save<\/span>/)).toContain('truncate')
+    expect(html).toContain('data-tooltip="Mandy Save.zip"')
     expect(html).toContain('844 KB')
     expect(html).toContain('lucide-file-archive')
   })
@@ -83,7 +83,7 @@ describe('file card', () => {
     const html = card({ name: 'shit.zip', shown: '****.zip' })
     expect(html.includes('shit')).toBe(false)
     expect(html).toContain('data-masked-word')
-    expect(html).toContain('title="****.zip"')
+    expect(html).toContain('data-tooltip="****.zip"')
     expect(html).toContain('aria-label="Download ****.zip"')
     const text = readText(html)
     expect(text).toContain('truncate font-semibold text-on-surface">****</span>')

@@ -1,4 +1,5 @@
 'use client'
+import { OverflowTip } from './tooltip'
 
 import { StillFrame, useGifPlays } from './media_motion'
 import { createPortal } from 'react-dom'
@@ -818,10 +819,12 @@ export function LightboxView({
           place="shrink-0 md:hidden"
         >
           <div className="min-w-0 flex-1">
-            <p aria-live="polite" className="truncate text-sm font-medium" title={shown}>
-              {counter && <span className="sr-only">{counter} </span>}
-              {name}
-            </p>
+            <OverflowTip content={shown}>
+              <p aria-live="polite" className="truncate text-sm font-medium">
+                {counter && <span className="sr-only">{counter} </span>}
+                {name}
+              </p>
+            </OverflowTip>
             <p className="truncate text-xs text-on-surface-variant tabular-nums">
               {[counter, detail].filter(Boolean).join(' · ')}
             </p>
@@ -959,9 +962,9 @@ export function LightboxView({
           >
             <Row as="span" gap="sm" aria-live="polite">
               {counter && <span className="shrink-0">{counter}</span>}
-              <span className="max-w-60 min-w-0 truncate text-on-surface" title={shown}>
-                {name}
-              </span>
+              <OverflowTip content={shown}>
+                <span className="max-w-60 min-w-0 truncate text-on-surface">{name}</span>
+              </OverflowTip>
             </Row>
             <span className="shrink-0">{detail}</span>
           </Row>

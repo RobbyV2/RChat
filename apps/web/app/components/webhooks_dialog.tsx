@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 
 import { Covered } from './covered'
 import { ask, sendTo } from '../lib/asks'
@@ -433,7 +434,9 @@ function Incoming({ server }: { server: string }) {
                       <p className="truncate text-xs text-on-surface-variant">
                         #{channelName(h.channel_id)}
                         {' · '}
-                        <span title={h.last_used_at ? fullTimeOf(h.last_used_at) : undefined}>
+                        <span
+                          {...tooltipText(h.last_used_at ? fullTimeOf(h.last_used_at) : undefined)}
+                        >
                           {h.last_used_at ? `used ${ago(h.last_used_at)}` : 'never used'}
                         </span>
                       </p>
@@ -693,7 +696,7 @@ function DeliveryLog({ server, hook }: { server: string; hook: number }) {
             {deliveryText(d)}
           </span>
           <span
-            title={fullTimeOf(d.created_at)}
+            {...tooltipText(fullTimeOf(d.created_at))}
             className="shrink-0 text-xs text-on-surface-variant"
           >
             {ago(d.created_at)}
