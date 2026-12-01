@@ -336,6 +336,8 @@ export function channelViews(
     out.push({
       ...c,
       features: resolvedChoices(s.channelFeatures?.[c.id]) ?? {},
+      announcement: s.annc?.[c.id]?.on === true,
+      autoPublish: s.annc?.[c.id]?.on === true && s.annc[c.id].auto === true,
       memberPosts: s.intake?.[c.id]?.members !== false,
       followsMax:
         typeof s.intake?.[c.id]?.max === 'number' ? Number(s.intake[c.id].max) : undefined,
@@ -863,6 +865,10 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       att: withAlts(c.att ?? [], alt ? serverWire(alt).c : null),
       edited: edit && alt ? Math.max(edit.effTs, alt.effTs) : (edit?.effTs ?? alt?.effTs ?? null),
       reactions: reactionsOf(reacts, cx.me),
+      ...(sh.publication?.publishedAt != null && !thread
+        ? { publishedAt: sh.publication.publishedAt }
+        : {}),
+      ...(sh.publication?.event && !thread ? { publicationEvent: sh.publication.event } : {}),
       pinned: sh.pin?.on && pin && !thread ? pin.effTs : null,
       late: r.sender !== cx.me && isLate(r.effTs, r.receivedAt),
       pending,

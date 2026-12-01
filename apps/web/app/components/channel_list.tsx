@@ -1,5 +1,6 @@
 'use client'
 
+import { AnnouncementIcon } from './channel_topic'
 import type { ReactNode, Ref } from 'react'
 import { ChevronDown, FolderPlus, Hash, Lock, Plus, Volume2 } from 'lucide-react'
 import {
@@ -235,7 +236,11 @@ export function ChannelList({
           current={c.active}
           dim={muted}
         >
-          <Hash size={16} className="shrink-0" />
+          {c.announcement ? (
+            <AnnouncementIcon size={16} className="inline-flex shrink-0" />
+          ) : (
+            <Hash size={16} className="shrink-0" />
+          )}
           <Covered what="channel" data-tip-text="" look="truncate">
             <Masked text={c.name} own={state.ownPlace} />
           </Covered>

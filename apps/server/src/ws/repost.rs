@@ -236,6 +236,13 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                 message_id,
             }),
         },
+        WsEvent::MessagePublished { channel_id, id, .. }
+        | WsEvent::MessageUnpublished { channel_id, id, .. } => {
+            crate::api::follows::publication_event(db, channel_id, id)
+                .await
+                .ok()
+                .flatten()
+        }
         WsEvent::ChannelCreated { server, channel } => {
             let (owner, channel) = ws_channel_now(&crate::ws::LAYER, db, channel.id)
                 .await

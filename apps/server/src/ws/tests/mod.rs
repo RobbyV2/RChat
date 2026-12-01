@@ -70,6 +70,7 @@ fn message() -> Message {
         edited_at: None,
         forward: None,
         pinned_at: None,
+        published_at: None,
         pin_message_id: None,
         group_mentions: Vec::new(),
         poll: None,

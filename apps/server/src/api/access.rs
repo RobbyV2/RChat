@@ -1882,7 +1882,7 @@ impl ServerAccess {
             return Err(not_found());
         }
         let row = sqlx::query(
-            "SELECT server, kind, name, slowmode_seconds, sensitive, text_only, user_limit, member_posts FROM channels WHERE id = $1 AND server = $2",
+            "SELECT server, kind, name, slowmode_seconds, sensitive, text_only, user_limit, member_posts, announce FROM channels WHERE id = $1 AND server = $2",
         )
         .bind(id)
         .bind(self.name())
@@ -1920,6 +1920,7 @@ impl ServerAccess {
             slowmode: row.try_get(3)?,
             user_limit: row.try_get(6)?,
             member_posts: row.try_get::<i64, _>(7)? != 0,
+            announcement: row.try_get::<i64, _>(8)? != 0,
             sensitive: row.try_get::<i64, _>(4)? != 0,
             text_only: row.try_get::<i64, _>(5)? != 0,
             rights,
@@ -1965,6 +1966,7 @@ pub struct ResolvedChannel {
     slowmode: i64,
     user_limit: i64,
     member_posts: bool,
+    announcement: bool,
     features: Vec<switches::FeatureChoice>,
     text_only: bool,
     sensitive: bool,
@@ -2132,7 +2134,7 @@ async fn configured_channel(
     rights: ChannelAccess,
 ) -> Result<ResolvedChannel, ApiError> {
     let r = sqlx::query(
-        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only, c.user_limit, c.member_posts FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
+        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only, c.user_limit, c.member_posts, c.announce FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
     )
     .bind(id)
     .fetch_optional(db)
@@ -2153,6 +2155,7 @@ async fn configured_channel(
         slowmode: r.try_get(2)?,
         user_limit: r.try_get(26)?,
         member_posts: r.try_get::<i64, _>(27)? != 0,
+        announcement: r.try_get::<i64, _>(28)? != 0,
         sensitive: r.try_get::<i64, _>(3)? != 0,
         text_only: r.try_get::<i64, _>(25)? != 0,
         rights,
@@ -2263,6 +2266,10 @@ impl ResolvedChannel {
 
     pub fn kind(&self) -> ChannelKind {
         self.kind
+    }
+
+    pub(super) fn announcement(&self) -> bool {
+        self.announcement
     }
 
     pub(crate) fn allow_payload(&self, rich: bool) -> Result<(), ApiError> {
@@ -2819,6 +2826,7 @@ impl StaffMessage {
 
 pub struct ResolvedMessage {
     scope: MsgScope,
+    created_at: i64,
     channel: Option<ResolvedChannel>,
     user: Option<User>,
 }
@@ -3005,6 +3013,7 @@ pub async fn resolve_message_for(
     };
     Ok(ResolvedMessage {
         scope,
+        created_at,
         channel,
         user: viewer.cloned(),
     })
@@ -3032,6 +3041,10 @@ pub async fn staff_message(
 }
 
 impl ResolvedMessage {
+    pub(super) fn created_at(&self) -> i64 {
+        self.created_at
+    }
+
     pub fn scope(&self) -> &MsgScope {
         &self.scope
     }
@@ -4219,7 +4232,7 @@ pub(crate) async fn ws_channel_now(
 
 async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>> {
     let row =
-        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max FROM channels WHERE id = $1")
+        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE id = $1")
             .bind(id)
             .fetch_optional(db)
             .await?;
@@ -4234,6 +4247,8 @@ async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>
                 user_limit: r.try_get(12)?,
                 member_posts: r.try_get::<i64, _>(13)? != 0,
                 follows_max: r.try_get(14)?,
+                announcement: r.try_get::<i64, _>(15)? != 0,
+                auto_publish: r.try_get::<i64, _>(16)? != 0,
                 restrict_view: r.try_get::<i64, _>(4)? != 0,
                 restrict_send: r.try_get::<i64, _>(5)? != 0,
                 topic: r.try_get(6)?,

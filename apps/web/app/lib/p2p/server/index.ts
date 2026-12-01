@@ -1414,6 +1414,10 @@ export class Servers {
     return emitter.setJoinsPause(ctx(this), room, pause)
   }
 
+  setAnnouncement(room: string, ch: string, change: import('../announcements').AnnouncementChange) {
+    return emitter.setAnnouncement(ctx(this), room, ch, change)
+  }
+
   setChannelIntake(room: string, ch: string, change: import('../channel_follows').IntakeChange) {
     return emitter.setChannelIntake(ctx(this), room, ch, change)
   }
@@ -2047,6 +2051,10 @@ export class Servers {
 
   react(room: string, target: string, key: string, on: boolean) {
     return messages.react(ctx(this), room, target, key, on)
+  }
+
+  publish(room: string, target: string, on: boolean) {
+    return messages.publish(ctx(this), room, target, on)
   }
 
   pin(room: string, target: string, on: boolean) {

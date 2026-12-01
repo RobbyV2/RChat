@@ -105,6 +105,7 @@ export const asMessage = (
         p2p: readFwdSrc(m.fwd),
       }
     : null,
+  ...(m.publishedAt === undefined ? {} : { published_at: seconds(m.publishedAt) }),
   pinned_at: m.pinned !== null ? seconds(m.pinned) : null,
   pin_message_id: null,
   poll: null,

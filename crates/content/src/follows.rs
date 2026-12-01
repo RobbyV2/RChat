@@ -2,6 +2,9 @@
 
 use serde::Deserialize;
 
+mod publication;
+pub use publication::may_publish;
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Writer {
@@ -42,13 +45,32 @@ mod tests {
         allowed: bool,
     }
 
+    #[derive(Deserialize)]
+    struct PublishCase {
+        author: bool,
+        may_send: bool,
+        moderates: bool,
+        allowed: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct Cases {
+        intake: Vec<Case>,
+        publish: Vec<PublishCase>,
+    }
+
     #[test]
-    fn intake_cases() {
-        let cases: Vec<Case> =
-            serde_json::from_str(include_str!("../../../assets/follow_cases.json"))
-                .expect("intake cases");
-        for case in cases {
+    fn channel_posting_and_publication_cases() {
+        let cases: Cases = serde_json::from_str(include_str!("../../../assets/follow_cases.json"))
+            .expect("intake cases");
+        for case in cases.intake {
             assert_eq!(case.intake.takes(case.writer), case.allowed);
+        }
+        for case in cases.publish {
+            assert_eq!(
+                may_publish(case.author, case.may_send, case.moderates),
+                case.allowed
+            );
         }
     }
 }

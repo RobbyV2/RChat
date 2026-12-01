@@ -69,6 +69,22 @@ pub(crate) async fn set_user_limit(
     Ok(())
 }
 
+pub(crate) async fn set_announcement(
+    conn: &mut sqlx::AnyConnection,
+    _: &Granted<'_, ManageChannels>,
+    channel: &ResolvedChannel,
+    on: bool,
+    auto: bool,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE channels SET announce = $1, auto_publish = $2 WHERE id = $3")
+        .bind(i64::from(on))
+        .bind(i64::from(auto))
+        .bind(channel.key())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn set_follows_max(
     conn: &mut sqlx::AnyConnection,
     _: &Granted<'_, ManageChannels>,

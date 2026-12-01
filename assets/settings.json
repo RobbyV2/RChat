@@ -1130,6 +1130,46 @@
         "many": "Push notifications"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "following",
+      "keywords": ["announcement", "publish"],
+      "label": "Channel following",
+      "line": "Announcement channels and follows between servers.",
+      "off": "No new follows. Existing follows pause and resume when it is on again.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "server": "no",
+      "site": "FEATURE_FOLLOWING",
+      "subject": {
+        "many": "Channel follows"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "follow_out",
+      "keywords": [],
+      "label": "Others can follow our channels",
+      "line": "Lets other servers follow this server's announcement channels.",
+      "off": "Follows of this server's channels pause.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "place": "channels",
+      "server": {
+        "rows": true
+      },
+      "subject": {
+        "many": "Follows of this server's channels"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -3695,6 +3735,24 @@
         "name": "FOLLOWS_PER_CHANNEL",
         "set": false,
         "value": "50"
+      },
+      {
+        "note": "# Admin page setting for channel following, on or off. Turning it off pauses follows."
+      },
+      {
+        "env": "FEATURE_FOLLOWING",
+        "name": "FEATURE_FOLLOWING",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page limit on publishes per channel with followers each minute, from 0 to 10000. Zero sets no limit."
+      },
+      {
+        "env": "FOLLOW_PUBLISHES_PER_MINUTE",
+        "name": "FOLLOW_PUBLISHES_PER_MINUTE",
+        "set": false,
+        "value": "30"
       }
     ],
     [
@@ -6084,6 +6142,24 @@
       "env": "FEATURE_INCOMING_WEBHOOKS",
       "key": "incoming_webhooks",
       "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_FOLLOWING",
+      "key": "following",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 30,
+      "env": "FOLLOW_PUBLISHES_PER_MINUTE",
+      "key": "follow_publishes_per_minute",
+      "kind": "number",
+      "max": 10000,
+      "min": 0,
       "public": true,
       "scope": "live"
     },

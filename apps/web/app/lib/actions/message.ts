@@ -17,6 +17,7 @@ import {
   Link2,
   Lock,
   LockOpen,
+  Megaphone,
   MessageSquareText,
   Pencil,
   Pin,
@@ -46,6 +47,7 @@ import { messageStampToken } from '../timestamps'
 import { Perm, hasPerm, type Message } from '../types'
 import { isWebhookMessage, webhookIdOf } from '../webhooks'
 import { messageFlags } from '../place/rows'
+import { publishIn } from '../place/following'
 import { openReport } from '../place/moderation'
 import { HostedServer } from '../place/place'
 import { signedIn } from './global'
@@ -119,6 +121,20 @@ const reportServer = (ctx: ActionCtx, m: Message) => {
     ? server
     : null
 }
+
+const publicationAction = (on: boolean): Action => ({
+  id: on ? 'message_publish' : 'message_unpublish',
+  title: on ? 'Publish' : 'Unpublish',
+  icon: Megaphone,
+  ...message,
+  order: 135,
+  available: ctx => !!flags(ctx)?.canPublish && (ctx.message?.published_at == null) === on,
+  run: withMessage((m, _list, ctx) => {
+    const server = messageServer(ctx.s, m)
+    if (server !== null && m.channel_id !== null)
+      publishIn(HostedServer.open(ctx.acct, server), String(m.channel_id), String(m.id), on)
+  }),
+})
 
 export const messageActions: Action[] = [
   {
@@ -228,6 +244,8 @@ export const messageActions: Action[] = [
     available: ctx => !!flags(ctx)?.thread,
     run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().openThread(m)),
   },
+  publicationAction(true),
+  publicationAction(false),
   {
     id: 'message_pin',
     title: 'Pin Message',

@@ -2888,6 +2888,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       else rereadEdited(ev)
       refreshPins(id)
     },
+    message_published: ev => {
+      patchMessage(ev.id, m => ({ ...m, published_at: ev.published_at }))
+    },
+    message_unpublished: ev => {
+      patchMessage(ev.id, m => ({ ...m, published_at: undefined }))
+    },
     message_pinned: ev => {
       setPinned(ev.message_id, ev.pinned_at)
       const key = messageKey(ev.channel_id, ev.dm_id)

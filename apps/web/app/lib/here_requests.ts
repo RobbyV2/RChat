@@ -1,6 +1,7 @@
 import {
   Hash,
   Link,
+  Megaphone,
   MessagesSquare,
   Pencil,
   Pin,
@@ -22,6 +23,7 @@ import type { ComposerList } from './place/composer'
 import { featureAt, isUnsupported } from './place/feature'
 import { changeHere, hereAt, jumpHere, sendHere, type HereAt, type HereRow } from './place/here'
 import { invites } from './place/invites'
+import { publishIn } from './place/following'
 import { inDm } from './place/place'
 import { canAddEmoji, reacted, FULL_TITLE } from './reactions'
 import { charCount, SLOWMODE_MAX } from './rules'
@@ -128,6 +130,25 @@ function chatCommands(at: HereAt): Command[] {
   const own =
     scoped ?? (list.tail && list.messages.findLast(r => r.id !== list.root && at.flags(r).canEdit))
   const which = scoped ? 'this message' : 'the last message'
+  if (at.channel && at.flags(last).canPublish) {
+    const on = last.message.published_at == null
+    commands.push({
+      id: on ? 'publish' : 'unpublish',
+      title: (on ? 'Publish ' : 'Unpublish ') + which,
+      icon: Megaphone,
+      submit: on ? 'Publish' : 'Unpublish',
+      target: last,
+      allowed: (fresh, row) =>
+        !!fresh.channel &&
+        !!row &&
+        !!fresh.flags(row).canPublish &&
+        (row.message.published_at == null) === on,
+      run: async (fresh, row) => {
+        publishIn(fresh.place, fresh.channel!, row!.id, on)
+        return { message: '', opened: true }
+      },
+    })
+  }
   const after = (fresh: HereAt, row: HereRow, message: string) => ({
     message,
     jump: jumpHere(fresh, row.id, fresh.list!.root),

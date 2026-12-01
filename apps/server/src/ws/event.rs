@@ -226,6 +226,23 @@ pub enum WsEvent {
         created_at: i64,
         poll: Box<crate::api::polls::Poll>,
     },
+    MessagePublished {
+        server: String,
+        channel_id: i64,
+        id: i64,
+        published_at: i64,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        created_at: i64,
+    },
+    MessageUnpublished {
+        server: String,
+        channel_id: i64,
+        id: i64,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        created_at: i64,
+    },
     MessagePinned {
         server: Option<String>,
         channel_id: Option<i64>,

@@ -623,7 +623,13 @@ export const insertServer = async (
   // Display order among equal times follows the content parents, and for ACL events (join and
   // leave lines) their admission order.
   const depth = acl ? (aseq ?? 0) : 1 + Math.max(-1, ...parents.map(x => x.depth))
-  const tid = !acl && c && TARGETED.includes(ev.t) && typeof c.target === 'string' ? c.target : null
+  const tid =
+    !acl &&
+    c &&
+    (TARGETED.includes(ev.t) || (ev.t === 'publish' && typeof c.on === 'boolean')) &&
+    typeof c.target === 'string'
+      ? c.target
+      : null
   const target = tid ? await events.get(tid) : undefined
   // An edit of a message purged here by its author goes without its body too.
   const gone = ev.t === 'edit' && !!target?.purged && target.sender === ev.a && c !== null

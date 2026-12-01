@@ -45,6 +45,7 @@ export function useRowHandlers(list: ComposerList, given?: Place) {
       },
       edit: acts.edit,
       reply: acts.reply,
+      publish: acts.publish,
       forward: acts.forward,
       thread: acts.thread,
       remove: acts.remove,

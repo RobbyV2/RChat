@@ -1,218 +1,270 @@
-[
-  {
-    "intake": {
-      "members": true,
-      "webhooks": true,
-      "followed": true
+{
+  "intake": [
+    {
+      "intake": {
+        "members": true,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "member",
+      "allowed": true
     },
-    "writer": "member",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": true,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "guest",
+      "allowed": true
     },
-    "writer": "guest",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": true,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "frame",
+      "allowed": true
     },
-    "writer": "frame",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": true,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "webhook",
+      "allowed": true
     },
-    "writer": "webhook",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": true,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "follow",
+      "allowed": true
     },
-    "writer": "follow",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": true,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "edit",
+      "allowed": true
     },
-    "writer": "edit",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": false,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "member",
+      "allowed": false
     },
-    "writer": "member",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": false,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "guest",
+      "allowed": false
     },
-    "writer": "guest",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": false,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "frame",
+      "allowed": false
     },
-    "writer": "frame",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": false,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "webhook",
+      "allowed": true
     },
-    "writer": "webhook",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": false,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "follow",
+      "allowed": true
     },
-    "writer": "follow",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": true,
-      "followed": true
+    {
+      "intake": {
+        "members": false,
+        "webhooks": true,
+        "followed": true
+      },
+      "writer": "edit",
+      "allowed": true
     },
-    "writer": "edit",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": true,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "member",
+      "allowed": true
     },
-    "writer": "member",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": true,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "guest",
+      "allowed": true
     },
-    "writer": "guest",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": true,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "frame",
+      "allowed": true
     },
-    "writer": "frame",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": true,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "webhook",
+      "allowed": false
     },
-    "writer": "webhook",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": true,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "follow",
+      "allowed": false
     },
-    "writer": "follow",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": true,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": true,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "edit",
+      "allowed": true
     },
-    "writer": "edit",
-    "allowed": true
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": false,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "member",
+      "allowed": false
     },
-    "writer": "member",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": false,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "guest",
+      "allowed": false
     },
-    "writer": "guest",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": false,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "frame",
+      "allowed": false
     },
-    "writer": "frame",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": false,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "webhook",
+      "allowed": false
     },
-    "writer": "webhook",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": false,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "follow",
+      "allowed": false
     },
-    "writer": "follow",
-    "allowed": false
-  },
-  {
-    "intake": {
-      "members": false,
-      "webhooks": false,
-      "followed": false
+    {
+      "intake": {
+        "members": false,
+        "webhooks": false,
+        "followed": false
+      },
+      "writer": "edit",
+      "allowed": true
+    }
+  ],
+  "publish": [
+    {
+      "author": false,
+      "may_send": false,
+      "moderates": false,
+      "allowed": false
     },
-    "writer": "edit",
-    "allowed": true
-  }
-]
+    {
+      "author": false,
+      "may_send": false,
+      "moderates": true,
+      "allowed": true
+    },
+    {
+      "author": false,
+      "may_send": true,
+      "moderates": false,
+      "allowed": false
+    },
+    {
+      "author": false,
+      "may_send": true,
+      "moderates": true,
+      "allowed": true
+    },
+    {
+      "author": true,
+      "may_send": false,
+      "moderates": false,
+      "allowed": false
+    },
+    {
+      "author": true,
+      "may_send": false,
+      "moderates": true,
+      "allowed": true
+    },
+    {
+      "author": true,
+      "may_send": true,
+      "moderates": false,
+      "allowed": true
+    },
+    {
+      "author": true,
+      "may_send": true,
+      "moderates": true,
+      "allowed": true
+    }
+  ]
+}

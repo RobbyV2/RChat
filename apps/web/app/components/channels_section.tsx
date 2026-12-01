@@ -11,6 +11,7 @@ import {
   type ChannelSettingsState,
 } from '../lib/place/channel_settings'
 import { featureAt, isUnsupported } from '../lib/place/feature'
+import { AnnouncementSettings } from './announcement_settings'
 import { ChannelIntake } from './channel_intake'
 import { isHosted, type HostedServer, type P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
@@ -299,6 +300,14 @@ function ChannelCard({
           current={row.userLimit}
           max={state.maxUserLimit}
           save={limit => settings.setUserLimit(row.key, limit)}
+        />
+      )}
+      {row.announcement !== null && state.canManage && (
+        <AnnouncementSettings
+          announcement={row.announcement}
+          autoPublish={row.autoPublish}
+          peer={!isHosted(place)}
+          change={values => settings.setAnnouncement(row.key, values)}
         />
       )}
       {row.memberPosts !== null && state.canManage && (

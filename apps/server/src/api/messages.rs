@@ -524,6 +524,7 @@ fn row_message(
             (_, _, _) => None,
         },
         pinned_at: r.try_get(29)?,
+        published_at: None,
         pin_message_id: match r.try_get::<Option<i64>, _>(31)? {
             Some(_) => r.try_get(30)?,
             None => None,
@@ -595,6 +596,7 @@ pub(crate) async fn rows_messages(
         .map(|r| row_message(r, &refs, &opener))
         .collect::<Result<Vec<_>, _>>()?;
     crate::api::polls::attach(db, &mut msgs).await?;
+    super::follows::attach(db, &mut msgs).await?;
     label_origins(db, msgs.iter_mut().filter_map(|m| m.forward.as_mut())).await?;
     if let Quotes::Since(Some(floor)) = quotes {
         for (m, r) in msgs.iter_mut().zip(rows) {
@@ -1576,6 +1578,14 @@ pub(crate) async fn insert_message(
         !matches!(attachment, Attachment::None) || poll.is_some() || !cards.is_empty(),
     )
     .await?;
+    let auto = super::follows::AutoPublish::for_write(
+        &mut tx,
+        channel_id,
+        thread_root_id,
+        source.writer(),
+        switches,
+    )
+    .await?;
     let no_previews = text_only || plain || switches.part::<fs::AssetPreviews>().is_none();
     let media = match attachment {
         Attachment::Server(id, on, uploads) => {
@@ -1697,6 +1707,10 @@ pub(crate) async fn insert_message(
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
     crate::api::scheduled::finish_in(&mut tx, claim, id, t).await?;
+    let published_at = match auto {
+        Some(grant) => Some(super::follows::finish_auto(&mut tx, grant, id, t).await?),
+        None => None,
+    };
     tx.commit().await?;
     let media = media.map(|m| MediaRef { alt, ..m });
     if let Some(file) = later {
@@ -1737,6 +1751,7 @@ pub(crate) async fn insert_message(
         edited_at: None,
         forward: None,
         pinned_at: None,
+        published_at,
         pin_message_id: None,
         group_mentions: groups,
         poll: None,
@@ -2049,6 +2064,14 @@ async fn insert_forward(
         media.is_some() || dropped.is_some() || snapshot.is_some(),
     )
     .await?;
+    let auto = super::follows::AutoPublish::for_write(
+        &mut tx,
+        channel_id,
+        thread_root_id,
+        rchat_content::follows::Writer::Member,
+        switches,
+    )
+    .await?;
     let text_only = text_only || plain;
     let (media, dropped) = match media {
         Some(media)
@@ -2128,6 +2151,10 @@ async fn insert_forward(
     }
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
+    let published_at = match auto {
+        Some(grant) => Some(super::follows::finish_auto(&mut tx, grant, id, t).await?),
+        None => None,
+    };
     tx.commit().await?;
     if let Some(file) = later {
         crate::api::media::sealed::seal_later(state, file);
@@ -2160,6 +2187,7 @@ async fn insert_forward(
             dropped,
         )),
         pinned_at: None,
+        published_at,
         pin_message_id: None,
         group_mentions: Vec::new(),
         poll: None,

@@ -794,6 +794,30 @@ features! {
         off_line: Some("Your site turned push notifications off."),
         ..site(&st::FEATURE_PUSH, "Messages and files")
     };
+    Following FOLLOWING = FeatureSwitch {
+        label: "Channel following",
+        subject: Subject::Many("Channel follows"),
+        line: "Announcement channels and follows between servers.",
+        off_line: Some("No new follows. Existing follows pause and resume when it is on again."),
+        keywords: &["announcement", "publish"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        before: true,
+        ..site(&st::FEATURE_FOLLOWING, "Servers")
+    };
+    FollowOut FOLLOW_OUT = FeatureSwitch {
+        key: "follow_out",
+        label: "Others can follow our channels",
+        subject: Subject::Many("Follows of this server's channels"),
+        line: "Lets other servers follow this server's announcement channels.",
+        off_line: Some("Follows of this server's channels pause."),
+        site: None,
+        server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::Channels),
+        p2p: P2p::OwnApp,
+        before: true,
+        ..site(&st::FEATURE_FOLLOWING, "Servers")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

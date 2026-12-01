@@ -384,6 +384,8 @@ pub struct SettingsPatch {
     replies: Option<bool>,
     /// Copy messages to another channel or direct message.
     forwarding: Option<bool>,
+    /// Allow publishing from announcement channels and following between servers.
+    following: Option<bool>,
     /// Add emoji reactions to messages.
     reactions: Option<bool>,
     /// Pin messages to a channel or direct message.
@@ -412,6 +414,8 @@ pub struct SettingsPatch {
     upload_expiry_max_days: Option<i64>,
     /// Maximum live follows into each channel. Zero sets no site limit.
     follows_per_channel: Option<i64>,
+    /// Maximum publishes per channel with followers each minute. Zero sets no limit.
+    follow_publishes_per_minute: Option<i64>,
     /// Who may create servers: `everyone`, `nobody` or `some` (listed accounts and role holders;
     /// the list is not public). `POST /api/v1/servers` answers 404 to everyone else. Existing
     /// servers are not affected.
@@ -611,6 +615,7 @@ pub(crate) async fn patch_settings(
         dm_threads,
         replies,
         forwarding,
+        following,
         reactions,
         pins,
         polls,
@@ -623,6 +628,7 @@ pub(crate) async fn patch_settings(
         registration,
         upload_expiry_max_days,
         follows_per_channel,
+        follow_publishes_per_minute,
         server_creation,
         server_creators,
         server_joining,
@@ -683,6 +689,14 @@ pub(crate) async fn patch_settings(
         return Err(ApiError::invalid(
             "Temporary passwords last 0 to 720 hours",
             TEMP_PASSWORD_HOURS,
+        ));
+    }
+    if follow_publishes_per_minute.is_some_and(|n| {
+        !(0..=rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.max()).contains(&n)
+    }) {
+        return Err(ApiError::invalid(
+            "Publishes per minute must be between 0 and 10000",
+            "follow_publishes_per_minute",
         ));
     }
     if follows_per_channel
@@ -798,6 +812,7 @@ pub(crate) async fn patch_settings(
         Feature::DmThreads => dm_threads,
         Feature::Replies => replies,
         Feature::Forwarding => forwarding,
+        Feature::Following => following,
         Feature::Reactions => reactions,
         Feature::Pins => pins,
         Feature::Polls => polls,
@@ -867,6 +882,7 @@ pub(crate) async fn patch_settings(
         .chain(push_controls)
         .chain(registration.map(|r| (Registration::KEY, r.as_str().to_string())))
         .chain(follows_per_channel.map(|n| ("follows_per_channel", n.to_string())))
+        .chain(follow_publishes_per_minute.map(|n| ("follow_publishes_per_minute", n.to_string())))
         .chain(upload_expiry_max_days.map(|d| (upload_expiry::CAP_KEY, d.to_string())))
         .chain(server_creation.map(|c| (ServerCreation::KEY, c.as_str().to_string())))
         .chain(blocked_codes.map(|list| ("vanity_codes_blocked", list)))

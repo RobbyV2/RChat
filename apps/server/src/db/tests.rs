@@ -10648,3 +10648,39 @@ async fn channel_posting_defaults_preserve_existing_channels_on_upgrade() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn announcement_settings_default_to_manual_and_survive_reopening() {
+    on_each_database("announcement_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let channel: i64 =
+            sqlx::query_scalar("SELECT id FROM channels WHERE kind='text' ORDER BY id LIMIT 1")
+                .fetch_one(&db).await.expect("channel");
+        let post: i64 = sqlx::query_scalar(
+            "INSERT INTO messages(channel_id,author,content,created_at) VALUES($1,'reporter','A saved post',100) RETURNING id",
+        ).bind(channel).fetch_one(&db).await.expect("existing post");
+        for sql in [
+            "ALTER TABLE channels DROP COLUMN announce",
+            "ALTER TABLE channels DROP COLUMN auto_publish",
+            "DROP INDEX idx_published_channel",
+            "UPDATE settings SET value='94' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&db).await.expect("old schema");
+        }
+        close(&db).await;
+        for (enabled,published) in [(0, None), (1, Some(120_i64))] {
+            let db=open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db,STORED_SCHEMA).await, SCHEMA_VERSION);
+            let row:(i64,i64,String,Option<i64>)=sqlx::query_as("SELECT c.announce,c.auto_publish,m.content,p.published_at FROM channels c JOIN messages m ON m.channel_id=c.id LEFT JOIN published_messages p ON p.message_id=m.id WHERE m.id=$1")
+                .bind(post).fetch_one(&db).await.expect("previous post");
+            assert_eq!(row,(enabled,enabled,"A saved post".into(),published));
+            if enabled==0 {
+                sqlx::query("UPDATE channels SET announce=1,auto_publish=1 WHERE id=$1")
+                    .bind(channel).execute(&db).await.expect("change settings");
+                sqlx::query("INSERT INTO published_messages(message_id,server,channel_id,published_at) SELECT $1,server,id,120 FROM channels WHERE id=$2")
+                    .bind(post).bind(channel).execute(&db).await.expect("publication");
+            }
+            close(&db).await;
+        }
+    }).await;
+}

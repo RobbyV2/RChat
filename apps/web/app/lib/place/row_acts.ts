@@ -55,6 +55,7 @@ export interface RowActs {
   edit: (m: Message) => void
   reply: (m: Message) => void
   // Puts the row on the forward clipboard.
+  publish?: (m: Message) => void
   forward: (m: Message) => void
   thread: (m: Message) => void
   remove: (m: Message, skipConfirm: boolean) => void
@@ -172,6 +173,10 @@ const hosted = (account: AccountSession, flags: (list: ComposerList) => Live<Row
       },
       edit: m => at(k => store.getState().startEdit(k, m)),
       reply: m => at(k => store.getState().startReply(k, m)),
+      publish: m =>
+        at(k =>
+          actionPress('message_publish', { kind: 'message', message: m, list: k }, account)?.(0, 0)
+        ),
       forward: m => store.getState().copyForward(m),
       thread: m => {
         if (!inThread) void store.getState().openThread(m)
@@ -311,6 +316,10 @@ const peer = (place: P2pRoom | P2pDm): RowActsOf =>
       },
       edit: m => withStored(m, (p, draft) => p2pDm.startEdit(draft, p.id)),
       reply: m => withStored(m, (p, draft) => p2pDm.startReply(draft, p.id)),
+      publish: m =>
+        withStored(m, (p, draft) =>
+          actionPress('p2p_message_publish', target(p, m, draft), account, app)?.(0, 0)
+        ),
       forward: m =>
         withStored(m, (p, draft) => acts.copyForP2p(p, m, ownName(p.sender), draft, account)),
       thread: m => withStored(m, p => void app.p2pThread.open(p.id)),

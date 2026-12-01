@@ -143,6 +143,7 @@ export interface Facts extends FactsQ {
   // The room's feature choices (`features`, a display register).
   features: AclContent | undefined
   intake: RMap<string, AclContent>
+  annc: RMap<string, AclContent>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -1034,7 +1035,13 @@ export abstract class View {
     return r.maxes.some(x => this.ix.ev[x].c.gone === true) ? { ...c, gone: true } : c
   }
   intakeOf(ch: string): AclContent | undefined {
-    const r = this.channelMeta(this.ix.intakeEv.get(ch))
+    return this.channelRegister(this.ix.intakeEv.get(ch))
+  }
+  anncOf(ch: string): AclContent | undefined {
+    return this.channelRegister(this.ix.anncEv.get(ch))
+  }
+  private channelRegister(events: readonly number[] | undefined): AclContent | undefined {
+    const r = this.channelMeta(events)
     if (!r) return undefined
     // Concurrent writes to the same channel use the timestamp and event id.
     const winner = r.maxes.reduce((win, x) => {
@@ -1290,6 +1297,11 @@ export function fullFacts(V: View): Facts {
     const c = V.intakeOf(ch)
     if (c) intake.set(ch, c)
   }
+  const annc = new Map<string, AclContent>()
+  for (const ch of ix.anncEv.keys()) {
+    const c = V.anncOf(ch)
+    if (c) annc.set(ch, c)
+  }
   const channelFeatures = new Map<string, AclContent>()
   for (const ch of ix.channelFeaturesEv.keys()) {
     const value = V.featuresOf(ch)
@@ -1349,6 +1361,7 @@ export function fullFacts(V: View): Facts {
     features: V.featuresOf(),
     channelFeatures,
     intake,
+    annc,
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     categories,
@@ -1433,6 +1446,7 @@ const EMPTY_FACTS: Facts = {
   features: undefined,
   channelFeatures: new Map(),
   intake: new Map(),
+  annc: new Map(),
   joinMode: undefined,
   joins: undefined,
   categories: new Map(),

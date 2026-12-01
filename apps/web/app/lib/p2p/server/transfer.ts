@@ -162,6 +162,13 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     has: (cur, ch) => !!cur.intake?.[ch],
   },
   {
+    type: 'annc',
+    step: ch => `annc:${ch}`,
+    keys: s => Object.keys(s.annc ?? {}).filter(ch => !!s.channels[ch]),
+    content: (s, ch) => s.annc![ch],
+    has: (cur, ch) => !!cur.annc?.[ch],
+  },
+  {
     type: 'chfeatures',
     step: ch => `chfeatures:${ch}`,
     keys: s => Object.keys(s.channelFeatures ?? {}).filter(ch => !!s.channels[ch]),

@@ -318,6 +318,10 @@ pub struct ChannelPatch {
     text_only: Option<bool>,
     /// Allow members, guests and chat widgets to post in this text channel.
     member_posts: Option<bool>,
+    /// Allow top-level member and webhook posts in this text channel to be published.
+    announcement: Option<bool>,
+    /// Publish new top-level posts automatically while the channel is an announcement channel.
+    auto_publish: Option<bool>,
     /// Maximum channels followed here. Null restores the site limit.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>)]
@@ -1306,6 +1310,8 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
         user_limit: r.try_get(12)?,
         member_posts: r.try_get::<i64, _>(13)? != 0,
         follows_max: r.try_get(14)?,
+        announcement: r.try_get::<i64, _>(15)? != 0,
+        auto_publish: r.try_get::<i64, _>(16)? != 0,
         restrict_view,
         restrict_send,
         topic: r.try_get(6)?,
@@ -1359,7 +1365,7 @@ async fn server_detail(
         joins_paused,
     } = access.lite().clone();
     let rows = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max FROM channels WHERE server = $1 ORDER BY position, id",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE server = $1 ORDER BY position, id",
     )
     .bind(&name)
     .fetch_all(db)
@@ -4626,6 +4632,8 @@ pub(crate) async fn create_channel(
         slowmode_seconds: 0,
         user_limit: req.user_limit,
         member_posts: true,
+        announcement: false,
+        auto_publish: false,
         follows_max: None,
         sensitive: false,
         text_only: req.text_only,
@@ -4703,6 +4711,8 @@ pub(crate) async fn update_channel(
         text_only,
         member_posts,
         follows_max,
+        announcement,
+        auto_publish,
         topic,
     } = req;
     let channel = resolve_channel(&state.db, id, Some(&user), &Proof::none()).await?;
@@ -4745,6 +4755,16 @@ pub(crate) async fn update_channel(
                 "member_posts"
             } else {
                 "follows_max"
+            },
+        ));
+    }
+    if kind == ChannelKind::Voice && (announcement.is_some() || auto_publish.is_some()) {
+        return Err(ApiError::invalid(
+            "Only text channels can publish announcements",
+            if announcement.is_some() {
+                "announcement"
+            } else {
+                "auto_publish"
             },
         ));
     }
@@ -4801,7 +4821,7 @@ pub(crate) async fn update_channel(
     let actor = manage.actor().clone();
     let mut tx = state.db.begin().await?;
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit, c.member_posts, c.follows_max FROM channels c WHERE c.id = $1",
+        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit, c.member_posts, c.follows_max, c.announce, c.auto_publish FROM channels c WHERE c.id = $1",
         private_sql()
     )))
         .bind(id)
@@ -4817,6 +4837,19 @@ pub(crate) async fn update_channel(
     let was_limit = old.try_get::<i64, _>(8)?;
     let was_member_posts = old.try_get::<i64, _>(9)? != 0;
     let was_follows_max: Option<i64> = old.try_get(10)?;
+    let was_announcement = old.try_get::<i64, _>(11)? != 0;
+    let was_auto = old.try_get::<i64, _>(12)? != 0;
+    let announces = announcement.unwrap_or(was_announcement);
+    let auto = announces && auto_publish.unwrap_or(was_auto);
+    if auto_publish == Some(true) && !announces {
+        return Err(ApiError::invalid(
+            "Choose an announcement channel to publish automatically",
+            "auto_publish",
+        ));
+    }
+    if (was_announcement, was_auto) != (announces, auto) {
+        channels::set_announcement(&mut tx, &manage, &channel, announces, auto).await?;
+    }
     if let Some(channel_name) = &channel_name {
         let taken =
             sqlx::query("SELECT 1 FROM channels WHERE server = $1 AND name = $2 AND id != $3")
@@ -4858,6 +4891,8 @@ pub(crate) async fn update_channel(
         }
     }
     let changes = Details::new()
+        .change("announce", was_announcement, announces)
+        .change("auto_publish", was_auto, auto)
         .change("user_limit", was_limit, user_limit.unwrap_or(was_limit))
         .change(
             "member_posts",
@@ -4919,7 +4954,7 @@ pub(crate) async fn update_channel(
     }
     tx.commit().await?;
     let row = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max FROM channels WHERE id = $1",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE id = $1",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -15824,6 +15859,8 @@ mod tests {
                 slowmode_seconds: 0,
                 user_limit: 0,
                 member_posts: true,
+                announcement: false,
+                auto_publish: false,
                 follows_max: None,
                 sensitive: false,
                 text_only: false,

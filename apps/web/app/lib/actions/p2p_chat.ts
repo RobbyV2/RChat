@@ -11,6 +11,7 @@ import {
   Flag,
   Forward,
   Hash,
+  Megaphone,
   MessageSquareText,
   MessagesSquare,
   Pencil,
@@ -27,6 +28,7 @@ import { previewAction } from '../embed_links'
 import { placeShareUrl } from '../message_links'
 import { roomSwitches } from '../place/features'
 import { openReport } from '../place/moderation'
+import { publishIn } from '../place/following'
 import { P2pRoom } from '../place/place'
 import { fmtSize } from '../bytes'
 import { P2P_IP_HINT, ROUTE_LABEL } from '../call_choice'
@@ -288,6 +290,23 @@ export const peerChat = identityActions(identity => {
   const onShown = { scope: 'p2p', targets: ['p2p_message', 'p2p_pin_line'] } as const
   const onPinLine = { scope: 'p2p', targets: ['p2p_pin_line'] } as const
 
+  const publicationAction = (on: boolean): Action => ({
+    id: on ? 'p2p_message_publish' : 'p2p_message_unpublish',
+    title: on ? 'Publish' : 'Unpublish',
+    icon: Megaphone,
+    ...onMessage,
+    order: 135,
+    available: ctx => {
+      const t = rowOf(ctx)
+      return !!t?.chat.place?.ch && !!t.row.canPublish && (t.p.publishedAt === undefined) === on
+    },
+    run: ctx => {
+      const t = rowOf(ctx)
+      const source = t?.chat.place
+      if (t && source?.ch) publishIn(P2pRoom.open(identity(), source.room), source.ch, t.p.id, on)
+    },
+  })
+
   const messageActions: Action[] = [
     {
       id: 'p2p_message_reply',
@@ -400,6 +419,8 @@ export const peerChat = identityActions(identity => {
         if (t) void identity().p2pThread.open(t.p.id)
       },
     },
+    publicationAction(true),
+    publicationAction(false),
     {
       id: 'p2p_message_pin',
       title: 'Pin Message',

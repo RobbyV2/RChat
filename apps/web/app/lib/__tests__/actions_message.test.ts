@@ -1395,7 +1395,9 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
     .filter(id => /^(message|poll|embed|timestamp|inbox)_/.test(id))
   expect(added).toContain('message_pause_guest')
   expect(added).toContain('message_previews')
-  expect(added.length).toBe(30)
+  expect(added).toContain('message_publish')
+  expect(added).toContain('message_unpublish')
+  expect(added.length).toBe(32)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 
@@ -1429,4 +1431,40 @@ test('runAction on a message target re-checks on fresh state', async () => {
   useStore.setState({ me: me('alice', { servers: [] }) })
   expect(await runAction('message_pin', c)).toBe(false)
   expect(calls).toEqual([['showToast', "That's no longer available"]])
+})
+
+test('publishing is available on eligible announcement rows for their author and moderators', () => {
+  const news = (on: boolean, posts = true) =>
+    useStore.setState(s => ({
+      servers: {
+        ...s.servers,
+        s: {
+          ...s.servers.s,
+          channels: s.servers.s.channels.map(c =>
+            c.id === 1 ? { ...c, announcement: on, member_posts: posts } : c
+          ),
+        },
+      },
+    }))
+  state()
+  expect(labels(at(own))).not.toContain('Publish')
+  news(true)
+  expect(labels(at(own))).toContain('Publish')
+  expect(labels(at(bobs))).not.toContain('Publish')
+  expect(labels(at(ownReply))).not.toContain('Publish')
+  expect(labels(at(pinNotice))).not.toContain('Publish')
+  expect(labels(at(dmOwn))).not.toContain('Publish')
+  expect(labels(at({ ...own, published_at: T0 }))).toContain('Unpublish')
+  news(true, false)
+  expect(labels(at(own))).not.toContain('Publish')
+  state({ perms: Perm.DeleteMessages })
+  news(true, false)
+  expect(labels(at(bobs))).toContain('Publish')
+  expect(labels(at(hook))).toContain('Publish')
+  state({ perms: Perm.DeleteMessages, meTimedOut: true })
+  news(true)
+  expect(labels(at(bobs))).not.toContain('Publish')
+  state({ guest: true })
+  news(true)
+  expect(labels(at(own))).not.toContain('Publish')
 })

@@ -139,6 +139,19 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             dm_users: _,
             message_id: _,
         } => scoped(server, channel_id),
+        WsEvent::MessagePublished {
+            server,
+            channel_id,
+            id: _,
+            published_at: _,
+            created_at: _,
+        }
+        | WsEvent::MessageUnpublished {
+            server,
+            channel_id,
+            id: _,
+            created_at: _,
+        } => in_channel(server, *channel_id),
         WsEvent::ChannelCreated { server, channel }
         | WsEvent::ChannelRenamed { server, channel }
         | WsEvent::ChannelUpdated { server, channel } => in_channel(server, channel.id),

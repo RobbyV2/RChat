@@ -334,6 +334,8 @@ export type ChannelView = {
   id: string
   features?: FeatureChoices
   memberPosts?: boolean
+  announcement?: boolean
+  autoPublish?: boolean
   followsMax?: number
   deliverers?: 'any' | 'managers'
 } & ChannelContent & {
@@ -625,6 +627,7 @@ export const RESIGN_ACL = [
   'features',
   'chfeatures',
   'intake',
+  'annc',
   'join_mode',
   'joins',
   'category',

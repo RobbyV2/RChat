@@ -58,6 +58,8 @@ export const FEATURE_KEYS = [
   "screen_share",
   "message_search",
   "push",
+  "following",
+  "follow_out",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -118,6 +120,8 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   screen_share: true,
   message_search: true,
   push: false,
+  following: true,
+  follow_out: true,
 }
 
 export const PLACE_GROUPS = [
@@ -1153,6 +1157,44 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     place: null,
     keywords: [],
     p2p: "no",
+    p2pSite: false,
+  },
+  {
+    key: "following",
+    label: "Channel following",
+    subject: "Channel follows",
+    many: true,
+    line: "Announcement channels and follows between servers.",
+    off: "No new follows. Existing follows pause and resume when it is on again.",
+    site: "FEATURE_FOLLOWING",
+    server: null,
+    channel: null,
+    parent: null,
+    dms: false,
+    textOnly: false,
+    group: "Servers",
+    place: null,
+    keywords: ["announcement", "publish"],
+    p2p: "own_app",
+    p2pSite: true,
+  },
+  {
+    key: "follow_out",
+    label: "Others can follow our channels",
+    subject: "Follows of this server's channels",
+    many: true,
+    line: "Lets other servers follow this server's announcement channels.",
+    off: "Follows of this server's channels pause.",
+    site: null,
+    server: { default: true, linked: null },
+    channel: null,
+    parent: null,
+    dms: false,
+    textOnly: false,
+    group: "Servers",
+    place: "channels",
+    keywords: [],
+    p2p: "own_app",
     p2pSite: false,
   },
 ]

@@ -28,6 +28,8 @@ export interface ChannelRow {
   // Voice connections allowed by this channel; 0 is unlimited.
   userLimit: number
   memberPosts: boolean | null
+  announcement: boolean | null
+  autoPublish: boolean
   followsMax: number | null
   // The switches the place has for it; null where it has none.
   sensitive: boolean | null
@@ -65,6 +67,10 @@ export interface ChannelSettings {
   state: Live<ChannelSettingsState>
   rename: (key: string, name: string) => Promise<string | null>
   setTopic: (key: string, topic: string) => Promise<string | null>
+  setAnnouncement: (
+    key: string,
+    change: { announcement?: boolean; autoPublish?: boolean }
+  ) => Promise<string | null>
   setMemberPosts: (key: string, on: boolean) => Promise<string | null>
   setFollowsMax: (key: string, limit: number | null) => Promise<string | null>
   setSensitive: (key: string, on: boolean) => void
@@ -158,6 +164,8 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
             slow: c.slowmode_seconds ?? 0,
             userLimit: c.user_limit ?? 0,
             memberPosts: c.kind === 'text' ? (c.member_posts ?? null) : null,
+            announcement: c.kind === 'text' ? (c.announcement ?? null) : null,
+            autoPublish: c.auto_publish === true,
             followsMax: c.follows_max ?? null,
             sensitive: c.sensitive === true,
             textOnly: c.kind === 'text' ? c.text_only === true : null,
@@ -178,6 +186,11 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
     },
     rename: (key, name) => failed(store.getState().renameChannel(Number(key), name)),
     setTopic: (key, topic) => store.getState().setChannelTopic(server, Number(key), topic),
+    setAnnouncement: (key, change) =>
+      store.getState().setChannelIntake(server, Number(key), {
+        announcement: change.announcement,
+        auto_publish: change.autoPublish,
+      }),
     setMemberPosts: (key, on) =>
       store.getState().setChannelIntake(server, Number(key), { member_posts: on }),
     setFollowsMax: (key, limit) =>
@@ -255,6 +268,8 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
             slow: c.slow ?? 0,
             userLimit: c.userLimit ?? 0,
             memberPosts: c.kind === 'text' ? c.memberPosts !== false : null,
+            announcement: c.kind === 'text' ? c.announcement === true : null,
+            autoPublish: c.autoPublish === true,
             followsMax: c.followsMax ?? null,
             sensitive: null,
             textOnly: c.kind === 'text' && v.textOnlyChannels ? c.text_only === true : null,
@@ -292,6 +307,11 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
         ? failed(p2pServer.editChannel(room, key, { name: c.name, topic }, true))
         : Promise.resolve(null)
     },
+    setAnnouncement: (key, change) =>
+      p2pServer.setAnnouncement(room, key, {
+        ...(change.announcement === undefined ? {} : { on: change.announcement }),
+        ...(change.autoPublish === undefined ? {} : { auto: change.autoPublish }),
+      }),
     setMemberPosts: (key, on) => p2pServer.setChannelIntake(room, key, { members: on }),
     setFollowsMax: (key, limit) => p2pServer.setChannelIntake(room, key, { max: limit }),
     setSensitive: () => {},

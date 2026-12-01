@@ -137,6 +137,18 @@ pub(super) async fn on_event(
             channel_id: Some(cid),
             created_at,
             ..
+        }
+        | WsEvent::MessagePublished {
+            server,
+            channel_id: cid,
+            created_at,
+            ..
+        }
+        | WsEvent::MessageUnpublished {
+            server,
+            channel_id: cid,
+            created_at,
+            ..
         } = ev
     {
         deliver = access
@@ -621,6 +633,19 @@ pub(super) fn wants(
             dm_users,
             message_id: _,
         } => scoped(server, dm_users),
+        WsEvent::MessagePublished {
+            server,
+            channel_id: _,
+            id: _,
+            published_at: _,
+            created_at: _,
+        }
+        | WsEvent::MessageUnpublished {
+            server,
+            channel_id: _,
+            id: _,
+            created_at: _,
+        } => in_server(server),
         WsEvent::ChannelCreated { server, channel: _ }
         | WsEvent::ChannelRenamed { server, channel: _ }
         | WsEvent::ChannelUpdated { server, channel: _ } => in_server(server),

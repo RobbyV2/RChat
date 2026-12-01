@@ -615,6 +615,10 @@ export function sentence(entry: AuditEntry): Part[] {
     }
     case 'message.attachment_remove':
       return [...actor, t(' removed an attachment from a message by '), ...user, t(` in ${ch()}`)]
+    case 'message.publish':
+      return [...actor, t(' published a message by '), ...user, t(` in ${ch()}`)]
+    case 'message.unpublish':
+      return [...actor, t(' unpublished a message by '), ...user, t(` in ${ch()}`)]
     case 'message.pin':
       return [...actor, t(' pinned a message by '), ...user, t(` in ${ch()}`)]
     case 'message.unpin':

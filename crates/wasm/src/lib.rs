@@ -5,6 +5,7 @@ pub mod features;
 pub mod follows;
 pub mod notify;
 pub mod perms;
+pub mod publication;
 pub mod reports;
 
 #[wasm_bindgen(start)]

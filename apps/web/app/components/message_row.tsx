@@ -4,7 +4,16 @@ import { tooltipText } from '../lib/controls'
 import { Button, LinkButton } from './controls'
 import { UNREADABLE_TEXT } from '../lib/sealing'
 import { memo, type ReactNode } from 'react'
-import { Check, CircleAlert, Clock, EyeOff, MessageSquareText, Reply, Trash2 } from 'lucide-react'
+import {
+  Check,
+  CircleAlert,
+  Clock,
+  EyeOff,
+  Megaphone,
+  MessageSquareText,
+  Reply,
+  Trash2,
+} from 'lucide-react'
 import { hiddenRemovedText, SLOW_HIDDEN_TEXT } from '../lib/p2p/flows'
 import { previewAction } from '../lib/embed_links'
 import { useChat } from '../lib/place/use_chat'
@@ -210,6 +219,7 @@ export interface RowHandlers {
   edit: (m: Message) => void
   reply: (m: Message) => void
   // Puts the row on the forward clipboard.
+  publish?: (m: Message) => void
   forward: (m: Message) => void
   thread: (m: Message) => void
   remove: (m: Message, skipConfirm: boolean) => void
@@ -235,6 +245,7 @@ export interface RowProps {
   canEditAlt?: boolean
   editsOff?: boolean
   canReply: boolean
+  canPublish?: boolean
   canForward: boolean
   // What starting or opening the row's thread is called; null when it has none to offer.
   thread: string | null
@@ -347,6 +358,13 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   if ((props.canEdit || props.canEditAlt) && !editing)
     actions.push(editAction(() => on.edit(m), props.canEditAlt))
   if (props.canReply && canQuote(m)) actions.push(replyAction(() => on.reply(m)))
+  if (props.canPublish && m.published_at == null && on.publish)
+    actions.push({
+      key: 'publish',
+      label: notAName('Publish'),
+      icon: Megaphone,
+      onClick: () => on.publish?.(m),
+    })
   if (props.canForward) actions.push(forwardAction(() => on.forward(m)))
   if (props.thread !== null && !isNotice(m))
     actions.push({
@@ -417,6 +435,17 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       )}
     </>
   )
+  const publication =
+    m.published_at == null ? null : (
+      <span
+        role="img"
+        aria-label="Published to followers"
+        title="Published to followers"
+        className="inline-flex shrink-0 text-on-surface-variant"
+      >
+        <Megaphone size={12} aria-hidden />
+      </span>
+    )
   const status = props.sent ? <Sent {...props} /> : null
   return (
     <div ref={ARRIVES} data-row data-mid={m.id} data-event={props.event}>
@@ -445,6 +474,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
             meta={
               <>
                 {props.lateAt !== undefined && <Late at={props.lateAt} />}
+                {publication}
                 {status}
               </>
             }
@@ -459,6 +489,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
               <>
                 {timeMeta(m.created_at)}
                 {props.lateAt !== undefined && <Late at={props.lateAt} />}
+                {publication}
                 {status}
               </>
             }
@@ -470,7 +501,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
             name={<Name of={face.name} withUsername look="sr-only" />}
             ts={m.created_at}
             size={size}
-            status={props.sent === 'pending' ? status : undefined}
+            status={props.sent === 'pending' ? status : publication}
           >
             {body}
           </GroupedRow>

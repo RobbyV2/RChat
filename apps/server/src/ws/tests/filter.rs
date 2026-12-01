@@ -545,6 +545,8 @@ fn every_event() -> Vec<WsEvent> {
         slowmode_seconds: 0,
         user_limit: 0,
         member_posts: true,
+        announcement: false,
+        auto_publish: false,
         follows_max: None,
         sensitive: false,
         text_only: false,

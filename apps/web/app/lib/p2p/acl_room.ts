@@ -145,6 +145,7 @@ export interface Shown {
   previewChoice?: { id: string; hidden: boolean }
   reactions: { id: string; a: string; key: string }[]
   pin: { id: string; on: boolean } | null
+  publication?: import('./announcements').Publication
   everyone: boolean
   // A pin: its author held Manage messages where it was posted (it counts).
   pins?: boolean
@@ -187,6 +188,8 @@ export const trimContent = (m: ContentEv): ContentEv => {
   const c = m.c
   if (!c) return m
   const t: Record<string, unknown> = {}
+  if (m.t === 'msg' && (typeof c.thread === 'string' || c.thread === true)) t.thread = true
+  if (m.t === 'publish' && typeof c.after === 'string') t.after = c.after
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
   if (m.t === 'msg') {
     if (c.here === true) t.here = true
@@ -366,6 +369,7 @@ export interface Carried {
   colors?: AclContent | null
   channelFeatures?: Record<string, AclContent>
   intake?: Record<string, AclContent>
+  annc?: Record<string, AclContent>
   features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null
@@ -1022,6 +1026,8 @@ export class AclRoom {
       }
       const groups = v.groupRights(m)
       if (groups) out.groups = groups
+      const publication = v.publication(m)
+      if (publication) out.publication = publication
       const visibility = v.previewChoice(m)
       if (visibility) out.previewChoice = { id: visibility.id, hidden: visibility.hidden }
       const removed = v.removedCards(m)

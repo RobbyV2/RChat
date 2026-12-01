@@ -248,6 +248,19 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             peers: _,
             relays: _,
         } => to(users(dm_users)),
+        WsEvent::MessagePublished {
+            server,
+            channel_id: _,
+            id: _,
+            published_at: _,
+            created_at: _,
+        }
+        | WsEvent::MessageUnpublished {
+            server,
+            channel_id: _,
+            id: _,
+            created_at: _,
+        } => to(vec![Target::Server(server)]),
         WsEvent::ChannelCreated { server, channel: _ }
         | WsEvent::ChannelRenamed { server, channel: _ }
         | WsEvent::ChannelUpdated { server, channel: _ }
@@ -1108,6 +1121,8 @@ mod tests {
             slowmode_seconds: 5,
             user_limit: 0,
             member_posts: true,
+            announcement: false,
+            auto_publish: false,
             follows_max: None,
             sensitive: false,
             text_only: false,

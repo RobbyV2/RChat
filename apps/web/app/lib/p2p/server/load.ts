@@ -117,6 +117,7 @@ export async function load(cx: ServerCtx, r: RoomRecord, records = true): Promis
             m.c = {
               ...(x.chan !== undefined ? { ch: x.chan } : {}),
               ...(x.target !== undefined ? { target: x.target } : {}),
+              ...(x.thread !== undefined ? { thread: x.thread } : {}),
             }
         }
         contents.push(trimContent(m))

@@ -1,5 +1,6 @@
 import { signedRoles, type GroupRights } from '../group_mentions'
-import { channelTakes } from '../../channel_follows'
+import { channelTakes, mayPublish } from '../../channel_follows'
+import { publicationOf } from '../announcements'
 import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
 import { previewHidden, removedCardKey } from '../content'
 import type { ProofHeader } from './admit'
@@ -13,6 +14,7 @@ import { uncontested, witnessed } from './storage'
 import {
   banWipes,
   canView,
+  canSend,
   cmp,
   CONTENT_PIN,
   CONTENT_REDACT,
@@ -583,6 +585,40 @@ export class ContentView {
   }
   pinned(t: ContentEv): boolean {
     return this.pinOf(t)?.c?.on === true
+  }
+
+  // Only top-level messages may be published. Each choice uses the policy at its own
+  // signed position. Disabling automatic publication later leaves earlier publications intact.
+  publication(t: ContentEv) {
+    const ch = chOf(t)
+    if (t.t !== 'msg' || !this.ix.anncEv.has(ch) || t.c?.thread || !this.visible(t)) return null
+    const at = this.stateOf(t).facts
+    const original = at.annc.get(ch)
+    const auto =
+      original?.on === true &&
+      original.auto === true &&
+      switchesAt(at, ch).part('follow_out') !== null
+    return publicationOf(
+      t,
+      this.aimed.get(t.id) ?? [],
+      auto,
+      (a, b) => this.after(a, b),
+      mark => {
+        const facts = this.stateOf(mark).facts
+        return (
+          this.visible(mark) &&
+          (facts.timeouts.get(mark.a) ?? -Infinity) <= mark.ts &&
+          facts.annc.get(ch)?.on === true &&
+          switchesAt(facts, ch).part('follow_out') !== null &&
+          canView(facts, mark.a, ch) &&
+          mayPublish(
+            mark.a === t.a,
+            canSend(facts, mark.a, ch) && facts.intake.get(ch)?.members !== false,
+            mayDelete(facts, mark.a, ch)
+          )
+        )
+      }
+    )
   }
 
   // A message's latest text, descriptions and rich cards can come from different signed edits.

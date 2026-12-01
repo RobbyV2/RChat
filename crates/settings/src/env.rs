@@ -990,6 +990,12 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page limit on sources one text channel can follow, from 0 to 10000. Zero sets no site limit.",
         ),
         shown(&FOLLOWS_PER_CHANNEL.setting, "50"),
+        n("# Admin page setting for channel following, on or off. Turning it off pauses follows."),
+        shown(&FEATURE_FOLLOWING.setting, "on"),
+        n(
+            "# Admin page limit on publishes per channel with followers each minute, from 0 to 10000. Zero sets no limit.",
+        ),
+        shown(&FOLLOW_PUBLISHES_PER_MINUTE.setting, "30"),
     ],
     &[
         n("# Voice"),

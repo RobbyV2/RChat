@@ -1161,6 +1161,11 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         onChannelChange({ type: 'channel_updated', server, channel })
         if (change.member_posts !== undefined && channel.member_posts !== change.member_posts)
           return 'This server could not save the posting setting.'
+        if (
+          (change.announcement !== undefined && channel.announcement !== change.announcement) ||
+          (change.auto_publish !== undefined && channel.auto_publish !== change.auto_publish)
+        )
+          return 'This server could not save the announcement setting.'
         if ('follows_max' in change && (channel.follows_max ?? null) !== change.follows_max)
           return 'This server could not save the followed channel limit.'
         return null

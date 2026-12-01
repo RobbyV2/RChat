@@ -4,6 +4,7 @@ import { addressedKinds } from '../group_pings'
 import { CAN_ALL, canOf, p2pMask, type ChannelCan } from '../channel_perms'
 import { time } from '../platform/time'
 import { canForward } from '../forward'
+import { mayPublish } from '../channel_follows'
 import { guestPostingStatus } from '../guest_chat'
 import { outranksKnown } from '../hierarchy'
 import { mentionsUser } from '../mentions'
@@ -45,6 +46,7 @@ export interface RowFlags {
   canEditAlt?: boolean
   editsOff?: boolean
   canReply: boolean
+  canPublish?: boolean
   canForward: boolean
   // What the thread action is called; null without one.
   thread: string | null
@@ -151,9 +153,10 @@ const rowFeatures = (switches: Switches, dm: boolean) => ({
   forward: switches.part('forwarding') !== null,
   react: switches.part('reactions') !== null,
   pin: switches.part('pins') !== null,
+  publish: !dm && switches.part('following') !== null && switches.part('follow_out') !== null,
   poll: switches.part('polls') !== null,
 })
-type RowFeatures = ReturnType<typeof rowFeatures>
+type RowFeatures = Omit<ReturnType<typeof rowFeatures>, 'publish'> & { publish?: boolean }
 
 // Where a hosted message is listed, and what the reader holds there.
 interface HostedWhere {
@@ -182,9 +185,26 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
   const edit = canWrite && ownEditable(m, me?.username)
   const canDelete =
     signed && me !== null && (m.author.username === me.username || w.outranks(m.author.username))
+  const announcement =
+    server !== null && s.servers[server]?.channels.some(c => c.id === channel && c.announcement)
+  const mayAct =
+    signed &&
+    !thread &&
+    !timedOut &&
+    m.thread_root_id == null &&
+    (m.kind === 'user' || m.kind === 'poll')
   const member = server !== null && w.acts
   return {
     server,
+    ...(announcement && w.features.publish && mayAct
+      ? {
+          canPublish: mayPublish(
+            m.author.username === me?.username,
+            canWrite && access.posts,
+            can.manage
+          ),
+        }
+      : {}),
     mentioned: mentionsMe(m, me?.username) || (!thread && groupMentionsMe(s, m)),
     canEdit: edit && w.features.edit,
     ...(!w.features.edit ? { editsOff: true } : {}),
@@ -359,6 +379,7 @@ const actsUnder = ({ first, then }: GateState) =>
 export interface PeerWhere {
   myRoles?: readonly string[]
   blockedAuthors?: ReadonlySet<string>
+  announcement?: boolean
   memberPosts?: boolean
   me: string | null
   // Whether the reader may act on the list's rows at all, a timeout aside.
@@ -402,6 +423,22 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
       ? w.myRoles !== undefined && addressedKinds(p.group_mentions, !p.late, w.myRoles).length > 0
       : p.everyone === true)
   return {
+    ...(w.announcement &&
+    w.features.publish &&
+    w.room &&
+    !w.thread &&
+    write &&
+    !p.thread &&
+    !p.noThread &&
+    !p.pending &&
+    !p.failed &&
+    !p.unavailable &&
+    !p.removed &&
+    !p.slowHidden &&
+    !p.system &&
+    !p.call
+      ? { canPublish: mayPublish(mine, held.send && w.memberPosts !== false, held.manage) }
+      : {}),
     event: p.id,
     server: null,
     local: true,
@@ -479,6 +516,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             s.me,
             gate === null ? null : initial && gate.initial ? gate.initial() : gate.get(),
             v && ch !== null ? p2pMask(v, ch) : null,
+            v?.channels.find(c => c.id === ch)?.announcement === true,
             v?.timedOutUntil ?? null,
             v?.owners,
             v?.members,
@@ -496,6 +534,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
           me,
           gated,
           mask,
+          announcement,
           until,
           owners,
           members,
@@ -524,6 +563,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
           const owner = me !== null && owners?.includes(me) === true
           const below = new Set(members?.filter(member => member.below).map(member => member.ik))
           const facts: PeerWhere = {
+            announcement,
             memberPosts: gated?.then?.kind !== 'memberPostsOff',
             me,
             myRoles: myRoles ?? members?.find(m => m.ik === me && m.m === 'join')?.roles,

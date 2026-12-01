@@ -425,8 +425,9 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
   const [choice, setChoice] = useState(choices?.[0]?.value ?? '')
   const [reason, setReason] = useState('')
   const [optionOn, setOptionOn] = useState(false)
+  const [remember, setRemember] = useState(false)
   const picked: OptionChoice | undefined = choices?.find(c => c.value === choice)
-  const danger = picked?.danger ?? true
+  const danger = picked?.danger ?? !request.remember
   return (
     <Dialog title={title} onClose={onClose} layer="confirm">
       <Stack gap="xl">
@@ -500,6 +501,16 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
             </Stack>
           )}
         </Stack>
+        {request.remember && (
+          <Row as="label" gap="sm">
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={e => setRemember(e.target.checked)}
+            />
+            {request.remember}
+          </Row>
+        )}
         {request.reason && (
           <Stack as="label" gap="2xs">
             <span className="text-sm text-on-surface-variant">Reason</span>
@@ -522,10 +533,10 @@ function ConfirmBody({ request, onClose }: { request: ConfirmRequest; onClose: (
             size="md"
             onClick={() => {
               onClose()
-              action(
-                optionOn && picked?.option ? `${choice}${WITH_OPTION}` : choice,
-                request.reason ? reason.trim() || undefined : undefined
-              )
+              const selected = optionOn && picked?.option ? `${choice}${WITH_OPTION}` : choice
+              const why = request.reason ? reason.trim() || undefined : undefined
+              if (request.remember) action(selected, why, remember)
+              else action(selected, why)
             }}
           >
             {confirm}

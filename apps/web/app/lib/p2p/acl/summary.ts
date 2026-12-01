@@ -26,7 +26,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 14
+export const SUM_SHAPE = 15
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 
@@ -179,6 +179,7 @@ export interface Summary {
   // The room's feature choices, as written (read with `switchMap`).
   channelFeatures: Record<string, AclContent>
   intake: Record<string, AclContent>
+  annc: Record<string, AclContent>
   features: AclContent | null
   joinMode: AclContent | null
   joins: AclContent | null
@@ -206,6 +207,7 @@ type Keyed =
   | 'chcats'
   | 'channelFeatures'
   | 'intake'
+  | 'annc'
   | 'separators'
   | 'codes'
 const KEYED: readonly Keyed[] = [
@@ -217,6 +219,7 @@ const KEYED: readonly Keyed[] = [
   'chcats',
   'channelFeatures',
   'intake',
+  'annc',
   'separators',
   'codes',
 ]
@@ -248,6 +251,7 @@ export const emptySummary = (): Summary => ({
   features: null,
   channelFeatures: dict(),
   intake: dict(),
+  annc: dict(),
   joinMode: null,
   joins: null,
   codes: dict(),
@@ -573,6 +577,7 @@ export function buildSummary(
       features: F.features ?? null,
       channelFeatures: Object.fromEntries(F.channelFeatures),
       intake: Object.fromEntries(F.intake),
+      annc: Object.fromEntries(F.annc),
       joinMode: F.joinMode ?? null,
       joins: F.joins ?? null,
       codes,

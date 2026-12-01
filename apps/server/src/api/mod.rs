@@ -21,6 +21,7 @@ pub mod embeds;
 pub mod encryption;
 pub mod error;
 pub mod features;
+pub(crate) mod follows;
 pub mod form_heads;
 pub mod friends;
 pub mod gifs;
@@ -530,6 +531,12 @@ pub struct Channel {
     /// Whether members, guests and chat widgets may post new messages in this channel.
     #[serde(default = "yes")]
     pub member_posts: bool,
+    /// Whether people can publish this text channel's messages to its followers.
+    #[serde(default)]
+    pub announcement: bool,
+    /// Whether new top-level member and webhook posts publish automatically.
+    #[serde(default)]
+    pub auto_publish: bool,
     /// Local maximum of followed channels. An omitted maximum inherits the site limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = i64, minimum = 0)]
@@ -1233,6 +1240,10 @@ pub struct Message {
     /// attachment and link previews above are a copy made when it was forwarded.
     #[serde(default)]
     pub forward: Option<ForwardRef>,
+    /// When this message was published to the channel's followers, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64, required = false)]
+    pub published_at: Option<i64>,
     /// Unix seconds when the message was pinned; `null` if it is not pinned.
     #[serde(default)]
     pub pinned_at: Option<i64>,
@@ -1807,6 +1818,9 @@ pub struct Settings {
     /// Copy messages to another channel or direct message.
     #[serde(default = "yes")]
     pub forwarding: bool,
+    /// Whether people can publish announcement messages and follow channels between servers.
+    #[serde(default = "yes")]
+    pub following: bool,
     /// Add emoji reactions to messages.
     #[serde(default = "yes")]
     pub reactions: bool,
@@ -1847,6 +1861,9 @@ pub struct Settings {
     /// Most live follows into each channel. Zero sets no site-wide limit.
     #[serde(default = "default_follows_per_channel")]
     pub follows_per_channel: i64,
+    /// Most messages a channel with followers can publish each minute. Zero sets no limit.
+    #[serde(default = "default_follow_publishes_per_minute")]
+    pub follow_publishes_per_minute: i64,
     /// Who may create servers: `everyone`, `nobody` or `some` (listed accounts and role
     /// holders; the list is not public). `POST /api/v1/servers` answers 404 to everyone else.
     /// Existing servers are not affected.
@@ -1983,6 +2000,10 @@ impl PublicSettings {
     }
 }
 
+fn default_follow_publishes_per_minute() -> i64 {
+    rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.default()
+}
+
 pub(crate) fn default_follows_per_channel() -> i64 {
     rchat_settings::items::FOLLOWS_PER_CHANNEL.default()
 }
@@ -2055,6 +2076,7 @@ impl Settings {
         dm_threads: false,
         replies: false,
         forwarding: false,
+        following: false,
         reactions: false,
         pins: false,
         polls: false,
@@ -2067,6 +2089,7 @@ impl Settings {
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
         follows_per_channel: rchat_settings::items::FOLLOWS_PER_CHANNEL.default(),
+        follow_publishes_per_minute: rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.default(),
         server_creation: ServerCreation::Nobody,
         server_joining: ServerJoining::Nobody,
         server_search: false,
@@ -2161,6 +2184,7 @@ impl Settings {
             dm_threads: feature(Feature::DmThreads),
             replies: feature(Feature::Replies),
             forwarding: feature(Feature::Forwarding),
+            following: feature(Feature::Following),
             reactions: feature(Feature::Reactions),
             pins: feature(Feature::Pins),
             polls: feature(Feature::Polls),
@@ -2173,6 +2197,11 @@ impl Settings {
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
+            follow_publishes_per_minute: controls::number(
+                "follow_publishes_per_minute",
+                value("follow_publishes_per_minute").as_deref(),
+            )
+            .unwrap_or_else(default_follow_publishes_per_minute),
             follows_per_channel: controls::number(
                 "follows_per_channel",
                 value("follows_per_channel").as_deref(),
@@ -2283,6 +2312,7 @@ impl Settings {
             dm_threads,
             replies,
             forwarding,
+            following,
             reactions,
             pins,
             polls,
@@ -2295,6 +2325,7 @@ impl Settings {
             registration: _,
             upload_expiry_max_days: _,
             follows_per_channel: _,
+            follow_publishes_per_minute: _,
             server_creation: _,
             server_joining: _,
             server_search,
@@ -2351,6 +2382,7 @@ impl Settings {
             "dm_threads" => dm_threads,
             "replies" => replies,
             "forwarding" => forwarding,
+            "following" => following,
             "reactions" => reactions,
             "pins" => pins,
             "polls" => polls,
@@ -3271,6 +3303,10 @@ fn api_routes(
             patch(scheduled::patch).delete(scheduled::delete),
         )
         .route("/me/scheduled/{id}/send", post(scheduled::send_now))
+        .route(
+            "/messages/{id}/publish",
+            post(follows::publish_message).delete(follows::unpublish_message),
+        )
         .route(
             "/messages/{id}/pin",
             put(pins::pin_message).delete(pins::unpin_message),

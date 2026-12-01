@@ -36,6 +36,7 @@ import { built, constant, type Live } from './live'
 
 // A channel of a server or room as its list shows it; `key` names it to the place.
 export interface ChannelEntry {
+  announcement?: boolean
   key: string
   name: string
   topic?: string
@@ -239,6 +240,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
         const groups = channelGroups(detail, canManage)
         const shut = new Set(collapsed ?? [])
         const entry = (c: (typeof detail.channels)[number]): ChannelEntry => ({
+          ...(c.announcement ? { announcement: true } : {}),
           key: String(c.id),
           name: c.name,
           ...(c.topic &&
@@ -532,6 +534,7 @@ const peer = (app: P2pApp, room: string): Channels => {
           canManage
         )
         const entry = (c: (typeof shown)[number]): ChannelEntry => ({
+          ...(c.announcement ? { announcement: true } : {}),
           key: c.id,
           name: c.name,
           ...(c.topic && app.owner.viewing.canView(app.listedChannelTarget(account, room, c))

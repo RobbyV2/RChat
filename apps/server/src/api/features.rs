@@ -39,6 +39,7 @@ pub enum Feature {
     DmThreads,
     Replies,
     Forwarding,
+    Following,
     Reactions,
     Pins,
     Polls,
@@ -52,7 +53,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 43] = [
+    pub const ALL: [Feature; 44] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -86,6 +87,7 @@ impl Feature {
         Feature::DmThreads,
         Feature::Replies,
         Feature::Forwarding,
+        Feature::Following,
         Feature::Reactions,
         Feature::Pins,
         Feature::Polls,
@@ -134,6 +136,7 @@ impl Feature {
             Feature::DmThreads => &fs::DM_THREADS,
             Feature::Replies => &fs::REPLIES,
             Feature::Forwarding => &fs::FORWARDING,
+            Feature::Following => &fs::FOLLOWING,
             Feature::Reactions => &fs::REACTIONS,
             Feature::Pins => &fs::PINS,
             Feature::Polls => &fs::POLLS,

@@ -933,6 +933,13 @@ export function createServersPart(
       return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
     },
     resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
+    setAnnouncement: (
+      room: string,
+      ch: string,
+      change: import('../announcements').AnnouncementChange
+    ) => tryServers(s => s.setAnnouncement(room, ch, change)),
+    publishMessage: (room: string, target: string, on: boolean) =>
+      tryServers(s => s.publish(room, target, on)),
     setChannelIntake: (
       room: string,
       ch: string,

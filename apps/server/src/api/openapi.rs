@@ -409,6 +409,8 @@ impl Modify for Bearer {
         super::reactions::add_reaction,
         super::reactions::remove_reaction,
         super::reactions::list_reactors,
+        super::follows::publish_message,
+        super::follows::unpublish_message,
         super::pins::pin_message,
         super::pins::unpin_message,
         super::pins::channel_pins,

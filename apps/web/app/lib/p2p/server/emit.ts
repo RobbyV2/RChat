@@ -22,6 +22,7 @@ import {
 import type { Message } from '../frames'
 import { keyId } from '../keys'
 import { AGREED } from '../limits'
+import { announcementContent, validAnnouncement, type AnnouncementChange } from '../announcements'
 import { intakeContent, validIntake, type IntakeChange } from '../channel_follows'
 import type { Session } from '../session'
 import {
@@ -465,6 +466,27 @@ export async function setChannelIntake(
     const c = intakeContent(sum.intake?.[ch], ch, change)
     if (!validIntake(c)) throw new ServerError('Invalid channel posting settings')
     return cx.emitNow(room, 'intake', () => c)
+  })
+}
+
+export async function setAnnouncement(
+  cx: ServerCtx,
+  room: string,
+  ch: string,
+  change: AnnouncementChange
+) {
+  return cx.locked(room, () => {
+    const sum = cx.sumOf(room)
+    if (
+      !can(sum, cx.me, P.ManageChannels) ||
+      !sum.channels[ch] ||
+      sum.channels[ch].gone ||
+      sum.channels[ch].kind === 'voice'
+    )
+      throw new ServerError(CANT_TEXT)
+    const c = announcementContent(sum.annc?.[ch], ch, change)
+    if (!validAnnouncement(c)) throw new ServerError('Invalid announcement settings')
+    return cx.emitNow(room, 'annc', () => c)
   })
 }
 

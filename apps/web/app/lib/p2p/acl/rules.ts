@@ -1,3 +1,4 @@
+import { validAnnouncement } from '../announcements'
 import { validIntake } from '../channel_follows'
 import { isRecord } from '../../bytes'
 import { bytesOf, canonical, isInt } from '../canonical'
@@ -933,8 +934,8 @@ export const channelMetaOk = (e: AclEv, St: FactsQ) => {
             (typeof c.label === 'string' && typeof c.pos === 'number' && Number.isFinite(c.pos)))
         : e.t === 'chfeatures'
           ? shortId(c.ch)
-          : e.t === 'intake'
-            ? shortId(c.ch) && validIntake(c)
+          : e.t === 'intake' || e.t === 'annc'
+            ? shortId(c.ch) && (e.t === 'intake' ? validIntake(c) : validAnnouncement(c))
             : e.t === 'chcat' &&
               shortId(c.ch) &&
               (c.cat === null || shortId(c.cat)) &&

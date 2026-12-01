@@ -1,7 +1,7 @@
 'use client'
 import { Button, LinkButton } from './controls'
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { Hash, Volume2 } from 'lucide-react'
+import { Hash, Megaphone, Volume2 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { charCount } from '../lib/rules'
 import { TOPIC_MAX, cleanTopic, topicAnnouncement, topicLine, topicParts } from '../lib/topic'
@@ -9,6 +9,19 @@ import { MessageLink } from './markdown_message'
 import { Anchored, CloseButton, fieldCls, FieldError, Masked, useOwnServer } from './ui'
 import { Row, Surface, Stack, Inset } from './layout'
 import { Covered } from './covered'
+
+export function AnnouncementIcon({ size, className }: { size: number; className: string }) {
+  return (
+    <span
+      role="img"
+      title="Announcement channel"
+      aria-label="Announcement channel"
+      className={className}
+    >
+      <Megaphone size={size} aria-hidden />
+    </span>
+  )
+}
 
 const topicFieldCls = fieldCls.replace(' border-outline', '').replace(' focus:border-primary', '')
 
@@ -35,6 +48,7 @@ type TopicChannel = {
   kind: string
   name: string
   topic?: string | null
+  announcement?: boolean
 }
 
 // The same title and description for a hosted channel and an encrypted room channel.
@@ -60,7 +74,11 @@ export function ChannelHeading({
         look={described ? 'font-medium md:max-w-1/2' : 'font-medium'}
         place="max-w-full min-w-0 shrink-0"
       >
-        <Icon size={18} className="shrink-0 text-on-surface-variant" />
+        {channel?.announcement ? (
+          <AnnouncementIcon size={18} className="inline-flex shrink-0 text-on-surface-variant" />
+        ) : (
+          <Icon size={18} className="shrink-0 text-on-surface-variant" />
+        )}
         <Covered what="channel" look="truncate">
           <Masked text={channel?.name ?? fallback} own={own} />
         </Covered>

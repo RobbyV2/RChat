@@ -140,8 +140,9 @@ export interface ConfirmRequest {
   body: string
   confirm: string
   // `reason`: what the moderator wrote in the optional Reason field (asked when `reason` is set).
-  action: (choice: string, reason?: string) => void
+  action: (choice: string, reason?: string, remember?: boolean) => void
   choices?: ConfirmChoice[]
+  remember?: string
   reason?: boolean
 }
 
@@ -837,7 +838,12 @@ export interface RChatState {
   setChannelIntake: (
     server: string,
     id: number,
-    change: { member_posts?: boolean; follows_max?: number | null }
+    change: {
+      member_posts?: boolean
+      follows_max?: number | null
+      announcement?: boolean
+      auto_publish?: boolean
+    }
   ) => Promise<string | null>
   setChannelTextOnly: (server: string, id: number, enabled: boolean) => Promise<void>
   setChannelSensitive: (server: string, id: number, sensitive: boolean) => Promise<void>

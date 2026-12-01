@@ -259,6 +259,8 @@ settings! {
     PUSH_DEVICES_PER_ACCOUNT: Number<i64> = number(16, 1, 128).live("push_devices_per_account").private();
     OUTGOING_WEBHOOKS: Switch = switch(false).live("outgoing_webhooks");
     FEATURE_INCOMING_WEBHOOKS: Switch = switch(true).live("incoming_webhooks");
+    FEATURE_FOLLOWING: Switch = switch(true).live("following");
+    FOLLOW_PUBLISHES_PER_MINUTE: Number<i64> = number(30, 0, 10_000).live("follow_publishes_per_minute");
     WEBHOOK_HOOK_BURST: Number<u32> = number(5, 1, 10_000);
     WEBHOOK_CHANNEL_PER_MINUTE: Number<u32> = number(30, 1, 100_000);
     CHANNEL_WEBHOOKS_MAX: Number<i64> = number(15, 1, 1000);

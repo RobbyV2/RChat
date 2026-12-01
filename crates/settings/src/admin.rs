@@ -418,6 +418,15 @@ pub const ROWS: &[Row] = &[
     feature(&features::ASSET_PREVIEWS),
     feature(&features::OUTGOING_WEBHOOKS),
     feature(&features::INCOMING_WEBHOOKS),
+    feature(&features::FOLLOWING),
+    row(
+        &FOLLOW_PUBLISHES_PER_MINUTE.setting,
+        under("Servers", "following"),
+        "Publishes per minute",
+        "How many messages one announcement channel with followers can publish each minute. Zero sets no limit.",
+        &["following"],
+        View::Number { unit: "messages" },
+    ),
     row(
         &FOLLOWS_PER_CHANNEL.setting,
         features("Servers"),

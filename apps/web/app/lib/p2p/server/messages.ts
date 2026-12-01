@@ -1,10 +1,11 @@
-import { channelTakes, memberPostsRefusal } from '../../channel_follows'
+import { channelTakes, mayPublish, memberPostsRefusal } from '../../channel_follows'
 import { offPart, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import { isOff, offText } from '../../features/switches'
 import type { RichEmbed } from '../../types'
 import {
   contentLack,
+  canSend,
   embedsShow,
   holdsIn,
   knownRules,
@@ -29,7 +30,7 @@ import {
   type Fwd,
   type MsgContent,
 } from '../content'
-import { TOO_BIG_TEXT } from '../flows'
+import { TIMED_OUT_TEXT, TOO_BIG_TEXT } from '../flows'
 import { removalProblem } from '../embed_removal'
 import { chanFactsOf, isOwner, membersOf, outranks } from '../state'
 import { DmError, mentionsIn } from '../dm'
@@ -347,6 +348,46 @@ export async function react(cx: ServerCtx, room: string, target: string, key: st
   const c = { target, key, on, ch: r.chan }
   if (r.chan) requireHeld(cx, room, r.chan, 'react', c)
   return cx.content(room, 'react', c)
+}
+
+// Sets the publication of a visible top-level message at the current signed room position.
+export async function publish(cx: ServerCtx, room: string, target: string, on: boolean) {
+  return cx.locked(room, async () => {
+    const raw = await cx.message(room, target)
+    const ch = raw.chan
+    if (!ch || !cx.canViewCh(room, ch) || raw.thread)
+      throw new ServerError('Choose a top-level channel message.')
+    const [row] = await cx.rows(room, [raw])
+    if (!row || row.unavailable || row.archived || row.removed || row.slowHidden)
+      throw new ServerError('Message not found')
+    const sum = cx.sumOf(room)
+    if ((sum.members[cx.me]?.timeoutUntil ?? -Infinity) > cx.clock.now())
+      throw new ServerError(TIMED_OUT_TEXT)
+    if (sum.annc?.[ch]?.on !== true)
+      throw new ServerError("This channel isn't an announcement channel")
+    const features = switchesIn(cx, room, ch)
+    for (const key of ['following', 'follow_out'] as const) {
+      const state = features.on(key)
+      if (isOff(state)) throw new ServerError(offText(key, state.at))
+    }
+    const facts = chanFactsOf(sum)
+    if (
+      !mayPublish(
+        cx.me === raw.sender,
+        canSend(facts, cx.me, ch) && sum.intake?.[ch]?.members !== false,
+        mayDelete(facts, cx.me, ch)
+      )
+    )
+      throw new ServerError("You can't publish this message")
+    if (on && row.publishedAt !== undefined) return
+    if (!on && row.publishedAt === undefined) throw new ServerError("This message isn't published")
+    return cx.emitNow(
+      room,
+      'publish',
+      () => ({ ch, target, on, ...(row.publicationEvent ? { after: row.publicationEvent } : {}) }),
+      { L: 'c' }
+    )
+  })
 }
 
 // Manage messages up to rules 4 and Pin messages in the channel from rules 5 (owners have

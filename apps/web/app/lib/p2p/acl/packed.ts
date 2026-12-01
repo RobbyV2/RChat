@@ -369,6 +369,15 @@ class SnapFacts implements Facts {
       )
     )
   }
+  get annc() {
+    return this.one('annc', () =>
+      lazyMap(
+        ch => this.V.anncOf(ch) !== undefined,
+        ch => this.V.anncOf(ch),
+        () => this.full().annc as ReadonlyMap<string, AclContent>
+      )
+    )
+  }
 
   get channelFeatures() {
     return this.one('channelFeatures', () =>

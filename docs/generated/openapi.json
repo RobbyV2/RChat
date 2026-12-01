@@ -13087,6 +13087,220 @@
         ]
       }
     },
+    "/api/v1/messages/{id}/publish": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Publish an announcement",
+        "description": "Publishes a top-level message or poll from an announcement channel. Its author may publish while allowed to send. Moderators with Manage messages may publish another author's or webhook's post. Repeated requests return the original publication time.",
+        "operationId": "publish_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Publication time and follower count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Published"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The message or channel cannot be published; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The viewer lacks permission, is timed out or the source disables following",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The message cannot be read or the site disables following",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The request or publication rate was exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Unpublish an announcement",
+        "description": "Withdraws a published message from its followers. Requires the same access as publishing the original.",
+        "operationId": "unpublish_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publication was withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The message is unpublished or the channel cannot publish; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The viewer lacks permission, is timed out or the source disables following",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The message cannot be read or the site disables following",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The request rate was exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/messages/{id}/reactions/{emoji}": {
       "get": {
         "tags": [
@@ -32629,6 +32843,14 @@
           "slowmode_seconds"
         ],
         "properties": {
+          "announcement": {
+            "type": "boolean",
+            "description": "Whether people can publish this text channel's messages to its followers."
+          },
+          "auto_publish": {
+            "type": "boolean",
+            "description": "Whether new top-level member and webhook posts publish automatically."
+          },
           "category_id": {
             "type": [
               "integer",
@@ -32841,6 +33063,20 @@
         "type": "object",
         "description": "Request body for updating a channel. Every field is optional; omitted fields are left\nunchanged.",
         "properties": {
+          "announcement": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Allow top-level member and webhook posts in this text channel to be published."
+          },
+          "auto_publish": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Publish new top-level posts automatically while the channel is an announcement channel."
+          },
           "follows_max": {
             "type": [
               "integer",
@@ -36998,6 +37234,11 @@
               }
             ]
           },
+          "published_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When this message was published to the channel's followers, in Unix seconds."
+          },
           "reactions": {
             "type": "array",
             "items": {
@@ -39162,6 +39403,32 @@
           }
         ],
         "description": "The public settings as `GET /api/v1/settings` and the `settings_changed` WebSocket event\nsend them: every switch of `Settings`, plus the lists that are public."
+      },
+      "Published": {
+        "type": "object",
+        "description": "A message published for this channel's followers.",
+        "required": [
+          "id",
+          "published_at",
+          "followers"
+        ],
+        "properties": {
+          "followers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of channels following the source at the time of this request."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The source message id."
+          },
+          "published_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the message was published, in Unix seconds."
+          }
+        }
       },
       "PushConfig": {
         "type": "object",
@@ -42824,6 +43091,15 @@
           "edits": {
             "type": "boolean",
             "description": "Edit the text of a sent message."
+          },
+          "follow_publishes_per_minute": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Most messages a channel with followers can publish each minute. Zero sets no limit."
+          },
+          "following": {
+            "type": "boolean",
+            "description": "Whether people can publish announcement messages and follow channels between servers."
           },
           "follows_per_channel": {
             "type": "integer",

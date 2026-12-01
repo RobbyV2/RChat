@@ -110,6 +110,8 @@ export interface P2pMessage extends PeerEmbeds {
   edited: number | null
   reactions: P2pReaction[]
   pinned: number | null
+  publishedAt?: number
+  publicationEvent?: string
   // Shown more than a minute before it arrived.
   late: boolean
   // Ours: waiting in the outbox, or delivered to the other side.
