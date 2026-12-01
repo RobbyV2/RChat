@@ -3,6 +3,7 @@ import { useStore as useStageStore } from 'zustand'
 import { tooltipText } from '../lib/controls'
 import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
 import { CallPlayback } from './voice_playback'
+import { useStageBox, VoicePages } from './voice_pages'
 import dynamic from 'next/dynamic'
 import type { Anchor } from './ui'
 import { Covered } from './covered'
@@ -64,6 +65,7 @@ import { bannerColor, cachedProfile, profileKey } from '../lib/profile'
 import {
   autoFocus,
   fitGrid,
+  gridPages,
   keepFocus,
   screenKey,
   stageTiles,
@@ -885,25 +887,6 @@ function VoiceDockBody() {
   )
 }
 
-function useBox(ref: RefObject<HTMLDivElement | null>) {
-  const [box, setBox] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const measure = () => {
-      const cs = getComputedStyle(el)
-      const width = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
-      const height = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
-      setBox(b => (b.width === width && b.height === height ? b : { width, height }))
-    }
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  return box
-}
-
 function useIdle(enabled: boolean, bar: RefObject<HTMLDivElement | null>) {
   const [idle, setIdle] = useState(false)
   const timer = useRef<Cancel | null>(null)
@@ -935,8 +918,6 @@ function useIdle(enabled: boolean, bar: RefObject<HTMLDivElement | null>) {
   }, [enabled])
   return { idle: enabled && idle, wake }
 }
-
-const GAP = 8
 
 function SharePill() {
   const { sharing, audioNote } = useCallMedia()
@@ -1145,7 +1126,12 @@ function Stage({
     target?.focus()
   })
   const refocus = useRef<string | null>(null)
+  const firstTile = useRef(0)
+  useLayoutEffect(() => {
+    firstTile.current = Math.min(firstTile.current, Math.max(0, tiles.length - 1))
+  }, [tiles.length])
   useEscape(() => {
+    if (focus !== null) firstTile.current = tiles.findIndex(t => t.key === focus)
     refocus.current = focus
     setFocus(null)
   }, 'stage')
@@ -1158,15 +1144,16 @@ function Stage({
     el.querySelector<HTMLElement>(`[data-tile="${CSS.escape(key)}"]`)?.focus()
   })
 
-  const box = useBox(area)
+  const box = useStageBox(area)
   const anyVideo = tiles.some(t => t.hasVideo)
   const bar = useRef<HTMLDivElement>(null)
   const { idle, wake } = useIdle(joined && anyVideo && !coarse, bar)
-  const fit = fitGrid(tiles.length, box.width, box.height, GAP)
+  const fit = fitGrid(tiles.length, box.width, box.height)
+  const pages = gridPages(tiles.length, box)
   const focused = focus === null ? undefined : tiles.find(t => t.key === focus)
   const others = tiles.filter(t => t.key !== focus)
 
-  const tile = (t: TileData, mode: 'grid' | 'focus' | 'strip') => (
+  const tile = (t: TileData, mode: 'grid' | 'focus' | 'strip', grid = fit) => (
     <Tile
       key={t.key}
       tile={t}
@@ -1174,9 +1161,10 @@ function Stage({
       server={server}
       focused={mode === 'focus'}
       compact={mode === 'strip'}
-      width={mode === 'grid' ? fit.width : undefined}
-      height={mode === 'grid' ? fit.height : undefined}
+      width={mode === 'grid' ? grid.width : undefined}
+      height={mode === 'grid' ? grid.height : undefined}
       onToggle={() => {
+        firstTile.current = tiles.findIndex(item => item.key === t.key)
         refocus.current = t.key
         setFocus(toggleFocus(focus, t.key))
       }}
@@ -1263,13 +1251,18 @@ function Stage({
               </Row>
             )}
           </Stack>
+        ) : coarse && pages.count > 1 ? (
+          <VoicePages
+            tiles={tiles}
+            pages={pages}
+            firstTile={firstTile}
+            stageBox={box}
+            renderTile={(t, fit) => tile(t, 'grid', fit)}
+          />
         ) : tiles.length > 0 ? (
-          <div
-            style={{ gap: GAP }}
-            className="flex min-h-full flex-wrap content-center-safe items-center justify-center"
-          >
+          <Row gap="sm" justify="center" wrap look="min-h-full content-center-safe">
             {box.width > 0 && tiles.map(t => tile(t, 'grid'))}
-          </div>
+          </Row>
         ) : (
           <Stack gap="2xs" align="center" justify="center" place="h-full">
             <p className="text-center text-lg font-semibold text-on-surface">No one is here yet</p>

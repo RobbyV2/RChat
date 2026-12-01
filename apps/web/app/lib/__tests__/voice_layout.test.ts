@@ -5,6 +5,7 @@ import {
   screenKey,
   stageTiles,
   fitGrid,
+  gridPages,
   fmtDuration,
   keepFocus,
   linkQuality,
@@ -16,6 +17,20 @@ import {
 describe('voice grid layout', () => {
   test('column caps follow the participant tiers', () => {
     expect([1, 2, 3, 4, 5, 9, 10, 25].map(maxColumns)).toEqual([1, 2, 2, 2, 3, 3, 4, 4])
+  })
+
+  test('touch pages keep four seats in portrait and six in landscape', () => {
+    const portrait = { width: 390, height: 660 }
+    const landscape = { width: 800, height: 290 }
+    expect([0, 4, 5, 8, 9].map(n => gridPages(n, portrait))).toEqual([
+      { size: 4, count: 0 },
+      { size: 4, count: 1 },
+      { size: 4, count: 2 },
+      { size: 4, count: 2 },
+      { size: 4, count: 3 },
+    ])
+    expect(gridPages(6, landscape)).toEqual({ size: 6, count: 1 })
+    expect(gridPages(7, landscape)).toEqual({ size: 6, count: 2 })
   })
 
   test('one participant fills the stage at 16:9', () => {

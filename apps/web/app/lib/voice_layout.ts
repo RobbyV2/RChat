@@ -1,5 +1,6 @@
 import type { CallLog } from './types'
 
+export const TILE_GAP = 8
 const TILE_ASPECT = 16 / 9
 const SPREAD = 0.85
 
@@ -16,11 +17,16 @@ export const maxColumns = (count: number) => {
   return 4
 }
 
+export function gridPages(count: number, box: { width: number; height: number }) {
+  const size = box.width > box.height ? 6 : 4
+  return { size, count: Math.ceil(count / size) }
+}
+
 export const fitGrid = (
   count: number,
   width: number,
   height: number,
-  gap = 8,
+  gap = TILE_GAP,
   minWidth = 150
 ): GridFit => {
   const n = Math.max(1, count)
