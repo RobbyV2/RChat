@@ -556,6 +556,8 @@ export interface ServerDeps {
 export const MENTION_EVERYONE = /(^|[^\p{L}\p{N}\p{M}_])@everyone(?![\p{L}\p{N}\p{M}_])/iu
 
 export interface EmitOpts {
+  // A decision that acts on content already seen sorts after it, even in the same millisecond.
+  afterMs?: number
   L?: 'a' | 'c'
   to?: string
   // A position to sign at instead of the heads.

@@ -5,24 +5,17 @@ import { limitsOf } from './instance_limits'
 import { statusOf } from './api_errors'
 import { SHARE_ROOM_TEXT } from './p2p/blobs'
 
-// Resolve the exact message with the sending account, even when the same file appears in
-// several places. A pending clipboard entry never holds media addresses or credentials.
-export async function hostedForwardFile(
+// Keep the exact located message and the account that was allowed to read it.
+async function hostedForwardSource(
   account: AccountSession,
   clip: ForwardClip,
-  current: () => boolean,
-  shareRoom: () => Promise<number | null>,
-  signal?: AbortSignal
+  current: () => boolean
 ) {
   const source = clip.source
   if (clip.p2p || !source || source.kind === 'p2p' || !current()) return null
-  const session = account.lifetime.sessionMark()
-  const mark = signal ? AbortSignal.any([signal, session]) : session
-  const here = () => current() && !mark.aborted && account.store.getState().settings.asset_uploads
-  if (!here()) return null
   const place = await sendTo(account, ask.messagePlace(clip.id)).catch(() => null)
   if (
-    !here() ||
+    !current() ||
     !place ||
     (source.kind === 'channel'
       ? place.channel_id !== source.id ||
@@ -41,8 +34,8 @@ export async function hostedForwardFile(
           ? ask.dmMessages(place.dm_id, page)
           : null
   if (!rows) return null
-  const media = async () => {
-    if (!here()) return null
+  const read = async () => {
+    if (!current()) return null
     const items = await sendTo(account, rows).catch(() => [])
     const message = items.find(
       m =>
@@ -51,11 +44,42 @@ export async function hostedForwardFile(
         m.dm_id === place.dm_id &&
         m.thread_root_id === place.thread_root_id
     )
+    return current() && message && canForward(message) && !message.unreadable ? message : null
+  }
+  return { place, read }
+}
+
+export async function hostedForwardPoll(
+  account: AccountSession,
+  clip: ForwardClip,
+  current: () => boolean
+) {
+  const source = await hostedForwardSource(account, clip, current)
+  return source ? ((await source.read())?.poll ?? null) : null
+}
+
+// Resolve the exact message with the sending account, even when the same file appears in
+// several places. A pending clipboard entry never holds media addresses or credentials.
+export async function hostedForwardFile(
+  account: AccountSession,
+  clip: ForwardClip,
+  current: () => boolean,
+  shareRoom: () => Promise<number | null>,
+  signal?: AbortSignal
+) {
+  const source = clip.source
+  if (clip.p2p || !source || source.kind === 'p2p' || !current()) return null
+  const session = account.lifetime.sessionMark()
+  const mark = signal ? AbortSignal.any([signal, session]) : session
+  const here = () => current() && !mark.aborted && account.store.getState().settings.asset_uploads
+  if (!here()) return null
+  const resolved = await hostedForwardSource(account, clip, here)
+  if (!resolved) return null
+  const { place } = resolved
+  const media = async () => {
+    const message = await resolved.read()
     const file = message?.media
     return here() &&
-      message &&
-      canForward(message) &&
-      !message.unreadable &&
       file?.kind === 'server' &&
       !file.removed &&
       (file.expires_at === null || file.expires_at * 1000 > account.time.now())

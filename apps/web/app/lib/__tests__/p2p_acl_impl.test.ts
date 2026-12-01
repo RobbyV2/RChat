@@ -122,6 +122,25 @@ describe('content visibility', () => {
     expect(w.view().visible(t)).toBe(true)
   })
 
+  test('a poll author can close it while a concurrent moderator demotion cancels that moderator’s closure', () => {
+    const w = base(P.ViewChannel | P.SendMessages)
+    const mod = role(w, 5, MESSAGES)
+    join(w, 'M1')
+    join(w, 'U1')
+    give(w, 'M', mod)
+    const poll = w.content('U1', 'msg', { body: 'Choose', poll: true, ch: 'c0' })
+    const heads = w.heads()
+    const close = w.content('M1', 'poll_state', { target: poll.id, ch: 'c0', open: false })
+    const own = w.content('U1', 'poll_state', { target: poll.id, ch: 'c0', open: true })
+    const wrong = w.content('U1', 'ballot', { target: poll.id, ch: 'elsewhere', choices: [] })
+    expect(w.view().pollEffects(poll)).toEqual([close.id, own.id])
+    w.ok('O1', 'revoke', { to: 'M', role: mod, seen: { M1: aclMax(w, 'M1') } }, { ap: heads })
+    const v = w.view()
+    expect(v.hidden(close)?.why).toBe('removed')
+    expect(v.pollEffects(poll)).toEqual([own.id])
+    expect(v.pollEffects(poll)).not.toContain(wrong.id)
+  })
+
   test("a cascade never takes a redaction's Manage messages, which is read in its admission state, whatever else the cascade cuts", () => {
     const w = base(INVITE)
     const MOD = role(w, 5, MESSAGES)

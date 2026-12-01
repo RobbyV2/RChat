@@ -206,7 +206,7 @@ export type ActiveDialog =
   // A new separator at the end of `category` (null: of the channels without one), or separator `id`.
   | { kind: 'separator'; server: string; id?: number; category?: number | null }
   | { kind: 'add_friends'; names: string[]; id: number }
-  | { kind: 'poll_voters'; message: Message }
+  | { kind: 'poll_voters'; message: Message; source?: import('./place/polls').PollOps }
   // This account's scheduled messages, hosted and P2P; `focus`: a row to edit.
   | { kind: 'scheduled'; focus?: string }
   | { kind: 'seal_earlier'; place: string }

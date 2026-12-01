@@ -1,3 +1,4 @@
+import { isRecord } from '../bytes'
 import type { Contact } from './contacts'
 import {
   ancestorsAmong,
@@ -100,6 +101,7 @@ export interface SyncDeps {
   strict?: boolean
   // Checks an event from a peer (DMs: the two members and their devices).
   check?: (link: Link, raw: unknown) => Promise<Check>
+  claimedId?: (raw: unknown) => string | null
   // Stores a checked event (DMs: insertEvent with the conversation's caps).
   insert?: (link: Link, id: string, wire: CheckedWire, receivedAt: number) => Promise<Inserted>
   serving?: Serving
@@ -157,6 +159,7 @@ export class Link {
   theirPushes = 0
   theirPushBytes = 0
   pushTimes = new RateWindow(60_000, Infinity)
+  ballotTimes = new RateWindow(60_000, Infinity)
   pulled = 0
   stateTimes = new RateWindow(60_000, Infinity)
   unavailable = new Set<string>()
@@ -193,6 +196,11 @@ const prevsOf = (w: unknown): string[] => {
   const p = (w as { ev?: { prev?: unknown } } | null)?.ev?.prev
   return Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string') : []
 }
+
+// The same ballot travels in the DM v1 and room v2 envelopes. Rate limits here affect this
+// local link only. A peer can retry the signed event on its next sync.
+const ballotWire = (raw: unknown) =>
+  isRecord(raw) && isRecord(raw.ev) && (raw.ev.type === 'ballot' || raw.ev.t === 'ballot')
 
 const wireSize = (w: unknown) => {
   try {
@@ -501,7 +509,9 @@ export class Sync {
     }
     const room = await this.deps.store.room(link.room)
     // Nothing more can be stored: asking would only bring refusals.
-    if (room?.full || this.deps.quotaFull?.()) return
+    if (this.deps.quotaFull?.()) return
+    if (room?.pollWanted?.length) this.fetch(link.room, room.pollWanted)
+    if (room?.full) return
     if (this.deps.stateHeads) {
       const ask = [...new Set([...link.peerState, ...(this.deps.stateWanted?.(link.room) ?? [])])]
       const have = new Set((await getEvents(this.deps.store.db, link.room, ask)).map(r => r.id))
@@ -525,7 +535,12 @@ export class Sync {
   fetch(room: string, ids: string[]) {
     for (const link of this.linksOf(room)) {
       if (link.closed || link.requests.size >= this.limits.requests) continue
-      const want = ids.filter(id => !link.unavailable.has(id)).slice(0, this.limits.getIds)
+      const pending = new Set(
+        [...link.requests.values()].flatMap(r => (r.kind === 'get' ? r.from : []))
+      )
+      const want = ids
+        .filter(id => !link.unavailable.has(id) && !pending.has(id))
+        .slice(0, this.limits.getIds)
       if (!want.length) continue
       const rid = ++link.rid
       link.requests.set(rid, {
@@ -660,6 +675,13 @@ export class Sync {
         }
         continue
       }
+      if (ballotWire(v.wire)) {
+        if (link.ballotTimes.count(now) >= this.limits.pushPerMin) {
+          later.push(v.id)
+          continue
+        }
+        link.ballotTimes.note(now)
+      }
       if (quota) {
         full.push(v.id)
         continue
@@ -791,6 +813,7 @@ export class Sync {
       const out: EventRecord[] = []
       let size = 0
       for (const r of found) {
+        if (!this.deps.serving && r.purged) continue
         const n = wireSize(r.wire)
         if (out.length && size + n > this.limits.responseBytes) return { events: out, more: true }
         size += n
@@ -854,8 +877,14 @@ export class Sync {
     if (
       link.theirPushes + 1 > this.limits.pushQueueEvents ||
       link.theirPushBytes + bytes > this.limits.pushQueueBytes
-    )
+    ) {
+      if (ballotWire(m.ev) && bytes <= this.limits.pushQueueBytes) {
+        const id = (this.deps.claimedId ?? claimedId)(m.ev)
+        if (id) void this.send(link, { t: this.t('ack'), room: link.room, ids: [], later: [id] })
+        return
+      }
       return s.strike(volume('push'))
+    }
     link.theirPushes += 1
     link.theirPushBytes += bytes
     this.queue(link, bytes, async () => {

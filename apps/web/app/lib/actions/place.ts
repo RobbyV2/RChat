@@ -5,7 +5,9 @@ import { ask, sendTo } from '../asks'
 import { hostedSwitches, hostedViewSwitches } from '../place/features'
 import { messageServer } from '../selectors'
 import { openTimeout } from '../place/moderation'
-import { HostedServer } from '../place/place'
+import { HostedServer, P2pDm, P2pRoom } from '../place/place'
+import { composer, type CreatePollTarget } from '../place/composer'
+import { featureAt, isUnsupported } from '../place/feature'
 import {
   AtSign,
   BarChart3,
@@ -271,7 +273,21 @@ const composerTarget = ({ s, server, channel }: ActionCtx): PollTarget | null =>
   return { kind: 'channel', id: channel.id }
 }
 
-const pollTarget = (ctx: ActionCtx): PollTarget | null => {
+const pollTarget = (ctx: ActionCtx): CreatePollTarget | null => {
+  const app = ctx.identity
+  const s = app?.useP2p.getState()
+  if (app && s && (s.home || s.server)) {
+    if (!app.isCurrent() || !s.chat || (s.server && s.server.ch !== s.chat.ch)) return null
+    const list =
+      s.thread?.room === s.chat.room && s.thread.ch === (s.chat.ch ?? null) ? 'thread' : 'main'
+    const place = s.server
+      ? P2pRoom.open(app, s.server.room, list)
+      : P2pDm.open(app, s.chat.room, list)
+    const c = featureAt(composer, place)
+    if (isUnsupported(c)) return null
+    const target = c.at(list).state.get().poll
+    return isUnsupported(target) ? null : target
+  }
   const target = composerTarget(ctx)
   return target && pollTargetSwitches(ctx.s, target).part('polls') ? target : null
 }

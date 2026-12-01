@@ -277,7 +277,7 @@ pub const BITS: &[Bit] = &[
         Channel,
         true,
         Live,
-        wire(1 << 15, Reserved, 5),
+        wire(1 << 15, Live, 6),
     ),
     bit(
         "StartThreads",

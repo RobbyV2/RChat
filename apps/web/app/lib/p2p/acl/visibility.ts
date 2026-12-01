@@ -17,6 +17,7 @@ import {
   canSend,
   cmp,
   CONTENT_PIN,
+  CONTENT_POLL_STATE,
   CONTENT_REDACT,
   exposedTo,
   gt,
@@ -196,7 +197,7 @@ export class ContentView {
     up(target(m))
     // A removal may arrive before its target. Its authority then gains the target's author.
     for (const r of this.aimed.get(m.id) ?? []) {
-      if (r.t !== 'redact' && r.t !== 'unembed') continue
+      if (r.t !== 'redact' && r.t !== 'unembed' && r.t !== 'poll_state') continue
       this.anchors.delete(`t|${r.id}`)
       this.baseMemo.delete(r.id)
       up(r.id)
@@ -255,9 +256,11 @@ export class ContentView {
           ? 'mark'
           : (m.t === 'redact' || m.t === 'unembed') && tm
             ? CONTENT_REDACT
-            : m.t === 'pin'
-              ? CONTENT_PIN
-              : 'mark',
+            : m.t === 'poll_state' && tm
+              ? CONTENT_POLL_STATE
+              : m.t === 'pin'
+                ? CONTENT_PIN
+                : 'mark',
         a: m.a,
         dev: m.dev,
         seq: m.seq,
@@ -569,6 +572,24 @@ export class ContentView {
       removed.add(key)
     }
     return [...removed].sort()
+  }
+
+  // Return authorized event IDs only. Their ballot choices and option text stay in storage.
+  pollEffects(t: ContentEv): string[] {
+    if (t.t !== 'msg' || t.c?.poll !== true) return []
+    const ch = chOf(t)
+    const out: string[] = []
+    for (const e of this.aimed.get(t.id) ?? []) {
+      if (e.t !== 'ballot' && e.t !== 'poll_state' && e.t !== 'poll_opt') continue
+      if (!sameCh(t, e) || !this.after(t, e) || !this.visible(e)) continue
+      const F = this.stateOf(e).facts
+      if (!F.mem.has(e.a) || !canView(F, e.a, ch) || (F.timeouts.get(e.a) ?? 0) > e.ts) continue
+      if (e.t === 'poll_state') {
+        if (!(e.a === t.a && canSend(F, e.a, ch)) && !mayDelete(F, e.a, ch)) continue
+      } else if (!canSend(F, e.a, ch)) continue
+      out.push(e.id)
+    }
+    return out
   }
 
   // The pin that decides whether t is pinned: the latest (ts, id) of the visible pins at or after

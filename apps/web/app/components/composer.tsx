@@ -1,16 +1,8 @@
 'use client'
-import { isUnsupported } from '../lib/place/feature'
 import { OwnLoadNotice } from './own_load'
 
 import { Name, useNameLabels } from './name'
-import {
-  instanceName,
-  labelWith,
-  notAName,
-  unnamed,
-  type Label,
-  type NameLabeller,
-} from '../lib/names'
+import { instanceName, labelWith, unnamed, type Label, type NameLabeller } from '../lib/names'
 import { Button, IconButton } from './controls'
 import { PeerCodeButton } from './p2p/peer_code_button'
 import { useActorSuffix, usePlaceActor } from './view_actor'
@@ -32,7 +24,7 @@ import { ForwardBar, LinkClipBar, useForwardClip } from './forwards'
 import { ComposerField } from './composer_field'
 import { AttachButton, ComposerFiles, pastedFiles } from './composer_files'
 import { useCompose } from '../lib/place/use_composer'
-import type { ComposerList, WriteTo } from '../lib/place/composer'
+import type { ComposerList, CreatePollTarget, WriteTo } from '../lib/place/composer'
 import { CreatePollDialog } from './poll_dialog'
 import { RelayPicker } from './relay_settings'
 import type { RelayChoice } from '../lib/relays'
@@ -184,7 +176,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const say = useNameLabels()
   const suffix = useActorSuffix(usePlaceActor())
   const [expiryOpen, setExpiryOpen] = useState(false)
-  const [pollOpen, setPollOpen] = useState(false)
+  const [pollOpen, setPollOpen] = useState<CreatePollTarget | null>(null)
   const [laterOpen, setLaterOpen] = useState(false)
   const slowLeft = useCountdown(shut ? 0 : slowUntil)
 
@@ -231,9 +223,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   return (
     <Dock gap="sm">
       <PeerCodeButton text={text} peer={peer} />
-      {pollOpen && poll && !isUnsupported(poll) && (
-        <CreatePollDialog target={poll} onClose={() => setPollOpen(false)} />
-      )}
+      {pollOpen && <CreatePollDialog target={pollOpen} onClose={() => setPollOpen(null)} />}
       {laterOpen && (
         <SendLaterDialog
           side={later.side}
@@ -276,7 +266,9 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
         bar={bar}
         forwardButton={forwarding && !replying && forwardTo ? forwardButton : undefined}
         inputProps={{ 'data-composer': peer ? 'p2p' : 'hosted' }}
-        later={() => compose.laterDraft({ pick: () => setLaterOpen(true), busy: pollOpen })}
+        later={() =>
+          compose.laterDraft({ pick: () => setLaterOpen(true), busy: pollOpen !== null })
+        }
         onSend={() => compose.send(() => setExpiryOpen(true))}
         onPaste={e => compose.paste(pastedFiles(e))}
         embedsAsked={list === 'main'}
@@ -287,11 +279,9 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
               <IconButton
                 icon={ChartColumn}
                 label="Create poll"
-                tooltip={isUnsupported(poll) ? notAName(poll.line) : undefined}
-                disabled={isUnsupported(poll)}
                 tight
                 data-create-poll
-                onClick={() => setPollOpen(true)}
+                onClick={() => setPollOpen(poll)}
               />
             )}
           </>

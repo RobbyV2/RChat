@@ -1,3 +1,14 @@
+import { time } from '../platform/time'
+import {
+  peerPoll,
+  preparePoll,
+  checkPollAction,
+  effectBody,
+  type PollAction,
+  type PeerPoll,
+} from './polls'
+import type { PollEvent } from './content'
+import type { PollReq } from '../api/gen'
 import type { PeerGroupMention } from './group_mentions'
 import { Switches, isOff, offText } from '../features/switches'
 import type { FeatureChoices } from '../features/state'
@@ -15,6 +26,12 @@ import {
   getEvents,
   insertEvent,
   refitFull,
+  stripped,
+  storedSize,
+  TOTAL_BYTES,
+  dmPollCheck,
+  dmPollTarget,
+  unfinishedDmPolls,
   type DagLimits,
   type FullWhy,
   type Inserted,
@@ -133,6 +150,7 @@ export interface P2pMessage extends PeerEmbeds {
   everyone?: boolean
   // Authorized top-level groups, including the signed string ids of encrypted-room roles.
   group_mentions?: PeerGroupMention[]
+  poll?: PeerPoll
   // P2P servers: it shows, but its body was purged here and is on its way back.
   unavailable?: boolean
   // Stored sealed here and it didn't open (shown as "This message can't be opened").
@@ -158,7 +176,7 @@ export const messageActs = (p: P2pMessage, canAct: boolean, mine: boolean) => {
   const live = !p.unavailable && !p.removed
   const here = canAct && !p.archived
   return {
-    edit: here && live && mine && !p.fwd,
+    edit: here && live && mine && !p.fwd && !p.poll,
     reply: here && live,
     forward: live,
     copy: live && (p.fwd ? p.fwd.body : p.body).trim() !== '',
@@ -267,7 +285,8 @@ export const deriveMessage = (
   replyRelated: EventRecord[],
   me: string,
   outbox: Map<string, OutboxRecord>,
-  peer: string
+  peer: string,
+  nowMs?: number
 ): P2pMessage | null => {
   if (msg.type === 'call') return callRow(msg, related, me, outbox, peer)
   if (msg.type === 'pin') return pinRow(msg, replyTo, replyRelated)
@@ -277,7 +296,8 @@ export const deriveMessage = (
   if (msg.unreadable) return msg.redacted || isRedactedBy(msg, related) ? null : unreadableRow(msg)
   const c = msg.wire.c as MsgContent | null
   if (!c || msg.redacted || isRedactedBy(msg, related)) return null
-  const edit = c.fwd ? null : editOf(msg, related)
+  const poll = c.poll && !c.fwd ? peerPoll(msg, related, me, nowMs ?? time().now()) : undefined
+  const edit = c.fwd || poll ? null : editOf(msg, related)
   const choices: PreviewChoice[] = []
   for (const r of related) {
     if (r.type !== 'edit' || r.sender !== msg.sender || r.redacted) continue
@@ -307,6 +327,7 @@ export const deriveMessage = (
     ...dmCards(msg, c, edit, related),
     ...(visibility ? { embedsHidden: visibility.hidden, previewChange: visibility.id } : {}),
     reply,
+    ...(poll ? { poll } : {}),
     mentions: c.fwd ? [] : (c.mentions ?? []),
     fwd: c.fwd ?? null,
     att: withAlts(c.att ?? [], edit?.wire.c),
@@ -735,7 +756,7 @@ const REMOVALS_BACKFILL = 'dm_unembed_targets_v1'
 const backfillDmIndex = async (
   db: P2pDatabase,
   mark: string,
-  kind: 'msg' | 'unembed',
+  kind: 'msg' | 'unembed' | PollEvent,
   field: 'thread' | 'target'
 ) => {
   if (await db.get('meta', mark)) return []
@@ -951,10 +972,12 @@ export class Dms {
     for (const id of await refitFull(this.db, 'dm', this.dag)) this.changed(id)
     for (const id of await backfillThreadsSafely(this.db)) this.changed(id)
     // An older peer retained this signed event as opaque, without indexing its target.
-    const changed = await backfillDmIndex(this.db, REMOVALS_BACKFILL, 'unembed', 'target').catch(
-      () => []
-    )
-    for (const id of changed) this.changed(id)
+    for (const kind of ['unembed', 'ballot', 'poll_state', 'poll_opt'] as const) {
+      const mark = kind === 'unembed' ? REMOVALS_BACKFILL : `dm_${kind}_targets_v1`
+      const changed = await backfillDmIndex(this.db, mark, kind, 'target').catch(() => [])
+      for (const id of changed) this.changed(id)
+    }
+    for (const [room, ids] of await unfinishedDmPolls(this.db)) await this.settlePolls(room, ids)
   }
 
   // The serving gate for files: a mutual contact, in a conversation where a live message carries
@@ -1119,8 +1142,76 @@ export class Dms {
     followEarlier(this.deps.store, room, store, this.local.search)
   }
 
+  // Keep one received ballot body per voter. Signed headers and the sender's originals
+  // allow a late close to make a previous ballot count again without retaining all bodies here.
+  private settleAddedPolls(room: string, added: Inserted[]) {
+    const targets = added.flatMap(a =>
+      a.status === 'new' ? (dmPollTarget(a.rec.id, a.rec.wire) ?? []) : []
+    )
+    return this.settlePolls(room, targets)
+  }
+
+  private async settlePolls(room: string, targets: string[]) {
+    if (!targets.length) return
+    const tx = this.db.transaction(['rooms', 'events', 'meta'], 'readwrite')
+    let wanted: string[] = []
+    tx.done.catch(() => {})
+    const events = tx.objectStore('events')
+    const rooms = tx.objectStore('rooms')
+    const meta = tx.objectStore('meta')
+    const pending = new Set(targets)
+    const current = await rooms.get(room)
+    if (!current || current.kind !== 'dm') {
+      for (const target of pending) await meta.delete(dmPollCheck(room, target))
+      await tx.done
+      return
+    }
+    wanted = current.pollWanted ?? []
+    const headers: EventRecord[] = []
+    let saved = 0
+    let updated = false
+    for (const target of pending) {
+      const source = await events.get(target)
+      if (!source || source.room !== room) continue
+      const related = await events.index('room_target').getAll([room, target])
+      const poll = peerPoll(source, related, this.me, this.clock.now())
+      if (!poll) continue
+      const replaced = new Set(poll.superseded)
+      for (const r of related) {
+        if (!replaced.has(r.id) || r.redacted) continue
+        const header: EventRecord = { ...stripped(r), purged: true, evicted: true }
+        saved += storedSize(r.wire) - storedSize(header.wire)
+        headers.push(header)
+      }
+      if (wanted.length || poll.missing.length) {
+        const known = new Set(related.map(r => r.id))
+        wanted = [...wanted.filter(id => !known.has(id)), ...poll.missing].slice(-this.dag.missing)
+        updated = true
+      }
+    }
+    // All decisions are computed before any writes so an interrupted fold keeps its check.
+    for (const header of headers) await events.put(header)
+    if (saved || updated) {
+      await rooms.put({
+        ...current,
+        bytes: Math.max(0, (current.bytes ?? 0) - saved),
+        pollWanted: wanted,
+        full: current.full && !(saved > 0 && current.fullWhy === 'bytes'),
+      })
+      if (saved) {
+        const total = (await meta.get(TOTAL_BYTES)) as number | undefined
+        await meta.put(Math.max(0, (total ?? 0) - saved), TOTAL_BYTES)
+      }
+    }
+    // Commit clearing the outstanding checks together with the recovered work.
+    for (const target of pending) await meta.delete(dmPollCheck(room, target))
+    await tx.done
+    if (wanted.length) this.sync.fetch(room, wanted)
+  }
+
   private stored(room: string, from: string, added: Inserted[]) {
     this.files(added)
+    void this.settleAddedPolls(room, added).catch(() => {})
     this.aimed(added.flatMap(a => (a.status === 'new' ? [a.rec] : [])))
     if (added.some(a => a.status === 'new' && a.rec.type === STORE_TYPE))
       void this.followStore(room).catch(() => {})
@@ -1170,7 +1261,12 @@ export class Dms {
 
   // Builds, checks and stores a new event of ours, then sends it. It goes through the same
   // validation as events from others, so nothing we send can be refused for its shape or size.
-  private async create(room: string, type: EvType, content: Content) {
+  private async create(
+    room: string,
+    type: EvType,
+    content: Content | ((signedMs: number) => Content),
+    afterMs?: number
+  ) {
     const author = this.deps.node.author()
     if (!author) throw new DmError(MOVED_TEXT)
     if (await this.deps.node.sendingPaused()) throw new DmError(MOVING_TEXT)
@@ -1179,14 +1275,16 @@ export class Dms {
     const heads = rec.heads.slice(0, EV.prev)
     const depth = heads.length ? Math.max(...heads.map(h => h.depth)) + 1 : 0
     const now = this.clock.now()
+    const signedMs =
+      afterMs === undefined ? now : Math.max(now, Math.min(now + EV.futureMs, afterMs + 1))
     const { id, wire } = buildEvent(
       author,
       room,
       type,
-      content,
+      typeof content === 'function' ? content(signedMs) : content,
       heads.map(h => h.id),
       depth,
-      now
+      signedMs
     )
     const v = validate(wire, this.auth(room, rec.peer))
     if (!v.ok) throw new DmError(INVALID_TEXT[v.why] ?? "Couldn't send the message")
@@ -1212,6 +1310,7 @@ export class Dms {
     if (res.status === 'new') this.aimed([res.rec])
     this.sync.push(room, id, wire)
     this.sync.announce(room)
+    await this.settleAddedPolls(room, [res]).catch(() => {})
     this.changed(room)
     return id
   }
@@ -1276,7 +1375,7 @@ export class Dms {
   }
 
   private allowFeature(
-    key: 'custom_embeds' | 'dm_threads' | 'replies' | 'forwarding' | 'reactions' | 'pins'
+    key: 'custom_embeds' | 'dm_threads' | 'replies' | 'forwarding' | 'reactions' | 'pins' | 'polls'
   ) {
     const decision = this.switches().on(key)
     if (isOff(decision)) throw new DmError(offText(decision.key, decision.at))
@@ -1290,6 +1389,7 @@ export class Dms {
       fwd?: Fwd
       att?: Attachment[]
       emb?: RichEmbed[]
+      poll?: PollReq
       thread?: string
     }
   ) {
@@ -1311,6 +1411,7 @@ export class Dms {
     if (msg.att?.length) content.att = msg.att
     if (msg.fwd) {
       this.allowFeature('forwarding')
+      if (msg.fwd.poll) this.allowFeature('polls')
       content.fwd = msg.fwd
     } else {
       if (msg.emb?.length) {
@@ -1318,6 +1419,14 @@ export class Dms {
         content.emb = msg.emb
       }
       if (rec && mentionsIn(msg.body, this.mentionNames(rec.peer))) content.mentions = [rec.peer]
+    }
+    if (msg.poll && !msg.fwd) {
+      this.allowFeature('polls')
+      const request = msg.poll
+      return this.create(room, 'msg', signedMs => {
+        const poll = preparePoll(request, signedMs)
+        return fitForward({ ...content, body: poll.question, poll: poll.def })
+      })
     }
     return this.create(room, 'msg', fitForward(content))
   }
@@ -1350,7 +1459,12 @@ export class Dms {
   ) {
     const room = await this.live(w)
     const r = await this.ownMessage(room, target)
-    if (r.sender !== this.me || (r.wire.c as MsgContent | null)?.fwd)
+    const content = r.wire.c as MsgContent | null
+    if (
+      r.sender !== this.me ||
+      content?.fwd ||
+      (content?.poll && peerPoll(r, [], this.me, this.clock.now()))
+    )
       throw new DmError("You can't edit this message")
     const decision = this.switches().on('edits')
     if (isOff(decision)) {
@@ -1412,6 +1526,23 @@ export class Dms {
     const o = await this.db.get('outbox', target)
     if (o?.failed) await this.db.delete('outbox', target)
     return id
+  }
+
+  async pollAction(w: DmRoom, target: string, action: PollAction) {
+    const room = await this.live(w)
+    const source = await this.ownMessage(room, target)
+    if (action.type !== 'poll_state' || action.open) this.allowFeature('polls')
+    const rel = await related(this.db, room, target)
+    const row = deriveMessage(source, rel, null, [], this.me, new Map(), '', this.clock.now())
+    return this.create(
+      room,
+      action.type,
+      signedMs => {
+        checkPollAction(row?.poll, action, source.sender === this.me, signedMs)
+        return { target, ...effectBody(action) }
+      },
+      row?.poll?.latestMs
+    )
   }
 
   async react(w: DmRoom, target: string, key: string, on: boolean) {

@@ -20,6 +20,13 @@ const filled = (x: unknown) => Array.isArray(x) && x.length > 0
 // The parts an event of type `t` with content `c` carries.
 export const partsOf = (t: string, c: Record<string, unknown>): string[] => {
   const out: string[] = []
+  if (
+    (t === 'msg' && (isRecord(c.poll) || (isRecord(c.fwd) && isRecord(c.fwd.poll)))) ||
+    t === 'ballot' ||
+    t === 'poll_opt' ||
+    (t === 'poll_state' && c.open === true)
+  )
+    out.push('poll')
   if (t === 'react' && c.on === true) out.push('react_on')
   if (t === 'pin' && c.on === true) out.push('pin_on')
   if (t === 'msg' && typeof c.reply === 'string' && c.reply.length > 0) out.push('reply')

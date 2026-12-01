@@ -22,6 +22,7 @@ import type { Plan } from '../acl_room'
 import {
   dropServer,
   evictionOrder,
+  evictableBallots,
   oldestBodies,
   purgeServer,
   restoreBody as restoreIn,
@@ -294,7 +295,12 @@ export async function evictForSpace(
   const now = cx.clock.now()
   const need = restore ? size : Math.max(size, cx.local.server.evictBytes)
   let late: { room: string; ids: string[] } | null = null
-  for (const c of await evictionOrder(cx.db, total ? null : room, cx.me)) {
+  const order = await evictionOrder(cx.db, total ? null : room, cx.me)
+  for (const r of new Set(order.map(c => c.room))) {
+    const ballots = await evictableBallots(cx.db, r, cx.me, now, need, cx.local.dag)
+    if (ballots.length) return cx.purge(r, ballots, true)
+  }
+  for (const c of order) {
     const starts = cx.ensureRt(c.room).evictFrom
     const walk = (from?: string) =>
       oldestBodies(cx.db, c.room, c.ik, need, now, cx.local.dag, {

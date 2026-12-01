@@ -12,7 +12,7 @@ import {
   type PalettePrefs,
   palettePrefsSetting,
 } from './palette'
-import type { PollTarget } from './polls_store'
+import type { CreatePollTarget } from './place/composer'
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
 import type { DraftLinkTarget } from './insert_place'
@@ -37,7 +37,7 @@ export interface PaletteUi {
   owner: string | null
   prefs: PalettePrefs
   // "Create poll" from the palette opens the poll dialog here.
-  poll: { actor: AccountSession; target: PollTarget; key: number } | null
+  poll: { actor: AccountSession; target: CreatePollTarget; key: number } | null
 }
 
 const emptyPrefs = (): PalettePrefs => ({ ...EMPTY_PALETTE, used: {} })
@@ -165,7 +165,7 @@ export function openHereRequest(actor: AccountSession, request: HereRequest) {
   }))
 }
 
-export const openPollFromPalette = (target: PollTarget, acct = client.shown()) =>
+export const openPollFromPalette = (target: CreatePollTarget, acct = client.shown()) =>
   client.palette.openPoll(target, acct)
 
 export const closePalettePoll = (poll = client.palette.store.getState().poll) => {

@@ -1,3 +1,6 @@
+import { claimedId2 } from '../event_v2'
+import type { PollReq } from '../../api/gen'
+import type { PollAction } from '../polls'
 import { callMediaChoices } from '../../features/switches'
 import type { RichEmbed } from '../../types'
 import { knownRules } from '../acl/rules'
@@ -196,6 +199,7 @@ export class Servers {
       }
     const { node } = deps
     this.sync = new Sync({
+      claimedId: claimedId2,
       prefix: 's',
       strict: false,
       store: deps.store,
@@ -1333,7 +1337,7 @@ export class Servers {
   private emit(
     room: string,
     t: string,
-    make: (plan: Plan) => Record<string, unknown>,
+    make: (plan: Plan, signedMs: number) => Record<string, unknown>,
     opts: EmitOpts = {}
   ) {
     return emitter.emit(ctx(this), room, t, make, opts)
@@ -1342,7 +1346,7 @@ export class Servers {
   private emitNow(
     room: string,
     t: string,
-    make: (plan: Plan) => Record<string, unknown>,
+    make: (plan: Plan, signedMs: number) => Record<string, unknown>,
     opts: EmitOpts = {}
   ): Promise<string> {
     return emitter.emitNow(ctx(this), room, t, make, opts)
@@ -1354,9 +1358,10 @@ export class Servers {
     content: Record<string, unknown>,
     L: 'a' | 'c',
     chain: DevChain | null,
-    plan: Plan
+    plan: Plan,
+    signedMs?: number
   ): Promise<string> {
-    return emitter.emitOne(ctx(this), room, t, content, L, chain, plan)
+    return emitter.emitOne(ctx(this), room, t, content, L, chain, plan, signedMs)
   }
 
   private reload(room: string) {
@@ -1989,8 +1994,8 @@ export class Servers {
     return messages.mentionables(ctx(this), room)
   }
 
-  private content(room: string, t: string, c: Record<string, unknown>) {
-    return messages.content(ctx(this), room, t, c)
+  private content(room: string, t: string, c: Record<string, unknown>, poll?: PollReq) {
+    return messages.content(ctx(this), room, t, c, poll)
   }
 
   send(
@@ -2002,6 +2007,7 @@ export class Servers {
       fwd?: Fwd
       att?: Attachment[]
       emb?: RichEmbed[]
+      poll?: PollReq
       thread?: string
     }
   ) {
@@ -2047,6 +2053,10 @@ export class Servers {
 
   redact(room: string, target: string) {
     return messages.redact(ctx(this), room, target)
+  }
+
+  pollAction(room: string, target: string, action: PollAction) {
+    return messages.pollAction(ctx(this), room, target, action)
   }
 
   react(room: string, target: string, key: string, on: boolean) {

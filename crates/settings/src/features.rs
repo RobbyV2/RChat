@@ -695,7 +695,8 @@ features! {
         before: true,
         place_group: Some(PlaceGroup::Messages),
         keywords: &["votes", "surveys"],
-        p2p: P2p::NotBuilt,
+        p2p: P2p::Parts(&[Part::Poll]),
+        p2p_site: true,
         ..site(&st::FEATURE_POLLS, "Messages and files")
     };
     MentionEveryone MENTION_EVERYONE = FeatureSwitch {

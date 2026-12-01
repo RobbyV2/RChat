@@ -80,7 +80,7 @@ export function emit(
   cx: ServerCtx,
   room: string,
   t: string,
-  make: (plan: Plan) => Record<string, unknown>,
+  make: (plan: Plan, signedMs: number) => Record<string, unknown>,
   opts: EmitOpts = {}
 ) {
   return cx.locked(room, () => cx.emitNow(room, t, make, opts))
@@ -90,7 +90,7 @@ export async function emitNow(
   cx: ServerCtx,
   room: string,
   t: string,
-  make: (plan: Plan) => Record<string, unknown>,
+  make: (plan: Plan, signedMs: number) => Record<string, unknown>,
   opts: EmitOpts = {}
 ): Promise<string> {
   const author = await cx.author()
@@ -128,7 +128,12 @@ export async function emitNow(
       chain = await chainNow()
       plan = await cx.host.plan(room, req)
     }
-    return cx.emitOne(room, t, make(plan), L, chain, plan)
+    const signedMs = Math.max(
+      cx.clock.now(),
+      plan.ts,
+      opts.afterMs === undefined ? 0 : Math.min(cx.clock.now() + EV.futureMs, opts.afterMs + 1)
+    )
+    return cx.emitOne(room, t, make(plan, signedMs), L, chain, plan, signedMs)
   })
 }
 
@@ -139,7 +144,8 @@ export async function emitOne(
   content: Record<string, unknown>,
   L: 'a' | 'c',
   chain: DevChain | null,
-  plan: Plan
+  plan: Plan,
+  signedMs?: number
 ): Promise<string> {
   const author = await cx.author()
   const now = cx.clock.now()
@@ -153,7 +159,7 @@ export async function emitOne(
     fields.prev = (rec?.heads ?? []).map(h => h.id).slice(0, EV.prev)
     if (chain?.cprev !== undefined) fields.cprev = chain.cprev
   }
-  const ts = Math.max(now, plan.ts)
+  const ts = signedMs ?? Math.max(now, plan.ts)
   const { id, wire } = buildEvent2(author, room, t, L, content, fields, ts)
   // The wire checks peers apply (a strike there): one of ours that fails them is never kept.
   const v = validate2(wire, room, cx.sumOf(room).rules ?? RULES_VERSION)

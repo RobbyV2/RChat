@@ -37,11 +37,11 @@ import { copyLinkedAddress } from './place_links'
 import { openMessageLink } from '../link_open'
 import { copyText } from '../clipboard'
 import { pollClosed, votersShown } from '../polls'
-import { pollOpenHere } from '../polls_store'
+import { managesPoll, pollOpenHere } from '../polls_store'
+export { managesPoll } from '../polls_store'
 import { selectable } from '../selection'
 import { canDeleteIn } from '../selection_store'
-import { channelCan, messageServer, myPerms, myTimeoutEnds } from '../store'
-import type { RChatState } from '../store_types'
+import { messageServer, myPerms } from '../store'
 import { isNotice } from '../system_messages'
 import { messageStampToken } from '../timestamps'
 import { Perm, hasPerm, type Message } from '../types'
@@ -56,14 +56,6 @@ import { unnamed } from '../names'
 
 // The author, or in a channel someone with Manage messages, may close and reopen. Nobody while
 // timed out in the poll's server.
-export const managesPoll = (s: RChatState, m: Message) => {
-  if (!s.me || s.guest || m.kind !== 'poll' || m.poll?.snapshot) return false
-  const server = messageServer(s, m)
-  if (myTimeoutEnds(s, server) !== null) return false
-  if (m.author.username === s.me.username) return true
-  return server !== null && channelCan(s, server, m.channel_id).manage
-}
-
 // The message a menu is on, with its list.
 const onMessage = (ctx: ActionCtx) => {
   const t = ctx.target

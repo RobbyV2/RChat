@@ -2,7 +2,7 @@ import type { Admitted, Drops } from './acl_room'
 import { LOCAL, type Local } from './limits'
 import { headerContent } from './acl/storage'
 import { shareAdd, shareKey, shareLive, withinShare, type Share } from './shares'
-import { attsOf, isEventId, LIMITS as EV, shownReaction, TARGETED } from './content'
+import { attsOf, isEventId, LIMITS as EV, shownReaction, TARGETED, POLL_EVENTS } from './content'
 import {
   authorizeTarget,
   effTsOf,
@@ -167,6 +167,30 @@ export const blankRoom = (id: string, peer: string, now: number): RoomRecord => 
 export const TOTAL = 'events'
 export const TOTAL_BYTES = 'bytes'
 
+export const dmPollTarget = (id: string, wire: Wire) => {
+  if (!wire.c) return null
+  if (wire.ev.type === 'msg' && 'poll' in wire.c) return id
+  const target = POLL_EVENTS.includes(wire.ev.type) ? targetOf(wire) : null
+  return isEventId(target) ? target : null
+}
+const pollCheckPrefix = 'dm-poll-check\n'
+export const dmPollCheck = (room: string, target: string) => pollCheckPrefix + room + '\n' + target
+
+// Each outstanding poll has one small marker. Devices normally remove it immediately; a
+// reopened device reads just these keys, without scanning its message history.
+export async function unfinishedDmPolls(db: P2pDatabase) {
+  const range = IDBKeyRange.bound(pollCheckPrefix, pollCheckPrefix + '\uffff')
+  const checks = new Map<string, string[]>()
+  for (const key of await db.getAllKeys('meta', range)) {
+    if (typeof key !== 'string') continue
+    const [, room, id] = key.split('\n')
+    const ids = checks.get(room)
+    if (ids) ids.push(id)
+    else checks.set(room, [id])
+  }
+  return checks
+}
+
 export const storedSize = (w: Wire) => utf8Length(JSON.stringify(w))
 
 const utf8Length = (s: string) => new TextEncoder().encode(s).length
@@ -210,10 +234,62 @@ export const insertEvent = async (
 ): Promise<Inserted> => {
   const tx = db.transaction(['rooms', 'events', 'children', 'meta'], 'readwrite')
   tx.done.catch(() => {})
-  const res = await insertInto(tx, id, wire, receivedAt, ctx)
+  let res = await insertInto(tx, id, wire, receivedAt, ctx)
+  if (
+    res.status === 'full' &&
+    res.why === 'bytes' &&
+    wire.ev.type === 'msg' &&
+    wire.c !== null &&
+    (await makeRoomForDmMessage(tx, wire, receivedAt, ctx))
+  )
+    res = await insertInto(tx, id, wire, receivedAt, ctx)
   if (res.status === 'invalid') tx.abort()
   else await tx.done
   return res
+}
+
+// Direct conversations preserve their messages. At the byte cap, received ballot bodies
+// can make space for a message while their signed headers keep the hard event limit intact.
+async function makeRoomForDmMessage(tx: InsertTx, wire: CheckedWire, now: number, ctx: InsertCtx) {
+  const rooms = tx.objectStore('rooms')
+  const room = await rooms.get(wire.ev.room)
+  if (room?.kind !== 'dm') return false
+  const meta = tx.objectStore('meta')
+  const total = ((await meta.get(TOTAL_BYTES)) as number | undefined) ?? 0
+  const size = storedSize(wire)
+  const needed = Math.max(
+    (room.bytes ?? 0) + size - ctx.lim.roomBytes,
+    total + size - ctx.lim.totalBytes
+  )
+  const events = tx.objectStore('events')
+  const range = IDBKeyRange.bound([room.id, 'ballot', ''], [room.id, 'ballot', '￿'])
+  let cursor = await events.index('room_type_sort').openCursor(range)
+  const headers: EventRecord[] = []
+  let freed = 0
+  for (
+    let seen = 0;
+    cursor && seen < ctx.lim.walk && headers.length < ctx.lim.oldestBodies;
+    seen++
+  ) {
+    const record = cursor.value
+    if (
+      record.sender !== ctx.me &&
+      !record.redacted &&
+      !record.unreadable &&
+      (record.back === undefined || now - record.back >= ctx.lim.backGraceMs)
+    ) {
+      const header: EventRecord = { ...stripped(record), evicted: true, purged: true }
+      freed += storedSize(record.wire) - storedSize(header.wire)
+      headers.push(header)
+      if (freed >= needed) break
+    }
+    cursor = await cursor.continue()
+  }
+  if (freed < needed || !headers.length) return false
+  for (const header of headers) await events.put(header)
+  await rooms.put({ ...room, bytes: Math.max(0, (room.bytes ?? 0) - freed) })
+  await meta.put(Math.max(0, total - freed), TOTAL_BYTES)
+  return true
 }
 
 // The same inside a transaction the caller owns (a device import writes many in one). Refusals
@@ -231,7 +307,9 @@ export const insertInto = async (
   const rid = ev.room
   const have = await events.get(id)
   // One stored sealed that didn't open here is stored again from what a peer sent.
-  if (have && !have.unreadable) return { status: 'dup', rec: have }
+  const maybeRestore =
+    have?.evicted && have.type === 'ballot' && have.room === rid && wire.c !== null
+  if (have && !have.unreadable && !maybeRestore) return { status: 'dup', rec: have }
   const room = (await tx.objectStore('rooms').get(rid)) ?? blankRoom(rid, ctx.peer, receivedAt)
   if (room.kind === 'server') return { status: 'invalid', why: 'auth' }
   const mayRedact = sameSender
@@ -239,8 +317,26 @@ export const insertInto = async (
   const total = ((await meta.get(TOTAL)) as number | undefined) ?? 0
   const totalBytes = ((await meta.get(TOTAL_BYTES)) as number | undefined) ?? 0
   const roomBytes = room.bytes ?? 0
+  const changedPoll = dmPollTarget(id, wire)
   const size = storedSize(wire)
   const { totalCap, totalBytes: totalMax, roomCap, roomBytes: roomMax } = ctx.lim
+  if (have && maybeRestore) {
+    if (!room.pollWanted?.includes(id)) return { status: 'dup', rec: have }
+    const growth = size - storedSize(have.wire)
+    if (roomBytes + growth > roomMax || totalBytes + growth > totalMax)
+      return { status: 'full', why: 'bytes' }
+    const { purged: _p, evicted: _e, ...header } = have
+    const rec: EventRecord = { ...header, wire, redacted: false, back: receivedAt }
+    await events.put(rec)
+    await tx.objectStore('rooms').put({
+      ...room,
+      bytes: roomBytes + growth,
+      pollWanted: room.pollWanted.filter(wanted => wanted !== id),
+    })
+    await meta.put(totalBytes + growth, TOTAL_BYTES)
+    if (changedPoll) await meta.put(true, dmPollCheck(rid, changedPoll))
+    return { status: 'new', rec, ping: null, unread: false, freed: [], thread: null }
+  }
   const why: FullWhy | null =
     room.count >= roomCap || total >= totalCap
       ? 'events'
@@ -376,6 +472,7 @@ export const insertInto = async (
   await tx.objectStore('rooms').put(next)
   await meta.put(total + 1, TOTAL)
   await meta.put(totalBytes + size, TOTAL_BYTES)
+  if (changedPoll) await meta.put(true, dmPollCheck(rid, changedPoll))
   return { status: 'new', rec, ping, unread, freed, thread: root }
 }
 
@@ -924,6 +1021,42 @@ export const evictionOrder = async (db: P2pDatabase, room: string | null, me: st
   )
 }
 
+// Ballot bodies have lower retention priority than messages. Their signed headers remain in
+// the DAG and an undelivered local vote stays available for its recipient.
+export async function evictableBallots(
+  db: P2pDatabase,
+  room: string,
+  me: string,
+  now: number,
+  bytes: number,
+  lim: Pick<DagLimits, 'oldestBodies' | 'walk' | 'backGraceMs'>
+) {
+  const tx = db.transaction(['events', 'outbox'])
+  const range = IDBKeyRange.bound([room, 'ballot', ''], [room, 'ballot', '￿'])
+  let cur = await tx.objectStore('events').index('room_type_sort').openCursor(range)
+  let size = 0,
+    seen = 0
+  const ids: string[] = []
+  while (cur && size < bytes && ids.length < lim.oldestBodies && seen < lim.walk) {
+    const r = cur.value
+    if (
+      r.layer === 'c' &&
+      !r.purged &&
+      !r.redacted &&
+      (r.back === undefined || now - r.back >= lim.backGraceMs)
+    ) {
+      const box = r.sender === me ? await tx.objectStore('outbox').get(r.id) : undefined
+      if (!box || box.deliveredTo.length > 0) {
+        ids.push(r.id)
+        size += storedSize(r.wire)
+      }
+    }
+    seen++
+    cur = await cur.continue()
+  }
+  return ids
+}
+
 // The oldest content bodies of `ik` in `room` (in display order across its devices, on the
 // sender's index, not a room scan), at least `bytes` of them and at least one, at most
 // `oldestBodies`. One walk gives both those outside their grace (`ids`) and those fetched back
@@ -1092,6 +1225,10 @@ export const walkBack = async (
     steps += 1
     const r = await tx.store.get(id)
     if (!r || r.room !== room) continue
+    if (r.purged) {
+      for (const p of r.wire.ev.prev) if (!stop.has(p) && !seen.has(p)) queue.push(p)
+      continue
+    }
     const n = JSON.stringify(r.wire).length
     if (out.length > 0 && size + n > bytes) {
       more = true

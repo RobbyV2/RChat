@@ -125,6 +125,8 @@ export interface RoomRecord {
   heads: { id: string; depth: number }[]
   // Parents we have not seen (bounded); fetched from peers.
   missing: string[]
+  // DM ballot bodies required again after a late poll decision. Bounded like missing parents.
+  pollWanted?: string[]
   maxDepth: number
   count: number
   // P2P servers: the ACL events among `count` (the content budgets don't count them).

@@ -952,8 +952,10 @@
       "label": "Polls",
       "line": "Create polls and vote in them.",
       "off": "Existing results stay visible. People can close an open poll.",
-      "p2p": "not_built",
-      "p2p_site": false,
+      "p2p": {
+        "parts": ["poll"]
+      },
+      "p2p_site": true,
       "place": "messages",
       "server": {
         "rows": true

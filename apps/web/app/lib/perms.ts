@@ -167,6 +167,12 @@ export interface PermsModule {
   content_mask_code(text: string): string
   content_mention_candidates(text: string): string
   content_poll_runoff(options: string, ballots: string): string
+  content_poll_prepare(request: string, posted: number): string
+  content_poll_def(question: string, definition: string, posted: number): string
+  content_poll_ballot(rules: string, options: string, choices: string): string
+  content_poll_option(text: string, emoji?: string): string
+  content_poll_tally(rules: string, options: string, ballots: string): string
+  content_poll_results_visible(setting: string, closed: boolean, voted: boolean): boolean
   content_upload_lifetime(stored: number | undefined, capDays: number): number | undefined
   content_hook_events(): string
   notify_resolve(

@@ -75,6 +75,8 @@ export const RULES_TEXT_ONLY = 4
 // The rules version from which channel permissions follow the hosted semantics, and bans,
 // timeouts and profiles have permissions and terms of their own.
 export const RULES_NEXT = 5
+// Admission for polls begins with the next owner-signed room upgrade.
+export const RULES_POLLS = 6
 export const knownRules = (rules: unknown) =>
   rules === 2 || rules === RULES_TEXT_ONLY || rules === RULES_VERSION
 // The rules version permissions are decided under: a room's own, or the current one.
@@ -343,6 +345,7 @@ export const simpleCtx = (F: FactsQ, a: string): AuthCtx => ({
 // other content needs Mem (and Dev). These type names can't be ACL types.
 export const CONTENT_REDACT = 'c:redact'
 export const CONTENT_PIN = 'c:pin'
+export const CONTENT_POLL_STATE = 'c:poll_state'
 
 // A rank as the shared permission rules read it.
 export const tiered = (r: Rank): PermRank =>
@@ -525,6 +528,12 @@ export function authCore(e: AclEv, x: AuthCtx, rules = rulesOf(x.rules)): boolea
         rules < RULES_NEXT ? has(MESSAGES) : heldBy(Fr, x.chan, a, c.ch, 'DeleteMessages', rules)
       return holds && outranks(x.rankT(c.to))
     }
+    case CONTENT_POLL_STATE:
+      if (!isMem) return false
+      if (c.to === a && heldBy(Fr, x.chan, a, c.ch, 'SendMessages', rules)) return true
+      return rules < RULES_NEXT
+        ? has(MESSAGES)
+        : heldBy(Fr, x.chan, a, c.ch, 'DeleteMessages', rules)
     case CONTENT_PIN:
       return (
         isMem &&
@@ -771,7 +780,7 @@ export function contentLack(
   c: Record<string, unknown> | null,
   rules = rulesOf(F.rules),
   timedOut = false
-): 'send' | 'react' | 'pin' | 'attach' | null {
+): 'send' | 'react' | 'pin' | 'attach' | 'poll' | null {
   const holds = (name: string) => holdsIn(F, P, ch, name, rules, timedOut)
   if (t === 'react') {
     if (c !== null && c.on === true) return holds('AddReactions') ? null : 'react'
@@ -780,6 +789,8 @@ export function contentLack(
   if (t === 'redact') return holds('ViewChannels') ? null : 'send'
   if (!holds('SendMessages')) return 'send'
   if (t === 'pin') return holds('PinMessages') ? null : 'pin'
+  if (rules >= RULES_POLLS && t === 'msg' && c?.poll !== undefined && !holds('CreatePolls'))
+    return 'poll'
   const files = c !== null && (c.att !== undefined || (isRecord(c.fwd) && c.fwd.att !== undefined))
   return t === 'msg' && files && !holds('AttachFiles') ? 'attach' : null
 }

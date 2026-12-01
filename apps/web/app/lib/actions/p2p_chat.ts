@@ -11,6 +11,9 @@ import {
   Flag,
   Forward,
   Hash,
+  Lock,
+  LockOpen,
+  Users,
   Megaphone,
   MessageSquareText,
   MessagesSquare,
@@ -29,7 +32,10 @@ import { placeShareUrl } from '../message_links'
 import { roomSwitches } from '../place/features'
 import { openReport } from '../place/moderation'
 import { publishIn } from '../place/following'
-import { P2pRoom } from '../place/place'
+import { P2pDm, P2pRoom } from '../place/place'
+import { pollAtTime, pollSnapshot, forwardedPoll } from '../p2p/polls'
+import { peerPollOps } from '../place/polls'
+import { pollClosed, votersShown } from '../polls'
 import { fmtSize } from '../bytes'
 import { P2P_IP_HINT, ROUTE_LABEL } from '../call_choice'
 import type { AccountSession } from '../client/session'
@@ -110,6 +116,7 @@ export const peerChat = identityActions(identity => {
       author: p.fwd ? (m.forward?.author ?? null) : identity().p2pUser(p.sender, author),
       snippet: plainLine(p.fwd ? p.fwd.body : p.body),
       has_media: !!(p.att?.length || p.fwd?.att?.length),
+      ...(m.poll ? { has_poll: true } : {}),
       created_at: p.fwd ? seconds(p.fwd.ts) : m.created_at,
       body: p.fwd ? p.fwd.body : p.body,
       p2p: true,
@@ -161,7 +168,11 @@ export const peerChat = identityActions(identity => {
         ? p2pSourceNames(identity().useP2p.getState().servers[source.room], source.ch)
         : null
     const src = fwdSource(source, names, show)
+    const poll = p.poll
+      ? pollAtTime(p.poll, Math.floor(acct.time.now() / 1000))
+      : forwardedPoll(p.fwd?.poll)
     const fwd: Fwd = {
+      ...(poll ? { poll: pollSnapshot(poll) } : {}),
       ...(p.fwd
         ? {
             name: p.fwd.name,
@@ -307,7 +318,55 @@ export const peerChat = identityActions(identity => {
     },
   })
 
+  const pollOf = (ctx: ActionCtx) => {
+    const t = rowOf(ctx)
+    if (!t?.p.poll || !ownsSource(ctx.acct)) return null
+    const [base, thread] = t.chat.draftKey.split('#')
+    const [room, ch] = base.split('/')
+    const list = thread ? 'thread' : 'main'
+    const place = ch ? P2pRoom.open(identity(), room, list) : P2pDm.open(identity(), room, list)
+    const ops = peerPollOps(place, t.m, t.p.id)
+    return { ops, m: t.m, poll: ops.at(Math.floor(ctx.acct.time.now() / 1000)) }
+  }
+  const stateAction = (open: boolean): Action => ({
+    id: open ? 'p2p_poll_reopen' : 'p2p_poll_close',
+    title: open ? 'Reopen Poll' : 'Close Poll',
+    icon: open ? LockOpen : Lock,
+    ...onMessage,
+    order: 320,
+    available: ctx => {
+      const at = pollOf(ctx)
+      return (
+        !!at?.poll &&
+        at.ops.manage.get() &&
+        open === pollClosed(at.poll) &&
+        (!open || at.ops.reopen.get())
+      )
+    },
+    run: async ctx => {
+      const why = await pollOf(ctx)?.ops.setOpen(open)
+      if (why) identity().p2pHost.toast(why)
+    },
+  })
+
   const messageActions: Action[] = [
+    {
+      id: 'p2p_poll_voters',
+      title: 'View Votes',
+      ...onMessage,
+      icon: Users,
+      order: 310,
+      available: ctx => votersShown(pollOf(ctx)?.poll),
+      run: ctx => {
+        const at = pollOf(ctx)
+        if (at && votersShown(at.poll))
+          ctx.acct.store
+            .getState()
+            .openDialog({ kind: 'poll_voters', message: at.m, source: at.ops })
+      },
+    },
+    stateAction(false),
+    stateAction(true),
     {
       id: 'p2p_message_reply',
       title: 'Reply',

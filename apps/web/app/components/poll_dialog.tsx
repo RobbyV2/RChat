@@ -20,6 +20,12 @@ import { pollStop, pollTargetSwitches, type PollTarget } from '../lib/polls_stor
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
 import type { PollKind, ShowResults } from '../lib/types'
+import type { PollReq } from '../lib/api'
+import { useLive } from '../lib/place/react'
+import { composeAt } from '../lib/place/use_composer'
+import type { CreatePollTarget, PeerPollTarget } from '../lib/place/composer'
+import { DM_POLL_PRIVACY, PEER_POLL_PRIVACY } from '../lib/p2p/polls'
+import { errorText } from '../lib/slices/ctx'
 import { EmojiPicker } from './emoji_picker'
 import { Button, IconButton } from './controls'
 import { Row, Stack, Surface } from './layout'
@@ -49,10 +55,12 @@ function Toggle({
   hint,
   on,
   onChange,
+  disabled = false,
 }: {
   label: string
   hint: string
   on: boolean
+  disabled?: boolean
   onChange: (on: boolean) => void
 }) {
   return (
@@ -61,6 +69,8 @@ function Toggle({
         <Row as="span" gap="md" align="start">
           <input
             type="checkbox"
+            disabled={disabled}
+            aria-label={label}
             checked={on}
             onChange={e => onChange(e.target.checked)}
             className="size-4 shrink-0 accent-primary"
@@ -75,14 +85,82 @@ function Toggle({
   )
 }
 
-export function CreatePollDialog({ target, onClose }: { target: PollTarget; onClose: () => void }) {
-  const { inSession } = useAccount().lifetime
+export function CreatePollDialog({
+  target,
+  onClose,
+}: {
+  target: CreatePollTarget
+  onClose: () => void
+}) {
+  return target.kind === 'peer' ? (
+    <PeerCreate target={target} onClose={onClose} />
+  ) : (
+    <HostedCreate target={target} onClose={onClose} />
+  )
+}
+
+function PeerCreate({ target, onClose }: { target: PeerPollTarget; onClose: () => void }) {
+  const { place, key, list } = target
+  const account = useAccount()
+  const compose = composeAt(place, list)
+  const here = useLive(compose.state).poll
+  const available = (at: typeof here) =>
+    place.app.isCurrent() &&
+    account === place.account &&
+    place.account.identities.viewed() === place.app &&
+    at?.kind === 'peer' &&
+    at.key === key
+  const unavailable = 'You can no longer create a poll in this conversation.'
+  const create = async (req: PollReq) => {
+    if (!available(compose.state.get().poll)) return unavailable
+    try {
+      await place.app.p2pDm.createPoll(key, req)
+      return null
+    } catch (error) {
+      return errorText(error)
+    }
+  }
+  return (
+    <PollForm
+      onClose={onClose}
+      create={create}
+      stopped={available(here) ? null : unavailable}
+      privacy={place.kind === 'p2pRoom' ? PEER_POLL_PRIVACY : DM_POLL_PRIVACY}
+    />
+  )
+}
+
+function HostedCreate({ target, onClose }: { target: PollTarget; onClose: () => void }) {
   const createPoll = useStore(s => s.createPoll)
   const schedulePoll = useStore(s => s.schedulePoll)
   const stopped = useStore(s => pollStop(pollTargetSwitches(s, target)))
   const canSchedule = useStore(
     s => pollTargetSwitches(s, target).part('scheduled_messages') !== null
   )
+  return (
+    <PollForm
+      onClose={onClose}
+      stopped={stopped}
+      create={req => createPoll(target, req)}
+      schedule={canSchedule ? (req, at) => schedulePoll(target, req, at) : undefined}
+    />
+  )
+}
+
+function PollForm({
+  onClose,
+  stopped,
+  create,
+  schedule,
+  privacy,
+}: {
+  onClose: () => void
+  stopped: string | null
+  create: (req: PollReq) => Promise<string | null>
+  schedule?: (req: PollReq, at: number) => Promise<string | null>
+  privacy?: string
+}) {
+  const { inSession } = useAccount().lifetime
   const [later, setLater] = useState(false)
   const [d, setD] = useState<PollDraft>(emptyDraft)
   const [error, setError] = useState<string | null>(null)
@@ -110,7 +188,7 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
     }
     setBusy(true)
     const close = inSession(onClose)
-    const err = await createPoll(target, draftRequest(draft))
+    const err = await create(draftRequest(draft))
     setBusy(false)
     if (err) setError(err)
     else close()
@@ -243,6 +321,13 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
             options={SHOWS.map(v => ({ value: v, label: RESULTS_LABELS[v] }))}
             onChange={showResults => patch({ showResults })}
           />
+          {privacy && d.showResults !== 'always' && (
+            <p className="text-xs text-on-surface-variant">
+              The app hides results until{' '}
+              {d.showResults === 'after_vote' ? 'you vote or the poll closes' : 'the poll closes'}.
+              Participants’ devices still receive the ballots.
+            </p>
+          )}
           {d.showResults === 'after_vote' && d.allowChange && (
             <p className="text-xs text-on-surface-variant">
               People can vote, see the results and then remove their vote.
@@ -301,7 +386,8 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
         <Section title="Settings">
           <Toggle
             label="Anonymous"
-            hint="Nobody can see who voted for what."
+            hint={privacy ?? 'Nobody can see who voted for what.'}
+            disabled={!!privacy}
             on={d.anonymous}
             onChange={anonymous => patch({ anonymous })}
           />
@@ -325,7 +411,7 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
           <Button size="md" onClick={onClose}>
             Cancel
           </Button>
-          {canSchedule && (
+          {schedule && (
             <Button
               size="md"
               data-poll-later
@@ -346,13 +432,13 @@ export function CreatePollDialog({ target, onClose }: { target: PollTarget; onCl
           </Button>
         </Row>
       </Stack>
-      {later && (
+      {later && schedule && (
         <SendLaterDialog
           side="hosted"
           onClose={() => setLater(false)}
           onPick={async at => {
             const close = inSession(onClose)
-            const e = await schedulePoll(target, draftRequest(draft), at)
+            const e = await schedule(draftRequest(draft), at)
             if (!e) close()
             return e
           }}

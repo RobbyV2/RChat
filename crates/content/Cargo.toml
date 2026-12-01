@@ -14,9 +14,11 @@ serde = { version = "1", features = ["derive"] }
 utoipa = { version = "6", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+emojis = "0.9.1"
 url = "2"
 
 [build-dependencies]
+emojis = "0.9.1"
 regex-syntax = { version = "0.8", default-features = false, features = [
   "std",
   "unicode-gencat",

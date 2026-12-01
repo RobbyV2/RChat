@@ -5,6 +5,7 @@ import type { AccountSession } from './client/session'
 import type { PollReq } from './api'
 
 import { mergePoll } from './polls'
+import { channelCan, messageServer, myTimeoutEnds } from './selectors'
 import { draftSwitches } from './place/features'
 import { isOff, offText, type Switches } from './features/switches'
 
@@ -27,6 +28,14 @@ export const pollStop = (switches: Switches) => {
 
 export const pollOpenHere = (s: RChatState, m: Message) =>
   draftSwitches(s, m.channel_id === null ? null : 'c' + m.channel_id).part('polls') !== null
+
+export const managesPoll = (s: RChatState, m: Message) => {
+  if (!s.me || s.guest || m.kind !== 'poll' || m.poll?.snapshot) return false
+  const server = messageServer(s, m)
+  if (myTimeoutEnds(s, server) !== null) return false
+  if (m.author.username === s.me.username) return true
+  return server !== null && channelCan(s, server, m.channel_id).manage
+}
 
 export interface PollsDeps {
   acct: AccountSession

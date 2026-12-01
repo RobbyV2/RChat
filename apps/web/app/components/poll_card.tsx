@@ -1,9 +1,8 @@
 'use client'
 
-import { ask, sendTo } from '../lib/asks'
 import { useAccount } from '../lib/client/react'
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChartColumn,
   Check,
@@ -17,14 +16,15 @@ import {
   Trophy,
   X,
 } from 'lucide-react'
-import { managesPoll } from '../lib/actions/message'
-import { pollOpenHere } from '../lib/polls_store'
+import { useChat } from '../lib/place/use_chat'
+import { plural } from '../lib/bytes'
+import { useLive } from '../lib/place/react'
+import { hostedPoll, type PollOps } from '../lib/place/polls'
 import {
   KIND_HINTS,
   KIND_LABELS,
   POLL_OPTIONS_MAX,
   POLL_OPTION_MAX,
-  ballotBody,
   ballotReady,
   countOf,
   hiddenHint,
@@ -56,13 +56,18 @@ import { notAName } from '../lib/names'
 const nowSec = () => Math.floor(time().now() / 1000)
 
 // Seconds now, ticking every 30 seconds while `on`.
-function useNow(on: boolean) {
+function useNow(deadline: number | null) {
   const [now, setNow] = useState(nowSec)
   useEffect(() => {
-    if (!on) return
-    const t = time().every(30_000, () => setNow(nowSec()))
-    return () => t()
-  }, [on])
+    if (deadline === null) return
+    const update = () => setNow(nowSec())
+    const t = time().every(30_000, update)
+    const at = time().after(Math.max(0, deadline * 1000 - time().now()), update)
+    return () => {
+      t()
+      at()
+    }
+  }, [deadline])
   return now
 }
 
@@ -362,8 +367,7 @@ function Rating({
   )
 }
 
-function AddOption({ id, onDone }: { id: number; onDone: () => void }) {
-  const addPollOption = useStore(s => s.addPollOption)
+function AddOption({ add, onDone }: { add: PollOps['add']; onDone: () => void }) {
   const [text, setText] = useState('')
   const [emoji, setEmoji] = useState<string | null>(null)
   const [picker, setPicker] = useState(false)
@@ -373,7 +377,7 @@ function AddOption({ id, onDone }: { id: number; onDone: () => void }) {
   const submit = async () => {
     if (!text.trim() || busy) return
     setBusy(true)
-    const err = await addPollOption(id, text.trim(), emoji)
+    const err = await add(text.trim(), emoji)
     setBusy(false)
     if (err) setError(err)
     else onDone()
@@ -424,14 +428,23 @@ function AddOption({ id, onDone }: { id: number; onDone: () => void }) {
 }
 
 export function PollVotersDialog() {
-  const m = useStore(s => (s.activeDialog?.kind === 'poll_voters' ? s.activeDialog.message : null))
+  const account = useAccount()
+  const dialog = useStore(s => (s.activeDialog?.kind === 'poll_voters' ? s.activeDialog : null))
   const closeDialog = useStore(s => s.closeDialog)
-  if (!m) return null
-  return <PollVoters key={m.id} m={m} onClose={closeDialog} />
+  if (!dialog) return null
+  return (
+    <PollVoters
+      key={dialog.message.id}
+      m={dialog.message}
+      source={dialog.source ?? hostedPoll(account, dialog.message)}
+      onClose={closeDialog}
+    />
+  )
 }
 
-export function VoterRow({ v }: { v: PollVoter }) {
-  const server = useViewServer()
+export function VoterRow({ v, peer = false }: { v: PollVoter; peer?: boolean }) {
+  const here = useViewServer()
+  const server = peer ? null : here
   return (
     <Row as="li" gap="md">
       <ShownAvatar user={v.user} server={server} size={28} />
@@ -441,8 +454,15 @@ export function VoterRow({ v }: { v: PollVoter }) {
   )
 }
 
-function VoterList({ id, option }: { id: number; option: number | null }) {
-  const account = useAccount()
+function VoterList({
+  read,
+  option,
+  peer,
+}: {
+  read: PollOps['voters']
+  option: number | null
+  peer: boolean
+}) {
   const [list, setList] = useState<PollVoter[]>([])
   const [next, setNext] = useState<string | null>(null)
   const [more, setMore] = useState(true)
@@ -452,7 +472,7 @@ function VoterList({ id, option }: { id: number; option: number | null }) {
     if (loading.current || !more) return
     loading.current = true
     try {
-      const page = await sendTo(account, ask.pollVoters(id, option, next))
+      const page = await read(option, next)
       setList(cur => [
         ...cur,
         ...page.items.filter(v => !cur.some(c => c.user.username === v.user.username)),
@@ -470,7 +490,7 @@ function VoterList({ id, option }: { id: number; option: number | null }) {
       <FieldError message={error} />
       <Stack as="ul" gap="none" data-poll-voters>
         {list.map(v => (
-          <VoterRow key={v.user.username} v={v} />
+          <VoterRow key={v.user.username} v={v} peer={peer} />
         ))}
       </Stack>
       {!error && !more && list.length === 0 && (
@@ -481,11 +501,17 @@ function VoterList({ id, option }: { id: number; option: number | null }) {
   )
 }
 
-function PollVoters({ m, onClose }: { m: Message; onClose: () => void }) {
-  const poll = m.poll
-  const me = useStore(s => s.me?.username)
+function PollVoters({ m, source, onClose }: { m: Message; source: PollOps; onClose: () => void }) {
+  const poll = source.at(nowSec())
+  const me = source.me
   const [option, setOption] = useState<number | null>(null)
-  if (!poll) return null
+  const readable = useLive(source.readable)
+  if (!readable || !poll)
+    return (
+      <Dialog title="Votes" onClose={onClose} full>
+        <FieldError message="Votes are unavailable" />
+      </Dialog>
+    )
   const scores =
     poll.kind === 'rating' ? Array.from({ length: poll.scale ?? 5 }, (_, i) => i + 1) : []
   const chips: { key: number | null; label: string }[] = [
@@ -518,7 +544,12 @@ function PollVoters({ m, onClose }: { m: Message; onClose: () => void }) {
           {poll.kind === 'ranked' && option !== null && (
             <p className="text-xs text-on-surface-variant">Voters who ranked it first</p>
           )}
-          <VoterList key={option ?? 'all'} id={m.id} option={option} />
+          <VoterList
+            key={option ?? 'all'}
+            read={source.voters}
+            option={option}
+            peer={source.peer}
+          />
         </Stack>
       </Dialog>
     </OwnPoll.Provider>
@@ -527,32 +558,39 @@ function PollVoters({ m, onClose }: { m: Message; onClose: () => void }) {
 
 // The poll of a poll message, or the frozen copy on a forward. `canVote` is the right to react
 // there; the server decides again.
-export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean }) {
-  const poll = m.poll
-  const me = useStore(s => s.me?.username)
-  const votePoll = useStore(s => s.votePoll)
-  const retractVote = useStore(s => s.retractVote)
-  const closePoll = useStore(s => s.closePoll)
-  const reopenPoll = useStore(s => s.reopenPoll)
-  const manage = useStore(s => managesPoll(s, m))
-  const canReopen = useStore(s => pollOpenHere(s, m))
+export function PollCard({
+  m,
+  canVote = false,
+  event,
+}: {
+  m: Message
+  canVote?: boolean
+  event?: string
+}) {
+  const chat = useChat()
+  const ops = useMemo(() => chat.poll(m, event), [chat, m, event])
+  const now = useNow(m.poll && !m.poll.closed && !m.poll.snapshot ? m.poll.closes_at : null)
+  const poll = ops.at(now)
+  const me = useLive(chat.self)
+  const manage = useLive(ops.manage)
+  const canReopen = useLive(ops.reopen)
   const openDialog = useStore(s => s.openDialog)
+  const [error, setError] = useState<string | null>(null)
   const [picked, setPicked] = useState<number[]>(poll?.mine ?? [])
   const [editing, setEditing] = useState(false)
   const [adding, setAdding] = useState(false)
   const [rounds, setRounds] = useState(false)
   const [busy, setBusy] = useState(false)
-  const mineKey = poll?.mine?.join(',') ?? ''
+  const mineKey = ops.optionsKey + ':' + (poll?.mine?.join(',') ?? '')
   const [seenMine, setSeenMine] = useState(mineKey)
   if (seenMine !== mineKey) {
     setSeenMine(mineKey)
     setPicked(poll?.mine ?? [])
     setEditing(false)
   }
-  const now = useNow(!!poll && !poll.closed && poll.closes_at !== null)
   if (!poll) return null
   const static_ = !!poll.snapshot
-  const closed = pollClosed(poll, now)
+  const closed = static_ ? poll.closed : pollClosed(poll, now)
   const voted = !!poll.mine?.length
   const live =
     !static_ &&
@@ -565,9 +603,10 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
   const submit = async (ballot = picked) => {
     if (busy) return
     setBusy(true)
-    await votePoll(m.id, ballotBody(poll, ballot))
+    const err = await ops.vote(ballot)
+    setError(err)
     setBusy(false)
-    setEditing(false)
+    if (!err) setEditing(false)
   }
   const pick = (id: number) =>
     setPicked(cur => (poll.kind === 'ranked' ? toggleRank(cur, id) : toggleChoice(cur, id, poll)))
@@ -583,7 +622,7 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
     canVote &&
     writtenKind(poll.kind) &&
     poll.options.length < POLL_OPTIONS_MAX &&
-    (poll.allow_add || m.author.username === me)
+    (poll.allow_add || (!ops.peer && m.author.username === me))
   return (
     <OwnPoll.Provider value={ownPoll(m, me)}>
       <Surface
@@ -642,6 +681,7 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
           <Row as="p" gap="xs" text="xs" ink="muted">
             <EyeOff size={12} />
             {hiddenHint(poll)}
+            {ops.peer && !static_ && ' Participants’ devices receive the ballots.'}
           </Row>
         )}
         {poll.kind === 'ranked' && poll.results && poll.results.rounds.length > 0 && (
@@ -650,19 +690,22 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
             <span className="block text-xs">
               <LinkButton aria-expanded={rounds} onClick={() => setRounds(r => !r)}>
                 {rounds ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                {rounds ? 'Hide rounds' : `Show ${poll.results.rounds.length} rounds`}
+                {rounds ? 'Hide rounds' : `Show ${plural(poll.results.rounds.length, 'round')}`}
               </LinkButton>
             </span>
             {rounds && <Rounds poll={poll} />}
           </>
         )}
-        {adding && <AddOption id={m.id} onDone={() => setAdding(false)} />}
+        <FieldError message={error} />
+        {adding && <AddOption add={ops.add} onDone={() => setAdding(false)} />}
         <Row gap="md" lineGap="2xs" wrap text="xs" ink="muted">
           <span data-poll-voters-count className="tabular-nums">
             {votersLabel(poll.voters)}
           </span>
           {votersShown(poll) && (
-            <LinkButton onClick={() => openDialog({ kind: 'poll_voters', message: m })}>
+            <LinkButton
+              onClick={() => openDialog({ kind: 'poll_voters', message: m, source: ops })}
+            >
               View votes
             </LinkButton>
           )}
@@ -677,7 +720,7 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
               </LinkButton>
             )}
           {!static_ && !closed && canVote && voted && poll.allow_change && (
-            <LinkButton onClick={() => void retractVote(m.id)}>Remove vote</LinkButton>
+            <LinkButton onClick={() => void ops.retract().then(setError)}>Remove vote</LinkButton>
           )}
           {canAdd && !adding && (
             <LinkButton onClick={() => setAdding(true)}>
@@ -686,7 +729,7 @@ export function PollCard({ m, canVote = false }: { m: Message; canVote?: boolean
             </LinkButton>
           )}
           {manage && !static_ && (!closed || canReopen) && (
-            <LinkButton onClick={() => void (closed ? reopenPoll(m.id) : closePoll(m.id))}>
+            <LinkButton onClick={() => void ops.setOpen(closed).then(setError)}>
               {closed ? <LockOpen size={12} /> : <Lock size={12} />}
               {closed ? 'Reopen' : 'Close poll'}
             </LinkButton>

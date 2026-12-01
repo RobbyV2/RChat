@@ -1,4 +1,5 @@
 //! Rules for content in rooms and direct messages.
+mod emoji;
 pub mod expiry;
 pub mod follows;
 pub mod hooks;

@@ -523,6 +523,27 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
     if (r.joining.ev) void cx.locked(room, () => cx.takeInvite(room)).catch(() => {})
     cx.maybeJoin(room)
   }
+  // One current ballot per voter. Keep this identity's authored history for a peer that
+  // later learns of an earlier close or a moderator losing their role.
+  const touched = new Set(
+    added.flatMap(a =>
+      a.status === 'new' &&
+      ['ballot', 'poll_opt', 'poll_state'].includes(a.rec.type) &&
+      a.rec.target
+        ? [a.rec.target]
+        : []
+    )
+  )
+  if (touched.size)
+    await cx.locked(room, async () => {
+      for (const id of touched) {
+        const source = await cx.db.get('events', id)
+        if (!source || source.room !== room || !source.chan || !cx.canViewCh(room, source.chan))
+          continue
+        const [row] = await cx.rows(room, [source])
+        if (row?.poll?.superseded.length) await cx.purge(room, row.poll.superseded, true)
+      }
+    })
   const news = added.flatMap(a =>
     a.status === 'new' && a.rec.layer === 'c' && a.rec.sender !== cx.me ? [a.rec] : []
   )

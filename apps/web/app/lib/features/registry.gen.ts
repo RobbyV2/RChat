@@ -1023,8 +1023,8 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     group: "Messages and files",
     place: "messages",
     keywords: ["votes", "surveys"],
-    p2p: "not_built",
-    p2pSite: false,
+    p2p: ["poll"],
+    p2pSite: true,
   },
   {
     key: "mention_everyone",

@@ -406,7 +406,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
           canRestorePreviews={props.canRestorePreviews}
         />
       ) : m.kind === 'poll' ? (
-        <PollCard m={m} canVote={props.canVote ?? false} />
+        <PollCard m={m} canVote={props.canVote ?? false} event={props.event} />
       ) : (
         (!local || m.content.trim() !== '' || !!m.rich_embeds?.length || editor) && (
           <MarkdownMessage

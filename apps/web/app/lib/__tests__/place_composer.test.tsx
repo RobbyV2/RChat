@@ -550,20 +550,46 @@ placeContract(composer, (kind, world) => {
     expect(dropped).toEqual(['cat.png'])
   })
 
-  test('the hosted composer follows poll settings while peers keep their existing controls', () => {
-    const main = seat(world(), [])
+  const pollSeat = () => {
+    if (kind !== 'p2pRoom') return gated(() => {})
+    const room = world().room
+    return gated(() => {}, {
+      servers: {
+        [room]: peerServerView(room, 'B', {
+          channels: [
+            {
+              id: 'c1',
+              name: 'general',
+              kind: 'text',
+              pos: 0,
+              send: true,
+              exempt: false,
+              perms: ChannelPermBit.ViewChannels | ChannelPermBit.SendMessages,
+              over: {},
+              everyoneSees: true,
+              cat: null,
+              sync: false,
+            },
+          ],
+        }),
+      },
+    })
+  }
+
+  test('poll creation follows the destination’s site switch', () => {
+    const main = pollSeat()
     const store = world().ann.account.store
     const settings = store.getState().settings
     const before = main.state.get().poll
     store.setState({ settings: { ...settings, polls: false } })
-    expect(main.state.get().poll).toEqual(hosted ? null : before)
+    expect(main.state.get().poll).toBeNull()
     store.setState({ settings })
     expect(main.state.get().poll).toEqual(before)
   })
 
   test('the field says what it writes to, and one composer draws either side', () => {
     const thread = seat(world(), [], 'thread')
-    const main = gated(() => {})
+    const main = pollSeat()
     const { to, peer, listKey, poll } = main.state.get()
     expect(main.state.get().to).toBe(to)
     expect(peer).toBe(!hosted)
@@ -574,7 +600,7 @@ placeContract(composer, (kind, world) => {
     if (kind === 'hostedServer' || kind === 'p2pRoom') expect(to.what?.kind).toBe('channel')
     if (kind === 'p2pDm' && to.what?.kind === 'person') expect(nameText(to.what.name)).toBe('Bob')
     expect(thread.state.get().to.what).toEqual({ kind: 'thread' })
-    if (!hosted) expect(isUnsupported(poll) && poll.line).toBe('Polls are not available in P2P')
+    if (!hosted) expect(poll).toMatchObject({ kind: 'peer', key: mainKey(), list: 'main' })
     if (kind === 'hostedServer') expect(poll).toEqual({ kind: 'channel', id: 1 })
     const { account, app } = world().ann
     Object.assign(account.store.getInitialState(), account.store.getState())
@@ -594,8 +620,7 @@ placeContract(composer, (kind, world) => {
     expect(html.includes('aria-label="Create poll"')).toBe(main.state.get().poll !== null)
     expect(
       /disabled=""[^>]*aria-label="Create poll"|aria-label="Create poll"[^>]*disabled=""/.test(html)
-    ).toBe(!hosted)
-    if (!hosted) expect(html).toContain('data-tooltip="Polls are not available in P2P"')
+    ).toBe(false)
     if (kind === 'p2pDm') expect(html).toContain('placeholder="Message Bob')
   })
 

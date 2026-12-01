@@ -94,3 +94,79 @@ pub fn content_group_addresses(groups: &str, online: bool, mine: &str) -> String
     };
     serde_json::to_string(&mentions::addresses(&groups, online, &mine)).expect("addressed groups")
 }
+
+/// Poll deadlines use whole Unix seconds, which are exactly representable in JavaScript.
+fn poll_time(seconds: f64) -> Option<i64> {
+    (seconds.fract() == 0.0 && (0.0..=9_007_199_254_740_991.0).contains(&seconds))
+        .then_some(seconds as i64)
+}
+
+#[wasm_bindgen]
+pub fn content_poll_prepare(request: &str, posted: f64) -> String {
+    let (Ok(req), Some(posted)) = (
+        serde_json::from_str::<polls::PollReq>(request),
+        poll_time(posted),
+    ) else {
+        return "null".into();
+    };
+    match req.validate() {
+        Ok(poll) => {
+            serde_json::json!({ "question": poll.question, "def": poll.definition(posted) })
+                .to_string()
+        }
+        Err(error) => serde_json::json!({ "error": error.message }).to_string(),
+    }
+}
+
+#[wasm_bindgen]
+pub fn content_poll_def(question: &str, definition: &str, posted: f64) -> String {
+    let checked = poll_time(posted)
+        .and_then(|ts| polls::validate_def(question, serde_json::from_str(definition).ok()?, ts));
+    serde_json::to_string(&checked).expect("poll definition")
+}
+
+/// Option IDs are the numeric indices of the wire options shown in this poll. The caller
+/// binds each signed ID to its index before admission and preserves that mapping for actions.
+#[wasm_bindgen]
+pub fn content_poll_ballot(rules: &str, options: &str, choices: &str) -> String {
+    let (Ok(rules), Ok(options), Ok(choices)) = (
+        serde_json::from_str::<polls::VoteRules>(rules),
+        serde_json::from_str::<Vec<i64>>(options),
+        serde_json::from_str::<polls::Ballot>(choices),
+    ) else {
+        return "null".into();
+    };
+    serde_json::to_string(&rules.recorded(&options, choices)).expect("poll ballot")
+}
+
+#[wasm_bindgen]
+pub fn content_poll_option(text: &str, emoji: Option<String>) -> String {
+    let (Ok(text), Ok(emoji)) = (
+        polls::option_text(text),
+        polls::option_emoji(emoji.as_deref()),
+    ) else {
+        return "null".into();
+    };
+    serde_json::json!({ "text": text, "emoji": emoji, "folded": text.to_lowercase() }).to_string()
+}
+
+#[wasm_bindgen]
+pub fn content_poll_tally(rules: &str, options: &str, ballots: &str) -> String {
+    let (Ok(rules), Ok(options), Ok(ballots)) = (
+        serde_json::from_str::<polls::VoteRules>(rules),
+        serde_json::from_str::<Vec<i64>>(options),
+        serde_json::from_str::<Vec<polls::Ballot>>(ballots),
+    ) else {
+        return "null".into();
+    };
+    if options.len() > polls::OPTIONS_MAX || rules.scale.is_some_and(|s| s != 5 && s != 10) {
+        return "null".into();
+    }
+    serde_json::to_string(&polls::tally(rules.kind, rules.scale, &options, &ballots))
+        .expect("poll tally")
+}
+
+#[wasm_bindgen]
+pub fn content_poll_results_visible(setting: &str, closed: bool, voted: bool) -> bool {
+    polls::ShowResults::parse(setting).is_some_and(|r| polls::results_visible(r, closed, voted))
+}

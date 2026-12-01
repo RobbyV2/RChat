@@ -1,3 +1,4 @@
+import { POLL_EVENTS } from './content'
 import type { Proven } from './proven'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { isRecord } from '../bytes'
@@ -35,7 +36,7 @@ export const CHANNEL_CONTENT: readonly string[] = [
 export const TIMEOUT_CONTENT: readonly string[] = ['msg', 'edit', 'react', 'pin', 'call']
 
 // What this browser signs again from a new key when a rotation drops its old one.
-export const RESIGN_CONTENT = ['msg', 'edit', 'redact', 'react', 'pin', 'unembed']
+export const RESIGN_CONTENT = ['msg', 'edit', 'redact', 'react', 'pin', 'unembed', ...POLL_EVENTS]
 
 // A v2 core: every server event, ACL (`L` "a") or content (`L` "c"), signed by a device. Nothing
 // the sender asserts about authority is in it; admission computes everything from the position.

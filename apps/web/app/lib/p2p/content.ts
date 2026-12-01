@@ -22,7 +22,10 @@ import { isKeyId, type KeyPair } from './keys'
 // `move`: written by a new device right after a device move, on top of the room heads it brought
 // along, so the old device's events before the move stay vouched for (see sync).
 // `call`: the log row of a call, written by the caller once it is over.
-export type EvType = 'msg' | 'edit' | 'redact' | 'react' | 'pin' | 'move' | 'call' | 'unembed'
+export type PollEvent = 'ballot' | 'poll_state' | 'poll_opt'
+export const POLL_EVENTS: readonly string[] = ['ballot', 'poll_state', 'poll_opt']
+export type EvType =
+  'msg' | 'edit' | 'redact' | 'react' | 'pin' | 'move' | 'call' | 'unembed' | PollEvent
 
 // A type name a newer version may use.
 export const isTypeName = (x: unknown): x is string =>
@@ -56,6 +59,8 @@ export interface Fwd {
   ts: number
   body: string
   att?: Attachment[]
+  // The frozen public tally, decoded when this copy is displayed.
+  poll?: unknown
   // The original's event id: whoever has that event can find it. Nothing for anyone else.
   ev?: string
   // Where it's from, as the sender chose to show it.
@@ -80,6 +85,7 @@ export interface FwdPlace {
 }
 
 export interface MsgContent {
+  poll?: unknown
   body: string
   reply?: string
   mentions?: string[]
@@ -315,7 +321,14 @@ export const shownReaction = (c: unknown) =>
   isRecord(c) && typeof c.key === 'string' && looksLikeEmoji(c.key)
 
 // The content kinds about another event (`target`): edits, redactions, reactions and pins.
-export const TARGETED: readonly string[] = ['edit', 'redact', 'react', 'pin', 'unembed']
+export const TARGETED: readonly string[] = [
+  'edit',
+  'redact',
+  'react',
+  'pin',
+  'unembed',
+  ...POLL_EVENTS,
+]
 
 export const checkContent = (type: string, c: unknown): c is Content => {
   if (!isRecord(c)) return false

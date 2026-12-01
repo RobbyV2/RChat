@@ -1,3 +1,4 @@
+import { peerPoll } from '../polls'
 import { visibleCards } from '../embed_removal'
 import { groupRows, shownGroups } from '../group_mentions'
 import { embedsShow } from '../acl/rules'
@@ -842,6 +843,17 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
         reply.body = (await cards(t, tc, tedit, ts)).body
       }
     }
+    const poll =
+      c.poll && !c.fwd
+        ? peerPoll(
+            r,
+            sh.pollEffects ? await getEvents(cx.db, room, sh.pollEffects) : [],
+            cx.me,
+            cx.clock.now()
+          )
+        : undefined
+    const bodyEdit = poll ? undefined : edit
+    if (poll?.missing.length) viewed.push(...poll.missing)
     const o = box.get(r.id)
     const pending = r.sender === cx.me && !!o && o.deliveredTo.length === 0
     const groups =
@@ -850,12 +862,13 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
         : null
     out.push({
       id: r.id,
+      ...(poll ? { poll } : {}),
       sender: r.sender,
       ts: r.effTs,
       sentTs: serverWire(r).ev.ts,
       sortKey: r.sortKey,
       seq: r.seq,
-      ...(await cards(r, c, edit, sh)),
+      ...(await cards(r, c, bodyEdit, sh)),
       ...(sh.previewChoice
         ? { embedsHidden: sh.previewChoice.hidden, previewChange: sh.previewChoice.id }
         : {}),
@@ -863,7 +876,10 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       mentions: c.fwd ? [] : (c.mentions ?? []),
       fwd: c.fwd ?? null,
       att: withAlts(c.att ?? [], alt ? serverWire(alt).c : null),
-      edited: edit && alt ? Math.max(edit.effTs, alt.effTs) : (edit?.effTs ?? alt?.effTs ?? null),
+      edited:
+        bodyEdit && alt
+          ? Math.max(bodyEdit.effTs, alt.effTs)
+          : (bodyEdit?.effTs ?? alt?.effTs ?? null),
       reactions: reactionsOf(reacts, cx.me),
       ...(sh.publication?.publishedAt != null && !thread
         ? { publishedAt: sh.publication.publishedAt }

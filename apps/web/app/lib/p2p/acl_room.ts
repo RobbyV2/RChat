@@ -136,6 +136,7 @@ export type Judged = Admitted | Exclude<Received, { s: Stored }>
 // What a message shows: hidden or not, its last edit, its reactions and its pin, and whether its
 // mention of everyone counts.
 export interface Shown {
+  pollEffects?: string[]
   groups?: GroupRights
   hidden: Hidden | null
   edit: string | null
@@ -192,6 +193,7 @@ export const trimContent = (m: ContentEv): ContentEv => {
   if (m.t === 'publish' && typeof c.after === 'string') t.after = c.after
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
   if (m.t === 'msg') {
+    if (c.poll !== undefined) t.poll = true
     if (c.here === true) t.here = true
     const ids = signedRoles(c.roles)
     if (ids.length) t.roles = ids
@@ -1024,6 +1026,8 @@ export class AclRoom {
         pin: pin ? { id: pin.id, on: pin.c?.on === true } : null,
         everyone: v.mentionsEveryone(m),
       }
+      const pollEffects = v.pollEffects(m)
+      if (pollEffects.length) out.pollEffects = pollEffects
       const groups = v.groupRights(m)
       if (groups) out.groups = groups
       const publication = v.publication(m)

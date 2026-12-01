@@ -2,7 +2,7 @@ import { plainLine } from './replies'
 import { LIMITS, isEventId, type Attachment, type Fwd, type FwdSrc } from './p2p/content'
 import { readableNow } from './public_reading'
 import type { RChatState } from './store_types'
-import type { Message, SiteSettings, UserRef } from './types'
+import type { Message, Poll, SiteSettings, UserRef } from './types'
 import { defineSetting, sessionStore, type SettingPlace } from './settings'
 import { jsonObject, jsonOr } from './schema'
 import { parsePlaceLink, placeShareUrl } from './message_links'
@@ -353,12 +353,14 @@ export const fwdSource = (
 export const p2pForward = (
   clip: ForwardClip,
   src: FwdSrc | undefined,
-  files?: Attachment[]
+  files?: Attachment[],
+  poll?: Poll
 ): Fwd => ({
   name: clip.author?.display_name ?? 'Deleted user',
   ts: clip.sent_ts ?? clip.created_at * 1000,
   body: clip.body ?? clip.snippet,
   ...(files?.length ? { att: files } : {}),
+  ...(poll ? { poll } : {}),
   ...(clip.ev ? { ev: clip.ev } : {}),
   ...(src ? { src } : {}),
 })

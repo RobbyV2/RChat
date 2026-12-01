@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla'
 import type { PaletteUi } from '../palette_store'
-import type { PollTarget } from '../polls_store'
+import type { CreatePollTarget } from '../place/composer'
 import type { AccountSession } from './session'
 
 export function createPaletteControls() {
@@ -31,7 +31,7 @@ export function createPaletteControls() {
   }
 
   let nextPoll = 0
-  const openPoll = (target: PollTarget, actor: AccountSession) =>
+  const openPoll = (target: CreatePollTarget, actor: AccountSession) =>
     store.setState({
       actor: null,
       open: false,

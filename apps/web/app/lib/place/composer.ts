@@ -40,9 +40,9 @@ import {
   type ForwardClip,
   FORWARD_FILE_UNAVAILABLE,
 } from '../forward'
-import { clipAllowed, clipSourceNames, peerClipFiles } from '../forward_viewing'
+import { clipAllowed, clipSourceNames, peerClipFiles, peerClipMessage } from '../forward_viewing'
 import { identityScopeKey } from '../p2p/app/host'
-import { defineFeature, unsupported, type Unsupported } from './feature'
+import { defineFeature } from './feature'
 import { built, type Live } from './live'
 import { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
@@ -61,6 +61,8 @@ import { samePic } from '../p2p/pictures'
 import { ownsP2pServer } from '../p2p/server/types'
 import type { OwnLoad } from '../own_loads'
 import type { PollTarget } from '../polls_store'
+import { pollAtTime, pollSnapshot, forwardedPoll } from '../p2p/polls'
+import { RULES_POLLS } from '../p2p/acl/rules'
 import {
   BLOCKED,
   laterBlocked,
@@ -73,6 +75,14 @@ import type { UploadMode } from '../attachments'
 
 // Which of a place's lists a composer writes to: the conversation on screen or its open thread.
 export type ComposerList = 'main' | 'thread'
+
+export interface PeerPollTarget {
+  kind: 'peer'
+  place: P2pRoom | P2pDm
+  key: string
+  list: ComposerList
+}
+export type CreatePollTarget = PollTarget | PeerPollTarget
 
 export interface ComposeState {
   // What the draft, the reply and the sends go by; null with nothing to write to.
@@ -88,9 +98,8 @@ export interface ComposeState {
   slowUntil: number
   slowSeconds: number
   slowExempt: boolean
-  // Where a poll made here is posted: null where the reader may not make one, and the reason
-  // where the place has no polls.
-  poll: PollTarget | Unsupported | null
+  // Where a poll made here is posted, if the reader may make one.
+  poll: CreatePollTarget | null
   to: WriteTo
   // What the completions of the field draw their people and messages by.
   listKey: string | null
@@ -326,7 +335,6 @@ export interface GateState {
 }
 
 const OPEN: GateState = { first: null, until: null, then: null }
-const NO_PEER_POLLS = unsupported('Polls are not available in P2P')
 
 // The text being written to one list of a place.
 export interface Compose {
@@ -1105,6 +1113,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             !!channel?.slow && channel.exempt,
             to(),
             scopeOf(initial),
+            !!key && !!s.me && mayPoll(initial, ch ?? null),
           ] as const
         },
         ([
@@ -1118,6 +1127,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           slowExempt,
           to,
           listKey,
+          poll,
         ]): ComposeState => {
           const answered = id === null ? undefined : rows.message(id)
           return {
@@ -1127,7 +1137,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             slowUntil,
             slowSeconds,
             slowExempt,
-            poll: NO_PEER_POLLS,
+            poll: key && poll ? { kind: 'peer', place, key, list } : null,
             to,
             listKey,
             filtered: false,
@@ -1146,7 +1156,6 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         }
       )
     }
-    const get = state(false)
     const gate = (initial: boolean) =>
       built(
         () => {
@@ -1270,6 +1279,26 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         }
       )
     const getGate = gate(false)
+    const initialGate = gate(true)
+    const mayPoll = (initial: boolean, ch: string | null) => {
+      const s = initial ? useP2p.getInitialState() : useP2p.getState()
+      const site = initial ? place.account.store.getInitialState() : place.account.store.getState()
+      const g = (initial ? initialGate : getGate)()
+      if (g.first || g.then || (g.until !== null && g.until > place.account.time.now()))
+        return false
+      const view = place.kind === 'p2pRoom' ? s.servers[room] : null
+      if (place.kind === 'p2pRoom') {
+        const channel = view?.channels.find(c => c.id === ch)
+        if (!view || !ch || !channel || channel.gone || view.awaitingAcl) return false
+        if (!channel.send) return false
+        if (view.rules >= RULES_POLLS) {
+          const mask = p2pMask(view, ch)
+          if (mask === null || !canOf(mask).polls) return false
+        }
+      }
+      return roomSwitches(view, site.settings, ch).part('polls') !== null
+    }
+    const get = state(false)
     const threadOff = () => {
       if (list !== 'thread') return null
       const stop = getGate().then
@@ -1575,10 +1604,34 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
               return false
             }
           }
+          let snapshot
+          if (clip.has_poll) {
+            let poll
+            if (clip.p2p) {
+              const row = await peerClipMessage(account, clip)
+              poll = row?.poll
+                ? pollAtTime(row.poll, Math.floor(account.time.now() / 1000))
+                : forwardedPoll(row?.fwd?.poll)
+            } else {
+              const { hostedForwardPoll } = await import('../hosted_forward_file')
+              poll = await hostedForwardPoll(account, clip, current)
+            }
+            if (!current()) return false
+            if (!poll) {
+              app.p2pHost.toast('The original poll is unavailable.')
+              return false
+            }
+            snapshot = pollSnapshot(poll)
+          }
           const names = clipSourceNames(account, clip)
           const sent = await p2pDm.forward(
             key,
-            p2pForward(clip, fwdSource(clip.source, names, showSource ?? false), attachments)
+            p2pForward(
+              clip,
+              fwdSource(clip.source, names, showSource ?? false),
+              attachments,
+              snapshot
+            )
           )
           if (sent && store.getState().forwardClip === clip) store.getState().clearForward()
           return !!sent
@@ -1590,7 +1643,11 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           sendingForwards.delete(clip)
         }
       },
-      state: { get, initial: state(true), subscribe: changed => useP2p.subscribe(changed) },
+      state: {
+        get,
+        initial: state(true),
+        subscribe: both(useP2p.subscribe, place.account.store.subscribe),
+      },
       gate: {
         get: getGate,
         initial: gate(true),

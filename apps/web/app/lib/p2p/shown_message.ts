@@ -1,3 +1,4 @@
+import { forwardedPoll } from './polls'
 import { readFwdSrc } from './content'
 import { shownBody } from '../rich_embeds'
 import type { P2pMessage } from './dm'
@@ -65,7 +66,7 @@ export const asMessage = (
   embeds: [],
   ...(m.embedsHidden ? { embeds_hidden: true, no_previews: true } : {}),
   rich_embeds: m.emb ?? [],
-  kind: m.system ? m.system.kind : m.call ? 'call' : 'user',
+  kind: m.system ? m.system.kind : m.call ? 'call' : m.poll ? 'poll' : 'user',
   call: callLogOf(m),
   reactions: m.reactions.map(r => ({
     emoji: r.key,
@@ -108,7 +109,7 @@ export const asMessage = (
   ...(m.publishedAt === undefined ? {} : { published_at: seconds(m.publishedAt) }),
   pinned_at: m.pinned !== null ? seconds(m.pinned) : null,
   pin_message_id: null,
-  poll: null,
+  poll: m.poll?.poll ?? (m.fwd?.poll ? forwardedPoll(m.fwd.poll) : null),
   webhook: null,
 })
 

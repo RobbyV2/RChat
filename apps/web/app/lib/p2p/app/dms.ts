@@ -1,3 +1,5 @@
+import type { PollReq } from '../../api/gen'
+import type { PollAction } from '../polls'
 import { allowsAlert } from '../../notify'
 import { altError, altText, describableFile, editAltsFor } from '../../alt_text'
 import { followsThread, resolve as resolveNotify } from '../../notify'
@@ -675,6 +677,29 @@ export function createDmsPart(
       useP2p.setState(st => ({ drafts: { ...st.drafts, [room]: text } }))
     },
 
+    async createPoll(key: string, poll: PollReq) {
+      const id = await onTarget(
+        key,
+        (d, r, thread) => d.send(r, { body: poll.question, poll, ...(thread ? { thread } : {}) }),
+        (sv, r, ch, thread) =>
+          sv.send(r, { ch, body: poll.question, poll, ...(thread ? { thread } : {}) }),
+        true
+      )
+      if (!id) throw new DmError('The session ended')
+      const t = targetOf(key)
+      if (t.kind === 'server') await parts.servers.readSlow(t.room, t.ch)
+    },
+
+    async pollAction(key: string, id: string, action: PollAction) {
+      const sent = await onTarget(
+        key,
+        (d, r) => d.pollAction(r, id, action),
+        (sv, r) => sv.pollAction(r, id, action),
+        true
+      )
+      if (!sent) throw new DmError('The session ended')
+    },
+
     // Sends the draft: `s/old/new` edits the last own message, otherwise a new message (a reply
     // while the reply bar is open).
     async send(room: string, text: string, emb: readonly RichEmbed[] = []): Promise<boolean> {
@@ -788,7 +813,7 @@ export function createDmsPart(
 
     startEdit(room: string, id: string) {
       const m = findMessage(id)
-      if (!m) return
+      if (!m || m.poll) return
       // An edit needs text, so a message without any can't change its description.
       const image = m.body.trim() ? m.att.find(a => describableFile(a.name, a.mime)) : undefined
       if (!image && editOff(room)) return

@@ -280,8 +280,8 @@
     "label": "Create polls",
     "name": "CreatePolls",
     "p2p": {
-      "since": 5,
-      "state": "reserved",
+      "since": 6,
+      "state": "live",
       "value": 32768
     },
     "scope": "channel",

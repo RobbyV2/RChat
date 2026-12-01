@@ -1,3 +1,5 @@
+import { peerPoll, preparePoll, checkPollAction, effectBody, type PollAction } from '../polls'
+import type { PollReq } from '../../api/gen'
 import { channelTakes, mayPublish, memberPostsRefusal } from '../../channel_follows'
 import { offPart, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
@@ -10,6 +12,7 @@ import {
   holdsIn,
   knownRules,
   mayDelete,
+  canView,
   mayMentionEveryone,
   mayPin,
   richMessage,
@@ -57,6 +60,7 @@ const LACK_TEXT = {
   react: NO_REACT_TEXT,
   pin: PIN_TEXT,
   attach: NO_FILES_TEXT,
+  poll: "You can't create polls in this channel",
 }
 
 // From rules 5, content the channel would not admit from us is refused before it is signed. A
@@ -117,7 +121,13 @@ export function switchesIn(cx: ServerCtx, room: string, ch: string | null) {
 }
 
 // A message inside our slow-mode interval would be hidden: it isn't signed.
-export function content(cx: ServerCtx, room: string, t: string, c: Record<string, unknown>) {
+export function content(
+  cx: ServerCtx,
+  room: string,
+  t: string,
+  c: Record<string, unknown>,
+  poll?: PollReq
+) {
   const ch = c.ch
   const addition = (t === 'react' || t === 'pin') && c.on === true
   if ((t !== 'msg' && t !== 'edit' && !addition) || typeof ch !== 'string')
@@ -172,7 +182,12 @@ export function content(cx: ServerCtx, room: string, t: string, c: Record<string
       const wait = await cx.slowLeft(room, ch)
       if (wait > 0) throw new SlowModeError(wait)
     }
-    return cx.emitNow(room, t, () => body, { L: 'c' })
+    return cx.emitNow(
+      room,
+      t,
+      (_plan, signedMs) => (poll ? { ...body, poll: preparePoll(poll, signedMs).def } : body),
+      { L: 'c' }
+    )
   })
 }
 
@@ -186,10 +201,16 @@ export async function send(
     fwd?: Fwd
     att?: Attachment[]
     emb?: RichEmbed[]
+    poll?: PollReq
     thread?: string
   }
 ) {
-  const content: MsgContent = { body: msg.body, ch: msg.ch }
+  const poll = msg.poll && !msg.fwd ? preparePoll(msg.poll, 0) : null
+  const content: MsgContent = {
+    body: poll?.question ?? msg.body,
+    ch: msg.ch,
+    ...(poll ? { poll: poll.def } : {}),
+  }
   const F = chanFactsOf(cx.sumOf(room))
   if (msg.thread) {
     await cx.threadRoot(room, msg.thread, msg.ch)
@@ -209,13 +230,18 @@ export async function send(
     if (msg.emb?.length) content.emb = msg.emb
     const mentions = cx
       .mentionables(room)
-      .filter(m => mentionsIn(msg.body, m.names))
+      .filter(m => mentionsIn(content.body, m.names))
       .map(m => m.ik)
       .slice(0, EV.mentions)
     if (mentions.length) content.mentions = mentions
   }
   requireHeld(cx, room, msg.ch, 'msg', content as unknown as Record<string, unknown>)
-  return cx.content(room, 'msg', fitForward(content) as unknown as Record<string, unknown>)
+  return cx.content(
+    room,
+    'msg',
+    fitForward(content) as unknown as Record<string, unknown>,
+    poll ? msg.poll : undefined
+  )
 }
 
 // A thread reply's root, when it is one: a top-level message of the same channel held here.
@@ -267,7 +293,8 @@ export async function edit(
   emb?: RichEmbed[]
 ) {
   const r = await cx.message(room, target)
-  if (r.sender !== cx.me || (serverWire(r).c as MsgContent | null)?.fwd)
+  const source = serverWire(r).c as MsgContent | null
+  if (r.sender !== cx.me || source?.fwd || (source?.poll && peerPoll(r, [], cx.me, cx.clock.now())))
     throw new ServerError("You can't edit this message")
   return cx.content(room, 'edit', {
     target,
@@ -515,4 +542,35 @@ export function typingIn(cx: ServerCtx, room: string, ch: string, root: string |
 
 export function loadOlder(cx: ServerCtx, room: string) {
   cx.sync.loadOlder(room)
+}
+
+// Bind changes to the signed message under the same room lock as sends and role updates.
+export function pollAction(cx: ServerCtx, room: string, target: string, action: PollAction) {
+  return cx.locked(room, async () => {
+    const r = await cx.message(room, target)
+    const ch = r.chan
+    const sum = cx.sumOf(room)
+    const F = chanFactsOf(sum)
+    if (!ch || !canView(F, cx.me, ch) || !cx.canViewCh(room, ch))
+      throw new ServerError('Poll not found')
+    const now = cx.clock.now()
+    if ((sum.members[cx.me]?.timeoutUntil ?? 0) > now)
+      throw new ServerError("You can't vote while timed out")
+    const canWrite = canSend(F, cx.me, ch)
+    const manage = (r.sender === cx.me && canWrite) || mayDelete(F, cx.me, ch)
+    if (action.type !== 'poll_state' && !canWrite) throw new ServerError(NO_SEND_TEXT)
+    const c = { ...effectBody(action), target, ch }
+    const feature = offPart(action.type, c, switchesIn(cx, room, ch))
+    if (feature) throw new ServerError(offText(feature.key, feature.at))
+    const [row] = await cx.rows(room, [r])
+    return cx.emitNow(
+      room,
+      action.type,
+      (_plan, signedMs) => {
+        checkPollAction(row?.poll, action, manage, signedMs)
+        return c
+      },
+      { L: 'c', afterMs: row?.poll?.latestMs }
+    )
+  })
 }

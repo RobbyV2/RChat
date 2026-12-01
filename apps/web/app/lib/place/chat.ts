@@ -1,3 +1,4 @@
+import { hostedPoll, peerPollOps, type PollOps } from './polls'
 import { removalKey } from '../p2p/embed_removal'
 import type { AccountSession } from '../client/session'
 import { groupPillKeys } from '../group_pings'
@@ -36,6 +37,7 @@ const sameRole = (a: MentionedRole | null, b: MentionedRole | null) =>
 // What the shared message components (reactions, toolbar, mentions, editor) ask of the place
 // their messages are in.
 export interface Chat {
+  poll: (m: Message, event?: string) => PollOps
   toggleReaction: (m: Message, emoji: string, note?: boolean) => void
   loadReactors: (messageId: number, emoji: string) => Promise<UserRef[]>
   openReactPicker: (m: Message, anchor: HTMLElement | null) => void
@@ -75,6 +77,7 @@ const hosted = (
   const card = { server }
   const people: Partial<Record<ListKind, MentionPeople>> = {}
   return {
+    poll: m => hostedPoll(account, m),
     toggleReaction: (m, emoji, note) => store.getState().toggleReaction(m, emoji, note),
     loadReactors: (id, emoji) => store.getState().loadReactors(id, emoji),
     openReactPicker: (m, anchor) => store.getState().openReactPicker(m, anchor),
@@ -120,6 +123,7 @@ const peer = (place: P2pRoom | P2pDm) => {
   const people = heldPeople(() => shown.get().people, shown.subscribe)
   const channelPeople = place.kind === 'p2pRoom' ? { ...people, groups: roomGroups(place) } : people
   const chat: Chat = {
+    poll: (m, event) => peerPollOps(place, m, event),
     toggleReaction: (m, emoji, note = true) => {
       const id = shown.get().idOf(m.id)
       if (!id) return

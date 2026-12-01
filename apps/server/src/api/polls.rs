@@ -15,11 +15,10 @@ use utoipa::{IntoParams, ToSchema};
 use crate::api::access::switches::On;
 use crate::api::access::{Proof, ResolvedMessage, not_found, resolve_message};
 use crate::api::audit;
-use crate::api::reactions::canonical_emoji;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, Paged, ProfanityTarget, Settings,
-    UserRef, check_len, cursor_int, decode_cursor, encode_cursor, placeholders, require_guest_ok,
-    user_from, user_refs,
+    UserRef, cursor_int, decode_cursor, encode_cursor, placeholders, require_guest_ok, user_from,
+    user_refs,
 };
 use crate::crypt::body::{OPTIONS, Opener, POLLS, SNAPSHOTS, Scope, Writer};
 use crate::db::messages as store;
@@ -28,162 +27,17 @@ use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::Polls;
 
-pub const QUESTION_MAX: usize = 300;
-pub const OPTION_MAX: usize = 100;
-pub const OPTIONS_MIN: usize = 2;
-pub const OPTIONS_MAX: usize = 20;
-/// Shortest and longest poll deadline, in seconds from creation.
-pub const DURATION_MIN: i64 = 60;
-pub const DURATION_MAX: i64 = 30 * 86400;
+use rchat_content::polls::{self, Ballot, Groups};
+pub use rchat_content::polls::{
+    DURATION_MAX, DURATION_MIN, OPTION_MAX, OPTIONS_MAX, OPTIONS_MIN, OptionCount, PollKind,
+    PollOptionReq, PollReq, PollResults, QUESTION_MAX, RunoffRound, ShowResults,
+};
+
 pub const VOTERS_PAGE: i64 = 50;
 /// At most one `poll_updated` per poll in this time; votes in between are coalesced.
 pub const UPDATE_EVERY: Duration = Duration::from_secs(1);
 /// Due polls one deadline sweep closes.
 const CLOSE_BATCH: i64 = 500;
-
-/// What kind of vote a poll takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PollKind {
-    /// Pick one option.
-    Single,
-    /// Pick between `min_choices` and `max_choices` options.
-    Multiple,
-    /// Rank some or all options; counted by instant runoff.
-    Ranked,
-    /// Give a score from 1 to `scale`; no options.
-    Rating,
-    /// Yes, No or Abstain (fixed options).
-    YesNo,
-}
-
-impl PollKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            PollKind::Single => "single",
-            PollKind::Multiple => "multiple",
-            PollKind::Ranked => "ranked",
-            PollKind::Rating => "rating",
-            PollKind::YesNo => "yes_no",
-        }
-    }
-
-    fn parse(text: &str) -> Result<PollKind, ApiError> {
-        match text {
-            "single" => Ok(PollKind::Single),
-            "multiple" => Ok(PollKind::Multiple),
-            "ranked" => Ok(PollKind::Ranked),
-            "rating" => Ok(PollKind::Rating),
-            "yes_no" => Ok(PollKind::YesNo),
-            other => Err(ApiError::internal(format!("invalid poll kind: {other}"))),
-        }
-    }
-
-    /// Kinds whose options the author writes (and members may add to).
-    fn written(self) -> bool {
-        matches!(
-            self,
-            PollKind::Single | PollKind::Multiple | PollKind::Ranked
-        )
-    }
-}
-
-/// Who may see the counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ShowResults {
-    /// Everyone who can read the poll.
-    Always,
-    /// Those who voted, and everyone once the poll is closed. When votes can be changed, a
-    /// voter may take their vote back after seeing the counts.
-    AfterVote,
-    /// Everyone, once the poll is closed.
-    AfterClose,
-}
-
-impl ShowResults {
-    fn as_str(self) -> &'static str {
-        match self {
-            ShowResults::Always => "always",
-            ShowResults::AfterVote => "after_vote",
-            ShowResults::AfterClose => "after_close",
-        }
-    }
-
-    fn parse(text: &str) -> Result<ShowResults, ApiError> {
-        match text {
-            "always" => Ok(ShowResults::Always),
-            "after_vote" => Ok(ShowResults::AfterVote),
-            "after_close" => Ok(ShowResults::AfterClose),
-            other => Err(ApiError::internal(format!(
-                "invalid poll results setting: {other}"
-            ))),
-        }
-    }
-}
-
-fn always() -> ShowResults {
-    ShowResults::Always
-}
-
-/// One option of a new poll.
-#[derive(Clone, Deserialize, ToSchema)]
-pub struct PollOptionReq {
-    /// The option text, 1 to 100 characters after trimming. Options of one poll must differ
-    /// (ignoring case).
-    #[schema(example = "Pizza")]
-    pub text: String,
-    /// Optional emoji shown before the text: one emoji of the Unicode emoji list.
-    #[serde(default)]
-    pub emoji: Option<String>,
-}
-
-/// A poll to post as a message (`SendReq.poll`). Polls must be enabled in the destination.
-/// The message text is the question.
-#[derive(Clone, Deserialize, ToSchema)]
-pub struct PollReq {
-    /// The question, 1 to 300 characters after trimming.
-    #[schema(example = "Where do we eat?")]
-    pub question: String,
-    /// What kind of vote it takes.
-    pub kind: PollKind,
-    /// 2 to 20 options for `single`, `multiple` and `ranked`; must be empty for `rating` and
-    /// `yes_no` (which get Yes, No and Abstain).
-    #[serde(default)]
-    pub options: Vec<PollOptionReq>,
-    /// Votes are anonymous: nobody can list who voted for what, and live updates go out in
-    /// 5-second steps. This holds against API users; someone with the database and the password
-    /// pepper (unless `PASSWORD_PEPPER` is set outside it) could still link votes to accounts.
-    /// Defaults to `false`.
-    #[serde(default)]
-    pub anonymous: bool,
-    /// Defaults to `always`.
-    #[serde(default = "always")]
-    pub show_results: ShowResults,
-    /// Voters may change or take back their vote while the poll is open. Defaults to `true`.
-    #[serde(default = "crate::api::yes")]
-    #[schema(default = true)]
-    pub allow_change: bool,
-    /// Members who can vote may add options (up to 20 in total) while the poll is open; only for
-    /// `single`, `multiple` and `ranked`. Defaults to `false`.
-    #[serde(default)]
-    pub allow_add: bool,
-    /// For `multiple`: fewest options a vote must pick, 1 to the number of options. Default 1.
-    #[serde(default)]
-    pub min_choices: Option<i64>,
-    /// For `multiple`: most options a vote may pick, `min_choices` to the number of options.
-    /// Defaults to the number of options.
-    #[serde(default)]
-    pub max_choices: Option<i64>,
-    /// For `rating`: 5 or 10. Default 5.
-    #[serde(default)]
-    pub scale: Option<i64>,
-    /// Close the poll this many seconds after posting, 60 to 2592000 (30 days). Omit for no
-    /// deadline.
-    #[serde(default)]
-    #[schema(example = 86400)]
-    pub duration_seconds: Option<i64>,
-}
 
 /// One option of a poll.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -194,26 +48,6 @@ pub struct PollOption {
     pub text: String,
     /// The emoji shown before the text, or `null`.
     pub emoji: Option<String>,
-}
-
-use rchat_content::polls::leader;
-pub use rchat_content::polls::{OptionCount, RunoffRound, instant_runoff};
-
-/// Counts of a poll. Never includes who voted.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
-pub struct PollResults {
-    /// Ballots per option in option order: for `single`, `multiple` and `yes_no` the ballots
-    /// that picked it, for `ranked` the ballots that ranked it first. Empty for `rating`.
-    pub counts: Vec<OptionCount>,
-    /// `ranked` only: the instant-runoff rounds, first to last.
-    pub rounds: Vec<RunoffRound>,
-    /// `ranked`: the runoff winner. `single`, `multiple`, `yes_no`: the option with the most
-    /// votes when exactly one has the most. `null` without votes or on a tie.
-    pub winner: Option<i64>,
-    /// `rating` only: how many voters gave each score, from 1 to `scale`.
-    pub distribution: Vec<i64>,
-    /// `rating` only: the average score; `null` without votes.
-    pub average: Option<f64>,
 }
 
 /// A poll as one viewer sees it.
@@ -304,161 +138,46 @@ pub struct PollVoter {
     pub voted_at: i64,
 }
 
-/// A validated new poll.
+/// A validated new poll, tied to its destination's poll switch.
 pub(crate) struct PollSpec<'a> {
     _on: On<'a, Polls>,
-    kind: PollKind,
-    question: String,
-    options: Vec<(String, Option<String>)>,
-    anonymous: bool,
-    show_results: ShowResults,
-    allow_change: bool,
-    allow_add: bool,
-    min_choices: i64,
-    max_choices: i64,
-    scale: Option<i64>,
-    duration: Option<i64>,
+    draft: polls::Prepared,
 }
 
 impl PollSpec<'_> {
     pub(crate) fn question(&self) -> &str {
-        &self.question
+        &self.draft.question
     }
+}
+
+fn invalid_field(problem: polls::Invalid) -> ApiError {
+    ApiError::invalid(problem.message, problem.field)
 }
 
 fn option_text(text: &str) -> Result<String, ApiError> {
-    let text = text.trim();
-    if text.is_empty() {
-        return Err(ApiError::invalid("Options cannot be empty", "options"));
-    }
-    check_len(text, OPTION_MAX, "An option")?;
-    Ok(text.to_string())
+    polls::option_text(text)
+        .map(str::to_owned)
+        .map_err(invalid_field)
 }
 
 fn option_emoji(emoji: Option<String>) -> Result<Option<String>, ApiError> {
-    match emoji.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
-        Some(e) => canonical_emoji(e)
-            .map(|e| Some(e.to_string()))
-            .ok_or_else(|| ApiError::invalid("Not an emoji", "emoji")),
-        None => Ok(None),
-    }
+    polls::option_emoji(emoji.as_deref()).map_err(invalid_field)
 }
 
-/// Checks a new poll. The profanity filter (server channels only) runs on the question and
-/// every option.
+/// Check the canonical poll rules, then the destination's filter for its question and options.
 pub(crate) fn validate<'a>(
     req: PollReq,
     settings: Option<&Settings>,
     on: On<'a, Polls>,
 ) -> Result<PollSpec<'a>, ApiError> {
-    let PollReq {
-        question,
-        kind,
-        options,
-        anonymous,
-        show_results,
-        allow_change,
-        allow_add,
-        min_choices,
-        max_choices,
-        scale,
-        duration_seconds,
-    } = req;
-    let question = question.trim().to_string();
-    if question.is_empty() {
-        return Err(ApiError::invalid(
-            "The question cannot be empty",
-            "question",
-        ));
-    }
-    check_len(&question, QUESTION_MAX, "The question")?;
-    let options = match kind.written() {
-        true => {
-            if options.len() < OPTIONS_MIN || options.len() > OPTIONS_MAX {
-                return Err(ApiError::invalid("A poll needs 2 to 20 options", "options"));
-            }
-            let mut seen = HashSet::with_capacity(options.len());
-            let mut out = Vec::with_capacity(options.len());
-            for PollOptionReq { text, emoji } in options {
-                let text = option_text(&text)?;
-                if !seen.insert(text.to_lowercase()) {
-                    return Err(ApiError::invalid("Options must be different", "options"));
-                }
-                out.push((text, option_emoji(emoji)?));
-            }
-            out
-        }
-        false if !options.is_empty() => {
-            return Err(ApiError::invalid(
-                "This kind of poll has no options",
-                "options",
-            ));
-        }
-        false => match kind {
-            PollKind::YesNo => ["Yes", "No", "Abstain"]
-                .iter()
-                .map(|t| (t.to_string(), None))
-                .collect(),
-            _ => Vec::new(),
-        },
-    };
-    let n = options.len() as i64;
-    let (min_choices, max_choices) = match kind {
-        PollKind::Multiple => {
-            let min = min_choices.unwrap_or(1);
-            let max = max_choices.unwrap_or(n);
-            if min < 1 || min > n || max < min || max > n {
-                return Err(ApiError::invalid(
-                    "Invalid number of choices",
-                    "max_choices",
-                ));
-            }
-            (min, max)
-        }
-        _ => (1, 1),
-    };
-    let scale = match (kind, scale) {
-        (PollKind::Rating, None) => Some(5),
-        (PollKind::Rating, Some(s)) if s == 5 || s == 10 => Some(s),
-        (PollKind::Rating, Some(_)) => {
-            return Err(ApiError::invalid("The scale must be 5 or 10", "scale"));
-        }
-        (_, _) => None,
-    };
-    if allow_add && !kind.written() {
-        return Err(ApiError::invalid(
-            "Options cannot be added to this kind of poll",
-            "allow_add",
-        ));
-    }
-    if let Some(d) = duration_seconds
-        && !(DURATION_MIN..=DURATION_MAX).contains(&d)
-    {
-        return Err(ApiError::invalid(
-            "The deadline must be 1 minute to 30 days away",
-            "duration_seconds",
-        ));
-    }
+    let draft = req.validate().map_err(invalid_field)?;
     if let Some(settings) = settings {
-        settings.check_profanity(ProfanityTarget::Messages, &question)?;
-        for (text, _) in &options {
-            settings.check_profanity(ProfanityTarget::Messages, text)?;
+        settings.check_profanity(ProfanityTarget::Messages, &draft.question)?;
+        for option in &draft.options {
+            settings.check_profanity(ProfanityTarget::Messages, &option.text)?;
         }
     }
-    Ok(PollSpec {
-        _on: on,
-        kind,
-        question,
-        options,
-        anonymous,
-        show_results,
-        allow_change,
-        allow_add,
-        min_choices,
-        max_choices,
-        scale,
-        duration: duration_seconds,
-    })
+    Ok(PollSpec { _on: on, draft })
 }
 
 /// Stores the poll of the new message `id` (inside its transaction), sealed when the message's
@@ -470,20 +189,19 @@ pub(crate) async fn insert(
     created_at: i64,
     writer: Option<&Writer>,
 ) -> sqlx::Result<()> {
-    let PollSpec {
-        _on: _,
-        kind,
+    let polls::Prepared {
         question,
+        kind,
         options,
         anonymous,
-        show_results,
+        results,
         allow_change,
         allow_add,
-        min_choices,
-        max_choices,
+        min,
+        max,
         scale,
         duration,
-    } = spec;
+    } = &spec.draft;
     sqlx::query("INSERT INTO polls(message_id, kind, question, anonymous, results, allow_change, allow_add, min_choices, max_choices, scale, closes_at, created_at, body) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)")
         .bind(id)
         .bind(kind.as_str())
@@ -492,18 +210,19 @@ pub(crate) async fn insert(
             None => question.as_str(),
         })
         .bind(*anonymous as i64)
-        .bind(show_results.as_str())
+        .bind(results.as_str())
         .bind(*allow_change as i64)
         .bind(*allow_add as i64)
-        .bind(*min_choices)
-        .bind(*max_choices)
+        .bind(*min)
+        .bind(*max)
         .bind(*scale)
         .bind(duration.map(|d| created_at + d))
         .bind(created_at)
         .bind(writer.map(|w| w.text(POLLS, id, question)))
         .execute(&mut *conn)
         .await?;
-    for (position, (text, emoji)) in options.iter().enumerate() {
+    for (position, option) in options.iter().enumerate() {
+        let (text, emoji) = (&option.text, &option.emoji);
         insert_option(
             conn,
             id,
@@ -600,10 +319,14 @@ fn def_sql(tail: &str) -> String {
 
 fn row_def(r: &sqlx::any::AnyRow, opener: &Opener) -> Result<(i64, Def), ApiError> {
     let id: i64 = r.try_get(0)?;
+    let kind: String = r.try_get(1)?;
+    let results: String = r.try_get(4)?;
     Ok((
         id,
         Def {
-            kind: PollKind::parse(&r.try_get::<String, _>(1)?)?,
+            kind: PollKind::parse(&kind)
+                .ok_or_else(|| ApiError::internal(format!("invalid poll kind: {kind}")))?,
+
             question: opener.text(
                 POLLS,
                 id,
@@ -612,7 +335,9 @@ fn row_def(r: &sqlx::any::AnyRow, opener: &Opener) -> Result<(i64, Def), ApiErro
                 r.try_get(2)?,
             ),
             anonymous: r.try_get::<i64, _>(3)? != 0,
-            show_results: ShowResults::parse(&r.try_get::<String, _>(4)?)?,
+            show_results: ShowResults::parse(&results).ok_or_else(|| {
+                ApiError::internal(format!("invalid poll results setting: {results}"))
+            })?,
             allow_change: r.try_get::<i64, _>(5)? != 0,
             allow_add: r.try_get::<i64, _>(6)? != 0,
             min_choices: r.try_get(7)?,
@@ -632,11 +357,11 @@ impl Def {
 
     /// Everyone who can read the poll may see the counts.
     fn public(&self, t: i64) -> bool {
-        self.show_results == ShowResults::Always || self.closed(t)
+        polls::results_visible(self.show_results, self.closed(t), false)
     }
 
     fn shown_to(&self, t: i64, voted: bool) -> bool {
-        self.public(t) || (self.show_results == ShowResults::AfterVote && voted)
+        polls::results_visible(self.show_results, self.closed(t), voted)
     }
 }
 
@@ -720,10 +445,6 @@ async fn voter_keys(db: &Db, ids: &[i64]) -> Result<HashMap<i64, HashSet<String>
     Ok(out)
 }
 
-/// One stored vote: (option id, value) pairs, ordered by value then option id. For `rating`
-/// the option id is 0 and the value the score; for `ranked` the value is the rank.
-type Ballot = Vec<(i64, i64)>;
-
 async fn ballots(db: &Db, ids: &[i64]) -> Result<HashMap<i64, Vec<Ballot>>, ApiError> {
     let mut out: HashMap<i64, Vec<Ballot>> = HashMap::new();
     if ids.is_empty() {
@@ -751,9 +472,6 @@ async fn ballots(db: &Db, ids: &[i64]) -> Result<HashMap<i64, Vec<Ballot>>, ApiE
     Ok(out)
 }
 
-/// How many vote rows each (option id, value) pair has, per poll.
-type Groups = HashMap<(i64, i64), i64>;
-
 async fn groups(db: &Db, ids: &[i64]) -> Result<HashMap<i64, Groups>, ApiError> {
     let mut out: HashMap<i64, Groups> = HashMap::new();
     if ids.is_empty() {
@@ -769,82 +487,6 @@ async fn groups(db: &Db, ids: &[i64]) -> Result<HashMap<i64, Groups>, ApiError> 
             .insert((r.try_get(1)?, r.try_get(2)?), r.try_get(3)?);
     }
     Ok(out)
-}
-
-/// Counts of a `ranked` poll from its ballots.
-fn ranked_tally(options: &[PollOption], ballots: &[Ballot]) -> PollResults {
-    let ids: Vec<i64> = options.iter().map(|o| o.id).collect();
-    let mut first: HashMap<i64, i64> = HashMap::new();
-    for (o, _) in ballots.iter().filter_map(|b| b.first()) {
-        *first.entry(*o).or_default() += 1;
-    }
-    let counts = ids
-        .iter()
-        .map(|id| OptionCount {
-            option_id: *id,
-            count: first.get(id).copied().unwrap_or(0),
-        })
-        .collect();
-    let ranked: Vec<Vec<i64>> = ballots
-        .iter()
-        .map(|b| b.iter().map(|(o, _)| *o).collect())
-        .collect();
-    let (rounds, winner) = instant_runoff(&ids, &ranked);
-    PollResults {
-        counts,
-        rounds,
-        winner,
-        distribution: Vec::new(),
-        average: None,
-    }
-}
-
-/// Counts of the other kinds from how many rows each (option, value) pair has: one row per
-/// picked option for `single`, `multiple` and `yes_no`, one row (option 0, score) for `rating`.
-fn counted(def: &Def, options: &[PollOption], groups: &Groups) -> PollResults {
-    match def.kind {
-        PollKind::Rating => {
-            let scale = def.scale.unwrap_or(5).max(1);
-            let mut distribution = vec![0; scale as usize];
-            let mut sum = 0;
-            let mut n = 0;
-            for ((option, value), count) in groups {
-                if *option == 0 && (1..=scale).contains(value) {
-                    distribution[(*value - 1) as usize] += count;
-                    sum += value * count;
-                    n += count;
-                }
-            }
-            PollResults {
-                counts: Vec::new(),
-                rounds: Vec::new(),
-                winner: None,
-                distribution,
-                average: (n > 0).then(|| ((sum as f64 / n as f64) * 100.0).round() / 100.0),
-            }
-        }
-        PollKind::Single | PollKind::Multiple | PollKind::YesNo | PollKind::Ranked => {
-            let counts: Vec<OptionCount> = options
-                .iter()
-                .map(|o| OptionCount {
-                    option_id: o.id,
-                    count: groups
-                        .iter()
-                        .filter(|((option, _), _)| *option == o.id)
-                        .map(|(_, n)| *n)
-                        .sum(),
-                })
-                .collect();
-            let winner = leader(&counts);
-            PollResults {
-                counts,
-                rounds: Vec::new(),
-                winner,
-                distribution: Vec::new(),
-                average: None,
-            }
-        }
-    }
 }
 
 /// The counts of one poll at one `version`, shared by every read until the next change.
@@ -945,9 +587,17 @@ async fn tallies(
     for id in missing {
         let def = &defs[&id];
         let opts = options.get(&id).unwrap_or(&empty);
+        let option_ids: Vec<_> = opts.iter().map(|option| option.id).collect();
         let results = match def.kind {
-            PollKind::Ranked => ranked_tally(opts, &all.remove(&id).unwrap_or_default()),
-            _ => counted(def, opts, &grouped.remove(&id).unwrap_or_default()),
+            PollKind::Ranked => {
+                polls::ranked_tally(&option_ids, &all.remove(&id).unwrap_or_default())
+            }
+            kind => polls::counted(
+                kind,
+                def.scale,
+                &option_ids,
+                &grouped.remove(&id).unwrap_or_default(),
+            ),
         };
         let tally = Arc::new(Tally {
             voters: counts.get(&id).copied().unwrap_or(0),
@@ -1384,36 +1034,6 @@ fn closed_error() -> ApiError {
     ApiError::conflict(StatusCode::BAD_REQUEST, "This poll is closed")
 }
 
-/// The rows of a vote, checked against the poll.
-fn ballot_rows(def: &Def, option_ids: &[i64], req: VoteReq) -> Result<Ballot, ApiError> {
-    let VoteReq { options, value } = req;
-    let mut seen = HashSet::new();
-    if options
-        .iter()
-        .any(|o| !option_ids.contains(o) || !seen.insert(*o))
-    {
-        return Err(invalid_vote());
-    }
-    let n = options.len() as i64;
-    match (def.kind, value) {
-        (PollKind::Rating, Some(v))
-            if options.is_empty() && (1..=def.scale.unwrap_or(5)).contains(&v) =>
-        {
-            Ok(vec![(0, v)])
-        }
-        (PollKind::Single | PollKind::YesNo, None) if n == 1 => Ok(vec![(options[0], 1)]),
-        (PollKind::Multiple, None) if n >= def.min_choices && n <= def.max_choices => {
-            Ok(options.iter().map(|o| (*o, 1)).collect())
-        }
-        (PollKind::Ranked, None) if n >= 1 => Ok(options
-            .iter()
-            .enumerate()
-            .map(|(i, o)| (*o, i as i64 + 1))
-            .collect()),
-        (_, _) => Err(invalid_vote()),
-    }
-}
-
 async fn option_ids(conn: &mut sqlx::AnyConnection, id: i64) -> sqlx::Result<Vec<i64>> {
     sqlx::query("SELECT id FROM poll_options WHERE message_id = $1 ORDER BY position, id")
         .bind(id)
@@ -1483,7 +1103,16 @@ pub(crate) async fn vote(
         return Err(closed_error());
     }
     let ids = option_ids(&mut tx, id).await?;
-    let rows = ballot_rows(&def, &ids, req)?;
+    let rows = polls::check_ballot(
+        def.kind,
+        def.min_choices,
+        def.max_choices,
+        def.scale,
+        &ids,
+        &req.options,
+        req.value,
+    )
+    .ok_or_else(invalid_vote)?;
     let key = voter_key(db, def.anonymous, id, &user.username, user.created_at).await?;
     let before: Ballot = store::ballot(&mut tx, &right, &key).await?;
     let mut sorted = rows.clone();
@@ -2179,309 +1808,6 @@ mod tests {
 
     fn lunch() -> Value {
         json!({"question": " Lunch? ", "kind": "single", "options": [{"text": "Pizza", "emoji": "🍕"}, {"text": "Soup"}, {"text": "Tacos"}]})
-    }
-
-    #[test]
-    fn instant_runoff_transfers_and_breaks_ties_deterministically() {
-        let (rounds, winner) = instant_runoff(&[1, 2, 3], &[vec![1], vec![1, 2], vec![2]]);
-        assert_eq!(
-            (rounds.len(), winner),
-            (1, Some(1)),
-            "a first-round majority"
-        );
-        let ballots = vec![vec![1, 3], vec![1], vec![2], vec![2, 1], vec![3, 2]];
-        let (rounds, winner) = instant_runoff(&[1, 2, 3], &ballots);
-        let shape: Vec<(Vec<i64>, i64, Option<i64>)> = rounds
-            .iter()
-            .map(|r| {
-                (
-                    r.counts.iter().map(|c| c.count).collect(),
-                    r.exhausted,
-                    r.eliminated,
-                )
-            })
-            .collect();
-        assert_eq!(
-            shape,
-            vec![(vec![2, 2, 1], 0, Some(3)), (vec![2, 3], 0, None)],
-            "3 goes out and its ballot moves to 2"
-        );
-        assert_eq!(winner, Some(2));
-        let (rounds, winner) = instant_runoff(
-            &[1, 2, 3],
-            &[vec![1], vec![2], vec![3, 1], vec![1, 2], vec![2]],
-        );
-        assert_eq!(rounds[0].eliminated, Some(3));
-        assert_eq!(rounds[1].counts[0].count, 3);
-        assert_eq!(winner, Some(1));
-        let (rounds, winner) = instant_runoff(&[1, 2, 3, 4], &[vec![1], vec![2], vec![3], vec![4]]);
-        assert_eq!(
-            rounds.iter().map(|r| r.eliminated).collect::<Vec<_>>(),
-            vec![Some(4), Some(3), Some(2), None],
-            "an even tie eliminates the option listed last"
-        );
-        assert_eq!(winner, Some(1));
-        let ballots = vec![
-            vec![1, 2],
-            vec![1, 2],
-            vec![2, 3],
-            vec![2, 3],
-            vec![3],
-            vec![4, 3],
-            vec![4, 3],
-            vec![5, 1],
-        ];
-        let (rounds, winner) = instant_runoff(&[1, 2, 3, 4, 5], &ballots);
-        assert_eq!(
-            rounds[0].eliminated,
-            Some(5),
-            "5 had the fewest first choices"
-        );
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 2, 1, 2]
-        );
-        assert_eq!(rounds[1].eliminated, Some(3));
-        assert_eq!(
-            rounds[2].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 2, 2]
-        );
-        assert_eq!(rounds[2].exhausted, 1);
-        assert_eq!(
-            rounds[2].eliminated,
-            Some(4),
-            "2 and 4 tie now and in every earlier round: the later one goes"
-        );
-        assert_eq!(winner, Some(1));
-        let tie = instant_runoff(
-            &[1, 2, 3],
-            &[
-                vec![1],
-                vec![1],
-                vec![2],
-                vec![2, 3],
-                vec![3],
-                vec![3, 2],
-                vec![2],
-            ],
-        );
-        assert_eq!(
-            tie.0[0].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![2, 3, 2]
-        );
-        assert_eq!(
-            tie.0[0].eliminated,
-            Some(3),
-            "1 and 3 tie in round 1: the later one goes"
-        );
-        let (rounds, winner) = instant_runoff(
-            &[1, 2, 3],
-            &[vec![3, 2], vec![1], vec![1], vec![2], vec![2], vec![3]],
-        );
-        assert_eq!(rounds[0].eliminated, Some(3));
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![2, 3]
-        );
-        assert_eq!(winner, Some(2));
-        let (rounds, winner) = instant_runoff(&[1, 2], &[vec![1], vec![2], vec![1, 2], vec![2, 1]]);
-        assert_eq!(
-            rounds[0].eliminated,
-            Some(2),
-            "a two-way tie: the later option goes"
-        );
-        assert_eq!(winner, Some(1));
-        let (rounds, winner) = instant_runoff(
-            &[1, 2, 3],
-            &[vec![2], vec![3], vec![3], vec![1, 2], vec![2]],
-        );
-        assert_eq!(rounds[0].eliminated, Some(1));
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 2]
-        );
-        assert_eq!(winner, Some(2));
-        let (rounds, winner) = instant_runoff(&[1, 2, 3], &[vec![1], vec![2, 3], vec![3]]);
-        assert_eq!(
-            rounds[0].eliminated,
-            Some(3),
-            "all tie: the last listed goes"
-        );
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![1, 1]
-        );
-        assert_eq!(rounds[1].exhausted, 1, "a partial ballot runs out");
-        assert_eq!(
-            rounds[1].eliminated,
-            Some(2),
-            "still tied: round 1 had them equal too, so the later one goes"
-        );
-        assert_eq!(winner, Some(1));
-        assert_eq!(
-            instant_runoff(&[1, 2], &[]),
-            (
-                vec![RunoffRound {
-                    counts: vec![
-                        OptionCount {
-                            option_id: 1,
-                            count: 0
-                        },
-                        OptionCount {
-                            option_id: 2,
-                            count: 0
-                        }
-                    ],
-                    exhausted: 0,
-                    eliminated: None
-                }],
-                None
-            )
-        );
-    }
-
-    #[test]
-    fn earlier_rounds_break_ties_for_last_place() {
-        let ballots = vec![
-            vec![1],
-            vec![1],
-            vec![1],
-            vec![2],
-            vec![2],
-            vec![3],
-            vec![3],
-            vec![4],
-            vec![4, 2],
-            vec![5, 3],
-        ];
-        let (rounds, _) = instant_runoff(&[1, 2, 3, 4, 5], &ballots);
-        assert_eq!(rounds[0].eliminated, Some(5));
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 2, 3, 2]
-        );
-        assert_eq!(
-            rounds[1].eliminated,
-            Some(4),
-            "2 and 4 tie on 2; in round 1 they also tie, so the later one (4) goes"
-        );
-        assert_eq!(
-            rounds[2].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 3, 3]
-        );
-        assert_eq!(
-            rounds[2].eliminated,
-            Some(2),
-            "a three-way tie: round 2 had 2 behind 1 and 3, so 2 goes"
-        );
-        let ballots = vec![
-            vec![1],
-            vec![1],
-            vec![2],
-            vec![2],
-            vec![3],
-            vec![3],
-            vec![3, 2],
-            vec![4, 1],
-        ];
-        let (rounds, winner) = instant_runoff(&[1, 2, 3, 4], &ballots);
-        assert_eq!(rounds[0].eliminated, Some(4));
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 2, 3]
-        );
-        assert_eq!(rounds[1].eliminated, Some(2));
-        assert_eq!(
-            rounds[2].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 3]
-        );
-        assert_eq!(rounds[2].exhausted, 2);
-        assert_eq!(
-            rounds[2].eliminated,
-            Some(1),
-            "1 and 3 tie in rounds 3 and 2, but 1 had fewer in round 1"
-        );
-        assert_eq!(winner, Some(3));
-        let ballots = vec![
-            vec![1],
-            vec![1],
-            vec![2],
-            vec![2],
-            vec![2],
-            vec![3],
-            vec![3],
-            vec![3],
-            vec![4, 1],
-            vec![4, 1],
-            vec![1],
-        ];
-        let (rounds, _) = instant_runoff(&[1, 2, 3, 4], &ballots);
-        assert_eq!(rounds[0].eliminated, Some(4));
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![5, 3, 3]
-        );
-        assert_eq!(
-            rounds[1].eliminated,
-            Some(3),
-            "2 and 3 tie and tied before too: the later one goes"
-        );
-        let ballots = vec![
-            vec![2],
-            vec![2],
-            vec![2],
-            vec![3],
-            vec![3],
-            vec![1],
-            vec![1],
-            vec![1],
-            vec![1],
-            vec![4, 3],
-            vec![5, 2],
-        ];
-        let (rounds, _) = instant_runoff(&[1, 2, 3, 4, 5], &ballots);
-        assert_eq!(rounds[0].eliminated, Some(5));
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![4, 4, 2, 1]
-        );
-        assert_eq!(rounds[1].eliminated, Some(4));
-        assert_eq!(
-            rounds[2].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![4, 4, 3]
-        );
-        assert_eq!(rounds[2].eliminated, Some(3));
-        assert_eq!(
-            rounds[3].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![4, 4]
-        );
-        assert_eq!(rounds[3].eliminated, Some(2), "round 1 had 2 behind 1");
-        assert_eq!(
-            rounds[4].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![4]
-        );
-        let ballots = vec![
-            vec![1],
-            vec![1],
-            vec![1],
-            vec![2],
-            vec![2],
-            vec![3],
-            vec![3],
-            vec![2, 1],
-            vec![4, 3],
-        ];
-        let (rounds, _) = instant_runoff(&[1, 2, 3, 4], &ballots);
-        assert_eq!(rounds[0].eliminated, Some(4));
-        assert_eq!(
-            rounds[1].counts.iter().map(|c| c.count).collect::<Vec<_>>(),
-            vec![3, 3, 3]
-        );
-        assert_eq!(
-            rounds[1].eliminated,
-            Some(3),
-            "a three-way tie: round 1 had 3 behind 1 and 2 (2 against 3), so 3 goes"
-        );
     }
 
     #[tokio::test]
