@@ -61,6 +61,7 @@ const SWITCHES = [
   'dm_threads',
   'replies',
   'forwarding',
+  'following',
   'reactions',
   'pins',
   'polls',
@@ -122,6 +123,7 @@ describe('feature switches', () => {
       'asset_previews',
       'incoming_webhooks',
       'calls',
+      'following',
     ]
     for (const key of SWITCHES.filter(k => !kept.includes(k)))
       expect([key, s[key as keyof SiteSettings]]).toEqual([key, false])
