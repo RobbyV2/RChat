@@ -106,7 +106,7 @@ export function ConfigSection() {
 }
 
 function ConfigBody({ config }: { config: AdminConfig }) {
-  const push = useStore(s => s.instance?.features.web_push)
+  const push = useStore(s => s.instance?.features?.web_push)
   const apply = useApplyConfig()
   const [filter, setFilter] = useState<ConfigFilter>('all')
   const all = differing(config)

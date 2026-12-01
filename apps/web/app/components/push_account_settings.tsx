@@ -115,7 +115,7 @@ export function PushAccountSettings() {
   const prefs = useStore(s => s.notifyPrefs)
   const setKind = useStore(s => s.setNotifyKind)
   const setQuiet = useStore(s => s.setQuietHours)
-  const supported = useStore(s => !!s.me && s.instance?.features.web_push === true)
+  const supported = useStore(s => !!s.me && s.instance?.features?.web_push === true)
   const peerWakes = useStore(s => {
     const features = s.instance?.features
     return features && 'peer_wakes' in features ? features.peer_wakes === true : null

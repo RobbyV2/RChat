@@ -127,7 +127,7 @@ export function accountPushRules(acct: AccountSession): () => void {
   let cancel: (() => void) | undefined
   const eligible = () => {
     const s = acct.store.getState()
-    return s.token && s.instance?.features.web_push && !s.guest ? (s.me?.username ?? null) : null
+    return s.token && s.instance?.features?.web_push && !s.guest ? (s.me?.username ?? null) : null
   }
   const later = (ms: number) => {
     cancel?.()
