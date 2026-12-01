@@ -1,6 +1,7 @@
 // Pure pieces of the WebRTC "perfect negotiation" used by rtc.ts.
 
 import { randomHex } from './bytes'
+import { validSources, type MediaSources } from './media_watch'
 
 export interface SignalScope {
   channelId?: number | null
@@ -166,25 +167,18 @@ export class MediaChoices {
     return this.screen.allowed
   }
 
-  track(slot: Slot, track: MediaStreamTrack | null, legacy: boolean): MediaStreamTrack | null {
+  track(
+    slot: Slot,
+    track: MediaStreamTrack | null,
+    legacy: boolean,
+    watching = true
+  ): MediaStreamTrack | null {
     if (!track || slot === 'mic') return track
-    const allowed = this.receives(slot, legacy)
+    const allowed = watching && this.receives(slot, legacy)
     track.enabled = allowed
     return allowed ? track : null
   }
 }
-
-// What goes out on the camera and screen slots. A legacy peer (its cam messages have no screen) shows only the camera
-// slot. While the camera is off, it gets the screen there. It never gets the screen slot,
-// because it cannot show it.
-export const videoPlan = <T>(
-  cam: T | null,
-  screen: T | null,
-  legacy: boolean
-): { cam: T | null; screen: T | null } => ({
-  cam: cam ?? (legacy ? screen : null),
-  screen: legacy ? null : screen,
-})
 
 // Which transceiver (by index) carries each slot. A connection negotiated
 // with the full layout uses it by position; a legacy one (a single audio and
@@ -243,6 +237,28 @@ export class Serial {
     const next = this.tail.then(step)
     this.tail = next.catch(() => {})
     return next
+  }
+}
+
+// Detaching a capture must also stop its sender if the browser cannot replace
+// the track during a negotiation. Other participants keep their own connections.
+export async function setOutputTrack(
+  pc: RTCPeerConnection,
+  sender: RTCRtpSender,
+  track: MediaStreamTrack | null
+) {
+  if (sender.track === track) return
+  try {
+    await sender.replaceTrack(track)
+  } catch (error) {
+    if (track !== null) throw error
+    if (pc.signalingState === 'closed' || sender.track === null) return
+    try {
+      pc.removeTrack(sender)
+    } catch {
+      pc.close()
+      throw error
+    }
   }
 }
 
@@ -316,6 +332,7 @@ export interface MediaStatus {
   muted?: boolean
   cam?: boolean
   screen?: boolean
+  sources?: MediaSources
 }
 
 export function statusOf(payload: MediaStatus): MediaStatus | null {
@@ -323,6 +340,7 @@ export function statusOf(payload: MediaStatus): MediaStatus | null {
   if (payload.muted !== undefined) out.muted = payload.muted
   if (payload.cam !== undefined) out.cam = payload.cam
   if (payload.screen !== undefined) out.screen = payload.screen
+  if (validSources(payload.sources)) out.sources = payload.sources
   return Object.keys(out).length ? out : null
 }
 

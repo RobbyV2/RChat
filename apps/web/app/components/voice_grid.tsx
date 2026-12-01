@@ -40,7 +40,10 @@ import {
   VideoOff,
   Volume2,
   VolumeOff,
+  Play,
+  EyeOff,
 } from 'lucide-react'
+import type { WatchControl } from '../lib/media_watch'
 import { claimApp, type CallClaim, type CallPlace } from '../lib/client/calls'
 import { call as callFeature, type Call, type CallState } from '../lib/place/call'
 import { stage as stageFeature, type Stage as StageOf } from '../lib/place/stage'
@@ -224,6 +227,7 @@ interface TileData {
   tint: string
   screen: boolean
   shareId: string | null
+  watch?: WatchControl | null
   // A P2P contact (or this side of a P2P call): no instance profile to open.
   local?: boolean
   // In a P2P call, whether the tile is your own: people there go by their P2P identity.
@@ -303,6 +307,7 @@ export function Tile({
   const [volumeAnchor, setVolumeAnchor] = useState<Anchor | null>(null)
   const volumeButton = useRef<HTMLButtonElement>(null)
   const volumeLabel = screen ? 'Stream volume' : 'User volume'
+  const watch = tile.watch
   const showAt = playbackPlace
     ? (x: number, y: number) => setVolumeAnchor({ point: { x, y }, from: volumeButton.current })
     : null
@@ -344,7 +349,7 @@ export function Tile({
           <LiveBadge size={compact ? 'sm' : 'md'} />
         </span>
       )}
-      {!hasVideo && !screen && (
+      {!hasVideo && !screen && !watch && (
         <span className="relative flex rounded-full">
           {(pending || speaking) && (
             <span
@@ -379,6 +384,17 @@ export function Tile({
         tooltip={focused ? 'Back to grid' : 'Focus'}
         pressed={focused}
       />
+      {watch && !watch.watching && (
+        <Button
+          variant="tonal"
+          icon={Play}
+          label={screen ? labelWith`Watch ${name}'s screen` : labelWith`Watch ${name}'s camera`}
+          place="relative"
+          onClick={() => watch.set(true)}
+        >
+          {screen ? 'Watch stream' : 'Watch camera'}
+        </Button>
+      )}
       {(() => {
         const opens = !tile.local && !isGuestName(user.username)
         const chip = (
@@ -424,8 +440,22 @@ export function Tile({
           chip
         )
       })()}
-      {(playbackPlace || menu) && (
+      {(playbackPlace || menu || watch?.watching) && (
         <Row gap="2xs" place="absolute top-1.5 right-1.5">
+          {watch?.watching && (
+            <IconButton
+              icon={EyeOff}
+              label={
+                screen
+                  ? labelWith`Stop watching ${name}'s screen`
+                  : labelWith`Stop watching ${name}'s camera`
+              }
+              tooltip="Stop watching"
+              size={compact ? 'xs' : 'sm'}
+              tone="overlay"
+              onClick={() => watch.set(false)}
+            />
+          )}
           {playbackPlace && (
             <IconButton
               ref={volumeButton}
@@ -1035,12 +1065,13 @@ function Stage({
     if (!joined) return null
     const u = t.user.username
     const share = stage.share(u, u === self, silenced.includes(u) || unseen.includes(u))
-    if (!share.stream || share.id === null) return null
+    if (share.id === null || (!share.stream && !share.watch)) return null
     return {
       ...t,
       key: screenKey(u),
       stream: share.stream,
-      hasVideo: true,
+      hasVideo: share.stream !== null,
+      watch: share.watch,
       speaking: false,
       mirror: false,
       screen: true,
@@ -1078,7 +1109,7 @@ function Stage({
   }, [focus, focusRaw])
   const shares = useStable(
     tiles.flatMap((t): LiveShare[] =>
-      t.screen && t.shareId !== null
+      t.screen && t.shareId !== null && t.hasVideo
         ? [{ key: t.key, id: t.shareId, own: t.user.username === self }]
         : []
     )

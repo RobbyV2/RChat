@@ -1,5 +1,6 @@
 // Realtime shapes the client sends and keeps.
 import type { ThreadPings } from './api/gen'
+import type { MediaSources } from './media_watch'
 
 // Unseen pings of a scope: `pings` counts thread pings too; `pings_until` is the highest unseen
 // ping id outside threads.
@@ -24,6 +25,9 @@ export interface RtcPayload {
   cam?: boolean
   // A screen share goes out on its own slot; old clients ignore this.
   screen?: boolean
+  // Published captures and the captures this connection explicitly chose to receive.
+  sources?: MediaSources
+  watch?: MediaSources
   // Asks the impolite side for an ICE restart.
   restart?: boolean
   // The sender's session, and the session of ours it is meant for.

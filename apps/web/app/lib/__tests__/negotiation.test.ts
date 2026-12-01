@@ -1,3 +1,4 @@
+import { captureId, MediaWatch, validSources } from '../media_watch'
 import { describe, expect, test } from 'bun:test'
 import {
   CandidateQueue,
@@ -8,10 +9,10 @@ import {
   mayOffer,
   newSid,
   sameScope,
+  setOutputTrack,
   Serial,
   sidAction,
   slotLayout,
-  videoPlan,
 } from '../negotiation'
 
 describe('signal scope', () => {
@@ -296,16 +297,61 @@ describe('p2p slots', () => {
   })
 })
 
-describe('videoPlan', () => {
-  test('a current peer gets the camera and screen on their own slots', () => {
-    expect(videoPlan('cam', 'screen', false)).toEqual({ cam: 'cam', screen: 'screen' })
-    expect(videoPlan(null, 'screen', false)).toEqual({ cam: null, screen: 'screen' })
+describe('camera and screen subscriptions', () => {
+  test('a request belongs to the specific capture and viewer', () => {
+    const first = new MediaWatch()
+    const other = new MediaWatch()
+    const captures = { camera: captureId(), screen: captureId() }
+    first.accept({ camera: null, screen: captures.screen }, captures)
+    expect(first.sends('screen', captures.screen)).toBe(true)
+    expect(first.sends('camera', captures.camera)).toBe(false)
+    expect(other.sends('screen', captures.screen)).toBe(false)
+    expect(first.sends('screen', captureId())).toBe(false)
+    expect(validSources({ camera: null, screen: 'bad' })).toBe(false)
+    expect(validSources({ ...captures, extra: 'unknown' })).toBe(false)
   })
 
-  test('a legacy peer gets the screen once, on the camera slot while the camera is off', () => {
-    expect(videoPlan(null, 'screen', true)).toEqual({ cam: 'screen', screen: null })
-    expect(videoPlan('cam', 'screen', true)).toEqual({ cam: 'cam', screen: null })
-    expect(videoPlan('cam', null, true)).toEqual({ cam: 'cam', screen: null })
-    expect(videoPlan(null, null, true)).toEqual({ cam: null, screen: null })
+  test('a stale Watch button cannot open a replacement capture', () => {
+    const viewer = new MediaWatch()
+    viewer.offer(true, true)
+    const old = viewer.control('screen', () => {
+      throw Error('stale request')
+    })!
+    const change = viewer.control('screen', () => {})!
+    change.set(true)
+    expect(viewer.viewing('screen')).toBe(true)
+    expect(viewer.offer(true, false)).toEqual({ camera: null, screen: null })
+    viewer.offer(true, true)
+    old.set(true)
+    expect(viewer.viewing('screen')).toBe(false)
   })
+})
+
+test('withdrawing a track removes its sender when replacement fails', async () => {
+  let closed = false
+  let removed = false
+  const sender = {
+    track: {},
+    replaceTrack: async () => {
+      throw Error('negotiating')
+    },
+  } as unknown as RTCRtpSender
+  const pc = {
+    signalingState: 'stable',
+    removeTrack(which: RTCRtpSender) {
+      removed = which === sender
+    },
+    close() {
+      closed = true
+    },
+  } as unknown as RTCPeerConnection
+  await setOutputTrack(pc, sender, null)
+  expect([removed, closed]).toEqual([true, false])
+  pc.removeTrack = () => {
+    throw Error('sender unavailable')
+  }
+  expect(await setOutputTrack(pc, sender, null).catch((error: Error) => error.message)).toBe(
+    'negotiating'
+  )
+  expect(closed).toBe(true)
 })

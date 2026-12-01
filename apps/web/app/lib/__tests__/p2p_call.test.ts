@@ -1,4 +1,5 @@
 import { flush } from './helpers/test_clock'
+import type { MediaSources } from '../media_watch'
 import { createTestMedia } from './test_media'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
@@ -61,8 +62,14 @@ type Handler = (arg?: unknown) => void
 
 function control() {
   const on = new Map<string, Handler>()
-  const sent: { type: string; on: boolean; share: boolean; screen?: boolean; muted?: boolean }[] =
-    []
+  const sent: {
+    type: string
+    on: boolean
+    share: boolean
+    screen?: boolean
+    muted?: boolean
+    sources?: MediaSources
+  }[] = []
   return {
     open: true,
     sent,
@@ -179,6 +186,7 @@ describe('p2p screen share', () => {
     await m.toggleCamera()
     await m.toggleShare()
     conn.emit('data', { type: 'cam', on: true, screen: true })
+    conn.emit('data', { type: 'watch', watch: conn.sent.filter(s => s.sources).at(-1)?.sources })
     const first = x.cameraTrack
     const capture = x.screen
     m.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
@@ -205,6 +213,8 @@ describe('p2p screen share', () => {
     conn.emit('data', { type: 'cam', on: true, share: true })
     expect(m.remote?.getVideoTracks()).toHaveLength(0)
     conn.emit('data', { type: 'cam', on: true, screen: false })
+    expect(m.remote?.getVideoTracks()).toHaveLength(0)
+    m.watchControl('camera')?.set(true)
     expect(m.remote?.getVideoTracks()).toHaveLength(1)
     expect(m.remoteCamOn).toBe(true)
   })
@@ -244,72 +254,53 @@ describe('p2p screen share', () => {
     expect(m.shareOn).toBe(false)
   })
 
-  test('a share goes out on the screen slots and is announced apart from the camera', async () => {
+  test('a viewer chooses each capture and stopping a stream also drops its audio', async () => {
     const { m, x, conn, sending } = call()
+    await m.toggleCamera()
     await m.toggleShare()
+    const offer = conn.sent.at(-1)!
+    expect(offer).toMatchObject({ type: 'cam', on: true, screen: true, share: true, muted: false })
+    const offered = offer.sources!
+    expect(sending()).toEqual({ screenAudio: null, cam: null, screen: null })
+    conn.emit('data', { type: 'watch', watch: { ...offered, camera: null } })
     await settle()
-    expect(m.shareOn).toBe(true)
     expect(sending().screen).toBe(x.screen?.video ?? null)
     expect(sending().screenAudio).toBe(x.screen?.audio ?? null)
-    expect(sending().cam).toBe(x.placeholder)
-    expect(conn.sent.at(-1)).toEqual({
-      type: 'cam',
-      on: false,
-      share: true,
-      screen: true,
-      muted: false,
-    })
-    await m.toggleShare()
-    await settle()
-    expect(sending().screen).toBe(x.screenPlaceholder)
-    expect(sending().screenAudio).toBe(x.silence)
-  })
-
-  test('a peer whose cam message has no screen is legacy and gets the screen on the camera slot', async () => {
-    const { m, x, conn, sending } = call()
-    await m.toggleShare()
-    await settle()
-    conn.emit('data', { type: 'cam', on: false, share: false })
-    await settle()
-    expect(sending().cam).toBe(x.screen?.video ?? null)
-    expect(sending().screen).toBe(x.screenPlaceholder)
-    expect([conn.sent.at(-1)?.on, conn.sent.at(-1)?.share]).toEqual([true, true])
-    m.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
-    await settle()
-    expect(sending().cam).toBe(x.placeholder)
-    expect(conn.sent.at(-1)?.on).toBe(false)
-    m.setMediaChoices({ cameraAllowed: true, screenAllowed: true })
-    await settle()
-    expect(sending().cam).toBe(x.screen?.video ?? null)
-    await m.toggleCamera()
+    expect(sending().cam).toBeNull()
+    conn.emit('data', { type: 'watch', watch: { ...offered, screen: null } })
     await settle()
     expect(sending().cam).toBe(x.cameraTrack)
-    expect(sending().screen).toBe(x.screenPlaceholder)
-    await m.toggleCamera()
-    await settle()
-    expect(sending().cam).toBe(x.screen?.video ?? null)
+    expect(sending().screenAudio).toBeNull()
+    expect(sending().screen).toBeNull()
     await m.toggleShare()
+    await m.toggleShare()
+    conn.emit('data', { type: 'watch', watch: offered })
     await settle()
-    expect(sending().cam).toBe(x.placeholder)
-    expect([conn.sent.at(-1)?.on, conn.sent.at(-1)?.share]).toEqual([false, false])
+    expect(sending().screen).toBeNull()
+    expect(sending().screenAudio).toBeNull()
+    conn.emit('close')
+    await settle()
+    expect(sending().cam).toBeNull()
   })
 
-  test('a share started once the peer is known to be legacy goes on the camera slot', async () => {
-    const { m, x, conn, sending } = call()
-    conn.emit('data', { type: 'cam', on: false, share: false })
+  test('an older direct caller receives neither capture when it sends only its own media status', async () => {
+    const { m, conn, sending } = call()
     await m.toggleShare()
-    await settle()
-    expect(sending().cam).toBe(x.screen?.video ?? null)
-    expect(sending().screen).toBe(x.screenPlaceholder)
-    expect([conn.sent.at(-1)?.on, conn.sent.at(-1)?.share]).toEqual([true, true])
+    conn.emit('data', { type: 'cam', on: false, share: false })
+    expect(sending()).toEqual({ screenAudio: null, cam: null, screen: null })
+    m.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
+    m.setMediaChoices({ cameraAllowed: true, screenAllowed: true })
+    await m.toggleCamera()
+    expect(sending()).toEqual({ screenAudio: null, cam: null, screen: null })
+    expect(conn.sent.at(-1)).toMatchObject({ on: true, screen: true })
   })
 
   test('a current peer never gets the screen on the camera slot', async () => {
-    const { m, x, conn, sending } = call()
+    const { m, conn, sending } = call()
     conn.emit('data', { type: 'cam', on: false, share: false, screen: false })
     await m.toggleShare()
     await settle()
-    expect(sending().cam).toBe(x.placeholder)
+    expect(sending().cam).toBeNull()
     expect(m.remoteShareId).toBe(null)
     conn.emit('data', { type: 'cam', on: true, share: true, screen: true })
     expect(m.remoteCamOn).toBe(true)

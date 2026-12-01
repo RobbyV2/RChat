@@ -9,6 +9,7 @@ import { peerVoiceFull } from '../p2p/roles'
 import type { VoiceUser } from '../p2p/voice'
 import { asAccount } from '../people'
 import type { RtcManager } from '../rtc'
+import type { WatchControl } from '../media_watch'
 import { channelCan, hostedVoiceFull, userRefFor, voiceHushedIn, voiceMutedIn } from '../selectors'
 import { shownIn } from '../server_profile'
 import type { RChatState } from '../store_types'
@@ -24,6 +25,7 @@ import type { HostedDm, HostedServer, P2pDm, P2pRoom } from './place'
 export interface SeatMedia {
   stream: MediaStream | null
   hasVideo: boolean
+  watch?: WatchControl | null
   speaking: boolean
   mirror: boolean
   // What their own connection says of their mic, where it says anything.
@@ -33,6 +35,7 @@ export interface SeatMedia {
 export interface ShareMedia {
   stream: MediaStream | null
   id: string | null
+  watch?: WatchControl | null
 }
 
 // The line above a one-to-one call's stage.
@@ -134,9 +137,11 @@ const rtcSeat = (
   hidden: boolean
 ) => {
   const peer = joined ? mgr.peer(who) : undefined
+  const watch = peer?.camOn && !hidden ? mgr.watchControl(who, 'camera') : null
   return {
     stream: peer?.stream ?? null,
-    hasVideo: !hidden && (peer?.camOn ?? false),
+    hasVideo: watch?.watching ?? false,
+    watch,
     speaking: joined && mgr.isSpeaking(who) && !quiet,
     mirror: false,
     live: peer ? { muted: peer.muted } : null,
@@ -155,7 +160,12 @@ const rtcShare = (mgr: RtcManager, who: string, self: boolean, hidden: boolean):
   if (self) return { stream: mgr.screenStream, id: mgr.shareId }
   const peer = mgr.peer(who)
   const shown = !hidden && (peer?.screenOn ?? false)
-  return { stream: shown ? (peer?.screen ?? null) : null, id: peer?.shareId ?? null }
+  const watch = shown ? mgr.watchControl(who, 'screen') : null
+  return {
+    stream: watch?.watching ? (peer?.screen ?? null) : null,
+    id: shown ? (peer?.shareId ?? null) : null,
+    watch,
+  }
 }
 
 const p2pOwn = (p2p: P2pManager): SeatMedia => ({
@@ -329,9 +339,11 @@ const hostedCall = ({ account, dmId }: HostedDm): Stage => {
     seat: (who, quiet, hidden) => {
       const joined = state(false)().joined
       if (!direct()) return rtcSeat(rtc, joined, who, quiet, hidden)
+      const watch = joined && !hidden && p2p.remoteCamOn ? p2p.watchControl('camera') : null
       return {
         stream: joined ? p2p.remote : null,
-        hasVideo: joined && p2p.remoteCamOn,
+        hasVideo: watch?.watching ?? false,
+        watch,
         speaking: joined && p2p.remoteSpeaking,
         mirror: false,
         live: joined ? { muted: p2p.remoteMuted } : null,
@@ -339,9 +351,13 @@ const hostedCall = ({ account, dmId }: HostedDm): Stage => {
     },
     share: (who, self, hidden) => {
       if (!direct()) return rtcShare(rtc, who, self, hidden)
-      return self
-        ? { stream: p2p.screenView, id: p2p.shareId }
-        : { stream: p2p.remoteScreenOn ? p2p.remoteScreen : null, id: p2p.remoteShareId }
+      if (self) return { stream: p2p.screenView, id: p2p.shareId }
+      const watch = !hidden && p2p.remoteScreenOn ? p2p.watchControl('screen') : null
+      return {
+        stream: watch?.watching ? p2p.remoteScreen : null,
+        id: watch ? p2p.remoteShareId : null,
+        watch,
+      }
     },
     join: () => {},
   }

@@ -7,7 +7,6 @@ import {
   captureCamera,
   captureScreen,
   stopScreen,
-  nextShareId,
   SCREEN_BITRATE,
   SCREEN_FPS,
   syncStream,
@@ -26,12 +25,12 @@ import {
   RESTART_DEBOUNCE_MS,
   sameScope,
   Serial,
+  setOutputTrack,
   sidAction,
   SLOT_KIND,
   slotLayout,
   SLOTS,
   statusOf,
-  videoPlan,
   type MediaStatus,
   type MediaSelection,
   type RemoteSid,
@@ -39,6 +38,7 @@ import {
   type Slot,
 } from './negotiation'
 import type { RtcPayload, VoiceMsg } from './types'
+import { captureId, MediaWatch, validSources, type WatchSource } from './media_watch'
 import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
@@ -104,6 +104,7 @@ interface Peer {
   camOn: boolean
   screenOn: boolean
   shareId: string | null
+  watch: MediaWatch
   speaking: boolean
 }
 
@@ -148,6 +149,7 @@ export class RtcManager {
   private early = new Map<string, MediaStatus & { legacy: boolean }>()
   local: MediaStream | null = null
   videoTrack: MediaStreamTrack | null = null
+  private cameraId: string | null = null
   screen: ScreenCapture | null = null
   screenStream: MediaStream | null = null
   shareId: string | null = null
@@ -258,6 +260,7 @@ export class RtcManager {
     if (this.screen) stopScreen(this.screen)
     this.local = null
     this.videoTrack = null
+    this.cameraId = null
     this.screen = null
     this.screenStream = null
     this.shareId = null
@@ -287,12 +290,25 @@ export class RtcManager {
     return { stream, screen, muted, camOn, screenOn, shareId }
   }
 
+  watchControl(user: string, source: WatchSource) {
+    const peer = this.peers.get(user)
+    if (!peer || peer.remoteSid === undefined) return null
+    return peer.watch.control(source, watch => {
+      if (!this.current(user, peer)) return
+      this.hear(user, peer)
+      peer.send({ watch })
+      this.onChange()
+    })
+  }
+
   // Everything to play: each peer's mic and, while they share, the audio of
   // their screen.
   remoteStreams(): [string, MediaStream][] {
     return [...this.peers].flatMap(([user, p]): [string, MediaStream][] => [
       ...(p.stream ? [[user, p.stream] as [string, MediaStream]] : []),
-      ...(p.screen && p.screenOn ? [[`${user}:screen`, p.screen] as [string, MediaStream]] : []),
+      ...(p.screen && p.watch.viewing('screen')
+        ? [[`${user}:screen`, p.screen] as [string, MediaStream]]
+        : []),
     ])
   }
 
@@ -310,12 +326,6 @@ export class RtcManager {
   setMediaChoices({ cameraAllowed: camera, screenAllowed: screen }: MediaSelection) {
     if (!this.choices.set(camera, screen)) return
     if (!camera && this.videoTrack) void this.setVideo(null)
-    else if (this.screen && screen)
-      void this.each('rtc camera', async peer => {
-        if (peer.remoteSid !== null) return
-        await this.placeVideo(peer)
-        peer.send({ cam: this.camFor(peer) !== null })
-      })
     if (!screen && this.screen) void this.setScreen(null)
     for (const [user, peer] of this.peers) {
       this.status(peer, {})
@@ -362,14 +372,15 @@ export class RtcManager {
       this.local?.removeTrack(old)
     }
     this.videoTrack = track
+    this.cameraId = track ? captureId() : null
     if (track) {
       this.local?.addTrack(track)
       track.onended = () => {
         if (this.videoTrack === track) void this.setVideo(null)
       }
     }
-    await this.each('rtc camera', peer => this.placeVideo(peer))
-    for (const peer of this.peers.values()) peer.send({ cam: this.camFor(peer) !== null })
+    await this.each('rtc camera', peer => peer.steps.run(() => this.placeVideo(peer)))
+    for (const peer of this.peers.values()) peer.send(this.mediaStatus())
     this.onChange()
   }
 
@@ -386,40 +397,41 @@ export class RtcManager {
     if (old && old !== capture) stopScreen(old)
     this.screen = capture
     this.screenStream = capture ? new MediaStream([capture.video]) : null
-    this.shareId = capture ? nextShareId('r') : null
+    this.shareId = capture ? captureId() : null
     if (capture)
       capture.video.onended = () => {
         if (this.screen === capture) void this.setScreen(null)
       }
     this.onChange()
-    await this.each('rtc share', async peer => {
-      await this.placeScreen(peer)
-      if (peer.remoteSid === null) await this.placeVideo(peer)
-    })
-    for (const peer of this.peers.values())
-      peer.send({ cam: this.camFor(peer) !== null, screen: this.screen !== null })
+    await this.each('rtc share', peer => peer.steps.run(() => this.placeScreen(peer)))
+    for (const peer of this.peers.values()) peer.send(this.mediaStatus())
     this.onChange()
   }
 
   private async placeScreen(peer: Peer) {
-    for (const slot of ['screen', 'screenAudio'] as const) {
-      const t = peer.slots[slot]
-      const track = this.trackFor(slot, peer)
-      if (t && t.sender.track !== track) await t.sender.replaceTrack(track)
-    }
+    await Promise.all(
+      (['screen', 'screenAudio'] as const).map(async slot => {
+        const t = peer.slots[slot]
+        if (t) await setOutputTrack(peer.pc, t.sender, this.trackFor(slot, peer))
+      })
+    )
     const screen = peer.slots.screen
     if (screen?.sender.track) await tuneScreen(screen.sender)
   }
 
-  private camFor(peer: Peer): MediaStreamTrack | null {
-    return this.trackFor('cam', peer)
+  private mediaStatus() {
+    return {
+      cam: this.videoTrack !== null,
+      screen: this.screen !== null,
+      sources: { camera: this.cameraId, screen: this.shareId },
+    }
   }
 
   private async placeVideo(peer: Peer) {
-    const track = this.camFor(peer)
+    const track = this.trackFor('cam', peer)
     const slot = peer.slots.cam
     if (slot) {
-      if (slot.sender.track !== track) await slot.sender.replaceTrack(track)
+      await setOutputTrack(peer.pc, slot.sender, track)
       return
     }
     // A legacy peer negotiated without a camera slot: add one, which
@@ -429,14 +441,13 @@ export class RtcManager {
     peer.slots.cam = peer.pc.getTransceivers().find(t => t.sender === sender)
   }
 
-  // What a peer gets on each slot; see videoPlan for a legacy peer. A peer
-  // whose version isn't known yet (no signal from it so far) is taken as
-  // current, and moved over when its first signal says otherwise.
+  // The microphone follows the call. Each other track needs this viewer's
+  // request for this capture, including the audio belonging to a shared screen.
   private trackFor(slot: Slot, peer: Peer): MediaStreamTrack | null {
     if (slot === 'mic') return this.local?.getAudioTracks()[0] ?? null
-    if (slot === 'screenAudio') return this.screen?.audio ?? null
-    const plan = videoPlan(this.videoTrack, this.screen?.video ?? null, peer.remoteSid === null)
-    return slot === 'cam' && !this.choices.camera.allowed ? null : plan[slot]
+    if (slot === 'cam') return peer.watch.sends('camera', this.cameraId) ? this.videoTrack : null
+    if (!peer.watch.sends('screen', this.shareId)) return null
+    return (slot === 'screenAudio' ? this.screen?.audio : this.screen?.video) ?? null
   }
 
   private signal(to: string, payload: RtcPayload, target: RtcTarget) {
@@ -510,6 +521,7 @@ export class RtcManager {
       camOn: false,
       screenOn: false,
       shareId: null,
+      watch: new MediaWatch(),
       speaking: false,
     }
     peer.send = payload => {
@@ -565,8 +577,7 @@ export class RtcManager {
     if (this.muted || this.videoTrack || this.screen)
       peer.send({
         muted: this.muted,
-        cam: this.camFor(peer) !== null,
-        screen: this.screen !== null,
+        ...this.mediaStatus(),
       })
     return peer
   }
@@ -641,7 +652,8 @@ export class RtcManager {
       return this.choices.track(
         slot,
         i === undefined ? null : (all[i]?.receiver.track ?? null),
-        peer.remoteSid == null
+        peer.remoteSid == null,
+        slot === 'mic' || peer.watch.viewing(slot === 'cam' ? 'camera' : 'screen')
       )
     }
     const mic = pick('mic')
@@ -680,7 +692,7 @@ export class RtcManager {
         if (this.local && slot !== 'screenAudio') t.sender.setStreams?.(this.local)
       }
       const track = this.trackFor(slot, peer)
-      if (t.sender.track !== track) await t.sender.replaceTrack(track)
+      await setOutputTrack(pc, t.sender, track)
     }
     if (peer.slots.screen?.sender.track) await tuneScreen(peer.slots.screen.sender)
     await this.placeVideo(peer)
@@ -692,12 +704,13 @@ export class RtcManager {
       status
     )
     const screenOn = screen === true && this.choices.screen.allowed
-    if (screenOn && !peer.screenOn) peer.shareId = nextShareId('r')
-    if (!screenOn) peer.shareId = null
     if (status.muted !== undefined) peer.told = true
     peer.muted = muted ?? false
     peer.camOn = cam === true && this.choices.receives('cam', legacy)
     peer.screenOn = screenOn
+    const watch = peer.watch.offer(peer.camOn, screenOn, status.sources)
+    if (watch) peer.send({ watch })
+    peer.shareId = peer.watch.available.screen
   }
 
   // `scope` is the channel or call of the signal. Signals for other sessions (in flight across a
@@ -738,17 +751,24 @@ export class RtcManager {
     }
     const known = peer.remoteSid !== undefined
     peer.remoteSid = sid ?? null
-    if (!known && peer.remoteSid === null && this.screen) {
-      if (!this.videoTrack && this.choices.camera.allowed) peer.send({ cam: true })
-      const p = peer
-      void (async () => {
-        await this.placeScreen(p)
-        await this.placeVideo(p)
-      })().catch(this.failed(from, p, 'rtc legacy share'))
-    }
     if (status || !known) {
       this.status(peer, status ?? {})
+      this.hear(from, peer)
       this.onChange()
+    }
+    if (
+      sid !== undefined &&
+      rsid === this.sid &&
+      validSources(payload.watch) &&
+      peer.watch.accept(payload.watch, this.mediaStatus().sources)
+    ) {
+      const p = peer
+      await p.steps
+        .run(async () => {
+          if (!this.current(from, p)) return
+          await Promise.all([this.placeVideo(p), this.placeScreen(p)])
+        })
+        .catch(this.failed(from, p, 'rtc watch'))
     }
     if (restart && !peer.polite && time().now() - peer.offeredAt > this.restartDebounceMs)
       this.restart(from, peer)

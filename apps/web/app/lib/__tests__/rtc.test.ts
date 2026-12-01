@@ -479,8 +479,23 @@ describe('first negotiation', () => {
     expect(alice.peer('bob')?.camOn).toBe(false)
     expect(alice.peer('bob')?.screenOn).toBe(true)
     expect(bob.peer('alice')?.camOn).toBe(true)
-    const shown = (alice.peer('bob')?.stream as unknown as FakeStream).getTracks()
-    expect(shown.map(t => t.kind)).toEqual(['audio', 'video'])
+    expect(
+      alice
+        .peer('bob')
+        ?.stream?.getTracks()
+        .map(t => t.kind)
+    ).toEqual(['audio'])
+    expect(pcOf(alice, 'bob')?.transceivers[2].sender.track).toBe(null)
+    expect(pcOf(bob, 'alice')?.transceivers[3].sender.track).toBe(null)
+    alice.watchControl('bob', 'screen')?.set(true)
+    bob.watchControl('alice', 'camera')?.set(true)
+    await settle()
+    expect(
+      bob
+        .peer('alice')
+        ?.stream?.getTracks()
+        .map(t => t.kind)
+    ).toEqual(['audio', 'video'])
     expect(pcOf(bob, 'alice')?.transceivers[2].sender.track).toBe(null)
     expect(
       pcOf(bob, 'alice')?.transceivers[3].sender.track === (bob.screen?.video as unknown)
@@ -771,6 +786,9 @@ describe('screen share', () => {
     const { alice, bob } = await pair()
     await Promise.all([alice.camera(true), bob.camera(true), alice.share(true), bob.share(true)])
     await settle()
+    alice.watchControl('bob', 'camera')?.set(true)
+    alice.watchControl('bob', 'screen')?.set(true)
+    await settle()
     const cam = alice.videoTrack as unknown as FakeTrack
     const capture = alice.screen as unknown as { video: FakeTrack; audio: FakeTrack }
     alice.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
@@ -824,6 +842,11 @@ describe('screen share', () => {
     await alice.share(true)
     await settle()
     const pc = pcOf(alice, 'bob') as FakePC
+    expect([0, 2, 3].map(i => pc.transceivers[i].sender.track)).toEqual([null, null, null])
+    expect(bob.remoteStreams().map(([key]) => key)).toEqual(['alice'])
+    bob.watchControl('alice', 'camera')?.set(true)
+    bob.watchControl('alice', 'screen')?.set(true)
+    await settle()
     expect(pc.transceivers[0].sender.track === (alice.screen?.audio as unknown)).toBe(true)
     expect(pc.transceivers[2].sender.track === alice.videoTrack).toBe(true)
     expect(pc.transceivers[3].sender.track === (alice.screen?.video as unknown)).toBe(true)
@@ -861,7 +884,7 @@ describe('screen share', () => {
     expect(offersFrom('bob')).toHaveLength(1)
   })
 
-  test('someone joining while a share is on learns about it and gets the track', async () => {
+  test('someone joining an active share can watch it after joining', async () => {
     display(false)
     const { alice, bob } = await room()
     await bob.share(true)
@@ -869,12 +892,18 @@ describe('screen share', () => {
     bob.sync(['alice', 'bob'])
     await settle()
     expect(alice.peer('bob')?.screenOn).toBe(true)
+    expect(pcOf(bob, 'alice')?.transceivers[3].sender.track).toBeNull()
+    alice.watchControl('bob', 'screen')?.set(true)
+    await settle()
     expect(
       pcOf(bob, 'alice')?.transceivers[3].sender.track === (bob.screen?.video as unknown)
     ).toBe(true)
     await alice.share(true)
     await settle()
     expect(bob.peer('alice')?.screenOn).toBe(true)
+    expect(pcOf(alice, 'bob')?.transceivers[3].sender.track).toBeNull()
+    bob.watchControl('alice', 'screen')?.set(true)
+    await settle()
     expect(
       pcOf(alice, 'bob')?.transceivers[3].sender.track === (alice.screen?.video as unknown)
     ).toBe(true)
@@ -905,7 +934,7 @@ describe('screen share', () => {
     expect(alice.sharing).toBe(false)
   })
 
-  test('a legacy peer sees a share on the camera slot while the camera is off', async () => {
+  test('an older session receives voice and no captured video', async () => {
     display(false)
     const { alice, bob } = await room()
     tamper = w => {
@@ -920,28 +949,31 @@ describe('screen share', () => {
     const screen = () => pcOf(alice, 'bob')?.transceivers[3].sender.track
     await alice.share(true)
     await settle()
-    expect(cam() === (alice.screen?.video as unknown)).toBe(true)
+    expect(cam()).toBeNull()
     expect(screen()).toBe(null)
-    expect(bob.peer('alice')?.camOn).toBe(true)
+    expect(bob.peer('alice')?.camOn).toBe(false)
     alice.setMediaChoices({ cameraAllowed: false, screenAllowed: true })
     await settle()
     expect(cam()).toBe(null)
     expect(bob.peer('alice')?.camOn).toBe(false)
     alice.setMediaChoices({ cameraAllowed: true, screenAllowed: true })
     await settle()
-    expect(cam() === (alice.screen?.video as unknown)).toBe(true)
+    expect(cam()).toBeNull()
     await alice.camera(true)
     await settle()
-    expect(cam() === alice.videoTrack).toBe(true)
+    expect(cam()).toBeNull()
     expect(screen()).toBe(null)
     await alice.camera(false)
     await settle()
-    expect(cam() === (alice.screen?.video as unknown)).toBe(true)
-    expect(bob.peer('alice')?.camOn).toBe(true)
+    expect(cam()).toBeNull()
+    expect(bob.peer('alice')?.camOn).toBe(false)
     await alice.share(false)
     await settle()
     expect(cam()).toBe(null)
     expect(bob.peer('alice')?.camOn).toBe(false)
+    expect(pcOf(alice, 'bob')?.transceivers.map(t => t.sender.track?.id)).toContain(
+      alice.local?.getAudioTracks()[0]?.id
+    )
     expect(offersFrom('alice')).toHaveLength(0)
   })
 
@@ -964,7 +996,7 @@ describe('screen share', () => {
     expect(alice.peer('bob')?.muted).toBe(true)
   })
 
-  test('a peer that turns out legacy after the share started gets it on the camera slot', async () => {
+  test('a share offered before meeting two older peers stays off both connections', async () => {
     display(true)
     // alice is polite towards bob and impolite towards aaron.
     const { alice, bob } = await room()
@@ -985,9 +1017,9 @@ describe('screen share', () => {
       const slots = (pcOf(alice, name) as FakePC).transceivers
       const at = (kind: 'video', n: number) => slots.filter(t => t.kind === kind)[n]?.sender.track
       expect(connected(alice, name)).toBe(true)
-      expect(at('video', 0) === (alice.screen?.video as unknown)).toBe(true)
+      expect(at('video', 0) ?? null).toBe(null)
       expect(at('video', 1) ?? null).toBe(null)
-      expect(m.peer('alice')?.camOn).toBe(true)
+      expect(m.peer('alice')?.camOn).toBe(false)
     }
     expect(offersFrom('alice')).toHaveLength(1)
   })
@@ -1005,13 +1037,16 @@ describe('screen share', () => {
     }
     await alice.share(true)
     await settle()
+    bob.watchControl('alice', 'screen')?.set(true)
+    carol.watchControl('alice', 'screen')?.set(true)
+    await settle()
     expect(alice.sharing).toBe(true)
     expect(
       pcOf(alice, 'carol')?.transceivers[3].sender.track === (alice.screen?.video as unknown)
     ).toBe(true)
     expect(carol.peer('alice')?.screenOn).toBe(true)
     expect(bob.peer('alice')?.screenOn).toBe(true)
-    expect(errors.some(e => e[0] === 'rtc step' && e[1] === 'rtc_share')).toBe(true)
+    expect(errors.some(e => e[0] === 'rtc step' && e[1] === 'rtc_watch')).toBe(true)
   })
 
   test('one peer failing to take the camera does not keep it from the others', async () => {
@@ -1026,8 +1061,11 @@ describe('screen share', () => {
     }
     await alice.camera(true)
     await settle()
+    bob.watchControl('alice', 'camera')?.set(true)
+    carol.watchControl('alice', 'camera')?.set(true)
+    await settle()
     expect(pcOf(alice, 'carol')?.transceivers[2].sender.track === alice.videoTrack).toBe(true)
     expect(carol.peer('alice')?.camOn).toBe(true)
-    expect(errors.some(e => e[0] === 'rtc step' && e[1] === 'rtc_camera')).toBe(true)
+    expect(errors.some(e => e[0] === 'rtc step' && e[1] === 'rtc_watch')).toBe(true)
   })
 })

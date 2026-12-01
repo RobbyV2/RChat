@@ -198,7 +198,7 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
         `@dm-${dmId}`
       return [
         ...(p2p.remote ? [[peer, p2p.remote] as [string, MediaStream]] : []),
-        ...(p2p.remoteScreen && p2p.remoteScreenOn
+        ...(p2p.remoteScreen && p2p.watchingScreen
           ? [[`${peer}:screen`, p2p.remoteScreen] as [string, MediaStream]]
           : []),
       ]

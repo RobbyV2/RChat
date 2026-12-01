@@ -33,10 +33,6 @@ export function stopScreen(capture: ScreenCapture) {
   capture.audio?.stop()
 }
 
-let shares = 0
-// Tells one share from the next, so a stage focuses each new share once.
-export const nextShareId = (prefix: string) => `${prefix}${++shares}`
-
 // Keeps the stream object a peer is shown with and swaps its tracks, so the
 // media elements playing it carry on.
 export function syncStream(stream: MediaStream | null, tracks: (MediaStreamTrack | null)[]) {
