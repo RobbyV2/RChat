@@ -64,7 +64,6 @@ export const lru = <V>(max: number) => {
 }
 
 let matcher: { text: Matcher; file: Matcher } | null = null
-let active = false
 let loading: Promise<boolean> | null = null
 const cache = lru<string>(CACHE_MAX)
 const fileCache = lru<string>(CACHE_MAX)
@@ -72,7 +71,7 @@ const fileCache = lru<string>(CACHE_MAX)
 const stars = (text: string) => text.split('*').length - 1
 
 const masked = (text: string, mask: Matcher | undefined, seen: typeof cache) => {
-  if (!active || mask === undefined || text.trim() === '') return text
+  if (mask === undefined || text.trim() === '') return text
   const hit = seen.get(text)
   if (hit !== undefined) return hit
   const out = mask(text)
@@ -82,13 +81,17 @@ const masked = (text: string, mask: Matcher | undefined, seen: typeof cache) => 
   return kept
 }
 
-// Masks profanity in text you are about to show, when the filter is on and loaded.
+// Applies the shared matcher to text or filenames once it has loaded.
 export const maskProfanity = (text: string): string => masked(text, matcher?.text, cache)
 
 // `maskProfanity` for the name of a file.
 export const maskFileName = (name: string): string => masked(name, matcher?.file, fileCache)
 
 export const showText = (text: string) => text
+
+// Each account decides what it shows. Its own text is always shown as written.
+export const maskOf = (s: { profanityReady: boolean }, own = false, file = false) =>
+  s.profanityReady && !own ? (file ? maskFileName : maskProfanity) : showText
 
 // Code fences (closed or cut off) and inline code, as markdown reads them in plain previews.
 const CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]+`)/
@@ -108,12 +111,9 @@ export const wasmMatcher = async (): Promise<Matchers> => {
   return { text: mod.mask_profanity, file: mod.mask_file_name }
 }
 
-// Turns masking on or off. Resolves true once masking works, false when off, when the page
-// can't run WebAssembly (nothing is loaded then) or when the matcher couldn't load (a later call
-// tries again).
+// Resolves whether this account can use the matcher. Enabled accounts share the load and cache.
 export const setMasking = (on: boolean, load: () => Promise<Matchers> = wasmMatcher) => {
-  active = on && capabilities().wasm
-  if (!active) return Promise.resolve(false)
+  if (!on || !capabilities().wasm) return Promise.resolve(false)
   if (matcher !== null) return Promise.resolve(true)
   if (loading === null) {
     // A load that `resetMasking` overtook installs nothing.
@@ -130,7 +130,7 @@ export const setMasking = (on: boolean, load: () => Promise<Matchers> = wasmMatc
     )
     loading = started
   }
-  return loading.then(ok => ok && active)
+  return loading
 }
 
 const NO_WASM = unavailable("The filter needs WebAssembly, which this browser can't run here.")
@@ -148,7 +148,6 @@ export const filterSwitch = (wasm: boolean, on: boolean, failed: boolean) =>
 
 export const resetMasking = () => {
   matcher = null
-  active = false
   loading = null
   cache.clear()
   fileCache.clear()

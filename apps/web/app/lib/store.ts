@@ -11,7 +11,7 @@ import { forgetPlaceLocations } from './place_locations'
 import { NO_PINGS } from './pings'
 import { NO_GROUP_PINGS } from './group_pings'
 import { EMPTY_NOTIFY } from './notify'
-import { maskFileName, maskProfanity, showText } from './profanity'
+import { maskOf } from './profanity'
 import { EMPTY_PREFS } from './emoji'
 import { DEFAULT_ROUTE } from './call_choice'
 import { emptyLayout } from './nav_layout'
@@ -777,10 +777,6 @@ export const eventTables = () => client.shown().store.eventTables()
 export const tapWs = (tap: (ev: WsEvent) => void) => client.shown().store.tapWs(tap)
 export const resetSessionCaches = () => client.shown().store.resetSessionCaches()
 
-// What every display path masks names and text with: the personal profanity filter once it is
-// on and loaded, else the text as it is. Your own text (`own`) is never masked for you. `file`:
-// the text is the name of a file.
-export const maskOf = (s: RChatState, own = false, file = false) =>
-  s.profanityReady && !own ? (file ? maskFileName : maskProfanity) : showText
+export { maskOf }
 
 export const useMask = (own = false, file = false) => useStore(s => maskOf(s, own, file))

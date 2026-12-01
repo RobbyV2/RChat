@@ -131,8 +131,9 @@ describe('loading and caching', () => {
     expect(maskProfanity('fuck')).toBe('****')
     expect(maskProfanity('fuck')).toBe('****')
     expect(calls).toEqual(['fuck'])
-    await setMasking(false, loader)
-    expect(maskProfanity('fuck')).toBe('fuck')
+    const profanityReady = await setMasking(false, loader)
+    expect(maskOf({ profanityReady })('fuck')).toBe('fuck')
+    expect(maskOf({ profanityReady: true })('fuck')).toBe('****')
   })
 
   test('a failed load masks nothing and the next turn on tries again', async () => {
@@ -140,6 +141,16 @@ describe('loading and caching', () => {
     expect(maskProfanity('fuck')).toBe('fuck')
     expect(await setMasking(true, counted().load)).toBe(true)
     expect(maskProfanity('fuck')).toBe('****')
+  })
+
+  test('an account turning the filter off while another is loading keeps their choices separate', async () => {
+    const shared = Promise.withResolvers<Matcher>()
+    const loading = setMasking(true, () => shared.promise)
+    const plain = await setMasking(false)
+    shared.resolve(text => text.replace('bad', '***'))
+    const filtered = await loading
+    expect(maskOf({ profanityReady: filtered })('bad')).toBe('***')
+    expect(maskOf({ profanityReady: plain })('bad')).toBe('bad')
   })
 
   test('a load running when masking starts over installs nothing', async () => {
@@ -286,7 +297,6 @@ describe('in messages', () => {
 
   test('turning it on masks what you see and never the message', async () => {
     await setMasking(true, counted().load)
-    await setMasking(false)
     expect(render()).toContain('hey, shit')
     useStore.getState().setProfanityOn(true)
     expect(storage.get('rchat_profanity:alice')).toBe('{"v":1,"on":true}')
@@ -300,7 +310,6 @@ describe('in messages', () => {
     useStore.getState().setProfanityOn(false)
     expect(useStore.getState().profanityReady).toBe(false)
     expect(maskOf(useStore.getState())('hey, shit')).toBe('hey, shit')
-    expect(maskProfanity('hey, shit')).toBe('hey, shit')
     expect(storage.get('rchat_profanity:alice')).toBe('{"v":1,"on":false}')
   })
 

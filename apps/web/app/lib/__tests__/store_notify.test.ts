@@ -1,5 +1,5 @@
 import { recordedWarnings } from './helpers/logs'
-import { testClock, type ManualTime } from './helpers/test_clock'
+import { flush, testClock, type ManualTime } from './helpers/test_clock'
 import { client } from '../client/client'
 import type { AccountSession } from '../client/session'
 import { testAccount } from './test_account'
@@ -19,7 +19,7 @@ import {
 } from '../store'
 import { EMPTY_NOTIFY, muteEnd, notifyValue, setLevel, setMute } from '../notify'
 import { setNotifier } from '../platform'
-import { resetMasking, setMasking } from '../profanity'
+import { profanitySetting } from '../profanity'
 import { webNotifier } from '../platform/web_notifications'
 import { home, pinEmptyBook } from './home_instance'
 import { fakeNotifier } from './fake_notifier'
@@ -909,20 +909,51 @@ describe('desktop notifications', () => {
     expect(fake.shown.map(n => n.body)).toEqual(['Attachment', 'plot12.png'])
   })
 
-  test('the name of a file without text is masked as a file name', async () => {
-    const readings = {
-      text: (t: string) => t.replace(/plot/g, '****'),
-      file: (t: string) => t.replace(/png/g, '***'),
+  test('each receiving account masks notification titles, text and filenames with its own setting', async () => {
+    const first = testAccount('bob', 'https://notice-a.test')
+    const second = testAccount('bob', 'https://notice-b.test')
+    const accounts = [first, second]
+    const shown = client.shown
+    const deliver = (account: AccountSession, id: number, filename: string | null) => {
+      const ev = inDm(id, filename === null ? 'test.js' : '')
+      if (ev.type === 'message') {
+        ev.message.author = user('alice', { display_name: 'shit' })
+        if (filename !== null) ev.message.media = media({ filename })
+      }
+      account.store.getState().applyWsEvent(ev)
+      expect(account.store.getState().notices.at(-1)?.file).toBe(filename !== null)
     }
-    await setMasking(true, () => Promise.resolve(readings))
-    const ev = inDm(11, '')
-    if (ev.type === 'message') ev.message.media = media({ filename: 'plot.png' })
-    dispatch(ev)
-    expect(st().notices.at(-1)?.file).toBe(true)
-    dispatch(inDm(12, 'plot.png'))
-    expect(st().notices.at(-1)?.file).toBe(false)
-    expect(fake.shown.map(n => n.body)).toEqual(['plot.***', '****.png'])
-    resetMasking()
+    try {
+      client.shown = () => first
+      for (const account of accounts) {
+        account.store.setState({ notifyPrefs: { ...EMPTY_NOTIFY, desktop: true } })
+        account.deliveryLock.start(account.conn.origin, 'bob')
+      }
+      for (const [round, filtered] of accounts.entries()) {
+        for (const account of accounts)
+          account.store.getState().setProfanityOn(account === filtered)
+        await flush()
+        const id = 10 * (round + 1)
+        for (const account of accounts) {
+          expect(account.store.getState().profanityReady).toBe(account === filtered)
+          deliver(account, id, 'test.js')
+          deliver(account, id + 1, null)
+          deliver(account, id + 2, 'shit.txt')
+          const notices = fake.shown.slice(-3)
+          expect(notices.map(n => n.tag)).toEqual(Array(3).fill(accountNoticeTag(account, 'd4')))
+          expect(notices.map(n => n.body)).toEqual([
+            'test.js',
+            account === filtered ? '****.**' : 'test.js',
+            account === filtered ? '****.txt' : 'shit.txt',
+          ])
+          for (const notice of notices)
+            expect(notice.title).toContain(account === filtered ? '****' : 'shit')
+        }
+      }
+    } finally {
+      client.shown = shown
+      for (const account of accounts) profanitySetting.clear(account.conn, 'bob')
+    }
   })
 
   test('none while the tab has focus, without permission, or switched off', () => {

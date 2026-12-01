@@ -55,13 +55,7 @@ import {
   notifySetting,
 } from '../notify'
 import { notifications } from '../platform'
-import {
-  maskFileName,
-  maskOutsideCode,
-  maskProfanity,
-  setMasking,
-  profanitySetting,
-} from '../profanity'
+import { maskOf, maskOutsideCode, setMasking, profanitySetting } from '../profanity'
 import { dmView, serverNames } from '../selectors'
 import { type ShowSpoilers, spoilersSetting } from '../spoilers'
 import type { RChatState } from '../store_types'
@@ -416,12 +410,14 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
       username,
       acct.lifetime.inSession(() => {
         const system = notifications()
-        if (!get().notifyPrefs.desktop || system.permission() !== 'granted') return
+        const state = get()
+        if (!state.notifyPrefs.desktop || system.permission() !== 'granted') return
         if (document.visibilityState === 'visible' && document.hasFocus()) return
-        const { title, body } = desktopText(notice, get().streamer)
+        const { title, body } = desktopText(notice, state.streamer)
+        const mask = maskOf(state)
         const recipient = resolveNoticeActor(client.book.getState(), acct, notice.key)
         let label = ''
-        if (!get().streamer && !('recipient' in notice && notice.recipient)) {
+        if (!state.streamer && !('recipient' in notice && notice.recipient)) {
           if (recipient) {
             const { row, name } = recipient
             label = row.local
@@ -432,8 +428,8 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
           }
         }
         system.show({
-          title: maskProfanity(label ? label + ' · ' + title : title),
-          body: notice.file ? maskFileName(body) : maskOutsideCode(body, maskProfanity),
+          title: mask(label ? label + ' · ' + title : title),
+          body: notice.file ? maskOf(state, false, true)(body) : maskOutsideCode(body, mask),
           tag: accountNoticeTag(acct, notice.key),
           renotify: true,
           onClick: acct.lifetime.inSession(() => {
