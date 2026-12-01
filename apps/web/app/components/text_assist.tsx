@@ -1,7 +1,7 @@
 'use client'
 
 import { Name } from './name'
-import { handleName, personCalled } from '../lib/names'
+import { handleName, personCalled, serverCalled } from '../lib/names'
 import { shownUser } from '../lib/people'
 import {
   useCallback,
@@ -16,7 +16,10 @@ import {
 } from 'react'
 import { useStore } from '../lib/store'
 import type { UserRef } from '../lib/types'
-import { MENTION_QUERY, mentionText } from '../lib/mention_suggest'
+import { MENTION_QUERY, SUGGEST_DEBOUNCE, mentionText } from '../lib/mention_suggest'
+import { CircleAlert, Hash, Volume2 } from 'lucide-react'
+import { Masked } from './ui'
+import type { ChannelOption } from '../lib/place/channel_links'
 import { findTrigger, spliceText } from '../lib/autocomplete'
 import {
   boostFor,
@@ -45,9 +48,8 @@ type Suggestion =
   | { kind: 'user'; user: UserRef }
   | { kind: 'group'; key: string; label: string; color: string | null; hint: string }
 
-// `:shortcode`, `@mention` and `<t:` timestamp autocomplete for a message box, and auto-grow up
-// to `maxHeight`. `listKey` is the message list of the box. `getText` reads the text when the
-// user accepts an item.
+// Autocomplete and auto-grow for a message box. `listKey` identifies its message list.
+// `getText` reads the draft when the user accepts an item.
 export function useTextAssist({
   listKey,
   text,
@@ -74,6 +76,7 @@ export function useTextAssist({
   const acId = useId()
   const peopleId = useId()
   const stampId = useId()
+  const channelId = useId()
 
   useLayoutEffect(() => {
     const el = inputRef.current
@@ -95,7 +98,39 @@ export function useTextAssist({
     caret !== null && !paused && !trigger && !stampTrigger
       ? findTrigger(text, caret, '@', 0, MENTION_QUERY)
       : null
+  const hash =
+    caret !== null && !paused ? findTrigger(text, caret, '#', 0, /[\p{L}\p{N}_.+-]/u) : null
   const chat = useChat()
+  const lookup = useLive(chat.channels)
+  const query = hash?.query ?? null
+  const channelRequest = useMemo(() => ({ lookup, query }), [lookup, query])
+  const [answer, setAnswer] = useState<{
+    request: typeof channelRequest
+    items: ChannelOption[]
+    failed?: true
+  } | null>(null)
+  useEffect(() => {
+    const { lookup, query } = channelRequest
+    if (query === null) return
+    const request = new AbortController()
+    const stop = time().after(SUGGEST_DEBOUNCE, () => {
+      void lookup(query, request.signal).then(
+        items => {
+          if (!request.signal.aborted) setAnswer({ request: channelRequest, items })
+        },
+        () => {
+          if (!request.signal.aborted)
+            setAnswer({ request: channelRequest, items: [], failed: true })
+        }
+      )
+    })
+    return () => {
+      stop()
+      request.abort()
+    }
+  }, [channelRequest])
+  const answerHere = answer?.request === channelRequest ? answer : null
+  const channelItems = useCallback(() => answerHere?.items ?? [], [answerHere])
   const mentions = useMemo(
     () => chat.people(listKey?.[0] === 't' ? 'thread' : 'main'),
     [chat, listKey]
@@ -172,8 +207,27 @@ export function useTextAssist({
       inputRef.current?.focus()
     },
   })
-  const popup = stamps.open ? stamps : people.open ? people : ac
-  const popupId = stamps.open ? stampId : people.open ? peopleId : acId
+  const channels = useAutocomplete<ChannelOption>({
+    scope: hash ? listKey + '#' + hash.start : null,
+    query: query ?? '',
+    search: channelItems,
+    onAccept: item => {
+      if (!hash || chat.channels.get() !== lookup) return
+      const cur = getText()
+      if (cur.slice(hash.start, hash.end) !== '#' + hash.query) return
+      const insert = item.href + (/\s/.test(cur[hash.end] ?? '') ? '' : ' ')
+      placeCaret.current = hash.start + insert.length
+      setText(spliceText(cur, hash.start, hash.end, insert))
+      inputRef.current?.focus()
+    },
+  })
+  const [popup, popupId] = stamps.open
+    ? [stamps, stampId]
+    : people.open
+      ? [people, peopleId]
+      : channels.open
+        ? [channels, channelId]
+        : [ac, acId]
 
   const onType = (value: string, at: number | null) => {
     if (emoji && at !== null && value[at - 1] === ':' && value.length === text.length + 1) {
@@ -212,6 +266,29 @@ export function useTextAssist({
               {withTone(m.emoji, prefs.tone)}
             </span>
             <span className="min-w-0 truncate">:{m.code}:</span>
+          </>
+        )}
+      />
+      <AutocompletePopup
+        id={channelId}
+        title="Channels"
+        ac={channels}
+        below={below}
+        note={answerHere?.failed ? 'Could not load channels.' : undefined}
+        keyOf={item => item.href}
+        render={item => (
+          <>
+            {item.voice ? <Volume2 size={16} aria-hidden /> : <Hash size={16} aria-hidden />}
+            <span className="min-w-0 truncate font-medium">
+              <Masked text={item.name} own={item.own} />
+            </span>
+            {item.sensitive && <CircleAlert size={14} aria-label="Sensitive channel" />}
+            {item.server && (
+              <Name
+                of={serverCalled(item.server, item.own)}
+                look="min-w-0 truncate text-xs opacity-70"
+              />
+            )}
           </>
         )}
       />
@@ -296,7 +373,6 @@ export function useTextAssist({
       'aria-controls': popup.open ? popupId : undefined,
       'aria-activedescendant': popup.open ? `${popupId}-${popup.active}` : undefined,
     },
-    popupKey: (e: KeyboardEvent<HTMLTextAreaElement>) =>
-      stamps.onKeyDown(e) || ac.onKeyDown(e) || people.onKeyDown(e),
+    popupKey: (e: KeyboardEvent<HTMLTextAreaElement>) => popup.onKeyDown(e),
   }
 }

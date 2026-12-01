@@ -5,6 +5,7 @@ import { emojiBase } from '../reactions'
 import { knownMentions, userRefFor } from '../selectors'
 import type { Message, UserRef } from '../types'
 import { defineFeature } from './feature'
+import { hostedChannelLinks, peerChannelLinks, type FindChannels } from './channel_links'
 import { derived, fromStore, type Live } from './live'
 import { heldPeople, hostedPeople, type MentionPeople } from './mention_people'
 import type { ListKind, P2pDm, P2pRoom } from './place'
@@ -36,6 +37,7 @@ export interface Chat {
   mention: (username: string) => Live<Mentioned>
   // Who a mention typed in `list` of the place can name.
   people: (list: ListKind) => MentionPeople
+  channels: Live<FindChannels>
   // Whether messages here load what they show (images, grammars) from the instance by
   // themselves.
   fetches: boolean
@@ -75,6 +77,7 @@ const hosted = (
         },
         sameMention
       ),
+    channels: hostedChannelLinks(account, server),
     people: list => (people[list] ??= hostedPeople(account, where, list)),
     fetches: true,
   }
@@ -141,6 +144,7 @@ const peer = (place: P2pRoom | P2pDm) => {
         ...(shown.initial ? { initial: read(shown.initial) } : {}),
       }
     },
+    channels: peerChannelLinks(app, place.kind === 'p2pRoom' ? place.room : null),
     people: () => people,
     fetches: false,
   }

@@ -318,6 +318,56 @@ pub(crate) async fn place_locations(
     Ok(Json(places))
 }
 
+/// A channel name typed after a hash in the composer.
+#[derive(Deserialize, ToSchema)]
+pub struct ChannelLinkQuery {
+    /// Part of the channel or server name; an empty string shows the first channels.
+    pub query: String,
+    /// The current hosted server, shown first when accessible.
+    pub current: Option<String>,
+    /// Servers visited by a guest. Members search all their joined servers.
+    #[serde(default)]
+    pub servers: Vec<String>,
+}
+
+/// One visible channel whose ordinary link can be inserted into a message.
+#[derive(Serialize, ToSchema)]
+pub struct ChannelLink {
+    /// Canonical server name used in the channel URL.
+    pub server: String,
+    /// Display name of the server, used to distinguish channels with the same name.
+    pub server_name: String,
+    /// Id of the destination channel in this site.
+    pub channel_id: i64,
+    /// Display name of the channel.
+    pub name: String,
+    /// Channel type, such as `text` or `voice`.
+    pub kind: String,
+    /// Whether opening the channel requires the viewer's sensitive-content choice.
+    pub sensitive: bool,
+    /// The querying account owns this server.
+    pub own: bool,
+}
+
+/// Suggest channel links
+///
+/// Returns up to ten channels this reader can link, with the current server first. Site staff
+/// use their ordinary membership. Guests search only their listed, readable servers.
+#[utoipa::path(post, path = "/api/v1/places/channels", tag = "Channels", operation_id = "suggest_channel_links", request_body = ChannelLinkQuery, responses((status = 200, description = "Visible channels in display order", body = Vec<ChannelLink>), (status = 400, description = "Invalid query", body = ApiErrorBody), (status = 401, description = "Guest access is disabled", body = ApiErrorBody), (status = 429, description = "Too many requests", body = ApiErrorBody)), security((), ("bearer" = [])))]
+pub(crate) async fn suggest_channel_links(
+    State(state): State<AppState>,
+    MaybeAuthed(viewer): MaybeAuthed,
+    headers: HeaderMap,
+    Json(query): Json<ChannelLinkQuery>,
+) -> Result<Json<Vec<ChannelLink>>, ApiError> {
+    let db = state.read();
+    require_guest_ok(&db, viewer.as_ref()).await?;
+    let proof = Proof::headers(&headers, &state.limits);
+    Ok(Json(
+        super::messages::channel_links(&db, viewer.as_ref(), &proof, query).await?,
+    ))
+}
+
 /// Locate a readable channel
 ///
 /// Returns the channel's own name and its server's name and picture. Missing channels and channels

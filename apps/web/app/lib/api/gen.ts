@@ -371,6 +371,22 @@ export interface ChannelLayout {
   version: number
 }
 
+export interface ChannelLink {
+  channel_id: number
+  kind: string
+  name: string
+  own: boolean
+  sensitive: boolean
+  server: string
+  server_name: string
+}
+
+export interface ChannelLinkQuery {
+  current?: string | null
+  query: string
+  servers?: string[]
+}
+
 export interface ChannelPatch {
   name?: string | null
   restrict_send?: boolean | null
@@ -3372,6 +3388,8 @@ export interface Decoded {
   Channel: Channel
   ChannelKind: ChannelKind
   ChannelLayout: ChannelLayout
+  ChannelLink: ChannelLink
+  ChannelLinkQuery: ChannelLinkQuery
   ChannelPatch: ChannelPatch
   ChannelPerm: ChannelPerm
   ChannelPermSet: ChannelPermSet
@@ -3773,6 +3791,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Channel: ref((): Schema<Channel> => obj({ category_id: orNull(int()), features: opt(arr(ref(() => decode.FeatureChoice))), id: int(), kind: ref(() => decode.ChannelKind), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()) }) as Schema<Channel>),
   ChannelKind: ref((): Schema<ChannelKind> => choice('text', 'voice') as Schema<ChannelKind>),
   ChannelLayout: ref((): Schema<ChannelLayout> => obj({ categories: arr(ref(() => decode.LayoutCategory)), separators: opt(arr(ref(() => decode.Separator))), uncategorized: arr(int()), version: int() }) as Schema<ChannelLayout>),
+  ChannelLink: ref((): Schema<ChannelLink> => obj({ channel_id: int(), kind: str(), name: str(), own: bool, sensitive: bool, server: str(), server_name: str() }) as Schema<ChannelLink>),
+  ChannelLinkQuery: ref((): Schema<ChannelLinkQuery> => obj({ current: opt(nullable(str())), query: str(), servers: opt(arr(str())) }) as Schema<ChannelLinkQuery>),
   ChannelPatch: ref((): Schema<ChannelPatch> => obj({ name: opt(nullable(str())), restrict_send: opt(nullable(bool)), restrict_view: opt(nullable(bool)), sensitive: opt(nullable(bool)), slowmode_seconds: opt(nullable(int())), text_only: opt(nullable(bool)), topic: opt(nullable(str())) }) as Schema<ChannelPatch>),
   ChannelPerm: ref((): Schema<ChannelPerm> => obj({ allow: mask, can_read_history: bool, can_send: bool, can_view: bool, deny: mask, mode: ref(() => decode.PermMode), subject: str() }) as Schema<ChannelPerm>),
   ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<ChannelPermSet>),
@@ -4494,6 +4514,7 @@ export const ops = {
   sso_list: op<never, never, never, LinkedProvider[], false>({ method: 'GET', path: '/me/sso', ok: arr(ref(() => decode.LinkedProvider)), paged: false }),
   start: op<{ provider: string }, { return: string; origin?: string | null; ticket?: string | null; confirm?: string | null; challenge: string }, never, never, false>({ method: 'GET', path: '/auth/oidc/{provider}/start', ok: null, paged: false }),
   start_job: op<never, never, NewSealJob, SealJob, false>({ method: 'POST', path: '/seal_jobs', ok: ref(() => decode.SealJob), paged: false }),
+  suggest_channel_links: op<never, never, ChannelLinkQuery, ChannelLink[], false>({ method: 'POST', path: '/places/channels', ok: arr(ref(() => decode.ChannelLink)), paged: false }),
   summary: op<never, never, never, FriendSummary, false>({ method: 'GET', path: '/friends/summary', ok: ref(() => decode.FriendSummary), paged: false }),
   sync_channel_perms: op<{ id: number }, never, PermSyncReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/perms/sync', ok: ref(() => decode.OkResp), paged: false }),
   test_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),

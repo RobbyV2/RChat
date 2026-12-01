@@ -4565,6 +4565,21 @@ async fn search_scope(
     proof: &Proof<'_>,
     servers: Option<Vec<String>>,
 ) -> Result<Option<Scope>, ApiError> {
+    scope_for(db, user, proof, servers, SearchUse::History).await
+}
+
+enum SearchUse<'a> {
+    History,
+    ChannelNames(Option<&'a str>),
+}
+
+async fn scope_for(
+    db: &Db,
+    user: Option<&User>,
+    proof: &Proof<'_>,
+    servers: Option<Vec<String>>,
+    purpose: SearchUse<'_>,
+) -> Result<Option<Scope>, ApiError> {
     let mut place: Vec<String> = Vec::new();
     let mut row: Vec<String> = vec![
         LIVE_AUTHOR.to_string(),
@@ -4577,10 +4592,19 @@ async fn search_scope(
     match user {
         Some(u) => {
             binds.push(Bind::S(u.username.clone()));
-            place.push(format!(
-                "c.server IN (SELECT server FROM members WHERE username = ${})",
-                binds.len()
-            ));
+            let mut joined =
+                "c.server IN (SELECT server FROM members WHERE username = $1)".to_string();
+            if let SearchUse::ChannelNames(Some(current)) = purpose {
+                match resolve_server(db, current, Some(u), proof).await {
+                    Ok(server) if !server.is_member() => {
+                        binds.push(Bind::S(server.name().to_string()));
+                        joined = format!("({joined} OR c.server = ${})", binds.len());
+                    }
+                    Err(err) if !err.status().is_client_error() => return Err(err),
+                    _ => {}
+                }
+            }
+            place.push(joined);
             let member = u.plain();
             let mut managed = Vec::new();
             for server in channel_manager_servers(db, &member).await? {
@@ -4616,7 +4640,9 @@ async fn search_scope(
         }
         None => {
             place.push(overwrite_sql(masks::VIEW, None));
-            place.push(overwrite_sql(masks::HISTORY, None));
+            if matches!(purpose, SearchUse::History) {
+                place.push(overwrite_sql(masks::HISTORY, None));
+            }
             let granted = granted_servers(db, proof).await?;
             let public = crate::api::access::Reading::now(db).await.servers_sql();
             match granted.is_empty() {
@@ -4659,6 +4685,69 @@ async fn search_scope(
         channels: None,
         staff,
     }))
+}
+
+/// Suggest link destinations under ordinary channel permissions, including from an unopened
+/// joined server. The database bounds the result before any channel names are sent.
+pub(super) async fn channel_links(
+    db: &Db,
+    user: Option<&User>,
+    proof: &Proof<'_>,
+    request: super::place_locations::ChannelLinkQuery,
+) -> Result<Vec<super::place_locations::ChannelLink>, ApiError> {
+    let super::place_locations::ChannelLinkQuery {
+        query,
+        current,
+        servers,
+    } = request;
+    check_len(&query, 100, "Query")?;
+    if query.contains('\0') || current.iter().chain(&servers).any(|s| s.contains('\0')) {
+        return Err(ApiError::invalid(
+            "A channel query or server name contains a NUL character",
+            "query",
+        ));
+    }
+    let current = current.map(|s| s.to_lowercase());
+    let plain = user.map(User::plain);
+    let Some(scope) = scope_for(
+        db,
+        plain.as_ref(),
+        proof,
+        Some(servers),
+        SearchUse::ChannelNames(current.as_deref()),
+    )
+    .await?
+    else {
+        return Ok(Vec::new());
+    };
+    let pattern = scope.binds.len() + 1;
+    let current_arg = pattern + 1;
+    let sql = format!(
+        "SELECT c.server, s.display_name, c.id, c.name, c.kind, c.sensitive, s.creator \
+         FROM channels c JOIN servers s ON s.name = c.server WHERE {} \
+         AND (LOWER(c.name) LIKE LOWER(${pattern}) ESCAPE '\\' OR LOWER(s.display_name) LIKE LOWER(${pattern}) ESCAPE '\\' OR LOWER(c.server) LIKE LOWER(${pattern}) ESCAPE '\\') \
+         ORDER BY CASE WHEN c.server = ${current_arg} THEN 0 ELSE 1 END, s.display_name, c.server, c.position, c.id LIMIT 10",
+        scope.place()
+    );
+    let rows = bind_all(sqlx::query(sqlx::AssertSqlSafe(sql)), &scope.binds)
+        .bind(like_pattern(query.trim(), false))
+        .bind(current.unwrap_or_default())
+        .fetch_all(db)
+        .await?;
+    rows.iter()
+        .map(|r| {
+            let creator: Option<String> = r.try_get(6)?;
+            Ok(super::place_locations::ChannelLink {
+                server: r.try_get(0)?,
+                server_name: r.try_get(1)?,
+                channel_id: r.try_get(2)?,
+                name: r.try_get(3)?,
+                kind: r.try_get(4)?,
+                sensitive: r.try_get::<i64, _>(5)? != 0,
+                own: user.is_some_and(|who| creator.as_deref() == Some(&who.username)),
+            })
+        })
+        .collect()
 }
 
 /// The channels of `server` a search by `user` reads, and whether it reads each one's whole
@@ -7307,6 +7396,72 @@ mod tests {
         sq.server = Some("nowhere".to_string());
         assert!(all_hits(&state, &alice, sq).await.is_empty());
         done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn channel_link_suggestions_follow_ordinary_access_and_keep_the_current_server_first() {
+        use crate::api::place_locations::ChannelLinkQuery;
+        for (state, temp) in crate::api::test_util::each_db("suggest_channel_links").await {
+            let db = &state.db;
+            let (hidden, club) = two_servers(db).await;
+            let general = general_id(db).await;
+            let alice = mem_user("alice", true);
+            let guest = None;
+            let suggest = async |user: Option<&User>, q: &str, current: &str, servers: &[&str]| {
+                channel_links(
+                    db,
+                    user,
+                    &Proof::none(),
+                    ChannelLinkQuery {
+                        query: q.to_string(),
+                        current: Some(current.to_string()),
+                        servers: servers.iter().map(|s| s.to_string()).collect(),
+                    },
+                )
+                .await
+                .expect("channels")
+            };
+            let choices = suggest(Some(&alice), "", "club", &[]).await;
+            assert_eq!(choices.first().map(|c| c.channel_id), Some(club));
+            assert!(choices.iter().any(|c| c.channel_id == general));
+            assert!(!choices.iter().any(|c| c.channel_id == hidden));
+            assert!(
+                suggest(Some(&alice), "hidden", "rchat", &[])
+                    .await
+                    .is_empty()
+            );
+            assert_eq!(
+                suggest(Some(&alice), "LOUNG", "rchat", &[]).await[0].channel_id,
+                club
+            );
+            assert!(suggest(Some(&alice), "%", "club", &[]).await.is_empty());
+            assert!(suggest(guest, "", "rchat", &[]).await.is_empty());
+            let visits = suggest(guest, "", "rchat", &["rchat"]).await;
+            assert!(visits.iter().any(|c| c.channel_id == general));
+            assert!(
+                visits
+                    .iter()
+                    .all(|c| c.server == "rchat" && c.channel_id != hidden)
+            );
+            sqlx::query("UPDATE servers SET password_hash='locked' WHERE name='club'")
+                .execute(db)
+                .await
+                .expect("private club");
+            sqlx::query("DELETE FROM members WHERE username='alice' AND server='club'")
+                .execute(db)
+                .await
+                .expect("left club");
+            assert!(
+                suggest(Some(&alice), "lounge", "club", &[])
+                    .await
+                    .is_empty()
+            );
+            for n in 0..12 {
+                add_channel(db, &format!("topic{n}"), "text").await;
+            }
+            assert_eq!(suggest(Some(&alice), "topic", "rchat", &[]).await.len(), 10);
+            temp.done(state).await;
+        }
     }
 
     #[tokio::test]

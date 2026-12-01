@@ -13519,6 +13519,98 @@
         ]
       }
     },
+    "/api/v1/places/channels": {
+      "post": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Suggest channel links",
+        "description": "Returns up to ten channels this reader can link, with the current server first. Site staff\nuse their ordinary membership. Guests search only their listed, readable servers.",
+        "operationId": "suggest_channel_links",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelLinkQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Visible channels in display order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChannelLink"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Guest access is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/places/locations": {
       "post": {
         "tags": [
@@ -31702,6 +31794,77 @@
             "type": "integer",
             "format": "int64",
             "description": "Layout version. For people who manage channels, every change through the layout,\ncategory or separator endpoints, and creating or deleting a channel, raises it; send it\nback when reordering. Everyone else gets a value that changes only when the part of the\nlayout they can see changes."
+          }
+        }
+      },
+      "ChannelLink": {
+        "type": "object",
+        "description": "One visible channel whose ordinary link can be inserted into a message.",
+        "required": [
+          "server",
+          "server_name",
+          "channel_id",
+          "name",
+          "kind",
+          "sensitive",
+          "own"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Id of the destination channel in this site."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Channel type, such as `text` or `voice`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the channel."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "The querying account owns this server."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Whether opening the channel requires the viewer's sensitive-content choice."
+          },
+          "server": {
+            "type": "string",
+            "description": "Canonical server name used in the channel URL."
+          },
+          "server_name": {
+            "type": "string",
+            "description": "Display name of the server, used to distinguish channels with the same name."
+          }
+        }
+      },
+      "ChannelLinkQuery": {
+        "type": "object",
+        "description": "A channel name typed after a hash in the composer.",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "current": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The current hosted server, shown first when accessible."
+          },
+          "query": {
+            "type": "string",
+            "description": "Part of the channel or server name; an empty string shows the first channels."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers visited by a guest. Members search all their joined servers."
           }
         }
       },
