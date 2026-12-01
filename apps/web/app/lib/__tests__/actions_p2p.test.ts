@@ -1438,8 +1438,15 @@ test('P2P chat rows stay out of the palette', () => {
     .filter(id => /^p2p_(message|pin|call|badge)_/.test(id))
   expect(added).toContain('p2p_message_previews')
   expect(added).toContain('p2p_message_copy_link')
-  expect(added.length).toBe(23)
-  expect(added.filter(id => ids.has(id))).toEqual([])
+  expect(added).toContain('p2p_message_publish')
+  expect(added).toContain('p2p_message_unpublish')
+  expect(added).toHaveLength(25)
+  const polls = allActions()
+    .map(a => a.id)
+    .filter(id => id.startsWith('p2p_poll_'))
+    .sort()
+  expect(polls).toEqual(['p2p_poll_close', 'p2p_poll_reopen', 'p2p_poll_voters'])
+  expect([...added, ...polls].filter(id => ids.has(id))).toEqual([])
 })
 
 describe('categories', () => {
