@@ -1,3 +1,5 @@
+import type { FollowStamp } from '../follow_records'
+import { keptFollows, validFollow, validFollower } from '../follow_records'
 import { validVoiceLimit } from '../../voice_capacity'
 import { readSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
@@ -27,6 +29,9 @@ import {
   permsQ,
   roleMetaOk,
   channelMetaOk,
+  canView,
+  managesFollows,
+  followManagerBits,
   CHANNELS,
   managesAt,
   profileModeOk,
@@ -47,6 +52,7 @@ import {
   timeouts as atRules,
   TOP,
   type AclContent,
+  type AclEv,
   type Ctx,
   type Rank,
 } from './rules'
@@ -144,6 +150,9 @@ export interface Facts extends FactsQ {
   features: AclContent | undefined
   intake: RMap<string, AclContent>
   annc: RMap<string, AclContent>
+  followWrites: RMap<string, FollowStamp>
+  fol: RMap<string, AclContent>
+  fwr: RMap<string, AclContent>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -1035,12 +1044,80 @@ export abstract class View {
     return r.maxes.some(x => this.ix.ev[x].c.gone === true) ? { ...c, gone: true } : c
   }
   intakeOf(ch: string): AclContent | undefined {
-    return this.channelRegister(this.ix.intakeEv.get(ch))
+    return this.channelRegister(this.ix.intakeEv.get(ch))?.c
   }
   anncOf(ch: string): AclContent | undefined {
-    return this.channelRegister(this.ix.anncEv.get(ch))
+    return this.channelRegister(this.ix.anncEv.get(ch))?.c
   }
-  private channelRegister(events: readonly number[] | undefined): AclContent | undefined {
+  // A follow id names one original source. A destination manager can move the follow
+  // or take ownership. Only its original writer or a channel manager can remove a
+  // source-side entry. A signed removal closes this id.
+  private followWrite(xs: readonly number[], source: boolean) {
+    const ix = this.ix
+    const valid: number[] = []
+    const byTime = (a: number, b: number) =>
+      ix.ev[a].ts - ix.ev[b].ts || (ix.ids[a] < ix.ids[b] ? -1 : ix.ids[a] === ix.ids[b] ? 0 : 1)
+    for (const x of xs) {
+      if (!this.live(x)) continue
+      const e = ix.ev[x],
+        c = e.c,
+        facts = ix.rec[x].local.facts
+      if (
+        typeof c.ch !== 'string' ||
+        !(source ? validFollower(c) : validFollow(c)) ||
+        !facts.mem.has(e.a)
+      )
+        continue
+      const ch = facts.channels.get(c.ch)
+      if (!ch || ch.gone || (ch.kind !== undefined && ch.kind !== 'text')) continue
+      const previous = valid
+        .filter(i => ix.before(i, x))
+        .sort(byTime)
+        .at(-1)
+      const prior = previous === undefined ? undefined : ix.ev[previous]
+      if (prior?.c.gone || (c.gone && (!prior || c.ch !== prior.c.ch))) continue
+      if (source) {
+        const manager = (permsQ(facts, e.a) & CHANNELS) !== 0 && !this.metaDenied(x, CHANNELS)
+        const mine = !prior || (prior.a === e.a && prior.c.ch === c.ch)
+        if (!(mine && canView(facts, e.a, c.ch)) && !(c.gone && manager)) continue
+      } else {
+        if (!managesFollows(facts, e.a) || this.metaDenied(x, followManagerBits())) continue
+        if (!c.gone && c.keeper !== e.a && c.keeper !== prior?.c.keeper) continue
+        if (!c.gone && prior && (c.src !== prior.c.src || c.sch !== prior.c.sch)) continue
+      }
+      valid.push(x)
+    }
+    const cs = this.register(valid)?.maxes
+    if (!cs?.length) return
+    const gone = cs.filter(i => ix.ev[i].c.gone)
+    const latest = (gone.length ? gone : cs).toSorted(byTime).at(-1)!
+    return ix.ev[latest]
+  }
+  follows(source: boolean): ReadonlyMap<string, AclContent> {
+    const writes = []
+    for (const xs of (source ? this.ix.fwrEv : this.ix.folEv).values()) {
+      const write = this.followWrite(xs, source)
+      const ch = write?.c.ch
+      if (write && !write.c.gone && typeof ch === 'string') {
+        const channel = this.channel(ch)
+        if (channel && !channel.gone) writes.push(write)
+      }
+    }
+    return keptFollows(writes, source ? 'source' : 'destination', ch => this.intakeOf(ch)?.max)
+  }
+  // The source proof and the subscription's starting point have to name the very write
+  // that the evaluator selected. Raw event fields never supply these stamps.
+  followStamps(): ReadonlyMap<string, FollowStamp> {
+    const stamps = new Map<string, FollowStamp>()
+    const note = (key: string, w: AclEv | undefined) => {
+      if (w) stamps.set(key, { event: w.id, at: w.ts, gone: w.c.gone === true })
+    }
+    for (const [id, rows] of this.ix.folEv) note('fol:' + id, this.followWrite(rows, false))
+    for (const [id, rows] of this.ix.fwrEv) note('fwr:' + id, this.followWrite(rows, true))
+    for (const [ch, rows] of this.ix.anncEv) note('annc:' + ch, this.channelRegister(rows))
+    return stamps
+  }
+  private channelRegister(events: readonly number[] | undefined): AclEv | undefined {
     const r = this.channelMeta(events)
     if (!r) return undefined
     // Concurrent writes to the same channel use the timestamp and event id.
@@ -1049,8 +1126,8 @@ export abstract class View {
       const b = this.ix.ev[x]
       return b.ts > a.ts || (b.ts === a.ts && b.id > a.id) ? x : win
     })
-    const c = this.ix.ev[winner].c
-    return c.gone === true ? undefined : c
+    const e = this.ix.ev[winner]
+    return e.c.gone === true ? undefined : e
   }
   chcatOf(ch: string): AclContent | undefined {
     const r = this.channelMeta(this.ix.chcatEv.get(ch))
@@ -1362,6 +1439,9 @@ export function fullFacts(V: View): Facts {
     channelFeatures,
     intake,
     annc,
+    followWrites: V.followStamps(),
+    fol: V.follows(false),
+    fwr: V.follows(true),
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     categories,
@@ -1447,6 +1527,9 @@ const EMPTY_FACTS: Facts = {
   channelFeatures: new Map(),
   intake: new Map(),
   annc: new Map(),
+  followWrites: new Map(),
+  fol: new Map(),
+  fwr: new Map(),
   joinMode: undefined,
   joins: undefined,
   categories: new Map(),

@@ -96,7 +96,11 @@
     "hosted": "live",
     "label": "Manage webhooks",
     "name": "ManageWebhooks",
-    "p2p": null,
+    "p2p": {
+      "since": 2,
+      "state": "live",
+      "value": 536870912
+    },
     "scope": "server",
     "value": 256
   },

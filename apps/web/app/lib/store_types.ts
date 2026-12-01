@@ -162,6 +162,14 @@ export interface AdminPlace {
 }
 
 export type ActiveDialog =
+  | {
+      kind: 'following'
+      peer: boolean
+      server: string
+      channel: string
+      name: string
+      pane: import('./place/following').FollowPane
+    }
   | { kind: 'peer_code'; request: import('./client/peer_links').PeerLinkRequest }
   | import('./client/instance_links').InstanceLinkDialog
   | { kind: 'add_instance'; origin?: string; username?: string }

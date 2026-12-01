@@ -248,7 +248,17 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             peers: _,
             relays: _,
         } => to(users(dm_users)),
-        WsEvent::MessagePublished {
+        WsEvent::FollowsChanged {
+            server,
+            channel_id: _,
+            counts: _,
+        }
+        | WsEvent::FollowersChanged {
+            server,
+            channel_id: _,
+            count: _,
+        }
+        | WsEvent::MessagePublished {
             server,
             channel_id: _,
             id: _,
@@ -1124,6 +1134,8 @@ mod tests {
             announcement: false,
             auto_publish: false,
             follows_max: None,
+            follows: None,
+            followers: None,
             sensitive: false,
             text_only: false,
             restrict_view: false,

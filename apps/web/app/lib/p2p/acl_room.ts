@@ -1,3 +1,5 @@
+import type { FollowStamp } from './follow_records'
+import { copyClaim, editClaim } from './follow_proof'
 import { signedRoles, type GroupRights } from './group_mentions'
 import { previewChoice } from './preview_visibility'
 import {
@@ -137,6 +139,8 @@ export type Judged = Admitted | Exclude<Received, { s: Stored }>
 // mention of everyone counts.
 export interface Shown {
   pollEffects?: string[]
+  follow?: import('./follow_projection').FollowLabel
+  followStatus?: { id: string; version: string; state: import('../channel_follows').DeliveryState }
   groups?: GroupRights
   hidden: Hidden | null
   edit: string | null
@@ -189,6 +193,12 @@ export const trimContent = (m: ContentEv): ContentEv => {
   const c = m.c
   if (!c) return m
   const t: Record<string, unknown> = {}
+  if (m.t === 'fcopy' || m.t === 'fedit' || m.t === 'fgone' || m.t === 'fstate') {
+    for (const key of ['f', 'src', 'why', 's', 'mark'])
+      if (typeof c[key] === 'string') t[key] = c[key]
+    if (m.t === 'fcopy' && !m.copy) m = { ...m, copy: copyClaim(c) }
+    if (m.t === 'fedit' && !m.followEdit) m = { ...m, followEdit: editClaim(c) }
+  }
   if (m.t === 'msg' && (typeof c.thread === 'string' || c.thread === true)) t.thread = true
   if (m.t === 'publish' && typeof c.after === 'string') t.after = c.after
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
@@ -372,6 +382,9 @@ export interface Carried {
   channelFeatures?: Record<string, AclContent>
   intake?: Record<string, AclContent>
   annc?: Record<string, AclContent>
+  followWrites?: Record<string, FollowStamp>
+  fol?: Record<string, AclContent>
+  fwr?: Record<string, AclContent>
   features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null
@@ -992,6 +1005,10 @@ export class AclRoom {
 
   // Content: whether and how it shows. An ACL event (a join or leave line): shown while a grant is
   // live or a deny is effective.
+  followReports(versions: Record<string, string>) {
+    return this.view().followReports(versions)
+  }
+
   display(ids: readonly string[]): (Shown | null)[] {
     const v = this.view()
     const ix = this.r.acl.ix
@@ -1016,7 +1033,17 @@ export class AclRoom {
         }
       }
       const hidden = v.hidden(m)
-      if (hidden) return { hidden, edit: null, reactions: [], pin: null, everyone: false }
+      if (hidden) {
+        const follow = m.t === 'fcopy' && hidden.why === 'redacted' ? v.followLabel(m) : null
+        return {
+          hidden,
+          edit: null,
+          reactions: [],
+          pin: null,
+          everyone: false,
+          ...(follow ? { follow } : {}),
+        }
+      }
       const pin = v.pinOf(m)
       const edits = v.editsOf(m)
       const out: Shown = {
@@ -1028,10 +1055,12 @@ export class AclRoom {
       }
       const pollEffects = v.pollEffects(m)
       if (pollEffects.length) out.pollEffects = pollEffects
-      const groups = v.groupRights(m)
-      if (groups) out.groups = groups
+      if (m.t === 'fcopy') out.follow = v.followLabel(m) ?? undefined
+      if (m.t === 'fstate') out.followStatus = v.followStatus(m) ?? undefined
       const publication = v.publication(m)
       if (publication) out.publication = publication
+      const groups = v.groupRights(m)
+      if (groups) out.groups = groups
       const visibility = v.previewChoice(m)
       if (visibility) out.previewChoice = { id: visibility.id, hidden: visibility.hidden }
       const removed = v.removedCards(m)

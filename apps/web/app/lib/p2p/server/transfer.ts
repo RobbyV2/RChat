@@ -162,6 +162,20 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     has: (cur, ch) => !!cur.intake?.[ch],
   },
   {
+    type: 'fol',
+    step: id => `follow-${id}`,
+    keys: s => Object.keys(s.fol ?? {}).filter(id => !!s.channels[s.fol![id].ch ?? '']),
+    content: (s, id) => s.fol![id],
+    has: (cur, id) => !!cur.fol?.[id],
+  },
+  {
+    type: 'fwr',
+    step: id => `follower-${id}`,
+    keys: s => Object.keys(s.fwr ?? {}).filter(id => !!s.channels[s.fwr![id].ch ?? '']),
+    content: (s, id) => s.fwr![id],
+    has: (cur, id) => !!cur.fwr?.[id],
+  },
+  {
     type: 'annc',
     step: ch => `annc:${ch}`,
     keys: s => Object.keys(s.annc ?? {}).filter(ch => !!s.channels[ch]),
@@ -588,7 +602,11 @@ export async function carryOver(cx: ServerCtx, to: string) {
           reg.step(k),
           async () => {
             if (!reg.has(cur(), k))
-              await cx.emit(to, reg.type, () => reg.content(s, k, carry.roles))
+              await cx.emit(to, reg.type, () => {
+                const c = reg.content(s, k, carry.roles)
+                // The signer who carries a destination subscription owns it in the new copy.
+                return reg.type === 'fol' ? { ...c, keeper: cx.me } : c
+              })
           },
         ])
       }

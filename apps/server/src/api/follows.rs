@@ -1,6 +1,28 @@
+mod cleanup;
+pub(crate) use cleanup::sweep;
+pub(in crate::api) use cleanup::{EndedFollow, changed_channels, end_source};
+mod delivery;
+pub(super) mod manage;
+mod subscriptions;
+mod worker;
+pub(crate) use delivery::Runtime;
+pub(in crate::api) use delivery::{Recipients, prepare_edit, takes_follows};
+pub(crate) use manage::{
+    create_follow, delete_follow, list_followers, list_follows, remove_follower, update_follow,
+};
+pub(in crate::api) use worker::FollowSend;
+pub(crate) use worker::spawn;
+mod pipeline;
+pub(in crate::api) use pipeline::AutoBudget;
+mod notices;
+pub(in crate::api) use manage::remove_owned;
+pub use notices::HookFollow;
+use notices::changed;
+pub(crate) use notices::counts_event;
+pub(in crate::api) use notices::{fill_channels, hook_follow, switches_changed};
 mod store;
+pub(in crate::api) use store::attach;
 pub(crate) use store::publication_event;
-pub(in crate::api) use store::{attach, finish_auto};
 
 use axum::{
     Json,
@@ -20,6 +42,23 @@ use crate::db::Db;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
+/// The source carried by a message delivered from a followed channel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct MessageFollow {
+    /// Subscription id, absent after removal.
+    pub follow_id: Option<i64>,
+    /// Original message id, absent after deletion or withdrawal.
+    pub source_id: Option<i64>,
+    /// Source server display name at delivery.
+    pub server: String,
+    /// Source channel name at delivery.
+    pub channel: String,
+    /// When the original was published, in Unix seconds.
+    pub published_at: i64,
+}
+
+pub use subscriptions::FollowCounts;
+
 /// A message published for this channel's followers.
 #[derive(Deserialize, Serialize, ToSchema)]
 pub struct Published {
@@ -32,7 +71,11 @@ pub struct Published {
 }
 
 fn not_announcement() -> ApiError {
-    ApiError::invalid("This channel isn't an announcement channel", "announcement")
+    ApiError::invalid_control(
+        "This channel isn't an announcement channel",
+        "announcement",
+        "announce",
+    )
 }
 
 /// The resolved message, channel and two live switches that authorized this publication.
@@ -180,12 +223,7 @@ pub(crate) async fn publish_message(
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
     let switches = message.switches(&settings);
     let right = message.publish_right(&state.db, &switches).await?;
-    let mut tx = store::lock(&state.db, &right).await?;
-    let (published, new) = store::publish(&mut tx, &right, state.clock.unix()).await?;
-    if new {
-        record(&mut tx, &right, audit::Action::MessagePublish).await?;
-    }
-    tx.commit().await?;
+    let (published, new) = pipeline::publish(&state, &settings, &right).await?;
     if new {
         state.hub.broadcast(WsEvent::MessagePublished {
             server: right.channel.server().name().into(),

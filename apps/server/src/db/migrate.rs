@@ -23,6 +23,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("channels", "user_limit {INT} NOT NULL DEFAULT 0"),
     ("channels", "member_posts {INT} NOT NULL DEFAULT 1"),
     ("channels", "follows_max {INT}"),
+    ("webhooks", "kind TEXT NOT NULL DEFAULT 'incoming'"),
     ("channels", "announce {INT} NOT NULL DEFAULT 0"),
     ("channels", "auto_publish {INT} NOT NULL DEFAULT 0"),
     ("tokens", "session_id TEXT"),
@@ -415,7 +416,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 93: account-owned browser push subscriptions, notification rules and pending deliveries.
 /// 94: who can post in a channel and its limit on followed channels.
 /// 95: announcement channels and their published messages.
-pub const SCHEMA_VERSION: i64 = 95;
+/// 96: channel subscriptions, delivered copies and pending delivery jobs.
+pub const SCHEMA_VERSION: i64 = 96;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

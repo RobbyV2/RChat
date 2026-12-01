@@ -8,10 +8,12 @@ import { openTimeout } from '../place/moderation'
 import { HostedServer, P2pDm, P2pRoom } from '../place/place'
 import { composer, type CreatePollTarget } from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
+import { following, openFollowing } from '../place/following'
 import {
   AtSign,
   BarChart3,
   PanelTop,
+  Rss,
   Bell,
   BellOff,
   Check,
@@ -299,7 +301,61 @@ const callable = (ctx: ActionCtx) => {
   return inDm(ctx) && dm !== null && !Object.hasOwn(s.blocked, dm.other.username) && s.call === null
 }
 
+function followPlace(ctx: ActionCtx) {
+  const t = ctx.target
+  if (t.kind === 'p2p_channel' && ctx.identity)
+    return { place: P2pRoom.open(ctx.identity, t.v.id), key: t.ch.id, name: t.ch.name }
+  if (t.kind === 'none' && ctx.identity) {
+    const peer = ctx.identity.useP2p.getState()
+    const room = peer.server
+    if (room) {
+      const ch = peer.servers[room.room]?.channels.find(c => c.id === room.ch && !c.gone)
+      return ch ? { place: P2pRoom.open(ctx.identity, room.room), key: ch.id, name: ch.name } : null
+    }
+    if (peer.home) return null
+  }
+  const server = t.kind === 'channel' ? t.server : ctx.server,
+    ch = t.kind === 'channel' ? t.channel : ctx.channel
+  return server && ch
+    ? { place: HostedServer.open(ctx.acct, server), key: String(ch.id), name: ch.name }
+    : null
+}
 export const placeActions: Action[] = [
+  {
+    id: 'channel_follow',
+    title: 'Follow channel',
+    scope: 'channel',
+    icon: Rss,
+    targets: ['channel', 'p2p_channel'],
+    available: ctx => {
+      const at = followPlace(ctx)
+      if (!at) return false
+      const f = featureAt(following, at.place)
+      return !isUnsupported(f) && f.canFollow(at.key)
+    },
+    run: ctx => {
+      const at = followPlace(ctx)
+      if (at) openFollowing(at.place, at.key, at.name, 'add')
+    },
+  },
+  {
+    id: 'channel_follows',
+    title: 'Follows',
+    scope: 'channel',
+    icon: Rss,
+    targets: ['channel', 'p2p_channel'],
+    available: ctx => {
+      const at = followPlace(ctx)
+      if (!at) return false
+      const f = featureAt(following, at.place)
+      return !isUnsupported(f) && f.canManage(at.key)
+    },
+    run: ctx => {
+      const at = followPlace(ctx)
+      if (at) openFollowing(at.place, at.key, at.name, 'subscriptions')
+    },
+  },
+
   {
     id: 'mark_read_here',
     title: 'Mark as read',

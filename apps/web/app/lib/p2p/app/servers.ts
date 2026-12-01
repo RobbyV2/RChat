@@ -940,6 +940,17 @@ export function createServersPart(
     ) => tryServers(s => s.setAnnouncement(room, ch, change)),
     publishMessage: (room: string, target: string, on: boolean) =>
       tryServers(s => s.publish(room, target, on)),
+    followingLists: (room: string, ch: string) =>
+      state.servers?.followingLists(room, ch) ?? { follows: [], followers: [] },
+    followChannel: (src: string, sch: string, room: string, ch: string) =>
+      withServers(s => s.followChannel(src, sch, room, ch), true),
+    changeFollow: (
+      room: string,
+      id: string,
+      change: { channel: string } | { takeOver: true } | { remove: true }
+    ) => withServers(s => s.changeFollow(room, id, change), true),
+    removeFollower: (room: string, ch: string, id: string) =>
+      withServers(s => s.removeFollower(room, ch, id), true),
     setChannelIntake: (
       room: string,
       ch: string,

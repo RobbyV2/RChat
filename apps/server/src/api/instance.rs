@@ -114,6 +114,10 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         upload_expiry_max_days: _,
         follows_per_channel,
         follow_publishes_per_minute: _,
+        follows_per_server,
+        followers_per_channel,
+        follow_deliveries_per_minute,
+        follow_queue_max: _,
         server_creation: _,
         server_joining: _,
         server_search: _,
@@ -151,6 +155,9 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         &state.limits,
     );
     info.limits.follows_per_channel = follows_per_channel;
+    info.limits.follows_per_server = follows_per_server;
+    info.limits.followers_per_channel = followers_per_channel;
+    info.limits.follow_deliveries_per_minute = follow_deliveries_per_minute;
     if !p2p && !p2p_attachments {
         info.peerjs_url = String::new();
     }

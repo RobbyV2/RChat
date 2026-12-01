@@ -803,7 +803,6 @@ features! {
         keywords: &["announcement", "publish"],
         p2p: P2p::OwnApp,
         p2p_site: true,
-        before: true,
         ..site(&st::FEATURE_FOLLOWING, "Servers")
     };
     FollowOut FOLLOW_OUT = FeatureSwitch {
@@ -814,6 +813,20 @@ features! {
         off_line: Some("Follows of this server's channels pause."),
         site: None,
         server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::Channels),
+        p2p: P2p::OwnApp,
+        before: true,
+        ..site(&st::FEATURE_FOLLOWING, "Servers")
+    };
+    FollowIn FOLLOW_IN = FeatureSwitch {
+        key: "follow_in",
+        label: "This server can follow channels",
+        subject: Subject::Many("Followed channels"),
+        line: "Lets announcements from other channels appear here.",
+        off_line: Some("New announcements and edits from followed channels pause."),
+        site: None,
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
         place_group: Some(PlaceGroup::Channels),
         p2p: P2p::OwnApp,
         before: true,

@@ -1,4 +1,5 @@
 'use client'
+import { FollowNotice } from '../channel_follows'
 import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
 import { Name, useNameLabel, useNameLabels } from '../name'
@@ -694,7 +695,12 @@ function P2pChannelPaneBody({
       <P2pChatBody
         chat={chat}
         header={header}
-        above={<ServerNotices v={v} />}
+        above={
+          <>
+            <FollowNotice channel={channel.id} name={channel.name} />
+            <ServerNotices v={v} />
+          </>
+        }
         intro={<ServerIntro />}
         peerFull={false}
         gap={v.gap}

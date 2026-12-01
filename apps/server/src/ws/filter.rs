@@ -82,6 +82,24 @@ pub(super) async fn on_event(
             Err(e) => return access.hold(e, started).then_some(false),
         }
     }
+    if deliver
+        && let WsEvent::FollowsChanged { server, .. } | WsEvent::FollowersChanged { server, .. } =
+            ev
+    {
+        let since = Instant::now();
+        match crate::api::access::ws_follow_manager(
+            &crate::ws::LAYER,
+            &state.read(),
+            server,
+            access.user.as_deref(),
+            matches!(ev, WsEvent::FollowersChanged { .. }),
+        )
+        .await
+        {
+            Ok(allowed) => deliver = allowed,
+            Err(error) => return access.hold(error, since).then_some(false),
+        }
+    }
     let known = match ev {
         WsEvent::ChannelDeleted {
             server,
@@ -633,7 +651,17 @@ pub(super) fn wants(
             dm_users,
             message_id: _,
         } => scoped(server, dm_users),
-        WsEvent::MessagePublished {
+        WsEvent::FollowsChanged {
+            server,
+            channel_id: _,
+            counts: _,
+        }
+        | WsEvent::FollowersChanged {
+            server,
+            channel_id: _,
+            count: _,
+        }
+        | WsEvent::MessagePublished {
             server,
             channel_id: _,
             id: _,

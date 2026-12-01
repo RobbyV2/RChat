@@ -525,6 +525,8 @@ fn row_message(
         },
         pinned_at: r.try_get(29)?,
         published_at: None,
+        follow: None,
+        publish_missed: false,
         pin_message_id: match r.try_get::<Option<i64>, _>(31)? {
             Some(_) => r.try_get(30)?,
             None => None,
@@ -1484,6 +1486,9 @@ pub(super) async fn place_writer(
             if matches!(source, rchat_content::follows::Writer::Webhook) {
                 crate::api::webhooks::takes_hook(tx, id).await?;
             }
+            if matches!(source, rchat_content::follows::Writer::Follow) {
+                super::follows::takes_follows(tx, id).await?;
+            }
             (text_only, floors)
         }
         SealScope::Dm(id) => (false, crate::api::seal::dm_place(tx, sqlite, id).await?),
@@ -1496,10 +1501,11 @@ pub(super) async fn place_writer(
 }
 
 /// The posting entry point determines which channel rule admits a new message.
-pub(crate) enum PostSource<'a> {
+pub(in crate::api) enum PostSource<'a> {
     Member,
     Frame,
     Webhook(&'a crate::api::webhooks::HookPost),
+    Follow(&'a super::follows::FollowSend<'a>),
 }
 
 impl PostSource<'_> {
@@ -1508,12 +1514,13 @@ impl PostSource<'_> {
             Self::Member => rchat_content::follows::Writer::Member,
             Self::Frame => rchat_content::follows::Writer::Frame,
             Self::Webhook(_) => rchat_content::follows::Writer::Webhook,
+            Self::Follow(_) => rchat_content::follows::Writer::Follow,
         }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn insert_message(
+pub(in crate::api) async fn insert_message(
     state: &AppState,
     channel_id: Option<i64>,
     dm_id: Option<i64>,
@@ -1546,6 +1553,7 @@ pub(crate) async fn insert_message(
     let db = &state.db;
     let hook = match &source {
         PostSource::Webhook(hook) => Some(*hook),
+        PostSource::Follow(send) => Some(&send.persona),
         PostSource::Member | PostSource::Frame => None,
     };
     let settings = Settings::cached(db).await;
@@ -1570,12 +1578,22 @@ pub(crate) async fn insert_message(
     check_len(&content, state.limits.message_max_chars, "Message")?;
     let spoiler = media_spoiler.unwrap_or(false);
     let attachment = attachments_allowed(switches, media_id, p2p)?;
+    let budget = super::follows::AutoBudget::prepare(
+        state,
+        &settings,
+        channel_id,
+        thread_root_id,
+        source.writer(),
+        switches,
+    )
+    .await?;
+    let rich_copy = matches!(&source, PostSource::Follow(send) if send.has_rich_copy());
     let (mut tx, text_only, writer) = begin_message_write(
         db,
         channel_id,
         dm_id,
         source.writer(),
-        !matches!(attachment, Attachment::None) || poll.is_some() || !cards.is_empty(),
+        !matches!(attachment, Attachment::None) || poll.is_some() || !cards.is_empty() || rich_copy,
     )
     .await?;
     let auto = super::follows::AutoPublish::for_write(
@@ -1632,7 +1650,12 @@ pub(crate) async fn insert_message(
         media.is_some(),
         channel_id.is_some(),
     )?;
-    if content.trim().is_empty() && media.is_none() && cards.is_empty() && poll.is_none() {
+    if content.trim().is_empty()
+        && media.is_none()
+        && cards.is_empty()
+        && poll.is_none()
+        && !rich_copy
+    {
         return Err(ApiError::invalid("Message is empty", "content"));
     }
     let t = state.clock.unix();
@@ -1706,11 +1729,12 @@ pub(crate) async fn insert_message(
     }
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
+    if let PostSource::Follow(send) = &source {
+        send.record(&mut tx, id, t, writer.as_ref(), no_previews)
+            .await?;
+    }
     crate::api::scheduled::finish_in(&mut tx, claim, id, t).await?;
-    let published_at = match auto {
-        Some(grant) => Some(super::follows::finish_auto(&mut tx, grant, id, t).await?),
-        None => None,
-    };
+    let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
     tx.commit().await?;
     let media = media.map(|m| MediaRef { alt, ..m });
     if let Some(file) = later {
@@ -1752,6 +1776,8 @@ pub(crate) async fn insert_message(
         forward: None,
         pinned_at: None,
         published_at,
+        publish_missed,
+        follow: None,
         pin_message_id: None,
         group_mentions: groups,
         poll: None,
@@ -2017,6 +2043,24 @@ async fn forwarded(
     })
 }
 
+/// Copy only previews allowed at the receiving channel, preserving hidden cards.
+pub(super) async fn copy_previews(
+    conn: &mut sqlx::AnyConnection,
+    source_id: i64,
+    id: i64,
+    no_previews: bool,
+    gifs: bool,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query("INSERT INTO message_embeds(message_id, ord, url, banner_removed, removed) SELECT $1, ord, url, banner_removed, removed FROM message_embeds WHERE message_id = $2 AND CAST($3 AS BIGINT) = 0 AND (CAST($4 AS BIGINT) != 0 OR NOT EXISTS (SELECT 1 FROM embeds e WHERE e.url = message_embeds.url AND e.media_kind = 'gif'))")
+        .bind(id)
+        .bind(source_id)
+        .bind(i64::from(no_previews))
+        .bind(i64::from(gifs))
+        .execute(conn)
+        .await?
+        .rows_affected())
+}
+
 /// Stores the forwarded copy and copies the original's link previews. Returns the message and
 /// whether the original had any previews (otherwise the copy's links are resolved anew).
 async fn insert_forward(
@@ -2042,8 +2086,17 @@ async fn insert_forward(
         snapshot,
     } = fwd;
     let snapshot = switches.with::<fs::Polls, _>(snapshot)?;
+    let settings = Settings::cached(db).await;
+    let budget = super::follows::AutoBudget::prepare(
+        state,
+        &settings,
+        channel_id,
+        thread_root_id,
+        rchat_content::follows::Writer::Member,
+        switches,
+    )
+    .await?;
     if channel_id.is_some() {
-        let settings = Settings::cached(db).await;
         settings.check_profanity(ProfanityTarget::Messages, &content)?;
         if let Some(media) = media.as_ref().filter(|m| m.kind == MediaKind::Server) {
             settings.check_profanity(ProfanityTarget::FileNames, &media.filename)?;
@@ -2138,23 +2191,13 @@ async fn insert_forward(
         let record = writer.message(id, &user.username, &parts);
         crate::api::seal::set_body(&mut tx, "messages", "id", id, record).await?;
     }
-    let previews = sqlx::query("INSERT INTO message_embeds(message_id, ord, url, banner_removed, removed) SELECT $1, ord, url, banner_removed, removed FROM message_embeds WHERE message_id = $2 AND CAST($3 AS BIGINT) = 0 AND (CAST($4 AS BIGINT) != 0 OR NOT EXISTS (SELECT 1 FROM embeds e WHERE e.url = message_embeds.url AND e.media_kind = 'gif'))")
-        .bind(id)
-        .bind(source_id)
-        .bind(i64::from(text_only))
-        .bind(i64::from(gifs.is_some()))
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let previews = copy_previews(&mut tx, source_id, id, text_only, gifs.is_some()).await?;
     if let Some((on, data)) = &snapshot {
         crate::api::polls::store_snapshot(on, &mut tx, id, data, writer.as_ref()).await?;
     }
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
-    let published_at = match auto {
-        Some(grant) => Some(super::follows::finish_auto(&mut tx, grant, id, t).await?),
-        None => None,
-    };
+    let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
     tx.commit().await?;
     if let Some(file) = later {
         crate::api::media::sealed::seal_later(state, file);
@@ -2188,6 +2231,8 @@ async fn insert_forward(
         )),
         pinned_at: None,
         published_at,
+        publish_missed,
+        follow: None,
         pin_message_id: None,
         group_mentions: Vec::new(),
         poll: None,
@@ -3303,7 +3348,13 @@ pub(crate) async fn edit_message(
     if content != old || alt != old_alt || cards != old_cards {
         let relink = embeds::extract_urls(&content) != embeds::extract_urls(&old);
         let rich = !cards.is_empty() && cards != old_cards;
+        let follow_edit = if message.channel().is_some() {
+            super::follows::prepare_edit(&state, id).await?
+        } else {
+            None
+        };
         let edit = Edit {
+            follow_edit,
             id,
             content: body,
             alt: (alt != old_alt).then_some(alt.as_deref()),
@@ -3440,6 +3491,7 @@ pub(crate) use sealed::forget as forget_sealed;
 
 /// An edit of the message `id`, decided before its transaction begins.
 struct Edit<'a> {
+    follow_edit: Option<(i64, super::follows::Recipients)>,
     id: i64,
     content: Option<(On<'a, fs::Edits>, &'a str)>,
     alt: Option<Option<&'a str>>,
@@ -3459,6 +3511,7 @@ async fn store_edit(
     edit: Edit<'_>,
 ) -> Result<bool, ApiError> {
     let Edit {
+        follow_edit,
         id,
         content,
         alt,
@@ -3498,6 +3551,9 @@ async fn store_edit(
             .bind(id)
             .execute(&mut *tx)
             .await?;
+    }
+    if let Some((channel, targets)) = follow_edit {
+        targets.queue(&mut tx, channel, id, at, true).await?;
     }
     tx.commit().await?;
     Ok(text_only)

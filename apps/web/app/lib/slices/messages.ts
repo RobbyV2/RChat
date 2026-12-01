@@ -2888,6 +2888,40 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       else rereadEdited(ev)
       refreshPins(id)
     },
+    follows_changed: ev => {
+      set(st => {
+        const s = st.servers[ev.server]
+        if (!s) return {}
+        return {
+          servers: {
+            ...st.servers,
+            [ev.server]: {
+              ...s,
+              channels: s.channels.map(c =>
+                c.id === ev.channel_id ? { ...c, follows: ev.counts } : c
+              ),
+            },
+          },
+        }
+      })
+    },
+    followers_changed: ev => {
+      set(st => {
+        const s = st.servers[ev.server]
+        if (!s) return {}
+        return {
+          servers: {
+            ...st.servers,
+            [ev.server]: {
+              ...s,
+              channels: s.channels.map(c =>
+                c.id === ev.channel_id ? { ...c, followers: ev.count } : c
+              ),
+            },
+          },
+        }
+      })
+    },
     message_published: ev => {
       patchMessage(ev.id, m => ({ ...m, published_at: ev.published_at }))
     },

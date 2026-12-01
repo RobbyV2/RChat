@@ -7,6 +7,7 @@ pub mod notify;
 pub mod perms;
 pub mod publication;
 pub mod reports;
+pub mod subscription;
 
 #[wasm_bindgen(start)]
 pub fn init_panic_hook() {

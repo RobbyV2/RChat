@@ -140,6 +140,8 @@ export class Ix {
   featuresEv: number[] = []
   intakeEv = new Map<string, number[]>()
   anncEv = new Map<string, number[]>()
+  folEv = new Map<string, number[]>()
+  fwrEv = new Map<string, number[]>()
   channelFeaturesEv = new Map<string, number[]>()
   joinModeEv: number[] = []
   joinsEv: number[] = []
@@ -272,6 +274,10 @@ export class Ix {
         break
       case 'intake':
         if (typeof c.ch === 'string') pushM(this.intakeEv, c.ch, i)
+        break
+      case 'fol':
+      case 'fwr':
+        if (typeof c.id === 'string') pushM(e.t === 'fol' ? this.folEv : this.fwrEv, c.id, i)
         break
       case 'annc':
         if (typeof c.ch === 'string') pushM(this.anncEv, c.ch, i)

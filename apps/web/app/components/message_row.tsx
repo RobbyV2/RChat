@@ -22,7 +22,7 @@ import { isNotice } from '../lib/system_messages'
 import type { Message } from '../lib/types'
 import { isWebhookAuthor } from '../lib/webhooks'
 import { longPress } from './context_menu'
-import { ForwardCard, forwardAction } from './forwards'
+import { ForwardCard, FollowSourcePill, forwardAction } from './forwards'
 import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterTimeCls } from './grouped_row'
 import { Inset, Row } from './layout'
 import { MarkdownMessage } from './markdown_message'
@@ -54,7 +54,7 @@ export const avatarTriggerCls =
   'block cursor-pointer rounded-full outline-offset-2 hover:opacity-85 focus-visible:outline-2 focus-visible:outline-primary'
 
 // The author's picture: their profile opens from it, or a P2P key's avatar.
-function FacePicture({ face, size }: { face: Face; size: number }) {
+function FacePicture({ face, size }: { face: Face & { followed?: boolean }; size: number }) {
   const { who } = face
   if (who.kind === 'key') return <KeyAvatar person={who.person} size={size} />
   return (
@@ -72,13 +72,29 @@ function FacePicture({ face, size }: { face: Face; size: number }) {
 }
 
 // The author's name, role icon and badges, and `meta` (the time) after them.
-function FaceLine({ face, meta }: { face: Face; meta: ReactNode }) {
+function FollowBadge() {
+  return (
+    <Inset
+      as="span"
+      pad="2xs"
+      inset="bar"
+      title="Posted in a channel this channel follows"
+      place="shrink-0 self-center"
+      look="rounded-md bg-surface-container-high text-3xs font-semibold text-on-surface-variant"
+    >
+      FOLLOWED
+    </Inset>
+  )
+}
+
+function FaceLine({ face, meta }: { face: Face & { followed?: boolean }; meta: ReactNode }) {
   const { who, name, color, icon } = face
   if (who.kind === 'key')
     return (
       <>
         <Name of={name} color={color} look="min-w-0 truncate text-sm font-medium" />
         <RoleIcon emoji={icon?.emoji} role={icon?.role} />
+        {face.followed && <FollowBadge />}
         {meta}
       </>
     )
@@ -96,7 +112,7 @@ function FaceLine({ face, meta }: { face: Face; meta: ReactNode }) {
         />
       </ProfileButton>
       <RoleIcon emoji={icon?.emoji} role={icon?.role} />
-      {isWebhookAuthor(who.person.username) && <WebhookBadge />}
+      {face.followed ? <FollowBadge /> : isWebhookAuthor(who.person.username) && <WebhookBadge />}
       {meta}
     </>
   )
@@ -109,7 +125,7 @@ export function AuthorRow({
   meta,
   children,
 }: {
-  face: Face
+  face: Face & { followed?: boolean }
   size: number
   meta: ReactNode
   children: ReactNode
@@ -138,7 +154,7 @@ export function CompactRow({
   meta,
   children,
 }: {
-  face: Face
+  face: Face & { followed?: boolean }
   ts: number
   avatar: number | null
   meta: ReactNode
@@ -392,6 +408,17 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
     local && !m.unreadable ? <RowFiles m={m} canFetch={props.canFetch === true} /> : null
   const body = (
     <>
+      {m.follow && !m.unreadable && <FollowSourcePill follow={m.follow} />}
+      {m.publish_missed && m.published_at == null && !m.unreadable && (
+        <Row gap="sm" look="text-xs text-on-surface-variant">
+          Not sent to followers
+          {props.canPublish && on.publish && (
+            <Button size="sm" onClick={() => on.publish?.(m)}>
+              Publish
+            </Button>
+          )}
+        </Row>
+      )}
       {m.unreadable ? (
         <p data-unreadable className="text-sm italic text-on-surface-variant">
           {UNREADABLE_TEXT}
@@ -468,7 +495,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         )}
         {look.compact ? (
           <CompactRow
-            face={face}
+            face={m.follow ? { ...face, followed: true } : face}
             ts={m.created_at}
             avatar={look.avatar}
             meta={
@@ -483,7 +510,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
           </CompactRow>
         ) : first ? (
           <AuthorRow
-            face={face}
+            face={m.follow ? { ...face, followed: true } : face}
             size={size}
             meta={
               <>

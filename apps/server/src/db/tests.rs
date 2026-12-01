@@ -10685,3 +10685,64 @@ async fn announcement_settings_default_to_manual_and_survive_reopening() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn channel_follow_tables_arrive_and_old_webhooks_stay_incoming() {
+    on_each_database("follow_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let (server, channel): (String, i64) =
+            sqlx::query_as("SELECT server,id FROM channels WHERE kind='text' ORDER BY id LIMIT 1")
+                .fetch_one(&db)
+                .await
+                .expect("channel");
+        let hook: i64 = sqlx::query_scalar(
+            "INSERT INTO webhooks(server,channel_id,name,token_hash,created_at) VALUES($1,$2,'Old relay','hash',100) RETURNING id",
+        )
+        .bind(&server)
+        .bind(channel)
+        .fetch_one(&db)
+        .await
+        .expect("existing webhook");
+        for sql in [
+            "DROP TABLE follow_jobs",
+            "DROP TABLE follow_copies",
+            "DROP TABLE channel_follows",
+            "DROP TABLE missed_publications",
+            "ALTER TABLE webhooks DROP COLUMN kind",
+            "UPDATE settings SET value='95' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&db)
+                .await
+                .expect("old schema");
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            let row: (String, String) =
+                sqlx::query_as("SELECT kind,name FROM webhooks WHERE id=$1")
+                    .bind(hook)
+                    .fetch_one(&db)
+                    .await
+                    .expect("old webhook");
+            assert_eq!(row, ("incoming".into(), "Old relay".into()));
+            for table in ["channel_follows", "follow_copies", "follow_jobs", "missed_publications"] {
+                assert_eq!(count(&db, &format!("SELECT COUNT(*) FROM {table}")).await, 0);
+            }
+            for index in ["idx_follow_copies_server", "idx_missed_publications_server"] {
+                let sql = match is_sqlite(&db) {
+                    true => format!(
+                        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = '{index}'"
+                    ),
+                    false => format!(
+                        "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = '{index}'"
+                    ),
+                };
+                assert_eq!(count(&db, &sql).await, 1, "{index}");
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}

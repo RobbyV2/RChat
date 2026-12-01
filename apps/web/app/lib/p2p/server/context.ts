@@ -48,6 +48,7 @@ export interface ServerCtx {
   evictBelow: Servers['evictBelow']
   evictForSpace: Servers['evictForSpace']
   fillViews: Servers['fillViews']
+  followDelivery: Servers['followDelivery']
   follow: Servers['follow']
   followTo: Servers['followTo']
   forgetEmpty: Servers['forgetEmpty']

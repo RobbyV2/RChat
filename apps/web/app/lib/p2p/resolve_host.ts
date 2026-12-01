@@ -1,3 +1,4 @@
+import type { DeliveryState } from '../channel_follows'
 import { rulesBase } from '../perms_load'
 import type { SumDelta } from './acl/summary'
 import {
@@ -40,6 +41,10 @@ export interface AclHost {
   acl(room: string, id: string, w: CheckedWire2, now: number): Promise<Decided>
   content(room: string, id: string, w: CheckedWire2, now: number): Promise<Judged>
   plan(room: string, q: PlanReq): Promise<Plan>
+  followReports(
+    room: string,
+    versions: Record<string, string>
+  ): Promise<Record<string, DeliveryState>>
   display(room: string, ids: string[]): Promise<(Shown | null)[]>
   history(room: string, ik: string, ids: string[]): Promise<boolean[]>
   diff(room: string, from: string[], have: string[], limit: number): Promise<string[]>
@@ -97,6 +102,7 @@ export type HostRequest =
     }
   | { id: number; op: 'acl' | 'content'; room: string; ev: string; w: CheckedWire2; now: number }
   | { id: number; op: 'plan'; room: string; q: PlanReq }
+  | { id: number; op: 'followReports'; room: string; versions: Record<string, string> }
   | { id: number; op: 'display'; room: string; ids: string[] }
   | { id: number; op: 'history'; room: string; ik: string; ids: string[] }
   | { id: number; op: 'diff'; room: string; from: string[]; have: string[]; limit: number }
@@ -170,6 +176,8 @@ export const runRequest = (
       return roomOf(rooms, m.room, opts).receiveContent(m.ev, m.w, m.now)
     case 'plan':
       return roomOf(rooms, m.room, opts).plan(m.q)
+    case 'followReports':
+      return roomOf(rooms, m.room, opts).followReports(m.versions)
     case 'display':
       return roomOf(rooms, m.room, opts).display(m.ids)
     case 'history':
@@ -273,6 +281,9 @@ abstract class Base implements AclHost {
   }
   plan(room: string, q: PlanReq) {
     return this.call<Plan>({ op: 'plan', room, q })
+  }
+  followReports(room: string, versions: Record<string, string>) {
+    return this.call<Record<string, DeliveryState>>({ op: 'followReports', room, versions })
   }
   display(room: string, ids: string[]) {
     return this.call<(Shown | null)[]>({ op: 'display', room, ids })

@@ -239,6 +239,7 @@ export const factsOf = (entry: AuditEntry): [string, string][] => {
 export const isNameFact = (label: string) => label === FIELD_LABELS.authors
 
 const actorParts = (entry: AuditEntry): Part[] => {
+  if (entry.action === 'follow.end' && !entry.actor) return [{ text: 'Automatic' }]
   if (entry.staff) return [{ text: 'Instance staff' }]
   if (entry.actor)
     return [{ text: entry.actor.display_name, name: true, by: entry.actor.username, person: true }]

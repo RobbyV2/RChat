@@ -502,6 +502,15 @@ pub struct Limits {
     /// Most followed channels per text channel. Zero sets no site limit.
     #[serde(default = "crate::api::default_follows_per_channel")]
     pub follows_per_channel: i64,
+    /// How many sources one server can follow. Zero sets no limit.
+    #[serde(default = "crate::api::default_follows_per_server")]
+    pub follows_per_server: i64,
+    /// How many channels may follow one announcement channel. Zero sets no limit.
+    #[serde(default = "crate::api::default_followers_per_channel")]
+    pub followers_per_channel: i64,
+    /// How many copies and edits arrive in one channel each minute. Zero sets no limit.
+    #[serde(default = "crate::api::default_follow_deliveries_per_minute")]
+    pub follow_deliveries_per_minute: i64,
     /// Longest message text, in characters: by default 4000 (`MESSAGE_MAX_CHARS`).
     #[schema(example = 4000)]
     pub message_chars: usize,
@@ -582,6 +591,9 @@ impl Limits {
             message_chars: limits.message_max_chars,
             voice_room_max: limits.voice_room_max,
             follows_per_channel: crate::api::default_follows_per_channel(),
+            follows_per_server: crate::api::default_follows_per_server(),
+            followers_per_channel: crate::api::default_followers_per_channel(),
+            follow_deliveries_per_minute: crate::api::default_follow_deliveries_per_minute(),
             name_chars: crate::api::NAME_MAX,
             upload_bytes: limits.upload_bytes(),
             avatar_upload_bytes: limits.avatar_upload_bytes(),

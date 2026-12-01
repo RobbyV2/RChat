@@ -57,7 +57,16 @@ export const asMessage = (
   channel_id: null,
   dm_id: null,
   thread_root_id: null,
-  author: user(m.sender),
+  author: m.follow
+    ? {
+        ...user(m.follow.author),
+        display_name: m.follow.name,
+        avatar_kind: 'identicon',
+        avatar_color: null,
+        avatar_image: null,
+        avatar_pic: null,
+      }
+    : user(m.sender),
   content: contentOf(m),
   ...(m.unreadable ? { unreadable: true } : {}),
   created_at: seconds(m.ts),
@@ -106,6 +115,24 @@ export const asMessage = (
         p2p: readFwdSrc(m.fwd),
       }
     : null,
+  ...(m.follow
+    ? {
+        follow: {
+          server: m.follow.serverName,
+          channel: m.follow.channelName,
+          published_at: seconds(m.follow.published),
+          source_id: null,
+          follow_id: null,
+          p2p: {
+            room: m.follow.room,
+            ch: m.follow.channel,
+            original: m.follow.original,
+            deliveredBy: m.follow.deliveredBy,
+            follow: m.follow.id,
+          },
+        },
+      }
+    : {}),
   ...(m.publishedAt === undefined ? {} : { published_at: seconds(m.publishedAt) }),
   pinned_at: m.pinned !== null ? seconds(m.pinned) : null,
   pin_message_id: null,

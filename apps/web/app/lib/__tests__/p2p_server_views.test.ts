@@ -1,10 +1,13 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
+import { loadPerms } from './helpers/perms'
 import { fileURLToPath } from 'node:url'
 import { PROFILES } from '../p2p/acl/rules'
 import { P } from '../p2p/state'
 import { publicMembersOf, typeExportsOf } from './api_surface'
 import api from './fixtures/p2p_servers_api.json'
 import { Hub, joinWithCode, makeMember, ManualClock, pump, type Member } from './p2p_server_net'
+
+beforeAll(() => loadPerms())
 
 // The member list a server's view gives (server/views.ts): an owner, a moderator and three
 // members, seen by the owner and by the moderator. The expectation is a pinned view()

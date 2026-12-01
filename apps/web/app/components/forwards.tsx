@@ -58,6 +58,8 @@ import {
   carriedOf,
   forwardPill,
   hostedPill,
+  hostedNames,
+  p2pNames,
   needsLookup,
   p2pPill,
   vouchedFiles,
@@ -582,6 +584,7 @@ export function ForwardSourcePill({
   when,
   own = false,
   frame = false,
+  lead = 'Forwarded from',
   openServer,
   openOriginal,
 }: {
@@ -591,13 +594,14 @@ export function ForwardSourcePill({
   // The viewer owns the source server: its names are their own text.
   own?: boolean
   frame?: boolean
+  lead?: 'Forwarded from' | 'Followed from'
   openServer?: () => void
   openOriginal?: () => void
 }) {
   const label = useNameLabels()
   const original = notAName(`Open the original message, sent ${when}`)
   if (pill.kind === 'none') return null
-  const head = <span className="shrink-0">Forwarded from</span>
+  const head = <span className="shrink-0">{lead}</span>
   const stop = (run?: () => void) => (e: { stopPropagation(): void }) => {
     e.stopPropagation()
     run?.()
@@ -743,6 +747,76 @@ function HostedSourcePill({ m, when, active }: { m: Message; when: string; activ
       own={own}
       openServer={pill.kind === 'open' ? () => void openServer(pill.server.key) : undefined}
       openOriginal={() => void openForward(m)}
+    />
+  )
+}
+
+export function FollowSourcePill({ follow }: { follow: NonNullable<Message['follow']> }) {
+  const account = useAccount()
+  const app = useP2pApp(),
+    rooms = useP2p(st => st.servers),
+    servers = useStore(st => st.servers)
+  const located = useLocated(follow.source_id ?? undefined, follow.source_id != null && !follow.p2p)
+  const peer = follow.p2p
+  const held = peer && app ? app.eventPlace(peer.original) : null
+  const origin = located?.kind === 'channel' ? located : null
+  const openPeer =
+    peer &&
+    held?.room === peer.room &&
+    held?.ch === peer.ch &&
+    rooms[peer.room]?.channels.some(c => c.id === peer.ch)
+  const carried = { server: follow.server, channel: follow.channel, dm: false }
+  const pill = peer
+    ? forwardPill(
+        carried,
+        openPeer
+          ? { kind: 'room', room: peer.room, ch: peer.ch, ev: peer.original }
+          : { kind: 'none' },
+        p2pNames(rooms)
+      )
+    : forwardPill(
+        carried,
+        origin
+          ? { kind: 'channel', server: origin.server, channelId: origin.id }
+          : located === undefined
+            ? PENDING
+            : { kind: 'none' },
+        hostedNames({ servers })
+      )
+  const own = useOwnServer(!peer && pill.kind === 'open' ? pill.server.key : null)
+  useEffect(() => {
+    if (origin && !servers[origin.server])
+      void account.store
+        .getState()
+        .discoverChannels(origin.server)
+        .catch(() => {})
+  }, [account, origin, servers])
+  const open = (serverOnly: boolean) => {
+    if (peer && app && openPeer && app.eventPlace(peer.original)?.room === peer.room) {
+      if (serverOnly) void app.p2pServer.open(peer.room)
+      else void app.p2pOpenAt(peer.room, peer.ch, peer.original)
+    } else if (
+      !peer &&
+      origin &&
+      account.store.getState().servers[origin.server]?.channels.some(c => c.id === origin.id)
+    )
+      void account.store
+        .getState()
+        .openServer(
+          origin.server,
+          serverOnly ? undefined : origin.id,
+          undefined,
+          serverOnly ? undefined : (follow.source_id ?? undefined)
+        )
+  }
+  return (
+    <ForwardSourcePill
+      pill={pill}
+      when={fullTimeOf(follow.published_at)}
+      lead="Followed from"
+      own={own}
+      openOriginal={() => open(false)}
+      openServer={() => open(true)}
     />
   )
 }

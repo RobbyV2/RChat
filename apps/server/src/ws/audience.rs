@@ -139,7 +139,17 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             dm_users: _,
             message_id: _,
         } => scoped(server, channel_id),
-        WsEvent::MessagePublished {
+        WsEvent::FollowsChanged {
+            server,
+            channel_id,
+            counts: _,
+        }
+        | WsEvent::FollowersChanged {
+            server,
+            channel_id,
+            count: _,
+        }
+        | WsEvent::MessagePublished {
             server,
             channel_id,
             id: _,

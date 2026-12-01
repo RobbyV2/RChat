@@ -49,6 +49,8 @@ describe('P2P limits registry', () => {
       channels: 500,
       overwrites: 100,
       followsPerChannel: 50,
+      followsPerRoom: 500,
+      followersPerChannel: 1000,
       w4: 500,
     }))
 

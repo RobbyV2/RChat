@@ -408,12 +408,24 @@ export async function publish(cx: ServerCtx, room: string, target: string, on: b
       throw new ServerError("You can't publish this message")
     if (on && row.publishedAt !== undefined) return
     if (!on && row.publishedAt === undefined) throw new ServerError("This message isn't published")
-    return cx.emitNow(
-      room,
-      'publish',
-      () => ({ ch, target, on, ...(row.publicationEvent ? { after: row.publicationEvent } : {}) }),
-      { L: 'c' }
-    )
+    const seat = on ? cx.followDelivery.reservePublish() : null
+    if (seat?.wait) throw new ServerError(`Try publishing again in ${seat.wait} seconds`)
+    try {
+      return await cx.emitNow(
+        room,
+        'publish',
+        () => ({
+          ch,
+          target,
+          on,
+          ...(row.publicationEvent ? { after: row.publicationEvent } : {}),
+        }),
+        { L: 'c' }
+      )
+    } catch (error) {
+      seat?.cancel?.()
+      throw error
+    }
   })
 }
 

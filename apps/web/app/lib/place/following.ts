@@ -1,3 +1,4 @@
+import { hostedSubscriptions, peerSubscriptions, type Subscriptions } from './channel_subscriptions'
 import { operation, sendTo } from '../asks'
 import { ops } from '../api/gen'
 import type { AccountSession } from '../client/session'
@@ -6,7 +7,7 @@ import { errorText } from '../slices/ctx'
 import { defineFeature, featureAt, isUnsupported, notInDms } from './feature'
 import type { HostedServer, P2pRoom, Place } from './place'
 
-export interface Following {
+export interface Following extends Subscriptions {
   publish(channel: string, message: string, on: boolean): void
 }
 
@@ -17,7 +18,7 @@ function publication(
   who: () => string | null,
   change: (channel: string, message: string, on: boolean) => Promise<void>,
   count: (channel: string) => number | null
-): Following {
+): Pick<Following, 'publish'> {
   return {
     publish(channel, message, on) {
       const owner = who()
@@ -55,35 +56,47 @@ function publication(
   }
 }
 
-const hosted = ({ account, server }: HostedServer) =>
-  publication(
-    account,
-    () => account.store.getState().me?.username ?? null,
-    async (channel, message, on) => {
-      const room = account.store.getState().servers[server]
-      if (!room?.channels.some(c => String(c.id) === channel && c.announcement))
-        throw new Error('Channel not found')
-      const id = Number(message)
-      if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Message not found')
-      if (on) await sendTo(account, operation(ops.publish_message, { path: { id } }))
-      else await sendTo(account, operation(ops.unpublish_message, { path: { id } }))
-    },
-    () => null
-  )
+const hosted = (place: HostedServer): Following => {
+  const { account, server } = place
+  const controls = hostedSubscriptions(place)
+  return {
+    ...controls,
+    ...publication(
+      account,
+      () => account.store.getState().me?.username ?? null,
+      async (channel, message, on) => {
+        const room = account.store.getState().servers[server]
+        if (!room?.channels.some(c => String(c.id) === channel && c.announcement))
+          throw new Error('Channel not found')
+        const id = Number(message)
+        if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Message not found')
+        if (on) await sendTo(account, operation(ops.publish_message, { path: { id } }))
+        else await sendTo(account, operation(ops.unpublish_message, { path: { id } }))
+      },
+      controls.count
+    ),
+  }
+}
 
-const peer = ({ app, room }: P2pRoom) =>
-  publication(
-    app.owner,
-    () => app.useP2p.getState().me,
-    async (channel, message, on) => {
-      const v = app.useP2p.getState().servers[room]
-      if (!v?.channels.some(c => c.id === channel && c.announcement))
-        throw new Error('Channel not found')
-      const problem = await app.p2pServer.publishMessage(room, message, on)
-      if (problem) throw new Error(problem)
-    },
-    () => null
-  )
+const peer = (place: P2pRoom): Following => {
+  const { app, room } = place
+  const controls = peerSubscriptions(place)
+  return {
+    ...controls,
+    ...publication(
+      app.owner,
+      () => app.useP2p.getState().me,
+      async (channel, message, on) => {
+        const v = app.useP2p.getState().servers[room]
+        if (!v?.channels.some(c => c.id === channel && c.announcement))
+          throw new Error('Channel not found')
+        const problem = await app.p2pServer.publishMessage(room, message, on)
+        if (problem) throw new Error(problem)
+      },
+      controls.count
+    ),
+  }
+}
 
 export const following = defineFeature<Following>('following', {
   hostedServer: hosted,
@@ -95,4 +108,31 @@ export const following = defineFeature<Following>('following', {
 export function publishIn(place: Place, channel: string, message: string, on: boolean) {
   const f = featureAt(following, place)
   if (!isUnsupported(f)) f.publish(channel, message, on)
+}
+
+export type FollowPane = 'add' | 'subscriptions' | 'followers'
+export function openFollowing(
+  place: HostedServer | P2pRoom,
+  channel: string,
+  name: string,
+  pane: FollowPane
+) {
+  const f = featureAt(following, place)
+  if (
+    isUnsupported(f) ||
+    !(pane === 'add'
+      ? f.canFollow(channel)
+      : pane === 'subscriptions'
+        ? f.canManage(channel)
+        : f.canSeeFollowers(channel))
+  )
+    return
+  place.account.store.getState().openDialog({
+    kind: 'following',
+    peer: place.kind === 'p2pRoom',
+    server: place.kind === 'p2pRoom' ? place.room : place.server,
+    channel,
+    name,
+    pane,
+  })
 }

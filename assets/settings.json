@@ -1134,7 +1134,7 @@
       "text_only": false
     },
     {
-      "before": true,
+      "before": false,
       "channel": "no",
       "dms": false,
       "group": "Servers",
@@ -1170,6 +1170,29 @@
       },
       "subject": {
         "many": "Follows of this server's channels"
+      },
+      "text_only": false
+    },
+    {
+      "before": true,
+      "channel": {
+        "rows": true
+      },
+      "dms": false,
+      "group": "Servers",
+      "key": "follow_in",
+      "keywords": [],
+      "label": "This server can follow channels",
+      "line": "Lets announcements from other channels appear here.",
+      "off": "New announcements and edits from followed channels pause.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "place": "channels",
+      "server": {
+        "rows": true
+      },
+      "subject": {
+        "many": "Followed channels"
       },
       "text_only": false
     }
@@ -3755,6 +3778,60 @@
         "name": "FOLLOW_PUBLISHES_PER_MINUTE",
         "set": false,
         "value": "30"
+      },
+      {
+        "note": "# Admin page: How many sources one server can follow. From 0 to 100000. Zero sets no limit."
+      },
+      {
+        "env": "FOLLOWS_PER_SERVER",
+        "name": "FOLLOWS_PER_SERVER",
+        "set": false,
+        "value": "500"
+      },
+      {
+        "note": "# Admin page: How many channels may follow one announcement channel. From 0 to 10000000. Zero sets no limit."
+      },
+      {
+        "env": "FOLLOWERS_PER_CHANNEL",
+        "name": "FOLLOWERS_PER_CHANNEL",
+        "set": false,
+        "value": "10000"
+      },
+      {
+        "note": "# Admin page: How many copies and edits arrive in one channel each minute. From 0 to 100000. Zero sets no limit."
+      },
+      {
+        "env": "FOLLOW_DELIVERIES_PER_MINUTE",
+        "name": "FOLLOW_DELIVERIES_PER_MINUTE",
+        "set": false,
+        "value": "120"
+      },
+      {
+        "note": "# Admin page: How many announcement deliveries may wait across this site. From 0 to 100000000. Zero sets no limit."
+      },
+      {
+        "env": "FOLLOW_QUEUE_MAX",
+        "name": "FOLLOW_QUEUE_MAX",
+        "set": false,
+        "value": "1000000"
+      },
+      {
+        "note": "# Hosting limit: deliveries running at the same time in this process, from 1 to 1024."
+      },
+      {
+        "env": "FOLLOW_WORKERS",
+        "name": "FOLLOW_WORKERS",
+        "set": false,
+        "value": "8"
+      },
+      {
+        "note": "# Hosting limit: tries per delivery after a database error, from 1 to 100."
+      },
+      {
+        "env": "FOLLOW_ATTEMPTS",
+        "name": "FOLLOW_ATTEMPTS",
+        "set": false,
+        "value": "6"
       }
     ],
     [
@@ -6164,6 +6241,62 @@
       "min": 0,
       "public": true,
       "scope": "live"
+    },
+    {
+      "default": 500,
+      "env": "FOLLOWS_PER_SERVER",
+      "key": "follows_per_server",
+      "kind": "number",
+      "max": 100000,
+      "min": 0,
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 10000,
+      "env": "FOLLOWERS_PER_CHANNEL",
+      "key": "followers_per_channel",
+      "kind": "number",
+      "max": 10000000,
+      "min": 0,
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 120,
+      "env": "FOLLOW_DELIVERIES_PER_MINUTE",
+      "key": "follow_deliveries_per_minute",
+      "kind": "number",
+      "max": 100000,
+      "min": 0,
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 1000000,
+      "env": "FOLLOW_QUEUE_MAX",
+      "key": "follow_queue_max",
+      "kind": "number",
+      "max": 100000000,
+      "min": 0,
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 8,
+      "env": "FOLLOW_WORKERS",
+      "kind": "number",
+      "max": 1024,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 6,
+      "env": "FOLLOW_ATTEMPTS",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
     },
     {
       "default": 5,

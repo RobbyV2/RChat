@@ -4,6 +4,10 @@ use serde::Deserialize;
 
 mod publication;
 pub use publication::may_publish;
+mod subscription;
+pub use subscription::{
+    Cap, Counts, End, Inputs, Limits, OwnerSees, Pause, State, caps, channel_limit, state,
+};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]

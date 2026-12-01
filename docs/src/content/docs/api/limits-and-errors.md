@@ -31,6 +31,7 @@ Every error the API itself raises is JSON:
 | `rate`        | Too many requests.                                           | `retry_after`: seconds, also in the `Retry-After` header    |
 | `conflict`    | Someone else changed it, or the name is taken.               |                                                             |
 | `sign_in`     | The session ended.                                           |                                                             |
+| `ended`       | The channel subscription ended.                              | `control` names the reason.                                 |
 | `unavailable` | The server can't do it right now.                            | `retry_after`                                               |
 | `locked`      | A moderator locked it.                                       | `until`: Unix seconds                                       |
 | `confirm`     | Refused until the caller confirms.                           | `control`: what to confirm, `channel`: the channel it opens |

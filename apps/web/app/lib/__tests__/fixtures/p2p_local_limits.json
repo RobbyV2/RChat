@@ -1,4 +1,8 @@
 {
+  "follow.deliverPerMin": 120,
+  "follow.publishPerMin": 30,
+  "follow.horizonMs": 604800000,
+  "follow.outbox": 5000,
   "sync.pushPerMin": 600,
   "sync.horizon": 2000,
   "sync.statePerMin": 2000,

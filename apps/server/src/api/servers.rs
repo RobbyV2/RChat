@@ -1310,6 +1310,8 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
         user_limit: r.try_get(12)?,
         member_posts: r.try_get::<i64, _>(13)? != 0,
         follows_max: r.try_get(14)?,
+        follows: None,
+        followers: None,
         announcement: r.try_get::<i64, _>(15)? != 0,
         auto_publish: r.try_get::<i64, _>(16)? != 0,
         restrict_view,
@@ -1420,6 +1422,8 @@ async fn server_detail(
     let settings = crate::api::Settings::cached(db).await;
     let everyone = access.everyone(db).await?;
     let my_perms = eval::server_bits(&access.standing(db).await?.who, everyone, &HOSTED);
+    super::follows::fill_channels(db, &settings, &name, access.perms(db).await?, &mut channels)
+        .await?;
     let (roles_version, roles_order_confirmed) = role_order_state(db, &name).await?;
     Ok(ServerDetail {
         joins_paused,
@@ -4635,6 +4639,8 @@ pub(crate) async fn create_channel(
         announcement: false,
         auto_publish: false,
         follows_max: None,
+        follows: None,
+        followers: None,
         sensitive: false,
         text_only: req.text_only,
         restrict_view: req.restrict_view,
@@ -4850,6 +4856,11 @@ pub(crate) async fn update_channel(
     if (was_announcement, was_auto) != (announces, auto) {
         channels::set_announcement(&mut tx, &manage, &channel, announces, auto).await?;
     }
+    let ended = if was_announcement && !announces {
+        super::follows::end_source(&mut tx, Some(id), state.clock.unix()).await?
+    } else {
+        Default::default()
+    };
     if let Some(channel_name) = &channel_name {
         let taken =
             sqlx::query("SELECT 1 FROM channels WHERE server = $1 AND name = $2 AND id != $3")
@@ -4953,6 +4964,9 @@ pub(crate) async fn update_channel(
         .await?;
     }
     tx.commit().await?;
+    if !ended.is_empty() {
+        super::follows::changed_channels(&state, Some(id), ended).await?;
+    }
     let row = sqlx::query(
         "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max, announce, auto_publish FROM channels WHERE id = $1",
     )
@@ -15862,6 +15876,8 @@ mod tests {
                 announcement: false,
                 auto_publish: false,
                 follows_max: None,
+                follows: None,
+                followers: None,
                 sensitive: false,
                 text_only: false,
                 restrict_view: false,

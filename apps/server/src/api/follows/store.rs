@@ -41,20 +41,33 @@ async fn add(
 ) -> Result<(Published, bool), ApiError> {
     let inserted = sqlx::query("INSERT INTO published_messages(message_id,server,channel_id,published_at) SELECT m.id,c.server,c.id,$3 FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=$1 AND c.id=$2 AND c.announce=1 AND m.thread_root_id IS NULL AND m.kind IN ('user','poll') ON CONFLICT(message_id) DO NOTHING")
         .bind(id).bind(channel).bind(at).execute(&mut *tx).await?.rows_affected() != 0;
-    let published_at =
-        sqlx::query_scalar("SELECT published_at FROM published_messages WHERE message_id=$1")
-            .bind(id)
-            .fetch_optional(tx)
-            .await?
-            .ok_or_else(not_found)?;
     Ok((
-        Published {
-            id,
-            published_at,
-            followers: 0,
-        },
+        current(tx, id, channel).await?.ok_or_else(not_found)?,
         inserted,
     ))
+}
+
+pub(super) async fn current(
+    tx: &mut AnyConnection,
+    id: i64,
+    channel: i64,
+) -> Result<Option<Published>, ApiError> {
+    let Some(published_at) = sqlx::query_scalar(
+        "SELECT published_at FROM published_messages WHERE message_id=$1 AND channel_id=$2",
+    )
+    .bind(id)
+    .bind(channel)
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let followers = super::subscriptions::follower_count(tx, channel).await?;
+    Ok(Some(Published {
+        id,
+        published_at,
+        followers,
+    }))
 }
 
 pub(super) async fn publish(
@@ -100,20 +113,36 @@ pub(in crate::api) async fn attach(db: &Db, messages: &mut [Message]) -> Result<
     if ids.is_empty() {
         return Ok(());
     }
-    let sql = format!(
-        "SELECT message_id,published_at FROM published_messages WHERE message_id IN ({})",
-        placeholders(1, ids.len())
-    );
+    let sql = format!("SELECT m.id,p.published_at,x.message_id,f.hook_id,f.source_id,f.source_server_name,f.source_channel_name,f.published_at
+        FROM messages m LEFT JOIN published_messages p ON p.message_id=m.id
+        LEFT JOIN missed_publications x ON x.message_id=m.id LEFT JOIN follow_copies f ON f.message_id=m.id
+        WHERE m.id IN ({}) AND (p.message_id IS NOT NULL OR x.message_id IS NOT NULL OR f.id IS NOT NULL)",placeholders(1,ids.len()));
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for id in ids {
         query = query.bind(id);
     }
-    let mut times = HashMap::<i64, i64>::new();
+    let mut found = HashMap::new();
     for row in query.fetch_all(db).await? {
-        times.insert(row.try_get(0)?, row.try_get(1)?);
+        let published: Option<i64> = row.try_get(1)?;
+        let missed = row.try_get::<Option<i64>, _>(2)?.is_some();
+        let followed = match row.try_get::<Option<i64>, _>(7)? {
+            None => None,
+            Some(at) => Some(super::MessageFollow {
+                follow_id: row.try_get(3)?,
+                source_id: row.try_get(4)?,
+                server: row.try_get(5)?,
+                channel: row.try_get(6)?,
+                published_at: at,
+            }),
+        };
+        found.insert(row.try_get::<i64, _>(0)?, (published, missed, followed));
     }
-    for message in messages {
-        message.published_at = times.get(&message.id).copied();
+    for m in messages {
+        if let Some((p, missed, f)) = found.remove(&m.id) {
+            m.published_at = p;
+            m.publish_missed = missed;
+            m.follow = f;
+        }
     }
     Ok(())
 }

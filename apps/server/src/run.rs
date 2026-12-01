@@ -356,6 +356,9 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     crate::api::gifs::configure(config.gifs.clone());
     held.hold(crate::api::webhooks::spawn(&state, roles.jobs));
     if roles.jobs {
+        held.hold([crate::api::follows::spawn(&state)]);
+    }
+    if roles.jobs {
         held.spawn(crate::api::push::work(state.clone()));
     }
     held.hold(crate::ws::spawn_aftermath(&state));
@@ -463,6 +466,18 @@ fn spawn_jobs(state: &AppState, held: &mut Held) {
             && crate::sso::groups::reconcile_all(&sso).await.is_err()
         {
             tracing::warn!("Startup SSO group reconciliation failed");
+        }
+    });
+    let following = state.clone();
+    held.spawn(async move {
+        let mut period = tokio::time::interval(Duration::from_secs(5));
+        loop {
+            period.tick().await;
+            if holds(&following, "follow-sweep", Duration::from_secs(4)).await
+                && let Err(error) = crate::api::follows::sweep(&following).await
+            {
+                tracing::warn!("could not remove expired channel follows: {error}");
+            }
         }
     });
     let sweeper = state.clone();

@@ -28,3 +28,7 @@ export interface ReasonExtra {
   app?: string
   text?: string
 }
+
+export interface MessageFollowExtra {
+  p2p?: { room: string; ch: string; original: string; deliveredBy: string; follow: string }
+}

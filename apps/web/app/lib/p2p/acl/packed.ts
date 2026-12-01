@@ -369,6 +369,15 @@ class SnapFacts implements Facts {
       )
     )
   }
+  get followWrites() {
+    return this.one('followWrites', () => this.V.followStamps())
+  }
+  get fol() {
+    return this.one('fol', () => this.V.follows(false))
+  }
+  get fwr() {
+    return this.one('fwr', () => this.V.follows(true))
+  }
   get annc() {
     return this.one('annc', () =>
       lazyMap(

@@ -21,6 +21,9 @@ pub(in crate::api) static OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
     )
 });
 
+pub(in crate::api) static FOLLOW: LazyLock<Queue> =
+    LazyLock::new(|| Queue::new("channel follow", "follow_jobs", "webhooks", false));
+
 /// The hook owns the server key and serializes competing claims across job workers.
 /// Tables that keep completed deliveries select only their pending rows.
 pub(in crate::api) struct Queue {

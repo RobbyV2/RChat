@@ -45,6 +45,8 @@ pub enum ReasonKind {
     Conflict,
     /// The session ended. Sign in again.
     SignIn,
+    /// The subscription ended. Its control names the reason.
+    Ended,
     /// The server can't do it right now. Try again, after `retry_after` seconds when it is
     /// given.
     Unavailable,
@@ -180,7 +182,7 @@ impl Reason {
         }
     }
 
-    fn by(kind: ReasonKind, control: &str) -> Reason {
+    pub(super) fn by(kind: ReasonKind, control: &str) -> Reason {
         Reason {
             control: Some(control.to_string()),
             ..Reason::of(kind)
@@ -374,6 +376,22 @@ impl ApiError {
         ApiError::because(StatusCode::BAD_REQUEST, error, reason)
     }
 
+    /// An invalid value whose refusal also identifies the controlling feature.
+    pub(super) fn invalid_control(
+        error: impl Into<String>,
+        field: &str,
+        control: &str,
+    ) -> ApiError {
+        ApiError::because(
+            StatusCode::BAD_REQUEST,
+            error,
+            Reason {
+                field: Some(field.to_string()),
+                ..Reason::by(ReasonKind::Invalid, control)
+            },
+        )
+    }
+
     /// 429: too many requests.
     pub fn rate(error: impl Into<String>, retry_after: Option<u64>) -> ApiError {
         let reason = Reason {
@@ -391,6 +409,15 @@ impl ApiError {
                 retry_after: Some(wait),
                 ..Reason::by(ReasonKind::Rate, "slowmode")
             },
+        )
+    }
+
+    /// A subscription ended because its source was removed or stopped publishing.
+    pub fn ended(error: impl Into<String>, control: &str) -> ApiError {
+        ApiError::because(
+            StatusCode::CONFLICT,
+            error,
+            Reason::by(ReasonKind::Ended, control),
         )
     }
 
@@ -716,6 +743,7 @@ mod tests {
             (ApiError::confirm(forbidden, "a", "calls", 7), "confirm"),
             (ApiError::forced("a"), "forced"),
             (ApiError::keys("a"), "keys"),
+            (ApiError::ended("a", "calls"), "ended"),
         ];
         let mut kinds = Vec::new();
         for (ApiError(status, error, reason), kind) in made {
@@ -735,6 +763,7 @@ mod tests {
                     | ReasonKind::Confirm
                     | ReasonKind::Perm
                     | ReasonKind::Locked
+                    | ReasonKind::Ended
             );
             assert_eq!(
                 reason.control.as_deref(),
@@ -763,7 +792,7 @@ mod tests {
                 ReasonKind::Unavailable => Some(StatusCode::SERVICE_UNAVAILABLE),
                 ReasonKind::Perm | ReasonKind::Locked => Some(StatusCode::FORBIDDEN),
                 ReasonKind::Forced => Some(StatusCode::FORBIDDEN),
-                ReasonKind::Keys => Some(StatusCode::CONFLICT),
+                ReasonKind::Keys | ReasonKind::Ended => Some(StatusCode::CONFLICT),
                 ReasonKind::OffSite
                 | ReasonKind::OffAccount
                 | ReasonKind::OffServer
@@ -784,7 +813,7 @@ mod tests {
         }
         kinds.sort();
         kinds.dedup();
-        assert_eq!(kinds.len(), 18);
+        assert_eq!(kinds.len(), 19);
     }
 
     #[test]

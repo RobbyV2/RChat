@@ -1,3 +1,6 @@
+import type { CopyClaim, EditClaim } from '../follow_proof'
+import { followFrontier, FollowCopies } from '../follow_projection'
+import { followOf } from '../follow_records'
 import { signedRoles, type GroupRights } from '../group_mentions'
 import { channelTakes, mayPublish } from '../../channel_follows'
 import { publicationOf } from '../announcements'
@@ -22,6 +25,7 @@ import {
   exposedTo,
   gt,
   mayDelete,
+  managesFollows,
   mayMentionEveryone,
   mayPin,
   minR,
@@ -45,6 +49,9 @@ export interface ContentEv {
   seq: number
   ap: string[]
   cprev?: string
+  prev?: string[]
+  copy?: CopyClaim
+  followEdit?: EditClaim
   ts: number
   c: Record<string, unknown> | null
   // Presence of gated parts while the full content is kept on disk.
@@ -59,6 +66,7 @@ export type Hidden =
   | { why: 'wipe'; by: string }
   | { why: 'redacted'; by: string }
   | { why: 'slow' }
+  | { why: 'follow' }
   | { why: 'intake' }
   | { why: 'off'; key: string }
 
@@ -104,6 +112,8 @@ export class ContentView {
   private ix: Ix
   private S: EvalResult
   private byId = new Map<string, ContentEv>()
+  private follows = new FollowCopies()
+  private statusEvents = new Map<string, ContentEv[]>()
   private byDev = new Map<string, ContentEv[]>()
   private byAuthor = new Map<string, ContentEv[]>()
   // Messages by author and channel, by (ts, id) (slow mode).
@@ -129,6 +139,12 @@ export class ContentView {
 
   private index(m: ContentEv) {
     this.byId.set(m.id, m)
+    this.follows.add(m)
+    if (m.t === 'fstate' && typeof m.c?.f === 'string') {
+      const events = this.statusEvents.get(m.c.f)
+      if (events) events.push(m)
+      else this.statusEvents.set(m.c.f, [m])
+    }
     const l = this.byDev.get(m.dev)
     if (l) l.push(m)
     else this.byDev.set(m.dev, [m])
@@ -334,6 +350,7 @@ export class ContentView {
   }
 
   hidden(m: ContentEv): Hidden | null {
+    if (m.t === 'fcopy' && !this.followLabel(m)) return { why: 'follow' }
     const memo = this.memo.get(m.id)
     if (memo !== undefined) return memo
     if (this.busy.has(m.id)) return null
@@ -353,6 +370,98 @@ export class ContentView {
     const off = this.offPart(m)
     if (off) return { why: 'off', key: off }
     return null
+  }
+
+  private mayDeliver(m: ContentEv) {
+    const ch = chOf(m)
+    const f = this.stateOf(m).facts
+    return (
+      f.mem.has(m.a) &&
+      canView(f, m.a, ch) &&
+      (f.intake.get(ch)?.by !== 'managers' || managesFollows(f, m.a))
+    )
+  }
+
+  private subscription(m: ContentEv) {
+    if (!this.mayDeliver(m) || typeof m.c?.f !== 'string') return null
+    const f = this.stateOf(m).facts
+    const fol = followOf(f.fol.get(m.c.f))
+    if (
+      !fol ||
+      fol.ch !== chOf(m) ||
+      !f.mem.has(fol.keeper) ||
+      !switchesAt(f, fol.ch).part('follow_in')
+    )
+      return null
+    return fol
+  }
+
+  // Content parents retain cross-device order even when the two devices' clocks disagree.
+  private signedBefore(a: ContentEv, b: ContentEv) {
+    if (a.id === b.id) return false
+    if (a.dev === b.dev) return a.seq < b.seq
+    const open = [...(b.prev ?? []), ...(b.cprev ? [b.cprev] : [])]
+    const seen = new Set<string>()
+    while (open.length) {
+      const id = open.pop()!
+      if (id === a.id) return true
+      if (seen.has(id)) continue
+      seen.add(id)
+      const m = this.byId.get(id)
+      if (!m) continue
+      if (m.dev === a.dev && m.seq > a.seq) return true
+      if (m.prev) open.push(...m.prev)
+      if (m.cprev) open.push(m.cprev)
+    }
+    return this.after(a, b) && !this.after(b, a)
+  }
+
+  followReports(versions: Record<string, string>) {
+    const reports: Record<string, import('../../channel_follows').DeliveryState> = {}
+    for (const [id, version] of Object.entries(versions)) {
+      const events = this.statusEvents.get(id)
+      if (!events) continue
+      const winner = followFrontier(
+        events.filter(e => this.followStatus(e)?.version === version),
+        (a, b) => this.signedBefore(a, b),
+        false
+      )
+      const report = winner && this.followStatus(winner)
+      if (report) reports[id] = report.state
+    }
+    return reports
+  }
+
+  followStatus(m: ContentEv) {
+    if (m.t !== 'fstate' || !this.mayDeliver(m) || typeof m.c?.f !== 'string' || !this.visible(m))
+      return null
+    const f = this.stateOf(m).facts,
+      fol = followOf(f.fol.get(m.c.f)),
+      stamp = f.followWrites.get('fol:' + m.c.f)
+    if (!fol || fol.ch !== chOf(m) || typeof stamp?.event !== 'string') return null
+    const s = m.c.s,
+      why = m.c.why
+    const state: import('../../channel_follows').DeliveryState | null =
+      s === 'live'
+        ? 'live'
+        : s === 'paused' && why === 'source_off'
+          ? { paused: why }
+          : s === 'ended' &&
+              (why === 'removed_by_source' ||
+                why === 'source_deleted' ||
+                why === 'not_announcement')
+            ? { ended: why }
+            : null
+    return state ? { id: fol.id, version: stamp.event, state } : null
+  }
+
+  followLabel(m: ContentEv) {
+    return this.follows.label(m, {
+      subscription: e => this.subscription(e),
+      delivers: e => this.mayDeliver(e),
+      sound: e => !this.base(e) && !this.offPart(e),
+      before: (a, b) => this.signedBefore(a, b),
+    })
   }
 
   // Features (a display rule): an event with a part whose feature its room had turned off in
@@ -619,7 +728,7 @@ export class ContentView {
       original?.on === true &&
       original.auto === true &&
       switchesAt(at, ch).part('follow_out') !== null
-    return publicationOf(
+    const selected = publicationOf(
       t,
       this.aimed.get(t.id) ?? [],
       auto,
@@ -640,6 +749,11 @@ export class ContentView {
         )
       }
     )
+    if (selected?.publishedAt != null && !selected.event) {
+      const proof = this.stateOf(t).facts.followWrites.get('annc:' + ch)?.event
+      if (typeof proof === 'string') selected.automatic = proof
+    }
+    return selected
   }
 
   // A message's latest text, descriptions and rich cards can come from different signed edits.

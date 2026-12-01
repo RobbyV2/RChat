@@ -351,9 +351,12 @@ function Incoming({ server }: { server: string }) {
 
   const remove = (hook: Webhook) =>
     askConfirm({
-      title: 'Delete webhook',
-      body: `Delete ${hook.name}? Its URL stops working. Messages it posted stay.`,
-      confirm: 'Delete',
+      title: hook.kind === 'follow' ? 'Remove follow' : 'Delete webhook',
+      body:
+        hook.kind === 'follow'
+          ? 'Copies already here stay. New posts stop arriving.'
+          : `Delete ${hook.name}? Its URL stops working. Messages it posted stay.`,
+      confirm: hook.kind === 'follow' ? 'Remove' : 'Delete',
       action: () =>
         void sendTo(account, ask.deleteWebhook(server, hook.id))
           .then(load)
@@ -413,73 +416,87 @@ function Incoming({ server }: { server: string }) {
           </Surface>
         ) : (
           <Stack as="ul" gap="2xs">
-            {list.map(h => (
-              <li key={h.id} className="rounded-xl hover:bg-surface-container">
-                <Surface pad="sm" gap="sm" tone="plain">
-                  <Row gap="md">
-                    <UserAvatar
-                      person={pictured(
-                        `@webhook:${h.id}`,
-                        { kind: h.avatar_kind, color: h.avatar_color },
-                        'webhook'
-                      )}
-                      size={32}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <Name
-                        as="p"
-                        of={personCalled(h.name, h.creator?.username)}
-                        look="truncate text-sm font-medium text-on-surface"
-                      />
-                      <p className="truncate text-xs text-on-surface-variant">
-                        #{channelName(h.channel_id)}
-                        {' · '}
-                        <span
-                          {...tooltipText(h.last_used_at ? fullTimeOf(h.last_used_at) : undefined)}
-                        >
-                          {h.last_used_at ? `used ${ago(h.last_used_at)}` : 'never used'}
-                        </span>
-                      </p>
-                      {h.creator && <CreatorNote creator={h.creator} />}
-                    </div>
-                    <IconButton
-                      icon={Pencil}
-                      label={labelWith`Edit ${say(personCalled(h.name, h.creator?.username))}`}
-                      tooltip="Edit"
-                      onClick={() => setEditing(editing === h.id ? null : h.id)}
-                    />
-                    <IconButton
-                      icon={KeyRound}
-                      label={labelWith`New URL for ${say(personCalled(h.name, h.creator?.username))}`}
-                      tooltip="New URL"
-                      onClick={() => resetUrl(h)}
-                    />
-                    <IconButton
-                      icon={Trash2}
-                      label={labelWith`Delete ${say(personCalled(h.name, h.creator?.username))}`}
-                      tooltip="Delete"
-                      tone="danger"
-                      onClick={() => remove(h)}
-                    />
+            {list.map(h =>
+              h.kind === 'follow' ? (
+                <Surface as="li" key={h.id} radius="lg" tone="high" pad="md">
+                  <Row gap="sm" align="center">
+                    <span className="min-w-0 flex-1 truncate">
+                      {h.follow ? `${h.follow.server} › #${h.follow.channel}` : h.name}
+                    </span>
+                    <span className="text-xs text-on-surface-variant">Followed channel</span>
+                    <IconButton icon={Trash2} label="Remove follow" onClick={() => remove(h)} />
                   </Row>
-                  {editing === h.id && (
-                    <HookEditor
-                      initial={{
-                        name: h.name,
-                        channel: h.channel_id,
-                        kind: h.avatar_kind,
-                        color: h.avatar_color ?? DEFAULT_COLOR,
-                      }}
-                      channels={channels}
-                      busy={busy}
-                      submit={update(h)}
-                      submitLabel="Save"
-                      onCancel={() => setEditing(null)}
-                    />
-                  )}
                 </Surface>
-              </li>
-            ))}
+              ) : (
+                <li key={h.id} className="rounded-xl hover:bg-surface-container">
+                  <Surface pad="sm" gap="sm" tone="plain">
+                    <Row gap="md">
+                      <UserAvatar
+                        person={pictured(
+                          `@webhook:${h.id}`,
+                          { kind: h.avatar_kind, color: h.avatar_color },
+                          'webhook'
+                        )}
+                        size={32}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <Name
+                          as="p"
+                          of={personCalled(h.name, h.creator?.username)}
+                          look="truncate text-sm font-medium text-on-surface"
+                        />
+                        <p className="truncate text-xs text-on-surface-variant">
+                          #{channelName(h.channel_id)}
+                          {' · '}
+                          <span
+                            {...tooltipText(
+                              h.last_used_at ? fullTimeOf(h.last_used_at) : undefined
+                            )}
+                          >
+                            {h.last_used_at ? `used ${ago(h.last_used_at)}` : 'never used'}
+                          </span>
+                        </p>
+                        {h.creator && <CreatorNote creator={h.creator} />}
+                      </div>
+                      <IconButton
+                        icon={Pencil}
+                        label={labelWith`Edit ${say(personCalled(h.name, h.creator?.username))}`}
+                        tooltip="Edit"
+                        onClick={() => setEditing(editing === h.id ? null : h.id)}
+                      />
+                      <IconButton
+                        icon={KeyRound}
+                        label={labelWith`New URL for ${say(personCalled(h.name, h.creator?.username))}`}
+                        tooltip="New URL"
+                        onClick={() => resetUrl(h)}
+                      />
+                      <IconButton
+                        icon={Trash2}
+                        label={labelWith`Delete ${say(personCalled(h.name, h.creator?.username))}`}
+                        tooltip="Delete"
+                        tone="danger"
+                        onClick={() => remove(h)}
+                      />
+                    </Row>
+                    {editing === h.id && (
+                      <HookEditor
+                        initial={{
+                          name: h.name,
+                          channel: h.channel_id,
+                          kind: h.avatar_kind,
+                          color: h.avatar_color ?? DEFAULT_COLOR,
+                        }}
+                        channels={channels}
+                        busy={busy}
+                        submit={update(h)}
+                        submitLabel="Save"
+                        onCancel={() => setEditing(null)}
+                      />
+                    )}
+                  </Surface>
+                </li>
+              )
+            )}
           </Stack>
         )}
       </section>

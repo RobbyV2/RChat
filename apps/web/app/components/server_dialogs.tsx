@@ -1,4 +1,5 @@
 'use client'
+import { FollowDialog } from './channel_follows'
 import { p2pName, roomName, serverName } from '../lib/names'
 import type { P2pMatch } from '../lib/api/gen'
 import { encodeLink } from '../lib/p2p/server/types'
@@ -464,6 +465,8 @@ function AccountServerDialog({
 }
 export function ServerDialogs() {
   const dialog = useStore(s => s.activeDialog)
+  if (dialog?.kind === 'following')
+    return <FollowDialog key={dialog.pane + dialog.server + dialog.channel} request={dialog} />
   if (dialog?.kind === 'peer_code')
     return <PeerCodeDialog key={dialog.request.id} request={dialog.request} />
   if (dialog?.kind === 'account_switcher') return <SwitcherDialog initialManage={!!dialog.manage} />

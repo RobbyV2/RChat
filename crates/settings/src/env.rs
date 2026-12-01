@@ -996,6 +996,26 @@ pub const BLOCKS: &[&[Line]] = &[
             "# Admin page limit on publishes per channel with followers each minute, from 0 to 10000. Zero sets no limit.",
         ),
         shown(&FOLLOW_PUBLISHES_PER_MINUTE.setting, "30"),
+        n(
+            "# Admin page: How many sources one server can follow. From 0 to 100000. Zero sets no limit.",
+        ),
+        shown(&FOLLOWS_PER_SERVER.setting, "500"),
+        n(
+            "# Admin page: How many channels may follow one announcement channel. From 0 to 10000000. Zero sets no limit.",
+        ),
+        shown(&FOLLOWERS_PER_CHANNEL.setting, "10000"),
+        n(
+            "# Admin page: How many copies and edits arrive in one channel each minute. From 0 to 100000. Zero sets no limit.",
+        ),
+        shown(&FOLLOW_DELIVERIES_PER_MINUTE.setting, "120"),
+        n(
+            "# Admin page: How many announcement deliveries may wait across this site. From 0 to 100000000. Zero sets no limit.",
+        ),
+        shown(&FOLLOW_QUEUE_MAX.setting, "1000000"),
+        n("# Hosting limit: deliveries running at the same time in this process, from 1 to 1024."),
+        shown(&FOLLOW_WORKERS.setting, "8"),
+        n("# Hosting limit: tries per delivery after a database error, from 1 to 100."),
+        shown(&FOLLOW_ATTEMPTS.setting, "6"),
     ],
     &[
         n("# Voice"),

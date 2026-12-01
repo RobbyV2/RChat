@@ -142,7 +142,7 @@ pub const BITS: &[Bit] = &[
         Server,
         false,
         Live,
-        None,
+        wire(1 << 29, Live, 2),
     ),
     bit(
         "ManageReports",

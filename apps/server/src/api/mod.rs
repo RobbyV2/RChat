@@ -541,6 +541,14 @@ pub struct Channel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = i64, minimum = 0)]
     pub follows_max: Option<i64>,
+    /// Subscription counts visible to managers of the destination channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = follows::FollowCounts, required = false)]
+    pub follows: Option<follows::FollowCounts>,
+    /// Current subscriptions of this announcement channel, visible to its channel managers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64, required = false)]
+    pub followers: Option<i64>,
     /// Only the roles and members a rule allows View channels, and people who manage channels,
     /// can see it.
     #[serde(default)]
@@ -1244,6 +1252,13 @@ pub struct Message {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(value_type = i64, required = false)]
     pub published_at: Option<i64>,
+    /// The announcement could not be published automatically due to the delivery limits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub publish_missed: bool,
+    /// The source of a message delivered from a followed channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = follows::MessageFollow, required = false)]
+    pub follow: Option<follows::MessageFollow>,
     /// Unix seconds when the message was pinned; `null` if it is not pinned.
     #[serde(default)]
     pub pinned_at: Option<i64>,
@@ -1698,7 +1713,7 @@ pub struct Settings {
     #[serde(default)]
     pub outgoing_webhooks: bool,
     /// Whether signed-in people may opt into background notifications on their own devices.
-    #[serde(default = "yes")]
+    #[serde(default)]
     pub push: bool,
     /// Reports to a server's moderators.
     #[serde(default = "yes")]
@@ -1864,6 +1879,18 @@ pub struct Settings {
     /// Most messages a channel with followers can publish each minute. Zero sets no limit.
     #[serde(default = "default_follow_publishes_per_minute")]
     pub follow_publishes_per_minute: i64,
+    /// How many sources one server can follow. Zero sets no limit.
+    #[serde(default = "default_follows_per_server")]
+    pub follows_per_server: i64,
+    /// How many channels may follow one announcement channel. Zero sets no limit.
+    #[serde(default = "default_followers_per_channel")]
+    pub followers_per_channel: i64,
+    /// How many copies and edits arrive in one channel each minute. Zero sets no limit.
+    #[serde(default = "default_follow_deliveries_per_minute")]
+    pub follow_deliveries_per_minute: i64,
+    /// How many announcement deliveries may wait across this site. Zero sets no limit.
+    #[serde(default = "default_follow_queue_max")]
+    pub follow_queue_max: i64,
     /// Who may create servers: `everyone`, `nobody` or `some` (listed accounts and role
     /// holders; the list is not public). `POST /api/v1/servers` answers 404 to everyone else.
     /// Existing servers are not affected.
@@ -2000,6 +2027,22 @@ impl PublicSettings {
     }
 }
 
+pub(crate) fn default_follows_per_server() -> i64 {
+    rchat_settings::items::FOLLOWS_PER_SERVER.default()
+}
+
+pub(crate) fn default_followers_per_channel() -> i64 {
+    rchat_settings::items::FOLLOWERS_PER_CHANNEL.default()
+}
+
+pub(crate) fn default_follow_deliveries_per_minute() -> i64 {
+    rchat_settings::items::FOLLOW_DELIVERIES_PER_MINUTE.default()
+}
+
+pub(crate) fn default_follow_queue_max() -> i64 {
+    rchat_settings::items::FOLLOW_QUEUE_MAX.default()
+}
+
 fn default_follow_publishes_per_minute() -> i64 {
     rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.default()
 }
@@ -2090,6 +2133,10 @@ impl Settings {
         upload_expiry_max_days: 1,
         follows_per_channel: rchat_settings::items::FOLLOWS_PER_CHANNEL.default(),
         follow_publishes_per_minute: rchat_settings::items::FOLLOW_PUBLISHES_PER_MINUTE.default(),
+        follows_per_server: rchat_settings::items::FOLLOWS_PER_SERVER.default(),
+        followers_per_channel: rchat_settings::items::FOLLOWERS_PER_CHANNEL.default(),
+        follow_deliveries_per_minute: rchat_settings::items::FOLLOW_DELIVERIES_PER_MINUTE.default(),
+        follow_queue_max: rchat_settings::items::FOLLOW_QUEUE_MAX.default(),
         server_creation: ServerCreation::Nobody,
         server_joining: ServerJoining::Nobody,
         server_search: false,
@@ -2202,6 +2249,26 @@ impl Settings {
                 value("follow_publishes_per_minute").as_deref(),
             )
             .unwrap_or_else(default_follow_publishes_per_minute),
+            follows_per_server: controls::number(
+                "follows_per_server",
+                value("follows_per_server").as_deref(),
+            )
+            .unwrap_or_else(default_follows_per_server),
+            followers_per_channel: controls::number(
+                "followers_per_channel",
+                value("followers_per_channel").as_deref(),
+            )
+            .unwrap_or_else(default_followers_per_channel),
+            follow_deliveries_per_minute: controls::number(
+                "follow_deliveries_per_minute",
+                value("follow_deliveries_per_minute").as_deref(),
+            )
+            .unwrap_or_else(default_follow_deliveries_per_minute),
+            follow_queue_max: controls::number(
+                "follow_queue_max",
+                value("follow_queue_max").as_deref(),
+            )
+            .unwrap_or_else(default_follow_queue_max),
             follows_per_channel: controls::number(
                 "follows_per_channel",
                 value("follows_per_channel").as_deref(),
@@ -2326,6 +2393,10 @@ impl Settings {
             upload_expiry_max_days: _,
             follows_per_channel: _,
             follow_publishes_per_minute: _,
+            follows_per_server: _,
+            followers_per_channel: _,
+            follow_deliveries_per_minute: _,
+            follow_queue_max: _,
             server_creation: _,
             server_joining: _,
             server_search,
@@ -3221,6 +3292,17 @@ fn api_routes(
             get(guest_chat::status).post(guest_chat::post),
         )
         .route("/messages/{id}/pause-guest", post(guest_chat::pause))
+        .route("/channels/{id}/follow", post(follows::create_follow))
+        .route("/channels/{id}/follows", get(follows::list_follows))
+        .route("/channels/{id}/followers", get(follows::list_followers))
+        .route(
+            "/channels/{id}/followers/{follow_id}",
+            delete(follows::remove_follower),
+        )
+        .route(
+            "/follows/{id}",
+            patch(follows::update_follow).delete(follows::delete_follow),
+        )
         .route("/channels/{id}/pins", get(pins::channel_pins))
         .route("/channels/{id}/threads", get(threads::channel_threads))
         .route("/dms", get(dms::list_dms).post(dms::open_dm))

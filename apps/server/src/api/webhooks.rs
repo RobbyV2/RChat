@@ -101,7 +101,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const UNKNOWN: &str = "Unknown webhook";
 const UNKNOWN_MESSAGE: &str = "Unknown message";
-const MANAGE_BITS: i64 = Perm::ManageWebhooks as i64 | Perm::ManageChannels as i64;
+pub(super) const MANAGE_BITS: i64 = Perm::ManageWebhooks as i64 | Perm::ManageChannels as i64;
 
 pub use rchat_content::hooks::{EVENTS, author_key, hook_of};
 
@@ -121,13 +121,19 @@ fn stored_avatar(kind: AvatarKind, color: Option<&str>) -> String {
 
 /// How a webhook message's author is shown: the name and avatar it posted with.
 pub fn author_ref(id: i64, name: Option<&str>, avatar: Option<&str>) -> UserRef {
-    let (avatar_kind, avatar_color) = avatar_parts(avatar);
+    let follow = avatar
+        .and_then(|stored| stored.strip_prefix("follow:"))
+        .and_then(|v| serde_json::from_str::<(AvatarKind, Option<String>, Option<String>)>(v).ok());
+    let (avatar_kind, avatar_color, avatar_image) = follow.unwrap_or_else(|| {
+        let (kind, color) = avatar_parts(avatar);
+        (kind, color, None)
+    });
     UserRef {
         username: author_key(id),
         display_name: name.unwrap_or("Webhook").to_string(),
         avatar_kind,
         avatar_color,
-        avatar_image: None,
+        avatar_image,
     }
 }
 
@@ -185,6 +191,22 @@ pub struct HookPost {
     pub id: i64,
     pub name: String,
     pub avatar: String,
+}
+
+impl HookPost {
+    pub(super) fn from_follow(id: i64, author: &UserRef) -> Self {
+        let look = serde_json::to_string(&(
+            author.avatar_kind,
+            &author.avatar_color,
+            &author.avatar_image,
+        ))
+        .expect("a stored avatar is JSON");
+        Self {
+            id,
+            name: author.display_name.clone(),
+            avatar: format!("follow:{look}"),
+        }
+    }
 }
 
 fn blank(s: &str) -> bool {
@@ -297,7 +319,7 @@ struct Hook {
     creator_mentions: bool,
 }
 
-const HOOK_COLS: &str = "id, server, channel_id, name, avatar_kind, avatar_color, creator, creator_mentions, created_at, last_used_at, token_hash";
+const HOOK_COLS: &str = "id, server, channel_id, name, avatar_kind, avatar_color, creator, creator_mentions, created_at, last_used_at, token_hash, kind";
 
 fn hook_row(r: &sqlx::any::AnyRow) -> sqlx::Result<Hook> {
     Ok(Hook {
@@ -324,7 +346,7 @@ async fn hook_for(
     let given = token_hash(&pepper, token);
     let row = match id.parse::<i64>() {
         Ok(id) if id > 0 => {
-            let sql = format!("SELECT {HOOK_COLS} FROM webhooks WHERE id = $1");
+            let sql = format!("SELECT {HOOK_COLS} FROM webhooks WHERE id = $1 AND kind='incoming'");
             sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(id)
                 .fetch_optional(db)
@@ -342,9 +364,27 @@ async fn hook_for(
     }
 }
 
-/// An incoming webhook as its managers see it. The token is never included.
+/// How this server-managed webhook receives messages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HookKind {
+    /// Messages arrive from an application using its secret URL.
+    #[default]
+    Incoming,
+    /// Announcements arrive through the subscription owned by this channel.
+    Follow,
+}
+
+/// Webhook details available to its managers. The token is never included.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct Webhook {
+    /// The source of requests to this webhook.
+    #[serde(default)]
+    pub kind: HookKind,
+    /// Source names and current subscription state for a followed channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = super::follows::HookFollow, required = false)]
+    pub follow: Option<super::follows::HookFollow>,
     /// Webhook id, the first part of its URL.
     pub id: i64,
     /// The channel it posts into.
@@ -387,7 +427,17 @@ async fn webhook_rows(db: &Db, rows: &[sqlx::any::AnyRow]) -> Result<Vec<Webhook
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let hook = hook_row(r)?;
+        let (kind, follow) = match r.try_get::<String, _>(11)?.as_str() {
+            "incoming" => (HookKind::Incoming, None),
+            "follow" => match super::follows::hook_follow(db, hook.id).await? {
+                Some(f) => (HookKind::Follow, Some(f)),
+                None => continue,
+            },
+            _ => continue,
+        };
         out.push(Webhook {
+            kind,
+            follow,
             id: hook.id,
             channel_id: hook.channel_id,
             name: hook.name,
@@ -432,11 +482,16 @@ async fn live_users(db: &Db, names: &[String]) -> Result<Vec<String>, ApiError> 
 async fn manager(state: &AppState, user: &User, name: &str) -> Result<ServerAccess, ApiError> {
     let db = &state.db;
     let access = resolve_server(db, name, Some(user), &Proof::none()).await?;
+    check_manager(db, &access).await?;
+    Ok(access)
+}
+
+pub(super) async fn check_manager(db: &Db, access: &ServerAccess) -> Result<(), ApiError> {
     if !access.is_member() && !access.site_admin() {
         return Err(denied());
     }
     match (access.perms(db).await?, access.view_perms(db).await?) {
-        (p, _) if p & MANAGE_BITS != 0 => Ok(access),
+        (p, _) if p & MANAGE_BITS != 0 => Ok(()),
         (_, v) if v & MANAGE_BITS != 0 => Err(timed_out_error()),
         (_, _) => Err(ApiError::perm("Missing permission", "ManageWebhooks")),
     }
@@ -444,7 +499,11 @@ async fn manager(state: &AppState, user: &User, name: &str) -> Result<ServerAcce
 
 /// Who a manager's change is logged as: a site admin who manages only through instance powers
 /// is the unnamed staff.
-async fn manager_actor(db: &Db, access: &ServerAccess, user: &User) -> Result<Actor, ApiError> {
+pub(super) async fn manager_actor(
+    db: &Db,
+    access: &ServerAccess,
+    user: &User,
+) -> Result<Actor, ApiError> {
     let plain = plain_member_perms(db, access.name(), &user.username).await?;
     Ok(access.channel_actor(user.staff().is_some() && plain & MANAGE_BITS == 0))
 }
@@ -592,7 +651,9 @@ pub(crate) async fn list_webhooks(
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
     let rights = access.channel_rights(db).await?;
-    let sql = format!("SELECT {HOOK_COLS} FROM webhooks WHERE server = $1 ORDER BY id");
+    let sql = format!(
+        "SELECT {HOOK_COLS} FROM webhooks WHERE server = $1 AND kind IN ('incoming','follow') ORDER BY id"
+    );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(access.name())
         .fetch_all(db)
@@ -658,7 +719,7 @@ pub(crate) async fn create_webhook(
     lock_server(&mut tx, access.name()).await?;
     takes_hook(&mut tx, channel.id()).await?;
     let sql = format!(
-        "INSERT INTO webhooks(server, channel_id, name, avatar_kind, avatar_color, token_hash, creator, creator_mentions, created_at) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE (SELECT COUNT(*) FROM webhooks WHERE channel_id = $2) < $10 AND (SELECT COUNT(*) FROM webhooks WHERE server = $1) < $11 RETURNING {HOOK_COLS}"
+        "INSERT INTO webhooks(server, channel_id, name, avatar_kind, avatar_color, token_hash, creator, creator_mentions, created_at) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE (SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND channel_id = $2) < $10 AND (SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND server = $1) < $11 RETURNING {HOOK_COLS}"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(access.name())
@@ -675,11 +736,12 @@ pub(crate) async fn create_webhook(
         .fetch_optional(&mut *tx)
         .await?;
     let Some(row) = row else {
-        let in_channel: i64 = sqlx::query("SELECT COUNT(*) FROM webhooks WHERE channel_id = $1")
-            .bind(channel.id())
-            .fetch_one(&mut *tx)
-            .await?
-            .try_get(0)?;
+        let in_channel: i64 =
+            sqlx::query("SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND channel_id = $1")
+                .bind(channel.id())
+                .fetch_one(&mut *tx)
+                .await?
+                .try_get(0)?;
         return Err(hooks_full(
             &state.limits,
             in_channel >= state.limits.channel_webhooks_max,
@@ -707,7 +769,9 @@ async fn managed_hook(
     user: &User,
     id: i64,
 ) -> Result<(Hook, sqlx::any::AnyRow), ApiError> {
-    let sql = format!("SELECT {HOOK_COLS} FROM webhooks WHERE id = $1 AND server = $2");
+    let sql = format!(
+        "SELECT {HOOK_COLS} FROM webhooks WHERE id = $1 AND server = $2 AND kind IN ('incoming','follow')"
+    );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .bind(access.name())
@@ -743,7 +807,14 @@ pub(crate) async fn update_webhook(
     } = req;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    let (hook, _) = managed_hook(db, &access, &user, id).await?;
+    let (hook, row) = managed_hook(db, &access, &user, id).await?;
+    if row.try_get::<String, _>(11)? == "follow" {
+        return Err(ApiError::invalid(
+            "Change follows in the channel's Follows list",
+            "kind",
+        ));
+    }
+
     let channel = match channel_id {
         Some(cid) if cid != hook.channel_id => {
             Some(manager_channel(db, &access, &user, cid).await?.id())
@@ -790,7 +861,7 @@ pub(crate) async fn update_webhook(
     if let Some(id) = channel {
         takes_hook(&mut tx, id).await?;
     }
-    let moved = sqlx::query("UPDATE webhooks SET name = $1, avatar_kind = $2, avatar_color = $3, channel_id = $4, creator = CASE WHEN $7 <> 0 THEN $8 ELSE creator END, creator_mentions = CASE WHEN $7 <> 0 THEN $9 ELSE creator_mentions END WHERE id = $5 AND (channel_id = $4 OR (SELECT COUNT(*) FROM webhooks WHERE channel_id = $4) < $6)")
+    let moved = sqlx::query("UPDATE webhooks SET name = $1, avatar_kind = $2, avatar_color = $3, channel_id = $4, creator = CASE WHEN $7 <> 0 THEN $8 ELSE creator END, creator_mentions = CASE WHEN $7 <> 0 THEN $9 ELSE creator_mentions END WHERE id = $5 AND (channel_id = $4 OR (SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND channel_id = $4) < $6)")
         .bind(&new_name)
         .bind(kind.as_str())
         .bind(&color)
@@ -846,7 +917,11 @@ pub(crate) async fn reset_token(
     switched_on(&site_switches(&state.db).await)?;
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    let (hook, _) = managed_hook(db, &access, &user, id).await?;
+    let (hook, row) = managed_hook(db, &access, &user, id).await?;
+    if row.try_get::<String, _>(11)? == "follow" {
+        return Err(ApiError::invalid("Follows have no URL", "kind"));
+    }
+
     rare::take(&state, Rare::Webhook, Some(&user))?;
     let actor = manager_actor(db, &access, &user).await?;
     let owner = match actor.is_staff() {
@@ -902,7 +977,12 @@ pub(crate) async fn delete_webhook(
 ) -> Result<Json<OkResp>, ApiError> {
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    let (hook, _) = managed_hook(db, &access, &user, id).await?;
+    let (hook, row) = managed_hook(db, &access, &user, id).await?;
+    if row.try_get::<String, _>(11)? == "follow" {
+        super::follows::remove_owned(&state, &user, id, Some(access.name())).await?;
+        return Ok(ok());
+    }
+
     let actor = manager_actor(db, &access, &user).await?;
     let place = audit::channel_ref(db, hook.channel_id).await?;
     let mut tx = db.begin().await?;
@@ -1599,6 +1679,7 @@ pub(crate) async fn edit_hook_message(
     let switches = webhook_channel(db, hook.channel_id)
         .await?
         .switches(&settings);
+    let follow_edit = super::follows::prepare_edit(&state, mid).await?;
     let (mut tx, text_only, writer) = crate::api::messages::begin_message_write(
         db,
         Some(hook.channel_id),
@@ -1666,6 +1747,11 @@ pub(crate) async fn edit_hook_message(
             sqlx::query("DELETE FROM message_embeds WHERE message_id = $1")
                 .bind(mid)
                 .execute(&mut *tx)
+                .await?;
+        }
+        if let Some((ch, targets)) = follow_edit {
+            targets
+                .queue(&mut tx, ch, mid, state.clock.unix(), true)
                 .await?;
         }
         tx.commit().await?;

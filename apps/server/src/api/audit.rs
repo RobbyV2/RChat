@@ -145,6 +145,12 @@ pub enum Action {
     AttachmentRemove,
     MessagePublish,
     MessageUnpublish,
+    FollowCreate,
+    FollowDelete,
+    FollowMove,
+    FollowTakeOver,
+    FollowEnd,
+    FollowerRemove,
     MessagePin,
     MessageUnpin,
     PollClose,
@@ -222,6 +228,12 @@ pub const ACTIONS: &[Action] = &[
     Action::AttachmentRemove,
     Action::MessagePublish,
     Action::MessageUnpublish,
+    Action::FollowCreate,
+    Action::FollowDelete,
+    Action::FollowMove,
+    Action::FollowTakeOver,
+    Action::FollowEnd,
+    Action::FollowerRemove,
     Action::MessagePin,
     Action::MessageUnpin,
     Action::PollClose,
@@ -312,6 +324,12 @@ impl Action {
             Action::AttachmentRemove => "message.attachment_remove",
             Action::MessagePublish => "message.publish",
             Action::MessageUnpublish => "message.unpublish",
+            Action::FollowCreate => "follow.create",
+            Action::FollowDelete => "follow.delete",
+            Action::FollowMove => "follow.move",
+            Action::FollowTakeOver => "follow.take_over",
+            Action::FollowEnd => "follow.end",
+            Action::FollowerRemove => "follower.remove",
             Action::MessagePin => "message.pin",
             Action::MessageUnpin => "message.unpin",
             Action::PollClose => "message.poll_close",
@@ -349,9 +367,15 @@ pub struct Actor(Who);
 enum Who {
     User(String),
     Staff,
+    System,
 }
 
 impl Actor {
+    /// A subscription whose automatic end was recorded in the current transaction.
+    pub(super) fn ended_follow(_: &super::follows::EndedFollow) -> Actor {
+        Actor(Who::System)
+    }
+
     pub fn of(user: &crate::db::User, staff: bool, _: &crate::api::access::Decided) -> Actor {
         match staff {
             true => Actor(Who::Staff),
@@ -376,7 +400,7 @@ impl Actor {
     pub fn named(&self) -> Option<&str> {
         match &self.0 {
             Who::User(name) => Some(name),
-            Who::Staff => None,
+            Who::Staff | Who::System => None,
         }
     }
 
@@ -715,6 +739,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
     let (actor, staff) = match &actor.0 {
         Who::User(name) => (Some(name), 0i64),
         Who::Staff => (None, 1),
+        Who::System => (None, 0),
     };
     let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id")
         .bind(server)

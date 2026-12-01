@@ -102,6 +102,9 @@ const wireOf = (...names: string[]) =>
   )
 // What sending covered and what viewing covered before channels had bits of their own, as wire
 // bits of the rules that have them.
+export const followManagerBits = () => SERVER | wireOf('ManageWebhooks')
+export const managesFollows = (facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>, who: string) =>
+  facts.owners.has(who) || (permsQ(facts, who) & followManagerBits()) !== 0
 const sendGroup = () => wireOf('AddReactions', 'AttachFiles', 'EmbedLinks', 'StartThreads')
 const viewGroup = () => wireOf('Connect', 'Speak', 'Video')
 

@@ -261,6 +261,12 @@ settings! {
     FEATURE_INCOMING_WEBHOOKS: Switch = switch(true).live("incoming_webhooks");
     FEATURE_FOLLOWING: Switch = switch(true).live("following");
     FOLLOW_PUBLISHES_PER_MINUTE: Number<i64> = number(30, 0, 10_000).live("follow_publishes_per_minute");
+    FOLLOWS_PER_SERVER: Number<i64> = number(500, 0, 100_000).live("follows_per_server");
+    FOLLOWERS_PER_CHANNEL: Number<i64> = number(10_000, 0, 10_000_000).live("followers_per_channel");
+    FOLLOW_DELIVERIES_PER_MINUTE: Number<i64> = number(120, 0, 100_000).live("follow_deliveries_per_minute");
+    FOLLOW_QUEUE_MAX: Number<i64> = number(1_000_000, 0, 100_000_000).live("follow_queue_max");
+    FOLLOW_WORKERS: Number<usize> = number(8, 1, 1_024);
+    FOLLOW_ATTEMPTS: Number<i64> = number(6, 1, 100);
     WEBHOOK_HOOK_BURST: Number<u32> = number(5, 1, 10_000);
     WEBHOOK_CHANNEL_PER_MINUTE: Number<u32> = number(30, 1, 100_000);
     CHANNEL_WEBHOOKS_MAX: Number<i64> = number(15, 1, 1000);

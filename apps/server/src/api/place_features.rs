@@ -109,6 +109,7 @@ pub(crate) async fn update_server_features(
     ));
     let mut details = audit::Details::new();
     let mut changed = false;
+    let mut following_changed = false;
     for (f, on) in &plan {
         let (f, on) = (*f, *on);
         match f.server {
@@ -155,6 +156,7 @@ pub(crate) async fn update_server_features(
         };
         let was = recorded(&before, f.key);
         changed |= was != after;
+        following_changed |= was != after && matches!(f.key, "follow_out" | "follow_in");
         details = details.change(f.key, was, after);
     }
     if changed {
@@ -167,6 +169,9 @@ pub(crate) async fn update_server_features(
         .await?;
     }
     tx.commit().await?;
+    if following_changed {
+        super::follows::switches_changed(&state, Some(&server), None).await?;
+    }
     let lite = resolve_server(db, &server, Some(&user), &Proof::none())
         .await?
         .lite()
@@ -235,6 +240,7 @@ pub(crate) async fn update_channel_features(
         .ok_or_else(|| super::access::missing("Channel not found"))?;
     let before = super::access::channel_features(&mut *tx, id).await?;
     let mut changed = false;
+    let mut following_changed = false;
     let mut details = audit::Details::new();
     for (feature, on) in plan {
         let Level::Rows { default_on } = feature.channel else {
@@ -254,6 +260,7 @@ pub(crate) async fn update_channel_features(
         };
         let was = recorded(&before, feature.key);
         changed |= was != after;
+        following_changed |= was != after && feature.key == "follow_in";
         details = details.change(feature.key, was, after);
     }
     if changed {
@@ -268,6 +275,9 @@ pub(crate) async fn update_channel_features(
         .await?;
     }
     tx.commit().await?;
+    if following_changed {
+        super::follows::switches_changed(&state, None, Some(id)).await?;
+    }
     let updated = channel.summary(db).await?;
     let features = updated.features.clone();
     state.hub.broadcast(WsEvent::ChannelUpdated {

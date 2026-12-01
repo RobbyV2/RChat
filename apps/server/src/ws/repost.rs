@@ -236,6 +236,18 @@ pub(crate) async fn current(state: &AppState, ev: WsEvent) -> Option<WsEvent> {
                 message_id,
             }),
         },
+        WsEvent::FollowsChanged { channel_id, .. } => {
+            crate::api::follows::counts_event(db, channel_id, false)
+                .await
+                .ok()
+                .flatten()
+        }
+        WsEvent::FollowersChanged { channel_id, .. } => {
+            crate::api::follows::counts_event(db, channel_id, true)
+                .await
+                .ok()
+                .flatten()
+        }
         WsEvent::MessagePublished { channel_id, id, .. }
         | WsEvent::MessageUnpublished { channel_id, id, .. } => {
             crate::api::follows::publication_event(db, channel_id, id)

@@ -1,3 +1,6 @@
+import { featureAt, isUnsupported } from '../place/feature'
+import { following } from '../place/following'
+import { errorText } from '../slices/ctx'
 // A message's menu in the message list and the thread panel, and the menus of its embeds, of
 // timestamps in its text, and of inbox rows. The author's rows are the member actions.
 
@@ -49,7 +52,7 @@ import { isWebhookMessage, webhookIdOf } from '../webhooks'
 import { messageFlags } from '../place/rows'
 import { publishIn } from '../place/following'
 import { openReport } from '../place/moderation'
-import { HostedServer } from '../place/place'
+import { HostedServer, P2pRoom } from '../place/place'
 import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
 import { unnamed } from '../names'
@@ -128,7 +131,55 @@ const publicationAction = (on: boolean): Action => ({
   }),
 })
 
+function followed(ctx: ActionCtx) {
+  const t = ctx.target
+  if (t.kind === 'p2p_message' && t.p.follow && t.chat.place?.ch && ctx.identity) {
+    return {
+      place: P2pRoom.open(ctx.identity, t.chat.place.room),
+      ch: t.chat.place.ch,
+      id: t.p.follow.id,
+      name: t.p.follow.channelName,
+    }
+  }
+  const m = t.kind === 'message' ? t.message : ctx.message
+  const server = m ? messageServer(ctx.s, m) : null
+  return m?.follow?.follow_id && m.channel_id && server
+    ? {
+        place: HostedServer.open(ctx.acct, server),
+        ch: String(m.channel_id),
+        id: String(m.follow.follow_id),
+        name: m.follow.channel,
+      }
+    : null
+}
 export const messageActions: Action[] = [
+  {
+    id: 'message_unfollow_source',
+    scope: 'message',
+    title: 'Unfollow source channel',
+    icon: Trash2,
+    targets: ['message', 'p2p_message'],
+    available: ctx => {
+      const at = followed(ctx)
+      if (!at) return false
+      const feature = featureAt(following, at.place)
+      return !isUnsupported(feature) && feature.canManage(at.ch)
+    },
+    run: ctx => {
+      const at = followed(ctx)
+      if (!at) return
+      const f = featureAt(following, at.place)
+      if (isUnsupported(f) || !f.canManage(at.ch)) return
+      ctx.acct.store.getState().askConfirm({
+        title: 'Unfollow #' + at.name + '?',
+        body: 'Copies already here stay. New posts stop arriving.',
+        confirm: 'Remove follow',
+        action: () =>
+          void f.remove(at.id).catch(e => ctx.acct.store.getState().showToast(errorText(e))),
+      })
+    },
+  },
+
   {
     id: 'message_pause_guest',
     title: 'Pause guest posting',

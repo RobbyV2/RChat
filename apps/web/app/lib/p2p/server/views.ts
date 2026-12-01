@@ -433,7 +433,12 @@ export async function loadChannel(
     const r = cursor.value
     // Thread replies show in their thread only; an archive only what `keep` keeps,
     // without its pin lines.
-    if (r.type === 'msg' && !(await cx.rootOf(r, get)) && (!opts.keep || opts.keep(r))) recs.push(r)
+    if (
+      (r.type === 'msg' || r.type === 'fcopy') &&
+      !(await cx.rootOf(r, get)) &&
+      (!opts.keep || opts.keep(r))
+    )
+      recs.push(r)
     else if (r.type === 'pin' && !opts.keep) pins.push(r)
     cursor = await cursor.continue()
   }
@@ -820,6 +825,34 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     }
     // Not decided here yet (our own message on its way in), or hidden.
     if (!sh || sh.hidden || !c || r.redacted) continue
+    if (r.type === 'fcopy') {
+      const label = sh.follow
+      if (!label) continue
+      const edit = label.edit ? await cx.db.get('events', label.edit) : undefined
+      const editContent = edit ? serverWire(edit).c?.e : null
+      const inner =
+        editContent && typeof editContent === 'object' && 'c' in editContent ? editContent.c : null
+      const body =
+        inner && typeof inner === 'object' && 'body' in inner && typeof inner.body === 'string'
+          ? inner.body
+          : c.body
+      const reacts = await getEvents(
+        cx.db,
+        room,
+        sh.reactions.map(v => v.id)
+      )
+      out.push({
+        ...placeholder(r),
+        sender: label.author,
+        body,
+        att: c.att ?? [],
+        follow: label,
+        edited: edit?.effTs ?? null,
+        reactions: reactionsOf(reacts, cx.me),
+        late: isLate(label.published, r.receivedAt),
+      })
+      continue
+    }
     const edit = sh.edit && !c.fwd ? await cx.db.get('events', sh.edit) : undefined
     const alt = sh.altEdit && !c.fwd ? await cx.db.get('events', sh.altEdit) : edit
     const reacts = (await getEvents(

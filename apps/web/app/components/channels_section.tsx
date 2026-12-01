@@ -11,6 +11,7 @@ import {
   type ChannelSettingsState,
 } from '../lib/place/channel_settings'
 import { featureAt, isUnsupported } from '../lib/place/feature'
+import { FollowSettingsButtons } from './channel_follows'
 import { AnnouncementSettings } from './announcement_settings'
 import { ChannelIntake } from './channel_intake'
 import { isHosted, type HostedServer, type P2pRoom } from '../lib/place/place'
@@ -308,6 +309,14 @@ function ChannelCard({
           autoPublish={row.autoPublish}
           peer={!isHosted(place)}
           change={values => settings.setAnnouncement(row.key, values)}
+        />
+      )}
+      {row.kind === 'text' && (
+        <FollowSettingsButtons
+          place={place}
+          channel={row.key}
+          name={row.name}
+          announces={row.announcement === true}
         />
       )}
       {row.memberPosts !== null && state.canManage && (

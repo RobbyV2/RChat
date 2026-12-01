@@ -9,6 +9,7 @@ export interface AnnouncementChange {
 }
 
 export interface Publication {
+  automatic?: string
   publishedAt: number | null
   event?: string
 }

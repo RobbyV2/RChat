@@ -22,7 +22,7 @@ import {
   lazy as ref,
   type Schema,
 } from '../schema'
-import type { ForwardRefExtra, MemberLookExtra, ReasonExtra, UserRefExtra } from './extend'
+import type { ForwardRefExtra, MemberLookExtra, MessageFollowExtra, ReasonExtra, UserRefExtra } from './extend'
 import { op } from './ops'
 
 export interface AccountPassword {
@@ -367,6 +367,8 @@ export interface Channel {
   auto_publish?: boolean
   category_id: number | null
   features?: FeatureChoice[]
+  followers?: number
+  follows?: FollowCounts
   follows_max?: number
   id: number
   kind: ChannelKind
@@ -839,6 +841,67 @@ export interface FilePlaceholder {
   width: number
 }
 
+export interface Follow {
+  channel_id: number
+  created_at: number
+  id: number
+  last_delivered_at: number | null
+  last_error: string | null
+  owner: UserRef | null
+  source: FollowSource
+  state: FollowStateView
+}
+
+export interface FollowCounts {
+  ended: number
+  live: number
+  paused: number
+}
+
+export interface FollowPage {
+  items: Follow[]
+  next: number | null
+}
+
+export interface FollowPatch {
+  channel_id?: number | null
+  take_over?: boolean | null
+}
+
+export interface FollowSource {
+  channel: string
+  channel_id?: number
+  server: string
+}
+
+export interface FollowStateView {
+  reason?: Reason
+  state: FollowStatus
+}
+
+export type FollowStatus = 'live' | 'paused' | 'ended'
+
+export interface Follower {
+  created_at: number
+  icon: FollowerLook
+  id: number
+  server: string
+  state: FollowStateView
+}
+
+export interface FollowerLook {
+  banner_color: string | null
+  display_name: string
+  icon_image: string | null
+  icon_kind: IconKind
+}
+
+export interface FollowerPage {
+  count: number
+  items: Follower[]
+  next: number | null
+}
+
 export interface Form {
   base: Base
   enabled?: boolean
@@ -941,6 +1004,14 @@ export interface Head {
 export interface Health {
   ok: boolean
 }
+
+export interface HookFollow {
+  channel: string
+  server: string
+  state: FollowStateView
+}
+
+export type HookKind = 'incoming' | 'follow'
 
 export interface Ice {
   relay: boolean
@@ -1154,7 +1225,10 @@ export interface Limits {
   assertion_ttl_secs: number
   avatar_upload_bytes: number
   catch_up_delay_ms: number
+  follow_deliveries_per_minute?: number
+  followers_per_channel?: number
   follows_per_channel?: number
+  follows_per_server?: number
   media_retention_secs: number
   message_chars: number
   name_chars: number
@@ -1355,6 +1429,7 @@ export interface Message {
   edited_at: number | null
   embeds: Embed[]
   embeds_hidden?: boolean
+  follow?: MessageFollow
   forward: ForwardRef | null
   group_mentions?: GroupMention[]
   id: number
@@ -1364,6 +1439,7 @@ export interface Message {
   pin_message_id: number | null
   pinned_at: number | null
   poll: Poll | null
+  publish_missed?: boolean
   published_at?: number
   reactions?: Reaction[]
   reply_count: number
@@ -1372,6 +1448,14 @@ export interface Message {
   thread_root_id: number | null
   unreadable?: boolean
   webhook: MessageWebhook | null
+}
+
+export interface MessageFollow extends MessageFollowExtra {
+  channel: string
+  follow_id: number | null
+  published_at: number
+  server: string
+  source_id: number | null
 }
 
 export interface MessageLocation {
@@ -1420,6 +1504,10 @@ export interface NewAccountReq {
 export interface NewConfigShare {
   blob: string
   expires_in: number
+}
+
+export interface NewFollow {
+  channel_id: number
 }
 
 export interface NewOutgoing {
@@ -1922,7 +2010,7 @@ export interface Reason extends ReasonExtra {
   until: number | null
 }
 
-export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys'
+export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'ended' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys'
 
 export interface RecoverReq {
   new: AccountPassword
@@ -2634,9 +2722,13 @@ export interface Settings {
   e2ee?: boolean
   e2ee_compliance?: boolean
   edits?: boolean
+  follow_deliveries_per_minute?: number
   follow_publishes_per_minute?: number
+  follow_queue_max?: number
+  followers_per_channel?: number
   following?: boolean
   follows_per_channel?: number
+  follows_per_server?: number
   forwarding?: boolean
   friend_requests?: boolean
   gifs?: boolean
@@ -2711,9 +2803,13 @@ export interface SettingsPatch {
   e2ee?: boolean | null
   e2ee_compliance?: boolean | null
   edits?: boolean | null
+  follow_deliveries_per_minute?: number | null
   follow_publishes_per_minute?: number | null
+  follow_queue_max?: number | null
+  followers_per_channel?: number | null
   following?: boolean | null
   follows_per_channel?: number | null
+  follows_per_server?: number | null
   forwarding?: boolean | null
   friend_requests?: boolean | null
   gifs?: boolean | null
@@ -3021,7 +3117,9 @@ export interface Webhook {
   channel_id: number
   created_at: number
   creator: UserRef | null
+  follow?: HookFollow
   id: number
+  kind?: HookKind
   last_used_at: number | null
   mentions: boolean
   name: string
@@ -3165,6 +3263,16 @@ export type WsEvent = {
   server: string | null
   thread_root_id: number | null
   type: 'poll_updated'
+} | {
+  channel_id: number
+  counts: FollowCounts
+  server: string
+  type: 'follows_changed'
+} | {
+  channel_id: number
+  count: number
+  server: string
+  type: 'followers_changed'
 } | {
   channel_id: number
   id: number
@@ -3638,6 +3746,16 @@ export interface Decoded {
   Field: Field
   FieldKind: FieldKind
   FilePlaceholder: FilePlaceholder
+  Follow: Follow
+  FollowCounts: FollowCounts
+  FollowPage: FollowPage
+  FollowPatch: FollowPatch
+  FollowSource: FollowSource
+  FollowStateView: FollowStateView
+  FollowStatus: FollowStatus
+  Follower: Follower
+  FollowerLook: FollowerLook
+  FollowerPage: FollowerPage
   Form: Form
   Format: Format
   ForwardRef: ForwardRef
@@ -3657,6 +3775,8 @@ export interface Decoded {
   GuestText: GuestText
   Head: Head
   Health: Health
+  HookFollow: HookFollow
+  HookKind: HookKind
   Ice: Ice
   IceServer: IceServer
   IceServers: IceServers
@@ -3716,6 +3836,7 @@ export interface Decoded {
   MemberTimeout: MemberTimeout
   MentionKind: MentionKind
   Message: Message
+  MessageFollow: MessageFollow
   MessageLocation: MessageLocation
   MessagePlace: MessagePlace
   MessageWebhook: MessageWebhook
@@ -3724,6 +3845,7 @@ export interface Decoded {
   MutedReporter: MutedReporter
   NewAccountReq: NewAccountReq
   NewConfigShare: NewConfigShare
+  NewFollow: NewFollow
   NewOutgoing: NewOutgoing
   NewPassword: NewPassword
   NewSealJob: NewSealJob
@@ -4004,7 +4126,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   CategoryStyle: ref((): Schema<CategoryStyle> => choice('default', 'dots', 'line') as Schema<CategoryStyle>),
   Challenge: ref((): Schema<Challenge> => obj({ expires_at: int(), nonce: str(), username: str() }) as Schema<Challenge>),
   ChallengeReq: ref((): Schema<ChallengeReq> => obj({ username: str() }) as Schema<ChallengeReq>),
-  Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), features: opt(arr(ref(() => decode.FeatureChoice))), follows_max: opt(int()), id: int(), kind: ref(() => decode.ChannelKind), member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
+  Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), features: opt(arr(ref(() => decode.FeatureChoice))), followers: opt(int()), follows: opt(ref(() => decode.FollowCounts)), follows_max: opt(int()), id: int(), kind: ref(() => decode.ChannelKind), member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
   ChannelKind: ref((): Schema<ChannelKind> => choice('text', 'voice') as Schema<ChannelKind>),
   ChannelLayout: ref((): Schema<ChannelLayout> => obj({ categories: arr(ref(() => decode.LayoutCategory)), separators: opt(arr(ref(() => decode.Separator))), uncategorized: arr(int()), version: int() }) as Schema<ChannelLayout>),
   ChannelLink: ref((): Schema<ChannelLink> => obj({ channel_id: int(), kind: str(), name: str(), own: bool, sensitive: bool, server: str(), server_name: str() }) as Schema<ChannelLink>),
@@ -4081,6 +4203,16 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: ref(() => decode.FieldKind), label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(ref(() => decode.Choice))), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
   FieldKind: ref((): Schema<FieldKind> => choice('short_text', 'long_text', 'single_choice', 'multiple_choice', 'checkbox', 'user', 'server', 'message') as Schema<FieldKind>),
   FilePlaceholder: ref((): Schema<FilePlaceholder> => obj({ height: int(), thumbhash: str(), width: int() }) as Schema<FilePlaceholder>),
+  Follow: ref((): Schema<Follow> => obj({ channel_id: int(), created_at: int(), id: int(), last_delivered_at: orNull(int()), last_error: orNull(str()), owner: orNull(ref(() => decode.UserRef)), source: ref(() => decode.FollowSource), state: ref(() => decode.FollowStateView) }) as Schema<Follow>),
+  FollowCounts: ref((): Schema<FollowCounts> => obj({ ended: int(), live: int(), paused: int() }) as Schema<FollowCounts>),
+  FollowPage: ref((): Schema<FollowPage> => obj({ items: arr(ref(() => decode.Follow)), next: orNull(int()) }) as Schema<FollowPage>),
+  FollowPatch: ref((): Schema<FollowPatch> => obj({ channel_id: opt(nullable(int())), take_over: opt(nullable(bool)) }) as Schema<FollowPatch>),
+  FollowSource: ref((): Schema<FollowSource> => obj({ channel: str(), channel_id: opt(int()), server: str() }) as Schema<FollowSource>),
+  FollowStateView: ref((): Schema<FollowStateView> => obj({ reason: opt(ref(() => decode.Reason)), state: ref(() => decode.FollowStatus) }) as Schema<FollowStateView>),
+  FollowStatus: ref((): Schema<FollowStatus> => choice('live', 'paused', 'ended') as Schema<FollowStatus>),
+  Follower: ref((): Schema<Follower> => obj({ created_at: int(), icon: ref(() => decode.FollowerLook), id: int(), server: str(), state: ref(() => decode.FollowStateView) }) as Schema<Follower>),
+  FollowerLook: ref((): Schema<FollowerLook> => obj({ banner_color: orNull(str()), display_name: str(), icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind) }) as Schema<FollowerLook>),
+  FollowerPage: ref((): Schema<FollowerPage> => obj({ count: int(), items: arr(ref(() => decode.Follower)), next: orNull(int()) }) as Schema<FollowerPage>),
   Form: ref((): Schema<Form> => obj({ base: ref(() => decode.Base), enabled: opt(bool), fields: opt(arr(ref(() => decode.Field))), id: str(), label: str(), line: opt(str()) }) as Schema<Form>),
   Format: ref((): Schema<Format> => choice('csv', 'json') as Schema<Format>),
   ForwardRef: ref((): Schema<ForwardRef> => obj({ author: orNull(ref(() => decode.UserRef)), created_at: int(), dropped: orNull(str()), origin: orNull(str()), origin_channel: orNull(str()), origin_channel_id: orNull(int()), origin_dm: opt(bool), origin_sensitive: opt(bool), origin_server: orNull(str()), origin_server_channel: orNull(str()), source_id: int() }) as Schema<ForwardRef>),
@@ -4100,6 +4232,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   GuestText: ref((): Schema<GuestText> => obj({ content: str(), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<GuestText>),
   Head: ref((): Schema<Head> => obj({ d: str(), n: int() }) as Schema<Head>),
   Health: ref((): Schema<Health> => obj({ ok: bool }) as Schema<Health>),
+  HookFollow: ref((): Schema<HookFollow> => obj({ channel: str(), server: str(), state: ref(() => decode.FollowStateView) }) as Schema<HookFollow>),
+  HookKind: ref((): Schema<HookKind> => choice('incoming', 'follow') as Schema<HookKind>),
   Ice: ref((): Schema<Ice> => obj({ relay: bool, stun: arr(str()), turn: bool }) as Schema<Ice>),
   IceServer: ref((): Schema<IceServer> => obj({ credential: orNull(str()), urls: arr(str()), username: orNull(str()) }) as Schema<IceServer>),
   IceServers: ref((): Schema<IceServers> => obj({ expires_at: int(), ice_servers: arr(ref(() => decode.IceServer)) }) as Schema<IceServers>),
@@ -4134,7 +4268,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LayoutCategory: ref((): Schema<LayoutCategory> => obj({ channels: arr(int()), id: int(), name: str(), style: opt(ref(() => decode.CategoryStyle)) }) as Schema<LayoutCategory>),
   LayoutReq: ref((): Schema<LayoutReq> => obj({ categories: arr(ref(() => decode.CategoryOrder)), separators: opt(nullable(arr(ref(() => decode.SeparatorPlace)))), uncategorized: arr(int()), version: int() }) as Schema<LayoutReq>),
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
-  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), follows_per_channel: opt(int()), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
+  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),
   LinkRoom: ref((): Schema<LinkRoom> => union(obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') })) as Schema<LinkRoom>),
   LinkStop: ref((): Schema<LinkStop> => choice('maker_left', 'maker_cant_invite') as Schema<LinkStop>),
@@ -4158,7 +4292,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MemberSort: ref((): Schema<MemberSort> => choice('name', 'joined_desc', 'joined_asc', 'created_desc', 'created_asc') as Schema<MemberSort>),
   MemberTimeout: ref((): Schema<MemberTimeout> => obj({ reason: orNull(str()), remaining: int(), until: int() }) as Schema<MemberTimeout>),
   MentionKind: ref((): Schema<MentionKind> => choice('users', 'roles', 'everyone') as Schema<MentionKind>),
-  Message: ref((): Schema<Message> => obj({ author: ref(() => decode.UserRef), call: orNull(ref(() => decode.CallLog)), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), edited_at: orNull(int()), embeds: arr(ref(() => decode.Embed)), embeds_hidden: opt(bool), forward: orNull(ref(() => decode.ForwardRef)), group_mentions: opt(arr(ref(() => decode.GroupMention))), id: int(), kind: str(), media: orNull(ref(() => decode.MediaRef)), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(ref(() => decode.Poll)), published_at: opt(int()), reactions: opt(arr(ref(() => decode.Reaction))), reply_count: int(), reply_to: orNull(ref(() => decode.ReplyRef)), rich_embeds: opt(arr(ref(() => decode.RichEmbed))), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(ref(() => decode.MessageWebhook)) }) as Schema<Message>),
+  Message: ref((): Schema<Message> => obj({ author: ref(() => decode.UserRef), call: orNull(ref(() => decode.CallLog)), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), edited_at: orNull(int()), embeds: arr(ref(() => decode.Embed)), embeds_hidden: opt(bool), follow: opt(ref(() => decode.MessageFollow)), forward: orNull(ref(() => decode.ForwardRef)), group_mentions: opt(arr(ref(() => decode.GroupMention))), id: int(), kind: str(), media: orNull(ref(() => decode.MediaRef)), no_previews: opt(bool), pin_message_id: orNull(int()), pinned_at: orNull(int()), poll: orNull(ref(() => decode.Poll)), publish_missed: opt(bool), published_at: opt(int()), reactions: opt(arr(ref(() => decode.Reaction))), reply_count: int(), reply_to: orNull(ref(() => decode.ReplyRef)), rich_embeds: opt(arr(ref(() => decode.RichEmbed))), thread_root_id: orNull(int()), unreadable: opt(bool), webhook: orNull(ref(() => decode.MessageWebhook)) }) as Schema<Message>),
+  MessageFollow: ref((): Schema<MessageFollow> => obj({ channel: str(), follow_id: orNull(int()), published_at: int(), server: str(), source_id: orNull(int()) }) as Schema<MessageFollow>),
   MessageLocation: ref((): Schema<MessageLocation> => obj({ author: ref(() => decode.UserRef), channel_id: orNull(int()), content: str(), created_at: int(), dm_id: orNull(int()), forward: orNull(ref(() => decode.ForwardRef)), forwarded: bool, has_media: bool, id: int(), kind: str(), server: orNull(str()), thread_root_id: orNull(int()) }) as Schema<MessageLocation>),
   MessagePlace: ref((): Schema<MessagePlace> => obj({ channel_id: orNull(int()), dm_id: orNull(int()), server: orNull(str()), shown: orNull(ref(() => decode.ShownSource)), thread_root_id: orNull(int()) }) as Schema<MessagePlace>),
   MessageWebhook: ref((): Schema<MessageWebhook> => obj({ embeds: opt(arr(ref(() => decode.RichEmbed))), id: int() }) as Schema<MessageWebhook>),
@@ -4167,6 +4302,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
   NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
+  NewFollow: ref((): Schema<NewFollow> => obj({ channel_id: int() }) as Schema<NewFollow>),
   NewOutgoing: ref((): Schema<NewOutgoing> => obj({ events: arr(str()), name: str(), url: str() }) as Schema<NewOutgoing>),
   NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), guests_only: opt(bool), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())) }) as Schema<NewPassword>),
   NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: ref(() => decode.Direction), place: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<NewSealJob>),
@@ -4243,7 +4379,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ReadState: ref((): Schema<ReadState> => obj({ last_read: int(), scope: str() }) as Schema<ReadState>),
   Readiness: ref((): Schema<Readiness> => obj({ bus: bool, db: bool, ok: bool, sockets: bool }) as Schema<Readiness>),
   Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), field: orNull(str()), kind: ref(() => decode.ReasonKind), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
-  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys') as Schema<ReasonKind>),
+  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys') as Schema<ReasonKind>),
   RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.AccountPassword), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
   RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoveryRemove>),
   RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoverySet>),
@@ -4339,8 +4475,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SessionMethod: ref((): Schema<SessionMethod> => choice('password', 'sso', 'backup_phrase', 'unknown') as Schema<SessionMethod>),
   SessionNotice: ref((): Schema<SessionNotice> => obj({ client: str(), created_at: int(), id: str() }) as Schema<SessionNotice>),
   SessionPage: ref((): Schema<SessionPage> => obj({ next_cursor: orNull(str()), notice: orNull(ref(() => decode.SessionNotice)), sessions: arr(ref(() => decode.AccountSession)) }) as Schema<SessionPage>),
-  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), asset_previews: bool, asset_uploads: bool, backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), follow_publishes_per_minute: opt(int()), following: opt(bool), follows_per_channel: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), pins: opt(bool), polls: opt(bool), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), public_reading: opt(bool), push: opt(bool), reactions: opt(bool), registration: opt(ref(() => decode.Registration)), replies: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
-  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), follow_publishes_per_minute: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_payload_bytes: opt(nullable(int())), push_per_account_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), replies: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(ref(() => decode.AddressPolicy))), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
+  Settings: ref((): Schema<Settings> => obj({ animated_profile_pictures: opt(bool), asset_previews: bool, asset_uploads: bool, backup_phrase: opt(bool), builtin_server: opt(ref(() => decode.Builtin)), calls: opt(bool), client_other_instances: opt(bool), custom_embeds: opt(bool), display_names: opt(bool), dm_creation: opt(ref(() => decode.DmCreation)), dm_threads: opt(bool), docs: opt(bool), e2ee: opt(bool), e2ee_compliance: opt(bool), edits: opt(bool), follow_deliveries_per_minute: opt(int()), follow_publishes_per_minute: opt(int()), follow_queue_max: opt(int()), followers_per_channel: opt(int()), following: opt(bool), follows_per_channel: opt(int()), follows_per_server: opt(int()), forwarding: opt(bool), friend_requests: opt(bool), gifs: opt(bool), guest_chat_enabled: opt(bool), guest_voice_enabled: opt(bool), guests_enabled: bool, incoming_webhooks: opt(bool), instance_reports: opt(bool), interactive_docs: opt(bool), member_lists: opt(bool), mention_everyone: opt(bool), message_search: opt(bool), onboarding: opt(bool), outgoing_webhooks: opt(bool), p2p: opt(bool), p2p_attachments: opt(bool), p2p_backup: opt(bool), p2p_listings: opt(bool), password_change: opt(ref(() => decode.TempChange)), password_login: opt(bool), pins: opt(bool), polls: opt(bool), profanity_filter: bool, profanity_strict_file_names: opt(bool), profanity_targets: opt(ref(() => decode.ProfanityTargets)), profile_choices: opt(ref(() => decode.ProfileChoices)), profile_pictures: opt(bool), profile_visibility: opt(ref(() => decode.Level)), public_reading: opt(bool), push: opt(bool), reactions: opt(bool), registration: opt(ref(() => decode.Registration)), replies: opt(bool), scheduled_messages: opt(bool), screen_share: opt(bool), server_creation: opt(ref(() => decode.ServerCreation)), server_joining: opt(ref(() => decode.ServerJoining)), server_profiles: opt(bool), server_reports: opt(bool), server_search: opt(bool), session_addresses: opt(ref(() => decode.AddressPolicy)), sfu: opt(bool), temp_password_hours: opt(int()), threads: opt(bool), typing: opt(bool), upload_expiry_max_days: opt(int()), vanity_links: opt(bool), video: opt(bool), widget_bridge: opt(bool), widget_chat: opt(bool), widget_read_links: opt(bool), widgets: opt(bool) }) as Schema<Settings>),
+  SettingsPatch: ref((): Schema<SettingsPatch> => obj({ animated_profile_pictures: opt(nullable(bool)), app_name: opt(nullable(str())), app_short_name: opt(nullable(str())), asset_previews: opt(nullable(bool)), asset_uploads: opt(nullable(bool)), backup_phrase: opt(nullable(bool)), brand_about: opt(nullable(str())), brand_links: opt(nullable(arr(ref(() => decode.Link)))), calls: opt(nullable(bool)), client_other_instances: opt(nullable(bool)), custom_embeds: opt(nullable(bool)), default_servers: opt(nullable(arr(str()))), display_names: opt(nullable(bool)), dm_creation: opt(nullable(ref(() => decode.DmCreation))), dm_threads: opt(nullable(bool)), docs: opt(nullable(bool)), e2ee: opt(nullable(bool)), e2ee_compliance: opt(nullable(bool)), edits: opt(nullable(bool)), follow_deliveries_per_minute: opt(nullable(int())), follow_publishes_per_minute: opt(nullable(int())), follow_queue_max: opt(nullable(int())), followers_per_channel: opt(nullable(int())), following: opt(nullable(bool)), follows_per_channel: opt(nullable(int())), follows_per_server: opt(nullable(int())), forwarding: opt(nullable(bool)), friend_requests: opt(nullable(bool)), gifs: opt(nullable(bool)), guest_chat_enabled: opt(nullable(bool)), guest_voice_enabled: opt(nullable(bool)), guests_enabled: opt(nullable(bool)), incoming_webhooks: opt(nullable(bool)), instance_name: opt(nullable(str())), instance_reports: opt(nullable(bool)), instance_suggestions: opt(nullable(ref(() => decode.Suggestions))), interactive_docs: opt(nullable(bool)), login_note: opt(nullable(str())), member_lists: opt(nullable(bool)), mention_everyone: opt(nullable(bool)), message_search: opt(nullable(bool)), onboarding: opt(nullable(bool)), outgoing_webhooks: opt(nullable(bool)), p2p: opt(nullable(bool)), p2p_attachments: opt(nullable(bool)), p2p_backup: opt(nullable(bool)), p2p_listings: opt(nullable(bool)), password_change: opt(nullable(ref(() => decode.TempChange))), password_login: opt(nullable(bool)), pins: opt(nullable(bool)), polls: opt(nullable(bool)), profanity_filter: opt(nullable(bool)), profanity_strict_file_names: opt(nullable(bool)), profanity_targets: opt(ref(() => decode.ProfanityTargetsPatch)), profile_choices: opt(nullable(ref(() => decode.ProfileChoices))), profile_pictures: opt(nullable(bool)), profile_visibility: opt(nullable(ref(() => decode.Level))), public_reading: opt(nullable(bool)), push: opt(nullable(bool)), push_alert_ttl: opt(nullable(int())), push_allow_previews: opt(nullable(bool)), push_delivery_policies: opt(nullable(str())), push_devices_per_account: opt(nullable(int())), push_payload_bytes: opt(nullable(int())), push_per_account_minute: opt(nullable(int())), push_ring_ttl: opt(nullable(int())), push_services: opt(nullable(str())), push_vapid_subject: opt(nullable(str())), reactions: opt(nullable(bool)), registration: opt(nullable(ref(() => decode.Registration))), replies: opt(nullable(bool)), scheduled_messages: opt(nullable(bool)), screen_share: opt(nullable(bool)), server_creation: opt(nullable(ref(() => decode.ServerCreation))), server_creators: opt(nullable(arr(str()))), server_joining: opt(nullable(ref(() => decode.ServerJoining))), server_profiles: opt(nullable(bool)), server_reports: opt(nullable(bool)), server_search: opt(nullable(bool)), session_addresses: opt(nullable(ref(() => decode.AddressPolicy))), sfu: opt(nullable(bool)), temp_password_hours: opt(nullable(int())), threads: opt(nullable(bool)), typing: opt(nullable(bool)), upload_expiry_max_days: opt(nullable(int())), vanity_codes_blocked: opt(nullable(arr(str()))), vanity_links: opt(nullable(bool)), video: opt(nullable(bool)), widget_bridge: opt(nullable(bool)), widget_chat: opt(nullable(bool)), widget_read_links: opt(nullable(bool)), widgets: opt(nullable(bool)) }) as Schema<SettingsPatch>),
   SharedConfig: ref((): Schema<SharedConfig> => obj({ blob: str(), expires_at: int() }) as Schema<SharedConfig>),
   ShowResults: ref((): Schema<ShowResults> => choice('always', 'after_vote', 'after_close') as Schema<ShowResults>),
   ShownSource: ref((): Schema<ShownSource> => obj({ channel: orNull(str()), server: str() }) as Schema<ShownSource>),
@@ -4383,7 +4519,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
   View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), participate: bool, screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
-  Webhook: ref((): Schema<Webhook> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), id: int(), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
+  Webhook: ref((): Schema<Webhook> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
   WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))) }) as Schema<WebhookEdit>),
   WebhookInfo: ref((): Schema<WebhookInfo> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), id: int(), name: str() }) as Schema<WebhookInfo>),
   WebhookPatch: ref((): Schema<WebhookPatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: opt(nullable(int())), name: opt(nullable(str())) }) as Schema<WebhookPatch>),
@@ -4404,6 +4540,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     reaction_added: obj({ channel_id: orNull(int()), count: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), emoji: str(), message_id: int(), server: orNull(str()), thread_root_id: orNull(int()), type: choice('reaction_added'), username: str() }),
     reaction_removed: obj({ channel_id: orNull(int()), count: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), emoji: str(), message_id: int(), server: orNull(str()), thread_root_id: orNull(int()), type: choice('reaction_removed'), username: str() }),
     poll_updated: obj({ channel_id: orNull(int()), created_at: int(), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), poll: ref(() => decode.Poll), server: orNull(str()), thread_root_id: orNull(int()), type: choice('poll_updated') }),
+    follows_changed: obj({ channel_id: int(), counts: ref(() => decode.FollowCounts), server: str(), type: choice('follows_changed') }),
+    followers_changed: obj({ channel_id: int(), count: int(), server: str(), type: choice('followers_changed') }),
     message_published: obj({ channel_id: int(), id: int(), published_at: int(), server: str(), type: choice('message_published') }),
     message_unpublished: obj({ channel_id: int(), id: int(), server: str(), type: choice('message_unpublished') }),
     message_pinned: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message_id: int(), pinned_at: int(), pinned_by: str(), server: orNull(str()), type: choice('message_pinned') }),
@@ -4558,6 +4696,7 @@ export const ops = {
   confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: ref(() => decode.RoleOrderConfirmed), paged: false }),
   create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: ref(() => decode.Category), paged: false }),
   create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: ref(() => decode.Channel), paged: false }),
+  create_follow: op<{ id: number }, never, NewFollow, Follow, false>({ method: 'POST', path: '/channels/{id}/follow', ok: ref(() => decode.Follow), paged: false }),
   create_outgoing: op<{ name: string }, never, NewOutgoing, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingSecret), paged: false }),
   create_password: op<{ name: string }, never, NewPassword, CreatedPassword, false>({ method: 'POST', path: '/servers/{name}/passwords', ok: ref(() => decode.CreatedPassword), paged: false }),
   create_report: op<never, never, CreateReport, Created, false>({ method: 'POST', path: '/reports', ok: ref(() => decode.Created), paged: false }),
@@ -4571,6 +4710,7 @@ export const ops = {
   delete_category: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_channel: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_embed: op<{ id: number; ord: number }, { banner?: number | null }, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/embeds/{ord}', ok: ref(() => decode.OkResp), paged: false }),
+  delete_follow: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/follows/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_hook_message: op<{ id: string; token: string; message_id: string }, never, never, never, false>({ method: 'DELETE', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: null, paged: false }),
   delete_identity: op<{ ik: string }, never, IdentityDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.OkResp), paged: false }),
   delete_listing: op<{ room: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/listings/{room}', ok: ref(() => decode.OkResp), paged: false }),
@@ -4650,6 +4790,8 @@ export const ops = {
   list_deliveries: op<{ name: string; id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks/{id}/deliveries', ok: arr(ref(() => decode.Delivery)), paged: false }),
   list_dms: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; ids?: string | null; sort?: 'recent' | 'oldest' | 'name' | null; friends?: boolean | null }, never, DmSummary[], true>({ method: 'GET', path: '/dms', ok: arr(ref(() => decode.DmSummary)), paged: true }),
   list_events: op<{ id: number }, { cursor?: string | null }, never, ReportEvent[], true>({ method: 'GET', path: '/reports/{id}/events', ok: arr(ref(() => decode.ReportEvent)), paged: true }),
+  list_followers: op<{ id: number }, { after?: number | null }, never, FollowerPage, false>({ method: 'GET', path: '/channels/{id}/followers', ok: ref(() => decode.FollowerPage), paged: false }),
+  list_follows: op<{ id: number }, { after?: number | null }, never, FollowPage, false>({ method: 'GET', path: '/channels/{id}/follows', ok: ref(() => decode.FollowPage), paged: false }),
   list_friends: op<never, { cursor?: string | null; limit?: number | null; q?: string | null; online?: boolean | null }, never, Friend[], true>({ method: 'GET', path: '/friends', ok: arr(ref(() => decode.Friend)), paged: true }),
   list_groups: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportGroup[], true>({ method: 'GET', path: '/servers/{name}/reports/groups', ok: arr(ref(() => decode.ReportGroup)), paged: true }),
   list_identities: op<never, never, never, IdentityRecord[], false>({ method: 'GET', path: '/me/p2p_identity', ok: arr(ref(() => decode.IdentityRecord)), paged: false }),
@@ -4717,6 +4859,7 @@ export const ops = {
   recovery_status: op<never, never, never, RecoveryStatus, false>({ method: 'GET', path: '/me/recovery', ok: ref(() => decode.RecoveryStatus), paged: false }),
   register: op<never, never, RegisterReq, AuthResp, false>({ method: 'POST', path: '/auth/register', ok: ref(() => decode.AuthResp), paged: false }),
   register_push_subscription: op<never, never, RegisterDevice, PushDevice, false>({ method: 'POST', path: '/me/push/subscriptions', ok: ref(() => decode.PushDevice), paged: false }),
+  remove_follower: op<{ id: number; follow_id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/followers/{follow_id}', ok: ref(() => decode.OkResp), paged: false }),
   remove_friend: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/users/{username}/friendship', ok: ref(() => decode.OkResp), paged: false }),
   remove_invite_code: op<{ name: string }, never, never, InviteLinkInfo, false>({ method: 'DELETE', path: '/servers/{name}/invite/code', ok: ref(() => decode.InviteLinkInfo), paged: false }),
   remove_phrase: op<never, never, RecoveryRemove, RecoveryStatus, false>({ method: 'DELETE', path: '/me/recovery', ok: ref(() => decode.RecoveryStatus), paged: false }),
@@ -4789,6 +4932,7 @@ export const ops = {
   update: op<{ name: string; id: string }, never, WidgetConfig, Widget, false>({ method: 'PUT', path: '/servers/{name}/widgets/{id}', ok: ref(() => decode.Widget), paged: false }),
   update_channel: op<{ id: number }, never, ChannelPatch, Channel, false>({ method: 'PATCH', path: '/channels/{id}', ok: ref(() => decode.Channel), paged: false }),
   update_channel_features: op<{ id: number }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/channels/{id}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
+  update_follow: op<{ id: number }, never, FollowPatch, Follow, false>({ method: 'PATCH', path: '/follows/{id}', ok: ref(() => decode.Follow), paged: false }),
   update_outgoing: op<{ name: string; id: number }, never, OutgoingPatch, OutgoingWebhook, false>({ method: 'PATCH', path: '/servers/{name}/outgoing_webhooks/{id}', ok: ref(() => decode.OutgoingWebhook), paged: false }),
   update_push_rules: op<never, never, UpdateRules, RulesResponse, false>({ method: 'PUT', path: '/me/push/rules', ok: ref(() => decode.RulesResponse), paged: false }),
   update_role: op<{ name: string; id: number }, never, RolePatch, Role, false>({ method: 'PATCH', path: '/servers/{name}/roles/{id}', ok: ref(() => decode.Role), paged: false }),

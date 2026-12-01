@@ -630,6 +630,8 @@ export const RESIGN_ACL = [
   'chfeatures',
   'intake',
   'annc',
+  'fol',
+  'fwr',
   'join_mode',
   'joins',
   'category',

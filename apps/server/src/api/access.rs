@@ -3527,6 +3527,28 @@ pub(crate) async fn ws_view_under(
 
 /// `layout_changed` filtering: whether `username` manages channels in `server`, so it sees
 /// categories without a channel it can view. Guests never do. Never answers a client.
+pub(crate) async fn ws_follow_manager(
+    _: &crate::ws::Layer,
+    db: &Db,
+    server: &str,
+    username: Option<&str>,
+    source: bool,
+) -> sqlx::Result<bool> {
+    let Some(name) = username else {
+        return Ok(false);
+    };
+    let Some(user) = crate::db::get_user(db, name).await? else {
+        return Ok(false);
+    };
+    let required = if source {
+        Perm::ManageChannels as i64
+    } else {
+        crate::api::webhooks::MANAGE_BITS
+    };
+    Ok(effective_perms(db, server, &user).await? & required != 0)
+}
+
+/// Server-scoped permission to manage channels for the realtime layer.
 pub(crate) async fn ws_manages_channels(
     _: &crate::ws::Layer,
     db: &Db,
@@ -4247,6 +4269,8 @@ async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>
                 user_limit: r.try_get(12)?,
                 member_posts: r.try_get::<i64, _>(13)? != 0,
                 follows_max: r.try_get(14)?,
+                follows: None,
+                followers: None,
                 announcement: r.try_get::<i64, _>(15)? != 0,
                 auto_publish: r.try_get::<i64, _>(16)? != 0,
                 restrict_view: r.try_get::<i64, _>(4)? != 0,

@@ -71,6 +71,8 @@ fn message() -> Message {
         forward: None,
         pinned_at: None,
         published_at: None,
+        follow: None,
+        publish_missed: false,
         pin_message_id: None,
         group_mentions: Vec::new(),
         poll: None,

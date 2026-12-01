@@ -154,6 +154,8 @@ export interface PermsModule {
   place_invite_custom_code(raw: string): string
   place_invite_landing(channel: string | undefined, viewable: boolean): string | undefined
   channel_takes(members: boolean, webhooks: boolean, followed: boolean, writer: string): boolean
+  follow_state(input: string): string | undefined
+  follow_cap(counts: string, limits: string): string | undefined
   may_publish(author: boolean, maySend: boolean, moderates: boolean): boolean
   content_preview_links(text: string, max: number): string
   content_group_select(

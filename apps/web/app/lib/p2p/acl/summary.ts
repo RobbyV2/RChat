@@ -1,3 +1,4 @@
+import type { FollowStamp } from '../follow_records'
 import { timeoutWrite, type EvalResult } from './facts'
 import type { Ix } from './reach'
 import { roomMode } from '../../profile_fields'
@@ -26,7 +27,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 15
+export const SUM_SHAPE = 16
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 
@@ -180,6 +181,9 @@ export interface Summary {
   channelFeatures: Record<string, AclContent>
   intake: Record<string, AclContent>
   annc: Record<string, AclContent>
+  followWrites: Record<string, FollowStamp>
+  fol: Record<string, AclContent>
+  fwr: Record<string, AclContent>
   features: AclContent | null
   joinMode: AclContent | null
   joins: AclContent | null
@@ -208,6 +212,9 @@ type Keyed =
   | 'channelFeatures'
   | 'intake'
   | 'annc'
+  | 'followWrites'
+  | 'fol'
+  | 'fwr'
   | 'separators'
   | 'codes'
 const KEYED: readonly Keyed[] = [
@@ -220,6 +227,9 @@ const KEYED: readonly Keyed[] = [
   'channelFeatures',
   'intake',
   'annc',
+  'followWrites',
+  'fol',
+  'fwr',
   'separators',
   'codes',
 ]
@@ -252,6 +262,9 @@ export const emptySummary = (): Summary => ({
   channelFeatures: dict(),
   intake: dict(),
   annc: dict(),
+  followWrites: dict(),
+  fol: dict(),
+  fwr: dict(),
   joinMode: null,
   joins: null,
   codes: dict(),
@@ -578,6 +591,9 @@ export function buildSummary(
       channelFeatures: Object.fromEntries(F.channelFeatures),
       intake: Object.fromEntries(F.intake),
       annc: Object.fromEntries(F.annc),
+      followWrites: Object.fromEntries(F.followWrites),
+      fol: Object.fromEntries(F.fol),
+      fwr: Object.fromEntries(F.fwr),
       joinMode: F.joinMode ?? null,
       joins: F.joins ?? null,
       codes,

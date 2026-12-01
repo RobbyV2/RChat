@@ -226,6 +226,18 @@ pub enum WsEvent {
         created_at: i64,
         poll: Box<crate::api::polls::Poll>,
     },
+    /// The receiving channel's subscriptions changed. Only its webhook managers see the counts.
+    FollowsChanged {
+        server: String,
+        channel_id: i64,
+        counts: crate::api::follows::FollowCounts,
+    },
+    /// The subscription count of an announcement channel changed, visible to channel managers.
+    FollowersChanged {
+        server: String,
+        channel_id: i64,
+        count: i64,
+    },
     MessagePublished {
         server: String,
         channel_id: i64,

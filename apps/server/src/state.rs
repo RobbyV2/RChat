@@ -22,6 +22,7 @@ pub struct AppState {
     pub(crate) session_locations: Option<Arc<maxminddb::Reader<Vec<u8>>>>,
     pub crypt: Arc<crate::crypt::ring::Ring>,
     pub(crate) push: Arc<crate::api::push::Runtime>,
+    pub(crate) follows: Arc<crate::api::follows::Runtime>,
     pub clock: crate::clock::Clock,
 }
 
@@ -49,6 +50,7 @@ impl AppState {
             session_locations: None,
             crypt,
             push: Arc::default(),
+            follows: Arc::default(),
             clock: crate::clock::Clock::system(),
         }
         .with_limits(limits)

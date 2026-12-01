@@ -25,6 +25,8 @@ export interface Agreed {
   channels: number
   overwrites: number
   followsPerChannel: number
+  followsPerRoom: number
+  followersPerChannel: number
   w4: number
 }
 
@@ -57,6 +59,8 @@ export const AGREED: Readonly<Agreed> = Object.freeze({
   channels: 500,
   overwrites: 100,
   followsPerChannel: 50,
+  followsPerRoom: 500,
+  followersPerChannel: 1000,
   w4: 500,
 })
 
@@ -73,6 +77,7 @@ const MIB = 1024 * KIB
 const GIB = 1024 * MIB
 
 const DEFAULTS = {
+  follow: { deliverPerMin: 120, publishPerMin: 30, horizonMs: 7 * DAY, outbox: 5000 },
   sync: {
     pushPerMin: 600,
     // Events pulled per session before older history waits for "Load older".
@@ -521,6 +526,12 @@ type Range = readonly [number, number]
 const fixed = (v: number): Range => [v, v]
 
 const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly Range[] } } = {
+  follow: {
+    deliverPerMin: [10, 6000],
+    publishPerMin: [1, 600],
+    horizonMs: [HOUR, 30 * DAY],
+    outbox: [100, 100_000],
+  },
   sync: {
     pushPerMin: [60, 6000],
     horizon: [100, 100_000],

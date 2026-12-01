@@ -129,6 +129,7 @@ export interface P2pMessage extends PeerEmbeds {
   pinned: number | null
   publishedAt?: number
   publicationEvent?: string
+  follow?: import('./follow_projection').FollowLabel
   // Shown more than a minute before it arrived.
   late: boolean
   // Ours: waiting in the outbox, or delivered to the other side.
@@ -176,7 +177,7 @@ export const messageActs = (p: P2pMessage, canAct: boolean, mine: boolean) => {
   const live = !p.unavailable && !p.removed
   const here = canAct && !p.archived
   return {
-    edit: here && live && mine && !p.fwd && !p.poll,
+    edit: here && live && mine && !p.fwd && !p.poll && !p.follow,
     reply: here && live,
     forward: live,
     copy: live && (p.fwd ? p.fwd.body : p.body).trim() !== '',

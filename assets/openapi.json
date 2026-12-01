@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RChat API",
-    "description": "RChat is a self-hosted chat server: servers with text and voice channels, roles and per-channel permissions, threads, direct messages with calls, media uploads, link previews and search. This document covers version 1 of the REST API plus the `/.well-known` discovery documents.\n\n**Versions.** `/api/v1/...` is version 1. `/api/...` without a version uses the latest version.\n\n**Authentication.** Register or log in to get a session token and send it as `Authorization: Bearer <token>`. Endpoints marked with an optional security requirement also work without a token for guests, when the instance has guest access turned on (`guests_enabled` in `GET /api/v1/settings`); otherwise they answer 401. On endpoints that need a token, `401 Unauthorized` means the token is missing or unknown. When the token cannot be checked (the database is unavailable), any endpoint that reads it answers `503 {\"error\": \"Cannot check your session right now. Try again soon\"}`: keep the token and retry. Servers may opt in to guest text and voice when enabled by the site. Password-protected servers additionally need a guest grant from `POST /api/v1/servers/{name}/guest_access`, sent in the `X-Guest-Grant` header (comma-separated, up to 100 grants).\n\n**Audit reasons.** A request that changes something may say why in an `X-Audit-Reason` header (percent-encoded UTF-8, at most 300 characters). Every server audit log entry the request writes keeps it as `reason` in its details.\n\n**Names.** Server names and usernames are case-insensitive: they are matched by their lowercase form, and responses carry the lowercase `name`/`username` alongside `display_name`: a server's name in its original case, or the name a user shows, which starts as the username as registered and can change. Only usernames are used for mentions and sign-in.\n\n**Timestamps** are Unix time in seconds unless a field says otherwise.\n\n**Pagination.** List endpoints return a JSON array. When more items follow, the `X-Next-Cursor` response header holds an opaque cursor; pass it back as the `cursor` query parameter for the next page. The header is absent on the last page. Each endpoint lists its page size and limits.\n\n**Rate limits.** Every `/api` route except `/api/v1/health` and `/api/v1/ready` shares a general per-client-IP bucket (`RATE_LIMIT_PER_SECOND`, default 10 per second, burst `RATE_LIMIT_BURST`, default 60). The `/.well-known` routes have their own general bucket of the same size, separate from the `/api` one. Register, login, OIDC start, callback and exchange, word hints, recovery challenges, recovery sign-in, password change, backup phrase changes, guest access, server name checks, config links, P2P identity bindings, P2P backup uploads and deletes, sending and exporting reports, and media upload also share a strict per-IP bucket (`RATE_LIMIT_STRICT_PER_SECOND`, default 2 per second, burst `RATE_LIMIT_STRICT_BURST`, default 30). Invite previews, joining a server and the webhook execution routes each have their own per-IP bucket (`RATE_LIMIT_INVITE_PER_SECOND` and `RATE_LIMIT_INVITE_BURST`, by default the strict bucket's size); with `REDIS_URL` set, the invite preview and join buckets count across copies. Exceeding a bucket answers `429 {\"error\": \"Too Many Requests! Wait for ns\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After: n` (whole seconds, rounded up). Messages each account sends (channel, thread and DM messages, forwards and polls, and switches of encrypted storage, which post a system message), and guest text per client address, count in a bucket of `MESSAGE_RATE_BURST` (default 100) that refills `MESSAGE_RATE_PER_MINUTE` a minute (default 2400), across copies when `REDIS_URL` is set; past it the answer is `429 {\"error\": \"Sending too fast, try again in a moment\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`. Requests a person makes a few times a day at most (sign-ups, new display names, password changes, backup phrase changes, recovery, server name checks, new, renamed and deleted servers, server passwords, webhooks and their secrets and tests, config links, P2P backups and P2P bindings) are rare requests: each kind counts per account, or per client address for sign-ups and recovery, at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default. Password and backup phrase changes count only once the current password or phrase is confirmed. Past them the answer is `429 {\"error\": \"You've done this too often. Try again later.\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`.\n\n**Errors.** Errors raised by the API come as JSON `{\"error\": \"...\"}` (`ApiErrorBody`). Many also carry `reason`, an object for programs: `kind` says what happened (`off_site`: turned off for this site; `off_account`: turned off for your account; `off_server`: turned off in this server; `off_channel`: turned off in this channel; `off_app` and `app`: an app's setting or rule; `limit`: you reached a limit; `capacity`: the site is full right now; `invalid`: a value is wrong; `rate`: too many requests; `conflict`: someone else changed it or the name is taken; `sign_in`: the session ended; `unavailable`: the server can't do it right now; `perm`: you lack a permission, a rank or a membership here; `locked`: a moderator or staff locked it; `confirm`: confirm first; `forced`: this site requires it; `keys`: this site has no encryption key ready), `control` names the setting or limit (for `confirm`, what to confirm), `retry_after` is the wait in seconds (also sent as the `Retry-After` header), `field` names the wrong value, `until` is when a lock ends (unix seconds) and `channel` the channel a `confirm` opens. Status codes and `error` texts are the same with and without it. An error without `reason` is a denial about something you cannot open (a 404, a password-protected server's 401, `Unauthorized`, wrong sign-in details), the OpenID back-channel logout answer, whose shape its specification fixes, or an answer of an older server. When the database does not answer in time, an endpoint answers `503 {\"error\": \"Server busy, try again in a moment\", \"reason\": {\"kind\": \"unavailable\", \"retry_after\": 1}}` with `Retry-After: 1`: retry the request. Any other server error is `500 {\"error\": \"Something went wrong\", \"reason\": {\"kind\": \"unavailable\"}}`. Malformed JSON bodies are rejected by the framework with a plain-text 400, 415 or 422.\n\n**Private servers stay hidden.** A password-protected server is indistinguishable from one that does not exist to anyone without access (membership, a valid guest grant, or the password where an endpoint takes one). Every endpoint that takes a server name answers both with the same `404 {\"error\": \"Server not found or wrong password\"}`; endpoints that take a password (`join`, `guest_access`, invites) answer a missing password with the same `401 {\"error\": \"Password required\"}` and a wrong one with that 404, and always hash the password, also for names that do not exist. Endpoints that take a channel or message id answer `404 {\"error\": \"Not found\"}` for ids that do not exist, that you cannot see (hidden channels, messages before your join without read history) or that belong to a server you cannot access. Bans are only reported (403) once access was proven. Servers people join with an invite (`join_mode` `invite`) and closed servers are hidden the same way, under a random key. While the instance's `server_joining` (`GET /api/v1/settings`) is `invites` or `nobody`, a server without a password is hidden in the same way from everyone who is not a member, signed in or not, and under `nobody` a missing password gets the 404 too. `GET /api/v1/servers/{name}/available` is the one deliberate existence check, because creating a server reveals the same.\n\n**Realtime.** `GET /api/v1/ws` upgrades to a WebSocket. Clients send JSON frames tagged by `type` (`auth` first, with the token or without one for a guest, then `viewing`, `subscribe`, voice, call and `rtc_signal` frames) and receive JSON events tagged by `type` in snake_case (`message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`, `read_updated`, `ping`, `ping_count`, `voice_state`, `call_state` and more; see `WsEvent` in `apps/server/src/ws/event.rs`). `ping` (`{username, ping: Ping}`) reaches only the pinged user's connections when someone mentions them; `ping_count` (`{username, scope, pings, pings_until, mention_until, thread_pings}`, same fields as a `GET /api/v1/unreads` item) gives a scope's unseen pings after some were removed. `@everyone`, `@here` and role mentions send no per-user event: the `message` event carries `group_mentions`, each client decides whether the message addresses it (member, online, holds the role). `group_pings_seen` (`{username, scope, message_ids}`) tells the user's connections that `POST /api/v1/inbox/read` or `POST /api/v1/inbox/read_all` marked those group mentions seen. A signed-in user is online while any of their connections is open, whatever server or page it shows (unless they appear offline), and goes offline about 10 seconds after the last one closes. Switching to appear offline hides them at once; coming back online is allowed a few times in a row, then about once per 10 seconds, and the last setting wins. An account keeps at most `WS_CONNECTIONS_PER_USER` connections (default 20; opening another closes the oldest with close code 4008), and opening them faster than `WS_CONNECT_BURST` / `WS_CONNECTS_PER_MINUTE` (counted per instance and across the cluster) closes the new one with code 4029. One client address keeps at most `WS_SOCKETS_PER_IP` connections per instance (default 200; past it the upgrade answers 429) and `WS_GUEST_SOCKETS_PER_IP` of them as guests (default 50; past it the guest connection closes with code 4029); an IPv6 /64 counts as one address. All guest connections of one instance together are capped at `WS_GUEST_SOCKETS_MAX` (default 2000, 0 turns guest connections off; past it the guest connection closes with code 4029). All connections of one copy together are capped at `WS_SOCKETS_MAX` (default no cap; past it the upgrade answers 503 with reason `capacity`, and `/api/v1/ready` answers 503 with `sockets: false`). A connection that sends no `auth` frame within 10 seconds closes with code 4001. `subscribe` frames are paced per connection by the number of servers they newly check (at most 100 servers per frame, 50 for guests); one past the pace waits and a later one replaces it. `voice_join` and `voice_leave` are paced per account (a few per second; the latest waits and wins), `call_start` and `call_accept` too (each on its own), and `rtc_signal` payloads are at most 20 KiB with a per-account byte budget (enough to negotiate with a full voice room twice at once); past these the server answers an `error` frame (`{message}`, plus the `reason` object of REST errors when the error has one). These paces count per server process. `voice_join` may carry `muted` and `deafened`, what the joiner says about its own mic and sound, and `voice_audio` (`{muted, deafened}`) changes them for the voice seat that connection holds (ignored without one); accounts, guests and voice frames may send it, paced per account on its own (a few per second; the latest waits and wins). Listeners of the channel get each change as `voice_audio` (`{server, channel_id, username, muted, deafened}`); the `voice_state` of the snapshot a connection gets on opening or subscribing lists the room's users not at the default in `audio`. `presence_changed` (`{server, username, online, online_count}`) reaches the connections viewing that server when a member's first connection opens or last one closes, and when members join, leave, are kicked or banned, and `GET /api/v1/unreads` lists the unread ones as `group_pings`. `layout_changed` (`{server, layout}`, a `ChannelLayout`) carries the new channel order, with only the channels each connection can see and only the categories holding one of them (all categories for people who manage channels); a connection that doesn't manage channels gets it only when the part it sees changed. A connection without read history of a channel gets no events about a thread whose root was sent before it joined: no replies, edits, reactions, deletions, link previews or typing there. In a server that keeps its members to itself, connections from outside get no `message_deleted` or `messages_deleted` ids of `join` and `leave` messages. Every `position` a client gets (channels and categories, in REST answers and events) counts only what that client can see, so it runs 0, 1, 2 and so on without gaps. `read_updated` (`{username, scope, last_read, pings_until}`) tells the reader's other connections that `POST /api/v1/read` (or, once per scope, `POST /api/v1/read/batch`) stored a position or marked pings seen; clients clear only pings with an id up to `pings_until` (0: none), so newer pings keep their badge. The REST operations below name the events they emit.",
+    "description": "RChat is a self-hosted chat server: servers with text and voice channels, roles and per-channel permissions, threads, direct messages with calls, media uploads, link previews and search. This document covers version 1 of the REST API plus the `/.well-known` discovery documents.\n\n**Versions.** `/api/v1/...` is version 1. `/api/...` without a version uses the latest version.\n\n**Authentication.** Register or log in to get a session token and send it as `Authorization: Bearer <token>`. Endpoints marked with an optional security requirement also work without a token for guests, when the instance has guest access turned on (`guests_enabled` in `GET /api/v1/settings`); otherwise they answer 401. On endpoints that need a token, `401 Unauthorized` means the token is missing or unknown. When the token cannot be checked (the database is unavailable), any endpoint that reads it answers `503 {\"error\": \"Cannot check your session right now. Try again soon\"}`: keep the token and retry. Servers may opt in to guest text and voice when enabled by the site. Password-protected servers additionally need a guest grant from `POST /api/v1/servers/{name}/guest_access`, sent in the `X-Guest-Grant` header (comma-separated, up to 100 grants).\n\n**Audit reasons.** A request that changes something may say why in an `X-Audit-Reason` header (percent-encoded UTF-8, at most 300 characters). Every server audit log entry the request writes keeps it as `reason` in its details.\n\n**Names.** Server names and usernames are case-insensitive: they are matched by their lowercase form, and responses carry the lowercase `name`/`username` alongside `display_name`: a server's name in its original case, or the name a user shows, which starts as the username as registered and can change. Only usernames are used for mentions and sign-in.\n\n**Timestamps** are Unix time in seconds unless a field says otherwise.\n\n**Pagination.** List endpoints return a JSON array. When more items follow, the `X-Next-Cursor` response header holds an opaque cursor; pass it back as the `cursor` query parameter for the next page. The header is absent on the last page. Each endpoint lists its page size and limits.\n\n**Rate limits.** Every `/api` route except `/api/v1/health` and `/api/v1/ready` shares a general per-client-IP bucket (`RATE_LIMIT_PER_SECOND`, default 10 per second, burst `RATE_LIMIT_BURST`, default 60). The `/.well-known` routes have their own general bucket of the same size, separate from the `/api` one. Register, login, OIDC start, callback and exchange, word hints, recovery challenges, recovery sign-in, password change, backup phrase changes, guest access, server name checks, config links, P2P identity bindings, P2P backup uploads and deletes, sending and exporting reports, and media upload also share a strict per-IP bucket (`RATE_LIMIT_STRICT_PER_SECOND`, default 2 per second, burst `RATE_LIMIT_STRICT_BURST`, default 30). Invite previews, joining a server and the webhook execution routes each have their own per-IP bucket (`RATE_LIMIT_INVITE_PER_SECOND` and `RATE_LIMIT_INVITE_BURST`, by default the strict bucket's size); with `REDIS_URL` set, the invite preview and join buckets count across copies. Exceeding a bucket answers `429 {\"error\": \"Too Many Requests! Wait for ns\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After: n` (whole seconds, rounded up). Messages each account sends (channel, thread and DM messages, forwards and polls, and switches of encrypted storage, which post a system message), and guest text per client address, count in a bucket of `MESSAGE_RATE_BURST` (default 100) that refills `MESSAGE_RATE_PER_MINUTE` a minute (default 2400), across copies when `REDIS_URL` is set; past it the answer is `429 {\"error\": \"Sending too fast, try again in a moment\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`. Requests a person makes a few times a day at most (sign-ups, new display names, password changes, backup phrase changes, recovery, server name checks, new, renamed and deleted servers, server passwords, webhooks and their secrets and tests, config links, P2P backups and P2P bindings) are rare requests: each kind counts per account, or per client address for sign-ups and recovery, at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default. Password and backup phrase changes count only once the current password or phrase is confirmed. Past them the answer is `429 {\"error\": \"You've done this too often. Try again later.\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`.\n\n**Errors.** Errors raised by the API come as JSON `{\"error\": \"...\"}` (`ApiErrorBody`). Many also carry `reason`, an object for programs: `kind` says what happened (`off_site`: turned off for this site; `off_account`: turned off for your account; `off_server`: turned off in this server; `off_channel`: turned off in this channel; `off_app` and `app`: an app's setting or rule; `limit`: you reached a limit; `capacity`: the site is full right now; `invalid`: a value is wrong; `rate`: too many requests; `conflict`: someone else changed it or the name is taken; `sign_in`: the session ended; `ended` (a channel subscription ended), `unavailable`: the server can't do it right now; `perm`: you lack a permission, a rank or a membership here; `locked`: a moderator or staff locked it; `confirm`: confirm first; `forced`: this site requires it; `keys`: this site has no encryption key ready), `control` names the setting or limit (for `confirm`, what to confirm), `retry_after` is the wait in seconds (also sent as the `Retry-After` header), `field` names the wrong value, `until` is when a lock ends (unix seconds) and `channel` the channel a `confirm` opens. Status codes and `error` texts are the same with and without it. An error without `reason` is a denial about something you cannot open (a 404, a password-protected server's 401, `Unauthorized`, wrong sign-in details), the OpenID back-channel logout answer, whose shape its specification fixes, or an answer of an older server. When the database does not answer in time, an endpoint answers `503 {\"error\": \"Server busy, try again in a moment\", \"reason\": {\"kind\": \"unavailable\", \"retry_after\": 1}}` with `Retry-After: 1`: retry the request. Any other server error is `500 {\"error\": \"Something went wrong\", \"reason\": {\"kind\": \"unavailable\"}}`. Malformed JSON bodies are rejected by the framework with a plain-text 400, 415 or 422.\n\n**Private servers stay hidden.** A password-protected server is indistinguishable from one that does not exist to anyone without access (membership, a valid guest grant, or the password where an endpoint takes one). Every endpoint that takes a server name answers both with the same `404 {\"error\": \"Server not found or wrong password\"}`; endpoints that take a password (`join`, `guest_access`, invites) answer a missing password with the same `401 {\"error\": \"Password required\"}` and a wrong one with that 404, and always hash the password, also for names that do not exist. Endpoints that take a channel or message id answer `404 {\"error\": \"Not found\"}` for ids that do not exist, that you cannot see (hidden channels, messages before your join without read history) or that belong to a server you cannot access. Bans are only reported (403) once access was proven. Servers people join with an invite (`join_mode` `invite`) and closed servers are hidden the same way, under a random key. While the instance's `server_joining` (`GET /api/v1/settings`) is `invites` or `nobody`, a server without a password is hidden in the same way from everyone who is not a member, signed in or not, and under `nobody` a missing password gets the 404 too. `GET /api/v1/servers/{name}/available` is the one deliberate existence check, because creating a server reveals the same.\n\n**Realtime.** `GET /api/v1/ws` upgrades to a WebSocket. Clients send JSON frames tagged by `type` (`auth` first, with the token or without one for a guest, then `viewing`, `subscribe`, voice, call and `rtc_signal` frames) and receive JSON events tagged by `type` in snake_case (`message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`, `read_updated`, `ping`, `ping_count`, `voice_state`, `call_state` and more; see `WsEvent` in `apps/server/src/ws/event.rs`). `ping` (`{username, ping: Ping}`) reaches only the pinged user's connections when someone mentions them; `ping_count` (`{username, scope, pings, pings_until, mention_until, thread_pings}`, same fields as a `GET /api/v1/unreads` item) gives a scope's unseen pings after some were removed. `@everyone`, `@here` and role mentions send no per-user event: the `message` event carries `group_mentions`, each client decides whether the message addresses it (member, online, holds the role). `group_pings_seen` (`{username, scope, message_ids}`) tells the user's connections that `POST /api/v1/inbox/read` or `POST /api/v1/inbox/read_all` marked those group mentions seen. A signed-in user is online while any of their connections is open, whatever server or page it shows (unless they appear offline), and goes offline about 10 seconds after the last one closes. Switching to appear offline hides them at once; coming back online is allowed a few times in a row, then about once per 10 seconds, and the last setting wins. An account keeps at most `WS_CONNECTIONS_PER_USER` connections (default 20; opening another closes the oldest with close code 4008), and opening them faster than `WS_CONNECT_BURST` / `WS_CONNECTS_PER_MINUTE` (counted per instance and across the cluster) closes the new one with code 4029. One client address keeps at most `WS_SOCKETS_PER_IP` connections per instance (default 200; past it the upgrade answers 429) and `WS_GUEST_SOCKETS_PER_IP` of them as guests (default 50; past it the guest connection closes with code 4029); an IPv6 /64 counts as one address. All guest connections of one instance together are capped at `WS_GUEST_SOCKETS_MAX` (default 2000, 0 turns guest connections off; past it the guest connection closes with code 4029). All connections of one copy together are capped at `WS_SOCKETS_MAX` (default no cap; past it the upgrade answers 503 with reason `capacity`, and `/api/v1/ready` answers 503 with `sockets: false`). A connection that sends no `auth` frame within 10 seconds closes with code 4001. `subscribe` frames are paced per connection by the number of servers they newly check (at most 100 servers per frame, 50 for guests); one past the pace waits and a later one replaces it. `voice_join` and `voice_leave` are paced per account (a few per second; the latest waits and wins), `call_start` and `call_accept` too (each on its own), and `rtc_signal` payloads are at most 20 KiB with a per-account byte budget (enough to negotiate with a full voice room twice at once); past these the server answers an `error` frame (`{message}`, plus the `reason` object of REST errors when the error has one). These paces count per server process. `voice_join` may carry `muted` and `deafened`, what the joiner says about its own mic and sound, and `voice_audio` (`{muted, deafened}`) changes them for the voice seat that connection holds (ignored without one); accounts, guests and voice frames may send it, paced per account on its own (a few per second; the latest waits and wins). Listeners of the channel get each change as `voice_audio` (`{server, channel_id, username, muted, deafened}`); the `voice_state` of the snapshot a connection gets on opening or subscribing lists the room's users not at the default in `audio`. `presence_changed` (`{server, username, online, online_count}`) reaches the connections viewing that server when a member's first connection opens or last one closes, and when members join, leave, are kicked or banned, and `GET /api/v1/unreads` lists the unread ones as `group_pings`. `layout_changed` (`{server, layout}`, a `ChannelLayout`) carries the new channel order, with only the channels each connection can see and only the categories holding one of them (all categories for people who manage channels); a connection that doesn't manage channels gets it only when the part it sees changed. A connection without read history of a channel gets no events about a thread whose root was sent before it joined: no replies, edits, reactions, deletions, link previews or typing there. In a server that keeps its members to itself, connections from outside get no `message_deleted` or `messages_deleted` ids of `join` and `leave` messages. Every `position` a client gets (channels and categories, in REST answers and events) counts only what that client can see, so it runs 0, 1, 2 and so on without gaps. `read_updated` (`{username, scope, last_read, pings_until}`) tells the reader's other connections that `POST /api/v1/read` (or, once per scope, `POST /api/v1/read/batch`) stored a position or marked pings seen; clients clear only pings with an id up to `pings_until` (0: none), so newer pings keep their badge. The REST operations below name the events they emit.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -7342,6 +7342,456 @@
         ]
       }
     },
+    "/api/v1/channels/{id}/follow": {
+      "post": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Follow an announcement channel",
+        "description": "Copies new publications into a text channel on this site. The caller must be able to open\nthe source and manage webhooks through ordinary membership of a different destination server.",
+        "operationId": "create_follow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFollow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A channel is ineligible or the relevant channel or server limit was reached; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing destination permission or following disabled in one of the channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source or destination inaccessible or site following disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The destination already follows this source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many creation requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/channels/{id}/followers": {
+      "get": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "List the servers following an announcement channel",
+        "description": "Channel managers can see destination servers, the subscription date and state.",
+        "operationId": "list_followers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Return entries after this id. Omit it for the first page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Follower count, page and next cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowerPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing channel management permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The channel is inaccessible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/channels/{id}/followers/{follow_id}": {
+      "delete": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Stop sending announcements to one follower",
+        "description": "Source channel managers can end the selected subscription. Previously delivered copies remain visible to their destination, and deletions of source messages continue to remove the corresponding copies.",
+        "operationId": "remove_follower",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Source channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "follow_id",
+            "in": "path",
+            "description": "Follower subscription id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The subscription was ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing source channel management permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The channel or the follower is inaccessible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/channels/{id}/follows": {
+      "get": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "List a text channel's subscriptions",
+        "description": "Destination webhook managers can inspect live, paused and ended subscriptions, fifty at a time.",
+        "operationId": "list_follows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Destination channel id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Return entries after this id. Omit it for the first page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Subscriptions and the next cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing webhook management permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The channel is inaccessible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/channels/{id}/guest-messages": {
       "get": {
         "tags": [
@@ -9855,6 +10305,240 @@
           },
           "429": {
             "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/follows/{id}": {
+      "delete": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Remove a destination subscription",
+        "description": "A destination webhook manager can stop following a source. Copies already delivered remain in their channel.",
+        "operationId": "delete_follow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Destination subscription id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The subscription was removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing destination management permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The subscription is inaccessible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Channels"
+        ],
+        "summary": "Change a destination subscription",
+        "description": "Only a manager of its destination can move a subscription. Taking it over requires ordinary membership there and access to the source channel without staff powers.",
+        "operationId": "update_follow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Destination subscription id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The current subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follow"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The target channel is ineligible, full or in a different server; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission, source access or destination intake",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The subscription is inaccessible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The destination already follows this source or the subscription has ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
             "content": {
               "application/json": {
                 "schema": {
@@ -37847,6 +38531,15 @@
             },
             "description": "Features this channel explicitly turned on or off. Missing choices follow server and site settings."
           },
+          "followers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current subscriptions of this announcement channel, visible to its channel managers."
+          },
+          "follows": {
+            "$ref": "#/components/schemas/FollowCounts",
+            "description": "Subscription counts visible to managers of the destination channel."
+          },
           "follows_max": {
             "type": "integer",
             "format": "int64",
@@ -40247,6 +40940,285 @@
           }
         }
       },
+      "Follow": {
+        "type": "object",
+        "description": "A channel subscription as its destination managers see it.",
+        "required": [
+          "id",
+          "channel_id",
+          "source",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The destination text channel."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the subscription was created, in Unix seconds."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The destination webhook id."
+          },
+          "last_delivered_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds of the latest successful delivery, when present."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The most recent delivery failure, if any."
+          },
+          "owner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserRef",
+                "description": "The account whose source permissions deliveries use. Absent if the account has gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/FollowSource",
+            "description": "The channel whose announcements are copied."
+          },
+          "state": {
+            "$ref": "#/components/schemas/FollowStateView",
+            "description": "Whether this subscription currently delivers publications."
+          }
+        }
+      },
+      "FollowCounts": {
+        "type": "object",
+        "description": "Subscription counts shown only to managers of a destination channel.",
+        "required": [
+          "live",
+          "paused",
+          "ended"
+        ],
+        "properties": {
+          "ended": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Subscriptions permanently stopped and retained until removal."
+          },
+          "live": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Subscriptions currently delivering new publications."
+          },
+          "paused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Subscriptions waiting for a switch or for their owner's access."
+          }
+        }
+      },
+      "FollowPage": {
+        "type": "object",
+        "description": "One page of subscriptions owned by a destination text channel.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Follow"
+            },
+            "description": "At most fifty subscriptions, sorted by id."
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Id to supply as after to request the next page."
+          }
+        }
+      },
+      "FollowPatch": {
+        "type": "object",
+        "description": "Changes the receiving channel, or transfers the subscription to the caller.",
+        "properties": {
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Another text channel in the same destination server."
+          },
+          "take_over": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Make the caller the owner whose access new deliveries use."
+          }
+        }
+      },
+      "FollowSource": {
+        "type": "object",
+        "description": "Public source names retained by the destination channel.",
+        "required": [
+          "server",
+          "channel"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Last known name of the announcement channel."
+          },
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Source channel id when the requesting account can open the source."
+          },
+          "server": {
+            "type": "string",
+            "description": "Last known name of the announcement server."
+          }
+        }
+      },
+      "FollowStateView": {
+        "type": "object",
+        "description": "The delivery state and its reason.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/Reason",
+            "description": "The switch, missing permission or permanent end behind this state."
+          },
+          "state": {
+            "$ref": "#/components/schemas/FollowStatus",
+            "description": "Whether this channel is receiving new publications."
+          }
+        }
+      },
+      "FollowStatus": {
+        "type": "string",
+        "description": "Stored state of this subscription as reported to its managers.",
+        "enum": [
+          "live",
+          "paused",
+          "ended"
+        ]
+      },
+      "Follower": {
+        "type": "object",
+        "description": "A destination server following an announcement channel.",
+        "required": [
+          "id",
+          "server",
+          "icon",
+          "created_at",
+          "state"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When this subscription began, in Unix seconds."
+          },
+          "icon": {
+            "$ref": "#/components/schemas/FollowerLook",
+            "description": "The destination server's display name and icon."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The subscription id used to remove this follower."
+          },
+          "server": {
+            "type": "string",
+            "description": "The destination server name."
+          },
+          "state": {
+            "$ref": "#/components/schemas/FollowStateView",
+            "description": "Whether new messages currently reach this destination."
+          }
+        }
+      },
+      "FollowerLook": {
+        "type": "object",
+        "description": "The appearance the destination server shows to source channel managers.",
+        "required": [
+          "display_name",
+          "icon_kind"
+        ],
+        "properties": {
+          "banner_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Color of the destination server's header."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Display name of the destination server."
+          },
+          "icon_image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The destination server's uploaded icon, if any."
+          },
+          "icon_kind": {
+            "$ref": "#/components/schemas/IconKind",
+            "description": "How to draw the destination server's icon when no uploaded image is shown."
+          }
+        }
+      },
+      "FollowerPage": {
+        "type": "object",
+        "description": "One page of destination servers following a source channel.",
+        "required": [
+          "count",
+          "items"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of current subscriptions, including temporarily paused ones."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Follower"
+            },
+            "description": "At most fifty current destination records, sorted by id."
+          },
+          "next": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Id to supply as after to request the next page."
+          }
+        }
+      },
       "Form": {
         "type": "object",
         "description": "One report category: a form.",
@@ -40707,6 +41679,37 @@
             "description": "Always `true`."
           }
         }
+      },
+      "HookFollow": {
+        "type": "object",
+        "description": "The source and state of a channel subscription in the manager's webhook list.",
+        "required": [
+          "server",
+          "channel",
+          "state"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Source channel name retained at the most recent delivery."
+          },
+          "server": {
+            "type": "string",
+            "description": "Source server display name retained at the most recent delivery."
+          },
+          "state": {
+            "$ref": "#/components/schemas/FollowStateView",
+            "description": "Current delivery state and the reason for a pause or end."
+          }
+        }
+      },
+      "HookKind": {
+        "type": "string",
+        "description": "How this server-managed webhook receives messages.",
+        "enum": [
+          "incoming",
+          "follow"
+        ]
       },
       "Ice": {
         "type": "object",
@@ -41789,10 +42792,25 @@
             "example": 5000,
             "minimum": 0
           },
+          "follow_deliveries_per_minute": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many copies and edits arrive in one channel each minute. Zero sets no limit."
+          },
+          "followers_per_channel": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many channels may follow one announcement channel. Zero sets no limit."
+          },
           "follows_per_channel": {
             "type": "integer",
             "format": "int64",
             "description": "Most followed channels per text channel. Zero sets no site limit."
+          },
+          "follows_per_server": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many sources one server can follow. Zero sets no limit."
           },
           "media_retention_secs": {
             "type": "integer",
@@ -42948,6 +43966,10 @@
             "type": "boolean",
             "description": "The author or a moderator hid the generated link previews. The author can show them again."
           },
+          "follow": {
+            "$ref": "#/components/schemas/MessageFollow",
+            "description": "The source of a message delivered from a followed channel."
+          },
           "forward": {
             "oneOf": [
               {
@@ -43018,6 +44040,10 @@
               }
             ]
           },
+          "publish_missed": {
+            "type": "boolean",
+            "description": "The announcement could not be published automatically due to the delivery limits."
+          },
           "published_at": {
             "type": "integer",
             "format": "int64",
@@ -43075,6 +44101,46 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "MessageFollow": {
+        "type": "object",
+        "description": "The source carried by a message delivered from a followed channel.",
+        "required": [
+          "server",
+          "channel",
+          "published_at"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Source channel name at delivery."
+          },
+          "follow_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Subscription id, absent after removal."
+          },
+          "published_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the original was published, in Unix seconds."
+          },
+          "server": {
+            "type": "string",
+            "description": "Source server display name at delivery."
+          },
+          "source_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Original message id, absent after deletion or withdrawal."
           }
         }
       },
@@ -43323,6 +44389,20 @@
             "type": "integer",
             "format": "int64",
             "description": "Seconds until the link expires: one of 600, 3600, 86400, 604800 or 2592000."
+          }
+        }
+      },
+      "NewFollow": {
+        "type": "object",
+        "description": "The destination text channel for a new subscription.",
+        "required": [
+          "channel_id"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Id of a text channel in another server managed by the caller."
           }
         }
       },
@@ -45858,6 +46938,7 @@
           "rate",
           "conflict",
           "sign_in",
+          "ended",
           "unavailable",
           "perm",
           "locked",
@@ -49524,10 +50605,25 @@
             "type": "boolean",
             "description": "Edit the text of a sent message."
           },
+          "follow_deliveries_per_minute": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many copies and edits arrive in one channel each minute. Zero sets no limit."
+          },
           "follow_publishes_per_minute": {
             "type": "integer",
             "format": "int64",
             "description": "Most messages a channel with followers can publish each minute. Zero sets no limit."
+          },
+          "follow_queue_max": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many announcement deliveries may wait across this site. Zero sets no limit."
+          },
+          "followers_per_channel": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many channels may follow one announcement channel. Zero sets no limit."
           },
           "following": {
             "type": "boolean",
@@ -49537,6 +50633,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Most live follows into each channel. Zero sets no site-wide limit."
+          },
+          "follows_per_server": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many sources one server can follow. Zero sets no limit."
           },
           "forwarding": {
             "type": "boolean",
@@ -49897,6 +50998,14 @@
             ],
             "description": "Edit the text of a sent message."
           },
+          "follow_deliveries_per_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many copies and edits arrive in one channel each minute. Zero sets no limit."
+          },
           "follow_publishes_per_minute": {
             "type": [
               "integer",
@@ -49904,6 +51013,22 @@
             ],
             "format": "int64",
             "description": "Maximum publishes per channel with followers each minute. Zero sets no limit."
+          },
+          "follow_queue_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many announcement deliveries may wait across this site. Zero sets no limit."
+          },
+          "followers_per_channel": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many channels may follow one announcement channel. Zero sets no limit."
           },
           "following": {
             "type": [
@@ -49919,6 +51044,14 @@
             ],
             "format": "int64",
             "description": "Maximum live follows into each channel. Zero sets no site limit."
+          },
+          "follows_per_server": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many sources one server can follow. Zero sets no limit."
           },
           "forwarding": {
             "type": [
@@ -51543,7 +52676,7 @@
       },
       "Webhook": {
         "type": "object",
-        "description": "An incoming webhook as its managers see it. The token is never included.",
+        "description": "Webhook details available to its managers. The token is never included.",
         "required": [
           "id",
           "channel_id",
@@ -51585,10 +52718,18 @@
               }
             ]
           },
+          "follow": {
+            "$ref": "#/components/schemas/HookFollow",
+            "description": "Source names and current subscription state for a followed channel."
+          },
           "id": {
             "type": "integer",
             "format": "int64",
             "description": "Webhook id, the first part of its URL."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HookKind",
+            "description": "The source of requests to this webhook."
           },
           "last_used_at": {
             "type": [
@@ -52426,6 +53567,63 @@
                 "type": "string",
                 "enum": [
                   "poll_updated"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The receiving channel's subscriptions changed. Only its webhook managers see the counts.",
+            "required": [
+              "server",
+              "channel_id",
+              "counts",
+              "type"
+            ],
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "counts": {
+                "$ref": "#/components/schemas/FollowCounts"
+              },
+              "server": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "follows_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The subscription count of an announcement channel changed, visible to channel managers.",
+            "required": [
+              "server",
+              "channel_id",
+              "count",
+              "type"
+            ],
+            "properties": {
+              "channel_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "server": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "followers_changed"
                 ]
               }
             }

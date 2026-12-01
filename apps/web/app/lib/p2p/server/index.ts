@@ -1,6 +1,7 @@
 import { claimedId2 } from '../event_v2'
 import type { PollReq } from '../../api/gen'
 import type { PollAction } from '../polls'
+import * as subscriptions from './channel_subscriptions'
 import { callMediaChoices } from '../../features/switches'
 import type { RichEmbed } from '../../types'
 import { knownRules } from '../acl/rules'
@@ -11,6 +12,7 @@ import type { EventRecord, IdentRecord, P2pDatabase, RoomRecord } from '../db'
 import type { PageOpts } from '../jump'
 import type { Attachment, Fwd, MsgContent } from '../content'
 import type { CheckedWire, Wire } from '../event_v1'
+import { FollowDelivery } from './follow_delivery'
 import type { CheckedWire2, WireV2 } from '../event_v2'
 import { CANT_TEXT, cutOut, TOO_OFTEN_TEXT, type Reached } from '../flows'
 import type { Message } from '../frames'
@@ -149,6 +151,7 @@ export { CANT_TEXT, TOO_OFTEN_TEXT }
 const ctx = (s: Servers) => s as unknown as ServerCtx
 
 export class Servers {
+  private followDelivery: FollowDelivery
   readonly sync: Sync
   readonly gossip: Gossip
   readonly voice: Voice
@@ -179,6 +182,7 @@ export class Servers {
 
   constructor(private deps: ServerDeps) {
     this.clock = deps.clock ?? realClock
+    this.followDelivery = new FollowDelivery(ctx(this))
     this.local = deps.local ?? LOCAL
     const evaluator = { acl: this.local.acl, cache: this.local.cache }
     this.host =
@@ -392,6 +396,7 @@ export class Servers {
     this.started = true
     this.gossip.start()
     this.voice.start()
+    this.followDelivery.start()
     for (const id of this.rooms.keys()) void this.refreshMe(id).catch(() => {})
     this.indexing = this.indexPass(generation)
     // A new copy loaded before its old one is checked and carried again now.
@@ -434,6 +439,7 @@ export class Servers {
     for (const t of this.lockTimers.values()) this.clock.clear(t)
     this.lockTimers.clear()
     this.voice.leave()
+    this.followDelivery.stop()
     this.voice.stop()
     this.gossip.stop()
     this.sync.stop()
@@ -490,6 +496,7 @@ export class Servers {
   }
 
   private changed(room: string) {
+    this.followDelivery.change()
     this.watchLocks(room)
     for (const fn of this.changeFns) fn(room)
   }
@@ -1417,6 +1424,23 @@ export class Servers {
 
   setJoinsPause(room: string, pause: RoomPause | null) {
     return emitter.setJoinsPause(ctx(this), room, pause)
+  }
+
+  followingLists(room: string, ch: string) {
+    return subscriptions.lists(ctx(this), room, ch)
+  }
+  followChannel(src: string, sch: string, room: string, ch: string) {
+    return subscriptions.followChannel(ctx(this), src, sch, room, ch)
+  }
+  changeFollow(
+    room: string,
+    id: string,
+    change: { channel: string } | { takeOver: true } | { remove: true }
+  ) {
+    return subscriptions.changeFollow(ctx(this), room, id, change)
+  }
+  removeFollower(room: string, ch: string, id: string) {
+    return subscriptions.removeFollower(ctx(this), room, ch, id)
   }
 
   setAnnouncement(room: string, ch: string, change: import('../announcements').AnnouncementChange) {

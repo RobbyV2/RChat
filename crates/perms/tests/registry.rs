@@ -64,8 +64,8 @@ fn rulesets_follow_the_rules_version() {
     assert_eq!((P2P_V2.text_only, P2P_V4.text_only), (false, true));
     assert_eq!(P2P_V2.known, P2P_V4.known);
     assert_eq!(HOSTED.known, masks::ALL);
-    assert_eq!(p2p_known(2), 1023 | 1 << 28);
-    assert_eq!(p2p_known(4), 1023 | 1 << 28);
+    assert_eq!(p2p_known(2), 1023 | 1 << 28 | 1 << 29);
+    assert_eq!(p2p_known(4), 1023 | 1 << 28 | 1 << 29);
 }
 
 #[test]
@@ -101,6 +101,7 @@ fn wire_bits_round_trip() {
     assert_eq!(from_wire(256, 5), masks::VIEW);
     assert_eq!(from_wire(1 << 20, 4), 0);
     assert_eq!(from_wire(1 << 20, 5), 1 << 29);
+    assert_eq!(from_wire(1 << 29, 2), 1 << 8);
     assert_eq!(from_wire(1 << 26, 4), 0);
     assert_eq!(from_wire(1 << 26, 5), 1 << 10);
 }

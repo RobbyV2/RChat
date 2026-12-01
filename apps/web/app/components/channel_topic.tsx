@@ -1,4 +1,5 @@
 'use client'
+import { FollowChannelButton } from './channel_follows'
 import { Button, LinkButton } from './controls'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { Hash, Megaphone, Volume2 } from 'lucide-react'
@@ -82,6 +83,9 @@ export function ChannelHeading({
         <Covered what="channel" look="truncate">
           <Masked text={channel?.name ?? fallback} own={own} />
         </Covered>
+        {channel?.announcement && (
+          <FollowChannelButton channel={String(channel.id)} name={channel.name} />
+        )}
         {children}
       </Row>
       {described && channel && (

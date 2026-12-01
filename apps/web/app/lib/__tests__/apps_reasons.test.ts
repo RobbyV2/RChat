@@ -38,6 +38,7 @@ const KINDS: Record<ReasonKind, true> = {
   rate: true,
   conflict: true,
   sign_in: true,
+  ended: true,
   unavailable: true,
   locked: true,
   app: true,

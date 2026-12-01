@@ -202,6 +202,7 @@ export const refusalView = (r: Refusal): RefusalView => {
     case 'conflict':
     case 'confirm':
     case 'keys':
+    case 'ended':
       return { ...base, where: 'notice', line: r.message }
     case 'sign_in':
       return { ...base, where: 'sign_in', line: 'Your session ended. Log in again to continue.' }
