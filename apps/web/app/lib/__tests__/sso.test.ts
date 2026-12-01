@@ -142,7 +142,7 @@ test('shell returns retain the issuing authority, popup delivery only consumes i
   }
 })
 
-import { me } from './fixtures'
+import { accountBackground, me } from './fixtures'
 test('a mismatched pinned user is never entered, and a late exchange cannot reactivate a retired owner', async () => {
   const acct = testAccount('alice', 'https://pinned.test')
   acct.credentialTarget = 'alice'
@@ -543,6 +543,11 @@ for (const sibling of [false, true])
       const origin = 'https://' + (sibling ? 'sibling' : 'owner') + '.late.example'
       const owner = testAccount('alice', origin)
       const target = sibling ? testAccount('alice', origin) : owner
+      target.api.send = async (_, path) => {
+        const answer = accountBackground(path)
+        assert.notEqual(answer, undefined, `Unexpected account request ${path}`)
+        return Response.json(answer)
+      }
       const response = (token: string) => ({
         kind: 'session' as const,
         user: me('alice'),

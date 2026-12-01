@@ -10,7 +10,7 @@ import { dmView, useStore, resetSessionCaches } from '../store'
 import { emptyLayout, type Layout } from '../nav_layout'
 import { arrangeDms, dmListPrefs } from '../dm_list'
 import { home } from './home_instance'
-import type { DmSummary, WsEvent } from '../types'
+import type { DmSummary, Me, WsEvent } from '../types'
 import { me, memoryStorage, msg, until, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
@@ -57,7 +57,7 @@ const pages = (byCursor: Record<string, [DmSummary[], string | null]>) => {
     })
   }) as typeof fetch
 }
-let meNow = me('alice')
+let meNow: Me
 const listed = () => calls.filter(c => /\/dms\?limit=/.test(c))
 
 const storage = new Map<string, string>()
@@ -74,6 +74,7 @@ const real = { window: g.window, document: g.document }
 
 beforeEach(() => {
   resetSessionCaches()
+  meNow = me('alice')
   calls = []
   routes = []
   storage.clear()
@@ -215,6 +216,7 @@ describe('dm list sort and filters', () => {
     st().setDmList({ sort: 'name' })
     await until(() => find(5) !== undefined)
     meNow = me('alice', {
+      bio: 'Refetched profile',
       dms: [dm(1, 'alice', { is_self: true }), dm(2, 'bob', { last_message_id: 40 })],
       dms_more: true,
       dms_cursor: 'r1',
@@ -224,16 +226,13 @@ describe('dm list sort and filters', () => {
       server: 'x',
       member: { ...user('alice'), roles: [], joined_at: 1 },
     } as unknown as WsEvent)
-    await until(() => calls.some(c => c.endsWith('/me')))
-    expect(calls.at(-1)).toEndWith('/me')
-    await clock.pass(20)
+    await until(() => st().me?.bio === 'Refetched profile')
     expect(st().dmsEdge.last?.id).toBe(4)
     expect(st().dmsMore).toBe(true)
     expect(listed()).toHaveLength(1)
     await st().loadMoreDms()
     expect(listed().at(-1)).toContain('sort=name')
     expect(listed().at(-1)).toContain('cursor=n1')
-    meNow = me('alice')
   })
 
   test('in the default order, a refetched account keeps the rows paged past its first page', async () => {
@@ -264,7 +263,6 @@ describe('dm list sort and filters', () => {
     expect(st().dmsEdge.last?.id).toBe(5)
     expect(shown()).toEqual([2, 3, 4, 5])
     expect(listed()).toHaveLength(1)
-    meNow = me('alice')
   })
 
   test('the unread list says when its cap cut it', async () => {
