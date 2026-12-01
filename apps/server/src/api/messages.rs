@@ -13523,13 +13523,6 @@ mod tests {
         let cid = general_id(db).await;
         add_user(db, "alice", "alice").await;
         add_member(db, "rchat", "alice", 0, 0, 1).await;
-        let note = say(
-            &state,
-            (Some(cid), None, None),
-            "alice",
-            "see https://old.example/a",
-        )
-        .await;
         for (url, title) in [
             ("https://old.example/a", "Old"),
             ("https://new.example/b", "New"),
@@ -13542,11 +13535,29 @@ mod tests {
                 .await
                 .expect("cached preview");
         }
-        sqlx::query("INSERT INTO message_embeds(message_id, ord, url, banner_removed, removed) VALUES($1, 0, 'https://old.example/a', 1, 0)")
-            .bind(note.id)
-            .execute(db)
-            .await
-            .expect("preview");
+        let mut initial = state.hub.subscribe();
+        let note = say(
+            &state,
+            (Some(cid), None, None),
+            "alice",
+            "see https://old.example/a",
+        )
+        .await;
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if matches!(initial.recv().await.expect("preview event"), WsEvent::EmbedsResolved { message_id, .. } if message_id == note.id) {
+                    break;
+                }
+            }
+        }).await.expect("the first link has its cached preview");
+        let hidden = sqlx::query(
+            "UPDATE message_embeds SET banner_removed = 1 WHERE message_id = $1 AND ord = 0",
+        )
+        .bind(note.id)
+        .execute(db)
+        .await
+        .expect("hide the image");
+        assert_eq!(hidden.rows_affected(), 1);
         let titles = |m: &Message| m.embeds.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
         let same = edit(&state, note.id, "alice", "look https://old.example/a")
             .await
