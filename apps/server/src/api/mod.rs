@@ -1687,7 +1687,7 @@ pub struct Settings {
     #[serde(default)]
     pub outgoing_webhooks: bool,
     /// Whether signed-in people may opt into background notifications on their own devices.
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub push: bool,
     /// Reports to a server's moderators.
     #[serde(default = "yes")]

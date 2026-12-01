@@ -63,6 +63,19 @@ async fn secrets(db: &Db) -> Vec<String> {
     out
 }
 
+const RESETTABLE: [&str; 4] = [RELAY_SECRET, P2P_SECRET, PUSH_VAPID, PUSH_DEVICES];
+
+async fn after_key_loss(db: &Db, before: &[String]) -> Vec<String> {
+    let mut expected = before.to_vec();
+    for name in RESETTABLE {
+        let index = SETTINGS.iter().position(|key| *key == name).expect(name);
+        let renewed = secret_setting(db, name).await.expect(name).to_string();
+        assert!(renewed != before[index], "{name} has a fresh value");
+        expected[index] = renewed;
+    }
+    expected
+}
+
 async fn sealed_rows(db: &Db) -> Vec<String> {
     let mut out = Vec::new();
     for key in SETTINGS {
@@ -206,10 +219,13 @@ async fn a_start_without_the_key_of_the_pepper_is_refused_even_when_lost_keys_ar
     assert_eq!(pepper(&db).await.unwrap(), b"from the env");
     let now = sealed_rows(&db).await;
     assert_eq!(now[..2], records[..2], "the lost records stay");
-    assert!(now[2] != records[2] && now[3] != records[3]);
-    let relay = secret_setting(&db, RELAY_SECRET).await.unwrap().to_string();
-    let p2p = secret_setting(&db, P2P_SECRET).await.unwrap().to_string();
-    assert!(relay != first[2] && p2p != first[3], "new secrets");
+    for (index, name) in SETTINGS.iter().enumerate().skip(2) {
+        assert!(
+            now[index] != records[index],
+            "{name} has a fresh sealed record"
+        );
+    }
+    let expected = after_key_loss(&db, &first).await;
     let refused = secret_setting(&db, SIGNING_KEY)
         .await
         .unwrap_err()
@@ -222,10 +238,11 @@ async fn a_start_without_the_key_of_the_pepper_is_refused_even_when_lost_keys_ar
     assert!(unsigned.is_err(), "no stored signing key to run on");
     let status = crate::db::ring(&db).status(&db).await.unwrap();
     let reset = status.secrets_reset.clone().expect("reset");
-    assert_eq!(reset.secrets, [RELAY_SECRET, P2P_SECRET]);
+    assert_eq!(reset.secrets, RESETTABLE);
     assert!(crate::crypt::cli::printed(&status).contains(&format!(
-        "Stored secrets that could not be opened were made again at {}: relay_secret, p2p_secret.",
-        reset.at
+        "Stored secrets that could not be opened were made again at {}: {}.",
+        reset.at,
+        RESETTABLE.join(", ")
     )));
     assert_eq!(
         status
@@ -239,6 +256,13 @@ async fn a_start_without_the_key_of_the_pepper_is_refused_even_when_lost_keys_ar
 
     let db = open_with(path.to_str(), &supplied).await.expect("again");
     assert_eq!(sealed_rows(&db).await, now, "one reset, not one a start");
+    for name in RESETTABLE {
+        let index = SETTINGS.iter().position(|key| *key == name).expect(name);
+        assert!(
+            secret_setting(&db, name).await.expect(name).as_str() == expected[index],
+            "{name} survives restart"
+        );
+    }
     assert_eq!(count(&db, "SELECT COUNT(*) FROM data_keys").await, 2);
     close(&db).await;
 
@@ -376,18 +400,13 @@ async fn a_lost_root_key_is_never_replaced_under_its_own_id() {
     let db = open_with(path.to_str(), &lost(Some(&k1)))
         .await
         .expect("a new data key under an operator key");
-    let relay = secret_setting(&db, RELAY_SECRET).await.unwrap().to_string();
-    let p2p = secret_setting(&db, P2P_SECRET).await.unwrap().to_string();
+    let expected = after_key_loss(&db, &first).await;
     close(&db).await;
     set_db_kek(&path, Some(&kept)).await;
     let db = start(&path, ring(Some(&k1), false))
         .await
         .expect("the database key restored");
-    assert_eq!(
-        secrets(&db).await,
-        [first[0].clone(), first[1].clone(), relay, p2p],
-        "both generations open"
-    );
+    assert!(secrets(&db).await == expected, "both generations open");
     assert!(
         crate::db::ring(&db)
             .status(&db)
@@ -423,18 +442,13 @@ async fn a_lost_root_key_is_never_replaced_under_its_own_id() {
     let db = open_with(path.to_str(), &lost(Some(&k2)))
         .await
         .expect("a new key under a new id");
-    let relay = secret_setting(&db, RELAY_SECRET).await.unwrap().to_string();
-    let p2p = secret_setting(&db, P2P_SECRET).await.unwrap().to_string();
+    let expected = after_key_loss(&db, &first).await;
     close(&db).await;
     let both = format!("{},{}", k2.as_str(), k1.as_str());
     let db = start(&path, ring(Some(&both), false))
         .await
         .expect("both keys");
-    assert_eq!(
-        secrets(&db).await,
-        [first[0].clone(), first[1].clone(), relay, p2p],
-        "both generations open"
-    );
+    assert!(secrets(&db).await == expected, "both generations open");
     assert!(
         crate::db::ring(&db)
             .status(&db)
