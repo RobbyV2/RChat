@@ -14,6 +14,7 @@ import {
   badgePings,
   myPerms,
   scopeMuted,
+  unreadMentions,
   isUnread,
   serverAdminPerms,
   userRefFor,
@@ -22,6 +23,7 @@ import { eachShownTyper, lookKnown, lookOf } from '../server_profile'
 import { levelOf, mutedOf, type NotifyScope } from '../notify'
 import { channelScope, serverScope } from '../p2p/app'
 import { scopePings } from '../pings'
+import { listedMentions, listedStore } from '../p2p/inbox_source'
 import { p2pRowTypers } from '../typing_rows'
 import { channelTarget } from '../viewing'
 import { Perm, hasPerm, type CategoryStyle, type Channel, type SeparatorStyle } from '../types'
@@ -116,6 +118,7 @@ export interface ChannelEnding {
   // The row stands out while something there is unread.
   bold: boolean
   pings: number
+  mentioned?: boolean
   // Whether there are unread messages, including in muted channels.
   unread: boolean
   typers: readonly ChannelTyper[]
@@ -362,6 +365,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
             muted: scopeMuted(s, scope),
             bold: false,
             pings: scopePings(pings, `c${c.id}`),
+            mentioned: unreadMentions(s).scopes.has(`c${c.id}`),
             unread: isUnread(s, `c${c.id}`),
             typers,
           })
@@ -591,6 +595,7 @@ const peer = (app: P2pApp, room: string): Channels => {
           site.settings,
           app.owner.viewing.useViewing.getState().revision,
           rulesLoaded(),
+          listedMentions(app, s),
         ] as const
       },
       ([listed, chans, typing, contacts, prefs, typingOn, view, me, settings]): EndingsState => {
@@ -639,6 +644,10 @@ const peer = (app: P2pApp, room: string): Channels => {
             muted,
             bold: unread && !muted,
             pings: counts && levelOf(prefs, scope) !== 'nothing' ? counts.pings : 0,
+            mentioned:
+              !!counts?.pings &&
+              levelOf(prefs, scope) !== 'nothing' &&
+              listedMentions(app, s).has(`${room}/${c.id}`),
             unread,
             typers,
           })
@@ -729,6 +738,7 @@ const peer = (app: P2pApp, room: string): Channels => {
           useP2p.subscribe(changed),
           app.owner.store.subscribe(changed),
           app.owner.viewing.useViewing.subscribe(changed),
+          listedStore(app).subscribe(changed),
         ]
         return () => stops.forEach(stop => stop())
       },

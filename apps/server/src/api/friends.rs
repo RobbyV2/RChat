@@ -463,6 +463,7 @@ pub(crate) async fn announce_count(state: &AppState, user: &str) -> Result<(), A
         scope: FRIENDS_SCOPE.to_string(),
         pings,
         pings_until,
+        mention_until: Some(0),
         thread_pings: Vec::new(),
     });
     Ok(())

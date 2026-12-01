@@ -53,6 +53,33 @@ const bulk = (scope: string, server: string | null, n: number, until: number): P
 })
 
 describe('ping counts', () => {
+  test('partial reads independently clear typed mention evidence in the channel and its threads', () => {
+    const current = setScopePings({}, 'c1', 's', {
+      pings: 5,
+      pings_until: 20,
+      mention_until: 10,
+      thread_pings: [{ root_id: 7, pings: 2, pings_until: 26, mention_until: 25 }],
+    })
+    expect([current.c1.lastMention, current.t7.lastMention]).toEqual([10, 25])
+    expect(clearPings(current, 'c1', 9)).toBe(current)
+    const partial = clearPings(current, 'c1', 10)
+    expect([partial.c1.lastMention, partial.t7.lastMention, pingCount(partial.c1)]).toEqual([
+      undefined,
+      25,
+      3,
+    ])
+    expect(clearPings(partial, 't7', 25).t7.lastMention).toBeUndefined()
+    const old = (id: number) => ({ pings: 2, pings_until: id })
+    expect(setScopePings(current, 'c1', 's', old(10)).c1.lastMention).toBe(10)
+    expect(setScopePings(current, 'c1', 's', old(20)).c1.lastMention).toBeUndefined()
+    expect(
+      setScopePings(current, 'c1', 's', { ...old(10), mention_until: 0 }).c1.lastMention
+    ).toBeUndefined()
+    expect(addPing({}, ping({ kind: 'reaction' })).c1.lastMention).toBeUndefined()
+    const updated = addPing(addPing({}, ping({ id: 5 })), ping({ id: 8, kind: 'reply' }))
+    expect(updated.c1.lastMention).toBe(5)
+    expect(clearPings(updated, 'c1', 5).c1.lastMention).toBeUndefined()
+  })
   test('live pings add once per id, keyed by scope or thread', () => {
     let p: Pings = {}
     p = addPing(p, ping())
@@ -61,15 +88,18 @@ describe('ping counts', () => {
     p = addPing(p, ping({ id: 3, thread_root_id: 7 }))
     p = addPing(p, ping({ id: 4, scope: 'd4', server: null }))
     expect(p).toEqual({
-      c1: { scope: 'c1', server: 's', bulk: 0, bulkUntil: 0, ids: [1, 2] },
-      t7: { scope: 'c1', server: 's', bulk: 0, bulkUntil: 0, ids: [3] },
-      d4: { scope: 'd4', server: null, bulk: 0, bulkUntil: 0, ids: [4] },
+      c1: { scope: 'c1', server: 's', bulk: 0, bulkUntil: 0, ids: [1, 2], lastMention: 2 },
+      t7: { scope: 'c1', server: 's', bulk: 0, bulkUntil: 0, ids: [3], lastMention: 3 },
+      d4: { scope: 'd4', server: null, bulk: 0, bulkUntil: 0, ids: [4], lastMention: 4 },
     })
     expect(scopePings(p, 'c1')).toBe(3)
     expect(pingCount(p.c1)).toBe(2)
     expect(pingUntil(p.c1)).toBe(2)
     const counted = { c1: bulk('c1', 's', 2, 9) }
-    expect(addPing(counted, ping({ id: 9 }))).toBe(counted)
+    const witnessed = addPing(counted, ping({ id: 9 }))
+    expect([pingCount(witnessed.c1), witnessed.c1.lastMention]).toEqual([2, 9])
+    expect(addPing(witnessed, ping({ id: 9 }))).toBe(witnessed)
+    expect(addPing(counted, ping({ id: 8 }))).toBe(counted)
     expect(pingCount(addPing(counted, ping({ id: 10 })).c1)).toBe(3)
   })
 

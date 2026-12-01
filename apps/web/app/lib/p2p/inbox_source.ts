@@ -49,10 +49,7 @@ export const listedIn =
 type Checked = Map<string, { seq: number; ok: boolean }>
 
 // Unread pings the list can show, by counter (`{room}` or `{room}/{channel}`).
-export const listedPings = async (
-  checked: Checked = new Map(),
-  app: P2pApp
-): Promise<Map<string, number> | null> => {
+const listedActivity = async (checked: Checked = new Map(), app: P2pApp) => {
   const { p2pPings, useP2p } = app
   const snap = await p2pPings.read()
   const st = useP2p.getState()
@@ -78,14 +75,27 @@ export const listedPings = async (
   )
   checked.clear()
   for (const [id, value] of next) checked.set(id, value)
-  return byCounter(rows.filter((_, i) => ok[i]))
+  const live = rows.filter((_, i) => ok[i])
+  return {
+    by: byCounter(live),
+    mentions: new Set(
+      live.filter(p => p.kind === 'mention' || p.kind === 'everyone').map(counterKey)
+    ),
+  }
 }
 
+export const listedPings = async (checked: Checked = new Map(), app: P2pApp) =>
+  (await listedActivity(checked, app))?.by ?? null
+
+const emptyMentions: ReadonlySet<string> = new Set()
 const createListedPings = () =>
-  create<{ by: ReadonlyMap<string, number>; loaded: object | null }>(() => ({
-    loaded: null,
-    by: new Map(),
-  }))
+  create<{ by: ReadonlyMap<string, number>; mentions: ReadonlySet<string>; loaded: object | null }>(
+    () => ({
+      loaded: null,
+      by: new Map(),
+      mentions: emptyMentions,
+    })
+  )
 
 const listedByApp = new WeakMap<P2pApp, ReturnType<typeof createListedPings>>()
 
@@ -95,6 +105,11 @@ export const listedStore = (app: P2pApp) => {
   const store = createListedPings()
   listedByApp.set(app, store)
   return store
+}
+
+export const listedMentions = (app: P2pApp, state: P2pState) => {
+  const { loaded, mentions } = listedStore(app).getState()
+  return loaded && loaded === state.countsLoaded ? mentions : emptyMentions
 }
 
 // What the bell and the tab title count of P2P: each counter that badges, but no more than the
@@ -166,21 +181,28 @@ export const startP2pPings = (account: AccountSession, app: P2pApp, delay?: numb
     }
     const current = mark
     const loaded = useP2p.getState().countsLoaded
-    void listedPings(checked, app).then(
-      by => {
+    void listedActivity(checked, app).then(
+      activity => {
         if (
           mine === run &&
           current === account.lifetime.sessionMark() &&
           loaded === useP2p.getState().countsLoaded
         )
-          listed.setState({ by: by ?? new Map(), loaded: by ? loaded : null })
+          listed.setState({
+            by: activity?.by ?? new Map(),
+            mentions: activity?.mentions ?? emptyMentions,
+            loaded: activity ? loaded : null,
+          })
       },
       () => {}
     )
   }
   const off = useP2p.subscribe((st, prev) => {
-    if (!timer && pingInputsChanged(st, prev))
-      timer = time().after(delay ?? p2p.limits().inbox.recountMs, recount)
+    if (!st.countsLoaded && !prev.countsLoaded) return
+    if (!pingInputsChanged(st, prev)) return
+    run += 1
+    if (listed.getState().mentions.size) listed.setState({ mentions: emptyMentions })
+    if (!timer) timer = time().after(delay ?? p2p.limits().inbox.recountMs, recount)
   })
   recount()
   return () => {
@@ -189,7 +211,7 @@ export const startP2pPings = (account: AccountSession, app: P2pApp, delay?: numb
     off()
     timer?.()
     run += 1
-    listed.setState({ by: new Map() })
+    listed.setState({ by: new Map(), mentions: emptyMentions, loaded: null })
   }
 }
 

@@ -286,6 +286,20 @@ fn server_events_carry_explicit_feature_choices() {
 }
 
 #[test]
+fn older_ping_counts_preserve_unknown_mention_ids() {
+    let old = json!({
+        "type": "ping_count",
+        "username": "alice",
+        "scope": "c1",
+        "pings": 2,
+        "pings_until": 10,
+        "thread_pings": [{"root_id": 8, "pings": 1, "pings_until": 11}]
+    });
+    let event: WsEvent = serde_json::from_value(old.clone()).expect("old bus event");
+    assert_eq!(serde_json::to_value(&event).expect("client frame"), old);
+}
+
+#[test]
 fn older_settings_frames_keep_existing_features_enabled() {
     let vectors: Value = serde_json::from_str(include_str!("wire_vectors.json")).expect("vectors");
     let mut frame: Value =

@@ -389,6 +389,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             scope: _,
             pings: _,
             pings_until: _,
+            mention_until: _,
             thread_pings: _,
         }
         | WsEvent::DmClosed { username, dm_id: _ }

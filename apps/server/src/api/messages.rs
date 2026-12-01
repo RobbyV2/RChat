@@ -295,6 +295,9 @@ pub struct Unread {
     /// `POST /api/v1/read` for this scope.
     #[schema(example = 918)]
     pub pings_until: i64,
+    /// Highest unseen direct-mention ping id outside threads, or 0 when there is none.
+    #[serde(default)]
+    pub mention_until: i64,
     /// Unseen pings on thread replies in this channel or DM, per thread (included in `pings`).
     /// Read with scope `t<root id>`.
     pub thread_pings: Vec<ThreadPings>,
@@ -5105,6 +5108,7 @@ pub(crate) async fn unreads(
             ScopePings {
                 pings: pinged,
                 pings_until,
+                mention_until,
                 threads,
             },
             grouped,
@@ -5124,6 +5128,7 @@ pub(crate) async fn unreads(
                 latest: latest.unwrap_or(last_read),
                 pings: pinged,
                 pings_until,
+                mention_until,
                 thread_pings: threads,
                 group_pings: grouped,
             });
@@ -5136,6 +5141,7 @@ pub(crate) async fn unreads(
         let ScopePings {
             pings: pinged,
             pings_until,
+            mention_until,
             threads,
         } = pings_of(&scope);
         let latest: Option<i64> = r.try_get(1)?;
@@ -5147,6 +5153,7 @@ pub(crate) async fn unreads(
                 latest: latest.unwrap_or(last_read),
                 pings: pinged,
                 pings_until,
+                mention_until,
                 thread_pings: threads,
                 group_pings: Vec::new(),
             });
@@ -11386,7 +11393,7 @@ mod tests {
         .await
         .expect("delete");
         let counted = std::iter::from_fn(|| rx.try_recv().ok()).any(|ev| {
-            matches!(ev, WsEvent::PingCount { username, scope, pings: 0, pings_until: 0, thread_pings } if username == "bob" && scope == c && thread_pings.is_empty())
+            matches!(ev, WsEvent::PingCount { username, scope, pings: 0, pings_until: 0, mention_until: Some(0), thread_pings } if username == "bob" && scope == c && thread_pings.is_empty())
         });
         assert!(counted, "deleting a mention recounts the badge");
         assert_eq!(
@@ -12212,6 +12219,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unread_mentions_survive_other_pings_and_recounts() {
+        for (state, temp) in crate::api::test_util::each_db("unread_mentions").await {
+            let db = &state.db;
+            let cid = general_id(db).await;
+            for name in ["alice", "bob"] {
+                add_user(db, name, name).await;
+                add_member(db, "rchat", name, 0, 0, 1).await;
+            }
+            let channel = (Some(cid), None, None);
+            let scope = format!("c{cid}");
+            let own = say(&state, channel, "bob", "my message").await;
+            let mut rx = state.hub.subscribe();
+            let first = say(&state, channel, "alice", "@bob one").await;
+            let first_ping = ping_ids(&mut rx)[0];
+            say_to(&state, channel, "alice", "reply", Some(own.id), true)
+                .await
+                .expect("reply");
+            let reply_ping = ping_ids(&mut rx)[0];
+            let second = say(&state, channel, "alice", "@bob two").await;
+            let second_ping = ping_ids(&mut rx)[0];
+            let _ = crate::api::reactions::add_reaction(
+                State(state.clone()),
+                Path((own.id, "👍".to_string())),
+                Authed(mem_user("alice", false)),
+            )
+            .await
+            .expect("react");
+            let reaction_ping = ping_ids(&mut rx)[0];
+            assert!(
+                first_ping < reply_ping && reply_ping < second_ping && second_ping < reaction_ping
+            );
+
+            let summary = || async {
+                let item = unread_item(&state, "bob", &scope)
+                    .await
+                    .expect("unread scope");
+                (item.pings, item.pings_until, item.mention_until)
+            };
+            assert_eq!(summary().await, (4, reaction_ping, second_ping));
+
+            let _ = delete_message(
+                State(state.clone()),
+                Path(second.id),
+                Authed(mem_user("alice", false)),
+            )
+            .await
+            .expect("delete second mention");
+            let recount = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|event| match event {
+                WsEvent::PingCount {
+                    username,
+                    scope: counted,
+                    pings,
+                    pings_until,
+                    mention_until,
+                    ..
+                } if username == "bob" && counted == scope => {
+                    Some((pings, pings_until, mention_until))
+                }
+                _ => None,
+            });
+            assert_eq!(recount, Some((3, reaction_ping, Some(first_ping))));
+            assert_eq!(summary().await, (3, reaction_ping, first_ping));
+
+            read_as(&state, "bob", scope.clone(), first.id, Some(first_ping))
+                .await
+                .expect("read first mention");
+            assert_eq!(summary().await, (2, reaction_ping, 0));
+            read_as(&state, "bob", scope.clone(), first.id, None)
+                .await
+                .expect("read remaining pings");
+            assert_eq!(summary().await, (0, 0, 0));
+            temp.done(state).await;
+        }
+    }
+
+    #[tokio::test]
     async fn reads_only_clear_pings_up_to_the_bound() {
         let (state, path) = temp_state("ping_bound").await;
         let db = &state.db;
@@ -12228,7 +12311,10 @@ mod tests {
         let late = ping_ids(&mut rx)[0];
         assert!(late > shown);
         let item = unread_item(&state, "bob", &c).await.expect("listed");
-        assert_eq!((item.pings, item.pings_until), (2, late));
+        assert_eq!(
+            (item.pings, item.pings_until, item.mention_until),
+            (2, late, late)
+        );
 
         assert_eq!(
             read_as(&state, "bob", c.clone(), first.id, Some(shown))
@@ -12239,8 +12325,8 @@ mod tests {
         assert_eq!(read_echoes(&mut rx), vec![(c.clone(), shown)]);
         let item = unread_item(&state, "bob", &c).await.expect("listed");
         assert_eq!(
-            (item.pings, item.pings_until),
-            (1, late),
+            (item.pings, item.pings_until, item.mention_until),
+            (1, late, late),
             "a ping newer than the bound keeps its badge"
         );
 
@@ -12294,13 +12380,17 @@ mod tests {
             .expect("root");
         assert_eq!(stored, Some(root.id));
         let item = unread_item(&state, "bob", &c).await.expect("listed");
-        assert_eq!((item.pings, item.pings_until), (2, top_ping));
+        assert_eq!(
+            (item.pings, item.pings_until, item.mention_until),
+            (2, top_ping, top_ping)
+        );
         assert_eq!(
             item.thread_pings,
             vec![ThreadPings {
                 root_id: root.id,
                 pings: 1,
                 pings_until: thread_ping,
+                mention_until: Some(thread_ping),
             }]
         );
 
@@ -12310,11 +12400,13 @@ mod tests {
         assert_eq!(read_echoes(&mut rx), vec![(c.clone(), top_ping)]);
         let item = unread_item(&state, "bob", &c).await.expect("listed");
         assert_eq!(
-            (item.pings, item.pings_until, item.thread_pings.len()),
-            (1, 0, 1),
+            (item.pings, item.pings_until, item.mention_until),
+            (1, 0, 0),
             "reading the channel keeps the thread ping"
         );
 
+        assert_eq!(item.thread_pings.len(), 1);
+        assert_eq!(item.thread_pings[0].mention_until, Some(thread_ping));
         let t = format!("t{}", root.id);
         assert_eq!(
             read_as(&state, "bob", t.clone(), reply.id, Some(thread_ping))

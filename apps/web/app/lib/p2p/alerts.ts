@@ -149,6 +149,41 @@ export const unreadChannels = (v: Chans, prefs: NotifyPrefs, now = time().now())
 export const serverUnread = (v: Chans, prefs: NotifyPrefs, now = time().now()) =>
   unreadChannels(v, prefs, now) > 0
 
+export const serverMentioned = (
+  v: Chans,
+  prefs: NotifyPrefs,
+  mentions: ReadonlySet<string>,
+  now = time().now()
+) =>
+  mentions.size > 0 &&
+  !mutedOf(prefs, { kind: 'p2ps', room: v.id }, now) &&
+  liveChans(v).some(([ch, c]) => {
+    const scope = { kind: 'p2pc' as const, room: v.id, ch }
+    return (
+      c.pings > 0 &&
+      mentions.has(v.id + '/' + ch) &&
+      levelOf(prefs, scope) !== 'nothing' &&
+      !mutedOf(prefs, scope, now)
+    )
+  })
+
+export const dmMentioned = (
+  rooms: Record<string, Counted>,
+  prefs: NotifyPrefs,
+  listed: ReadonlySet<string>,
+  mentions: ReadonlySet<string>,
+  now = time().now()
+) =>
+  listedRooms(rooms, listed).some(r => {
+    const scope = { kind: 'p2p' as const, room: r.id }
+    return (
+      r.pings > 0 &&
+      mentions.has(r.id) &&
+      levelOf(prefs, scope) !== 'nothing' &&
+      !mutedOf(prefs, scope, now)
+    )
+  })
+
 // Whether listed conversations have unread messages that show it (not muted).
 export const dmUnread = (
   rooms: Record<string, Counted>,

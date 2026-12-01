@@ -6,6 +6,7 @@ import type { ThreadPings } from './api/gen'
 export interface PingSummary {
   pings?: number
   pings_until?: number
+  mention_until?: number
   thread_pings?: ThreadPings[]
 }
 

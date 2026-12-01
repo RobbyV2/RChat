@@ -31,6 +31,8 @@ import { useLive } from '../lib/place/react'
 import { useDisplay } from '../lib/display_store'
 import { MutedIcon } from './notify_menu'
 import { PingBadge } from './ping_badge'
+import { UnreadEdges } from './unread_edges'
+import { unreadTarget } from '../lib/unread_edges'
 import { useLoaded, useServerLooks } from '../lib/place/use_looks'
 import { ChannelRowEnd } from './typing_indicator'
 import type { ChannelTyping } from '../lib/display'
@@ -226,6 +228,7 @@ export function ChannelList({
       >
         <SideRow
           {...rowProps?.(c)}
+          data-unread-target={end && unreadTarget(end.unread, !!end.mentioned, end.muted)}
           onClick={() => channels.open(c.key)}
           {...longPress((x, y) => channels.channelMenu(c.key, x, y, { header }), drag?.channel(c))}
           tone={bold ? 'strong' : 'plain'}
@@ -289,7 +292,8 @@ export function ChannelList({
   const categoryBlock = (category: CategoryEntry) => {
     const visible = unfoldedRows(category)
     const kept = unfolded(category)
-    const hidden = category.channels.filter(c => !kept.includes(c))
+    const hidden = category.open ? [] : category.channels.filter(c => !kept.includes(c))
+    const hiddenEnds = hidden.map(c => ends.of.get(c.key)).filter(e => e && !e.muted)
     const zone = drag?.zoneOf(category.key)
     const header = channelHint(category.name, state.ownPlace, say.hiding)
     return (
@@ -306,6 +310,10 @@ export function ChannelList({
             <OverflowTip content={header}>
               <SideRow
                 {...categoryProps?.(category)}
+                data-unread-target={unreadTarget(
+                  hiddenEnds.some(e => e?.unread),
+                  hiddenEnds.some(e => e?.mentioned)
+                )}
                 onClick={() => channels.setOpen(category.key, !category.open)}
                 {...longPress(
                   (x, y) => channels.categoryMenu(category.key, x, y, { header }),
@@ -383,28 +391,30 @@ export function ChannelList({
           )}
         </Row>
       </Surface>
-      <div ref={drag?.scope} className="flex-1 overflow-y-auto">
-        <Stack gap="md">
-          <div
-            data-drop-zone={loose}
-            data-drop-label={loose === undefined ? undefined : 'No category'}
-            className={zoneCls(loose, state.loose.length === 0 && state.categories.length > 0)}
-          >
-            {state.loose.map(listRow)}
-            {createRow(null)}
-          </div>
-          {state.categories.length > 0 && (
-            <Stack data-drop-zone={drag?.categoriesZone} gap="md">
-              {state.categories.map(categoryBlock)}
-            </Stack>
-          )}
-          {state.empty !== null && (
-            <Surface pad="lg" inset="bar" tone="plain" radius="none">
-              <p className="text-sm text-on-surface-variant">{state.empty}</p>
-            </Surface>
-          )}
-        </Stack>
-      </div>
+      <UnreadEdges fill>
+        <div ref={drag?.scope} className="min-h-0 flex-1 overflow-y-auto">
+          <Stack gap="md">
+            <div
+              data-drop-zone={loose}
+              data-drop-label={loose === undefined ? undefined : 'No category'}
+              className={zoneCls(loose, state.loose.length === 0 && state.categories.length > 0)}
+            >
+              {state.loose.map(listRow)}
+              {createRow(null)}
+            </div>
+            {state.categories.length > 0 && (
+              <Stack data-drop-zone={drag?.categoriesZone} gap="md">
+                {state.categories.map(categoryBlock)}
+              </Stack>
+            )}
+            {state.empty !== null && (
+              <Surface pad="lg" inset="bar" tone="plain" radius="none">
+                <p className="text-sm text-on-surface-variant">{state.empty}</p>
+              </Surface>
+            )}
+          </Stack>
+        </div>
+      </UnreadEdges>
     </>
   )
 }

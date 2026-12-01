@@ -1,14 +1,29 @@
 import type { AccountSession } from './session'
-import { dmPingCount, dmTile, dmsUnread } from '../selectors'
+import { dmPingCount, dmTile, dmsUnread, unreadMentions, serverUnread } from '../selectors'
+import { dmMentioned, listedPeers } from '../p2p/alerts'
+import { listedMentions, listedStore } from '../p2p/inbox_source'
+import { unreadTarget } from '../unread_edges'
 
 // Registry membership and DM totals can change without changing an account's overall ping count.
-export function railActivity(accounts: AccountSession[]) {
+export function railActivity(
+  accounts: AccountSession[],
+  folded?: (account: AccountSession) => boolean
+) {
   const read = () =>
     accounts.map(account => {
       const s = account.store.getState()
       const base = dmPingCount(s)
       let pings = base
       let unread = dmsUnread(s)
+      const mentions = unreadMentions(s)
+      let mentioned = mentions.dm
+      const servers = s.me?.servers ?? []
+      const serverTarget = folded?.(account)
+        ? unreadTarget(
+            servers.some(v => serverUnread(s, v.name)),
+            servers.some(v => mentions.servers.has(v.name))
+          )
+        : undefined
       const peers = (!s.guest && s.me && s.settings.p2p ? account.identities.list() : []).flatMap(
         app => {
           const state = app.useP2p.getState()
@@ -16,10 +31,22 @@ export function railActivity(accounts: AccountSession[]) {
           const tile = dmTile(s, state)
           pings += tile.pings - base
           unread ||= tile.unread
+          const peerMentions = listedMentions(app, state)
+          mentioned ||=
+            peerMentions.size > 0 &&
+            dmMentioned(state.rooms, s.notifyPrefs, listedPeers(state.contacts), peerMentions)
           return [{ app, enabled: state.enabled, name: state.name, ik: state.ik }]
         }
       )
-      return { account, pings, unread, peers, p2pAvailable: !s.guest && (!s.me || s.settings.p2p) }
+      return {
+        account,
+        pings,
+        unread,
+        mentioned,
+        serverTarget,
+        peers,
+        p2pAvailable: !s.guest && (!s.me || s.settings.p2p),
+      }
     })
   let current = read()
   const refresh = (notify: () => void) => {
@@ -30,6 +57,8 @@ export function railActivity(accounts: AccountSession[]) {
         return (
           s.pings === prev.pings &&
           s.unread === prev.unread &&
+          s.mentioned === prev.mentioned &&
+          s.serverTarget === prev.serverTarget &&
           s.p2pAvailable === prev.p2pAvailable &&
           s.peers.length === prev.peers.length &&
           s.peers.every((p, j) => {
@@ -56,7 +85,9 @@ export function railActivity(accounts: AccountSession[]) {
       const bind = () => {
         for (const off of peerOff) off()
         peerOff = accounts.flatMap(a =>
-          a.identities.list().map(app => app.useP2p.subscribe(change))
+          a.identities
+            .list()
+            .flatMap(app => [app.useP2p.subscribe(change), listedStore(app).subscribe(change)])
         )
         change()
       }

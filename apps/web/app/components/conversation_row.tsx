@@ -19,6 +19,7 @@ import { AccountChip, ContactShield, PresenceDot, presenceText, useHasChip } fro
 import { PingBadge } from './ping_badge'
 import { ChannelEnd, RowTyping } from './typing_indicator'
 import { UserAvatar } from './user_avatar'
+import { unreadTarget } from '../lib/unread_edges'
 
 export type ConversationPlace = HostedDm | P2pDm
 
@@ -63,6 +64,7 @@ function Line({
   return (
     <SideRow
       {...data}
+      data-unread-target={unreadTarget(s.unread, !!s.mentioned, s.muted)}
       onClick={() => c.open(where)}
       {...longPress((x, y) => c.menu(x, y), drag)}
       current={active}
@@ -119,6 +121,7 @@ function Card({ c, active, where }: { c: Conversation; active: boolean; where: '
   return (
     <li>
       <CardButton
+        data-unread-target={unreadTarget(s.unread, !!s.mentioned, s.muted)}
         data-contact={contact?.ik}
         data-unread={s.unread ? '' : undefined}
         onClick={() => {

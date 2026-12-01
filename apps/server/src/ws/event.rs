@@ -403,6 +403,10 @@ pub enum WsEvent {
         scope: String,
         pings: i64,
         pings_until: i64,
+        /// Highest unseen direct-mention ping id outside threads, or 0 when there is none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schema(value_type = i64)]
+        mention_until: Option<i64>,
         thread_pings: Vec<ThreadPings>,
     },
     /// Who is in a voice channel now. In the snapshot a connection gets when it opens or

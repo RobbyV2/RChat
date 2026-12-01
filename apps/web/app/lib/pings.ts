@@ -11,6 +11,8 @@ export interface PingCount {
   bulk: number
   bulkUntil: number
   ids: number[]
+  // Highest unseen direct mention in this bucket, from a typed ping or its server summary.
+  lastMention?: number
 }
 
 export type Pings = Record<string, PingCount>
@@ -38,13 +40,19 @@ const put = (pings: Pings, key: string, p: PingCount): Pings =>
 export const addPing = (pings: Pings, ping: Ping): Pings => {
   const key = pingKey(ping)
   const cur = pings[key]
-  if (cur && (ping.id <= cur.bulkUntil || cur.ids.includes(ping.id))) return pings
+  if (cur && (ping.id <= cur.bulkUntil || cur.ids.includes(ping.id))) {
+    if (ping.kind === 'mention' && ping.id === cur.bulkUntil && ping.id > (cur.lastMention ?? 0))
+      return put(pings, key, { ...cur, lastMention: ping.id })
+    return pings
+  }
   return put(pings, key, {
     scope: ping.scope,
     server: ping.server,
     bulk: cur?.bulk ?? 0,
     bulkUntil: cur?.bulkUntil ?? 0,
     ids: [...(cur?.ids ?? []), ping.id],
+    lastMention:
+      ping.kind === 'mention' ? Math.max(ping.id, cur?.lastMention ?? 0) : cur?.lastMention,
   })
 }
 
@@ -55,17 +63,20 @@ export const clearPings = (pings: Pings, key: string, until = Infinity): Pings =
   if (!cur) return pings
   const bulkGone = cur.bulk > 0 && cur.bulkUntil <= until
   const ids = cur.ids.filter(id => id > until)
-  if (!bulkGone && ids.length === cur.ids.length) return pings
+  const mentionGone = cur.lastMention !== undefined && cur.lastMention <= until
+  if (!bulkGone && ids.length === cur.ids.length && !mentionGone) return pings
   return put(pings, key, {
     ...cur,
     bulk: bulkGone ? 0 : cur.bulk,
     bulkUntil: bulkGone ? 0 : cur.bulkUntil,
     ids,
+    lastMention: (cur.lastMention ?? 0) > until ? cur.lastMention : undefined,
   })
 }
 
 // The keys and counts a scope summary (an /api/unreads item or a ping_count event) describes.
 const summaryPings = (
+  before: Pings,
   scope: string,
   server: string | null,
   sum: PingSummary
@@ -73,14 +84,17 @@ const summaryPings = (
   const threads = sum.thread_pings ?? []
   const top = (sum.pings ?? 0) - threads.reduce((n, t) => n + t.pings, 0)
   const out: [string, PingCount][] = []
-  if (top > 0)
-    out.push([scope, { scope, server, bulk: top, bulkUntil: sum.pings_until ?? 0, ids: [] }])
-  for (const t of threads)
-    if (t.pings > 0)
-      out.push([
-        `t${t.root_id}`,
-        { scope, server, bulk: t.pings, bulkUntil: t.pings_until, ids: [] },
-      ])
+  const add = (key: string, bulk: number, bulkUntil: number, mention: number | undefined) => {
+    if (bulk <= 0) return
+    // Older instances report just the newest unseen ID. An exact match preserves a known mention.
+    const lastMention = mention ?? (before[key]?.lastMention === bulkUntil ? bulkUntil : 0)
+    out.push([
+      key,
+      { scope, server, bulk, bulkUntil, ids: [], ...(lastMention ? { lastMention } : {}) },
+    ])
+  }
+  add(scope, top, sum.pings_until ?? 0, sum.mention_until)
+  for (const t of threads) add(`t${t.root_id}`, t.pings, t.pings_until, t.mention_until)
   return out
 }
 
@@ -93,7 +107,7 @@ export const setScopePings = (
 ): Pings => {
   const out: Pings = {}
   for (const [key, p] of Object.entries(pings)) if (p.scope !== scope) out[key] = p
-  for (const [key, p] of summaryPings(scope, server, sum)) out[key] = p
+  for (const [key, p] of summaryPings(pings, scope, server, sum)) out[key] = p
   return out
 }
 
@@ -110,7 +124,7 @@ export const forgetPings = (
 export const mergePings = (before: Pings, current: Pings, items: Unread[]): Pings => {
   const out: Pings = {}
   for (const i of items)
-    for (const [key, p] of summaryPings(i.scope, i.server, i))
+    for (const [key, p] of summaryPings(before, i.scope, i.server, i))
       if (current[key] === before[key]) out[key] = p
   for (const [key, p] of Object.entries(current))
     if (p !== before[key] || !messageScope(p.scope)) out[key] = p

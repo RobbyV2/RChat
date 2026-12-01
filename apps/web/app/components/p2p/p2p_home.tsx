@@ -49,6 +49,7 @@ import { P2pDmPane } from './p2p_dm_pane'
 import { VoiceDock } from '../voice_grid'
 import { Dialog, fieldCls, Masked, TopDialog } from '../ui'
 import { AddContactDialog } from './add_contact'
+import { UnreadEdges } from '../unread_edges'
 import { VerifyDialog } from './verify_dialog'
 import { P2pFolderDialog, ServerInviteDialog, ServerNewDialog } from './p2p_invite_dialog'
 import { ProfileResetDialog, ServerProfileDialog } from './p2p_server_profile'
@@ -473,16 +474,24 @@ function DmList() {
           <DmListSkeleton seed={identity.localId} label="Loading contacts" className="flex-1" />
         </Surface>
       ) : (
-        <Surface as="ul" pad="sm" tone="plain" radius="none" place="min-h-0 flex-1 overflow-y-auto">
-          {list.map(c => (
-            <ContactRow
-              key={c.ik}
-              c={c}
-              presence={presence[c.ik] ?? 'offline'}
-              active={c.ik === open}
-            />
-          ))}
-        </Surface>
+        <UnreadEdges fill>
+          <Surface
+            as="ul"
+            pad="sm"
+            tone="plain"
+            radius="none"
+            place="min-h-0 flex-1 overflow-y-auto"
+          >
+            {list.map(c => (
+              <ContactRow
+                key={c.ik}
+                c={c}
+                presence={presence[c.ik] ?? 'offline'}
+                active={c.ik === open}
+              />
+            ))}
+          </Surface>
+        </UnreadEdges>
       )}
       <VoiceDock />
     </aside>

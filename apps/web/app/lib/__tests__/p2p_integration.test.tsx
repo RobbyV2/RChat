@@ -86,6 +86,7 @@ import { LOCAL, type Local } from '../p2p/limits'
 
 import {
   listedIn,
+  listedMentions,
   pingInputsChanged,
   pingNotifies,
   createP2pInbox,
@@ -2074,6 +2075,7 @@ describe('P2P in the palette index', () => {
       const app = createP2pApp(account, id)
       app.useP2p.setState({
         enabled: true,
+        countsLoaded: {},
         me: BOB,
         rooms: {
           [ROOM]: {
@@ -2107,7 +2109,10 @@ describe('P2P in the palette index', () => {
       app.p2pOpenAt = async (_room, _ch, message) => {
         opened.push(message)
       }
-      app.p2pPings.read = async () => ({ list: [ping('same')], readSeq: new Map() })
+      app.p2pPings.read = async () => ({
+        list: [ping('same', { kind: id === 'main' ? 'mention' : 'reaction' })],
+        readSeq: new Map(),
+      })
       app.p2pPings.text = async () => ({ content: id, media: null, mediaSpoiler: false })
       app.p2pPings.alive = async () => true
       app.p2pPings.mark = async ids => {
@@ -2133,6 +2138,8 @@ describe('P2P in the palette index', () => {
       expect(first.key).not.toBe(second.key)
       expect(a.inbox.count!()).toBe(1)
       expect(b.inbox.count!()).toBe(1)
+      expect(listedMentions(a.app, a.app.useP2p.getState()).has(ROOM)).toBe(true)
+      expect(listedMentions(b.app, b.app.useP2p.getState()).has(ROOM)).toBe(false)
       const pings = Array.from({ length: 25 }, (_, i) => ping(String(i), { at: NOW - i }))
       for (const [identity, pageSize] of [
         [a, 10],

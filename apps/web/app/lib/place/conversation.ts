@@ -8,7 +8,8 @@ import { dmRoomId } from '../p2p/dm'
 import type { Presence } from '../p2p/node'
 import { asAccount, type Person } from '../people'
 import { scopePings } from '../pings'
-import { badgePings, scopeMuted, scopeUnread } from '../selectors'
+import { badgePings, scopeMuted, scopeUnread, unreadMentions } from '../selectors'
+import { listedMentions, listedStore } from '../p2p/inbox_source'
 import { rowTypers } from '../typing_rows'
 import { defineFeature, unsupported } from './feature'
 import { built, type Live } from './live'
@@ -33,6 +34,7 @@ export interface ConversationState {
   scope: NotifyScope | null
   muted: boolean
   unread: boolean
+  mentioned?: boolean
   pings: number
   // Who is typing there, by name.
   typers: readonly string[]
@@ -104,6 +106,7 @@ const hosted = ({ account, dmId }: HostedDm): Conversation => {
           muted: scopeMuted(s, scope),
           unread: scopeUnread(s, key),
           pings: scopePings(badgePings(s), key),
+          mentioned: unreadMentions(s).scopes.has(key),
           typers: typing(rowTypers(s, [key], null).names),
           self: dm.is_self,
           contact: null,
@@ -157,9 +160,10 @@ const peer = (place: P2pDm): Conversation => {
           p.typing[room],
           s.typingOn,
           s.notifyPrefs,
+          listedMentions(app, p),
         ] as const
       },
-      ([c, summary, presence, typing, typingOn, prefs]): ConversationState => {
+      ([c, summary, presence, typing, typingOn, prefs, mentions]): ConversationState => {
         if (!c)
           return {
             ready: false,
@@ -186,6 +190,8 @@ const peer = (place: P2pDm): Conversation => {
           muted,
           unread: mutual && !!summary && summary.unread > 0 && !muted,
           pings: mutual && summary && levelOf(prefs, scope) !== 'nothing' ? summary.pings : 0,
+          mentioned:
+            mutual && !!summary?.pings && levelOf(prefs, scope) !== 'nothing' && mentions.has(room),
           typers: mutual && typingOn && (typing ?? []).includes(c.ik) ? [displayName(c)] : NONE,
           self: false,
           contact: {
@@ -203,7 +209,11 @@ const peer = (place: P2pDm): Conversation => {
       get: state(false),
       initial: state(true),
       subscribe: changed => {
-        const stops = [useP2p.subscribe(changed), store.subscribe(changed)]
+        const stops = [
+          useP2p.subscribe(changed),
+          store.subscribe(changed),
+          listedStore(app).subscribe(changed),
+        ]
         return () => stops.forEach(stop => stop())
       },
     },

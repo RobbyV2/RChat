@@ -720,6 +720,7 @@ pub(super) fn wants(
             scope: _,
             pings: _,
             pings_until: _,
+            mention_until: _,
             thread_pings: _,
         }
         | WsEvent::DmClosed { username, dm_id: _ }

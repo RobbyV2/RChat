@@ -176,8 +176,8 @@
     "client": "{\"type\":\"ping\",\"username\":\"s\",\"ping\":{\"id\":1,\"kind\":\"mention\",\"scope\":\"s\",\"server\":\"s\",\"message_id\":1,\"thread_root_id\":1,\"actor\":{\"username\":\"s\",\"display_name\":\"s\",\"avatar_kind\":\"identicon\",\"avatar_color\":\"s\",\"avatar_image\":\"s\"},\"emoji\":\"s\",\"excerpt\":\"s\",\"created_at\":1}}"
   },
   "ping_count": {
-    "bus": "{\"type\":\"ping_count\",\"username\":\"s\",\"scope\":\"s\",\"pings\":1,\"pings_until\":1,\"thread_pings\":[{\"root_id\":1,\"pings\":1,\"pings_until\":1}]}",
-    "client": "{\"type\":\"ping_count\",\"username\":\"s\",\"scope\":\"s\",\"pings\":1,\"pings_until\":1,\"thread_pings\":[{\"root_id\":1,\"pings\":1,\"pings_until\":1}]}"
+    "bus": "{\"type\":\"ping_count\",\"username\":\"s\",\"scope\":\"s\",\"pings\":1,\"pings_until\":1,\"mention_until\":1,\"thread_pings\":[{\"root_id\":1,\"pings\":1,\"pings_until\":1,\"mention_until\":1}]}",
+    "client": "{\"type\":\"ping_count\",\"username\":\"s\",\"scope\":\"s\",\"pings\":1,\"pings_until\":1,\"mention_until\":1,\"thread_pings\":[{\"root_id\":1,\"pings\":1,\"pings_until\":1,\"mention_until\":1}]}"
   },
   "poll_updated": {
     "bus": "{\"type\":\"poll_updated\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"thread_root_id\":1,\"created_at\":1,\"poll\":{\"kind\":\"single\",\"question\":\"s\",\"options\":[{\"id\":1,\"text\":\"s\",\"emoji\":\"s\"}],\"anonymous\":true,\"show_results\":\"always\",\"allow_change\":true,\"allow_add\":true,\"min_choices\":1,\"max_choices\":1,\"scale\":1,\"closes_at\":1,\"closed\":true,\"voters\":1,\"results\":{\"counts\":[{\"option_id\":1,\"count\":1}],\"rounds\":[{\"counts\":[{\"option_id\":1,\"count\":1}],\"exhausted\":1,\"eliminated\":1}],\"winner\":1,\"distribution\":[1],\"average\":1.5},\"mine\":[1],\"snapshot\":true}}",

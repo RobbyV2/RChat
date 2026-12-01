@@ -39,7 +39,9 @@ import { allPings } from '../../lib/selectors'
 import { P2P_SERVER_INTRO } from '../../lib/home'
 import { serverScope } from '../../lib/p2p/app'
 import { displayName } from '../../lib/p2p/contacts'
-import { serverPings, serverUnread } from '../../lib/p2p/alerts'
+import { serverPings, serverUnread, serverMentioned } from '../../lib/p2p/alerts'
+import { listedMentions, listedStore } from '../../lib/p2p/inbox_source'
+import { unreadTarget } from '../../lib/unread_edges'
 import type { MemberView, ServerView } from '../../lib/p2p/server'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { mutedOf } from '../../lib/notify'
@@ -83,6 +85,12 @@ import { ChannelListSkeleton, Held, MessageListSkeleton, ServerRailSkeleton } fr
 
 export { serverPings, serverUnread }
 
+function useListedMentions(identity: P2pApp) {
+  const useListed = listedStore(identity)
+  useP2p(s => s.countsLoaded)
+  return useListed(() => listedMentions(identity, identity.useP2p.getState()))
+}
+
 // Unread channels that show it: muted channels (or a muted server) don't.
 
 // ----- Rail -----
@@ -124,6 +132,7 @@ function P2pServerTile({ v, folder, at }: { v: ServerView; folder: string | null
   const prefs = useStore(s => s.notifyPrefs)
   const pings = serverPings(v, prefs)
   const unread = serverUnread(v, prefs)
+  const mentioned = serverMentioned(v, prefs, useListedMentions(identity))
   const voice = useP2pVoice([v.id])
   const muted = mutedOf(prefs, serverScope(v.id), acct.time.now())
   const parent = folder === null ? null : zoneOfFolder(folder)
@@ -133,6 +142,7 @@ function P2pServerTile({ v, folder, at }: { v: ServerView; folder: string | null
     <Tile
       data-p2p-tile
       data-p2p-server={v.id}
+      data-unread-target={unreadTarget(unread, mentioned, muted)}
       aria-current={active ? 'page' : undefined}
       onClick={() => p2pServer.open(v.id)}
       {...longPress(
@@ -208,6 +218,8 @@ function P2pFolderEntryBody({
 
   const prefs = useStore(s => s.notifyPrefs)
   const unread = !folder.open && list.some(v => serverUnread(v, prefs))
+  const mentions = useListedMentions(identity)
+  const mentioned = !folder.open && list.some(v => serverMentioned(v, prefs, mentions))
   const pings = folder.open ? 0 : list.reduce((n, v) => n + serverPings(v, prefs), 0)
   const voice = useP2pVoice(folder.open ? [] : list.map(v => v.id))
   const say = useNameLabels()
@@ -220,6 +232,7 @@ function P2pFolderEntryBody({
   const theme = useStore(s => s.theme)
   const style = folderStyle(folder.color, theme) as CSSProperties | undefined
   const header = {
+    'data-unread-target': unreadTarget(unread, mentioned),
     label: labelWith`${label}${voiceLabel(voice)}`,
     'aria-expanded': folder.open,
     'data-drop-onto': 'Add to folder',

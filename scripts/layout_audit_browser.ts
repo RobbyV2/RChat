@@ -223,6 +223,75 @@ const SCENES: Record<string, Scene> = {
         throw new Error('The resize handle covers the channel scrollbar')
     }
   },
+  'unread-edges': async (page, s, f) => {
+    const name = 'audit-edges'
+    const servers = await api('GET', '/me', undefined, s.token)
+    const club = servers.servers.some((v: { name: string }) => v.name === name)
+      ? await api('GET', `/servers/${name}`, undefined, s.token)
+      : await api('POST', '/servers', { name }, s.token)
+    const general = club.channels.find((v: { name: string }) => v.name === 'general')
+    const { token: sender } = await friendInClub({ ...s, club: name })
+    const channels = new Map<string, number>(
+      club.channels.map((v: { name: string; id: number }) => [v.name, v.id])
+    )
+    for (let i = 1; i <= 36; i++) {
+      const label = 'edge-' + String(i).padStart(2, '0')
+      if (!channels.has(label)) {
+        const created = await api(
+          'POST',
+          `/servers/${name}/channels`,
+          { name: label, kind: 'text' },
+          s.token
+        )
+        channels.set(label, created.id)
+      }
+    }
+    await api(
+      'POST',
+      '/read/batch',
+      { scopes: ['edge-01', 'edge-36'].map(label => 'c' + channels.get(label)) },
+      s.token
+    )
+    await page.goto(`${BASE}/s/${name}/${general.id}/`, { waitUntil: 'domcontentloaded' })
+    await page.locator('textarea[data-composer]:visible').first().waitFor()
+    if (f.phone) await openMenu(page)
+    const row = (label: string) =>
+      page
+        .getByRole('button', { name: new RegExp('^' + label + '\\b') })
+        .filter({ visible: true })
+        .first()
+    const first = row('edge-01')
+    await first.waitFor()
+    const edges = first.locator('xpath=ancestor::*[@data-unread-edges][1]')
+    await first.evaluate(el => el.closest('.overflow-y-auto')?.scrollTo(0, 0))
+    const url = page.url()
+    for (const [label, direction, text, kind] of [
+      ['edge-36', 'below', 'An unread channel message', 'messages'],
+      ['edge-01', 'above', '@audit-owner an unread mention', 'mentions'],
+    ]) {
+      await api('POST', `/channels/${channels.get(label)}/messages`, { content: text }, sender)
+      const pill = edges
+        .getByRole('button', { name: `New ${kind} ${direction}`, exact: true })
+        .filter({ visible: true })
+      await pill.waitFor({ timeout: 12000 })
+      const box = await pill.boundingBox()
+      if (!box || (f.phone && Math.min(box.width, box.height) < 44))
+        throw new Error('The unread edge control is too small')
+      if (f.phone) await pill.tap()
+      else await pill.press('Enter')
+      await pill.waitFor({ state: 'hidden' })
+      const shown = await row(label).evaluate(el => {
+        const pane = el.closest('.overflow-y-auto')?.getBoundingClientRect()
+        const bounds = el.getBoundingClientRect()
+        return pane && bounds.top >= pane.top - 1 && bounds.bottom <= pane.bottom + 1
+      })
+      if (!shown || page.url() !== url)
+        throw new Error('The unread edge did not reveal the channel in place')
+      const target = kind === 'mentions' ? 'mention' : 'message'
+      if ((await row(label).getAttribute('data-unread-target')) !== target)
+        throw new Error('Revealing a channel changed its unread or mention state')
+    }
+  },
   'channel-tooltip': async (page, s, f) => {
     const long = 'Updates ' + '·'.repeat(82)
     const short = 'News'
@@ -623,6 +692,8 @@ const SCENES: Record<string, Scene> = {
       await preference.click()
       await openList()
       await marker.waitFor()
+      if (await row.getAttribute('data-unread-target'))
+        throw new Error('A faded unread marker on a muted channel counts toward the edge button')
       await channel(page, s, f)
     } finally {
       await api('DELETE', `/channels/${muted.id}`, undefined, s.token)

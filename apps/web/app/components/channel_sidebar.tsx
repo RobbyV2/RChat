@@ -62,6 +62,9 @@ import { useHostedServer, useLive } from '../lib/place/react'
 import { addsContacts, p2pDmSection } from '../lib/p2p/conversations'
 import { ContactRow, lastTsOf } from './p2p/p2p_home'
 import { ConversationRow } from './conversation_row'
+import { UnreadEdges } from './unread_edges'
+import { unreadTarget } from '../lib/unread_edges'
+import { railActivity } from '../lib/client/rail_activity'
 import { HostedDm } from '../lib/place/place'
 import { P2pBadge } from './p2p/p2p_badge'
 import { ChannelListSkeleton, DmListSkeleton, Held } from './skeletons'
@@ -232,27 +235,29 @@ function P2pDms({ peer, label }: { peer?: SwitcherRow; label?: string } = {}) {
           </Surface>
         </Held>
       )}
-      <Surface
-        as="ul"
-        onClickCapture={selectIdentity}
-        pad="sm"
-        tone="plain"
-        radius="none"
-        place="min-h-0 overflow-y-auto"
-      >
-        {section?.rows.map(c => (
-          <ContactRow
-            key={c.ik}
-            c={c}
-            presence={presence[c.ik] ?? 'offline'}
-            active={
-              c.ik === open &&
-              (!label || (client.shown() === owner && owner.identities.viewed() === identity))
-            }
-            where="dms"
-          />
-        ))}
-      </Surface>
+      <UnreadEdges enabled={!peer}>
+        <Surface
+          as="ul"
+          onClickCapture={selectIdentity}
+          pad="sm"
+          tone="plain"
+          radius="none"
+          place="min-h-0 overflow-y-auto"
+        >
+          {section?.rows.map(c => (
+            <ContactRow
+              key={c.ik}
+              c={c}
+              presence={presence[c.ik] ?? 'offline'}
+              active={
+                c.ik === open &&
+                (!label || (client.shown() === owner && owner.identities.viewed() === identity))
+              }
+              where="dms"
+            />
+          ))}
+        </Surface>
+      </UnreadEdges>
       {section && section.requests > 0 && (
         <SideRow
           data-p2p-requests
@@ -285,6 +290,12 @@ export function DmBlock({
 }) {
   const acct = useAccount()
   const [collapsed, collapse] = useState(false)
+  const foldedActivity = useMemo(() => railActivity(collapsed ? [acct] : []), [acct, collapsed])
+  const [folded] = useSyncExternalStore(
+    foldedActivity.subscribe,
+    foldedActivity.snapshot,
+    foldedActivity.snapshot
+  )
   const [as, setAs] = useState(acct)
 
   const store = useStoreApi()
@@ -394,185 +405,202 @@ export function DmBlock({
         look="safe-end"
         place="min-h-0 flex-1"
       >
-        <div
-          data-dm-scroll
-          data-contained-drop={label ? '' : undefined}
-          ref={dragScope}
-          className="flex min-h-0 flex-col overflow-y-auto"
-        >
-          {!peers && <FriendsEntry />}
-          {label && (
-            <Surface pad="md" inset="bar" tone="plain" radius="none">
-              <Row gap="none">
-                <SideRow onClick={() => collapse(!collapsed)} tone="section" open={!collapsed}>
-                  <ChevronDown
-                    size={14}
-                    {...look('expand')}
-                    className={collapsed ? '-rotate-90' : undefined}
-                  />
-                  <Covered what="channel" look="truncate">
-                    {label}
-                  </Covered>
-                </SideRow>
-                <IconButton
-                  icon={Plus}
-                  label="New direct message"
-                  size="sm"
-                  onClick={() => {
-                    collapse(false)
-                    settled.current = false
-                    setAs(acct)
-                    setDmInput('')
-                  }}
-                />
-              </Row>
-            </Surface>
-          )}
-          {!collapsed && (
-            <>
-              {pinned.length > 0 && (
-                <Stack
-                  data-drop-zone="pinned"
-                  data-drop-label="Pin"
-                  gap="none"
-                  look={`transition-colors ${pinning ? 'bg-primary-container/40' : ''}`}
-                  place="shrink-0"
-                >
-                  <Surface
-                    pad="lg"
-                    inset="bar"
-                    tone="low"
-                    radius="none"
-                    place="sticky top-0 z-raised"
+        <UnreadEdges enabled={!peers}>
+          <div
+            data-dm-scroll
+            data-contained-drop={label ? '' : undefined}
+            ref={dragScope}
+            className="flex min-h-0 flex-col overflow-y-auto"
+          >
+            {!peers && <FriendsEntry />}
+            {label && (
+              <Surface pad="md" inset="bar" tone="plain" radius="none">
+                <Row gap="none">
+                  <SideRow
+                    data-unread-target={folded && unreadTarget(folded.unread, folded.mentioned)}
+                    onClick={() => collapse(!collapsed)}
+                    tone="section"
+                    open={!collapsed}
                   >
-                    <p className="text-xs font-medium tracking-wider text-on-surface-variant uppercase">
-                      <Row as="span" gap="xs">
-                        <Pin size={12} className="shrink-0" />
-                        Pinned
-                      </Row>
-                    </p>
-                  </Surface>
-                  {pinned.map(row)}
-                </Stack>
-              )}
-              <div
-                data-drop-zone={pinZone ? 'pinned' : undefined}
-                data-drop-label={pinZone ? 'Pin' : undefined}
-                className="sticky top-0 z-raised shrink-0 bg-surface-container-low"
-              >
-                {pinZone ? (
-                  <Surface pad="sm" inset="bar" tone="plain" radius="none">
-                    <div
-                      className={`flex h-8 items-center justify-center rounded-lg border-2 border-dashed text-xs font-medium transition-colors ${
-                        dropZone === 'pinned'
-                          ? 'border-primary bg-primary-container text-on-primary-container'
-                          : 'border-outline text-on-surface-variant'
-                      }`}
+                    <ChevronDown
+                      size={14}
+                      {...look('expand')}
+                      className={collapsed ? '-rotate-90' : undefined}
+                    />
+                    <Covered what="channel" look="truncate">
+                      {label}
+                    </Covered>
+                  </SideRow>
+                  <IconButton
+                    icon={Plus}
+                    label="New direct message"
+                    size="sm"
+                    onClick={() => {
+                      collapse(false)
+                      settled.current = false
+                      setAs(acct)
+                      setDmInput('')
+                    }}
+                  />
+                </Row>
+              </Surface>
+            )}
+            {!collapsed && (
+              <>
+                {pinned.length > 0 && (
+                  <Stack
+                    data-drop-zone="pinned"
+                    data-drop-label="Pin"
+                    gap="none"
+                    look={`transition-colors ${pinning ? 'bg-primary-container/40' : ''}`}
+                    place="shrink-0"
+                  >
+                    <Surface
+                      pad="lg"
+                      inset="bar"
+                      tone="low"
+                      radius="none"
+                      place="sticky top-0 z-raised"
                     >
-                      <Row as="span" gap="xs">
-                        <Pin size={14} className="shrink-0" />
-                        Drop here to pin
+                      <p className="text-xs font-medium tracking-wider text-on-surface-variant uppercase">
+                        <Row as="span" gap="xs">
+                          <Pin size={12} className="shrink-0" />
+                          Pinned
+                        </Row>
+                      </p>
+                    </Surface>
+                    {pinned.map(row)}
+                  </Stack>
+                )}
+                <div
+                  data-drop-zone={pinZone ? 'pinned' : undefined}
+                  data-drop-label={pinZone ? 'Pin' : undefined}
+                  className="sticky top-0 z-raised shrink-0 bg-surface-container-low"
+                >
+                  {pinZone ? (
+                    <Surface pad="sm" inset="bar" tone="plain" radius="none">
+                      <div
+                        className={`flex h-8 items-center justify-center rounded-lg border-2 border-dashed text-xs font-medium transition-colors ${
+                          dropZone === 'pinned'
+                            ? 'border-primary bg-primary-container text-on-primary-container'
+                            : 'border-outline text-on-surface-variant'
+                        }`}
+                      >
+                        <Row as="span" gap="xs">
+                          <Pin size={14} className="shrink-0" />
+                          Drop here to pin
+                        </Row>
+                      </div>
+                    </Surface>
+                  ) : (
+                    <Surface pad="lg" inset="bar" tone="plain" radius="none">
+                      <Row gap="3xs">
+                        <span className="min-w-0 flex-1 truncate text-xs font-medium tracking-wider text-on-surface-variant uppercase">
+                          Direct Messages
+                        </span>
+                        <DmListControl prefs={prefs} />
+                        {!label && (
+                          <IconButton
+                            icon={Plus}
+                            label="New direct message"
+                            size="sm"
+                            onClick={() => {
+                              settled.current = false
+                              setAs(acct)
+                              setDmInput('')
+                            }}
+                          />
+                        )}
                       </Row>
-                    </div>
-                  </Surface>
-                ) : (
-                  <Surface pad="lg" inset="bar" tone="plain" radius="none">
-                    <Row gap="3xs">
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium tracking-wider text-on-surface-variant uppercase">
-                        Direct Messages
-                      </span>
-                      <DmListControl prefs={prefs} />
-                      {!label && (
-                        <IconButton
-                          icon={Plus}
-                          label="New direct message"
-                          size="sm"
-                          onClick={() => {
-                            settled.current = false
-                            setAs(acct)
-                            setDmInput('')
-                          }}
-                        />
-                      )}
-                    </Row>
+                    </Surface>
+                  )}
+                </div>
+                {dmInput !== null && (
+                  <Surface pad="sm" gap="2xs" tone="plain" radius="none">
+                    {accounts.length > 1 && (
+                      <label className="text-xs">
+                        As{' '}
+                        <NameSelect
+                          aria-label="As"
+                          className=""
+                          value={as.renderKey}
+                          onChange={e =>
+                            setAs(
+                              accounts.find(a => a.renderKey === Number(e.target.value)) ?? acct
+                            )
+                          }
+                        >
+                          {accounts.map(a => (
+                            <option key={a.renderKey} value={a.renderKey}>
+                              {a.store.getState().me?.username ?? a.credentialTarget}@{a.conn.host}
+                            </option>
+                          ))}
+                        </NameSelect>
+                      </label>
+                    )}
+                    <input
+                      autoFocus
+                      value={dmInput}
+                      onChange={e => setDmInput(e.target.value)}
+                      onKeyDown={e => {
+                        if (enterKey(e)) submitDm()
+                        if (e.key === 'Escape') {
+                          settled.current = true
+                          setDmInput(null)
+                        }
+                      }}
+                      onBlur={accounts.length > 1 ? undefined : submitDm}
+                      placeholder={accounts.length > 1 ? 'username or username@host' : 'username'}
+                      className={`${renameFieldCls} shrink-0`}
+                    />
+                    {accounts.length > 1 && (
+                      <Button onClick={submitDm} place="self-start">
+                        Start message
+                      </Button>
+                    )}
                   </Surface>
                 )}
-              </div>
-              {dmInput !== null && (
-                <Surface pad="sm" gap="2xs" tone="plain" radius="none">
-                  {accounts.length > 1 && (
-                    <label className="text-xs">
-                      As{' '}
-                      <NameSelect
-                        aria-label="As"
-                        className=""
-                        value={as.renderKey}
-                        onChange={e =>
-                          setAs(accounts.find(a => a.renderKey === Number(e.target.value)) ?? acct)
-                        }
-                      >
-                        {accounts.map(a => (
-                          <option key={a.renderKey} value={a.renderKey}>
-                            {a.store.getState().me?.username ?? a.credentialTarget}@{a.conn.host}
-                          </option>
-                        ))}
-                      </NameSelect>
-                    </label>
-                  )}
-                  <input
-                    autoFocus
-                    value={dmInput}
-                    onChange={e => setDmInput(e.target.value)}
-                    onKeyDown={e => {
-                      if (enterKey(e)) submitDm()
-                      if (e.key === 'Escape') {
-                        settled.current = true
-                        setDmInput(null)
-                      }
-                    }}
-                    onBlur={accounts.length > 1 ? undefined : submitDm}
-                    placeholder={accounts.length > 1 ? 'username or username@host' : 'username'}
-                    className={`${renameFieldCls} shrink-0`}
-                  />
-                  {accounts.length > 1 && (
-                    <Button onClick={submitDm} place="self-start">
-                      Start message
-                    </Button>
-                  )}
-                </Surface>
-              )}
-              <div
-                data-drop-zone="recent"
-                data-drop-label="Unpin"
-                data-drop-sorted={sorted ? '' : undefined}
-                className="flex shrink-0 flex-col"
-              >
-                {rest.map(row)}
-                {rest.length === 0 &&
-                  (starting ||
-                    (filtersOn(prefs) > 0 && !paging && !!unreadKey && looked !== unreadKey)) && (
-                    <Surface pad="sm" tone="plain" radius="none">
-                      <DmListSkeleton seed={label ?? 'dms'} label="Loading direct messages" />
-                    </Surface>
-                  )}
-                {rest.length === 0 &&
-                  filtersOn(prefs) > 0 &&
-                  !paging &&
-                  (!unreadKey || looked === unreadKey) && (
-                    <Surface pad="lg" tone="plain" radius="none">
-                      <Row as="p" data-dm-none gap="sm" align="baseline" wrap text="sm" ink="muted">
-                        <span>No conversations match</span>
-                        <LinkButton onClick={() => setDmList(clearDmFilters(prefs))}>
-                          Clear filters
-                        </LinkButton>
-                      </Row>
-                    </Surface>
-                  )}
-                {paging && <Sentinel key={dms.length} onVisible={loadMoreDms} />}
-              </div>
-            </>
-          )}
-        </div>
+                <div
+                  data-drop-zone="recent"
+                  data-drop-label="Unpin"
+                  data-drop-sorted={sorted ? '' : undefined}
+                  className="flex shrink-0 flex-col"
+                >
+                  {rest.map(row)}
+                  {rest.length === 0 &&
+                    (starting ||
+                      (filtersOn(prefs) > 0 && !paging && !!unreadKey && looked !== unreadKey)) && (
+                      <Surface pad="sm" tone="plain" radius="none">
+                        <DmListSkeleton seed={label ?? 'dms'} label="Loading direct messages" />
+                      </Surface>
+                    )}
+                  {rest.length === 0 &&
+                    filtersOn(prefs) > 0 &&
+                    !paging &&
+                    (!unreadKey || looked === unreadKey) && (
+                      <Surface pad="lg" tone="plain" radius="none">
+                        <Row
+                          as="p"
+                          data-dm-none
+                          gap="sm"
+                          align="baseline"
+                          wrap
+                          text="sm"
+                          ink="muted"
+                        >
+                          <span>No conversations match</span>
+                          <LinkButton onClick={() => setDmList(clearDmFilters(prefs))}>
+                            Clear filters
+                          </LinkButton>
+                        </Row>
+                      </Surface>
+                    )}
+                  {paging && <Sentinel key={dms.length} onVisible={loadMoreDms} />}
+                </div>
+              </>
+            )}
+          </div>
+        </UnreadEdges>
         {!collapsed &&
           (peers ? (
             peers.map(peer => (
@@ -613,43 +641,45 @@ function DmSidebar({ dmId }: { dmId: number }) {
     <aside className={base}>
       {grouped && <FriendsEntry incomingTotal={accounts.length > 1 ? incoming : undefined} />}
       {grouped ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {groups.map(g => (
-            <div key={g.origin}>
-              {groups.length > 1 && (
-                <Surface pad="lg" inset="bar" tone="plain" radius="none">
-                  <Covered what="channel" as="h3" look="text-xs font-semibold uppercase">
-                    {g.name}
-                  </Covered>
-                </Surface>
-              )}
-              {g.owners.map(({ row, owner }) => (
-                <section
-                  key={JSON.stringify([owner.renderKey, row.username])}
-                  data-dm-account={row.username}
-                  data-dm-origin={g.origin}
-                >
-                  <AccountProvider session={owner}>
-                    <P2pProvider identity={owner.identities.viewed() ?? null}>
-                      <DmBlock
-                        dmId={owner === acct ? dmId : -1}
-                        accounts={accounts}
-                        connecting={row.status === 'Connecting'}
-                        label={accounts.length > 1 ? row.username + ' · ' + g.name : undefined}
-                        peers={g.peers
-                          .filter(p => p.username === row.username)
-                          .map(p => ({
-                            row: p,
-                            label: p.display + ' · P2P · ' + row.username + ' · ' + g.name,
-                          }))}
-                      />
-                    </P2pProvider>
-                  </AccountProvider>
-                </section>
-              ))}
-            </div>
-          ))}
-        </div>
+        <UnreadEdges fill>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {groups.map(g => (
+              <div key={g.origin}>
+                {groups.length > 1 && (
+                  <Surface pad="lg" inset="bar" tone="plain" radius="none">
+                    <Covered what="channel" as="h3" look="text-xs font-semibold uppercase">
+                      {g.name}
+                    </Covered>
+                  </Surface>
+                )}
+                {g.owners.map(({ row, owner }) => (
+                  <section
+                    key={JSON.stringify([owner.renderKey, row.username])}
+                    data-dm-account={row.username}
+                    data-dm-origin={g.origin}
+                  >
+                    <AccountProvider session={owner}>
+                      <P2pProvider identity={owner.identities.viewed() ?? null}>
+                        <DmBlock
+                          dmId={owner === acct ? dmId : -1}
+                          accounts={accounts}
+                          connecting={row.status === 'Connecting'}
+                          label={accounts.length > 1 ? row.username + ' · ' + g.name : undefined}
+                          peers={g.peers
+                            .filter(p => p.username === row.username)
+                            .map(p => ({
+                              row: p,
+                              label: p.display + ' · P2P · ' + row.username + ' · ' + g.name,
+                            }))}
+                        />
+                      </P2pProvider>
+                    </AccountProvider>
+                  </section>
+                ))}
+              </div>
+            ))}
+          </div>
+        </UnreadEdges>
       ) : (
         <DmBlock dmId={dmId} accounts={[acct]} />
       )}

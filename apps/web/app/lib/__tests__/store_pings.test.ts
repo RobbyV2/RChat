@@ -100,7 +100,7 @@ describe('incoming pings', () => {
     dispatch(pinged(ping()))
     dispatch(pinged(ping({ id: 2 })))
     expect(st().pings).toEqual({
-      c1: { scope: 'c1', server: 's', bulk: 0, bulkUntil: 0, ids: [1, 2] },
+      c1: { scope: 'c1', server: 's', bulk: 0, bulkUntil: 0, ids: [1, 2], lastMention: 2 },
     })
     expect(serverPingCount(st(), 's')).toBe(2)
     expect(allPings(st())).toBe(2)
@@ -277,7 +277,8 @@ describe('unreads load', () => {
                 latest: 5,
                 pings: 2,
                 pings_until: 4,
-                thread_pings: [{ root_id: 3, pings: 1, pings_until: 2 }],
+                mention_until: 0,
+                thread_pings: [{ root_id: 3, pings: 1, pings_until: 2, mention_until: 2 }],
               },
               {
                 scope: 'd4',
@@ -296,9 +297,22 @@ describe('unreads load', () => {
     await until(() => 'c1' in st().pings)
     expect(st().pings).toEqual({
       c1: counted('c1', 's', 1, 4),
-      t3: counted('c1', 's', 1, 2),
+      t3: { ...counted('c1', 's', 1, 2), lastMention: 2 },
     })
     expect(serverPingCount(st(), 's')).toBe(2)
+    dispatch({
+      type: 'ping_count',
+      username: 'bob',
+      scope: 'c1',
+      pings: 2,
+      pings_until: 8,
+      mention_until: 7,
+      thread_pings: [],
+    })
+    expect(st().pings.c1.lastMention).toBe(7)
+    expect(st().pings.t3).toBeUndefined()
+    dispatch({ type: 'read_updated', username: 'bob', scope: 'c1', last_read: 5, pings_until: 7 })
+    expect(st().pings.c1.lastMention).toBeUndefined()
   })
 })
 

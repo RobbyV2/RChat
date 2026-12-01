@@ -197,6 +197,10 @@ placeContract(channels, (kind, world) => {
       </AccountProvider>
     )
     expect(html).toContain(hosted ? 'data-typing-dots' : '>2<')
+    if (!hosted) {
+      expect(html.match(/data-unread-target="message"/g)).toHaveLength(1)
+      expect(html).not.toContain('data-unread-target="mention"')
+    }
   })
 
   test('typing pictures use the visible member and follow channel member access', () => {

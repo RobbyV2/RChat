@@ -980,6 +980,10 @@ pub struct ThreadPings {
     pub pings: i64,
     /// Highest unseen ping id among them.
     pub pings_until: i64,
+    /// Highest unseen direct-mention ping id in this thread, or 0 when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64)]
+    pub mention_until: Option<i64>,
 }
 
 /// Unseen pings of a user in one scope.
@@ -989,19 +993,25 @@ pub struct ScopePings {
     pub pings: i64,
     /// Highest unseen ping id outside threads; 0 when there is none.
     pub pings_until: i64,
+    /// Highest unseen direct-mention ping id outside threads, or 0 when there is none.
+    pub mention_until: i64,
     /// Unseen pings per thread, by root id.
     pub threads: Vec<ThreadPings>,
 }
 
 impl ScopePings {
-    fn add(&mut self, root: Option<i64>, pings: i64, until: i64) {
+    fn add(&mut self, root: Option<i64>, pings: i64, until: i64, mention_until: i64) {
         self.pings += pings;
         match root {
-            None => self.pings_until = self.pings_until.max(until),
+            None => {
+                self.pings_until = self.pings_until.max(until);
+                self.mention_until = self.mention_until.max(mention_until);
+            }
             Some(root_id) => self.threads.push(ThreadPings {
                 root_id,
                 pings,
                 pings_until: until,
+                mention_until: Some(mention_until),
             }),
         }
     }
@@ -1011,13 +1021,15 @@ fn scope_pings_from(rows: &[sqlx::any::AnyRow]) -> sqlx::Result<Vec<(String, Sco
     let mut out: Vec<(String, ScopePings)> = Vec::new();
     for r in rows {
         let scope: String = r.try_get(0)?;
-        let (root, pings, until): (Option<i64>, i64, i64) =
-            (r.try_get(1)?, r.try_get(2)?, r.try_get(3)?);
+        let root = r.try_get(1)?;
+        let pings = r.try_get(2)?;
+        let until = r.try_get(3)?;
+        let mention_until = r.try_get(4)?;
         match out.last_mut() {
-            Some((last, acc)) if *last == scope => acc.add(root, pings, until),
+            Some((last, acc)) if *last == scope => acc.add(root, pings, until, mention_until),
             _ => {
                 let mut acc = ScopePings::default();
-                acc.add(root, pings, until);
+                acc.add(root, pings, until, mention_until);
                 out.push((scope, acc));
             }
         }
@@ -1028,7 +1040,9 @@ fn scope_pings_from(rows: &[sqlx::any::AnyRow]) -> sqlx::Result<Vec<(String, Sco
 /// Unseen pings of `username` by scope.
 pub async fn unseen_counts(db: &Db, username: &str) -> sqlx::Result<HashMap<String, ScopePings>> {
     let rows = sqlx::query(
-        "SELECT scope, thread_root_id, COUNT(*), MAX(id) FROM pings WHERE username = $1 AND seen = 0 GROUP BY scope, thread_root_id ORDER BY scope, thread_root_id",
+        "SELECT scope, thread_root_id, COUNT(*), MAX(id), MAX(CASE WHEN kind = 'mention' THEN id ELSE 0 END)
+         FROM pings WHERE username = $1 AND seen = 0
+         GROUP BY scope, thread_root_id ORDER BY scope, thread_root_id",
     )
     .bind(username)
     .fetch_all(db)
@@ -1039,7 +1053,9 @@ pub async fn unseen_counts(db: &Db, username: &str) -> sqlx::Result<HashMap<Stri
 /// Unseen pings of `username` in one scope.
 pub async fn scope_counts(db: &Db, username: &str, scope: &str) -> sqlx::Result<ScopePings> {
     let rows = sqlx::query(
-        "SELECT scope, thread_root_id, COUNT(*), MAX(id) FROM pings WHERE username = $1 AND scope = $2 AND seen = 0 GROUP BY scope, thread_root_id ORDER BY thread_root_id",
+        "SELECT scope, thread_root_id, COUNT(*), MAX(id), MAX(CASE WHEN kind = 'mention' THEN id ELSE 0 END)
+         FROM pings WHERE username = $1 AND scope = $2 AND seen = 0
+         GROUP BY scope, thread_root_id ORDER BY thread_root_id",
     )
     .bind(username)
     .bind(scope)
@@ -1095,12 +1111,14 @@ pub async fn announce_counts(state: &AppState, pairs: Vec<(String, String)>) {
             Ok(ScopePings {
                 pings,
                 pings_until,
+                mention_until,
                 threads,
             }) => state.hub.broadcast(WsEvent::PingCount {
                 username,
                 scope,
                 pings,
                 pings_until,
+                mention_until: Some(mention_until),
                 thread_pings: threads,
             }),
             Err(e) => tracing::warn!(
@@ -1270,6 +1288,7 @@ mod tests {
             Some(&ScopePings {
                 pings: PINGS_MAX,
                 pings_until: last,
+                mention_until: last,
                 threads: Vec::new(),
             })
         );

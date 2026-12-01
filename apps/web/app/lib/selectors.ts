@@ -338,6 +338,39 @@ export const badgePings = (s: RChatState): Pings => {
   return pingMemo.shown
 }
 
+const mentionsByPings = new WeakMap<
+  Pings,
+  {
+    prefs: NotifyPrefs
+    details: RChatState['servers']
+    scopes: Set<string>
+    servers: Set<string>
+    dm: boolean
+  }
+>()
+
+export function unreadMentions(s: RChatState) {
+  const pings = badgePings(s)
+  const known = mentionsByPings.get(pings)
+  if (known?.prefs === s.notifyPrefs && known.details === s.servers) return known
+  const scopes = new Set<string>()
+  const servers = new Set<string>()
+  let dm = false
+  const now = time().now()
+  for (const [key, p] of Object.entries(pings)) {
+    if (!p.lastMention && key !== 'g' + p.scope) continue
+    if (!unreadShown(s.notifyPrefs, p.scope, p.server, now)) continue
+    const detail = p.server ? s.servers[p.server] : undefined
+    if (detail && !detail.channels.some(c => c.kind === 'text' && p.scope === 'c' + c.id)) continue
+    scopes.add(p.scope)
+    if (p.server) servers.add(p.server)
+    else if (p.scope.startsWith('d')) dm = true
+  }
+  const result = { prefs: s.notifyPrefs, details: s.servers, scopes, servers, dm }
+  mentionsByPings.set(pings, result)
+  return result
+}
+
 // Your side of group mentions in `server`, for highlights and pills.
 const groupSelf = (s: RChatState, server: string | null) => ({
   username: s.me?.username ?? '',

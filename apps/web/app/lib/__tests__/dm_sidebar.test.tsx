@@ -82,7 +82,25 @@ test('unread only shows the unread dms it knows, without a loader', () => {
   expect(html).not.toContain(LOADER)
   expect(html).not.toContain(NONE)
   expect(html).toContain('carol')
+  expect(html).toContain('data-unread-target="message"')
+  expect(html).not.toContain('data-unread-target="mention"')
   expect(html).not.toContain('bob')
+})
+
+test('a known unseen mention marks a DM row and a count-only ping keeps an ordinary unread row', () => {
+  const html = sidebar(
+    {},
+    {
+      dmsMore: false,
+      reads: { d2: { latest: 2, lastRead: 0 }, d3: { latest: 3, lastRead: 0 } },
+      pings: {
+        d2: { scope: 'd2', server: null, bulk: 3, bulkUntil: 10, ids: [] },
+        d3: { scope: 'd3', server: null, bulk: 2, bulkUntil: 11, lastMention: 10, ids: [] },
+      },
+    }
+  )
+  expect(html.match(/data-unread-target="mention"/g)).toHaveLength(1)
+  expect(html.match(/data-unread-target="message"/g)).toHaveLength(1)
 })
 
 test('unread only keeps paging while the unread list is cut or not loaded', () => {

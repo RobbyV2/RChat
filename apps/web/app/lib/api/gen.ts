@@ -2755,6 +2755,7 @@ export interface ThreadItem {
 }
 
 export interface ThreadPings {
+  mention_until?: number
   pings: number
   pings_until: number
   root_id: number
@@ -2781,6 +2782,7 @@ export interface Unread {
   group_pings?: GroupPing[]
   last_read: number
   latest: number
+  mention_until?: number
   pings: number
   pings_until: number
   scope: string
@@ -3135,6 +3137,7 @@ export type WsEvent = {
   type: 'ping'
   username: string
 } | {
+  mention_until?: number
   pings: number
   pings_until: number
   scope: string
@@ -4144,12 +4147,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   TempView: ref((): Schema<TempView> => obj({ change: ref(() => decode.TempChange), expires_at: orNull(int()) }) as Schema<TempView>),
   TemporaryPassword: ref((): Schema<TemporaryPassword> => obj({ expired: bool, expires_at: orNull(int()), issued_at: int() }) as Schema<TemporaryPassword>),
   ThreadItem: ref((): Schema<ThreadItem> => obj({ last_reply_at: int(), last_reply_id: int(), root: ref(() => decode.Message) }) as Schema<ThreadItem>),
-  ThreadPings: ref((): Schema<ThreadPings> => obj({ pings: int(), pings_until: int(), root_id: int() }) as Schema<ThreadPings>),
+  ThreadPings: ref((): Schema<ThreadPings> => obj({ mention_until: opt(int()), pings: int(), pings_until: int(), root_id: int() }) as Schema<ThreadPings>),
   TicketPurpose: ref((): Schema<TicketPurpose> => choice('link', 'reauth') as Schema<TicketPurpose>),
   TicketReq: ref((): Schema<TicketReq> => obj({ provider: str(), purpose: ref(() => decode.TicketPurpose), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<TicketReq>),
   TicketResp: ref((): Schema<TicketResp> => obj({ ticket: str() }) as Schema<TicketResp>),
   TimeoutReq: ref((): Schema<TimeoutReq> => obj({ reason: opt(nullable(str())), seconds: int() }) as Schema<TimeoutReq>),
-  Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(ref(() => decode.GroupPing))), last_read: int(), latest: int(), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(ref(() => decode.ThreadPings)) }) as Schema<Unread>),
+  Unread: ref((): Schema<Unread> => obj({ group_pings: opt(arr(ref(() => decode.GroupPing))), last_read: int(), latest: int(), mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), server: orNull(str()), thread_pings: arr(ref(() => decode.ThreadPings)) }) as Schema<Unread>),
   UnreadCount: ref((): Schema<UnreadCount> => obj({ count: int(), latest: orNull(int()), more: bool, since: orNull(int()) }) as Schema<UnreadCount>),
   Unreads: ref((): Schema<Unreads> => obj({ items: arr(ref(() => decode.Unread)), more: bool }) as Schema<Unreads>),
   Updated: ref((): Schema<Updated> => union(ref(() => decode.EditStub), obj({ message: ref(() => decode.Message) })) as Schema<Updated>),
@@ -4212,7 +4215,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     server_banned: obj({ server: str(), type: choice('server_banned'), username: str() }),
     read_updated: obj({ last_read: int(), pings_until: int(), scope: str(), type: choice('read_updated'), username: str() }),
     ping: obj({ ping: ref(() => decode.Ping), type: choice('ping'), username: str() }),
-    ping_count: obj({ pings: int(), pings_until: int(), scope: str(), thread_pings: arr(ref(() => decode.ThreadPings)), type: choice('ping_count'), username: str() }),
+    ping_count: obj({ mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), thread_pings: arr(ref(() => decode.ThreadPings)), type: choice('ping_count'), username: str() }),
     voice_state: obj({ audio: orNull(arr(ref(() => decode.SeatAudio))), channel_id: int(), server: str(), type: choice('voice_state'), users: arr(str()) }),
     voice_muted: obj({ channel_id: int(), muted: bool, server: str(), staff: opt(bool), type: choice('voice_muted'), username: str() }),
     voice_audio: obj({ channel_id: int(), deafened: bool, muted: bool, server: str(), type: choice('voice_audio'), username: str() }),
