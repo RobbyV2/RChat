@@ -12,6 +12,7 @@ import { channels, showChannelUnread, unfolded } from '../place/channels'
 import { featureAt, isUnsupported } from '../place/feature'
 import type { RChatState } from '../store_types'
 import type { Channel } from '../types'
+import { channelTarget } from '../viewing'
 import { member, serverDetail, textChannel } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 
@@ -22,7 +23,7 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
   if (place.kind === 'hostedServer') {
     const list = [
       { ...textChannel(1), category_id: null, position: 0 },
-      { ...textChannel(2), category_id: 9, position: 0 },
+      { ...textChannel(2), category_id: 9, position: 0, topic: 'Discuss arrangements here.' },
       { ...textChannel(3), kind: 'voice', category_id: 9, position: 1, restrict_view: true },
     ] as unknown as Channel[]
     const state = {
@@ -60,7 +61,14 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       members: [],
       channels: [
         { id: 'c1', name: 'c1', kind: 'text', pos: 0, cat: null },
-        { id: 'c2', name: 'c2', kind: 'text', pos: 0, cat: 'k9' },
+        {
+          id: 'c2',
+          name: 'c2',
+          kind: 'text',
+          pos: 0,
+          cat: 'k9',
+          topic: 'Discuss arrangements here.',
+        },
         { id: 'c3', name: 'c3', kind: 'voice', pos: 1, cat: 'k9', restrict_view: true },
       ],
       categories: [{ id: 'k9', name: 'Deck', pos: 0 }],
@@ -103,10 +111,35 @@ placeContract(channels, (kind, world) => {
       [ids[0], 'c1', 'text', true],
     ])
     expect(state.categories.map(g => [g.key, g.name, g.open])).toEqual([[ids[3], 'Deck', true]])
+    expect(state.categories[0].channels[0].topic).toBe('Discuss arrangements here.')
+    expect(state.uncategorized[0].topic).toBeUndefined()
     expect(state.categories[0].channels.map(c => [c.key, c.kind, c.private])).toEqual([
       [ids[1], 'text', false],
       [ids[2], 'voice', true],
     ])
+  })
+
+  test('the description follows this profile’s viewing choice while the list is open', () => {
+    const here = listed()
+    const { ann, room, server } = world()
+    const app = ann.app
+    const target = app
+      ? app.peerTarget(app.useP2p.getState(), room, ids[1])!
+      : channelTarget(ann.name, 'instance', server, { id: 2 }, ann.account.conn)
+    const topic = () => here.state.get().categories[0].channels[0].topic
+    const observed: (string | undefined)[] = []
+    const stop = here.state.subscribe(() => observed.push(topic()))
+    try {
+      expect(topic()).toBe('Discuss arrangements here.')
+      ann.account.viewing.markPersonally(target, true)
+      expect(observed.at(-1)).toBeUndefined()
+      expect(topic()).toBeUndefined()
+      ann.account.viewing.markPersonally(target, false)
+      expect(observed.at(-1)).toBe('Discuss arrangements here.')
+    } finally {
+      stop()
+      ann.account.viewing.markPersonally(target, false)
+    }
   })
 
   test('a folded category keeps only the channel on screen', () => {

@@ -973,15 +973,19 @@ function SharePill() {
 export function VoiceGrid({
   place,
   channel = null,
+  topicInHeader = false,
 }: {
   place: CallPlace
   channel?: string | null
+  topicInHeader?: boolean
 }) {
   const here = featureAt(stageFeature, place)
-  return isUnsupported(here) ? null : <Stage stage={here.at(channel)} />
+  return isUnsupported(here) ? null : (
+    <Stage stage={here.at(channel)} topicInHeader={topicInHeader} />
+  )
 }
 
-function Stage({ stage }: { stage: StageOf }) {
+function Stage({ stage, topicInHeader }: { stage: StageOf; topicInHeader: boolean }) {
   const { store, lifetime } = useAccount()
   const me = useStore(s => s.me)
   const coarse = useMedia(COARSE_QUERY)
@@ -1175,7 +1179,7 @@ function Stage({ stage }: { stage: StageOf }) {
           </div>
         </Surface>
       )}
-      {st.topic?.topic && (
+      {!topicInHeader && st.topic?.topic && (
         <Surface pad="lg" inset="bar" tone="plain" radius="none" align="start" place="shrink-0">
           <ChannelTopic channel={st.topic} variant="voice" />
         </Surface>

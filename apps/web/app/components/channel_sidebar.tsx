@@ -798,7 +798,7 @@ export function ChannelSidebar() {
               key={entry.key}
               channel={entry}
               own={ownServer}
-              menu={(x, y) => listed.channelMenu(entry.key, x, y)}
+              menu={(x, y, options) => listed.channelMenu(entry.key, x, y, options)}
               drag={c ? channelDragSpec(c) : undefined}
             />
           )

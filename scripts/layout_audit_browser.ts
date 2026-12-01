@@ -231,11 +231,54 @@ const SCENES: Record<string, Scene> = {
       if (!detail.categories.some((c: { name: string }) => c.name === name))
         await api('POST', `/servers/${s.club}/categories`, { name }, s.token)
     }
+    const info = 'Planting schedules and meeting notes.'
+    const topicName = 'garden-notes'
+    const withTopic =
+      detail.channels.find((c: { name: string }) => c.name === topicName) ??
+      (await api('POST', `/servers/${s.club}/channels`, { name: topicName, kind: 'text' }, s.token))
+    if (withTopic.topic !== info)
+      await api('PATCH', `/channels/${withTopic.id}`, { topic: info }, s.token)
     await channel(page, s, f)
     if (f.phone) await openMenu(page)
     const row = (name: string) =>
       page.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
     const tip = page.getByRole('tooltip')
+    const described = row(topicName)
+    if (!f.phone) {
+      await described.hover()
+      await tip.locator('strong').getByText(topicName, { exact: true }).waitFor()
+      await tip.getByText(info, { exact: true }).waitFor()
+      const card = await tip.boundingBox()
+      const source = await described.boundingBox()
+      if (!card || !source || card.x < source.x + source.width)
+        throw new Error('The description covers other channel rows')
+    }
+    await described.click()
+    const preview = page
+      .locator('main:visible header [data-topic]')
+      .filter({ hasText: info })
+      .first()
+    if (f.phone) {
+      const fits = await preview.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const header = el.closest('header')!.getBoundingClientRect()
+        return (
+          box.height >= 44 &&
+          box.width >= 44 &&
+          box.top >= header.top &&
+          box.bottom <= header.bottom
+        )
+      })
+      if (!fits)
+        throw new Error('The channel description needs a full touch target inside the header')
+    }
+    await preview.click()
+    const full = page.getByRole('dialog').filter({ hasText: info }).filter({ visible: true }).last()
+    await full.waitFor()
+    await page.keyboard.press('Escape')
+    await full.waitFor({ state: 'detached' })
+    if (f.phone) await openMenu(page)
+
     if (f.phone) {
       await press(page, f, row(long))
       const menu = page

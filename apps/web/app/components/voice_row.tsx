@@ -2,7 +2,11 @@
 
 import { p2pName, type NameValue, notAName } from '../lib/names'
 import { personName } from '../lib/names'
-import { Name } from './name'
+import { Name, useNameLabels } from './name'
+import { channelHint } from './channel_hint'
+import { Tooltip } from './tooltip'
+import { Covered } from './covered'
+import type { ContextMenuOptions } from '../lib/store_types'
 import { Lock, Volume2 } from 'lucide-react'
 import { useStore } from '../lib/client/react'
 import { isGuestName } from '../lib/guest_voice'
@@ -146,7 +150,7 @@ function Row({
   voice: Voice
   channel: ChannelEntry
   own: boolean
-  menu: (x: number, y: number) => void
+  menu: (x: number, y: number, options?: ContextMenuOptions) => void
   drag?: DragSpec
 }) {
   const place = usePlace()
@@ -158,58 +162,62 @@ function Row({
   )
   const why = connected ? null : (off ?? (can.connect ? null : NO_CONNECT))
   const locked = why !== null
+  const say = useNameLabels()
+  const header = channelHint(channel.name, own, say.hiding, channel.topic, why)
+  const description = channel.topic?.trim() || why
+  const hint =
+    description && header ? header : connected ? 'Open voice channel' : 'Join voice channel'
   const count = seats.length
   return (
     <div data-drag-box className="flex flex-col rounded-lg">
-      <SideRow
-        data-voice-channel={channel.name}
-        title={
-          why !== null ? notAName(why) : connected ? 'Open voice channel' : 'Join voice channel'
-        }
-        label={notAName(
-          `${connected ? 'Open' : 'Join'} voice channel ${mask(channel.name)}${
-            count ? `, ${count} connected` : ''
-          }${why !== null ? `. ${why}` : ''}`
-        )}
-        aria-disabled={locked || undefined}
-        onClick={() => {
-          if (!locked) voice.enter(channel.key)
-        }}
-        {...longPress(menu, drag)}
-        current={channel.active}
-        place="group"
-      >
-        <Volume2 size={16} className={`shrink-0 ${connected ? 'text-status-green' : ''}`} />
-        <span className="truncate">
-          <Masked text={channel.name} own={own} />
-        </span>
-        {channel.private && (
-          <span
-            title="Private channel"
-            aria-label="Private channel"
-            role="img"
-            className="flex shrink-0"
-          >
-            <Lock size={12} />
-          </span>
-        )}
-        {count > 0 && (
-          <Surface
-            title={`${count} in voice`}
-            as="span"
-            pad="xs"
-            inset="sides"
-            tone="highest"
-            radius="full"
-            text="2xs"
-            ink="muted"
-            look="leading-4 font-medium tabular-nums"
-            place="ml-auto shrink-0"
-          >
-            {count}
-          </Surface>
-        )}
-      </SideRow>
+      <Tooltip content={hint} side={channel.topic && !say.hiding ? 'right' : undefined}>
+        <SideRow
+          data-voice-channel={channel.name}
+          label={notAName(
+            `${connected ? 'Open' : 'Join'} voice channel${say.hiding ? '' : ` ${mask(channel.name)}`}${
+              count ? `, ${count} connected` : ''
+            }${why !== null ? `. ${why}` : ''}`
+          )}
+          aria-disabled={locked || undefined}
+          onClick={() => {
+            if (!locked) voice.enter(channel.key)
+          }}
+          {...longPress((x, y) => menu(x, y, { header }), drag)}
+          current={channel.active}
+          place="group"
+        >
+          <Volume2 size={16} className={`shrink-0 ${connected ? 'text-status-green' : ''}`} />
+          <Covered what="channel" data-tip-text="" look="truncate">
+            <Masked text={channel.name} own={own} />
+          </Covered>
+          {channel.private && (
+            <span
+              title="Private channel"
+              aria-label="Private channel"
+              role="img"
+              className="flex shrink-0"
+            >
+              <Lock size={12} />
+            </span>
+          )}
+          {count > 0 && (
+            <Surface
+              title={`${count} in voice`}
+              as="span"
+              pad="xs"
+              inset="sides"
+              tone="highest"
+              radius="full"
+              text="2xs"
+              ink="muted"
+              look="leading-4 font-medium tabular-nums"
+              place="ml-auto shrink-0"
+            >
+              {count}
+            </Surface>
+          )}
+        </SideRow>
+      </Tooltip>
       {seats.map(seat =>
         seat.face.kind === 'account' ? (
           <AccountSeat
@@ -237,7 +245,7 @@ export function VoiceRow(props: {
   channel: ChannelEntry
   // The channel's name is your own text.
   own: boolean
-  menu: (x: number, y: number) => void
+  menu: (x: number, y: number, options?: ContextMenuOptions) => void
   drag?: DragSpec
 }) {
   const here = useFeature(voiceFeature)

@@ -9,17 +9,7 @@ import { useP2pApp } from '../lib/client/p2p_react'
 import { useAccount } from '../lib/client/react'
 
 import { Fragment, useEffect, useMemo, useRef } from 'react'
-import {
-  Clock,
-  Hash,
-  Lock,
-  Menu,
-  MessagesSquare,
-  NotebookPen,
-  Search,
-  Users,
-  Volume2,
-} from 'lucide-react'
+import { Clock, Lock, Menu, MessagesSquare, NotebookPen, Search, Users } from 'lucide-react'
 import { newSince } from '../lib/lists'
 import { SELF_DM_TEXT, SELF_DM_TITLE } from '../lib/dm_list'
 import { dayStarts } from '../lib/date_dividers'
@@ -43,10 +33,10 @@ import { InboxButton } from './inbox'
 import { longPress, useMedia } from './context_menu'
 import { ProfileButton } from './profile_card'
 import { useCallShare, VoiceGrid } from './voice_grid'
-import { ChannelTopic } from './channel_topic'
+import { ChannelHeading } from './channel_topic'
 import { CallButtons } from './call_buttons'
 import { useChatScroll, useFocusMessage, useScrollAnchor } from './viewport_height'
-import { Masked, useEscape, useOwnServer } from './ui'
+import { useEscape, useOwnServer } from './ui'
 import { showsUsername } from '../lib/display_name'
 import { PingBadge, pingLabel } from './ping_badge'
 import { groupPadCls } from './grouped_row'
@@ -323,7 +313,6 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
 
   const channel =
     view?.kind === 'channel' ? detail?.channels.find(c => c.id === view.channelId) : undefined
-  const channelName = channel?.name
   const isVoice = channel?.kind === 'voice'
   const scope = view && !isVoice ? viewKey(view) : null
   const detached = newer.more
@@ -423,49 +412,28 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           />
         </IconButton>
         {view?.kind === 'channel' && (
-          <Stack gap="none" rowFrom="md" rowGap="md" place="min-w-0 flex-1">
-            <Row
-              as="span"
-              gap="xs"
-              look={`font-medium ${!isVoice && channel?.topic?.trim() ? 'md:max-w-1/2' : ''}`}
-              place="max-w-full min-w-0 shrink-0"
-            >
-              {isVoice ? (
-                <Volume2 size={18} className="shrink-0 text-on-surface-variant" />
-              ) : (
-                <Hash size={18} className="shrink-0 text-on-surface-variant" />
-              )}
-              <span className="truncate">
-                {channelName && <Masked text={channelName} own={ownServer} />}
+          <ChannelHeading channel={channel} own={ownServer}>
+            {channel?.restrict_view && (
+              <span
+                title="Private channel"
+                aria-label="Private channel"
+                role="img"
+                className="flex shrink-0 text-on-surface-variant"
+              >
+                <Lock size={14} />
               </span>
-              {channel?.restrict_view && (
-                <span
-                  title="Private channel"
-                  aria-label="Private channel"
-                  role="img"
-                  className="flex shrink-0 text-on-surface-variant"
-                >
-                  <Lock size={14} />
-                </span>
-              )}
-              {!isVoice && channel && channel.slowmode_seconds > 0 && (
-                <span
-                  title={slowTitle(channel.slowmode_seconds)}
-                  aria-label={slowTitle(channel.slowmode_seconds)}
-                  role="img"
-                  className="flex shrink-0 text-on-surface-variant"
-                >
-                  <Clock size={16} />
-                </span>
-              )}
-            </Row>
-            {channel && !isVoice && (
-              <Row as="span" gap="md" align="stretch" place="min-w-0 md:flex-1">
-                <span aria-hidden className="hidden w-px shrink-0 bg-outline-variant md:block" />
-                <ChannelTopic channel={channel} />
-              </Row>
             )}
-          </Stack>
+            {!isVoice && channel && channel.slowmode_seconds > 0 && (
+              <span
+                title={slowTitle(channel.slowmode_seconds)}
+                aria-label={slowTitle(channel.slowmode_seconds)}
+                role="img"
+                className="flex shrink-0 text-on-surface-variant"
+              >
+                <Clock size={16} />
+              </span>
+            )}
+          </ChannelHeading>
         )}
         {dm && (
           <Row
@@ -531,6 +499,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
         <VoiceGrid
           key={`c${view.channelId}`}
           place={HostedServer.open(acct, view.server)}
+          topicInHeader
           channel={String(view.channelId)}
         />
       ) : (

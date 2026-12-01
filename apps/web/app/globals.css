@@ -741,6 +741,14 @@ body {
   }
 }
 
+/* On phones the topic sits below the name. Extend its touch target up into the title. */
+@media (pointer: coarse) and (width < 48rem) {
+  header [data-topic] {
+    padding-block: var(--space-xl) var(--space-2xs);
+    margin-block: calc(-1 * var(--space-xl)) calc(-1 * var(--space-2xs));
+  }
+}
+
 /* The spacing scale: every gap and padding of the layout boxes (components/layout). */
 :root {
   --space-3xs: 0.125rem;

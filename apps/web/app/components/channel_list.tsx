@@ -19,7 +19,8 @@ import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
 import { categoryStyleOf } from '../lib/categories'
 import { longPress } from './context_menu'
 import { IconButton, SideRow } from './controls'
-import { OverflowTip } from './tooltip'
+import { OverflowTip, Tooltip } from './tooltip'
+import { channelHint } from './channel_hint'
 import { Covered } from './covered'
 import { useNameLabels } from './name'
 import type { DragSpec } from './drag'
@@ -211,19 +212,18 @@ export function ChannelList({
   const mutedUnread = useDisplay(s => s.display.mutedUnread)
   const channelTyping = useDisplay(s => s.display.channelTyping)
   useLoaded(useServerLooks(ends.server), ends.ask)
-  const fullName = (text: string) =>
-    say.hiding ? null : (
-      <Covered what="channel" look="wrap-anywhere">
-        <Masked text={text} own={state.ownPlace} />
-      </Covered>
-    )
   const textRow = (c: ChannelEntry) => {
     const end = ends.of.get(c.key)
     const muted = end?.muted ?? false
     const bold = end?.bold ?? false
-    const header = fullName(c.name)
+    const header = channelHint(c.name, state.ownPlace, say.hiding, c.topic)
     return (
-      <OverflowTip key={c.key} content={header}>
+      <Tooltip
+        key={c.key}
+        content={header}
+        side={c.topic ? 'right' : undefined}
+        overflow={!c.topic?.trim()}
+      >
         <SideRow
           {...rowProps?.(c)}
           onClick={() => channels.open(c.key)}
@@ -250,7 +250,7 @@ export function ChannelList({
             </>
           )}
         </SideRow>
-      </OverflowTip>
+      </Tooltip>
     )
   }
   const draft = useLive(channels.draft)
@@ -291,7 +291,7 @@ export function ChannelList({
     const kept = unfolded(category)
     const hidden = category.channels.filter(c => !kept.includes(c))
     const zone = drag?.zoneOf(category.key)
-    const header = fullName(category.name)
+    const header = channelHint(category.name, state.ownPlace, say.hiding)
     return (
       <Surface
         key={category.key}

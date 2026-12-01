@@ -1,4 +1,5 @@
 'use client'
+import { ChannelHeading } from '../channel_topic'
 import { roomSwitches } from '../../lib/place/features'
 import { Name, useNameLabel, useNameLabels } from '../name'
 import { labelList, labelWith, roomName, p2pName, unnamed, notAName } from '../../lib/names'
@@ -26,13 +27,11 @@ import {
   Clock,
   Folder as FolderIcon,
   FolderOpen,
-  Hash,
   Lock,
   Menu,
   Plus,
   Search,
   Users,
-  Volume2,
   Waypoints,
 } from 'lucide-react'
 import { useStore } from '../../lib/store'
@@ -402,7 +401,7 @@ function P2pServerSidebarBody() {
               key={entry.key}
               channel={entry}
               own={listState.ownPlace}
-              menu={(x, y) => listed.channelMenu(entry.key, x, y)}
+              menu={(x, y, options) => listed.channelMenu(entry.key, x, y, options)}
             />
           )}
           rowProps={c => ({ 'data-p2p-channel': c.name })}
@@ -551,40 +550,29 @@ function P2pChannelPaneBody({
         />
       </IconButton>
       <PeerActorTag header />
-      {voiceCh ? (
-        <Volume2 size={20} className="shrink-0 text-on-surface-variant" />
-      ) : (
-        <Hash size={20} className="shrink-0 text-on-surface-variant" />
-      )}
-      <span className="min-w-0 truncate font-medium">
-        <Masked text={channel?.name ?? v.name} own={own} />
-      </span>
-      {channel?.restrict_view && (
-        <span
-          title="Private channel"
-          aria-label="Private channel"
-          role="img"
-          className="flex shrink-0 text-on-surface-variant"
-        >
-          <Lock size={14} />
-        </span>
-      )}
-      {!!channel?.slow && (
-        <span
-          data-p2p-slow
-          title={slowTitle(channel.slow)}
-          aria-label={slowTitle(channel.slow)}
-          role="img"
-          className="flex shrink-0 text-on-surface-variant"
-        >
-          <Clock size={16} />
-        </span>
-      )}
-      {channel?.topic && (
-        <span className="min-w-0 truncate text-sm text-on-surface-variant max-md:hidden">
-          <Masked text={channel.topic} />
-        </span>
-      )}
+      <ChannelHeading channel={channel} fallback={v.name} own={own}>
+        {channel?.restrict_view && (
+          <span
+            title="Private channel"
+            aria-label="Private channel"
+            role="img"
+            className="flex shrink-0 text-on-surface-variant"
+          >
+            <Lock size={14} />
+          </span>
+        )}
+        {!!channel?.slow && (
+          <span
+            data-p2p-slow
+            title={slowTitle(channel.slow)}
+            aria-label={slowTitle(channel.slow)}
+            role="img"
+            className="flex shrink-0 text-on-surface-variant"
+          >
+            <Clock size={16} />
+          </span>
+        )}
+      </ChannelHeading>
       <span className={voiceCh ? 'flex' : 'max-sm:hidden'}>
         <P2pBadge />
       </span>
@@ -632,6 +620,7 @@ function P2pChannelPaneBody({
         <VoiceGrid
           key={`v${v.id}${voiceCh.id}`}
           place={P2pRoom.open(identity, v.id)}
+          topicInHeader
           channel={voiceCh.id}
         />
       </main>

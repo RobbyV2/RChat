@@ -36,6 +36,7 @@ import { built, constant, type Live } from './live'
 export interface ChannelEntry {
   key: string
   name: string
+  topic?: string
   kind: 'text' | 'voice'
   // Only some members see it.
   private: boolean
@@ -209,6 +210,10 @@ export const unfoldedRows = (category: CategoryEntry) =>
 
 const hosted = (account: AccountSession, server: string): Channels => {
   const { store } = account
+  const subscribeViewing = (changed: () => void) => {
+    const stops = [store.subscribe(changed), account.viewing.useViewing.subscribe(changed)]
+    return () => stops.forEach(stop => stop())
+  }
   const state = (initial: boolean) =>
     built(
       () => {
@@ -221,9 +226,11 @@ const hosted = (account: AccountSession, server: string): Channels => {
           myPerms(s, server),
           s.me?.username ?? null,
           s.me?.servers,
+          (s.channelLabelEpochs[server] ?? 0) === s.channelLabelEpoch,
+          account.viewing.useViewing.getState().revision,
         ] as const
       },
-      ([detail, active, collapsed, voice, perms, me, mine]): ChannelsState => {
+      ([detail, active, collapsed, voice, perms, me, mine, currentLabels]): ChannelsState => {
         if (!detail) return WAITING
         const canManage = hasPerm(perms, Perm.ManageChannels)
         const groups = channelGroups(detail, canManage)
@@ -231,6 +238,11 @@ const hosted = (account: AccountSession, server: string): Channels => {
         const entry = (c: (typeof detail.channels)[number]): ChannelEntry => ({
           key: String(c.id),
           name: c.name,
+          ...(c.topic &&
+          currentLabels &&
+          account.viewing.canView(channelTarget(me, 'instance', server, c, account.conn))
+            ? { topic: c.topic }
+            : {}),
           kind: c.kind === 'voice' ? 'voice' : 'text',
           private: !!c.restrict_view,
           active: c.id === active,
@@ -439,15 +451,12 @@ const hosted = (account: AccountSession, server: string): Channels => {
     ends: {
       get: ends(false),
       initial: ends(true),
-      subscribe: changed => {
-        const stops = [store.subscribe(changed), account.viewing.useViewing.subscribe(changed)]
-        return () => stops.forEach(stop => stop())
-      },
+      subscribe: subscribeViewing,
     },
     state: {
       get: state(false),
       initial: state(true),
-      subscribe: changed => store.subscribe(changed),
+      subscribe: subscribeViewing,
     },
     head: {
       get: head(false),
@@ -506,9 +515,11 @@ const peer = (app: P2pApp, room: string): Channels => {
           s.me,
           shut,
           connectedPeerChannel(room, s.voice, !!(a.call || a.voice)),
+          s.account,
+          app.owner.viewing.useViewing.getState().revision,
         ] as const
       },
-      ([v, active, me, folded, voice]): ChannelsState => {
+      ([v, active, me, folded, voice, account]): ChannelsState => {
         if (!v) return WAITING
         const canManage = viewCan(v, P.ManageChannels)
         const shown = v.channels.filter(c => c.kind === 'text' || c.kind === 'voice')
@@ -519,6 +530,9 @@ const peer = (app: P2pApp, room: string): Channels => {
         const entry = (c: (typeof shown)[number]): ChannelEntry => ({
           key: c.id,
           name: c.name,
+          ...(c.topic && app.owner.viewing.canView(app.listedChannelTarget(account, room, c))
+            ? { topic: c.topic }
+            : {}),
           kind: c.kind === 'voice' ? 'voice' : 'text',
           private: !!c.restrict_view,
           active: c.id === active,
@@ -724,7 +738,11 @@ const peer = (app: P2pApp, room: string): Channels => {
       initial: state(true),
       subscribe: changed => {
         listeners.add(changed)
-        const stops = [useP2p.subscribe(changed), app.owner.store.subscribe(changed)]
+        const stops = [
+          useP2p.subscribe(changed),
+          app.owner.store.subscribe(changed),
+          app.owner.viewing.useViewing.subscribe(changed),
+        ]
         return () => {
           listeners.delete(changed)
           stops.forEach(stop => stop())

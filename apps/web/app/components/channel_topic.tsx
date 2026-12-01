@@ -1,15 +1,14 @@
 'use client'
 import { Button, LinkButton } from './controls'
-import { useStoreApi } from '../lib/client/react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Hash, Volume2 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { charCount } from '../lib/rules'
 import { TOPIC_MAX, cleanTopic, topicAnnouncement, topicLine, topicParts } from '../lib/topic'
-import type { Channel } from '../lib/types'
 import { MessageLink } from './markdown_message'
 import { Anchored, CloseButton, fieldCls, FieldError, Masked, useOwnServer } from './ui'
 import { Row, Surface, Stack, Inset } from './layout'
+import { Covered } from './covered'
 
 const topicFieldCls = fieldCls.replace(' border-outline', '').replace(' focus:border-primary', '')
 
@@ -31,19 +30,93 @@ export function TopicText({ topic }: { topic: string }) {
   )
 }
 
-// The channel topic as one line (header) or two lines (voice view); a click shows all of it.
+type TopicChannel = {
+  id: number | string
+  kind: string
+  name: string
+  topic?: string | null
+}
+
+// The same title and description for a hosted channel and an encrypted room channel.
+export function ChannelHeading({
+  channel,
+  fallback = '',
+  own,
+  children,
+}: {
+  channel?: TopicChannel
+  fallback?: string
+  own: boolean
+  children?: ReactNode
+}) {
+  const hiding = useStore(s => s.streamer)
+  const described = !hiding && !!channel?.topic?.trim()
+  const Icon = channel?.kind === 'voice' ? Volume2 : Hash
+  return (
+    <Stack gap="none" rowFrom="md" rowGap="md" place="min-w-0 flex-1">
+      <Row
+        as="span"
+        gap="xs"
+        look={described ? 'font-medium md:max-w-1/2' : 'font-medium'}
+        place="max-w-full min-w-0 shrink-0"
+      >
+        <Icon size={18} className="shrink-0 text-on-surface-variant" />
+        <Covered what="channel" look="truncate">
+          <Masked text={channel?.name ?? fallback} own={own} />
+        </Covered>
+        {children}
+      </Row>
+      {described && channel && (
+        <Row as="span" gap="md" align="stretch" place="min-w-0 md:flex-1">
+          <span aria-hidden className="hidden w-px shrink-0 bg-outline-variant md:block" />
+          <ChannelTopic channel={channel} own={own} />
+        </Row>
+      )}
+    </Stack>
+  )
+}
+
+// One line in the header or two lines in a standalone voice stage. The full topic opens on press.
 export function ChannelTopic({
   channel,
+  own,
   variant = 'header',
 }: {
-  channel: Channel
+  channel: TopicChannel
+  own?: boolean
   variant?: 'header' | 'voice'
+}) {
+  const hiding = useStore(s => s.streamer)
+  const topic = channel.topic ?? ''
+  const line = topicLine(topic)
+  if (hiding || !line) return null
+  return (
+    <TopicPreview
+      key={channel.id}
+      channel={channel}
+      own={own}
+      variant={variant}
+      topic={topic}
+      line={line}
+    />
+  )
+}
+
+function TopicPreview({
+  channel,
+  own,
+  variant,
+  topic,
+  line,
+}: {
+  channel: TopicChannel
+  own?: boolean
+  variant: 'header' | 'voice'
+  topic: string
+  line: string
 }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  const topic = channel.topic ?? ''
-  const line = topicLine(topic)
-  if (!line) return null
   return (
     <>
       <LinkButton
@@ -66,6 +139,7 @@ export function ChannelTopic({
       {open && (
         <TopicWindow
           channel={channel}
+          own={own}
           topic={topic}
           anchor={trigger}
           onClose={() => setOpen(false)}
@@ -77,31 +151,21 @@ export function ChannelTopic({
 
 function TopicWindow({
   channel,
+  own,
   topic,
   anchor,
   onClose,
 }: {
-  channel: Channel
+  channel: TopicChannel
+  own?: boolean
   topic: string
   anchor: React.RefObject<HTMLButtonElement | null>
   onClose: () => void
 }) {
-  const store = useStoreApi()
-  const ownServer = useOwnServer(useStore(s => (s.view?.kind === 'channel' ? s.view.server : null)))
+  const ownerOfView = useOwnServer(
+    useStore(s => (s.view?.kind === 'channel' ? s.view.server : null))
+  )
   const titleId = useId()
-  const closeRef = useRef(onClose)
-  useEffect(() => {
-    closeRef.current = onClose
-  })
-
-  useEffect(() => {
-    const id = channel.id
-    const unsub = store.subscribe(s => {
-      if (s.view?.kind !== 'channel' || s.view.channelId !== id) closeRef.current()
-    })
-    return unsub
-  }, [store, channel.id])
-
   const Icon = channel.kind === 'voice' ? Volume2 : Hash
   return (
     <Anchored anchor={{ el: anchor }} size="text" labelledBy={titleId} onClose={onClose}>
@@ -113,7 +177,7 @@ function TopicWindow({
               id={titleId}
               className="min-w-0 flex-1 truncate text-base font-medium text-on-surface"
             >
-              <Masked text={channel.name} own={ownServer} />
+              <Masked text={channel.name} own={own ?? ownerOfView} />
             </h2>
             {!sheet && <CloseButton onClick={onClose} />}
           </Inset>

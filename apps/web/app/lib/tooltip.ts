@@ -100,7 +100,7 @@ export function listenForTooltips(doc: Document, present: (anchor: HTMLElement |
       })
       change.observe(anchor, {
         attributes: true,
-        attributeFilter: ['data-tooltip', 'data-tip-side'],
+        attributeFilter: ['data-tooltip', 'data-tip-side', 'data-tip-overflow', 'data-tip-id'],
       })
     }
     cancelWait?.()
