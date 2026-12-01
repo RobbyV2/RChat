@@ -28,6 +28,7 @@ import { useChat } from '../lib/place/use_chat'
 import { Surface, Row, Inset } from './layout'
 import { time } from '../lib/platform/time'
 import { Chip, IconButton } from './controls'
+import { Tooltip } from './tooltip'
 import { plays, playsOn } from '../lib/motion/play'
 
 const EMPTY: Reaction[] = []
@@ -72,58 +73,18 @@ const reactionAria = (r: Reaction) =>
     `${r.emoji}, ${r.count} ${r.count === 1 ? 'reaction' : 'reactions'}${r.me ? ', including you' : ''}`
   )
 
-function ReactionTooltip({
-  anchor,
-  id,
-  messageId,
-  r,
-}: {
-  anchor: HTMLElement
-  id: string
-  messageId: number
-  r: Reaction
-}) {
+function ReactionTooltip({ messageId, r }: { messageId: number; r: Reaction }) {
   const streamer = useStore(s => s.streamer)
   const data = useEmojiNow()
   const users = useReactors(messageId, r.emoji, r.count, !streamer)
   const own = useOwnCheck()
   const mask = useMask()
-  const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const code = data ? emojiCode(data, r.emoji) : null
   const names = users ? reactorNames(users, own, mask) : null
 
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const a = anchor.getBoundingClientRect()
-    const w = el.offsetWidth
-    const h = el.offsetHeight
-    const above = a.top - h - 8
-    setPos({
-      top: above >= 8 ? above : a.bottom + 8,
-      left: Math.max(8, Math.min(a.left + a.width / 2 - w / 2, window.innerWidth - w - 8)),
-    })
-  }, [anchor, names?.length, code])
-
-  return createPortal(
-    <Surface
-      ref={plays('tooltip', ref)}
-      id={id}
-      role="tooltip"
-      data-reaction-tooltip
-      aria-label={reactionLabel(r.emoji, code, names, r.count, streamer)}
-      row
-      pad="md"
-      inset="bar"
-      gap="md"
-      tone="plain"
-      radius="md"
-      elevation={2}
-      at={pos ?? { top: -9999, left: -9999 }}
-      look="max-w-64 bg-inverse-surface text-inverse-on-surface"
-      place="pointer-events-none fixed z-top"
-    >
+  return (
+    <Row gap="sm" data-reaction-tooltip>
+      <span className="sr-only">{reactionLabel(r.emoji, code, names, r.count, streamer)}</span>
       <span aria-hidden className="shrink-0 font-emoji text-3xl leading-none">
         {r.emoji}
       </span>
@@ -140,8 +101,7 @@ function ReactionTooltip({
               )
             )}
       </span>
-    </Surface>,
-    document.body
+    </Row>
   )
 }
 
@@ -159,32 +119,16 @@ function ReactionChip({
   onList: (emoji: string) => void
 }) {
   const { toggleReaction: toggle } = useChat()
-  const coarse = useMedia(COARSE_QUERY)
-  const ref = useRef<HTMLButtonElement>(null)
-  const [tip, setTip] = useState(false)
-  const tipId = useId()
   const active = r.me ? canRemove : canReact && canAddEmoji(m, r.emoji)
   return (
-    <>
+    <Tooltip content={<ReactionTooltip messageId={m.id} r={r} />}>
       <Chip
-        ref={plays('reaction.add', ref)}
+        ref={plays('reaction.add')}
         data-reaction={r.emoji}
-        aria-describedby={tip ? tipId : undefined}
-        {...longPress(() => {
-          setTip(false)
-          onList(r.emoji)
-        })}
+        {...longPress(() => onList(r.emoji))}
         onClick={() => {
           if (active) toggle(m, r.emoji)
         }}
-        onPointerEnter={e => {
-          if (e.pointerType === 'mouse') setTip(true)
-        }}
-        onPointerLeave={() => setTip(false)}
-        onFocus={() => {
-          if (!coarse) setTip(true)
-        }}
-        onBlur={() => setTip(false)}
         variant="reaction"
         plain
         on={r.me}
@@ -197,10 +141,7 @@ function ReactionChip({
           {r.count}
         </span>
       </Chip>
-      {tip && ref.current && (
-        <ReactionTooltip anchor={ref.current} id={tipId} messageId={m.id} r={r} />
-      )}
-    </>
+    </Tooltip>
   )
 }
 

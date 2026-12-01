@@ -66,19 +66,21 @@ describe('reaction reducer', () => {
 })
 
 describe('reaction tooltip', () => {
-  test('names up to three reactors, then "and N others"', () => {
+  test('names up to ten reactors, then "and N others"', () => {
     expect(reactorsText(['alice'], 1)).toBe('alice')
     expect(reactorsText(['alice', 'bob'], 2)).toBe('alice and bob')
     expect(reactorsText(['alice', 'bob', 'carol'], 3)).toBe('alice, bob and carol')
-    expect(reactorsText(['alice', 'bob', 'carol', 'dave'], 4)).toBe('alice, bob, carol and 1 other')
+    expect(reactorsText(['alice', 'bob', 'carol', 'dave'], 4)).toBe('alice, bob, carol and dave')
     expect(reactorsText(['alice', 'bob', 'carol'], 6)).toBe('alice, bob, carol and 3 others')
     expect(reactorsText(['alice', 'bob'], 5, 2)).toBe('alice, bob and 3 others')
+    const people = Array.from({ length: 12 }, (_, i) => 'person' + (i + 1))
+    expect(reactorsText(people, 12)).toBe(people.slice(0, 10).join(', ') + ' and 2 others')
     expect(reactorsText([], 2)).toBe('2 people')
   })
 
   test('label with shortcode, and streamer mode hides names', () => {
     expect(reactionLabel('😭', 'sob', ['Alice', 'Bob', 'Carol', 'Dan', 'Eve'], 5, false)).toBe(
-      '😭 :sob: reacted by Alice, Bob, Carol and 2 others'
+      '😭 :sob: reacted by Alice, Bob, Carol, Dan and Eve'
     )
     expect(reactionLabel('😭', 'sob', ['Alice'], 5, true)).toBe('😭 :sob: reacted by 5 people')
     expect(reactionLabel('😭', null, null, 1, false)).toBe('😭 reacted by 1 person')

@@ -3,7 +3,7 @@ import { shortcodeOf, type Emoji, type EmojiPrefs } from './emoji'
 import type { Message, Reaction, ServerDetail, UserRef } from './types'
 
 const REACTIONS_MAX = 20
-const NAMES_SHOWN = 3
+const NAMES_SHOWN = 10
 
 const EMPTY: Reaction[] = []
 
