@@ -69,7 +69,13 @@ function SeatBody({
           title={seat.self ? "You're sharing your screen" : 'Sharing their screen'}
         />
       )}
-      <VoiceStatusIcons status={seat.status} self={seat.self} size={14} variant="row" />
+      <VoiceStatusIcons
+        status={seat.status}
+        self={seat.self}
+        size={14}
+        variant="row"
+        camera={seat.camera}
+      />
     </>
   )
 }

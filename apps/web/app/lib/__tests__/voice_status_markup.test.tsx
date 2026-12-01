@@ -7,13 +7,13 @@ const icons = (status: VoiceStatus, variant: 'row' | 'tile', self = false) =>
   renderToStaticMarkup(<VoiceStatusIcons status={status} self={self} size={14} variant={variant} />)
 
 const named = (html: string) =>
-  [...html.matchAll(/<span role="img" title="([^"]*)" aria-label="([^"]*)"/g)].map(m => [
+  [...html.matchAll(/<span role="img" data-tooltip="([^"]*)" aria-label="([^"]*)"/g)].map(m => [
     m[1],
     m[2],
   ])
 
 describe('voice status icons', () => {
-  test('each icon has a hover title and an accessible name, the mic first', () => {
+  test('each icon has a shared tooltip and an accessible name, the mic first', () => {
     const deaf = icons({ mic: 'self', forced: null, deafened: true }, 'row')
     expect(named(deaf)).toEqual([
       ['Muted', 'Muted'],

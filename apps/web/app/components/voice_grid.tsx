@@ -1,4 +1,5 @@
 'use client'
+import { tooltipText } from '../lib/controls'
 import { Covered } from './covered'
 import { p2pName, roomName, serverName, labelWith } from '../lib/names'
 import { asAccount, shownUser } from '../lib/people'
@@ -286,7 +287,9 @@ export function LiveBadge({
 }) {
   return (
     <Inset
-      title={title}
+      {...tooltipText(title)}
+      role="img"
+      aria-label={title}
       as="span"
       row
       pad={size === 'sm' ? '2xs' : 'xs'}

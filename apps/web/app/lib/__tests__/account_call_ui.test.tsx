@@ -91,7 +91,7 @@ test('the channel sidebar uses the provider’s identity and RTC for a colliding
     b.rtc.isSpeaking = username => username === 'peer'
     b.rtc.peer = () => ({
       muted: true,
-      camOn: false,
+      camOn: true,
       screenOn: true,
       stream: null,
       screen: null,
@@ -105,8 +105,9 @@ test('the channel sidebar uses the provider’s identity and RTC for a colliding
     expect(html).toContain('Owner peer')
     expect(html).not.toContain('Shown peer')
     expect(html).toContain('ring-offset-surface-container-low')
-    expect(html).toContain('title="Sharing their screen"')
-    expect(html).toContain('title="Muted"')
+    expect(html).toContain('data-tooltip="Sharing their screen"')
+    expect(html).toContain('data-tooltip="Camera on"')
+    expect(html).toContain('data-tooltip="Muted"')
   } finally {
     client.shown = previous
   }

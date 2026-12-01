@@ -24,7 +24,8 @@ export interface VoiceSeat {
     | { kind: 'key'; ik: string; name: string; of: readonly MemberView[] }
   speaking: boolean
   status: VoiceStatus
-  // Sharing a screen you can see.
+  // Active camera and screen-share badges for media visible to this account.
+  camera: boolean
   live: boolean
 }
 
@@ -122,6 +123,7 @@ const hosted = (account: AccountSession, server: string): Voice => {
             const silenced = Object.values(muted).some(l => l.includes(username))
             const hushed = Object.values(hushedBy).some(l => l.includes(username))
             const peer = inRoom && !self ? rtc.peer(username) : undefined
+            const media = shownMedia(peer, silenced)
             return {
               key: username,
               self,
@@ -134,8 +136,8 @@ const hosted = (account: AccountSession, server: string): Voice => {
                 roster: audio?.[username] ?? null,
                 forced: hushed ? 'staff' : silenced ? 'timeout' : null,
               }),
-              live:
-                inRoom && (self ? rtc.sharing : shownMedia(rtc.peer(username), silenced).screen),
+              camera: inRoom && (self ? !silenced && rtc.videoTrack !== null : media.cam),
+              live: inRoom && (self ? !silenced && rtc.sharing : media.screen),
             }
           })
           return {
@@ -221,7 +223,8 @@ const peer = (app: P2pApp, room: string): Voice => {
                 roster: { muted: u.muted || silenced, deafened: u.deafened },
                 forced: null,
               }),
-              live: inRoom && (self ? callRtc.sharing : (other?.screenOn ?? false)),
+              camera: inRoom && !u.unseen && (self ? callRtc.videoTrack !== null : !!other?.camOn),
+              live: inRoom && !u.unseen && (self ? callRtc.sharing : !!other?.screenOn),
             }
           })
           return {
