@@ -3,6 +3,7 @@ import { useStore as useStageStore } from 'zustand'
 import { tooltipText } from '../lib/controls'
 import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
 import { CallPlayback } from './voice_playback'
+import { CallCameraPreview } from './camera_preview'
 import { useStageBox, VoicePages } from './voice_pages'
 import dynamic from 'next/dynamic'
 import type { Anchor } from './ui'
@@ -43,9 +44,11 @@ import {
   Volume2,
   VolumeOff,
   Play,
+  Eye,
   EyeOff,
 } from 'lucide-react'
 import type { WatchControl } from '../lib/media_watch'
+import { useDisplay } from '../lib/display_store'
 import { claimApp, type CallClaim, type CallPlace } from '../lib/client/calls'
 import { call as callFeature, type Call, type CallState } from '../lib/place/call'
 import { stage as stageFeature, type Stage as StageOf } from '../lib/place/stage'
@@ -81,9 +84,9 @@ import { UserAvatar } from './user_avatar'
 import { ProfileButton } from './profile_card'
 import { CallDuration, CallType, DirectBadge } from './call_buttons'
 import { COARSE_QUERY, longPress, useMedia } from './context_menu'
-import { Dialog, Masked, useEscape, useOwn } from './ui'
+import { Anchored, Dialog, Masked, useEscape, useOwn } from './ui'
 import { Row, Stack, Surface, Inset } from './layout'
-import { PttStatus, TalkButton } from './voice_input'
+import { CameraViewSettings, PttStatus, TalkButton } from './voice_input'
 import { ownsP2pServer } from '../lib/p2p/server/types'
 import { ChannelTopic } from './channel_topic'
 import { useNow, usePeerTimeoutEnds } from './timeout_dialog'
@@ -225,7 +228,7 @@ interface TileData {
   hasVideo: boolean
   status: VoiceStatus
   speaking: boolean
-  mirror: boolean
+  ownCamera: boolean
   pending: boolean
   tint: string
   screen: boolean
@@ -291,7 +294,10 @@ export function Tile({
   height?: number
   onToggle: () => void
 }) {
-  const { user, stream, hasVideo, status, speaking, mirror, pending, tint, screen } = tile
+  const { user, stream, hasVideo, status, speaking, ownCamera, pending, tint, screen } = tile
+  const hiddenCamera = useDisplay(s => ownCamera && !s.display.showOwnCamera)
+  const mirror = useDisplay(s => ownCamera && s.display.mirrorOwnCamera)
+  const changeDisplay = useDisplay(s => s.change)
   const streamer = useStore(s => s.streamer)
   const box = height ?? (compact ? 72 : 240)
   const avatar = compact ? 32 : Math.round(Math.max(40, Math.min(96, box * 0.3)))
@@ -309,12 +315,16 @@ export function Tile({
   const menuOpen = useGuestMenuOpen(user.username)
   const [volumeAnchor, setVolumeAnchor] = useState<Anchor | null>(null)
   const volumeButton = useRef<HTMLButtonElement>(null)
+  const [cameraAnchor, setCameraAnchor] = useState<Anchor | null>(null)
+  const cameraButton = useRef<HTMLButtonElement>(null)
   const volumeLabel = screen ? 'Stream volume' : 'User volume'
   const watch = tile.watch
   const showAt = playbackPlace
     ? (x: number, y: number) => setVolumeAnchor({ point: { x, y }, from: volumeButton.current })
     : null
-  const contextAction = menu ?? showAt
+  const contextAction = ownCamera
+    ? (x: number, y: number) => setCameraAnchor({ point: { x, y }, from: cameraButton.current })
+    : (menu ?? showAt)
   return (
     <div
       ref={plays('call.tile')}
@@ -337,13 +347,8 @@ export function Tile({
           : ''
       }`}
     >
-      {stream && (
-        <VideoView
-          stream={stream}
-          hidden={!hasVideo}
-          mirror={mirror && !screen}
-          contain={focused || screen}
-        />
+      {stream && !hiddenCamera && (
+        <VideoView stream={stream} hidden={!hasVideo} mirror={mirror} contain={focused || screen} />
       )}
       {screen && (
         <span
@@ -387,6 +392,29 @@ export function Tile({
         tooltip={focused ? 'Back to grid' : 'Focus'}
         pressed={focused}
       />
+      {hiddenCamera &&
+        (compact ? (
+          <IconButton
+            icon={Eye}
+            label="Show my camera to me"
+            tone="overlay"
+            place="relative"
+            onClick={() => changeDisplay({ showOwnCamera: true })}
+          />
+        ) : (
+          <Stack gap="xs" align="center" place="relative pointer-events-none">
+            <span className="text-sm text-on-surface-variant">Camera hidden</span>
+            <Button
+              variant="tonal"
+              size="sm"
+              icon={Eye}
+              place="pointer-events-auto"
+              onClick={() => changeDisplay({ showOwnCamera: true })}
+            >
+              Show my camera
+            </Button>
+          </Stack>
+        ))}
       {watch && !watch.watching && (
         <Button
           data-watch-source
@@ -444,8 +472,20 @@ export function Tile({
           chip
         )
       })()}
-      {(playbackPlace || menu || watch?.watching) && (
+      {(ownCamera || playbackPlace || menu || watch?.watching) && (
         <Row gap="2xs" place="absolute top-1.5 right-1.5">
+          {ownCamera && (
+            <IconButton
+              ref={cameraButton}
+              icon={MoreVertical}
+              label="Camera view options"
+              aria-haspopup="dialog"
+              aria-expanded={cameraAnchor !== null}
+              size={compact ? 'xs' : 'sm'}
+              tone="overlay"
+              onClick={() => setCameraAnchor({ el: cameraButton, side: 'bottom', align: 'end' })}
+            />
+          )}
           {watch?.watching && (
             <IconButton
               icon={EyeOff}
@@ -501,6 +541,22 @@ export function Tile({
           anchor={volumeAnchor}
           onClose={() => setVolumeAnchor(null)}
         />
+      )}
+      {ownCamera && cameraAnchor && (
+        <Anchored
+          anchor={cameraAnchor}
+          label="Camera view options"
+          sheetOn="touch"
+          raised
+          onClose={() => setCameraAnchor(null)}
+        >
+          <Surface pad="md" tone="plain" gap="sm">
+            <CameraViewSettings />
+            <Button variant="tonal" place="self-end" onClick={() => setCameraAnchor(null)}>
+              Done
+            </Button>
+          </Surface>
+        </Anchored>
       )}
     </div>
   )
@@ -1056,7 +1112,7 @@ function Stage({
       hasVideo: share.stream !== null,
       watch: share.watch,
       speaking: false,
-      mirror: false,
+      ownCamera: false,
       screen: true,
       shareId: share.id,
     }
@@ -1073,7 +1129,7 @@ function Stage({
       hasVideo: false,
       status: VOICE_STATUS_ON,
       speaking: false,
-      mirror: false,
+      ownCamera: false,
       pending: true,
       tint: tint(user),
       screen: false,
@@ -1325,6 +1381,7 @@ export function CallBanner() {
       <CallOwner>
         <VoiceAudio />
       </CallOwner>
+      <CallCameraPreview />
       <div
         data-call-banner
         className="call-stack pointer-events-none fixed inset-x-0 top-app z-top flex flex-col items-center overflow-y-auto empty:hidden"

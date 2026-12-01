@@ -8,13 +8,15 @@ import { DEFAULT_VOICE_INPUT } from '../voice_input'
 
 let ids = 0
 
-class FakeTrack {
+class FakeTrack extends EventTarget {
   id = `t${++ids}`
   enabled = true
   contentHint = ''
   stopped = false
   onended: (() => void) | null = null
-  constructor(public kind: 'audio' | 'video') {}
+  constructor(public kind: 'audio' | 'video') {
+    super()
+  }
   stop() {
     this.stopped = true
   }
@@ -371,6 +373,7 @@ function manager(
       return true
     },
   })
+  m.cameraPreview.prompt.subscribe(prompt => prompt?.finish(true))
   managers.set(name, m)
   return m
 }

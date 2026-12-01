@@ -78,7 +78,7 @@ describe('call type on the wire', () => {
       sent.push(m)
       return true
     }
-    Object.assign(rtc, { join: async () => {}, camera: async () => {} })
+    Object.assign(rtc, { join: async () => {}, camera: async (on: boolean) => on })
     Object.assign(p2p, {
       startMedia: async () => {},
       toggleCamera: async () => {},

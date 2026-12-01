@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Mic, Plus, X } from 'lucide-react'
 import type { Cancel } from '../lib/clock'
 import { micGate } from '../lib/mic_gate'
+import { useDisplay } from '../lib/display_store'
 import { desktopInfo, haptic, inShell, time } from '../lib/platform'
 import { desktopVoice, shortcutMouse } from '../lib/platform/voice_shortcuts'
 import { COARSE_QUERY, useMedia } from '../lib/use_media'
@@ -430,7 +431,28 @@ function SystemShortcutSettings({
   )
 }
 
-// Voice and video on this device: how the microphone sends, and the keys of the voice actions.
+export function CameraViewSettings() {
+  const show = useDisplay(s => s.display.showOwnCamera)
+  const mirror = useDisplay(s => s.display.mirrorOwnCamera)
+  const change = useDisplay(s => s.change)
+  return (
+    <>
+      <SettingSwitch
+        label="Show my camera to me"
+        hint="Other participants can still watch when you hide your own view."
+        value={show}
+        onChange={showOwnCamera => change({ showOwnCamera })}
+      />
+      <SettingSwitch
+        label="Mirror my camera"
+        hint="Flip your own view horizontally."
+        value={mirror}
+        onChange={mirrorOwnCamera => change({ mirrorOwnCamera })}
+      />
+    </>
+  )
+}
+
 export function VoiceInputSetting() {
   const input = useVoiceInput()
   const coarse = useMedia(COARSE_QUERY)
@@ -484,6 +506,10 @@ export function VoiceInputSetting() {
           />
         ))}
         <SystemShortcutSettings input={input} save={save} />
+      </SettingNotes>
+      <SettingNotes>
+        <p className={sectionCls}>Camera view</p>
+        <CameraViewSettings />
       </SettingNotes>
     </Stack>
   )

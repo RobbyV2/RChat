@@ -260,6 +260,7 @@ describe('call frames', () => {
 // ----- Calls between two nodes -----
 
 class FakeMedia implements CallMedia {
+  camera = async (on: boolean) => on
   target: RtcTarget | null = null
   synced: string[] = []
   signals: Delivered[] = []

@@ -1,6 +1,7 @@
 // Pure pieces of the WebRTC "perfect negotiation" used by rtc.ts.
 
 import { randomHex } from './bytes'
+import { CameraPreview } from './camera_preview'
 import { validSources, type MediaSources } from './media_watch'
 
 export interface SignalScope {
@@ -108,7 +109,7 @@ export interface MediaSelection {
 // release its tracks, even if permission has returned or another call has started.
 class CaptureChoice {
   private enabled = true
-  private chooser: object | null = null
+  private chooser: AbortController | null = null
 
   get allowed() {
     return this.enabled
@@ -120,22 +121,23 @@ class CaptureChoice {
   }
 
   cancel() {
+    this.chooser?.abort()
     this.chooser = null
   }
 
   async pick<T>(
     open: () => Promise<T | null>,
-    use: (capture: T) => void | Promise<void>,
+    use: (capture: T, signal: AbortSignal) => void | Promise<void>,
     stop: (capture: T) => void
   ) {
     if (!this.allowed || this.chooser) return
-    const request = {}
+    const request = new AbortController()
     this.chooser = request
     try {
       const capture = await open()
       if (capture === null) return
       if (request !== this.chooser) stop(capture)
-      else await use(capture)
+      else await use(capture, request.signal)
     } catch (error) {
       if (request === this.chooser) throw error
     } finally {
@@ -147,6 +149,28 @@ class CaptureChoice {
 export class MediaChoices {
   readonly camera = new CaptureChoice()
   readonly screen = new CaptureChoice()
+  readonly preview = new CameraPreview()
+
+  pickCamera(
+    open: () => Promise<MediaStreamTrack>,
+    use: (track: MediaStreamTrack) => void | Promise<void>
+  ) {
+    return this.camera.pick(
+      open,
+      async (track, signal) => {
+        if (
+          (await this.preview.confirm(track, signal)) &&
+          !signal.aborted &&
+          track.readyState !== 'ended'
+        ) {
+          await use(track)
+        } else {
+          track.stop()
+        }
+      },
+      track => track.stop()
+    )
+  }
 
   set(camera: boolean, screen: boolean): boolean {
     if (camera === this.camera.allowed && screen === this.screen.allowed) return false
@@ -158,6 +182,7 @@ export class MediaChoices {
   cancelPickers() {
     this.camera.cancel()
     this.screen.cancel()
+    this.preview.reset()
   }
 
   // A legacy camera slot carries either a camera or a screen. Both must be allowed to show it.

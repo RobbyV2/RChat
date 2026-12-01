@@ -450,7 +450,7 @@ describe('in messages', () => {
             hasVideo: false,
             status: VOICE_STATUS_ON,
             speaking: false,
-            mirror: false,
+            ownCamera: false,
             pending: false,
             tint: '#000000',
             screen: false,

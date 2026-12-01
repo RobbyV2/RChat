@@ -1771,13 +1771,16 @@ export class P2pManager {
     this.onChange()
   }
 
+  get cameraPreview() {
+    return this.choices.preview
+  }
+
   async toggleCamera() {
     if (!this.local) return
     if (this.camOn) return this.setCamera(null)
-    await this.choices.camera.pick(
+    await this.choices.pickCamera(
       () => captureCamera({ facingMode: 'user' }),
-      cam => this.setCamera(cam),
-      cam => cam.stop()
+      cam => this.setCamera(cam)
     )
   }
 

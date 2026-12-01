@@ -59,6 +59,8 @@ export interface Display {
   gifButton: boolean
   emojiButton: boolean
   sendButton: boolean
+  showOwnCamera: boolean
+  mirrorOwnCamera: boolean
   mutedUnread: boolean
   channelTyping: ChannelTyping
   saturation: number
@@ -75,6 +77,8 @@ export const DISPLAY_DEFAULT: Display = {
   gifButton: false,
   emojiButton: true,
   sendButton: true,
+  showOwnCamera: true,
+  mirrorOwnCamera: true,
   mutedUnread: true,
   channelTyping: 'dots',
   saturation: SATURATION.initial,
@@ -112,6 +116,8 @@ export const parseDisplay = (raw: string | null): Display => {
     gifButton: flag(data.gifButton, DISPLAY_DEFAULT.gifButton),
     emojiButton: flag(data.emojiButton, DISPLAY_DEFAULT.emojiButton),
     sendButton: flag(data.sendButton, DISPLAY_DEFAULT.sendButton),
+    showOwnCamera: flag(data.showOwnCamera, DISPLAY_DEFAULT.showOwnCamera),
+    mirrorOwnCamera: flag(data.mirrorOwnCamera, DISPLAY_DEFAULT.mirrorOwnCamera),
     mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
     channelTyping:
       CHANNEL_TYPING.find(choice => choice.value === data.channelTyping)?.value ??

@@ -341,23 +341,30 @@ export class RtcManager {
     this.onChange()
   }
 
-  async camera(on: boolean) {
+  get cameraPreview() {
+    return this.choices.preview
+  }
+
+  async camera(on: boolean): Promise<boolean> {
     if (!on) {
       this.choices.camera.cancel()
-      return this.setVideo(null)
+      if (this.videoTrack) await this.setVideo(null)
+      return false
     }
-    if (!this.target || this.videoTrack) return
-    await this.choices.camera.pick(
+    if (!this.target) return false
+    if (this.videoTrack) return true
+    await this.choices.pickCamera(
       () => captureCamera(true),
-      track => this.setVideo(track),
-      track => track.stop()
+      track => this.setVideo(track)
     )
+    return this.videoTrack !== null
   }
 
   async share(on: boolean) {
     if (!on) {
       this.choices.screen.cancel()
-      return this.setScreen(null)
+      if (this.screen) await this.setScreen(null)
+      return
     }
     if (!this.target || this.screen) return
     await this.choices.screen.pick(captureScreen, capture => this.setScreen(capture), stopScreen)

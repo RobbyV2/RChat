@@ -181,6 +181,9 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
         'microphone',
         'keybinds',
         'release delay',
+        'camera view',
+        'hide my camera',
+        'mirror my camera',
       ],
     },
     {

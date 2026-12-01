@@ -28,7 +28,7 @@ export interface SeatMedia {
   hasVideo: boolean
   watch?: WatchControl | null
   speaking: boolean
-  mirror: boolean
+  ownCamera: boolean
   // What their own connection says of their mic, where it says anything.
   live: { muted: boolean } | null
 }
@@ -153,7 +153,7 @@ const rtcSeat = (
     hasVideo: watch?.watching ?? false,
     watch,
     speaking: joined && mgr.isSpeaking(who) && !quiet,
-    mirror: false,
+    ownCamera: false,
     live: peer ? { muted: peer.muted } : null,
   }
 }
@@ -162,7 +162,7 @@ const rtcOwn = (mgr: RtcManager, self: string, quiet: boolean): SeatMedia => ({
   stream: mgr.local,
   hasVideo: mgr.videoTrack !== null,
   speaking: mgr.isSpeaking(self) && !quiet,
-  mirror: mgr.videoTrack !== null,
+  ownCamera: mgr.videoTrack !== null,
   live: null,
 })
 
@@ -182,7 +182,7 @@ const p2pOwn = (p2p: P2pManager): SeatMedia => ({
   stream: p2p.camView,
   hasVideo: p2p.camOn,
   speaking: p2p.localSpeaking,
-  mirror: p2p.camOn,
+  ownCamera: p2p.camOn,
   live: null,
 })
 
@@ -355,7 +355,7 @@ const hostedCall = ({ account, dmId }: HostedDm): StageMedia => {
         hasVideo: watch?.watching ?? false,
         watch,
         speaking: joined && p2p.remoteSpeaking,
-        mirror: false,
+        ownCamera: false,
         live: joined ? { muted: p2p.remoteMuted } : null,
       }
     },

@@ -372,7 +372,7 @@ const tileOf = (u: ReturnType<typeof user>, p2p: { own: boolean } | null, screen
   hasVideo: false,
   status: VOICE_STATUS_ON,
   speaking: false,
-  mirror: false,
+  ownCamera: false,
   pending: false,
   tint: '#336699',
   screen,

@@ -1739,7 +1739,10 @@ describe('calls', () => {
 
   test('a call whose camera starts after the session ended never rings', async () => {
     rtc.join = async () => {}
-    rtc.camera = () => media()
+    rtc.camera = async () => {
+      await media()
+      return true
+    }
     await call(() => st().startCall(5, true))
   })
 })

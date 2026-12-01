@@ -7,13 +7,15 @@ const { createFileManager } = createTestMedia()
 
 let ids = 0
 
-class FakeTrack {
+class FakeTrack extends EventTarget {
   id = `t${++ids}`
   enabled = true
   contentHint = ''
   stopped = false
   onended: (() => void) | null = null
-  constructor(public kind: 'audio' | 'video') {}
+  constructor(public kind: 'audio' | 'video') {
+    super()
+  }
   stop() {
     this.stopped = true
   }
@@ -136,6 +138,7 @@ afterEach(() => {
 // A call in progress: all four slots negotiated, in the P2P order.
 function call() {
   const m = createFileManager()
+  m.cameraPreview.prompt.subscribe(prompt => prompt?.finish(true))
   const x = m as unknown as Internals
   x.detector = { ...quiet }
   x.ensurePeer = () => null

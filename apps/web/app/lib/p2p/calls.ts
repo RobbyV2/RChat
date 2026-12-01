@@ -42,6 +42,7 @@ export type CallPlan = Resolved & { ok: true }
 
 export interface CallMedia {
   join(me: string, target: RtcTarget, muted: boolean): Promise<void>
+  camera(on: boolean): Promise<boolean>
   sync(users: string[]): void
   leave(): void
   onSignal(from: string, payload: RtcPayload, scope: { p2pRoom: string }): Promise<void>
@@ -195,7 +196,13 @@ export class Calls {
       this.clear(c, 'lost')
       return
     }
-    if (c.dir === 'out' && c.state === 'ringing' && c.dk === null && !c.rung.has(s)) {
+    if (
+      c.dir === 'out' &&
+      c.state === 'ringing' &&
+      c.timer !== null &&
+      c.dk === null &&
+      !c.rung.has(s)
+    ) {
       c.rung.add(s)
       this.send(s, this.ringFrame(c))
     }
@@ -269,6 +276,10 @@ export class Calls {
     this.changed()
     try {
       await this.deps.media.join(this.deps.me(), { p2pRoom: c.room }, this.deps.muted())
+      if (this.cur === c && video && !(await this.deps.media.camera(true))) {
+        this.end(c, { quiet: true })
+        return false
+      }
     } catch (e) {
       if (this.cur === c) this.end(c, { quiet: true })
       throw e
@@ -352,6 +363,8 @@ export class Calls {
     const c = this.cur
     if (!c) return
     if (c.dir === 'in' && c.state === 'ringing') return this.decline()
+    if (c.dir === 'out' && c.state === 'ringing' && c.timer === null)
+      return this.end(c, { quiet: true })
     this.end(c, {
       op: 'end',
       outcome: c.dir === 'out' ? (c.state === 'active' ? 'ended' : 'missed') : null,

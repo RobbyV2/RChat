@@ -443,12 +443,12 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     const callRtc = peerMedia()?.callRtc
     if (callRtc?.active() && callRtc.muted !== muted) callRtc.setMuted(muted)
     if (sightless() && rtc.active()) {
-      if (rtc.videoTrack) void rtc.camera(false)
-      if (rtc.sharing) void rtc.share(false)
+      void rtc.camera(false)
+      void rtc.share(false)
     }
-    if (forced && callRtc?.active()) {
-      if (callRtc.videoTrack) void callRtc.camera(false)
-      if (callRtc.sharing) void callRtc.share(false)
+    if (callRtc?.active() && (forced || (peerVoice?.active() && !peerVoice.shows()))) {
+      void callRtc.camera(false)
+      void callRtc.share(false)
     }
   }
 
@@ -752,7 +752,10 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
           await rtc.join(me.username, { dmId }, get().selfAudio.muted)
           applyMic()
           if (!claim.current()) return
-          if (video) await rtc.camera(true)
+          if (video && !(await rtc.camera(true))) {
+            if (claim.current()) abandonMedia()
+            return
+          }
         } catch (e) {
           if (captureAborted(claim, e)) return
           if (at === sessionMark()) abandonMedia()
@@ -790,7 +793,13 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
           }
           p2p.setCallIce(plan)
           applyMic()
-          if (video) await p2p.toggleCamera()
+          if (video) {
+            await p2p.toggleCamera()
+            if (!p2p.camOn) {
+              if (claim.current()) abandonMedia()
+              return
+            }
+          }
         } catch (e) {
           if (claim.current() && at === sessionMark()) abandonMedia()
           throw e

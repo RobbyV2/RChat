@@ -70,6 +70,8 @@ describe('the stored record', () => {
       gifButton: true,
       emojiButton: false,
       sendButton: false,
+      showOwnCamera: false,
+      mirrorOwnCamera: false,
       mutedUnread: false,
       channelTyping: 'avatars' as const,
       saturation: 0.4,

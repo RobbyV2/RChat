@@ -221,8 +221,7 @@ export function createCallsPart(
       try {
         const off = video && offHere(dmSwitches(), 'video')
         if (off) throw new Error(off)
-        const started = await c.start(ik, video, choice)
-        if (started && video && state.calls === c && c.view()) await callRtc.camera(true)
+        await c.start(ik, video, choice)
       } catch (e) {
         callFailed(e)
       }
