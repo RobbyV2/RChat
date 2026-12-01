@@ -298,6 +298,18 @@ export interface FilesState {
   peer: boolean
 }
 
+// A text conversion must have its own slot. Picking another file can replace a hosted
+// attachment, but a long paste should never discard the one already in the draft.
+export const canAttachText = ({ add, held, stuck }: FilesState) =>
+  !stuck && add !== null && held.length < (add === 'one' ? 1 : P2P_LIMITS.att)
+
+export function attachDraftText(compose: Compose, text: string): File | null {
+  if (!canAttachText(compose.files.get())) return null
+  const file = new File([text], 'message.txt', { type: 'text/plain' })
+  compose.attach([file])
+  return compose.files.get().held.some(held => held.file === file) ? file : null
+}
+
 const NO_FILES: DraftFile[] = []
 
 // Why nothing can be written to a list, as the bar in the composer's place says it.

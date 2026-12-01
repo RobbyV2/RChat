@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ComposerField, fits } from '../../components/composer_field'
 import { AccountProvider } from '../client/react'
 import { P2pProvider } from '../client/p2p_react'
-import { composer, type ComposerList } from '../place/composer'
+import { attachDraftText, canAttachText, composer, type ComposerList } from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
 import { PlaceProvider } from '../place/react'
 import type { RChatState } from '../store_types'
@@ -425,6 +425,11 @@ placeContract(composer, (kind, world) => {
     const files = main.files.get()
     expect(main.files.get()).toBe(files)
     expect(files.add).toBe(hosted ? 'one' : 'many')
+    expect(canAttachText(files)).toBe(!hosted)
+    if (hosted) {
+      expect(attachDraftText(main, 'the complete paste')).toBeNull()
+      expect(main.files.get().held[0].file).toBe(file)
+    }
     expect(files.peer).toBe(!hosted)
     expect(files.stuck).toBe(false)
     expect(files.held.map(f => f.file.name)).toEqual(['cat.png'])
@@ -466,6 +471,9 @@ placeContract(composer, (kind, world) => {
       settings: { ...settings, asset_uploads: false, p2p_attachments: false },
     })
     expect(main.files.get().add).toBeNull()
+    expect(canAttachText(main.files.get())).toBe(false)
+    expect(attachDraftText(main, 'the complete paste')).toBeNull()
+    expect(main.files.get().held[0].file).toBe(file)
     expect(main.paste([file])).toBe(false)
   })
 

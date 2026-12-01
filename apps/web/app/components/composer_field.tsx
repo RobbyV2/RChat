@@ -16,13 +16,13 @@ import { background } from '../lib/api_errors'
 import { loadEmojiData } from '../lib/emoji'
 import { composing, sendKey } from '../lib/keys'
 import type { ComposerDraft } from '../lib/scheduled'
-import type { Compose } from '../lib/place/composer'
+import { attachDraftText, canAttachText, type Compose } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { charCount, counterFrom } from '../lib/rules'
 import { clock } from '../lib/slowmode'
 import { sedInDraft } from '../lib/sed'
 import { useMedia } from './context_menu'
-import { IconButton } from './controls'
+import { Button, IconButton } from './controls'
 import { SendButton, useSendLater } from './scheduled'
 import { EmojiPicker, SHEET_QUERY } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
@@ -53,6 +53,15 @@ export function useFocusAsks(compose: Compose, field: RefObject<HTMLTextAreaElem
     seen.current = focus
     if (focus > 0) field.current?.focus()
   }, [focus, field])
+}
+
+interface ConvertedText {
+  key: string
+  file: File
+  content: string
+  draft: string
+  start: number
+  end: number
 }
 
 export function ComposerField({
@@ -96,6 +105,12 @@ export function ComposerField({
   const { key, text, max, replying } = useLive(compose.state)
   const cards = useLive(compose.embeds)
   const files = useLive(compose.files)
+  const [converted, setConverted] = useState<ConvertedText | null>(null)
+  const heldText =
+    converted?.key === key && files.held.some(f => f.file === converted.file) ? converted : null
+  useEffect(() => {
+    if (converted && !heldText) setConverted(null)
+  }, [converted, heldText])
   const [builder, setBuilder] = useState<number | 'new' | null>(null)
   const asked = useLive(embedAsks)
   const seenAsk = useRef(asked)
@@ -170,13 +185,70 @@ export function ComposerField({
     })
   }
 
+  const convertText = (content: string, pasted: boolean) => {
+    const field = ownRef.current
+    if (!field || key === null || compose.state.get().key !== key || fits(compose, content, max))
+      return false
+    const draft = compose.getText()
+    const file = attachDraftText(compose, content)
+    if (!file) return false
+    setConverted({
+      key,
+      file,
+      content,
+      draft: pasted ? draft : '',
+      start: pasted ? field.selectionStart : 0,
+      end: pasted ? field.selectionEnd : 0,
+    })
+    if (!pasted) compose.setText('')
+    return true
+  }
+
+  const undoTextFile = () => {
+    const field = ownRef.current
+    if (!field || !heldText || compose.state.get().key !== heldText.key) return
+    const held = compose.files.get().held.find(f => f.file === heldText.file)
+    if (!held) return
+    const draft = compose.getText()
+    // Keep any typing done after conversion. A selection in the original draft still
+    // receives the paste exactly as it would have in the textarea.
+    const unchanged = draft === heldText.draft
+    const start = unchanged ? heldText.start : field.selectionStart
+    const end = unchanged ? heldText.end : start
+    compose.detach(held.id)
+    compose.setText(spliceText(draft, start, end, heldText.content))
+    setConverted(null)
+    const caret = start + heldText.content.length
+    time().frame(() => {
+      if (ownRef.current !== field || compose.state.get().key !== heldText.key) return
+      const active = field.ownerDocument.activeElement
+      if (active && active !== field && active !== field.ownerDocument.body) return
+      field.focus({ preventScroll: true })
+      field.setSelectionRange(caret, caret)
+    })
+  }
+
   const forwardOnly =
     !!forwardButton && !text.trim() && !files.held.length && !(cards.can && cards.held.length)
   const count = charCount(text)
   const tooLong = !fits(compose, text, max)
+  const offerFile = tooLong && canAttachText(files)
   const waiting =
     slowLeft > 0 && !sedInDraft(text, files.held.length > 0, cards.can && cards.held.length > 0)
   const limit = `Messages can be up to ${max} characters`
+  const counter = (count > counterFrom(max) || tooLong) && (
+    <span
+      data-too-long={tooLong ? '' : undefined}
+      title={
+        count > max || !tooLong
+          ? limit
+          : 'This message takes too much space. Use fewer special characters.'
+      }
+      className={`shrink-0 self-center text-xs tabular-nums ${tooLong ? 'font-medium text-error' : 'text-on-surface-variant'}`}
+    >
+      {count > max || !tooLong ? max - count : 'Too long'}
+    </span>
+  )
   return (
     <>
       {pickerOpen && (
@@ -265,24 +337,14 @@ export function ComposerField({
               }
             }}
             onPaste={e => {
-              if (onPaste?.(e)) e.preventDefault()
+              if (onPaste?.(e) || convertText(e.clipboardData.getData('text/plain'), true)) {
+                e.preventDefault()
+              }
             }}
             placeholder={placeholder}
             className={composerTextLook}
           />
-          {(count > counterFrom(max) || tooLong) && (
-            <span
-              data-too-long={tooLong ? '' : undefined}
-              title={
-                count > max || !tooLong
-                  ? limit
-                  : 'This message takes too much space. Use fewer special characters.'
-              }
-              className={`shrink-0 self-center text-xs tabular-nums ${tooLong ? 'font-medium text-error' : 'text-on-surface-variant'}`}
-            >
-              {count > max || !tooLong ? max - count : 'Too long'}
-            </span>
-          )}
+          {!offerFile && counter}
           {cards.can && (
             <EmbedButton
               disabled={cards.held.length >= EMBEDS_MAX}
@@ -311,6 +373,28 @@ export function ComposerField({
             />
           )}
         </Inset>
+        {(offerFile || heldText) && (
+          <Inset pad="sm" inset="bar" gap="sm" row justify="end">
+            {offerFile ? (
+              <>
+                {counter}
+                <Button
+                  onClick={() => convertText(compose.getText(), false)}
+                  title="Attach the draft as message.txt"
+                >
+                  Send as a file
+                </Button>
+              </>
+            ) : (
+              <>
+                <span role="status" className="min-w-0 text-xs text-on-surface-variant">
+                  Too long for a message. Attached as message.txt.
+                </span>
+                <Button onClick={undoTextFile}>Undo</Button>
+              </>
+            )}
+          </Inset>
+        )}
       </ComposerFrame>
     </>
   )
