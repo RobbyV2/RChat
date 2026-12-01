@@ -72,7 +72,8 @@ export function PushBanner({ covered }: { covered: boolean }) {
     account === shown &&
     !device?.dismissed &&
     !device?.enabled &&
-    allowed !== 'unsupported'
+    allowed !== 'unsupported' &&
+    (allowed !== 'denied' || !!error)
   const [config] = useAccountSource(
     signal => (offered ? pushConfig(signal) : known(null)),
     [offered]
@@ -150,12 +151,7 @@ export function PushBanner({ covered }: { covered: boolean }) {
           >
             <Row gap="md" lineGap="2xs" wrap justify="center">
               <ViewActorTag />
-              <span>
-                {error ??
-                  (allowed === 'denied'
-                    ? 'Background notifications are blocked in your browser’s site settings.'
-                    : 'Get notifications for this account when RChat is closed.')}
-              </span>
+              <span>{error ?? 'Get notifications for this account when RChat is closed.'}</span>
               {allowed !== 'denied' && (
                 <LinkButton tone="inherit" underlined disabled={busy} onClick={enable}>
                   Enable notifications
