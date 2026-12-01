@@ -1124,8 +1124,14 @@ export const endpoints = (c: ApiClient) => ({
     c.call(ops.channel_messages, { path: { id }, query: page }),
   sendChannelMessage: (id: number, content: string, opts: SendOpts = {}) =>
     c.call(ops.send_channel_message, { path: { id }, body: { content, ...opts } }),
-  listDms: (cursor: string | null, limit: number, query: DmQuery = DEFAULT_DM_QUERY) =>
+  listDms: (
+    cursor: string | null,
+    limit: number,
+    query: DmQuery = DEFAULT_DM_QUERY,
+    signal?: AbortSignal
+  ) =>
     c.call(ops.list_dms, {
+      signal,
       query: {
         limit,
         sort: query.sort === 'recent' ? undefined : query.sort,
@@ -1133,8 +1139,8 @@ export const endpoints = (c: ApiClient) => ({
         cursor,
       },
     }),
-  dmsById: (ids: number[]) =>
-    c.call(ops.list_dms, { query: { ids: ids.join(',') } }).then(p => p.items),
+  dmsById: (ids: number[], signal?: AbortSignal) =>
+    c.call(ops.list_dms, { query: { ids: ids.join(',') }, signal }).then(p => p.items),
   openDm: (username: string) => c.call(ops.open_dm, { body: { username } }),
   closeDm: (id: number) => c.call(ops.close_dm, { path: { id } }),
   setDmSeal: (id: number, on: boolean) => c.call(ops.put_dm_seal, { path: { id }, body: { on } }),

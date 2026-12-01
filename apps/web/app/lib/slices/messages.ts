@@ -356,7 +356,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       set(s => ({ dms, dmsMore, dmsEdge: edgeTo(s.dmsEdge, items.at(-1)) }))
       pinSelf()
     },
-    fetchPage: (cursor, limit) => api.listDms(cursor, limit, dmAsked),
+    fetchPage: (cursor, limit) => api.listDms(cursor, limit, dmAsked, sessionMark()),
     keyOf: dmKey,
     page: PAGE,
   })
@@ -1784,7 +1784,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         const batch = missing.slice(i, i + LIST_MAX)
         const found = await settled(
           () => dmGen,
-          () => api.dmsById(batch)
+          () => api.dmsById(batch, at)
         )
         if (at !== sessionMark()) return
         for (const d of found) {

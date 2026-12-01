@@ -31,12 +31,14 @@ export const routeEvent = (ev: WsEvent, tables: readonly Handlers[]): boolean =>
 export class Ended extends Error {}
 
 // Each session (an account or a guest) has its own mark, and ending it starts a new one. An
-// answer that comes back after its session ended sees another mark and is dropped.
+// answer that comes back later sees another mark. Passing the mark to a request also stops its retries.
 export function sessionLifetime() {
-  let session = {}
-  const sessionMark = () => session
+  let session = new AbortController()
+  const sessionMark = () => session.signal
   const endSession = () => {
-    session = {}
+    const previous = session
+    session = new AbortController()
+    previous.abort()
   }
 
   // Waits for `p`, but throws `Ended` instead when the session ended meanwhile.

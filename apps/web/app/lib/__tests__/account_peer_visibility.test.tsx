@@ -10,7 +10,7 @@ import { AccountProvider } from '../client/react'
 import { p2pKey } from '../p2p/app/store'
 import type { TypingMsg } from '../typing'
 import type { WsEvent } from '../types'
-import { me, msg, user } from './fixtures'
+import { dmWith, me, msg, user } from './fixtures'
 import { testAccount, testSession } from './test_account'
 
 test('disabled P2P Settings can remove saved slots only for the live signed-in owner', async () => {
@@ -96,7 +96,11 @@ test('only the selected peer identity covers its account’s incoming DM and typ
   })
   try {
     for (const account of [owner, other]) {
-      account.store.setState({ view: { kind: 'dm', dmId: 4 }, atBottom: { d4: true } })
+      account.store.setState({
+        view: { kind: 'dm', dmId: 4 },
+        dms: [dmWith(4, user('alice'))],
+        atBottom: { d4: true },
+      })
       account.identities.setAccount('sam')
       account.store.getState().applyWsEvent(event(10))
       expect(account.store.getState().reads.d4.lastRead).toBe(10)

@@ -1,4 +1,5 @@
-import { testClock, type ManualTime } from './helpers/test_clock'
+import { testAccount } from './test_account'
+import { flush, testClock, type ManualTime } from './helpers/test_clock'
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { ListFilter, X } from 'lucide-react'
 import { ctxFor, paletteCtx } from '../actions/ctx'
@@ -447,4 +448,32 @@ describe('dm list commands', () => {
     })
     expect(menu().map(i => i.label)).not.toContain('Clear filters')
   })
+})
+
+test('ending an account cancels retries for both DM lists and individual summaries', async () => {
+  const old = testAccount('alice')
+  old.store.setState({ dmsMore: true })
+  const paths: string[] = []
+  let online = false
+  globalThis.fetch = (async input => {
+    paths.push(new URL(String(input)).search)
+    if (!online) throw new TypeError('offline')
+    return Response.json([dm(4, 'elise')])
+  }) as typeof fetch
+  const pending = Promise.allSettled([
+    old.store.getState().ensureDms([4]),
+    old.store.getState().loadMoreDms(),
+  ])
+  await flush()
+  expect(paths.toSorted()).toEqual(['?ids=4', '?limit=50'])
+  old.store.dispose()
+  online = true
+  await clock.advance(1500)
+  await pending
+  expect(paths.toSorted()).toEqual(['?ids=4', '?limit=50'])
+
+  const next = testAccount('bob')
+  await next.store.getState().ensureDms([4])
+  expect(paths).toHaveLength(3)
+  expect(next.store.getState().dms.map(d => d.id)).toEqual([4])
 })
