@@ -1154,7 +1154,6 @@ export class Dms {
   private async settlePolls(room: string, targets: string[]) {
     if (!targets.length) return
     const tx = this.db.transaction(['rooms', 'events', 'meta'], 'readwrite')
-    let wanted: string[] = []
     tx.done.catch(() => {})
     const events = tx.objectStore('events')
     const rooms = tx.objectStore('rooms')
@@ -1166,7 +1165,7 @@ export class Dms {
       await tx.done
       return
     }
-    wanted = current.pollWanted ?? []
+    let wanted = current.pollWanted ?? []
     const headers: EventRecord[] = []
     let saved = 0
     let updated = false
