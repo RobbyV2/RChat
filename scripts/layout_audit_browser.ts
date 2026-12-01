@@ -480,8 +480,9 @@ const SCENES: Record<string, Scene> = {
       return 'skip'
     }
     await nav.waitFor({ timeout: 3000 })
-    const tab = (name: string) => nav.getByRole('tab', { name, exact: true })
-    const selected = (name: string) => nav.getByRole('tab', { name, selected: true }).waitFor()
+    const tab = (name: string, selected?: boolean) =>
+      nav.getByRole('tab', { name: new RegExp(`\\b${name}$`), selected })
+    const selected = (name: string) => tab(name, true).waitFor()
     const editor = page.locator('[data-composer]:visible').first()
     const device = await page.context().newCDPSession(page)
     try {
