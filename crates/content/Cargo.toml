@@ -17,8 +17,12 @@ utoipa = { version = "6", optional = true }
 emojis = "0.9.1"
 url = "2"
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+zerotrie = "0.2.5"
+
 [build-dependencies]
 emojis = "0.9.1"
+zerotrie = { version = "0.2.5", features = ["alloc"] }
 regex-syntax = { version = "0.8", default-features = false, features = [
   "std",
   "unicode-gencat",

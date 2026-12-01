@@ -228,7 +228,7 @@ pub fn option_emoji(emoji: Option<&str>) -> Result<Option<String>, Invalid> {
     match emoji.map(str::trim).filter(|s| !s.is_empty()) {
         None => Ok(None),
         Some(s) => crate::emoji::canonical(s)
-            .map(|e| Some(e.to_owned()))
+            .map(Some)
             .ok_or_else(|| invalid("Not an emoji", "emoji")),
     }
 }

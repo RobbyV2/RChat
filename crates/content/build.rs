@@ -46,8 +46,9 @@ fn emoji_spellings(dir: &std::path::Path) -> std::io::Result<()> {
             full.extend(tones.map(emojis::Emoji::as_str));
         }
     }
-    let mut aliases = BTreeMap::new();
-    for (index, &emoji) in full.iter().enumerate() {
+    let mut spellings = BTreeMap::new();
+    for emoji in full {
+        spellings.insert(emoji.as_bytes().to_vec(), 0);
         let mut forms = vec![String::new()];
         for c in emoji.chars() {
             if c == '\u{fe0f}' {
@@ -64,20 +65,31 @@ fn emoji_spellings(dir: &std::path::Path) -> std::io::Result<()> {
         }
         for form in forms {
             if form != emoji && emojis::get(&form).is_some_and(|e| e.as_str() == emoji) {
-                aliases.insert(form, u16::try_from(index).expect("emoji index"));
+                let selectors = missing_selectors(&form, emoji);
+                spellings.insert(form.into_bytes(), selectors as usize);
             }
         }
     }
-    let mut file = BufWriter::new(File::create(dir.join("emoji_spellings.rs"))?);
-    writeln!(
-        file,
-        "const FULL: &[&str] = &{:?};",
-        full.into_iter().collect::<Vec<_>>()
-    )?;
-    writeln!(
-        file,
-        "const SHORT: &[(&str,u16)] = &{:?};",
-        aliases.into_iter().collect::<Vec<_>>()
-    )?;
-    file.flush()
+    let trie =
+        zerotrie::ZeroTriePerfectHash::try_from(&spellings).expect("emoji spellings fit the trie");
+    std::fs::write(dir.join("emoji_spellings.trie"), trie.as_bytes())
+}
+
+// Each set bit adds a variation selector after that character of the accepted spelling.
+fn missing_selectors(short: &str, full: &str) -> u32 {
+    let mut input = short.chars().peekable();
+    let mut count = 0u32;
+    let mut mask = 0;
+    for c in full.chars() {
+        if input.next_if_eq(&c).is_some() {
+            count += 1;
+        } else {
+            assert_eq!(c, '\u{fe0f}');
+            mask |= 1u32
+                .checked_shl(count - 1)
+                .expect("emoji selector position");
+        }
+    }
+    assert!(input.next().is_none());
+    mask
 }
