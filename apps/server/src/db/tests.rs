@@ -10663,6 +10663,7 @@ async fn announcement_settings_default_to_manual_and_survive_reopening() {
             "ALTER TABLE channels DROP COLUMN announce",
             "ALTER TABLE channels DROP COLUMN auto_publish",
             "DROP INDEX idx_published_channel",
+            "DROP INDEX idx_published_server",
             "UPDATE settings SET value='94' WHERE key='schema_version'",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&db).await.expect("old schema");
