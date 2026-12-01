@@ -360,6 +360,16 @@ class SnapFacts implements Facts {
   get colors() {
     return this.V.colorsOf()
   }
+  get intake() {
+    return this.one('intake', () =>
+      lazyMap(
+        ch => this.V.intakeOf(ch) !== undefined,
+        ch => this.V.intakeOf(ch),
+        () => this.full().intake as ReadonlyMap<string, AclContent>
+      )
+    )
+  }
+
   get channelFeatures() {
     return this.one('channelFeatures', () =>
       lazyMap(

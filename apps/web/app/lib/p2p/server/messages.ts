@@ -1,3 +1,4 @@
+import { channelTakes, memberPostsRefusal } from '../../channel_follows'
 import { offPart, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
 import { isOff, offText } from '../../features/switches'
@@ -121,6 +122,9 @@ export function content(cx: ServerCtx, room: string, t: string, c: Record<string
     return cx.emit(room, t, () => c, { L: 'c' })
   return cx.locked(room, async () => {
     const sum = cx.sumOf(room)
+    const intake = sum.intake?.[ch]
+    if (t === 'msg' && intake && !channelTakes(intake.members !== false, true, true, 'member'))
+      throw memberPostsRefusal()
     if (t === 'msg' && textOnlyChannel(sum.rules, sum.channels[ch]) && richMessage(c))
       throw new ServerError('This channel only accepts text.')
     const switches = switchesIn(cx, room, ch)

@@ -1,3 +1,4 @@
+import { channelTakes } from '../../channel_follows'
 import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
 import { previewHidden, removedCardKey } from '../content'
 import type { ProofHeader } from './admit'
@@ -54,6 +55,7 @@ export type Hidden =
   | { why: 'wipe'; by: string }
   | { why: 'redacted'; by: string }
   | { why: 'slow' }
+  | { why: 'intake' }
   | { why: 'off'; key: string }
 
 // An evidence pair against one device, across both layers (E1, E2, E3), with the fork point
@@ -391,6 +393,11 @@ export class ContentView {
     if (!h) {
       const wipe = this.wipedBy(m.a, m.ts)
       if (wipe !== null) h = { why: 'wipe', by: ix.ids[wipe] }
+    }
+    if (!h && m.t === 'msg' && this.ix.intakeEv.has(chOf(m))) {
+      const intake = this.stateOf(m).facts.intake.get(chOf(m))
+      if (intake && !channelTakes(intake.members !== false, true, true, 'member'))
+        h = { why: 'intake' }
     }
     this.baseMemo.set(m.id, h)
     return h

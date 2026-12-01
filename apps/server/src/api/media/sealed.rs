@@ -70,7 +70,7 @@ pub(crate) async fn place_key(db: &Db, place: Place) -> Result<Option<MediaKey>,
     let sqlite = is_sqlite(db);
     let mut conn = db.acquire().await?;
     let floors = match place {
-        Place::Channel(id) => channel_place(&mut conn, sqlite, id).await?.1,
+        Place::Channel(id) => channel_place(&mut conn, sqlite, id).await?.2,
         Place::Dm(id) => dm_place(&mut conn, sqlite, id).await?,
     };
     match floors.floor() {

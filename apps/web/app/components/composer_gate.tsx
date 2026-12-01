@@ -15,6 +15,7 @@ import { errorText, useStore } from '../lib/store'
 import { Button, LinkButton } from './controls'
 import { useFocusAsks } from './composer_field'
 import { ClosedComposer } from './composer_frame'
+import { MEMBER_POSTS_OFF } from '../lib/channel_follows'
 import { Dock, Row, Stack } from './layout'
 import { Name } from './name'
 import { ElsewhereNotice, MovingBanner } from './p2p/p2p_home'
@@ -162,6 +163,15 @@ function Bar({ gate, compose, list }: GateProps & { gate: Gate }) {
       return <GuestField compose={compose} list={list} />
     case 'guest':
       return <GuestNote posting={gate.posting} />
+    case 'memberPostsOff':
+      return (
+        <ClosedComposer>
+          <Row gap="sm" wrap>
+            <span>{MEMBER_POSTS_OFF}.</span>
+            {gate.change && <Button onClick={gate.change}>Change</Button>}
+          </Row>
+        </ClosedComposer>
+      )
     case 'noSend':
       return locked(NO_SEND)
     case 'noThreads':

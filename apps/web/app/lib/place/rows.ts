@@ -121,9 +121,13 @@ export function replyAccess(
   canWrite: boolean,
   dm = false
 ) {
+  const posts =
+    server === null ||
+    s.servers[server]?.channels.find(c => c.id === channelId)?.member_posts !== false
   const guestWrites = guestPostingStatus(s, server, channelId) === 'ready'
   return {
-    quote: canWrite || guestWrites,
+    posts,
+    quote: posts && (canWrite || guestWrites),
     thread: dm ? signedIn(s) : channelId !== null && (signedIn(s) || guestWrites),
   }
 }
@@ -193,8 +197,8 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
       !thread &&
       canQuote(m) &&
       access.thread &&
-      (m.reply_count > 0 || (w.features.thread && (!member || can.threads)))
-        ? w.features.thread
+      (m.reply_count > 0 || (access.posts && w.features.thread && (!member || can.threads)))
+        ? w.features.thread && access.posts
           ? 'Reply in thread'
           : 'View thread'
         : null,
@@ -344,10 +348,15 @@ const hosted = (account: AccountSession): Rows =>
 // What a gate leaves the reader to do with rows: everything, a timeout and an unstarted thread
 // aside.
 const actsUnder = ({ first, then }: GateState) =>
-  first === null && (then === null || then.kind === 'noThreads' || then.kind === 'threadsOff')
+  first === null &&
+  (then === null ||
+    then.kind === 'noThreads' ||
+    then.kind === 'threadsOff' ||
+    then.kind === 'memberPostsOff')
 
 // Where a P2P message is listed, and what the reader holds there.
 export interface PeerWhere {
+  memberPosts?: boolean
   me: string | null
   // Whether the reader may act on the list's rows at all, a timeout aside.
   acts: boolean
@@ -399,9 +408,11 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     ...(p.embedsHidden
       ? { canRestorePreviews: write && mine && !p.unavailable && !p.removed }
       : {}),
-    canReply: w.features.reply && can.reply,
+    canReply: w.memberPosts !== false && w.features.reply && can.reply,
     canForward: w.features.forward && can.forward,
-    thread: w.thread ? null : threadAct(p, write && held.threads && w.features.thread),
+    thread: w.thread
+      ? null
+      : threadAct(p, w.memberPosts !== false && write && held.threads && w.features.thread),
     chip: !w.thread && !p.archived,
     canDelete: act && !at.root && (mine || (w.room && held.manage && !at.timedOut)),
     canTrim: act && (mine || (held.manage && !at.timedOut && w.mayModerate?.(p.sender) === true)),
@@ -416,7 +427,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
     canFetch: w.acts && (w.thread || !p.archived),
     sent: mine ? (p.failed ? 'failed' : p.pending ? 'pending' : 'delivered') : undefined,
     sentTip: w.sentTip,
-    canRetry: w.acts && !at.timedOut,
+    canRetry: w.memberPosts !== false && w.acts && !at.timedOut,
     canDrop: w.acts,
     lateAt: p.late ? p.sentTs : undefined,
     hidden: p.removed ? 'removed' : p.slowHidden ? 'slow' : undefined,
@@ -496,6 +507,7 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
           const owner = me !== null && owners?.includes(me) === true
           const below = new Set(members?.filter(member => member.below).map(member => member.ik))
           const facts: PeerWhere = {
+            memberPosts: gated?.then?.kind !== 'memberPostsOff',
             me,
             mayModerate: author => owner || below.has(author),
             acts,

@@ -24,7 +24,10 @@ import {
 } from '../names'
 import { displayName } from '../p2p/contacts'
 import { TRANSFERRED_TEXT } from '../p2p/flows'
-import { channelCan, messageServer, userRefFor } from '../selectors'
+import { channelCan, messageServer, myPerms, userRefFor } from '../selectors'
+import { hasPerm, Perm } from '../types'
+import { viewCan } from '../p2p/roles'
+import { P } from '../p2p/state'
 import type { RichEmbed, UserRef } from '../types'
 import { viewKey } from '../view'
 import { textOnlyDestination } from '../channel_content'
@@ -296,6 +299,7 @@ export type Gate =
   | { kind: 'guestWrite' }
   | { kind: 'guest'; posting: 'off' | 'checking' | 'paused' | 'unavailable' }
   | { kind: 'noSend' }
+  | { kind: 'memberPostsOff'; change: (() => void) | null }
   | { kind: 'noThreads' }
   | { kind: 'threadsOff'; line: string }
   // The identity is in use on another device, or this one only reads.
@@ -560,6 +564,11 @@ const hosted = (account: AccountSession): Composer => {
             server === null ? null : guestPostingStatus(s, server, channel),
             channel !== null && keyOf(initial) !== null,
             mine?.timed_out_until,
+            server !== null &&
+            s.servers[server]?.channels.find(c => c.id === channel)?.member_posts === false
+              ? channel
+              : null,
+            server !== null && !s.guest && hasPerm(myPerms(s, server), Perm.ManageChannels),
             can === null || can.send,
             can === null || can.threads,
             list === 'thread' && root
@@ -583,6 +592,8 @@ const hosted = (account: AccountSession): Composer => {
           posting,
           writable,
           until,
+          closedChannel,
+          canChange,
           send,
           threads,
           threadLine,
@@ -599,6 +610,18 @@ const hosted = (account: AccountSession): Composer => {
             }
           if (server !== null && name !== null && !guest && !member)
             return { ...OPEN, first: { kind: 'join', server, name } }
+          const intake: Gate | null =
+            closedChannel === null || server === null
+              ? null
+              : {
+                  kind: 'memberPostsOff',
+                  change: canChange
+                    ? () =>
+                        store
+                          .getState()
+                          .openDialog({ kind: 'channel_features', server, channel: closedChannel })
+                    : null,
+                }
           if (threadLine !== null && (!guest || posting === 'ready'))
             return { ...OPEN, then: { kind: 'threadsOff', line: threadLine } }
           if (guest) {
@@ -606,7 +629,7 @@ const hosted = (account: AccountSession): Composer => {
             const first: Gate =
               kind === 'ready'
                 ? writable
-                  ? { kind: 'guestWrite' }
+                  ? (intake ?? { kind: 'guestWrite' })
                   : { kind: 'guest', posting: 'unavailable' }
                 : { kind: 'guest', posting: kind }
             return { ...OPEN, first }
@@ -615,7 +638,11 @@ const hosted = (account: AccountSession): Composer => {
           return {
             first: null,
             until: until === undefined || until === null ? null : until * 1000,
-            then: !send ? { kind: 'noSend' } : unstarted && !threads ? { kind: 'noThreads' } : null,
+            then: !send
+              ? { kind: 'noSend' }
+              : unstarted && !threads
+                ? { kind: 'noThreads' }
+                : intake,
           }
         }
       )
@@ -1138,7 +1165,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             s.movedAt,
             s.movingAt !== null,
             v,
-            v && ch ? v.channels.find(c => c.id === ch)?.send : undefined,
+            v && ch ? v.channels.find(c => c.id === ch) : undefined,
             t !== null && !t.loading && !t.head?.replies && !t.messages?.length,
             mask === null || canOf(mask).threads,
             t
@@ -1157,7 +1184,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           movedAt,
           moving,
           v,
-          send,
+          channel,
           unstarted,
           threads,
           threadLine,
@@ -1218,7 +1245,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             first: null,
             until: v.timedOutUntil ?? null,
             then:
-              send === false
+              channel?.send === false
                 ? { kind: 'noSend' }
                 : v.full
                   ? { kind: 'full', line: 'This server reached its storage limit on this device.' }
@@ -1226,7 +1253,19 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
                     ? { kind: 'threadsOff', line: threadLine }
                     : unstarted && !threads
                       ? { kind: 'noThreads' }
-                      : null,
+                      : channel?.memberPosts === false
+                        ? {
+                            kind: 'memberPostsOff',
+                            change: viewCan(v, P.ManageChannels)
+                              ? () =>
+                                  app.p2p.openDialog({
+                                    kind: 'channel_features',
+                                    room,
+                                    ch: channel.id,
+                                  })
+                              : null,
+                          }
+                        : null,
           }
         }
       )

@@ -985,6 +985,13 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&WEBHOOK_ALLOW_HTTP.setting, "false"),
     ],
     &[
+        n("# Channel following"),
+        n(
+            "# Admin page limit on sources one text channel can follow, from 0 to 10000. Zero sets no site limit.",
+        ),
+        shown(&FOLLOWS_PER_CHANNEL.setting, "50"),
+    ],
+    &[
         n("# Voice"),
         n("# Seconds until a voice room or call with one person ends, 5 to 86400."),
         shown(&VOICE_IDLE_SECS.setting, "60"),

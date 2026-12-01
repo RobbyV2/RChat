@@ -38,6 +38,7 @@ describe('instance limits', () => {
       upload_bytes: 25 * MIB,
       avatar_upload_bytes: 8 * MIB,
       voice_room_max: 25,
+      follows_per_channel: 50,
       reconnect_base_ms: 1000,
       reconnect_cap_ms: 30000,
       reconnect_floor_ms: 250,

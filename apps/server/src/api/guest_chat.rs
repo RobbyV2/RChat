@@ -304,7 +304,14 @@ impl Stored<'_> {
         let replies_on = feature_on(rchat_settings::features::REPLIES.key);
         let embed = overwrite_sql(held::EMBED, None);
         let scope = Scope::Channel(self.channel);
-        let writer = crate::api::seal::writer_of(db, tx, scope).await?;
+        let (_, writer) = super::messages::place_writer(
+            db,
+            tx,
+            scope,
+            rchat_content::follows::Writer::Guest,
+            false,
+        )
+        .await?;
         let parts = Parts::text(self.content);
         let stored = crate::api::seal::columns(writer.as_ref(), &parts);
         let reserved =

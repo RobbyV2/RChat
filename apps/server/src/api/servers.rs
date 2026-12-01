@@ -316,6 +316,12 @@ pub struct ChannelPatch {
     sensitive: Option<bool>,
     /// Disable new attachments, previews, rich embeds and polls in a text channel.
     text_only: Option<bool>,
+    /// Allow members, guests and chat widgets to post in this text channel.
+    member_posts: Option<bool>,
+    /// Maximum channels followed here. Null restores the site limit.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    follows_max: Option<Option<i64>>,
     /// Channel topic, plain text where links show as links. At most 1024 characters (code
     /// points) after cleanup: trimmed, control characters other than newlines dropped, runs of
     /// 3 or more newlines cut to 2. Checked by the profanity filter (`channel_topics` target).
@@ -1298,6 +1304,8 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
         kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
         slowmode_seconds: r.try_get(3)?,
         user_limit: r.try_get(12)?,
+        member_posts: r.try_get::<i64, _>(13)? != 0,
+        follows_max: r.try_get(14)?,
         restrict_view,
         restrict_send,
         topic: r.try_get(6)?,
@@ -1351,7 +1359,7 @@ async fn server_detail(
         joins_paused,
     } = access.lite().clone();
     let rows = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit FROM channels WHERE server = $1 ORDER BY position, id",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max FROM channels WHERE server = $1 ORDER BY position, id",
     )
     .bind(&name)
     .fetch_all(db)
@@ -4617,6 +4625,8 @@ pub(crate) async fn create_channel(
         kind,
         slowmode_seconds: 0,
         user_limit: req.user_limit,
+        member_posts: true,
+        follows_max: None,
         sensitive: false,
         text_only: req.text_only,
         restrict_view: req.restrict_view,
@@ -4647,7 +4657,10 @@ pub(crate) async fn create_channel(
 /// Update a channel
 ///
 /// Updates the supplied channel fields. Text and voice channels can both have a topic.
-/// Text channels accept slow mode from 0 to 21600 seconds. Voice channels accept a
+/// A text channel can close to new member and guest posts with `member_posts`. Incoming
+/// webhooks have their own channel switch. Existing messages remain editable under the usual
+/// permissions. An optional `follows_max` limits its followed channels. Null uses the site
+/// default. Text channels accept slow mode from 0 to 21600 seconds. Voice channels accept a
 /// `user_limit` from 0 (off) to the site's voice room size, up to 10000. Lowering the limit
 /// keeps current occupants in voice. Move members in the destination bypasses its channel
 /// limit while the site room size applies to every new occupant. With
@@ -4665,7 +4678,7 @@ pub(crate) async fn create_channel(
     request_body = ChannelPatch,
     responses(
         (status = 200, description = "The updated channel", body = Channel),
-        (status = 400, description = "User limit out of range or set on a text channel, slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
+        (status = 400, description = "Posting settings on a voice channel, follow limit outside the site range, user limit out of range or set on a text channel, slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage channels permission", body = ApiErrorBody),
         (status = 404, description = "`Not found`: no such channel, a channel you cannot see, or one in a password-protected server you have no access to (identical responses)", body = ApiErrorBody),
@@ -4688,6 +4701,8 @@ pub(crate) async fn update_channel(
         restrict_send,
         sensitive,
         text_only,
+        member_posts,
+        follows_max,
         topic,
     } = req;
     let channel = resolve_channel(&state.db, id, Some(&user), &Proof::none()).await?;
@@ -4722,6 +4737,32 @@ pub(crate) async fn update_channel(
             "Text only applies to text channels",
             "text_only",
         ));
+    }
+    if kind == ChannelKind::Voice && (member_posts.is_some() || follows_max.is_some()) {
+        return Err(ApiError::invalid(
+            "Only text channels have posting settings",
+            if member_posts.is_some() {
+                "member_posts"
+            } else {
+                "follows_max"
+            },
+        ));
+    }
+    if let Some(Some(limit)) = follows_max {
+        let site = Settings::cached(&state.db).await.follows_per_channel;
+        if limit < 0 {
+            return Err(ApiError::invalid(
+                "The channel follow limit must be zero or greater",
+                "follows_max",
+            ));
+        }
+        if site > 0 && limit > site {
+            return Err(ApiError::limit(
+                StatusCode::BAD_REQUEST,
+                "The follow limit exceeds the site's setting",
+                &rchat_settings::items::FOLLOWS_PER_CHANNEL,
+            ));
+        }
     }
     if kind == ChannelKind::Voice && restrict_send == Some(true) {
         return Err(ApiError::invalid(
@@ -4760,7 +4801,7 @@ pub(crate) async fn update_channel(
     let actor = manage.actor().clone();
     let mut tx = state.db.begin().await?;
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit FROM channels c WHERE c.id = $1",
+        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit, c.member_posts, c.follows_max FROM channels c WHERE c.id = $1",
         private_sql()
     )))
         .bind(id)
@@ -4774,6 +4815,8 @@ pub(crate) async fn update_channel(
     let was_text_only = old.try_get::<i64, _>(7)? != 0;
     let was_sensitive = old.try_get::<i64, _>(6)? != 0;
     let was_limit = old.try_get::<i64, _>(8)?;
+    let was_member_posts = old.try_get::<i64, _>(9)? != 0;
+    let was_follows_max: Option<i64> = old.try_get(10)?;
     if let Some(channel_name) = &channel_name {
         let taken =
             sqlx::query("SELECT 1 FROM channels WHERE server = $1 AND name = $2 AND id != $3")
@@ -4800,7 +4843,11 @@ pub(crate) async fn update_channel(
     if let Some(limit) = user_limit {
         channels::set_user_limit(&mut tx, &manage, &channel, limit).await?;
     }
+    if let Some(limit) = follows_max {
+        channels::set_follows_max(&mut tx, &manage, &channel, limit).await?;
+    }
     for (flag, value) in [
+        (channels::Flag::MemberPosts, member_posts),
         (channels::Flag::Sensitive, sensitive),
         (channels::Flag::TextOnly, text_only),
         (channels::Flag::RestrictView, restrict_view),
@@ -4812,6 +4859,16 @@ pub(crate) async fn update_channel(
     }
     let changes = Details::new()
         .change("user_limit", was_limit, user_limit.unwrap_or(was_limit))
+        .change(
+            "member_posts",
+            was_member_posts,
+            member_posts.unwrap_or(was_member_posts),
+        )
+        .change(
+            "follows_max",
+            was_follows_max,
+            follows_max.unwrap_or(was_follows_max),
+        )
         .change(
             "text_only",
             was_text_only,
@@ -4862,7 +4919,7 @@ pub(crate) async fn update_channel(
     }
     tx.commit().await?;
     let row = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit FROM channels WHERE id = $1",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max FROM channels WHERE id = $1",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -15240,6 +15297,122 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn channel_posting_settings_bind_the_gate_and_the_writer() {
+        use rchat_content::follows::Writer;
+        for (state, temp) in crate::api::test_util::each_db("channel_posting").await {
+            club_with(&state, &["pat", "bob"]).await;
+            let db = &state.db;
+            give_role(db, "club", "pat", Perm::ManageChannels as i64).await;
+            let id =
+                sqlx::query_scalar("SELECT id FROM channels WHERE server='club' AND kind='text'")
+                    .fetch_one(db)
+                    .await
+                    .expect("channel");
+            let update = |who, patch| {
+                update_channel(
+                    State(state.clone()),
+                    Authed(mem_user(who, false)),
+                    Path(id),
+                    Json(patch),
+                )
+            };
+            let change = || ChannelPatch {
+                member_posts: Some(false),
+                follows_max: Some(Some(3)),
+                ..Default::default()
+            };
+            assert!(matches!(
+                update("bob", change()).await,
+                Err(ApiError(StatusCode::FORBIDDEN, _, _))
+            ));
+            for limit in [-1, 51] {
+                let result = update(
+                    "pat",
+                    ChannelPatch {
+                        follows_max: Some(Some(limit)),
+                        ..Default::default()
+                    },
+                )
+                .await;
+                assert!(matches!(
+                    result,
+                    Err(ApiError(StatusCode::BAD_REQUEST, _, _))
+                ));
+            }
+            let mut events = state.hub.subscribe();
+            let saved = update("pat", change()).await.expect("manager update").0;
+            assert_eq!((saved.member_posts, saved.follows_max), (false, Some(3)));
+            assert!(
+                matches!(events.try_recv(), Ok(WsEvent::ChannelUpdated {channel,..}) if !channel.member_posts && channel.follows_max==Some(3))
+            );
+            assert!(
+                !detail_as(&state, "club", Some(&mem_user("bob", false)))
+                    .await
+                    .expect("detail")
+                    .channels
+                    .iter()
+                    .find(|c| c.id == id)
+                    .expect("channel")
+                    .member_posts
+            );
+            for who in ["bob", "pat"] {
+                let resolved = crate::api::access::resolve_channel(
+                    db,
+                    id,
+                    Some(&mem_user(who, false)),
+                    &Proof::none(),
+                )
+                .await
+                .expect("view");
+                let error = resolved.send_right(db).await.err().expect("posting off");
+                assert_eq!(
+                    error.reason().and_then(|r| r.control.as_deref()),
+                    Some("member_posts")
+                );
+            }
+            for source in [Writer::Member, Writer::Guest, Writer::Frame] {
+                let error =
+                    crate::api::messages::begin_message_write(db, Some(id), None, source, false)
+                        .await
+                        .err()
+                        .expect("locked write");
+                assert_eq!(
+                    error.reason().and_then(|r| r.control.as_deref()),
+                    Some("member_posts")
+                );
+            }
+            for source in [Writer::Edit, Writer::Webhook] {
+                let (tx, _, _) =
+                    crate::api::messages::begin_message_write(db, Some(id), None, source, false)
+                        .await
+                        .expect("separate writer");
+                tx.rollback().await.expect("release");
+            }
+            sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'club','incoming_webhooks',0)").bind(id).execute(db).await.expect("switch");
+            let error = crate::api::messages::begin_message_write(
+                db,
+                Some(id),
+                None,
+                Writer::Webhook,
+                false,
+            )
+            .await
+            .err()
+            .expect("hook off");
+            assert_eq!(
+                error.reason().map(|r| (r.kind, r.control.as_deref())),
+                Some((ReasonKind::OffChannel, Some("incoming_webhooks")))
+            );
+            let clear: ChannelPatch =
+                serde_json::from_value(serde_json::json!({"member_posts":true,"follows_max":null}))
+                    .expect("inherit site limit");
+            let cleared = update("pat", clear).await.expect("reopen").0;
+            assert_eq!((cleared.member_posts, cleared.follows_max), (true, None));
+            temp.done(state).await;
+        }
+    }
+
+    #[tokio::test]
     async fn voice_user_limit_is_managed_and_published_with_the_channel() {
         for (state, temp) in crate::api::test_util::each_db("voice_user_limit_patch").await {
             let state = capped(state, |limits| limits.voice_room_max = 2);
@@ -15650,6 +15823,8 @@ mod tests {
                 kind: ChannelKind::Text,
                 slowmode_seconds: 0,
                 user_limit: 0,
+                member_posts: true,
+                follows_max: None,
                 sensitive: false,
                 text_only: false,
                 restrict_view: false,

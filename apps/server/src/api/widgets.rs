@@ -826,10 +826,9 @@ pub(crate) async fn post(
             (p.message, Some(p.session))
         }
         Some(u) => {
-            let req = messages::SendReq::text(text.content, text.reply_to);
-            let Json(m) =
-                messages::send_channel_message(State(state), path, Authed(u), Json(req)).await?;
-            (m, None)
+            let message =
+                messages::post_frame(&state, &r.channel, &u, text.content, text.reply_to).await?;
+            (message, None)
         }
     };
     Ok(Json(WidgetPost { message, session }))
@@ -1749,6 +1748,26 @@ mod tests {
         .expect("member");
         assert_eq!(account.message.author.username, "member");
         assert!(account.session.is_none());
+        exec(
+            db,
+            &format!("UPDATE channels SET member_posts=0 WHERE id={text}"),
+        )
+        .await;
+        for viewer in [None, Some("member")] {
+            assert_eq!(
+                participate(chat.clone(), t.clone(), viewer).await,
+                Ok(false)
+            );
+            assert_eq!(
+                code(&post_as(&state, &chat, headers(&[]), viewer, say("closed")).await),
+                404
+            );
+        }
+        exec(
+            db,
+            &format!("UPDATE channels SET member_posts=1 WHERE id={text}"),
+        )
+        .await;
         assert_eq!(
             code(&post_as(&state, &chat, headers(&[]), Some("outsider"), say("x")).await),
             404,

@@ -8,6 +8,7 @@ use crate::api::access::grants::{Granted, ManageChannels};
 pub(crate) enum Flag {
     Sensitive,
     TextOnly,
+    MemberPosts,
     RestrictView,
     RestrictSend,
 }
@@ -68,6 +69,20 @@ pub(crate) async fn set_user_limit(
     Ok(())
 }
 
+pub(crate) async fn set_follows_max(
+    conn: &mut sqlx::AnyConnection,
+    _: &Granted<'_, ManageChannels>,
+    channel: &ResolvedChannel,
+    limit: Option<i64>,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE channels SET follows_max = $1 WHERE id = $2")
+        .bind(limit)
+        .bind(channel.key())
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn set_flag(
     conn: &mut sqlx::AnyConnection,
     _: &Granted<'_, ManageChannels>,
@@ -77,6 +92,7 @@ pub(crate) async fn set_flag(
 ) -> sqlx::Result<()> {
     let sql = match column {
         Flag::Sensitive => "UPDATE channels SET sensitive = $1 WHERE id = $2",
+        Flag::MemberPosts => "UPDATE channels SET member_posts = $1 WHERE id = $2",
         Flag::TextOnly => "UPDATE channels SET text_only = $1 WHERE id = $2",
         Flag::RestrictView => "UPDATE channels SET restrict_view = $1 WHERE id = $2",
         Flag::RestrictSend => "UPDATE channels SET restrict_send = $1 WHERE id = $2",

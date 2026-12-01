@@ -272,6 +272,7 @@ settings! {
     WEBHOOK_ALLOWED_HOSTS: Value = value();
     WEBHOOK_ALLOW_HTTP: Switch = switch(false);
     VOICE_IDLE_SECS: Number<i64> = number(60, 5, 86_400);
+    FOLLOWS_PER_CHANNEL: Number<i64> = number(50, 0, 10_000).live("follows_per_channel");
     VOICE_ROOM_MAX: Number<usize> = number(25, 0, 10_000);
     FEATURE_CALLS: Switch = switch(true).live("calls");
     SFU_ENABLED: Switch = switch(false);

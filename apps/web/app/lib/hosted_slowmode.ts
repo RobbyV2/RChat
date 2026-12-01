@@ -1,4 +1,5 @@
 import { destinationChannel, loadedMessage } from './channel_content'
+import { memberPostsRefusal } from './channel_follows'
 import type { AccountSession } from './client/session'
 import { rate, Refused } from './refusal'
 import { SLOWMODE_MAX } from './rules'
@@ -88,10 +89,12 @@ export function hostedSlowMode(state: RChatState, key: string | null) {
 
 // A long-running upload can still hold the post after its first interval has elapsed.
 export function hostedPostRefusal(state: RChatState, key: string | null, now: number) {
+  const id = slowChannelId(state, key)
+  if (id !== null && destinationChannel(state, 'c' + id)?.channel.member_posts === false)
+    return memberPostsRefusal()
   const slow = hostedSlowMode(state, key)
   const wait = slowModeRefusal(slow.slowUntil, now)
   if (wait || !slow.slowSeconds || slow.slowExempt) return wait
-  const id = slowChannelId(state, key)
   return id !== null && state.slowPosts[id]?.pending !== undefined
     ? new Refused(rate('slowmode', 1, 'Sending your previous message'))
     : null

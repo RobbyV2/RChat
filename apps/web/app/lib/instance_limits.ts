@@ -10,6 +10,7 @@ export interface ClientLimits {
   message_chars: number
   upload_bytes: number
   avatar_upload_bytes: number
+  follows_per_channel: number
   voice_room_max: number
   reconnect_base_ms: number
   reconnect_cap_ms: number
@@ -29,6 +30,7 @@ export const DEFAULT_LIMITS: Readonly<ClientLimits> = Object.freeze({
   message_chars: D.MESSAGE_MAX_CHARS,
   upload_bytes: D.UPLOAD_MAX_MIB * MIB,
   avatar_upload_bytes: D.AVATAR_UPLOAD_MAX_MIB * MIB,
+  follows_per_channel: D.FOLLOWS_PER_CHANNEL,
   voice_room_max: D.VOICE_ROOM_MAX,
   reconnect_base_ms: D.RECONNECT_BASE_MS,
   reconnect_cap_ms: D.RECONNECT_CAP_MS,

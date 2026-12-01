@@ -910,6 +910,11 @@ export function createServersPart(
       return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
     },
     resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
+    setChannelIntake: (
+      room: string,
+      ch: string,
+      change: import('../channel_follows').IntakeChange
+    ) => tryServers(s => s.setChannelIntake(room, ch, change)),
     setChannelFeatures: (room: string, ch: string, change: FeatureChoices) =>
       withServers(s => s.setChannelFeatures(room, ch, change)),
     setFeatures: (room: string, change: FeatureChoices) =>

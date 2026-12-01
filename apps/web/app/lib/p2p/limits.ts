@@ -24,6 +24,7 @@ export interface Agreed {
   ap: number
   channels: number
   overwrites: number
+  followsPerChannel: number
   w4: number
 }
 
@@ -55,6 +56,7 @@ export const AGREED: Readonly<Agreed> = Object.freeze({
   ap: 10,
   channels: 500,
   overwrites: 100,
+  followsPerChannel: 50,
   w4: 500,
 })
 

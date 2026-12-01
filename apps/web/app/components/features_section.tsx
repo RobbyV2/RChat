@@ -16,6 +16,7 @@ import { HostedServer, type P2pRoom, type Place } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { notAName } from '../lib/names'
 import { Stack, Surface } from './layout'
+import { ChannelPostingPanel } from './channel_intake'
 import { PageGroup, PageRow } from './settings_page'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { Dialog, FieldError, PanelHeader, Sheet, useEscape } from './ui'
@@ -114,7 +115,12 @@ export function ChannelFeaturesDialog({
   const here = useMemo(() => channelFeatures(place, channel), [place, channel])
   const touch = useMedia(COARSE_QUERY)
   if (!here.page) return null
-  const page = <Page here={{ ...here, page: here.page }} />
+  const page = (
+    <Stack gap="lg">
+      <ChannelPostingPanel place={place} channel={channel} />
+      <Page here={{ ...here, page: here.page }} />
+    </Stack>
+  )
   return touch ? (
     <ChannelSheet onClose={onClose}>{page}</ChannelSheet>
   ) : (

@@ -1,3 +1,4 @@
+import { validIntake } from '../channel_follows'
 import { isRecord } from '../../bytes'
 import { bytesOf, canonical, isInt } from '../canonical'
 import { AGREED, LOCAL, type Agreed, type Local } from '../limits'
@@ -932,10 +933,12 @@ export const channelMetaOk = (e: AclEv, St: FactsQ) => {
             (typeof c.label === 'string' && typeof c.pos === 'number' && Number.isFinite(c.pos)))
         : e.t === 'chfeatures'
           ? shortId(c.ch)
-          : e.t === 'chcat' &&
-            shortId(c.ch) &&
-            (c.cat === null || shortId(c.cat)) &&
-            typeof c.sync === 'boolean'
+          : e.t === 'intake'
+            ? shortId(c.ch) && validIntake(c)
+            : e.t === 'chcat' &&
+              shortId(c.ch) &&
+              (c.cat === null || shortId(c.cat)) &&
+              typeof c.sync === 'boolean'
   return shaped && (St.owners.has(e.a) || (St.mem.has(e.a) && (permsQ(St, e.a) & CHANNELS) !== 0))
 }
 

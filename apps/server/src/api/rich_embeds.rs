@@ -340,8 +340,14 @@ pub(crate) async fn delete_rich_embed(
     let scope = right.message().scope();
     let index =
         usize::try_from(index).map_err(|_| crate::api::access::missing("Embed not found"))?;
-    let (mut tx, _, writer) =
-        begin_message_write(db, scope.channel_id(), scope.dm_id(), false).await?;
+    let (mut tx, _, writer) = begin_message_write(
+        db,
+        scope.channel_id(),
+        scope.dm_id(),
+        rchat_content::follows::Writer::Edit,
+        false,
+    )
+    .await?;
     crate::db::messages::lock(db, &mut tx, right.message().key()).await?;
     let (author, parts) =
         match crate::api::seal::stored_parts(crate::db::ring(db), &mut tx, id).await? {

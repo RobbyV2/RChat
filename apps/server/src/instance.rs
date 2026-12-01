@@ -499,6 +499,9 @@ pub struct Limits {
     #[serde(default)]
     #[schema(example = 25)]
     pub voice_room_max: usize,
+    /// Most followed channels per text channel. Zero sets no site limit.
+    #[serde(default = "crate::api::default_follows_per_channel")]
+    pub follows_per_channel: i64,
     /// Longest message text, in characters: by default 4000 (`MESSAGE_MAX_CHARS`).
     #[schema(example = 4000)]
     pub message_chars: usize,
@@ -578,6 +581,7 @@ impl Limits {
         Limits {
             message_chars: limits.message_max_chars,
             voice_room_max: limits.voice_room_max,
+            follows_per_channel: crate::api::default_follows_per_channel(),
             name_chars: crate::api::NAME_MAX,
             upload_bytes: limits.upload_bytes(),
             avatar_upload_bytes: limits.avatar_upload_bytes(),

@@ -140,6 +140,7 @@ export interface Facts extends FactsQ {
   colors: AclContent | undefined
   // The room's feature choices (`features`, a display register).
   features: AclContent | undefined
+  intake: RMap<string, AclContent>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -1015,6 +1016,18 @@ export abstract class View {
     const c = this.ix.ev[r.win].c
     return r.maxes.some(x => this.ix.ev[x].c.gone === true) ? { ...c, gone: true } : c
   }
+  intakeOf(ch: string): AclContent | undefined {
+    const r = this.channelMeta(this.ix.intakeEv.get(ch))
+    if (!r) return undefined
+    // Concurrent writes to the same channel use the timestamp and event id.
+    const winner = r.maxes.reduce((win, x) => {
+      const a = this.ix.ev[win]
+      const b = this.ix.ev[x]
+      return b.ts > a.ts || (b.ts === a.ts && b.id > a.id) ? x : win
+    })
+    const c = this.ix.ev[winner].c
+    return c.gone === true ? undefined : c
+  }
   chcatOf(ch: string): AclContent | undefined {
     const r = this.channelMeta(this.ix.chcatEv.get(ch))
     return r && this.ix.ev[r.win].c
@@ -1255,6 +1268,11 @@ export function fullFacts(V: View): Facts {
     const c = V.categoryOf(id)
     if (c) categories.set(id, c)
   }
+  const intake = new Map<string, AclContent>()
+  for (const ch of ix.intakeEv.keys()) {
+    const c = V.intakeOf(ch)
+    if (c) intake.set(ch, c)
+  }
   const channelFeatures = new Map<string, AclContent>()
   for (const ch of ix.channelFeaturesEv.keys()) {
     const value = V.featuresOf(ch)
@@ -1313,6 +1331,7 @@ export function fullFacts(V: View): Facts {
     colors: V.colorsOf(),
     features: V.featuresOf(),
     channelFeatures,
+    intake,
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     categories,
@@ -1396,6 +1415,7 @@ const EMPTY_FACTS: Facts = {
   colors: undefined,
   features: undefined,
   channelFeatures: new Map(),
+  intake: new Map(),
   joinMode: undefined,
   joins: undefined,
   categories: new Map(),

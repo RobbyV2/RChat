@@ -243,6 +243,35 @@ fn switched_on(switches: &Switches) -> Result<On<'_, IncomingWebhooks>, ApiError
     })
 }
 
+pub(super) async fn takes_hook(tx: &mut sqlx::AnyConnection, id: i64) -> Result<(), ApiError> {
+    use rchat_settings::features::{INCOMING_WEBHOOKS, OffAt};
+    let row = sqlx::query("SELECT
+      (SELECT value FROM settings WHERE key = 'incoming_webhooks'),
+      (SELECT enabled FROM server_features WHERE server = c.server AND feature = 'incoming_webhooks'),
+      (SELECT enabled FROM channel_features WHERE channel_id = c.id AND feature = 'incoming_webhooks')
+      FROM channels c WHERE c.id = $1")
+      .bind(id).fetch_optional(tx).await?.ok_or_else(crate::api::access::not_found)?;
+    let site = row.try_get::<Option<String>, _>(0)?.map_or_else(
+        || rchat_settings::items::FEATURE_INCOMING_WEBHOOKS.default(),
+        |value| value == "1",
+    );
+    if !site {
+        return Err(crate::api::access::switches::refusal(
+            &INCOMING_WEBHOOKS,
+            OffAt::Site,
+        ));
+    }
+    for (col, level) in [(1, OffAt::Server), (2, OffAt::Channel)] {
+        if row.try_get::<Option<i64>, _>(col)? == Some(0) {
+            return Err(crate::api::access::switches::refusal(
+                &INCOMING_WEBHOOKS,
+                level,
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn site_switches(db: &Db) -> Switches {
     Switches::site(&Settings::cached(db).await)
 }
@@ -587,7 +616,8 @@ pub(crate) async fn list_webhooks(
 /// with the Manage webhooks or Manage channels permission. Whether the webhook may use group
 /// mentions is fixed now from your Mention everyone permission (and checked again on every
 /// message). Logged in the audit log. Answers 404 for everyone while the instance has
-/// `incoming_webhooks` off. Strict rate-limit bucket.
+/// `incoming_webhooks` off. A server or channel that disables incoming webhooks refuses new
+/// hooks there with a 403. Strict rate-limit bucket.
 /// New webhooks, new webhook tokens and secrets, and test events are rare requests of one kind: at
 /// most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account
 /// by default.
@@ -626,6 +656,7 @@ pub(crate) async fn create_webhook(
     let t = state.clock.unix();
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
+    takes_hook(&mut tx, channel.id()).await?;
     let sql = format!(
         "INSERT INTO webhooks(server, channel_id, name, avatar_kind, avatar_color, token_hash, creator, creator_mentions, created_at) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE (SELECT COUNT(*) FROM webhooks WHERE channel_id = $2) < $10 AND (SELECT COUNT(*) FROM webhooks WHERE server = $1) < $11 RETURNING {HOOK_COLS}"
     );
@@ -756,6 +787,9 @@ pub(crate) async fn update_webhook(
     let actor = manager_actor(db, &access, &user).await?;
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
+    if let Some(id) = channel {
+        takes_hook(&mut tx, id).await?;
+    }
     let moved = sqlx::query("UPDATE webhooks SET name = $1, avatar_kind = $2, avatar_color = $3, channel_id = $4, creator = CASE WHEN $7 <> 0 THEN $8 ELSE creator END, creator_mentions = CASE WHEN $7 <> 0 THEN $9 ELSE creator_mentions END WHERE id = $5 AND (channel_id = $4 OR (SELECT COUNT(*) FROM webhooks WHERE channel_id = $4) < $6)")
         .bind(&new_name)
         .bind(kind.as_str())
@@ -1232,6 +1266,7 @@ async fn post(
     }
     channel.allow_payload(file.is_some() || poll.is_some() || !cards.is_empty())?;
     let switches = channel.switches(&settings);
+    switches.on::<rchat_settings::features::IncomingWebhooks>()?;
     let cards = Cards::hook(cards, &settings, &switches)?;
     let place = match thread_id {
         Some(root) => {
@@ -1390,7 +1425,7 @@ async fn post(
         send,
         quote.as_ref(),
         groups,
-        Some(&extra),
+        crate::api::messages::PostSource::Webhook(&extra),
         cards,
         false,
         None,
@@ -1458,7 +1493,8 @@ async fn post(
 /// and still has the Mention everyone permission (mentionable roles also when asked). Rate
 /// limits: by default 5 per 2 seconds per webhook (`WEBHOOK_HOOK_BURST`), 30 per minute per
 /// channel (`WEBHOOK_CHANNEL_PER_MINUTE`), and the webhook bucket per IP. Wrong ids, wrong
-/// tokens and deleted webhooks all get the same 404.
+/// tokens and deleted webhooks all get the same 404. A valid token receives 403 with
+/// `off_server` or `off_channel` while its destination disables incoming webhooks.
 #[utoipa::path(post, path = "/api/v1/webhooks/{id}/{token}", tag = "Webhooks", params(("id" = String, Path, description = "Webhook id"), ("token" = String, Path, description = "Webhook token"), ExecuteQuery), request_body(content = ExecuteReq, description = "JSON, or multipart with `payload_json` and one file", content_type = "application/json"), responses((status = 200, description = "With `wait=true`: the posted message", body = Message), (status = 204, description = "Posted"), (status = 400, description = "Empty message, text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), invalid embeds, name, avatar, poll, `reply_to` (`Cannot reply to that message`) or `thread_id` (`Unknown thread`), the profanity filter, or a malformed multipart body (\"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers", body = ApiErrorBody), (status = 403, description = "`File uploads are turned off on this server`, or `This webhook has no owner, so it cannot upload files`: for a file part, or a multipart body declared over 2 MiB and 64 KiB", body = ApiErrorBody), (status = 404, description = "`Unknown webhook`: no such webhook or a wrong token (identical responses). `Not found` with reason `off_site` and control `incoming_webhooks`: the instance has incoming webhooks off", body = ApiErrorBody), (status = 408, description = "`The upload stopped sending data`: the body sent nothing for 30 seconds or took over 10 minutes", body = ApiErrorBody), (status = 413, description = "File over `limits.upload_bytes`, by default 25 MiB (`UPLOAD_MAX_MIB`), or JSON (the body or `payload_json`) over 2 MiB, or a multipart body over 2 MiB and 64 KiB for a webhook that can not upload (`JSON exceeds 2MB limit`)", body = ApiErrorBody), (status = 429, description = "Slow mode (`Slow mode: wait Ns`), the webhook or channel budget (`Too many attempts. Try again later`), the upload budget of the webhook's owner or of the server's webhooks (`Upload limit reached: ...`), 3 uploads or multipart bodies of the owner, or ones holding the owner's share of the upload buffer, already being read, for a file part or a multipart body declared over 2 MiB and 64 KiB (`Too many uploads at once: ...`), or the webhook bucket", body = ApiErrorBody), (status = 503, description = "`Too many uploads right now, try again in a moment`", body = ApiErrorBody)), security(()))]
 pub(crate) async fn execute(
     State(state): State<AppState>,
@@ -1563,8 +1599,14 @@ pub(crate) async fn edit_hook_message(
     let switches = webhook_channel(db, hook.channel_id)
         .await?
         .switches(&settings);
-    let (mut tx, text_only, writer) =
-        crate::api::messages::begin_message_write(db, Some(hook.channel_id), None, false).await?;
+    let (mut tx, text_only, writer) = crate::api::messages::begin_message_write(
+        db,
+        Some(hook.channel_id),
+        None,
+        rchat_content::follows::Writer::Edit,
+        false,
+    )
+    .await?;
     let read = "SELECT kind, media_id, media_removed FROM messages WHERE id = $1 AND channel_id = $2 AND webhook_id = $3";
     let lock = if crate::db::is_sqlite(db) {
         ""
@@ -4189,6 +4231,71 @@ mod tests {
                 "Error parsing `multipart/form-data` request".to_string()
             )
         );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn incoming_webhooks_follow_the_destination_settings() {
+        let (state, path, cid) = setup("webhook_intake").await;
+        let db = &state.db;
+        let made = create(&state, "owner", cid, "Updates")
+            .await
+            .expect("create webhook");
+        let id = made.webhook.id.to_string();
+        sqlx::query("UPDATE channels SET member_posts=0 WHERE id=$1")
+            .bind(cid)
+            .execute(db)
+            .await
+            .expect("close member posting");
+        run(
+            &state,
+            &id,
+            &made.token,
+            json!({"content":"Incoming update"}),
+        )
+        .await
+        .expect("independent webhook posting");
+        sqlx::query("INSERT INTO server_features(server,feature,enabled) VALUES('rchat','incoming_webhooks',0)").execute(db).await.expect("server switch");
+        sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','incoming_webhooks',0)").bind(cid).execute(db).await.expect("channel switch");
+        for level in [
+            crate::api::ReasonKind::OffServer,
+            crate::api::ReasonKind::OffChannel,
+        ] {
+            let error = run(&state, &id, &made.token, json!({"content":"Off"}))
+                .await
+                .err()
+                .expect("existing hook refuses");
+            assert_eq!(
+                error.reason().map(|r| (r.kind, r.control.as_deref())),
+                Some((level, Some("incoming_webhooks")))
+            );
+            let error = create(&state, "owner", cid, "New hook")
+                .await
+                .err()
+                .expect("creation refuses");
+            assert_eq!(error.reason().map(|r| r.kind), Some(level));
+            sqlx::query(
+                "DELETE FROM server_features WHERE server='rchat' AND feature='incoming_webhooks'",
+            )
+            .execute(db)
+            .await
+            .expect("resume server");
+        }
+        sqlx::query(
+            "DELETE FROM channel_features WHERE channel_id=$1 AND feature='incoming_webhooks'",
+        )
+        .bind(cid)
+        .execute(db)
+        .await
+        .expect("resume channel");
+        run(
+            &state,
+            &id,
+            &made.token,
+            json!({"content":"Resumed update"}),
+        )
+        .await
+        .expect("existing token resumes");
         done(state, path).await;
     }
 

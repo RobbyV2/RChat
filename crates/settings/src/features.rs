@@ -401,6 +401,10 @@ features! {
         label: "Incoming webhooks",
         subject: Subject::Many("Incoming webhooks"),
         line: "Lets server managers post messages from other services.",
+        server: Level::Rows { default_on: true },
+        channel: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::Channels),
+        p2p: P2p::NotBuilt,
         off_line: Some("None can be created and none post. Existing ones are kept."),
         before: true,
         ..site(&st::FEATURE_INCOMING_WEBHOOKS, "Messages and files")

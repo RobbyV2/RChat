@@ -11,6 +11,7 @@ import {
   type ChannelSettingsState,
 } from '../lib/place/channel_settings'
 import { featureAt, isUnsupported } from '../lib/place/feature'
+import { ChannelIntake } from './channel_intake'
 import { isHosted, type HostedServer, type P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { slowTitle } from '../lib/slowmode'
@@ -299,6 +300,9 @@ function ChannelCard({
           max={state.maxUserLimit}
           save={limit => settings.setUserLimit(row.key, limit)}
         />
+      )}
+      {row.memberPosts !== null && state.canManage && (
+        <ChannelIntake place={place} row={row} settings={settings} max={state.maxFollows} />
       )}
       {row.textOnly !== null && state.canManage && (
         <SettingSwitch

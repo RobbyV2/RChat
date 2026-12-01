@@ -324,7 +324,13 @@ export interface RoleView {
 
 // A channel we may view, what we may do there (Discord order), whether slow mode leaves
 // us out, and its overwrites by subject.
-export type ChannelView = { id: string; features?: FeatureChoices } & ChannelContent & {
+export type ChannelView = {
+  id: string
+  features?: FeatureChoices
+  memberPosts?: boolean
+  followsMax?: number
+  deliverers?: 'any' | 'managers'
+} & ChannelContent & {
     send: boolean
     exempt: boolean
     // What we hold in the channel, as a canonical mask (lib/perms.ts).
@@ -504,6 +510,7 @@ export interface Redeemer {
 }
 
 export interface ServerDeps {
+  onOwnMessage?: (room: string, channel: string) => void
   node: P2pNode
   store: P2pStore
   dms: Dms
@@ -609,6 +616,7 @@ export const RESIGN_ACL = [
   'colors',
   'features',
   'chfeatures',
+  'intake',
   'join_mode',
   'joins',
   'category',

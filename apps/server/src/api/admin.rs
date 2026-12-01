@@ -410,6 +410,8 @@ pub struct SettingsPatch {
     /// then also keep files until they are removed). Longer choices are shortened to it. 0 by
     /// default (`UPLOAD_EXPIRY_MAX_DAYS`).
     upload_expiry_max_days: Option<i64>,
+    /// Maximum live follows into each channel. Zero sets no site limit.
+    follows_per_channel: Option<i64>,
     /// Who may create servers: `everyone`, `nobody` or `some` (listed accounts and role holders;
     /// the list is not public). `POST /api/v1/servers` answers 404 to everyone else. Existing
     /// servers are not affected.
@@ -620,6 +622,7 @@ pub(crate) async fn patch_settings(
         message_search,
         registration,
         upload_expiry_max_days,
+        follows_per_channel,
         server_creation,
         server_creators,
         server_joining,
@@ -680,6 +683,14 @@ pub(crate) async fn patch_settings(
         return Err(ApiError::invalid(
             "Temporary passwords last 0 to 720 hours",
             TEMP_PASSWORD_HOURS,
+        ));
+    }
+    if follows_per_channel
+        .is_some_and(|n| !(0..=rchat_settings::items::FOLLOWS_PER_CHANNEL.max()).contains(&n))
+    {
+        return Err(ApiError::invalid(
+            "The channel follow limit must be between 0 and 10000",
+            "follows_per_channel",
         ));
     }
     if upload_expiry_max_days.is_some_and(|d| !(0..=upload_expiry::CAP_DAYS_MAX).contains(&d)) {
@@ -855,6 +866,7 @@ pub(crate) async fn patch_settings(
     let pairs: Vec<(&str, String)> = switches
         .chain(push_controls)
         .chain(registration.map(|r| (Registration::KEY, r.as_str().to_string())))
+        .chain(follows_per_channel.map(|n| ("follows_per_channel", n.to_string())))
         .chain(upload_expiry_max_days.map(|d| (upload_expiry::CAP_KEY, d.to_string())))
         .chain(server_creation.map(|c| (ServerCreation::KEY, c.as_str().to_string())))
         .chain(blocked_codes.map(|list| ("vanity_codes_blocked", list)))

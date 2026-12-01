@@ -7092,7 +7092,7 @@
           "Channels"
         ],
         "summary": "Update a channel",
-        "description": "Updates the supplied channel fields. Text and voice channels can both have a topic.\nText channels accept slow mode from 0 to 21600 seconds. Voice channels accept a\n`user_limit` from 0 (off) to the site's voice room size, up to 10000. Lowering the limit\nkeeps current occupants in voice. Move members in the destination bypasses its channel\nlimit while the site room size applies to every new occupant. With\n`restrict_view` or `restrict_send` on, only roles and members with a matching channel rule\n(`can_view` / `can_send`) can see or send; people who manage channels always can, so with no\nrules only they can. Requires the Manage channels permission in the channel's server. When a\nrestriction changed, emits `channel_perms_changed` to the server first and removes users from\nthe channel's voice room if they can no longer view it. Then emits `channel_renamed` with the\nupdated channel when the name changed, otherwise `channel_updated`. General rate-limit bucket.",
+        "description": "Updates the supplied channel fields. Text and voice channels can both have a topic.\nA text channel can close to new member and guest posts with `member_posts`. Incoming\nwebhooks have their own channel switch. Existing messages remain editable under the usual\npermissions. An optional `follows_max` limits its followed channels. Null uses the site\ndefault. Text channels accept slow mode from 0 to 21600 seconds. Voice channels accept a\n`user_limit` from 0 (off) to the site's voice room size, up to 10000. Lowering the limit\nkeeps current occupants in voice. Move members in the destination bypasses its channel\nlimit while the site room size applies to every new occupant. With\n`restrict_view` or `restrict_send` on, only roles and members with a matching channel rule\n(`can_view` / `can_send`) can see or send; people who manage channels always can, so with no\nrules only they can. Requires the Manage channels permission in the channel's server. When a\nrestriction changed, emits `channel_perms_changed` to the server first and removes users from\nthe channel's voice room if they can no longer view it. Then emits `channel_renamed` with the\nupdated channel when the name changed, otherwise `channel_updated`. General rate-limit bucket.",
         "operationId": "update_channel",
         "parameters": [
           {
@@ -7137,7 +7137,7 @@
             }
           },
           "400": {
-            "description": "User limit out of range or set on a text channel, slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "Posting settings on a voice channel, follow limit outside the site range, user limit out of range or set on a text channel, slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7696,7 +7696,7 @@
           "Messages"
         ],
         "summary": "Post a channel message",
-        "description": "Posts a top-level message with an optional attachment (an uploaded file with `media_id` or a\nP2P file with `p2p`). Requires a bearer token. The profanity filter checks the text when it is\non. In server channels, needs membership and the channel's Send messages permission; a file\nalso needs Attach files and a poll Create polls, and without Embed links the message gets no\nlink previews. With slow mode, members without Bypass slow mode in the channel wait\n`slowmode_seconds` between messages in the channel (thread replies count). Voice channels take no messages. Emits `message` to clients in\nthe server that can see the channel. If the text has links, `embeds_resolved` follows when the\npreviews are fetched. Each `@username` outside code pings that user if they are a member who\ncan see the channel (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` quotes a top-level message of the\nchannel. With `mention_reply` (default), its author gets one `reply` ping instead. With\n`forward_of`, the message is a copy of a message you can read (see `SendReq`). Forwards never\nping. Quotes require Replies at the destination. Copies require Forwarding at both the\nsource and the destination. General rate-limit bucket.",
+        "description": "Posts a top-level message with an optional attachment (an uploaded file with `media_id` or a\nP2P file with `p2p`). Requires a bearer token. The profanity filter checks the text when it is\non. In server channels, needs membership and the channel's Send messages permission; a file\nalso needs Attach files and a poll Create polls, and without Embed links the message gets no\nlink previews. With slow mode, members without Bypass slow mode in the channel wait\n`slowmode_seconds` between messages in the channel (thread replies count). Closing member\nposts refuses a new message or reply with 403, reason `off_channel`, control `member_posts`.\nVoice channels take no messages. Emits `message` to clients in\nthe server that can see the channel. If the text has links, `embeds_resolved` follows when the\npreviews are fetched. Each `@username` outside code pings that user if they are a member who\ncan see the channel (at most 20 users, not yourself). The ping is stored for\n`GET /api/v1/unreads` and sent as a `ping` event. `reply_to` quotes a top-level message of the\nchannel. With `mention_reply` (default), its author gets one `reply` ping instead. With\n`forward_of`, the message is a copy of a message you can read (see `SendReq`). Forwards never\nping. Quotes require Replies at the destination. Copies require Forwarding at both the\nsource and the destination. General rate-limit bucket.",
         "operationId": "send_channel_message",
         "parameters": [
           {
@@ -32572,7 +32572,7 @@
           "Webhooks"
         ],
         "summary": "Create an incoming webhook",
-        "description": "Creates a webhook that posts into one text channel of the server, and returns its token\nonce. Anyone with the URL `/api/v1/webhooks/{id}/{token}` can post there as the webhook, so\ntreat it like a password. At most 15 per channel and 100 per server by default\n(`CHANNEL_WEBHOOKS_MAX`, `SERVER_WEBHOOKS_MAX`). Requires membership\nwith the Manage webhooks or Manage channels permission. Whether the webhook may use group\nmentions is fixed now from your Mention everyone permission (and checked again on every\nmessage). Logged in the audit log. Answers 404 for everyone while the instance has\n`incoming_webhooks` off. Strict rate-limit bucket.\nNew webhooks, new webhook tokens and secrets, and test events are rare requests of one kind: at\nmost `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account\nby default.",
+        "description": "Creates a webhook that posts into one text channel of the server, and returns its token\nonce. Anyone with the URL `/api/v1/webhooks/{id}/{token}` can post there as the webhook, so\ntreat it like a password. At most 15 per channel and 100 per server by default\n(`CHANNEL_WEBHOOKS_MAX`, `SERVER_WEBHOOKS_MAX`). Requires membership\nwith the Manage webhooks or Manage channels permission. Whether the webhook may use group\nmentions is fixed now from your Mention everyone permission (and checked again on every\nmessage). Logged in the audit log. Answers 404 for everyone while the instance has\n`incoming_webhooks` off. A server or channel that disables incoming webhooks refuses new\nhooks there with a 403. Strict rate-limit bucket.\nNew webhooks, new webhook tokens and secrets, and test events are rare requests of one kind: at\nmost `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day per account\nby default.",
         "operationId": "create_webhook",
         "parameters": [
           {
@@ -34154,7 +34154,7 @@
           "Webhooks"
         ],
         "summary": "Execute a webhook",
-        "description": "Posts a message into the webhook's channel as the webhook. No bearer token: the URL is the\nsecret. Send JSON (at most 2 MiB), or `multipart/form-data` with the JSON in a `payload_json`\npart (at most 2 MiB) and one file part (only while file uploads are on and the webhook has an\nowner; at most `limits.upload_bytes` of `GET /api/v1/instance`, by default 25 MiB\n(`UPLOAD_MAX_MIB`)). A multipart body takes room for its whole declared length in the\nowner's share of the upload buffer before it is read, like the owner's own uploads. When the\nwebhook can not upload, or a body not declared over 2 MiB and 64 KiB finds no room free at\nonce, the body may be at most 2 MiB and 64 KiB and a file part in it is refused. A body that\nsends nothing for 30 seconds, or takes over 10 minutes in all, is dropped with 408. Files\ncount against the upload budget of the webhook's owner, and the webhooks of one server\ntogether get one more budget of the same size, each file for at most 24 hours like any\nupload. The same rules as a\nuser's message apply: length limit, profanity filter, slow mode (per webhook, no exemption),\nattachment switches, and reply and thread placement inside its channel. Quoting a message\nrequires Replies to be enabled in that channel. The webhook can\nalways send in its own channel and nowhere else; timeouts and blocks do not apply to it.\n`@username` mentions ping as usual unless `allowed_mentions` narrows them; `@everyone`,\n`@here` and roles ping only when `allowed_mentions` asks and the webhook's creator had\nand still has the Mention everyone permission (mentionable roles also when asked). Rate\nlimits: by default 5 per 2 seconds per webhook (`WEBHOOK_HOOK_BURST`), 30 per minute per\nchannel (`WEBHOOK_CHANNEL_PER_MINUTE`), and the webhook bucket per IP. Wrong ids, wrong\ntokens and deleted webhooks all get the same 404.",
+        "description": "Posts a message into the webhook's channel as the webhook. No bearer token: the URL is the\nsecret. Send JSON (at most 2 MiB), or `multipart/form-data` with the JSON in a `payload_json`\npart (at most 2 MiB) and one file part (only while file uploads are on and the webhook has an\nowner; at most `limits.upload_bytes` of `GET /api/v1/instance`, by default 25 MiB\n(`UPLOAD_MAX_MIB`)). A multipart body takes room for its whole declared length in the\nowner's share of the upload buffer before it is read, like the owner's own uploads. When the\nwebhook can not upload, or a body not declared over 2 MiB and 64 KiB finds no room free at\nonce, the body may be at most 2 MiB and 64 KiB and a file part in it is refused. A body that\nsends nothing for 30 seconds, or takes over 10 minutes in all, is dropped with 408. Files\ncount against the upload budget of the webhook's owner, and the webhooks of one server\ntogether get one more budget of the same size, each file for at most 24 hours like any\nupload. The same rules as a\nuser's message apply: length limit, profanity filter, slow mode (per webhook, no exemption),\nattachment switches, and reply and thread placement inside its channel. Quoting a message\nrequires Replies to be enabled in that channel. The webhook can\nalways send in its own channel and nowhere else; timeouts and blocks do not apply to it.\n`@username` mentions ping as usual unless `allowed_mentions` narrows them; `@everyone`,\n`@here` and roles ping only when `allowed_mentions` asks and the webhook's creator had\nand still has the Mention everyone permission (mentionable roles also when asked). Rate\nlimits: by default 5 per 2 seconds per webhook (`WEBHOOK_HOOK_BURST`), 30 per minute per\nchannel (`WEBHOOK_CHANNEL_PER_MINUTE`), and the webhook bucket per IP. Wrong ids, wrong\ntokens and deleted webhooks all get the same 404. A valid token receives 403 with\n`off_server` or `off_channel` while its destination disables incoming webhooks.",
         "operationId": "execute",
         "parameters": [
           {
@@ -37625,6 +37625,12 @@
             },
             "description": "Features this channel explicitly turned on or off. Missing choices follow server and site settings."
           },
+          "follows_max": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Local maximum of followed channels. An omitted maximum inherits the site limit.",
+            "minimum": 0
+          },
           "id": {
             "type": "integer",
             "format": "int64",
@@ -37633,6 +37639,10 @@
           "kind": {
             "$ref": "#/components/schemas/ChannelKind",
             "description": "Text or voice."
+          },
+          "member_posts": {
+            "type": "boolean",
+            "description": "Whether members, guests and chat widgets may post new messages in this channel."
           },
           "my_perms": {
             "type": [
@@ -37812,6 +37822,21 @@
         "type": "object",
         "description": "Request body for updating a channel. Every field is optional; omitted fields are left\nunchanged.",
         "properties": {
+          "follows_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Maximum channels followed here. Null restores the site limit."
+          },
+          "member_posts": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Allow members, guests and chat widgets to post in this text channel."
+          },
           "name": {
             "type": [
               "string",
@@ -41527,6 +41552,11 @@
             "description": "Most milliseconds a client waits at random before it reloads the open view after a\nreconnect: by default 5000 (`CATCH_UP_DELAY_MS`).",
             "example": 5000,
             "minimum": 0
+          },
+          "follows_per_channel": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Most followed channels per text channel. Zero sets no site limit."
           },
           "media_retention_secs": {
             "type": "integer",
@@ -49227,6 +49257,11 @@
             "type": "boolean",
             "description": "Edit the text of a sent message."
           },
+          "follows_per_channel": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Most live follows into each channel. Zero sets no site-wide limit."
+          },
           "forwarding": {
             "type": "boolean",
             "description": "Copy messages to another channel or direct message."
@@ -49585,6 +49620,14 @@
               "null"
             ],
             "description": "Edit the text of a sent message."
+          },
+          "follows_per_channel": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Maximum live follows into each channel. Zero sets no site limit."
           },
           "forwarding": {
             "type": [

@@ -14,8 +14,9 @@ use crate::api::access::overwrite_sql::overwrite_sql;
 use crate::api::access::perms::held;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
-    Dest, Proof, ResolvedMessage, ThreadHome, channel_manager_servers, granted_servers,
-    member_channel_rights, resolve_channel, resolve_dm, resolve_message, resolve_server,
+    Dest, Proof, ResolvedChannel, ResolvedMessage, ThreadHome, channel_manager_servers,
+    granted_servers, member_channel_rights, resolve_channel, resolve_dm, resolve_message,
+    resolve_server,
 };
 use crate::api::admin::like_pattern;
 use crate::api::audit;
@@ -1429,6 +1430,7 @@ pub(crate) async fn begin_message_write(
     db: &Db,
     channel_id: Option<i64>,
     dm_id: Option<i64>,
+    source: rchat_content::follows::Writer,
     rich: bool,
 ) -> Result<(sqlx::Transaction<'static, sqlx::Any>, bool, Option<Writer>), ApiError> {
     let sqlite = is_sqlite(db);
@@ -1439,18 +1441,73 @@ pub(crate) async fn begin_message_write(
     let Some(scope) = SealScope::of(channel_id, dm_id) else {
         return Ok((tx, false, None));
     };
+    let (text_only, writer) = place_writer(db, &mut tx, scope, source, rich).await?;
+    Ok((tx, text_only, writer))
+}
+
+pub(super) fn check_member_posts(
+    members: bool,
+    source: rchat_content::follows::Writer,
+) -> Result<(), ApiError> {
+    let intake = rchat_content::follows::Intake {
+        members,
+        webhooks: true,
+        followed: true,
+    };
+    if intake.takes(source) {
+        Ok(())
+    } else {
+        Err(ApiError::off_channel(
+            StatusCode::FORBIDDEN,
+            "Only followed channels and webhooks post here",
+            "member_posts",
+        ))
+    }
+}
+
+/// The channel's current posting policy and sealer, held through the content write.
+pub(super) async fn place_writer(
+    db: &Db,
+    tx: &mut sqlx::AnyConnection,
+    scope: SealScope,
+    source: rchat_content::follows::Writer,
+    rich: bool,
+) -> Result<(bool, Option<Writer>), ApiError> {
+    let sqlite = is_sqlite(db);
     let (text_only, floors) = match scope {
-        SealScope::Channel(id) => crate::api::seal::channel_place(&mut tx, sqlite, id).await?,
-        SealScope::Dm(id) => (
-            false,
-            crate::api::seal::dm_place(&mut tx, sqlite, id).await?,
-        ),
+        SealScope::Channel(id) => {
+            let (text_only, members, floors) =
+                crate::api::seal::channel_place(tx, sqlite, id).await?;
+            check_member_posts(members, source)?;
+            if matches!(source, rchat_content::follows::Writer::Webhook) {
+                crate::api::webhooks::takes_hook(tx, id).await?;
+            }
+            (text_only, floors)
+        }
+        SealScope::Dm(id) => (false, crate::api::seal::dm_place(tx, sqlite, id).await?),
     };
     if text_only && rich {
         return Err(crate::api::access::switches::text_only());
     }
-    let writer = crate::api::seal::writer(db, &mut tx, scope, floors).await?;
-    Ok((tx, text_only, writer))
+    let writer = crate::api::seal::writer(db, tx, scope, floors).await?;
+    Ok((text_only, writer))
+}
+
+/// The posting entry point determines which channel rule admits a new message.
+pub(crate) enum PostSource<'a> {
+    Member,
+    Frame,
+    Webhook(&'a crate::api::webhooks::HookPost),
+}
+
+impl PostSource<'_> {
+    fn writer(&self) -> rchat_content::follows::Writer {
+        match self {
+            Self::Member => rchat_content::follows::Writer::Member,
+            Self::Frame => rchat_content::follows::Writer::Frame,
+            Self::Webhook(_) => rchat_content::follows::Writer::Webhook,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1464,7 +1521,7 @@ pub(crate) async fn insert_message(
     req: SendReq,
     quote: Option<&Quoted>,
     groups: Vec<GroupMention>,
-    hook: Option<&crate::api::webhooks::HookPost>,
+    source: PostSource<'_>,
     cards: Cards,
     plain: bool,
     claim: Option<&crate::api::scheduled::Claim>,
@@ -1485,6 +1542,10 @@ pub(crate) async fn insert_message(
         embeds: _,
     } = req;
     let db = &state.db;
+    let hook = match &source {
+        PostSource::Webhook(hook) => Some(*hook),
+        PostSource::Member | PostSource::Frame => None,
+    };
     let settings = Settings::cached(db).await;
     let poll = match poll {
         Some(_) if media_id.is_some() || p2p.is_some() => {
@@ -1511,6 +1572,7 @@ pub(crate) async fn insert_message(
         db,
         channel_id,
         dm_id,
+        source.writer(),
         !matches!(attachment, Attachment::None) || poll.is_some() || !cards.is_empty(),
     )
     .await?;
@@ -1983,6 +2045,7 @@ async fn insert_forward(
         db,
         channel_id,
         dm_id,
+        rchat_content::follows::Writer::Member,
         media.is_some() || dropped.is_some() || snapshot.is_some(),
     )
     .await?;
@@ -2151,7 +2214,7 @@ async fn sender_rate(state: &AppState, sender: &str) -> Result<(), ApiError> {
 /// Where a decided destination files the message, and whose pings it may raise.
 fn placed<'a>(dest: &'a Dest<'a>) -> (Place, PingScope<'a>) {
     match dest {
-        Dest::Channel(right) => (
+        Dest::Channel(right) | Dest::Frame(right) => (
             Place::Channel(right.channel().id()),
             PingScope::Channel(right.channel()),
         ),
@@ -2267,7 +2330,9 @@ async fn deliver(
             )?;
             let content = std::mem::take(&mut req.content);
             let text = match &dest {
-                Dest::Channel(_) | Dest::Thread(_) => Text::screened(settings, content)?,
+                Dest::Channel(_) | Dest::Frame(_) | Dest::Thread(_) => {
+                    Text::screened(settings, content)?
+                }
                 Dest::Dm(write) | Dest::DmThread(write, _, _) => Text::exempt(write, content),
             };
             let message = insert_message(
@@ -2280,7 +2345,10 @@ async fn deliver(
                 req,
                 quote.as_ref(),
                 groups,
-                None,
+                match dest {
+                    Dest::Frame(_) => PostSource::Frame,
+                    _ => PostSource::Member,
+                },
                 cards,
                 plain,
                 claim,
@@ -2322,6 +2390,29 @@ async fn deliver(
     }
     super::push::message(state, &message).await;
     Ok(message)
+}
+
+/// A signed-in widget participant posts text in its already resolved channel.
+pub(super) async fn post_frame(
+    state: &AppState,
+    channel: &ResolvedChannel,
+    user: &User,
+    content: String,
+    reply_to: Option<i64>,
+) -> Result<Message, ApiError> {
+    let settings = Settings::cached(&state.db).await;
+    let switches = channel.switches(&settings);
+    let send = channel.send_right(&state.db).await?;
+    deliver(
+        state,
+        user,
+        SendReq::text(content, reply_to),
+        Dest::Frame(send),
+        &settings,
+        &switches,
+        None,
+    )
+    .await
 }
 
 /// Where a message is sent: a channel, the thread of a root message, or a DM.
@@ -2814,7 +2905,9 @@ async fn read_channel_page(
 /// on. In server channels, needs membership and the channel's Send messages permission; a file
 /// also needs Attach files and a poll Create polls, and without Embed links the message gets no
 /// link previews. With slow mode, members without Bypass slow mode in the channel wait
-/// `slowmode_seconds` between messages in the channel (thread replies count). Voice channels take no messages. Emits `message` to clients in
+/// `slowmode_seconds` between messages in the channel (thread replies count). Closing member
+/// posts refuses a new message or reply with 403, reason `off_channel`, control `member_posts`.
+/// Voice channels take no messages. Emits `message` to clients in
 /// the server that can see the channel. If the text has links, `embeds_resolved` follows when the
 /// previews are fetched. Each `@username` outside code pings that user if they are a member who
 /// can see the channel (at most 20 users, not yourself). The ping is stored for
@@ -3198,6 +3291,7 @@ pub(crate) async fn edit_message(
             &state.db,
             message.scope().channel_id(),
             message.scope().dm_id(),
+            rchat_content::follows::Writer::Edit,
             rich,
         )
         .await?;

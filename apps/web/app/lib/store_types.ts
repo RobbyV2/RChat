@@ -834,6 +834,11 @@ export interface RChatState {
   moveCategory: (server: string, id: number, index: number) => void
   setCategoriesCollapsed: (server: string, ids: number[], collapsed: boolean) => void
   renameChannel: (id: number, name: string) => Promise<void>
+  setChannelIntake: (
+    server: string,
+    id: number,
+    change: { member_posts?: boolean; follows_max?: number | null }
+  ) => Promise<string | null>
   setChannelTextOnly: (server: string, id: number, enabled: boolean) => Promise<void>
   setChannelSensitive: (server: string, id: number, sensitive: boolean) => Promise<void>
   setSlowmode: (id: number, seconds: number, checked?: boolean) => Promise<void>

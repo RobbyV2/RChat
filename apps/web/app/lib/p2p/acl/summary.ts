@@ -26,7 +26,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 12
+export const SUM_SHAPE = 13
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 
@@ -177,6 +177,7 @@ export interface Summary {
   colors: AclContent | null
   // The room's feature choices, as written (read with `switchMap`).
   channelFeatures: Record<string, AclContent>
+  intake: Record<string, AclContent>
   features: AclContent | null
   joinMode: AclContent | null
   joins: AclContent | null
@@ -203,6 +204,7 @@ type Keyed =
   | 'categories'
   | 'chcats'
   | 'channelFeatures'
+  | 'intake'
   | 'separators'
   | 'codes'
 const KEYED: readonly Keyed[] = [
@@ -213,6 +215,7 @@ const KEYED: readonly Keyed[] = [
   'categories',
   'chcats',
   'channelFeatures',
+  'intake',
   'separators',
   'codes',
 ]
@@ -243,6 +246,7 @@ export const emptySummary = (): Summary => ({
   colors: null,
   features: null,
   channelFeatures: dict(),
+  intake: dict(),
   joinMode: null,
   joins: null,
   codes: dict(),
@@ -301,8 +305,8 @@ export const diffSummary = (a: Summary, b: Summary): SumDelta | null => {
   }
   if (Object.keys(top).length) out.top = top as SumDelta['top']
   for (const k of KEYED) {
-    const x = a[k] as Record<string, unknown>
-    const y = b[k] as Record<string, unknown>
+    const x = (a[k] ?? {}) as Record<string, unknown>
+    const y = (b[k] ?? {}) as Record<string, unknown>
     const put = dict<unknown>()
     // an entry the kept summary shares (the same object) is unchanged
     for (const [id, v] of Object.entries(y))
@@ -566,6 +570,7 @@ export function buildSummary(
       colors: F.colors ?? null,
       features: F.features ?? null,
       channelFeatures: Object.fromEntries(F.channelFeatures),
+      intake: Object.fromEntries(F.intake),
       joinMode: F.joinMode ?? null,
       joins: F.joins ?? null,
       codes,

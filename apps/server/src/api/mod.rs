@@ -527,6 +527,13 @@ pub struct Channel {
     /// People allowed in this voice channel. Zero leaves the site room limit in effect.
     #[serde(default)]
     pub user_limit: i64,
+    /// Whether members, guests and chat widgets may post new messages in this channel.
+    #[serde(default = "yes")]
+    pub member_posts: bool,
+    /// Local maximum of followed channels. An omitted maximum inherits the site limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = i64, minimum = 0)]
+    pub follows_max: Option<i64>,
     /// Only the roles and members a rule allows View channels, and people who manage channels,
     /// can see it.
     #[serde(default)]
@@ -1837,6 +1844,9 @@ pub struct Settings {
     /// 0 by default (`UPLOAD_EXPIRY_MAX_DAYS`).
     #[serde(default)]
     pub upload_expiry_max_days: i64,
+    /// Most live follows into each channel. Zero sets no site-wide limit.
+    #[serde(default = "default_follows_per_channel")]
+    pub follows_per_channel: i64,
     /// Who may create servers: `everyone`, `nobody` or `some` (listed accounts and role
     /// holders; the list is not public). `POST /api/v1/servers` answers 404 to everyone else.
     /// Existing servers are not affected.
@@ -1973,6 +1983,10 @@ impl PublicSettings {
     }
 }
 
+pub(crate) fn default_follows_per_channel() -> i64 {
+    rchat_settings::items::FOLLOWS_PER_CHANNEL.default()
+}
+
 pub(crate) fn yes() -> bool {
     true
 }
@@ -2052,6 +2066,7 @@ impl Settings {
         message_search: false,
         registration: Registration::Closed,
         upload_expiry_max_days: 1,
+        follows_per_channel: rchat_settings::items::FOLLOWS_PER_CHANNEL.default(),
         server_creation: ServerCreation::Nobody,
         server_joining: ServerJoining::Nobody,
         server_search: false,
@@ -2158,6 +2173,11 @@ impl Settings {
             registration: value(Registration::KEY)
                 .map_or(Some(Registration::Open), |v| Registration::parse(&v))
                 .unwrap_or(Registration::Closed),
+            follows_per_channel: controls::number(
+                "follows_per_channel",
+                value("follows_per_channel").as_deref(),
+            )
+            .unwrap_or_else(default_follows_per_channel),
             upload_expiry_max_days: controls::number(
                 upload_expiry::CAP_KEY,
                 value(upload_expiry::CAP_KEY).as_deref(),
@@ -2274,6 +2294,7 @@ impl Settings {
             message_search,
             registration: _,
             upload_expiry_max_days: _,
+            follows_per_channel: _,
             server_creation: _,
             server_joining: _,
             server_search,

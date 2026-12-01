@@ -544,6 +544,8 @@ fn every_event() -> Vec<WsEvent> {
         kind: ChannelKind::Text,
         slowmode_seconds: 0,
         user_limit: 0,
+        member_posts: true,
+        follows_max: None,
         sensitive: false,
         text_only: false,
         restrict_view: false,

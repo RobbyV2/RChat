@@ -111,6 +111,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         message_search: _,
         registration,
         upload_expiry_max_days: _,
+        follows_per_channel,
         server_creation: _,
         server_joining: _,
         server_search: _,
@@ -147,6 +148,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         state.sso.auth_info(password_login, registration),
         &state.limits,
     );
+    info.limits.follows_per_channel = follows_per_channel;
     if !p2p && !p2p_attachments {
         info.peerjs_url = String::new();
     }

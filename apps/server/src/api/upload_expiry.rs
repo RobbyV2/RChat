@@ -2039,7 +2039,11 @@ mod tests {
             req("", Some(file.clone())).0,
             None,
             Vec::new(),
-            None,
+            crate::api::messages::PostSource::Webhook(&crate::api::webhooks::HookPost {
+                id: 1,
+                name: "Updates".into(),
+                avatar: String::new(),
+            }),
             crate::api::rich_embeds::Cards::none(),
             false,
             None,

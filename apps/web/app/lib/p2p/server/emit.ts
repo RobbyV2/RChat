@@ -22,6 +22,7 @@ import {
 import type { Message } from '../frames'
 import { keyId } from '../keys'
 import { AGREED } from '../limits'
+import { intakeContent, validIntake, type IntakeChange } from '../channel_follows'
 import type { Session } from '../session'
 import {
   can,
@@ -207,6 +208,7 @@ export async function emitOne(
   cx.sync.announce(room)
   cx.changed(room)
   cx.aimed([res.rec])
+  if (t === 'msg' && typeof sound.c?.ch === 'string') cx.deps.onOwnMessage?.(room, sound.c.ch)
   return id
 }
 
@@ -443,6 +445,27 @@ export async function setJoinsPause(cx: ServerCtx, room: string, pause: RoomPaus
   await cx.emit(room, 'joins', () =>
     roomPauseContent(cx.sumOf(room).joins as Record<string, unknown> | null, pause)
   )
+}
+
+export async function setChannelIntake(
+  cx: ServerCtx,
+  room: string,
+  ch: string,
+  change: IntakeChange
+) {
+  return cx.locked(room, () => {
+    const sum = cx.sumOf(room)
+    if (
+      !can(sum, cx.me, P.ManageChannels) ||
+      !sum.channels[ch] ||
+      sum.channels[ch].gone ||
+      sum.channels[ch].kind === 'voice'
+    )
+      throw new ServerError(CANT_TEXT)
+    const c = intakeContent(sum.intake?.[ch], ch, change)
+    if (!validIntake(c)) throw new ServerError('Invalid channel posting settings')
+    return cx.emitNow(room, 'intake', () => c)
+  })
 }
 
 // Only a manager of channels can change a live channel's own choices.

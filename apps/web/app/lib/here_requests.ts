@@ -151,7 +151,11 @@ function chatCommands(at: HereAt): Command[] {
       submit: 'Save changes',
       field: { ...text, initial: own.message.content },
       target: own,
-      allowed: (fresh, row) => !!row && fresh.writing && !fresh.guest && fresh.flags(row).canEdit,
+      allowed: (fresh, row) =>
+        !!row &&
+        (fresh.writing || fresh.composer.gate.get().then?.kind === 'memberPostsOff') &&
+        !fresh.guest &&
+        fresh.flags(row).canEdit,
       check: (value, fresh) => (fresh.composer.oversize(value) ? 'The message is too long' : null),
       run: async (fresh, row, value) => {
         await changeHere(fresh, row!, 'edit', value)

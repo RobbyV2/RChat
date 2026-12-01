@@ -10607,3 +10607,44 @@ async fn saved_sessions_gain_distinct_handles_that_survive_restart() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn channel_posting_defaults_preserve_existing_channels_on_upgrade() {
+    on_each_database("channel_intake_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let id: i64 =
+            sqlx::query_scalar("SELECT id FROM channels WHERE kind='text' ORDER BY id LIMIT 1")
+                .fetch_one(&db)
+                .await
+                .expect("saved channel");
+        for col in ["member_posts", "follows_max"] {
+            let sql = format!("ALTER TABLE channels DROP COLUMN {col}");
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&db)
+                .await
+                .expect("older schema");
+        }
+        sqlx::query("UPDATE settings SET value='93' WHERE key='schema_version'")
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for expected in [1_i64, 0] {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            let row: (i64, Option<i64>) =
+                sqlx::query_as("SELECT member_posts,follows_max FROM channels WHERE id=$1")
+                    .bind(id)
+                    .fetch_one(&db)
+                    .await
+                    .expect("intake settings");
+            assert_eq!(row, (expected, (expected == 0).then_some(3)));
+            sqlx::query("UPDATE channels SET member_posts=0,follows_max=3 WHERE id=$1")
+                .bind(id)
+                .execute(&db)
+                .await
+                .expect("persist settings");
+            close(&db).await;
+        }
+    })
+    .await;
+}

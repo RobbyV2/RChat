@@ -169,13 +169,13 @@ pub(crate) async fn channel_place(
     conn: &mut AnyConnection,
     sqlite: bool,
     id: i64,
-) -> sqlx::Result<(bool, Floors)> {
+) -> sqlx::Result<(bool, bool, Floors)> {
     let lock = match sqlite {
         true => "",
         false => " FOR SHARE OF c FOR KEY SHARE OF s",
     };
     let sql = format!(
-        "SELECT c.text_only, s.seal, s.seal_forced, {SITE_SQL} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1{lock}"
+        "SELECT c.text_only, c.member_posts, s.seal, s.seal_forced, {SITE_SQL} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1{lock}"
     );
     let r = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
@@ -183,10 +183,11 @@ pub(crate) async fn channel_place(
         .await?;
     Ok((
         r.try_get::<i64, _>(0)? != 0,
+        r.try_get::<i64, _>(1)? != 0,
         Floors {
-            switch: r.try_get(1)?,
-            forced: r.try_get(2)?,
-            site: r.try_get(3)?,
+            switch: r.try_get(2)?,
+            forced: r.try_get(3)?,
+            site: r.try_get(4)?,
         },
     ))
 }
@@ -224,7 +225,7 @@ pub(crate) async fn place(
     scope: Scope,
 ) -> sqlx::Result<Floors> {
     match scope {
-        Scope::Channel(id) => Ok(channel_place(conn, sqlite, id).await?.1),
+        Scope::Channel(id) => Ok(channel_place(conn, sqlite, id).await?.2),
         Scope::Dm(id) => dm_place(conn, sqlite, id).await,
     }
 }

@@ -1882,7 +1882,7 @@ impl ServerAccess {
             return Err(not_found());
         }
         let row = sqlx::query(
-            "SELECT server, kind, name, slowmode_seconds, sensitive, text_only, user_limit FROM channels WHERE id = $1 AND server = $2",
+            "SELECT server, kind, name, slowmode_seconds, sensitive, text_only, user_limit, member_posts FROM channels WHERE id = $1 AND server = $2",
         )
         .bind(id)
         .bind(self.name())
@@ -1919,6 +1919,7 @@ impl ServerAccess {
             name: row.try_get(2)?,
             slowmode: row.try_get(3)?,
             user_limit: row.try_get(6)?,
+            member_posts: row.try_get::<i64, _>(7)? != 0,
             sensitive: row.try_get::<i64, _>(4)? != 0,
             text_only: row.try_get::<i64, _>(5)? != 0,
             rights,
@@ -1963,6 +1964,7 @@ pub struct ResolvedChannel {
     name: String,
     slowmode: i64,
     user_limit: i64,
+    member_posts: bool,
     features: Vec<switches::FeatureChoice>,
     text_only: bool,
     sensitive: bool,
@@ -2130,7 +2132,7 @@ async fn configured_channel(
     rights: ChannelAccess,
 ) -> Result<ResolvedChannel, ApiError> {
     let r = sqlx::query(
-        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only, c.user_limit FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
+        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only, c.user_limit, c.member_posts FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
     )
     .bind(id)
     .fetch_optional(db)
@@ -2150,6 +2152,7 @@ async fn configured_channel(
         name: r.try_get(1)?,
         slowmode: r.try_get(2)?,
         user_limit: r.try_get(26)?,
+        member_posts: r.try_get::<i64, _>(27)? != 0,
         sensitive: r.try_get::<i64, _>(3)? != 0,
         text_only: r.try_get::<i64, _>(25)? != 0,
         rights,
@@ -2383,7 +2386,10 @@ impl ResolvedChannel {
         _: &switches::On<'_, rchat_settings::features::GuestChat>,
     ) -> Result<GuestSend<'_>, ApiError> {
         match self.guest_takes_part(ChannelKind::Text) {
-            true => Ok(GuestSend { channel: self }),
+            true => {
+                self.check_member_posts(rchat_content::follows::Writer::Guest)?;
+                Ok(GuestSend { channel: self })
+            }
             false => Err(not_found()),
         }
     }
@@ -2423,6 +2429,10 @@ impl ResolvedChannel {
             && self.rights.mask as Mask & need == need
     }
 
+    fn check_member_posts(&self, writer: rchat_content::follows::Writer) -> Result<(), ApiError> {
+        crate::api::messages::check_member_posts(self.member_posts, writer)
+    }
+
     /// Whether the viewer may send here at all: a member with the send permission in a text
     /// channel who is not timed out. Slow mode is not checked.
     async fn send_rights(&self, db: &Db) -> Result<&User, ApiError> {
@@ -2430,6 +2440,7 @@ impl ResolvedChannel {
             return Err(ApiError::perm("Not a member", "member"));
         };
         self.server.require_member()?;
+        self.check_member_posts(rchat_content::follows::Writer::Member)?;
         if self.kind == ChannelKind::Voice {
             return Err(ApiError::invalid(
                 "Voice channels cannot receive messages",
@@ -2785,6 +2796,7 @@ impl<'a> GuestSeat<'a> {
 /// Where a message goes, decided: the only input `deliver` takes.
 pub enum Dest<'a> {
     Channel(SendRight<'a>),
+    Frame(SendRight<'a>),
     Thread(ThreadRight<'a>),
     Dm(DmWrite),
     DmThread(
@@ -4207,7 +4219,7 @@ pub(crate) async fn ws_channel_now(
 
 async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>> {
     let row =
-        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit FROM channels WHERE id = $1")
+        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit, member_posts, follows_max FROM channels WHERE id = $1")
             .bind(id)
             .fetch_optional(db)
             .await?;
@@ -4220,6 +4232,8 @@ async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>
                 kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
                 slowmode_seconds: r.try_get(3)?,
                 user_limit: r.try_get(12)?,
+                member_posts: r.try_get::<i64, _>(13)? != 0,
+                follows_max: r.try_get(14)?,
                 restrict_view: r.try_get::<i64, _>(4)? != 0,
                 restrict_send: r.try_get::<i64, _>(5)? != 0,
                 topic: r.try_get(6)?,

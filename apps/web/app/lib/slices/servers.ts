@@ -972,6 +972,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     | 'setSlowmode'
     | 'setChannelRestrict'
     | 'setChannelSensitive'
+    | 'setChannelIntake'
     | 'setChannelTextOnly'
     | 'setChannelTopic'
     | 'setVoiceUserLimit'
@@ -1154,6 +1155,19 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
         checked
       ),
     setChannelRestrict: (id, patch) => act(async () => void (await api.updateChannel(id, patch))),
+    setChannelIntake: async (server, id, change) => {
+      try {
+        const channel = await live(api.updateChannel(id, change))
+        onChannelChange({ type: 'channel_updated', server, channel })
+        if (change.member_posts !== undefined && channel.member_posts !== change.member_posts)
+          return 'This server could not save the posting setting.'
+        if ('follows_max' in change && (channel.follows_max ?? null) !== change.follows_max)
+          return 'This server could not save the followed channel limit.'
+        return null
+      } catch (e) {
+        return errorText(e)
+      }
+    },
     setChannelTextOnly: (server, id, text_only) =>
       act(async () => {
         const channel = await live(api.updateChannel(id, { text_only }))

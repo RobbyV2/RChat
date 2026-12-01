@@ -321,6 +321,10 @@ export function channelViews(
     out.push({
       ...c,
       features: resolvedChoices(s.channelFeatures?.[c.id]) ?? {},
+      memberPosts: s.intake?.[c.id]?.members !== false,
+      followsMax:
+        typeof s.intake?.[c.id]?.max === 'number' ? Number(s.intake[c.id].max) : undefined,
+      deliverers: s.intake?.[c.id]?.by === 'managers' ? 'managers' : 'any',
       send: me === 'join' && (p & P.SendMessages) !== 0,
       exempt: skipsSlowMode(F, myIk, c.id),
       perms: channelMaskOf(s, myIk, c.id, F, timedOut),

@@ -701,6 +701,20 @@ export class Servers {
     return list
   }
 
+  /** Current members who may receive a wake for this room. A channel check filters restricted messages. */
+  wakePeers(room: string, channel?: string): string[] {
+    const summary = this.sumOf(room)
+    if (summary.upgraded || this.myMembership(room) !== 'join') return []
+    return this.joinedOthers(room).filter(ik => {
+      const contact = this.deps.node.contact(ik)
+      return (
+        !contact?.ignored &&
+        contact?.state !== 'blocked' &&
+        (channel === undefined || (channelPermsOf(summary, ik, channel) & P.ViewChannel) !== 0)
+      )
+    })
+  }
+
   // A joined member of the old copy of a new copy we follow.
   private oldMember(r: RoomRecord, ik: string) {
     return !!r.prev && membershipOf(this.sumOf(r.prev), ik) === 'join'
@@ -1398,6 +1412,10 @@ export class Servers {
 
   setJoinsPause(room: string, pause: RoomPause | null) {
     return emitter.setJoinsPause(ctx(this), room, pause)
+  }
+
+  setChannelIntake(room: string, ch: string, change: import('../channel_follows').IntakeChange) {
+    return emitter.setChannelIntake(ctx(this), room, ch, change)
   }
 
   setChannelFeatures(room: string, ch: string, change: FeatureChoices) {

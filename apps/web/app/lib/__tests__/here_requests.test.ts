@@ -75,6 +75,22 @@ test('the channel offers only actions that apply to the target, including an ear
   expect(hereRequests(account, '11').some(a => a.id === 'here_reply')).toBe(false)
 })
 
+test('closing a channel to member posts preserves edits and reactions on earlier messages', () => {
+  const account = place()
+  account.store.setState(s => ({
+    servers: {
+      [server]: {
+        ...s.servers[server],
+        channels: s.servers[server].channels.map(ch => ({ ...ch, member_posts: false })),
+      },
+    },
+  }))
+  const commands = hereRequests(account, '11').map(a => a.id)
+  expect(commands).toContain('here_edit')
+  expect(commands).toContain('here_react')
+  for (const id of ['here_send', 'here_reply', 'here_thread']) expect(commands).not.toContain(id)
+})
+
 test('the same root displayed in both lists uses the list where the message was focused', async () => {
   const account = place()
   account.store.setState({ panel: { kind: 'thread', root: mine } })

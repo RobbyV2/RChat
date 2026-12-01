@@ -153,6 +153,7 @@ export interface PermsModule {
   place_invite_paused(at: number | undefined, until: number | undefined, now: number): boolean
   place_invite_custom_code(raw: string): string
   place_invite_landing(channel: string | undefined, viewable: boolean): string | undefined
+  channel_takes(members: boolean, webhooks: boolean, followed: boolean, writer: string): boolean
   content_preview_links(text: string, max: number): string
   content_mask_code(text: string): string
   content_mention_candidates(text: string): string

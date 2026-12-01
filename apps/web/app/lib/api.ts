@@ -1009,6 +1009,8 @@ export const endpoints = (c: ApiClient) => ({
       text_only?: boolean
       slowmode_seconds?: number
       user_limit?: number
+      member_posts?: boolean
+      follows_max?: number | null
       restrict_view?: boolean
       restrict_send?: boolean
       topic?: string | null
