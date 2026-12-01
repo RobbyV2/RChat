@@ -29,6 +29,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
   type Ref,
 } from 'react'
 import {
@@ -848,12 +849,14 @@ export function ForwardCard({
   canDelete,
   sending = false,
   local = false,
+  files,
   event,
   canRestorePreviews,
 }: {
   m: Message
   canDelete: boolean
   sending?: boolean
+  files?: ReactNode
   event?: string
   canRestorePreviews?: boolean
   // A snapshot in a P2P conversation: its pill comes from the viewer's identity.
@@ -878,7 +881,14 @@ export function ForwardCard({
     return (
       <Stack gap="2xs" data-forward={fwd.source_id}>
         {head}
-        <Surface pad="md" inset="bar" tone="base" radius="lg" border place="max-w-160 min-w-0">
+        <Surface
+          pad="sm"
+          inset="chip"
+          tone="plain"
+          radius="none"
+          look="border-s-2 border-outline-variant"
+          place="max-w-160 min-w-0"
+        >
           <BlockedQuote onShow={() => setShown(true)} />
         </Surface>
       </Stack>
@@ -900,7 +910,14 @@ export function ForwardCard({
   return (
     <Stack gap="2xs" data-forward={fwd.source_id}>
       {head}
-      <Surface pad="md" inset="bar" tone="base" radius="lg" border place="max-w-160 min-w-0">
+      <Surface
+        pad="sm"
+        inset="chip"
+        tone="plain"
+        radius="none"
+        look="border-s-2 border-outline-variant"
+        place="max-w-160 min-w-0"
+      >
         <Row gap="sm" wrap place="min-w-0">
           <Row as="span" gap="sm" place="max-w-full" data-forward-author>
             {author ? (
@@ -969,6 +986,7 @@ export function ForwardCard({
             canRestorePreviews={canRestorePreviews}
           />
         )}
+        {files}
         {fwd.dropped && (
           <p className="msg-part text-xs text-on-surface-variant italic">
             File not forwarded: {fwd.dropped}

@@ -33,7 +33,7 @@ afterEach(() => {
 
 const NAME = 'Bartholomew the Magnificent Third'
 
-const card = () =>
+const card = (includeFile = false) =>
   renderToStaticMarkup(
     <ForwardCard
       m={msg(9, {
@@ -53,10 +53,17 @@ const card = () =>
         },
       })}
       canDelete={false}
+      files={includeFile ? <span>minutes.zip</span> : undefined}
     />
   )
 
 describe('forward card author', () => {
+  test('the download appears with its quote and stays hidden when the author is blocked', () => {
+    expect(card(true)).toContain('minutes.zip')
+    setBoth({ blocked: { bart: true } })
+    expect(card(true)).not.toContain('minutes.zip')
+  })
+
   test('a long name truncates beside its avatar; only the time wraps', () => {
     const html = card()
     const group = html.match(

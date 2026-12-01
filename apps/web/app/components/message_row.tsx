@@ -370,6 +370,8 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
   const editor = editing ? (
     <MessageEditor binding={editing} bodyOn={!props.editsOff} currentText={m.content} />
   ) : undefined
+  const files =
+    local && !m.unreadable ? <RowFiles m={m} canFetch={props.canFetch === true} /> : null
   const body = (
     <>
       {m.unreadable ? (
@@ -381,6 +383,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
           m={m}
           canDelete={canTrim}
           local={local}
+          files={files}
           event={props.event}
           canRestorePreviews={props.canRestorePreviews}
         />
@@ -397,7 +400,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
           />
         )
       )}
-      {local && <RowFiles m={m} canFetch={props.canFetch === true} />}
+      {!m.forward && files}
       <ReactionBar m={m} canReact={canReact} canRemove={props.canUnreact} />
       {chip && m.reply_count > 0 && (
         <div className="msg-part">
