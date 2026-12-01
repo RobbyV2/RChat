@@ -377,6 +377,8 @@ export function ForwardBar({
     ) : (
       'Source name hidden'
     )
+  const quietSource = !waiting && !shown && (clip.has_media || !!clip.snippet)
+  const sourceInPreview = !!sourceLine && !quietSource
   return (
     <>
       <ComposerBar
@@ -454,7 +456,7 @@ export function ForwardBar({
                   {includeFiles ? 'Files included' : 'Files excluded'}
                 </span>
               )}
-              {clip.has_media && (clip.snippet || show !== null) && <span aria-hidden>·</span>}
+              {clip.has_media && (clip.snippet || sourceInPreview) && <span aria-hidden>·</span>}
               {clip.snippet && (
                 <span className="min-w-0 truncate">
                   <SpoilerLine
@@ -464,9 +466,9 @@ export function ForwardBar({
                   />
                 </span>
               )}
-              {clip.snippet && show !== null && <span aria-hidden>·</span>}
+              {clip.snippet && sourceInPreview && <span aria-hidden>·</span>}
               {sourceLine && (
-                <span data-forward-source className="min-w-0 truncate">
+                <span data-forward-source className={quietSource ? 'sr-only' : 'min-w-0 truncate'}>
                   {sourceLine}
                 </span>
               )}
@@ -491,7 +493,7 @@ export function ForwardBar({
                 />
                 {show && (
                   <Surface as="p" pad="sm" inset="sides" text="xs" ink="muted" look="break-words">
-                    {sourceLine}
+                    <span>{sourceLine}</span>
                   </Surface>
                 )}
               </>
@@ -506,21 +508,22 @@ export function ForwardBar({
                 }
               />
             )}
-            {insert && (
-              <Button
-                align="start"
-                icon={LinkIcon}
-                onClick={() => {
-                  setOptionsOpen(false)
-                  void insertLink()
-                }}
-              >
-                Insert link
+            <Row gap="sm" justify={insert ? 'between' : 'end'} wrap>
+              {insert && (
+                <Button
+                  icon={LinkIcon}
+                  onClick={() => {
+                    setOptionsOpen(false)
+                    void insertLink()
+                  }}
+                >
+                  Insert link
+                </Button>
+              )}
+              <Button variant="tonal" onClick={() => setOptionsOpen(false)}>
+                Done
               </Button>
-            )}
-            <Button variant="tonal" place="self-end" onClick={() => setOptionsOpen(false)}>
-              Done
-            </Button>
+            </Row>
           </Surface>
         </Anchored>
       )}
