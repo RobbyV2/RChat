@@ -163,6 +163,7 @@
     "setAbout",
     "setCategoryOverwrite",
     "setChannelFeatures",
+    "setChannelIntake",
     "setColors",
     "setFeatures",
     "setHistory",
@@ -202,6 +203,7 @@
     "view",
     "voice",
     "voiceAllowed",
-    "waiting"
+    "waiting",
+    "wakePeers"
   ]
 }

@@ -69,6 +69,7 @@ const SWITCHES = [
   'typing',
   'video',
   'screen_share',
+  'push',
   'message_search',
   'guests_enabled',
   'public_reading',

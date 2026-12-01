@@ -61,7 +61,23 @@ function createClient() {
     }
   }
 
+  // A sign-out can replace the AccountSession while the old registration is finishing.
+  const pushLocks = new Map<string, Promise<unknown>>()
   const device = {
+    withPushLock<T>(key: string, perform: () => Promise<T>) {
+      let locks: LockManager | undefined
+      try {
+        locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+      } catch {
+        // Restricted browser contexts may deny access to Web Locks.
+      }
+      if (locks) return locks.request(key, perform)
+      const run = (pushLocks.get(key) ?? Promise.resolve()).then(perform, perform)
+      pushLocks.set(key, run)
+      return run.finally(() => {
+        if (pushLocks.get(key) === run) pushLocks.delete(key)
+      })
+    },
     theme: 'dark' as Theme,
     streamer: false,
     avatarMode: 'pictures' as AvatarMode,

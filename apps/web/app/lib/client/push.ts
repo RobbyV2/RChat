@@ -19,16 +19,6 @@ import type { AccountSession } from './session'
 
 export const pushConfig = (signal?: AbortSignal) => operation(ops.push_config, { signal })
 
-const localLocks = new Map<string, Promise<unknown>>()
-function serial<T>(key: string, perform: () => Promise<T>): Promise<T> {
-  if (navigator.locks) return navigator.locks.request(key, perform)
-  const run = (localLocks.get(key) ?? Promise.resolve()).then(perform, perform)
-  localLocks.set(key, run)
-  return run.finally(() => {
-    if (localLocks.get(key) === run) localLocks.delete(key)
-  })
-}
-
 type DeviceAction =
   | { kind: 'enable' | 'disable' | 'dismiss' | 'invite' | 'resume' }
   | { kind: 'previews' | 'sound'; value: boolean }
@@ -48,7 +38,7 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
     )
   }
   if (!username || !signedIn()) return
-  return serial(devicePush.key(origin, username), async () => {
+  return client.device.withPushLock(devicePush.key(origin, username), async () => {
     if (!signedIn()) return
     const previous = devicePush.read(origin, username)
     if (action.kind === 'resume' && !previous?.enabled && !previous?.removing) return

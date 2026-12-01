@@ -1,3 +1,4 @@
+import { client } from '../client/client'
 import { decode } from '../api/gen'
 import { jsBuild, loadPerms, wasmBuild } from './helpers/perms'
 import { expect, test } from 'bun:test'
@@ -160,4 +161,28 @@ test('legacy discovery makes no rule request, the first sync imports old mutes, 
   account.store.setState({ token: null })
   await timed.pass(140_000)
   expect(calls.length).toBe(4)
+})
+
+test('device registration waits for the same account and leaves another account free', async () => {
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+  own(nav, previous => {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous)
+    else Reflect.deleteProperty(globalThis, 'navigator')
+  })
+  let release!: () => void
+  const hold = new Promise<void>(resolve => (release = resolve))
+  const work: string[] = []
+  const first = client.device.withPushLock('account A', async () => {
+    work.push('removing A')
+    await hold
+    throw Error('registration expired')
+  })
+  const next = client.device.withPushLock('account A', async () => work.push('adding A'))
+  await client.device.withPushLock('account B', async () => work.push('adding B'))
+  expect(work).toEqual(['removing A', 'adding B'])
+  release()
+  expect(await first.catch((error: Error) => error.message)).toBe('registration expired')
+  await next
+  expect(work).toEqual(['removing A', 'adding B', 'adding A'])
 })
