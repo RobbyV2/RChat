@@ -64,7 +64,7 @@ import {
   withFiles,
   withoutSecrets,
 } from './db'
-import { attsOf, isEventId, LIMITS as EV } from './content'
+import { filesOf, isEventId, LIMITS as EV } from './content'
 import { buildEvent, claimedId, type Wire } from './event_v1'
 import { claimedId2 } from './event_v2'
 import { fingerprint } from './keys'
@@ -678,7 +678,7 @@ const ROW_CHECKS: Record<string, (x: unknown, lim: TransferLimits) => boolean> =
 // What a stored event says about its files is derived from its content, never taken from a file.
 const cleanEvent = (e: EventRecord): EventRecord => {
   const v2 = (e.wire.ev as { v?: unknown }).v === 2
-  const atts = e.redacted || e.type !== 'msg' ? [] : attsOf(e.wire.c)
+  const atts = e.redacted ? [] : filesOf(e.type, e.wire.c)
   const out = withFiles(e, atts)
   const marks = serverMarks(e)
   for (const k of ['chan', 'layer', 'dev', 'dseq', 'aseq', 'acl', 'imp'] as const) delete out[k]

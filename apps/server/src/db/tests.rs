@@ -10687,6 +10687,65 @@ async fn announcement_settings_default_to_manual_and_survive_reopening() {
 }
 
 #[tokio::test]
+async fn follow_copy_files_arrive_and_old_copies_carry_none() {
+    on_each_database("follow_files_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let server: String = sqlx::query_scalar("SELECT name FROM servers ORDER BY name LIMIT 1")
+            .fetch_one(&db)
+            .await
+            .expect("server");
+        let copy: i64 = sqlx::query_scalar(
+            "INSERT INTO follow_copies(server,source_server_name,source_channel_name,published_at,synced_edit,created_at) VALUES($1,'News','updates',50,7,60) RETURNING id",
+        )
+        .bind(&server)
+        .fetch_one(&db)
+        .await
+        .expect("existing copy");
+        for sql in [
+            "DROP INDEX idx_follow_copies_media",
+            "ALTER TABLE follow_copies DROP COLUMN media_id",
+            "ALTER TABLE follow_copies DROP COLUMN media_size",
+            "ALTER TABLE follow_copies DROP COLUMN media_mime",
+            "ALTER TABLE follow_copies DROP COLUMN media_spoiler",
+            "UPDATE settings SET value='96' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&db)
+                .await
+                .expect("old schema");
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            let kept: (String, String, i64, i64) = sqlx::query_as(
+                "SELECT source_server_name,source_channel_name,published_at,synced_edit FROM follow_copies WHERE id=$1",
+            )
+            .bind(copy)
+            .fetch_one(&db)
+            .await
+            .expect("old copy");
+            assert_eq!(kept, ("News".into(), "updates".into(), 50, 7));
+            let file: (Option<String>, Option<i64>, Option<String>, i64) = sqlx::query_as(
+                "SELECT media_id,media_size,media_mime,media_spoiler FROM follow_copies WHERE id=$1",
+            )
+            .bind(copy)
+            .fetch_one(&db)
+            .await
+            .expect("old copy file");
+            assert_eq!(file, (None, None, None, 0));
+            let sql = match is_sqlite(&db) {
+                true => "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_follow_copies_media'",
+                false => "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_follow_copies_media'",
+            };
+            assert_eq!(count(&db, sql).await, 1);
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn channel_follow_tables_arrive_and_old_webhooks_stay_incoming() {
     on_each_database("follow_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

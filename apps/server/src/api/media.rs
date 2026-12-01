@@ -1498,16 +1498,26 @@ pub(crate) async fn media_view_ok(
         };
     }
     let mut staff = None;
-    for r in &rows {
-        let id: i64 = r.try_get(0)?;
-        let Some(message) = allowed(resolve_message(db, id, user, proof).await)? else {
-            continue;
+    let carriers = rows
+        .iter()
+        .map(|r| r.try_get::<i64, _>(0))
+        .collect::<sqlx::Result<Vec<_>>>()?;
+    let none = Proof::none();
+    for (ids, proof) in [(Some(carriers), proof), (None, &none)] {
+        let ids = match ids {
+            Some(ids) => ids,
+            None => crate::api::follows::copies_of(db, media_id, user).await?,
         };
-        match message.channel().filter(|c| c.staff_view()) {
-            Some(channel) => {
-                staff.get_or_insert((channel.server().name().to_string(), channel.id(), id));
+        for id in ids {
+            let Some(message) = allowed(resolve_message(db, id, user, proof).await)? else {
+                continue;
+            };
+            match message.channel().filter(|c| c.staff_view()) {
+                Some(channel) => {
+                    staff.get_or_insert((channel.server().name().to_string(), channel.id(), id));
+                }
+                None => return Ok(()),
             }
-            None => return Ok(()),
         }
     }
     match (staff, user.and_then(User::staff)) {
@@ -1832,7 +1842,9 @@ pub(super) fn if_range_ok(headers: &axum::http::HeaderMap, etag: &str) -> bool {
 /// from it, in a password-protected server its members or guests holding a grant for it (the
 /// `X-Guest-Grant` header); in a channel with permission overrides (thread replies use their
 /// channel) also the view permission, and without read-history access only messages posted since you
-/// joined count; in a direct message its two participants. Before it is attached only the
+/// joined count; in a direct message its two participants. A signed-in member
+/// who can read a copy delivered from a followed channel also sees the file it carries while its
+/// original carries it. Before it is attached only the
 /// uploader can fetch it. Access is checked before `If-None-Match`, so a 304 is only sent to
 /// callers allowed to see the file. General rate-limit bucket.
 #[utoipa::path(get, path = "/api/v1/media/{id}", tag = "Media", params(("id" = String, Path, description = "Media id, 32 hex characters, from `MediaRef.id`"), ("X-Guest-Grant" = Option<String>, Header, description = "Guest grants from `POST /api/v1/servers/{name}/guest_access`, comma-separated, up to 100. Only read for guests viewing a password-protected server"), ("Range" = Option<String>, Header, description = "One byte range: `bytes=a-b`, `bytes=a-` (to the end) or `bytes=-n` (the last n bytes). Several ranges or another form get the whole file"), ("If-Range" = Option<String>, Header, description = "The file's `ETag`: the range is served only while it matches, else the whole file")), responses((status = 200, description = "File bytes, streamed. Carries a strong `ETag`, `Cache-Control: private, max-age=86400, immutable`, `Vary: X-Guest-Grant` and `Accept-Ranges: bytes`"), (status = 206, description = "The bytes of the one `Range` asked for, streamed, with `Content-Range: bytes a-b/size`, their `Content-Length` and the same headers as 200. With S3 storage at most 8 MiB from the range's start; `Content-Range` names the bytes sent"), (status = 304, description = "`If-None-Match` matched the media's ETag and you may see the file. Carries the same `ETag`, `Cache-Control`, `Vary`, `Content-Security-Policy` and `X-Content-Type-Options`"), (status = 416, description = "The `Range` starts at or past the end of the file: no body, `Content-Range: bytes */size`"), (status = 401, description = "Guest access is disabled and no valid token was sent", body = ApiErrorBody), (status = 403, description = "`Attachments are turned off on this server`: uploads and P2P attachments are both off (text only); only sent to callers who may see the file", body = ApiErrorBody), (status = 404, description = "`Media not found`: unknown id, the file expired or was deleted, or you may not read any message carrying it (banned, no access to its password-protected server, no view permission or no read-history access in its channel, or not a DM participant) or see the unattached upload; identical responses", body = ApiErrorBody), (status = 500, description = "`This file can't be opened`: it is stored encrypted and its key is not held. A stored encrypted chunk that does not open ends the body early", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security((), ("bearer" = [])))]

@@ -407,3 +407,318 @@ async fn subscriptions_deliver_once_as_the_owner_and_track_edits_and_removal() {
         tmp.done(state).await;
     }
 }
+
+#[tokio::test]
+async fn copy_files_are_readable_through_the_copy() {
+    for (state, tmp) in each_db("follow_files").await {
+        let db = &state.db;
+        let admin =
+            Perm::ManageChannels as i64 | Perm::ManageWebhooks as i64 | Perm::DeleteMessages as i64;
+        for name in ["manager", "writer", "reader", "outsider"] {
+            crate::db::NewUser::plain(name).at(1).add(db).await;
+        }
+        sqlx::query("INSERT INTO servers(name,display_name,created_at) VALUES('town','Town',1)")
+            .execute(db)
+            .await
+            .expect("destination server");
+        sqlx::query("UPDATE servers SET password_hash='hash' WHERE name='rchat'")
+            .execute(db)
+            .await
+            .expect("members only source");
+        let dst = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO channels(server,name,kind,created_at) VALUES('town','feed','text',1) RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .expect("destination channel");
+        let src = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM channels WHERE server='rchat' AND kind='text' ORDER BY id LIMIT 1",
+        )
+        .fetch_one(db)
+        .await
+        .expect("source channel");
+        for (server, name, is_admin, bits) in [
+            ("rchat", "manager", 1, admin),
+            ("rchat", "writer", 0, 0),
+            ("town", "manager", 1, admin),
+            ("town", "reader", 0, 0),
+        ] {
+            add_member(db, server, name, is_admin, bits, 1).await;
+        }
+        set(&state, src, json!({"announcement":true})).await;
+        let _ = create_follow(
+            State(state.clone()),
+            Authed(mem_user("manager", false)),
+            Path(src),
+            Json(manage::NewFollow { channel_id: dst }),
+        )
+        .await
+        .expect("follow");
+        let post_file = |file: &'static str, body: &'static str| {
+            let state = state.clone();
+            async move {
+                crate::api::media::store_media(
+                    &state.db,
+                    file,
+                    "minutes.txt",
+                    "text/plain",
+                    5,
+                    Some(b"hello"),
+                    "writer",
+                    state.clock.unix(),
+                )
+                .await
+                .expect("upload");
+                let sent = send_channel_message(
+                    State(state.clone()),
+                    Path(src),
+                    Authed(mem_user("writer", false)),
+                    Json(
+                        serde_json::from_value(
+                            json!({"content":body,"media_id":file,"media_spoiler":true}),
+                        )
+                        .expect("send"),
+                    ),
+                )
+                .await
+                .expect("post with file")
+                .0;
+                let _ = publish_message(
+                    State(state.clone()),
+                    Authed(mem_user("writer", false)),
+                    Path(sent.id),
+                )
+                .await
+                .expect("publish");
+                assert_eq!(
+                    worker::run_due(&state, state.clock.unix())
+                        .await
+                        .expect("deliver"),
+                    1
+                );
+                let copy: i64 =
+                    sqlx::query_scalar("SELECT message_id FROM follow_copies WHERE source_id=$1")
+                        .bind(sent.id)
+                        .fetch_one(&state.db)
+                        .await
+                        .expect("copy");
+                (sent.id, copy)
+            }
+        };
+        let view = |file: &'static str, who: Option<&'static str>| {
+            let db = db.clone();
+            async move {
+                let user = who.map(|w| mem_user(w, false));
+                crate::api::media::media_view_ok(&db, &Proof::none(), file, user.as_ref())
+                    .await
+                    .map_err(|e| e.status())
+            }
+        };
+        let media = |id| async move {
+            load_message(db, id, Quotes::Skip)
+                .await
+                .expect("load")
+                .expect("message")
+                .media
+        };
+
+        let first = "0123456789abcdef0123456789abcdef";
+        let (original, copy) = post_file(first, "Minutes attached").await;
+        let carried = media(copy).await.expect("the copy carries the file");
+        assert_eq!(
+            (
+                carried.id.as_str(),
+                carried.filename.as_str(),
+                carried.size,
+                carried.spoiler,
+                carried.removed
+            ),
+            (first, "minutes.txt", Some(5), true, false)
+        );
+        assert_eq!(
+            crate::api::media::references(db, first)
+                .await
+                .expect("refs"),
+            1
+        );
+        assert_eq!(view(first, Some("reader")).await, Ok(()));
+        assert_eq!(view(first, Some("writer")).await, Ok(()));
+        assert_eq!(
+            view(first, Some("outsider")).await,
+            Err(StatusCode::NOT_FOUND)
+        );
+        assert_eq!(view(first, None).await, Err(StatusCode::NOT_FOUND));
+        let _ = crate::api::messages::delete_message(
+            State(state.clone()),
+            Path(original),
+            Authed(mem_user("writer", false)),
+        )
+        .await
+        .expect("remove original");
+        assert_eq!(
+            view(first, Some("reader")).await,
+            Err(StatusCode::NOT_FOUND)
+        );
+        assert!(media(copy).await.is_some_and(|m| m.removed));
+        assert_eq!(sweep(&state).await.expect("sweep"), 1);
+        assert!(
+            load_message(db, copy, Quotes::Skip)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        let second = "fedcba9876543210fedcba9876543210";
+        let (_, copy) = post_file(second, "").await;
+        assert_eq!(media(copy).await.map(|m| m.removed), Some(false));
+        assert_eq!(view(second, Some("reader")).await, Ok(()));
+        let forwarded = send_channel_message(
+            State(state.clone()),
+            Path(dst),
+            Authed(mem_user("reader", false)),
+            Json(serde_json::from_value(json!({"content":"","forward_of":copy})).expect("forward")),
+        )
+        .await
+        .expect("forward a copy")
+        .0;
+        assert_eq!(
+            forwarded.media.map(|m| (m.id, m.filename)),
+            Some((second.to_string(), "minutes.txt".to_string()))
+        );
+        assert_eq!(
+            crate::api::media::references(db, second)
+                .await
+                .expect("refs"),
+            2
+        );
+        sqlx::query("UPDATE media SET uploaded_at=1 WHERE id=$1")
+            .bind(second)
+            .execute(db)
+            .await
+            .expect("age file");
+        crate::api::media::sweep(db, None)
+            .await
+            .expect("expire files");
+        assert_eq!(
+            view(second, Some("reader")).await,
+            Err(StatusCode::NOT_FOUND)
+        );
+        let expired = media(copy).await.expect("the copy keeps the file name");
+        assert!(expired.removed && expired.filename == "minutes.txt" && expired.size.is_none());
+        tmp.done(state).await;
+    }
+}
+
+#[tokio::test]
+async fn copies_store_file_names_as_the_destination_seals() {
+    for (state, tmp) in crate::api::test_util::each_db_keyed("follow_files_sealed").await {
+        let db = &state.db;
+        let admin =
+            Perm::ManageChannels as i64 | Perm::ManageWebhooks as i64 | Perm::DeleteMessages as i64;
+        for name in ["manager", "writer"] {
+            crate::db::NewUser::plain(name).at(1).add(db).await;
+        }
+        sqlx::query("INSERT INTO servers(name,display_name,created_at) VALUES('town','Town',1)")
+            .execute(db)
+            .await
+            .expect("destination server");
+        let dst = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO channels(server,name,kind,created_at) VALUES('town','feed','text',1) RETURNING id",
+        )
+        .fetch_one(db)
+        .await
+        .expect("destination channel");
+        let src = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM channels WHERE server='rchat' AND kind='text' ORDER BY id LIMIT 1",
+        )
+        .fetch_one(db)
+        .await
+        .expect("source channel");
+        for (server, name, is_admin, bits) in [
+            ("rchat", "manager", 1, admin),
+            ("rchat", "writer", 0, 0),
+            ("town", "manager", 1, admin | Perm::ManageServer as i64),
+        ] {
+            add_member(db, server, name, is_admin, bits, 1).await;
+        }
+        let _ = crate::api::servers::update_server(
+            State(state.clone()),
+            Authed(mem_user("manager", false)),
+            Path("town".to_string()),
+            Json(serde_json::from_value(json!({"seal": true})).expect("patch")),
+        )
+        .await
+        .expect("seal the destination");
+        set(&state, src, json!({"announcement":true})).await;
+        let _ = create_follow(
+            State(state.clone()),
+            Authed(mem_user("manager", false)),
+            Path(src),
+            Json(manage::NewFollow { channel_id: dst }),
+        )
+        .await
+        .expect("follow");
+        let file = "00112233445566778899aabbccddeeff";
+        crate::api::media::store_media(
+            db,
+            file,
+            "budget.txt",
+            "text/plain",
+            5,
+            Some(b"hello"),
+            "writer",
+            state.clock.unix(),
+        )
+        .await
+        .expect("upload");
+        let sent = send_channel_message(
+            State(state.clone()),
+            Path(src),
+            Authed(mem_user("writer", false)),
+            Json(
+                serde_json::from_value(json!({"content":"","media_id":file,"media_alt":"A table"}))
+                    .expect("send"),
+            ),
+        )
+        .await
+        .expect("post with file")
+        .0;
+        let _ = publish_message(
+            State(state.clone()),
+            Authed(mem_user("writer", false)),
+            Path(sent.id),
+        )
+        .await
+        .expect("publish");
+        assert_eq!(
+            worker::run_due(&state, state.clock.unix()).await.unwrap(),
+            1
+        );
+        let (copy, stored_name, stored_alt, sealed): (i64, Option<String>, Option<String>, i64) =
+            sqlx::query_as(
+                "SELECT m.id,m.media_filename,m.media_alt,CASE WHEN m.body IS NULL THEN CAST(0 AS BIGINT) ELSE CAST(1 AS BIGINT) END FROM follow_copies f JOIN messages m ON m.id=f.message_id WHERE f.source_id=$1",
+            )
+            .bind(sent.id)
+            .fetch_one(db)
+            .await
+            .expect("copy");
+        assert_eq!(
+            (stored_name.as_deref(), stored_alt, sealed),
+            (Some(""), None, 1)
+        );
+        let shown = load_message(db, copy, Quotes::Skip)
+            .await
+            .expect("load")
+            .and_then(|m| m.media)
+            .expect("file");
+        assert_eq!(
+            (
+                shown.id.as_str(),
+                shown.filename.as_str(),
+                shown.alt.as_deref()
+            ),
+            (file, "budget.txt", Some("A table"))
+        );
+        tmp.done(state).await;
+    }
+}

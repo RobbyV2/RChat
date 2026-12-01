@@ -24,6 +24,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("channels", "member_posts {INT} NOT NULL DEFAULT 1"),
     ("channels", "follows_max {INT}"),
     ("webhooks", "kind TEXT NOT NULL DEFAULT 'incoming'"),
+    ("follow_copies", "media_id TEXT"),
+    ("follow_copies", "media_size {INT}"),
+    ("follow_copies", "media_mime TEXT"),
+    ("follow_copies", "media_spoiler {INT} NOT NULL DEFAULT 0"),
     ("channels", "announce {INT} NOT NULL DEFAULT 0"),
     ("channels", "auto_publish {INT} NOT NULL DEFAULT 0"),
     ("tokens", "session_id TEXT"),
@@ -417,7 +421,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 94: who can post in a channel and its limit on followed channels.
 /// 95: announcement channels and their published messages.
 /// 96: channel subscriptions, delivered copies and pending delivery jobs.
-pub const SCHEMA_VERSION: i64 = 96;
+/// 97: the files that delivered copies carry (`follow_copies.media_id`).
+pub const SCHEMA_VERSION: i64 = 97;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -478,7 +483,7 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 28] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 29] {
     [
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
@@ -515,6 +520,7 @@ pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 28] {
         "CREATE INDEX IF NOT EXISTS idx_media_kept ON media(ttl) WHERE ttl IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_servers_upload_expiry_by ON servers(upload_expiry_by) WHERE upload_expiry_by IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_server_bans_expires ON server_bans(expires_at) WHERE expires_at IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS idx_follow_copies_media ON follow_copies(media_id, server) WHERE media_id IS NOT NULL",
     ]
 }
 

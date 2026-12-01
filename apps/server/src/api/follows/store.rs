@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use sqlx::{AnyConnection, Row};
 
-use super::{AutoPublish, PublishRight, Published};
+use super::{AutoPublish, PublishRight, Published, files};
 use crate::api::{ApiError, Message, access::not_found, placeholders};
 use crate::db::{Db, is_sqlite};
 
@@ -111,18 +111,23 @@ pub(in crate::api) async fn attach(db: &Db, messages: &mut [Message]) -> Result<
         .map(|m| m.id)
         .collect();
     if ids.is_empty() {
+        files::fill(messages, HashMap::new());
         return Ok(());
     }
-    let sql = format!("SELECT m.id,p.published_at,x.message_id,f.hook_id,f.source_id,f.source_server_name,f.source_channel_name,f.published_at
+    let sql = format!("SELECT m.id,p.published_at,x.message_id,f.hook_id,f.source_id,f.source_server_name,f.source_channel_name,f.published_at,{}
         FROM messages m LEFT JOIN published_messages p ON p.message_id=m.id
-        LEFT JOIN missed_publications x ON x.message_id=m.id LEFT JOIN follow_copies f ON f.message_id=m.id
-        WHERE m.id IN ({}) AND (p.message_id IS NOT NULL OR x.message_id IS NOT NULL OR f.id IS NOT NULL)",placeholders(1,ids.len()));
+        LEFT JOIN missed_publications x ON x.message_id=m.id LEFT JOIN follow_copies f ON f.message_id=m.id {}
+        WHERE m.id IN ({}) AND (p.message_id IS NOT NULL OR x.message_id IS NOT NULL OR f.id IS NOT NULL)",files::CARRIED_COLS,files::CARRIED_JOIN,placeholders(1,ids.len()));
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
     for id in ids {
         query = query.bind(id);
     }
     let mut found = HashMap::new();
+    let mut carried = HashMap::new();
     for row in query.fetch_all(db).await? {
+        if let Some(file) = files::Carried::read(&row, 8)? {
+            carried.insert(row.try_get::<i64, _>(0)?, file);
+        }
         let published: Option<i64> = row.try_get(1)?;
         let missed = row.try_get::<Option<i64>, _>(2)?.is_some();
         let followed = match row.try_get::<Option<i64>, _>(7)? {
@@ -137,13 +142,14 @@ pub(in crate::api) async fn attach(db: &Db, messages: &mut [Message]) -> Result<
         };
         found.insert(row.try_get::<i64, _>(0)?, (published, missed, followed));
     }
-    for m in messages {
+    for m in messages.iter_mut() {
         if let Some((p, missed, f)) = found.remove(&m.id) {
             m.published_at = p;
             m.publish_missed = missed;
             m.follow = f;
         }
     }
+    files::fill(messages, carried);
     Ok(())
 }
 

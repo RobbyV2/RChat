@@ -14,7 +14,7 @@ import {
 } from '../dag'
 import { serverWire, type ChanCounts, type EventRecord } from '../db'
 import { claimedId2, validate2, type CheckedWire2 } from '../event_v2'
-import { shownReaction, type MsgContent } from '../content'
+import { copyFiles, shownReaction, type Attachment, type MsgContent } from '../content'
 import { addressedGroups, countedInRoom, shownGroups } from '../group_mentions'
 import { isLate, type CheckedWire } from '../event_v1'
 import { reachedBy } from '../flows'
@@ -608,8 +608,19 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
         thread = await cx.rootOf(t)
       }
     }
+    if (
+      rec.type === 'fcopy' &&
+      sh.follow &&
+      rec.chan &&
+      !blocked &&
+      channelPermsOf(s, cx.me, rec.chan, (F ??= chanFactsOf(s))) & P.ViewChannel
+    )
+      cx.autoFetch(rec, copyFiles(c))
     if (!ch || !(channelPermsOf(s, cx.me, ch, (F ??= chanFactsOf(s))) & P.ViewChannel)) continue
-    if (!blocked && rec.type === 'msg' && c) cx.autoFetch(rec, c as unknown as MsgContent)
+    if (!blocked && rec.type === 'msg' && c) {
+      const m = c as unknown as MsgContent
+      cx.autoFetch(rec, [...(m.att ?? []), ...(m.fwd?.att ?? [])])
+    }
     if (rec.effTs < since || membershipOf(s, cx.me) !== 'join') continue
     // A channel we may view lately: what was held back from us before isn't new (no unread,
     // pings or alerts for it).
@@ -661,11 +672,11 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
 }
 
 // Images up to the server limit are fetched by themselves.
-export function autoFetch(cx: ServerCtx, rec: EventRecord, m: MsgContent) {
+export function autoFetch(cx: ServerCtx, rec: EventRecord, files: Attachment[]) {
   const max = cx.deps.autoMax?.() ?? 0
   if (max <= 0 || cx.deps.attachments?.() === false) return
   const seen = new Set<string>()
-  for (const f of [...(m.att ?? []), ...(m.fwd?.att ?? [])]) {
+  for (const f of files) {
     if (f.size > max || !f.mime.startsWith('image/') || seen.has(f.h)) continue
     seen.add(f.h)
     cx.deps.dms.autoFetch(rec.sender, f)

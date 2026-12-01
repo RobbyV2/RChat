@@ -12,6 +12,8 @@ pub(crate) use manage::{
 };
 pub(in crate::api) use worker::FollowSend;
 pub(crate) use worker::spawn;
+mod files;
+pub(in crate::api) use files::{copied, copies_of};
 mod pipeline;
 pub(in crate::api) use pipeline::AutoBudget;
 mod notices;

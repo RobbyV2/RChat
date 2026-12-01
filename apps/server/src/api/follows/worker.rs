@@ -16,7 +16,9 @@ use crate::api::messages::{
     PostSource, Quotes, SendReq, insert_message, load_broadcast, load_message,
 };
 use crate::api::rich_embeds::Cards;
-use crate::api::{ApiError, Message, Settings, allowed, polls, profiles, text::Text, webhooks};
+use crate::api::{
+    ApiError, MediaRef, Message, Settings, allowed, polls, profiles, text::Text, webhooks,
+};
 use crate::crypt::body::{Opened, Writer};
 use crate::db::{Db, User};
 use crate::state::AppState;
@@ -99,12 +101,17 @@ pub(in crate::api) struct FollowSend<'a> {
     message: &'a Message,
     published: i64,
     snapshot: Option<(On<'a, fs::Polls>, String)>,
+    file: Option<super::files::CopiedFile<'a>>,
     gifs: bool,
 }
 
 impl FollowSend<'_> {
     pub(in crate::api) fn has_rich_copy(&self) -> bool {
-        self.snapshot.is_some() || self.message.media.is_some()
+        self.snapshot.is_some() || self.file.is_some()
+    }
+
+    pub(in crate::api) fn file(&self) -> Option<&MediaRef> {
+        self.file.as_ref().map(super::files::CopiedFile::media)
     }
 
     /// Recheck source, destination, owner, publication and lease in the destination write.
@@ -120,8 +127,9 @@ impl FollowSend<'_> {
     ) -> Result<(), ApiError> {
         let source = self.source.channel().expect("channel publication");
         delivery::locked_switches(conn, source.id(), self.dest.id()).await?;
-        let rows=sqlx::query("INSERT INTO follow_copies(server,hook_id,message_id,source_id,source_server_name,source_channel_name,published_at,synced_edit,created_at)
-            SELECT f.server,f.hook_id,$1,p.message_id,$2,$3,p.published_at,$4,$5 FROM follow_jobs j
+        let file = self.file();
+        let rows=sqlx::query("INSERT INTO follow_copies(server,hook_id,message_id,source_id,source_server_name,source_channel_name,published_at,synced_edit,created_at,media_id,media_size,media_mime,media_spoiler)
+            SELECT f.server,f.hook_id,$1,p.message_id,$2,$3,p.published_at,$4,$5,$11,$12,$13,$14 FROM follow_jobs j
             JOIN channel_follows f ON f.hook_id=j.hook_id JOIN webhooks h ON h.id=f.hook_id
             JOIN published_messages p ON p.message_id=j.source_id AND p.channel_id=f.source_channel_id
             WHERE j.id=$6 AND j.claimed_at=$7 AND h.channel_id=$8 AND h.creator=$9 AND f.ended_at IS NULL AND p.published_at=$10
@@ -129,6 +137,8 @@ impl FollowSend<'_> {
             .bind(id).bind(&source.server().lite().display_name).bind(source.name())
             .bind(self.message.edited_at.unwrap_or(0)).bind(at).bind(self.claim.id)
             .bind(self.claim.lease).bind(self.dest.id()).bind(&self.owner.username).bind(self.published)
+            .bind(file.map(|m| m.id.clone())).bind(file.and_then(|m| m.size)).bind(file.and_then(|m| m.mime.clone()))
+            .bind(file.map_or(0, |m| i64::from(m.spoiler)))
             .execute(&mut *conn).await?.rows_affected();
         if rows != 1 {
             return Err(ApiError::conflict(
@@ -308,6 +318,10 @@ async fn sync(state: &AppState, job: &Claimed, at: i64) -> Result<Outcome, ApiEr
     if let Some((_, data)) = &snapshot {
         polls::check_snapshot(&settings, data)?;
     }
+    let file = match existing {
+        Some(_) => None,
+        None => super::files::CopiedFile::of(&message, &switches, &settings)?,
+    };
     let send = FollowSend {
         claim: job,
         owner: &owner,
@@ -318,6 +332,7 @@ async fn sync(state: &AppState, job: &Claimed, at: i64) -> Result<Outcome, ApiEr
         message: &message,
         published,
         snapshot,
+        file,
         gifs: switches.part::<fs::Gifs>().is_some(),
     };
     let text = Text::screened(&settings, message.content.clone())?;

@@ -2,7 +2,7 @@ import type { Admitted, Drops } from './acl_room'
 import { LOCAL, type Local } from './limits'
 import { headerContent } from './acl/storage'
 import { shareAdd, shareKey, shareLive, withinShare, type Share } from './shares'
-import { attsOf, isEventId, LIMITS as EV, shownReaction, TARGETED, POLL_EVENTS } from './content'
+import { filesOf, isEventId, LIMITS as EV, shownReaction, TARGETED, POLL_EVENTS } from './content'
 import {
   authorizeTarget,
   effTsOf,
@@ -412,7 +412,7 @@ export const insertInto = async (
       ? (wire.c as { thread?: unknown }).thread
       : undefined
   if (isEventId(thread)) rec.thread = thread
-  const atts = isRedacted || ev.type !== 'msg' ? [] : attsOf(stored.c)
+  const atts = isRedacted ? [] : filesOf(ev.type, stored.c)
   if (atts.length) Object.assign(rec, withFiles(rec, atts))
   await events.put(rec)
   let freed: string[] = []
@@ -765,7 +765,7 @@ export const insertServer = async (
   const reply = !acl && ev.t === 'msg' && typeof c?.reply === 'string' ? c.reply : undefined
   if (reply) rec.reply = reply
   if (!acl && ev.t === 'msg' && isEventId(c?.thread)) rec.thread = c.thread
-  const atts = isRedacted || ev.t !== 'msg' ? [] : attsOf(stored.c as never)
+  const atts = isRedacted ? [] : filesOf(ev.t, stored.c)
   if (atts.length) Object.assign(rec, withFiles(rec, atts))
   await events.put(rec)
   // The search index's rows count as the room's storage. An event stored sealed gets keyed rows.
@@ -972,7 +972,7 @@ export const restoreBody = async (
   }
   const { purged: _p, evicted: _e, ...rest } = r
   let next: EventRecord = { ...rest, wire: wire as unknown as Wire, redacted: false, back: now }
-  const atts = r.type === 'msg' ? attsOf(wire.c as never) : []
+  const atts = filesOf(r.type, wire.c)
   next = withFiles(next, atts)
   const size = storedSize(next.wire)
   await events.put(next)

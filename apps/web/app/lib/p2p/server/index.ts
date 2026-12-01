@@ -10,7 +10,7 @@ import type { Carried, PackedRec, Plan } from '../acl_room'
 import { aimedAt, capped, refitFull, type DevChain, type Inserted, type StoreLimits } from '../dag'
 import type { EventRecord, IdentRecord, P2pDatabase, RoomRecord } from '../db'
 import type { PageOpts } from '../jump'
-import type { Attachment, Fwd, MsgContent } from '../content'
+import type { Attachment, Fwd } from '../content'
 import type { CheckedWire, Wire } from '../event_v1'
 import { FollowDelivery } from './follow_delivery'
 import type { CheckedWire2, WireV2 } from '../event_v2'
@@ -1279,8 +1279,8 @@ export class Servers {
     return receive.stored(ctx(this), room, added)
   }
 
-  private autoFetch(rec: EventRecord, m: MsgContent) {
-    return receive.autoFetch(ctx(this), rec, m)
+  private autoFetch(rec: EventRecord, files: Attachment[]) {
+    return receive.autoFetch(ctx(this), rec, files)
   }
 
   // ----- Serving -----

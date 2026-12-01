@@ -3,7 +3,7 @@
 import { followState, type DeliveryState, type FollowEnd } from '../../channel_follows'
 import { isOff } from '../../features/switches'
 import { waitFor } from '../automation_runner'
-import { contentMax, sizeOf } from '../content'
+import { contentMax, copyFiles, sizeOf } from '../content'
 import { serverWire, type EventRecord } from '../db'
 import { sortKeyOf } from '../event_v1'
 import { validate2 } from '../event_v2'
@@ -234,11 +234,12 @@ export class FollowDelivery {
     return true
   }
   private async send(p: Pair, id: string, kind: string, c: Fields, gen: number) {
-    if (!this.ready(id, p) || !this.started || gen !== this.generation) return
+    if (!this.ready(id, p) || !this.started || gen !== this.generation) return false
     if (sizeOf(c) > contentMax(c)) {
       this.errors.set(slot(p.room, p.follow.id), 'A post was too long to deliver')
-      return
+      return false
     }
+    let sent = false
     await this.cx.locked(p.room, async () => {
       if (
         !this.started ||
@@ -251,7 +252,9 @@ export class FollowDelivery {
       this.rates.push(this.cx.clock.now())
       this.firstSeen.delete(id)
       this.errors.delete(slot(p.room, p.follow.id))
+      sent = true
     })
+    return sent
   }
   private async sync(p: Pair, known: DeliveryState | undefined, gen: number) {
     const { room, follow: f, version } = p,
@@ -341,7 +344,8 @@ export class FollowDelivery {
         if (!checked.ok) continue
         const od = await this.evidence.forDevice(cx, f.src, checked.wire)
         if (!od) continue
-        await this.send(
+        const files = copyFiles(original.c)
+        const sent = await this.send(
           p,
           r.id,
           'fcopy',
@@ -357,6 +361,8 @@ export class FollowDelivery {
           },
           gen
         )
+        // The receiving room serves a copy's files from its members: the deliverer holds them.
+        if (sent) for (const f of files) cx.deps.dms.autoFetch(r.sender, f)
       } else if (sourceRow.edit) {
         const edit = await cx.db.get('events', sourceRow.edit)
         if (!edit || edit.sender !== r.sender || edit.effTs < (this.lastLive.get(key) ?? 0))

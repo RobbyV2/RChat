@@ -431,8 +431,26 @@ fn row_message(
             alt: r.try_get(41)?,
         },
     );
-    let media = match r.try_get::<Option<String>, _>(6)? {
-        Some(id) => {
+    let media = match (r.try_get::<Option<String>, _>(6)?, filename) {
+        // A delivered copy stores only the name of the file it carries; `follows::attach` fills
+        // in the file.
+        (None, Some(filename)) => Some(MediaRef {
+            id: String::new(),
+            filename,
+            kind: MediaKind::Server,
+            hoster: None,
+            expires_at: None,
+            size: None,
+            mime: None,
+            sha256: None,
+            removed: true,
+            removed_by_author: false,
+            spoiler: false,
+            alt,
+            placeholder: None,
+        }),
+        (None, None) => None,
+        (Some(id), filename) => {
             let removed = r.try_get::<i64, _>(8)?;
             Some(MediaRef {
                 id,
@@ -453,7 +471,6 @@ fn row_message(
                 placeholder: None,
             })
         }
-        None => None,
     };
     let kind: String = r.try_get(17)?;
     let call = match kind.as_str() {
@@ -1244,6 +1261,16 @@ async fn claim_media(
 const P2P_SIZE_MAX: i64 = (1 << 53) - 1;
 const P2P_MIME_MAX: usize = 255;
 
+/// The switches a server file needs in the place it is posted in.
+pub(in crate::api) fn server_files(
+    switches: &Switches,
+) -> Result<(On<'_, fs::Attachments>, On<'_, AssetUploads>), ApiError> {
+    match attachments_allowed(switches, Some(String::new()), None)? {
+        Attachment::Server(_, files, uploads) => Ok((files, uploads)),
+        Attachment::None | Attachment::Peer(..) => Err(attachments_off("File uploads")),
+    }
+}
+
 fn attachments_off(what: &str) -> ApiError {
     ApiError::off_server(
         StatusCode::FORBIDDEN,
@@ -1659,12 +1686,16 @@ pub(in crate::api) async fn insert_message(
         return Err(ApiError::invalid("Message is empty", "content"));
     }
     let t = state.clock.unix();
+    let copied = match &source {
+        PostSource::Follow(send) => send.file(),
+        PostSource::Member | PostSource::Frame | PostSource::Webhook(_) => None,
+    };
     let parts = Parts {
         content: content.clone(),
         embeds: cards.stored_form(),
-        filename: media.as_ref().map(|m| m.filename.clone()),
+        filename: media.as_ref().or(copied).map(|m| m.filename.clone()),
         dropped: None,
-        alt: alt.clone(),
+        alt: alt.clone().or_else(|| copied.and_then(|m| m.alt.clone())),
     };
     let stored = crate::api::seal::columns(writer.as_ref(), &parts);
     let reserved =
@@ -1727,8 +1758,13 @@ pub(in crate::api) async fn insert_message(
     if let Some(spec) = &poll {
         crate::api::polls::insert(&mut tx, id, spec, t, writer.as_ref()).await?;
     }
-    let later =
-        crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
+    let later = crate::api::media::sealed::at_send(
+        db,
+        &mut tx,
+        media.as_ref().or(copied),
+        writer.is_some(),
+    )
+    .await?;
     if let PostSource::Follow(send) = &source {
         send.record(&mut tx, id, t, writer.as_ref(), no_previews)
             .await?;
@@ -2021,6 +2057,12 @@ async fn forwarded(
             (stored.then_some(media), None)
         }
         (Some(_), 0, MediaKind::P2p) => (None, Some(filename)),
+        (None, _, _) if !filename.is_empty() => {
+            match crate::api::follows::copied(db, id, filename.clone(), alt).await? {
+                Some(_) if !uploads => (None, Some(filename)),
+                media => (media, None),
+            }
+        }
         (_, _, _) => (None, left_behind),
     };
     let forwarded_at: Option<i64> = row.try_get(14)?;

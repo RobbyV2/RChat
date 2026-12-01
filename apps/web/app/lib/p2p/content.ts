@@ -306,6 +306,14 @@ export const attsOf = (c: Content | null | undefined): string[] => {
   return [...new Set([...(m.att ?? []), ...(m.fwd?.att ?? [])].map(a => a.h))]
 }
 
+// The files a delivered copy carries with its original, read without a strike.
+export const copyFiles = (c: unknown): Attachment[] => (isRecord(c) && isAtts(c.att) ? c.att : [])
+
+// Root hashes of the files an event of `kind` carries: a message's own and forwarded files, and
+// a delivered copy's files, which its receiving room serves.
+export const filesOf = (kind: string, c: unknown): string[] =>
+  kind === 'msg' ? attsOf(c as Content | null) : kind === 'fcopy' ? copyFiles(c).map(a => a.h) : []
+
 const isMentions = (x: unknown): x is string[] =>
   Array.isArray(x) &&
   x.length <= LIMITS.mentions &&
