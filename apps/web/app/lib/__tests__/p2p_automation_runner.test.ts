@@ -714,6 +714,7 @@ describe('layering', () => {
     expect(files).toEqual([
       'apps/web/app/lib/bytes.ts',
       'apps/web/app/lib/p2p/acl/rules.ts',
+      'apps/web/app/lib/p2p/announcements.ts',
       'apps/web/app/lib/p2p/automation_docs.ts',
       'apps/web/app/lib/p2p/canonical.ts',
       'apps/web/app/lib/p2p/channel_follows.ts',
