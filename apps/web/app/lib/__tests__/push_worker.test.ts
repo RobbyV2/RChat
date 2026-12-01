@@ -147,7 +147,7 @@ test('read acknowledgments carried with a visible notification clear only earlie
   expect(sw.notices.map(n => n.options.tag)).toEqual([2, 3, 4, 9].map(id => a + '/message-' + id))
 })
 
-test('a browser with unavailable notification history still displays the incoming message', async () => {
+test('a browser displays the incoming message when notification history is unavailable', async () => {
   const sw = worker(a, null, false)
   await sw.push(JSON.stringify({ v: 1, tag: 'message-8', path: '/dm/5/8/', read_through: 7 }))
   expect(sw.notices).toHaveLength(1)
