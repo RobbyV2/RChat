@@ -202,7 +202,7 @@ export function LinkClipBar({
   return (
     <PlaceLinkScope links={links} fetches>
       <ComposerBar
-        wrapActions
+        layout="wrap"
         closeLabel="Discard copied link"
         onClose={() => state().clearForward()}
         actions={
@@ -383,11 +383,11 @@ export function ForwardBar({
   return (
     <>
       <ComposerBar
-        inset="chip"
+        layout="compact"
         onClose={clearForward}
         closeLabel="Discard forward"
         actions={
-          <>
+          <Row data-forward-actions gap="sm" justify="end" wrap>
             {hasOptions && (
               <IconButton
                 ref={optionsButton}
@@ -431,7 +431,7 @@ export function ForwardBar({
                 {sending === clip ? 'Forwarding' : 'Forward'}
               </Button>
             )}
-          </>
+          </Row>
         }
       >
         <div data-forward-bar role="group" aria-label="Forward preview" className="min-w-0">

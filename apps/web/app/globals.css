@@ -925,6 +925,25 @@ body {
   max-height: calc(100% - 1rem);
 }
 
+/* At large text sizes the preview keeps a line with its dismissal. The actions can
+   wrap below it and keep their full touch targets. */
+@container (max-width: 16rem) {
+  .forward-preview-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .forward-preview-layout > [data-forward-actions] {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .forward-preview-layout > button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
+
 @utility h-popover {
   height: min(40rem, calc(100% - 4.5rem));
 }

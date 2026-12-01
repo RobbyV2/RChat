@@ -188,25 +188,24 @@ export function ReplyPreview({
 export function ComposerBar<const L extends string>({
   children,
   actions,
-  wrapActions = false,
-  inset = 'line',
+  layout = 'line',
   onClose,
   closeLabel,
 }: {
   children: ReactNode
   actions?: ReactNode
-  wrapActions?: boolean
-  inset?: 'line' | 'chip'
+  layout?: 'line' | 'wrap' | 'compact'
   onClose: () => void
   closeLabel: Said<L>
 }) {
+  const wrapActions = layout === 'wrap'
   const dismiss = <IconButton icon={X} label={closeLabel} size="sm" onClick={onClose} />
   return (
     <Surface
       data-composer-bar
       row
       pad="lg"
-      inset={inset}
+      inset={layout === 'compact' ? 'chip' : 'line'}
       gap="sm"
       tone="base"
       radius="hero"
@@ -214,7 +213,13 @@ export function ComposerBar<const L extends string>({
       ink="muted"
       look="@container min-h-9 rounded-b-none"
     >
-      <Row gap="sm" justify="end" wrap={wrapActions} place="w-full">
+      <Row
+        gap="sm"
+        justify="end"
+        wrap={wrapActions}
+        place="w-full"
+        look={layout === 'compact' ? 'forward-preview-layout' : undefined}
+      >
         <div
           className={
             wrapActions
