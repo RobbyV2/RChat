@@ -972,9 +972,9 @@ body {
 
 /* The darker half of the participant count continues into the diagonal divider. */
 .voice-count-limit {
-  --voice-count-shade: color-mix(in srgb, var(--color-scrim) 15%, transparent);
+  --color-voice-count-shade: color-mix(in srgb, var(--color-scrim) 15%, transparent);
   position: relative;
-  background-color: var(--voice-count-shade);
+  background-color: var(--color-voice-count-shade);
 }
 
 .voice-count-limit::before {
@@ -982,7 +982,7 @@ body {
   position: absolute;
   inset-inline-end: 100%;
   bottom: 0;
-  border-inline-end: var(--space-xs) solid var(--voice-count-shade);
+  border-inline-end: var(--space-xs) solid var(--color-voice-count-shade);
   border-top: 1lh solid transparent;
 }
 
