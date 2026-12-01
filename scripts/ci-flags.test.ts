@@ -128,4 +128,20 @@ describe('ci flags', () => {
     for (const path of ['', '.github/workflows/ci.yml', 'scripts/ci-flags.sh', 'bunfig.toml'])
       expect(flags({ CHANGED: path })).toEqual(all)
   })
+
+  test('checks and documentation workflows run their own jobs', () => {
+    for (const name of ['checks', 'docs']) {
+      const workflow = `.github/workflows/${name}.yml`
+      expect(flags({ CHANGED: workflow })).toEqual({
+        desktop: 'false',
+        mobile: 'false',
+        docker: 'false',
+        e2e: 'false',
+      })
+      const desktop = '.github/workflows/desktop.yml'
+      expect(flags({ CHANGED: `${workflow}\n${desktop}` })).toEqual(flags({ CHANGED: desktop }))
+      expect(flags({ CHANGED: `${workflow}\napps/web/app/page.tsx` })).toEqual(all)
+      expect(flags({ EVENT: 'workflow_dispatch', CHANGED: workflow })).toEqual(all)
+    }
+  })
 })

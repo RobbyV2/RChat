@@ -35,7 +35,8 @@ fi
 mobile_paths='^(apps/desktop/|apps/web/|assets/|crates/|Cargo\.toml$|Cargo\.lock$|package\.json$|bun\.lock$|bunfig\.toml$|\.github/workflows/(ci|mobile)\.yml$|\.github/actions/next-cache/|scripts/(ci-flags\.sh|release\.ts|bundle_docs\.ts|wasm_js\.ts|install-wasm-tools\.sh)$)'
 if [ "$honored" = true ] && [ "${EVENT:-}" = push ] && [ -n "${CHANGED:-}" ]; then
   if ! grep -qE -- "$mobile_paths" <<<"$CHANGED"; then mobile=false; fi
-  if ! grep -qvE '^\.github/workflows/(desktop|mobile|docker)\.yml$' <<<"$CHANGED"; then
+  # Checks and documentation run independently. Each packaging workflow builds its own targets.
+  if ! grep -qvE '^\.github/workflows/(checks|desktop|docker|docs|mobile)\.yml$' <<<"$CHANGED"; then
     grep -Fxq '.github/workflows/desktop.yml' <<<"$CHANGED" || desktop=false
     grep -Fxq '.github/workflows/docker.yml' <<<"$CHANGED" || docker=false
   fi
