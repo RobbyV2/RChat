@@ -3027,7 +3027,7 @@
         "value": "0"
       },
       {
-        "note": "# Admin page: session addresses, full, truncated (IPv4 /24 and IPv6 /48), or off."
+        "note": "# Admin page session addresses can be full, truncated or off. Truncated addresses use IPv4 /24 and IPv6 /48."
       },
       {
         "env": "SESSION_ADDRESSES",
