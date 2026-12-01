@@ -448,6 +448,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             username,
             privacy: _,
         }
+        | WsEvent::SessionsChanged { username }
         | WsEvent::TokensRevoked { username } => to(vec![Target::User(username)]),
         WsEvent::RtcSignal {
             to: user,

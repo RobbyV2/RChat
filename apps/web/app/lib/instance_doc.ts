@@ -1,15 +1,12 @@
 // An instance's document, read from this and other instances (older ones too).
-import type { AuthInfo } from './api/gen'
+import type { AuthInfo, Features } from './api/gen'
 
-export interface InstanceFeatures {
-  forward_attachment_choice?: boolean
-  guests: boolean
-  uploads: boolean
-  // A server that doesn't send it has P2P attachments on.
-  p2p_attachments?: boolean
-  previews: boolean
-  identity_assertions: boolean
-}
+// Older sites omit optional capabilities. They default to allowing P2P attachments.
+export type InstanceFeatures = Pick<
+  Features,
+  'guests' | 'uploads' | 'previews' | 'identity_assertions'
+> &
+  Partial<Pick<Features, 'p2p_attachments' | 'sessions' | 'forward_attachment_choice'>>
 
 export interface InstanceLimits {
   message_chars: number

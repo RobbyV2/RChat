@@ -9,6 +9,7 @@ const SLOT_WORDS = SLOTS.map(s => s.label.toLowerCase())
 
 export type SettingsSection =
   | 'profile'
+  | 'sessions'
   | 'general'
   | 'display'
   | 'notifications'
@@ -25,6 +26,7 @@ export type SettingsFocus = 'bio' | 'display_name' | 'p2p_limits'
 
 export const SECTION_LABELS: Record<SettingsSection, string> = {
   profile: 'Profile',
+  sessions: 'Sessions',
   general: 'General',
   display: 'Display',
   notifications: 'Notifications',
@@ -38,6 +40,7 @@ export const SECTION_LABELS: Record<SettingsSection, string> = {
 // The heading each entry sits under in the nav.
 export const SECTION_GROUPS: Record<SettingsSection, string> = {
   profile: 'Your account',
+  sessions: 'Your account',
   privacy: 'Your account',
   general: 'App settings',
   display: 'App settings',
@@ -57,7 +60,7 @@ export const settingsSections = ({
   p2p: boolean
 }): SettingsSection[] => [
   'profile',
-  ...(signedIn ? (['privacy'] as const) : []),
+  ...(signedIn ? (['sessions', 'privacy'] as const) : []),
   'general',
   'display',
   'notifications',
@@ -107,6 +110,14 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Instance details',
       line: 'The instance this account is on.',
       keywords: ['about', 'version', 'instance id'],
+    },
+  ],
+  sessions: [
+    {
+      id: 'user_sessions',
+      label: 'Signed-in devices',
+      line: 'See your sessions and sign out a device.',
+      keywords: ['sessions', 'devices', 'last active', 'IP address', 'sign out', 'linked devices'],
     },
   ],
   privacy: [

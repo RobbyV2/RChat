@@ -353,6 +353,7 @@ export interface RChatState {
   sealJobs: Record<string, SealJob>
   // Counts up for a server (`''`: the instance) whenever its reports change.
   reportsRev: Record<string, number>
+  sessionsRevision: number
   dms: DmSummary[]
   dmsMore: boolean
   // While `dmsMore`, the list shows rows up to here (see `arrangeDms`).

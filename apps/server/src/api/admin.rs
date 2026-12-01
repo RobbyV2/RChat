@@ -447,6 +447,8 @@ pub struct SettingsPatch {
     /// `Change your password first`) or `encouraged` (it works as usual until the temporary
     /// password expires, then as under `required`). `required` by default (`TEMP_PASSWORD_CHANGE`).
     password_change: Option<TempChange>,
+    /// How much of each sign-in address to retain.
+    session_addresses: Option<super::sessions::AddressPolicy>,
     /// How many hours a new temporary password signs in for: 1 to 720, or 0 for no expiry. 72 by
     /// default (`TEMP_PASSWORD_HOURS`). A temporary password keeps the expiry it was issued with.
     temp_password_hours: Option<i64>,
@@ -601,6 +603,7 @@ pub(crate) async fn patch_settings(
         profile_visibility,
         profile_choices,
         password_change,
+        session_addresses,
         temp_password_hours,
         instance_name,
         app_name,
@@ -797,6 +800,7 @@ pub(crate) async fn patch_settings(
         .chain(dm_creation.map(|d| (DmCreation::KEY, d.as_str().to_string())))
         .chain(visibility.map(|level| (Level::KEY, level)))
         .chain(choices.map(|choices| (ProfileChoices::KEY, choices)))
+        .chain(session_addresses.map(|mode| ("session_addresses", mode.as_str().to_string())))
         .chain(password_change.map(|c| (TempChange::KEY, c.as_str().to_string())))
         .chain(temp_password_hours.map(|h| (TEMP_PASSWORD_HOURS, h.to_string())))
         .chain(branded)
@@ -853,6 +857,9 @@ pub(crate) async fn patch_settings(
             )
             .await?;
         }
+    }
+    if session_addresses.is_some() {
+        super::sessions::apply_address_policy(&mut tx).await?;
     }
     tx.commit().await?;
     let settings = PublicSettings::load(&state.db).await;

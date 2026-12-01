@@ -56,3 +56,15 @@ export function withP2pIdentity<Props extends object>(View: React.ComponentType<
     )
   }
 }
+
+// The identities that belong to the account whose settings are open.
+export function useAccountIdentities() {
+  const account = useAccount()
+  const snapshot = () =>
+    account.identities
+      .list()
+      .map(app => app.localId)
+      .join(',')
+  const ids = useSyncExternalStore(account.identities.subscribe, snapshot, snapshot)
+  return ids ? ids.split(',').map(id => account.identities.get(id)!) : []
+}

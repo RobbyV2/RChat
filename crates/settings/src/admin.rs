@@ -160,6 +160,34 @@ pub const ROWS: &[Row] = &[
     ),
     feature(&features::PASSWORD_LOGIN),
     row(
+        &SESSION_ADDRESSES.setting,
+        features("Accounts"),
+        "Session addresses",
+        "IP addresses people see for their own sign-ins.",
+        &["device", "privacy", "IP"],
+        View::Choice {
+            options: &[
+                Opt {
+                    value: "full",
+                    label: "Full address",
+                    line: None,
+                },
+                Opt {
+                    value: "truncated",
+                    label: "Network only",
+                    line: None,
+                },
+                Opt {
+                    value: "off",
+                    label: "Off",
+                    line: None,
+                },
+            ],
+            list: true,
+            note: None,
+        },
+    ),
+    row(
         &TEMP_PASSWORD_CHANGE.setting,
         features("Accounts"),
         "Temporary passwords",

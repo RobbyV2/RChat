@@ -167,6 +167,8 @@ export type Target =
   // A linked sign-in in the account settings, with its unlink prompt; `allowed`: another way to
   // sign in stays.
   | { kind: 'sign_in'; name: string; allowed: boolean; unlink(): void }
+  | { kind: 'linked_device'; now(): boolean; remove(): void }
+  | { kind: 'account_session'; now(): boolean; signOut(): void; signOutOthers?: () => void }
 
 export interface ActionCtx {
   acct: AccountSession

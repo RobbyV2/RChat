@@ -4,7 +4,7 @@ import { instanceName, p2pKey, p2pName, accountLabel, roomName } from '../../lib
 import { useAccount } from '../../lib/client/react'
 import { confirmIdentityRemoval, identityRecords } from '../../lib/client/identity_enrollment'
 import { client } from '../../lib/client/client'
-import { P2pProvider, withP2pIdentity } from '../../lib/client/p2p_react'
+import { P2pProvider, useAccountIdentities, withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
@@ -673,13 +673,7 @@ const IdentitySettings = withP2pIdentity(P2pSectionBody)
 
 export function P2pSection() {
   const account = useAccount()
-  const snapshot = () =>
-    account.identities
-      .list()
-      .map(app => app.localId)
-      .join(',')
-  const ids = useSyncExternalStore(account.identities.subscribe, snapshot, snapshot)
-  const apps = ids ? ids.split(',').map(id => account.identities.get(id)!) : []
+  const apps = useAccountIdentities()
   if (!apps.length) return null
   return (
     <>

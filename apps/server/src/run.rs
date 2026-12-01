@@ -301,6 +301,12 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         .with_limits(Arc::new(config.limits.clone()))
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?))
         .with_crypt(ring);
+    if let Some(path) = &config.session_geoip_file {
+        state.session_locations = Some(Arc::new(
+            maxminddb::Reader::open_readfile(path)
+                .map_err(|e| anyhow::anyhow!("SESSION_GEOIP_FILE: {e}"))?,
+        ));
+    }
     crate::api::seal::start(&state).await?;
     if let Some(bus) = state.bus.clone() {
         let (hub, db) = (state.hub.clone(), state.db.clone());

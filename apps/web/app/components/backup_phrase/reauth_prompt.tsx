@@ -38,6 +38,7 @@ export function ReAuthPrompt({
     | 'set_password'
     | 'staff_view'
     | 'delete_account'
+    | 'sign_out_sessions'
     | 'seal-data'
     | 'keys-saved'
     | 'rotate-keys'

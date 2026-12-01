@@ -194,6 +194,8 @@ settings! {
     TEMP_PASSWORD_CHANGE: Choice = choice(&["required", "encouraged"], "required").live("password_change");
     TEMP_PASSWORD_HOURS: Number<i64> = number(72, 0, 720).live("temp_password_hours");
     SIGNUPS_PER_NETWORK_PER_DAY: Number<u32> = number(0, 0, 1_000_000);
+    SESSION_ADDRESSES: Choice = choice(&["full", "truncated", "off"], "full").live("session_addresses");
+    SESSION_GEOIP_FILE: Value = value();
     SESSION_MAX_AGE_SECS: Number<i64> = number(0, 0, 315_360_000);
     SESSION_IDLE_SECS: Number<i64> = number(0, 0, 315_360_000);
     FEATURE_DISPLAY_NAMES: Switch = switch(true).live("display_names");

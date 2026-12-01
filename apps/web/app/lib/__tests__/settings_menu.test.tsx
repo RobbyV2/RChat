@@ -81,6 +81,7 @@ describe('settings nav', () => {
   test('a signed-in account with P2P on lists every entry, Profile first', () => {
     expect(entries(signedIn({ kind: 'settings' }))).toEqual([
       'profile',
+      'sessions',
       'privacy',
       'general',
       'display',
@@ -127,6 +128,7 @@ describe('where each request to open settings lands', () => {
     ['the "settings" id', { kind: 'settings', section: 'settings' }, 'general'],
     ['Settings: General', { kind: 'settings', section: 'general' }, 'general'],
     ['Settings: Notifications', { kind: 'settings', section: 'notifications' }, 'notifications'],
+    ['Settings: Sessions', { kind: 'settings', section: 'sessions' }, 'sessions'],
     ['Settings: Privacy', { kind: 'settings', section: 'privacy' }, 'privacy'],
     ['Settings: P2P', { kind: 'settings', section: 'p2p' }, 'p2p'],
     ['P2P storage settings', { kind: 'settings', section: 'p2p', focus: 'p2p_limits' }, 'p2p'],

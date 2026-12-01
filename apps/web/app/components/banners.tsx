@@ -7,6 +7,7 @@ import { plays } from '../lib/motion/play'
 import { useStore } from '../lib/store'
 import { temporaryNotice } from '../lib/temp_password'
 import { ViewActorTag } from './view_actor'
+import { SessionNoticeBanner } from './session_notice'
 import { DeletionBanner } from './account_deletion'
 import { LabelText } from './instance_badge'
 import { NoticeStack } from './notice_stack'
@@ -51,6 +52,7 @@ function AccountBanners() {
   const error = useStore(s => s.error)
   return (
     <>
+      <SessionNoticeBanner covered={!!error || !!toast} />
       {!error && !toast && <TemporaryPassword />}
       {!error && !toast && <DeletionBanner className={bannerLook} />}
       {error && (

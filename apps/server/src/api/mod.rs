@@ -67,6 +67,7 @@ pub mod search_limits;
 pub mod separators;
 pub mod server_about;
 pub mod servers;
+pub mod sessions;
 pub mod staff_audit;
 pub mod system_messages;
 pub mod temp_passwords;
@@ -284,7 +285,8 @@ pub(crate) fn split_list(raw: &str) -> Vec<String> {
 
 pub const NEXT_CURSOR: &str = "x-next-cursor";
 
-pub const CORS_REQUEST_HEADERS: [&str; 18] = [
+pub const CORS_REQUEST_HEADERS: [&str; 19] = [
+    "x-rchat-client",
     "content-type",
     "authorization",
     "accept",
@@ -1901,6 +1903,9 @@ pub struct Settings {
     /// (`TEMP_PASSWORD_CHANGE`).
     #[serde(default)]
     pub password_change: TempChange,
+    /// Addresses saved for account sessions. Full addresses, a network prefix, or none.
+    #[serde(default)]
+    pub session_addresses: sessions::AddressPolicy,
     /// How many hours a new temporary password signs in for: 1 to 720, or 0 for no expiry. 72
     /// by default (`TEMP_PASSWORD_HOURS`). A temporary password keeps the expiry it was issued
     /// with.
@@ -2053,6 +2058,7 @@ impl Settings {
         profile_visibility: Level::Shared,
         profile_choices: ProfileChoices::Narrower,
         password_change: TempChange::Required,
+        session_addresses: sessions::AddressPolicy::Off,
         temp_password_hours: 1,
     };
 
@@ -2167,6 +2173,7 @@ impl Settings {
             profile_visibility: Level::parse(&stored(Level::KEY)).unwrap_or(Level::Shared),
             profile_choices: ProfileChoices::parse(&stored(ProfileChoices::KEY))
                 .unwrap_or(ProfileChoices::Narrower),
+            session_addresses: sessions::AddressPolicy::parse(&stored("session_addresses")),
             password_change: TempChange::parse(&stored(TempChange::KEY))
                 .unwrap_or(TempChange::Required),
             temp_password_hours: controls::number(
@@ -2271,6 +2278,7 @@ impl Settings {
             profile_visibility: _,
             profile_choices: _,
             password_change: _,
+            session_addresses: _,
             temp_password_hours: _,
         } = *self;
         let site = f.site?;
@@ -2512,7 +2520,7 @@ async fn token_row(
 ) -> sqlx::Result<Option<AnyRow>> {
     let (born_after, used_after) = limits.session_cutoffs(crate::db::now());
     sqlx::query(
-        "SELECT u.*, t.created_at AS session_created_at, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE t.token = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
+        "SELECT u.*, t.created_at AS session_created_at, t.address_at, COALESCE((SELECT value FROM settings WHERE key = 'session_addresses'), 'off') AS address_policy, tp.issued_at AS temp_issued_at, tp.expires_at AS temp_expires_at FROM tokens t JOIN users u ON u.username = t.username LEFT JOIN temp_passwords tp ON tp.username = u.username WHERE t.token = $1 AND u.suspended_at IS NULL AND u.password_hash <> '!purging' AND t.created_at >= $2 AND (t.last_used_at >= $3 OR t.created_at >= $3)",
     )
     .bind(crate::db::secret_key(token))
     .bind(born_after)
@@ -2576,6 +2584,17 @@ async fn any_session(state: &AppState, token: &str) -> Result<Option<(User, i64)
     let row = token_row(&state.read(), &state.limits, token)
         .await
         .map_err(auth_unavailable)?;
+    if let Some(row) = &row {
+        sessions::record_use(
+            state,
+            token,
+            &row.try_get::<String, _>("address_policy")
+                .map_err(auth_unavailable)?,
+            row.try_get("address_at").map_err(auth_unavailable)?,
+        )
+        .await
+        .map_err(auth_unavailable)?;
+    }
     row.map(|row| Ok((User::from_row(&row)?, row.try_get("session_created_at")?)))
         .transpose()
         .map_err(auth_unavailable)
@@ -2875,10 +2894,12 @@ pub fn routes(
         .layer(from_fn_with_state(state, staff_audit::with_request))
         .layer(from_fn(audit::with_reason))
         .layer(from_fn(move |req: Request, next: Next| {
-            let ip = key
-                .extract(&req)
+            let ip = key.exact(req.extensions(), req.headers());
+            let budget_ip = ip
+                .map(budget::group)
                 .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
-            budget::with_client(ip, req, next)
+            let client = sessions::RequestClient::from_request(ip, &req);
+            sessions::with_client(client, budget::with_client(budget_ip, req, next))
         }))
 }
 
@@ -2892,6 +2913,17 @@ fn api_routes(
         .route("/me", get(auth::me).patch(auth::patch_me))
         .route("/avatars/{id}/{size}", get(avatars::get_avatar))
         .route("/avatars/{id}/{size}/animated", get(avatars::get_animated))
+        .route("/me/sessions", get(sessions::account_sessions))
+        .route("/me/sessions/{id}", delete(sessions::revoke_session))
+        .route(
+            "/me/sessions/sign_out_others",
+            post(sessions::sign_out_others),
+        )
+        .route("/me/sessions/notice", get(sessions::session_notice))
+        .route(
+            "/me/sessions/notice/dismiss",
+            post(sessions::dismiss_session_notice),
+        )
         .route("/me/sso", get(oidc::list))
         .route("/me/sso/{provider}", delete(oidc::unlink))
         // The static ticket path also matches DELETE for a provider named "ticket".

@@ -364,6 +364,7 @@ export class InstanceConnection {
   set info(info: InstanceInfo | null) {
     this.doc = info
     this.api.prefix = prefixOf(info)
+    this.api.labelsSessions = info?.features?.sessions === true
   }
 
   private pinned = {

@@ -124,10 +124,12 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         profile_choices: _,
         password_change: _,
         temp_password_hours: _,
+        session_addresses: _,
     } = Settings::cached(&state.read()).await;
     let mut info = state.instance.discovery(
         &state.instance.origin(peer, headers),
         Features {
+            sessions: true,
             guests: guests_enabled,
             uploads: asset_uploads,
             p2p_attachments,
@@ -1779,6 +1781,7 @@ mod tests {
     async fn peerjs_is_advertised_on_the_instance_origin_unless_set_elsewhere() {
         let (state, path) = temp_state("instance_peerjs").await;
         let features = Features {
+            sessions: true,
             guests: true,
             uploads: true,
             p2p_attachments: true,
@@ -1849,6 +1852,7 @@ mod tests {
     async fn a_default_instance_names_only_its_one_address() {
         let (state, path) = temp_state("instance_one_address").await;
         let features = Features {
+            sessions: true,
             guests: true,
             uploads: true,
             p2p_attachments: true,
@@ -2009,6 +2013,7 @@ mod tests {
         let info = state.instance.discovery(
             "https://chat.example",
             Features {
+                sessions: true,
                 guests: true,
                 uploads: true,
                 p2p_attachments: true,

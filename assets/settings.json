@@ -3027,6 +3027,24 @@
         "value": "0"
       },
       {
+        "note": "# Admin page: session addresses, full, truncated (IPv4 /24 and IPv6 /48), or off."
+      },
+      {
+        "env": "SESSION_ADDRESSES",
+        "name": "SESSION_ADDRESSES",
+        "set": false,
+        "value": "full"
+      },
+      {
+        "note": "# Local GeoIP2 or GeoLite2 City or Country .mmdb file for approximate session locations."
+      },
+      {
+        "env": "SESSION_GEOIP_FILE",
+        "name": "SESSION_GEOIP_FILE",
+        "set": false,
+        "value": ""
+      },
+      {
         "note": "# Seconds a session lasts after sign-in, 0 to 315360000. 0 means no limit."
       },
       {
@@ -5407,6 +5425,20 @@
       "kind": "number",
       "max": 1000000,
       "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": "full",
+      "env": "SESSION_ADDRESSES",
+      "key": "session_addresses",
+      "kind": "choice",
+      "public": true,
+      "scope": "live",
+      "words": ["full", "truncated", "off"]
+    },
+    {
+      "env": "SESSION_GEOIP_FILE",
+      "kind": "value",
       "scope": "start"
     },
     {

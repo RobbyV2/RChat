@@ -456,6 +456,9 @@ impl Instance {
 /// Optional features and whether they are on right now.
 #[derive(Clone, Copy, Serialize, ToSchema)]
 pub struct Features {
+    /// The account can list its sessions, view sign-in notices and sign out other clients.
+    #[serde(default)]
+    pub sessions: bool,
     /// Guest access (reading servers without an account) is on.
     pub guests: bool,
     /// File uploads through `POST /api/v1/media` are on.

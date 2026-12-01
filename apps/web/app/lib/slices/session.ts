@@ -1096,7 +1096,11 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       const offline = wsStatus !== 'green'
       if (offline !== interrupted) {
         interrupted = offline
-        set(s => ({ wsStatus, channelLabelEpoch: s.channelLabelEpoch + 1 }))
+        set(s => ({
+          wsStatus,
+          channelLabelEpoch: s.channelLabelEpoch + 1,
+          sessionsRevision: offline ? s.sessionsRevision : s.sessionsRevision + 1,
+        }))
       } else set({ wsStatus })
       if (wsStatus !== 'green') {
         if (get().guestVoiceName !== null) set({ guestVoiceName: null })
@@ -2262,6 +2266,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         ...ownLoadsInitial(),
         sealJobs: {},
         reportsRev: {},
+        sessionsRevision: 0,
         dms: [],
         dmsMore: false,
         dmsEdge: NO_DM_EDGE,

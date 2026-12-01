@@ -1,5 +1,9 @@
 'use client'
 import { Name } from '../name'
+import { useAccount } from '../../lib/client/react'
+import { openActionMenu } from '../../lib/actions/menu'
+import { longPress } from '../context_menu'
+import { useConfirmation } from '../sso/use_confirmation'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { Button, IconButton, ListRow, LinkButton } from '../controls'
@@ -572,41 +576,76 @@ function CoOwnerPickerBody({
 const when = (ms: number) =>
   ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'
 
-const useDevices = () => {
+const useDevices = (linked = false) => {
   const identity = useP2pApp()!
   const { p2pDevices } = identity
 
   const servers = useP2p(s => s.servers)
   const me = useP2p(s => s.ik)
-  return useMemo(() => (servers && me ? p2pDevices.list() : []), [servers, me])
+  const card = useP2p(s => s.card)
+  return useMemo(
+    () => (me ? (linked ? p2pDevices.linked() : p2pDevices.list()) : []),
+    [identity, linked, servers, me, card]
+  )
 }
 
 // From the settings dialog: it closes, so the P2P dialog shows.
 const openOver = (identity: P2pApp) => (d: P2pDialog) => {
-  const { p2p } = identity
-
-  ;(identity.owner ?? client.shown()).store.getState().closeDialog()
-  p2p.openDialog(d)
+  const account = identity.owner ?? client.shown()
+  if (account.identities.viewed() !== identity) account.identities.show(identity)
+  account.store.getState().closeDialog()
+  identity.p2p.openDialog(d)
 }
 
 // P2P settings: our devices in P2P servers, a lost or stolen one, and recovery.
-function DevicesSectionBody() {
+function DevicesSectionBody({ sessions = false }: { sessions?: boolean }) {
   const identity = useP2pApp()!
   const { p2pDevices } = identity
 
-  const list = useDevices()
+  const account = useAccount()
+  const current = useConfirmation()
+  const name = useP2p(s => s.name)
+  const list = useDevices(sessions)
+  const remove = (dk: string) => {
+    if (current()) openOver(identity)({ kind: 'lost_device', dk })
+  }
   const mine = p2pDevices.current()
   if (!list.length) return null
   const others = list.filter(d => d.dk !== mine)
   return (
     <Surface data-p2p-devices pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
-      <p className="text-sm font-medium">Devices in P2P servers</p>
-      <p className="text-xs text-on-surface-variant">{DEVICES_TEXT}</p>
+      <p className="text-sm font-medium">
+        {sessions ? (
+          <>
+            Linked devices for <Name of={p2pName(name || identity.localId, true)} />
+          </>
+        ) : (
+          'Devices in P2P servers'
+        )}
+      </p>
+      {!sessions && <p className="text-xs text-on-surface-variant">{DEVICES_TEXT}</p>}
       <Stack as="ul" gap="2xs">
         {list.map(d => (
           <Surface
             as="li"
             key={d.dk}
+            {...(sessions && d.dk !== mine
+              ? longPress((x, y) => {
+                  if (current())
+                    openActionMenu(
+                      x,
+                      y,
+                      {
+                        kind: 'linked_device',
+                        now: () => current() && p2pDevices.linked().some(row => row.dk === d.dk),
+                        remove: () => remove(d.dk),
+                      },
+                      undefined,
+                      account,
+                      identity
+                    )
+                })
+              : {})}
             data-p2p-device={d.dk === mine ? 'this' : 'other'}
             pad="md"
             tone="base"
@@ -615,7 +654,9 @@ function DevicesSectionBody() {
             <Row gap="sm" wrap>
               <div className="min-w-0 flex-1">
                 <Row as="p" gap="sm" align="baseline">
-                  <span className="truncate text-sm">{d.label}</span>
+                  <span className="truncate text-sm">
+                    <Masked text={d.label} />
+                  </span>
                   {d.dk === mine && (
                     <span className="shrink-0 text-xs text-on-surface-variant">This device</span>
                   )}
@@ -627,11 +668,8 @@ function DevicesSectionBody() {
                 </p>
               </div>
               {d.dk !== mine && (
-                <Button
-                  variant="danger"
-                  onClick={() => openOver(identity)({ kind: 'lost_device', dk: d.dk })}
-                >
-                  Lost or stolen
+                <Button variant="danger" onClick={() => remove(d.dk)}>
+                  {sessions ? 'Remove device' : 'Lost or stolen'}
                 </Button>
               )}
             </Row>

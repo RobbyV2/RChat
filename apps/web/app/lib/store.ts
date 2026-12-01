@@ -67,6 +67,7 @@ export const IGNORED = [
   'privacy_changed',
   'scheduled_removed',
   'scheduled_updated',
+  'sessions_changed',
   'staff_view_opened',
   'seal_job_progress',
   'members_purged',
@@ -421,6 +422,7 @@ export function createChatStore(acct: AccountSession) {
       ...ownLoadsInitial(),
       sealJobs: {},
       reportsRev: {},
+      sessionsRevision: 0,
       dms: [],
       dmsMore: false,
       dmsEdge: NO_DM_EDGE,
@@ -558,6 +560,11 @@ export function createChatStore(acct: AccountSession) {
         if (pollsHub.onEvent(ev)) return
         if (scheduledHub.onEvent(ev)) return
         if (selectionHub.onEvent(ev)) return
+        if (ev.type === 'sessions_changed') {
+          if (ev.username === get().me?.username)
+            set(s => ({ sessionsRevision: s.sessionsRevision + 1 }))
+          return
+        }
         if (ev.type === 'reports_changed') {
           const key = ev.server ?? ''
           set(s => ({ reportsRev: { ...s.reportsRev, [key]: (s.reportsRev[key] ?? 0) + 1 } }))

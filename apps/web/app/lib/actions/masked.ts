@@ -59,6 +59,8 @@ const ROWS: Record<Target['kind'], boolean> = {
   header: false,
   voice_guest: false,
   sign_in: false,
+  linked_device: true,
+  account_session: true,
 }
 
 export const maskedActions: Action[] = [

@@ -21,6 +21,17 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ),
     ("channels", "slowmode_seconds {INT} NOT NULL DEFAULT 0"),
     ("channels", "user_limit {INT} NOT NULL DEFAULT 0"),
+    ("tokens", "session_id TEXT"),
+    ("tokens", "client_label TEXT"),
+    ("tokens", "sign_in_method TEXT"),
+    ("tokens", "first_address TEXT"),
+    ("tokens", "first_network TEXT"),
+    ("tokens", "last_address TEXT"),
+    ("tokens", "last_network TEXT"),
+    ("tokens", "address_at {INT}"),
+    ("tokens", "notice_id TEXT"),
+    ("tokens", "notice_client TEXT"),
+    ("tokens", "notice_at {INT}"),
     ("messages", "search_root_at {INT}"),
     ("messages", "media_spoiler {INT} NOT NULL DEFAULT 0"),
     (
@@ -396,7 +407,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 89: the dimensions and ThumbHash of a cached link preview image.
 /// 90: reversible suppression of a message's link previews.
 /// 91: the optional occupancy limit of a voice channel and the Move members permission.
-pub const SCHEMA_VERSION: i64 = 91;
+/// 92: opaque session handles, sign-in details and account sign-in notices.
+pub const SCHEMA_VERSION: i64 = 92;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -457,7 +469,7 @@ pub(super) const SERVER_FEATURES_VERSION: i64 = 84;
 pub(super) const CHANNEL_FEATURES_VERSION: i64 = 86;
 
 /// Indexes on columns that `MIGRATIONS` may add, created after `reconcile_columns`.
-pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 27] {
+pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 28] {
     [
         "CREATE INDEX IF NOT EXISTS idx_server_passwords_creator ON server_passwords(server, created_by)",
         "CREATE INDEX IF NOT EXISTS idx_avatar_images_seal_key ON avatar_images(seal_key) WHERE seal_key IS NOT NULL",
@@ -467,6 +479,7 @@ pub(super) fn late_indexes(is_sqlite: bool) -> [&'static str; 27] {
         "CREATE INDEX IF NOT EXISTS idx_scheduled_media ON scheduled_messages(media_id) WHERE media_id IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_servers_icon_image ON servers(icon_image) WHERE icon_image IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_roles_position ON roles(server, position)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_tokens_session_id ON tokens(session_id) WHERE session_id IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_tokens_sso ON tokens(sso_provider, sso_sid) WHERE sso_sid IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_users_username_key ON users(username_key)",
         "CREATE INDEX IF NOT EXISTS idx_users_username_key_alt ON users(username_key_alt)",
@@ -752,6 +765,9 @@ pub(super) async fn init_schema(
     }
     build_inline(conn, is_sqlite, ONLINE_INDEXES).await?;
     hash_stored_secrets(conn).await?;
+    if version < 92 {
+        crate::api::sessions::assign_handles(conn, None).await?;
+    }
     key_usernames(conn).await?;
     sqlx::query("UPDATE server_passwords SET hash = $1 WHERE hash <> $1")
         .bind(NO_EXTRA_HASH)
@@ -926,6 +942,8 @@ pub(super) async fn init_schema(
         Some(controls) => apply_controls(conn, controls).await?,
         None => ConfigStart::default(),
     };
+    seed_setting(conn, "session_addresses", "full").await?;
+    crate::api::sessions::apply_address_policy(conn).await?;
     seed_setting(conn, "instance_id", &crate::identity::random_id()).await?;
     crate::crypt::secrets::settle(conn, ring, supplied).await?;
     if version == 33 {

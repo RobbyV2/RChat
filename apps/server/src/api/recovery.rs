@@ -192,12 +192,14 @@ pub(crate) async fn recover_at(
     }
     crate::api::auth::end_sessions(&mut tx, &user.username, None, t).await?;
     crate::api::temp_passwords::clear(&mut tx, &user.username).await?;
-    sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, $2, $3)")
-        .bind(secret_key(&token))
-        .bind(&user.username)
-        .bind(t)
-        .execute(&mut *tx)
-        .await?;
+    super::sessions::issue(
+        &mut tx,
+        &token,
+        &user.username,
+        t,
+        super::sessions::SignIn::BackupPhrase,
+    )
+    .await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username.clone(),

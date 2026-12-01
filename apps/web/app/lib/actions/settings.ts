@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Keyboard,
+  MonitorSmartphone,
   Moon,
   Settings,
   ShieldOff,
@@ -54,6 +55,7 @@ export const shownSections = (s: RChatState, acct: AccountSession, identity?: P2
 const KEYWORDS: Partial<Record<SettingsSection, string[]>> = {
   profile: ['account', 'avatar', 'password', 'instance'],
   p2p: ['peer-to-peer', 'contacts'],
+  sessions: ['devices', 'sign out', 'logged in', 'IP address'],
   information: ['keyboard shortcuts', 'help'],
 }
 
@@ -246,6 +248,40 @@ export const settingsActions: Action[] = [
   ...ssoActions,
   ...signInRowActions,
   {
+    id: 'session_remove_device',
+    title: 'Remove device',
+    scope: 'global',
+    danger: true,
+    targets: ['linked_device'],
+    available: ({ s, target }) => signedIn(s) && target.kind === 'linked_device',
+    run: ({ target }) => {
+      if (target.kind === 'linked_device') target.remove()
+    },
+  },
+  {
+    id: 'session_sign_out',
+    title: 'Sign out',
+    scope: 'global',
+    danger: true,
+    targets: ['account_session'],
+    available: ({ s, target }) => signedIn(s) && target.kind === 'account_session',
+    run: ({ target }) => {
+      if (target.kind === 'account_session') target.signOut()
+    },
+  },
+  {
+    id: 'session_sign_out_others',
+    title: 'Sign out all other sessions',
+    scope: 'global',
+    danger: true,
+    targets: ['account_session'],
+    available: ({ s, target }) =>
+      signedIn(s) && target.kind === 'account_session' && !!target.signOutOthers,
+    run: ({ target }) => {
+      if (target.kind === 'account_session') target.signOutOthers?.()
+    },
+  },
+  {
     id: 'open_docs',
     title: 'Open docs',
     scope: 'global',
@@ -268,6 +304,7 @@ export const settingsActions: Action[] = [
     run: ({ acct }) => acct.store.getState().openDialog({ kind: 'settings' }),
   },
   section('profile', 'Settings: Profile', UserRound),
+  section('sessions', 'Settings: Sessions', MonitorSmartphone),
   section('general', 'Settings: General', SlidersHorizontal),
   section('notifications', 'Settings: Notifications', Bell),
   section('privacy', 'Settings: Privacy', ShieldOff),

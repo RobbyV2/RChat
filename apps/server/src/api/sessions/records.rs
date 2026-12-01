@@ -1,0 +1,350 @@
+use std::net::IpAddr;
+
+use axum::extract::Request;
+use axum::http::{HeaderMap, header};
+use serde::{Deserialize, Serialize};
+use sqlx::AnyConnection;
+use utoipa::ToSchema;
+
+use crate::db::secret_key;
+use crate::identity::random_id;
+
+/// Site policy controlling the network addresses retained for account sessions.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AddressPolicy {
+    #[default]
+    Full,
+    Truncated,
+    Off,
+}
+
+impl AddressPolicy {
+    pub(crate) fn parse(value: &str) -> Self {
+        match value {
+            "full" => Self::Full,
+            "truncated" => Self::Truncated,
+            _ => Self::Off,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Truncated => "truncated",
+            Self::Off => "off",
+        }
+    }
+
+    pub(crate) async fn for_write(conn: &mut AnyConnection) -> sqlx::Result<Self> {
+        let sql = match conn.backend_name() {
+            "PostgreSQL" => "SELECT value FROM settings WHERE key = 'session_addresses' FOR SHARE",
+            _ => "SELECT value FROM settings WHERE key = 'session_addresses'",
+        };
+        let value: Option<String> = sqlx::query_scalar(sql).fetch_optional(conn).await?;
+        Ok(Self::parse(value.as_deref().unwrap_or("off")))
+    }
+}
+
+// Personal addresses stay inside session storage and the signed-in account's response.
+#[derive(Clone, Copy)]
+pub(crate) struct SessionAddress {
+    ip: IpAddr,
+    network: bool,
+}
+
+impl SessionAddress {
+    fn of(ip: IpAddr) -> Self {
+        Self {
+            ip: ip.to_canonical(),
+            network: false,
+        }
+    }
+
+    fn prefix(self) -> Self {
+        let ip = match self.ip {
+            IpAddr::V4(v4) => IpAddr::V4((u32::from(v4) & 0xffff_ff00).into()),
+            IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) & (u128::MAX << 80)).into()),
+        };
+        Self { ip, network: true }
+    }
+
+    fn kept(self, mode: AddressPolicy) -> Option<Self> {
+        match mode {
+            AddressPolicy::Full => Some(self),
+            AddressPolicy::Truncated => Some(self.prefix()),
+            AddressPolicy::Off => None,
+        }
+    }
+
+    fn owner_text(self) -> String {
+        match (self.network, self.ip) {
+            (false, ip) => ip.to_string(),
+            (true, IpAddr::V4(ip)) => format!("{ip}/24"),
+            (true, IpAddr::V6(ip)) => format!("{ip}/48"),
+        }
+    }
+
+    fn store(self, mode: AddressPolicy) -> (Option<String>, Option<String>) {
+        match self.kept(mode) {
+            Some(kept) => (
+                (!kept.network).then(|| kept.ip.to_string()),
+                Some(kept.prefix().owner_text()),
+            ),
+            None => (None, None),
+        }
+    }
+
+    pub(super) fn owner(
+        mode: AddressPolicy,
+        exact: Option<&str>,
+        network: Option<&str>,
+    ) -> Option<Self> {
+        let raw = exact.and_then(|ip| ip.parse().ok()).map(Self::of);
+        let prefix = network
+            .and_then(|value| value.split_once('/'))
+            .and_then(|(ip, size)| match (ip.parse::<IpAddr>().ok()?, size) {
+                (ip @ IpAddr::V4(_), "24") | (ip @ IpAddr::V6(_), "48") => {
+                    Some(Self::of(ip).prefix())
+                }
+                _ => None,
+            });
+        raw.or(prefix)?.kept(mode)
+    }
+
+    pub(super) fn present(
+        self,
+        geo: Option<&maxminddb::Reader<Vec<u8>>>,
+    ) -> (String, Option<String>) {
+        let location = geo
+            .and_then(|db| db.lookup(self.ip).ok())
+            .and_then(|result| result.decode::<GeoPlace>().ok().flatten())
+            .and_then(
+                |place| match (place.city.names.en, place.country.names.en) {
+                    (Some(city), Some(country)) if city != country => {
+                        Some(format!("{city}, {country}"))
+                    }
+                    (city, country) => city.or(country),
+                },
+            );
+        (self.owner_text(), location)
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GeoPlace {
+    city: GeoName,
+    country: GeoName,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GeoName {
+    names: GeoNames,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GeoNames {
+    en: Option<String>,
+}
+
+pub(crate) struct RequestClient {
+    address: Option<SessionAddress>,
+    label: Option<String>,
+    foreground: bool,
+}
+
+tokio::task_local! { static REQUEST_CLIENT: RequestClient; }
+
+impl RequestClient {
+    pub(crate) fn from_request(ip: Option<IpAddr>, req: &Request) -> Self {
+        let address = ip.map(SessionAddress::of);
+        let label = req
+            .uri()
+            .path()
+            .contains("/auth/")
+            .then(|| client_label(req.headers()));
+        Self {
+            address,
+            label,
+            foreground: !req.headers().contains_key(super::super::BACKGROUND),
+        }
+    }
+
+    fn label() -> String {
+        REQUEST_CLIENT
+            .try_with(|c| c.label.clone())
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "Unknown client".to_string())
+    }
+
+    fn address(mode: AddressPolicy) -> Option<SessionAddress> {
+        REQUEST_CLIENT
+            .try_with(|c| c.address?.kept(mode))
+            .ok()
+            .flatten()
+    }
+}
+
+/// Only a due, foreground use with a real client address needs a write.
+pub(crate) async fn record_use(
+    state: &crate::state::AppState,
+    bearer: &str,
+    mode: &str,
+    last: Option<i64>,
+) -> sqlx::Result<()> {
+    let t = state.clock.unix();
+    if last.is_some_and(|at| at > t.saturating_sub(600)) {
+        return Ok(());
+    }
+    let Some(address) = REQUEST_CLIENT
+        .try_with(|c| {
+            c.foreground
+                .then_some(c.address)
+                .flatten()?
+                .kept(AddressPolicy::parse(mode))
+        })
+        .ok()
+        .flatten()
+    else {
+        return Ok(());
+    };
+    let mut tx = if crate::db::is_sqlite(&state.db) {
+        state.db.begin_with("BEGIN IMMEDIATE").await?
+    } else {
+        state.db.begin().await?
+    };
+    let (exact, network) = address.store(AddressPolicy::for_write(&mut tx).await?);
+    if network.is_some() {
+        sqlx::query("UPDATE tokens SET last_address=$1, last_network=$2, address_at=$3, last_used_at=CASE WHEN last_used_at < $3 THEN $3 ELSE last_used_at END WHERE token=$4 AND (address_at IS NULL OR address_at <= $5)")
+            .bind(exact).bind(network).bind(t).bind(secret_key(bearer)).bind(t.saturating_sub(600)).execute(&mut *tx).await?;
+    }
+    tx.commit().await
+}
+
+pub(crate) async fn with_client<F: Future>(client: RequestClient, next: F) -> F::Output {
+    REQUEST_CLIENT.scope(client, next).await
+}
+
+fn client_label(headers: &HeaderMap) -> String {
+    let hint = headers.get("x-rchat-client").and_then(|s| s.to_str().ok());
+    let explicit = match hint {
+        Some("desktop-windows") => Some("Desktop app on Windows"),
+        Some("desktop-macos") => Some("Desktop app on macOS"),
+        Some("desktop-linux") => Some("Desktop app on Linux"),
+        Some("android") => Some("Android app"),
+        Some("ios") => Some("iOS app"),
+        Some("cli") => Some("CLI"),
+        Some("personal-token") => Some("Personal token"),
+        _ => None,
+    };
+    if let Some(label) = explicit {
+        return label.to_string();
+    }
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|s| s.to_str().ok())
+        .unwrap_or("");
+    let browser = if ua.contains("Edg/") || ua.contains("EdgiOS/") || ua.contains("EdgA/") {
+        "Edge"
+    } else if ua.contains("Firefox/") || ua.contains("FxiOS/") {
+        "Firefox"
+    } else if ua.contains("OPR/") {
+        "Opera"
+    } else if ua.contains("Chrome/") || ua.contains("CriOS/") {
+        "Chrome"
+    } else if ua.contains("Safari/") {
+        "Safari"
+    } else if hint == Some("web") {
+        "Browser"
+    } else {
+        return "Unknown client".to_string();
+    };
+    let os = if ua.contains("Android") {
+        "Android"
+    } else if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("iPod") {
+        "iOS"
+    } else if ua.contains("Windows") {
+        "Windows"
+    } else if ua.contains("Mac OS") || ua.contains("Macintosh") {
+        "macOS"
+    } else if ua.contains("CrOS") {
+        "ChromeOS"
+    } else if ua.contains("Linux") {
+        "Linux"
+    } else {
+        return browser.to_string();
+    };
+    format!("{browser} on {os}")
+}
+
+pub(crate) async fn assign_handles(
+    conn: &mut AnyConnection,
+    username: Option<&str>,
+) -> sqlx::Result<()> {
+    let sql = match conn.backend_name() {
+        "PostgreSQL" => {
+            "UPDATE tokens SET session_id = replace(gen_random_uuid()::text, '-', '') WHERE session_id IS NULL AND (CAST($1 AS TEXT) IS NULL OR username = $1)"
+        }
+        _ => {
+            "UPDATE tokens SET session_id = lower(hex(randomblob(16))) WHERE session_id IS NULL AND (CAST($1 AS TEXT) IS NULL OR username = $1)"
+        }
+    };
+    sqlx::query(sql).bind(username).execute(conn).await?;
+    Ok(())
+}
+
+pub(crate) async fn apply_address_policy(conn: &mut AnyConnection) -> sqlx::Result<()> {
+    let sql = match AddressPolicy::for_write(conn).await? {
+        AddressPolicy::Full => return Ok(()),
+        AddressPolicy::Truncated => {
+            "UPDATE tokens SET first_address = NULL, last_address = NULL WHERE first_address IS NOT NULL OR last_address IS NOT NULL"
+        }
+        AddressPolicy::Off => {
+            "UPDATE tokens SET first_address = NULL, first_network = NULL, last_address = NULL, last_network = NULL, address_at = NULL WHERE first_network IS NOT NULL OR last_network IS NOT NULL OR first_address IS NOT NULL OR last_address IS NOT NULL OR address_at IS NOT NULL"
+        }
+    };
+    sqlx::query(sql).execute(conn).await?;
+    Ok(())
+}
+
+pub(crate) enum SignIn<'a> {
+    Password,
+    BackupPhrase,
+    Sso {
+        provider: &'a str,
+        sid: Option<&'a str>,
+    },
+}
+
+pub(crate) async fn issue(
+    conn: &mut AnyConnection,
+    bearer: &str,
+    username: &str,
+    t: i64,
+    method: SignIn<'_>,
+) -> sqlx::Result<()> {
+    let (method, provider, sid) = match method {
+        SignIn::Password => ("password", None, None),
+        SignIn::BackupPhrase => ("backup_phrase", None, None),
+        SignIn::Sso { provider, sid } => ("sso", Some(provider), sid),
+    };
+    let mode = AddressPolicy::for_write(conn).await?;
+    let address = RequestClient::address(mode);
+    let (exact, network) = address.map(|ip| ip.store(mode)).unwrap_or_default();
+    let (id, label) = (random_id(), RequestClient::label());
+    sqlx::query(
+        "UPDATE tokens SET notice_id = $1, notice_client = $2, notice_at = $3 WHERE username = $4",
+    )
+    .bind(&id)
+    .bind(&label)
+    .bind(t)
+    .bind(username)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at, sso_provider, sso_sid, session_id, client_label, sign_in_method, first_address, first_network, last_address, last_network, address_at) VALUES($1,$2,$3,$3,$4,$5,$6,$7,$8,$9,$10,$9,$10,$11)")
+        .bind(secret_key(bearer)).bind(username).bind(t).bind(provider).bind(sid).bind(id).bind(label).bind(method)
+        .bind(exact).bind(network).bind(address.map(|_| t)).execute(conn).await?;
+    Ok(())
+}

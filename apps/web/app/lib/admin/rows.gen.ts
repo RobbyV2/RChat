@@ -9,6 +9,7 @@ export const ADMIN_GROUPS = ["Accounts", "Servers", "Privacy", "Messages and fil
 export const ADMIN_ROWS: AdminRow[] = [
   { key: "registration", env: "AUTH_REGISTRATION", group: "Accounts", kind: "choice", label: "New accounts", line: "Who can sign up with a password.", keywords: ["sign-up", "signup", "registration", "register"], options: [{ value: "open", label: "Open", line: "Anyone can create an account." }, { value: "sso", label: "Sign-on only", line: "Accounts come from your sign-in provider." }, { value: "closed", label: "Closed", line: "Nobody can sign up." }], list: true },
   { key: "password_login", env: "AUTH_PASSWORD_LOGIN", group: "Accounts", kind: "switch", label: "Password sign-in", line: "Lets people sign in and sign up with a password.", keywords: ["login", "log in"], off: "No new passwords. Existing ones still work." },
+  { key: "session_addresses", env: "SESSION_ADDRESSES", group: "Accounts", kind: "choice", label: "Session addresses", line: "IP addresses people see for their own sign-ins.", keywords: ["device", "privacy", "IP"], options: [{ value: "full", label: "Full address" }, { value: "truncated", label: "Network only" }, { value: "off", label: "Off" }], list: true },
   { key: "password_change", env: "TEMP_PASSWORD_CHANGE", group: "Accounts", kind: "choice", label: "Temporary passwords", line: "What people do after they sign in with a temporary password.", keywords: ["temp", "reset", "first sign-in"], options: [{ value: "required", label: "Change required", line: "They choose their own password before anything else." }, { value: "encouraged", label: "Change encouraged", line: "They are asked to, and must once the temporary password expires." }] },
   { key: "temp_password_hours", env: "TEMP_PASSWORD_HOURS", group: "Accounts", under: "password_change", kind: "number", label: "Temporary passwords last", line: "Hours a temporary password signs in, 1 to 720. 0: it never expires.", keywords: ["temp", "expiry", "lifetime"], min: 0, max: 720, unit: "hours" },
   { key: "guests_enabled", env: "GUESTS_ENABLED", group: "Accounts", kind: "switch", label: "Guests", line: "Lets people open servers without an account.", off: "Guests can't read anything. Their pages show sign-in." },
@@ -257,6 +258,7 @@ export const CONTROL_KINDS: Record<string, string> = {
   password_login: "switch",
   password_change: "choice",
   temp_password_hours: "number",
+  session_addresses: "choice",
   display_names: "switch",
   onboarding: "switch",
   backup_phrase: "switch",

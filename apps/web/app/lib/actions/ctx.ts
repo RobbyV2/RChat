@@ -104,6 +104,8 @@ const placeOf = (s: RChatState, t: Target): Place => {
     case 'p2p_badge':
     case 'p2p_home':
     case 'header':
+    case 'linked_device':
+    case 'account_session':
     case 'sign_in':
       return openPlace(s)
   }
@@ -156,6 +158,8 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'p2p_call':
     case 'p2p_badge':
     case 'p2p_home':
+    case 'linked_device':
+    case 'account_session':
     case 'sign_in':
       return null
   }
@@ -209,6 +213,8 @@ const listOf = (s: RChatState, t: Target) => {
     case 'p2p_badge':
     case 'p2p_home':
     case 'voice_guest':
+    case 'linked_device':
+    case 'account_session':
     case 'sign_in':
       return currentList(s)
   }
@@ -337,6 +343,8 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'voice_guest':
     case 'sign_in':
       return t
+    case 'linked_device':
+    case 'account_session':
     case 'composer':
     case 'scheduled':
     case 'file':

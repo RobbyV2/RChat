@@ -10,6 +10,7 @@ import {
   unnamed,
 } from '../lib/names'
 import { asAccount, pictured } from '../lib/people'
+import { SessionsSection } from './sessions'
 import { DeviceKeySection } from './p2p/device_key'
 import { useP2p } from '../lib/client/p2p_react'
 
@@ -1236,6 +1237,7 @@ function InformationSection() {
 
 const SECTION_ICONS: Record<SettingsSection, LucideIcon> = {
   profile: UserRound,
+  sessions: Monitor,
   privacy: ShieldCheck,
   general: SlidersHorizontal,
   display: Monitor,
@@ -1258,6 +1260,12 @@ function SectionBody({ section }: { section: SettingsSection }) {
       return (
         <PageRow id="user_notifications">
           <NotificationsSection />
+        </PageRow>
+      )
+    case 'sessions':
+      return (
+        <PageRow id="user_sessions">
+          <SessionsSection />
         </PageRow>
       )
     case 'privacy':

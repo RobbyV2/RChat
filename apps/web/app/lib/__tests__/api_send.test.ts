@@ -52,11 +52,45 @@ const client = (pace?: Pace) => {
   return c
 }
 
-const header = (s: Sent, name: string) => (s.init.headers as Record<string, string>)[name]
+const header = (s: Sent, name: string) => (s.init.headers as Partial<Record<string, string>>)[name]
 const ok = () =>
   new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
 const limited = (after: string) =>
   new Response('{"error":"Slow down"}', { status: 429, headers: { 'Retry-After': after } })
+
+test('only a supported site receives the native shell label when it issues a session', async () => {
+  const globals = globalThis as Record<string, unknown>
+  const before = globals.window
+  try {
+    const api = client()
+    const sent = serve(ok())
+    globals.window = { __RCHAT_DESKTOP__: { os: 'android', version: '1' } }
+    await api.send('POST', ops.login.path, {})
+    api.labelsSessions = true
+    await api.send('POST', ops.login.path, {})
+    await api.send('POST', ops.register.path, {})
+    await api.send('POST', ops.recover.path, {})
+    globals.window = { __RCHAT_DESKTOP__: { os: 'macos', version: '1' } }
+    await api.send('POST', '/auth/oidc/exchange', {})
+    await api.send('POST', '/auth/oidc/exchange/confirmation', {})
+    await api.send('GET', ops.account_sessions.path)
+    globals.window = {}
+    await api.send('POST', ops.login.path, {})
+    expect(sent.map(request => header(request, 'X-RChat-Client'))).toEqual([
+      undefined,
+      'android',
+      'android',
+      'android',
+      'desktop-macos',
+      undefined,
+      undefined,
+      undefined,
+    ])
+  } finally {
+    if (before === undefined) delete globals.window
+    else globals.window = before
+  }
+})
 
 describe('retries', () => {
   test('a GET is sent again after a network failure', async () => {

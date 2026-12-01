@@ -19,6 +19,7 @@ pub struct AppState {
     pub instance: Arc<Instance>,
     pub limits: Arc<Limits>,
     pub sso: Arc<crate::sso::Sso>,
+    pub(crate) session_locations: Option<Arc<maxminddb::Reader<Vec<u8>>>>,
     pub crypt: Arc<crate::crypt::ring::Ring>,
     pub clock: crate::clock::Clock,
 }
@@ -44,6 +45,7 @@ impl AppState {
             instance,
             limits: limits.clone(),
             sso: Arc::new(crate::sso::Sso::off()),
+            session_locations: None,
             crypt,
             clock: crate::clock::Clock::system(),
         }

@@ -1,3 +1,4 @@
+import { shellInfo } from './platform/desktop'
 import type { Announcement } from './announcements'
 import type { WidgetConfig } from './widgets'
 import { reasonOf } from './reasons'
@@ -242,7 +243,15 @@ export const inboxParams = (q: InboxQuery) => {
   return p.toString()
 }
 
+const sessionPaths = new Set([
+  ops.login.path,
+  ops.register.path,
+  ops.recover.path,
+  '/auth/oidc/exchange',
+])
+
 export class ApiClient {
+  labelsSessions = false
   private token: Sealed | null = null
   private grants: Record<string, Sealed> = {}
   private root = ''
@@ -347,6 +356,12 @@ export class ApiClient {
   ): Promise<Response> {
     const { as = 'session', under = 'base', keepalive = false, timeoutMs = 0 } = opts
     const headers: Record<string, string> = { ...opts.headers }
+    if (this.labelsSessions && method === 'POST' && sessionPaths.has(path)) {
+      const shell = shellInfo()
+      if (shell)
+        headers['X-RChat-Client'] =
+          shell.os === 'android' || shell.os === 'ios' ? shell.os : `desktop-${shell.os}`
+    }
     if (headers.Authorization === undefined) Object.assign(headers, this.credentials(as))
     const init: RequestInit = keepalive ? { method, headers, keepalive } : { method, headers }
     const file = typeof as === 'object'

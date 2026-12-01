@@ -43,11 +43,16 @@ impl FromRequestParts<AppState> for AuthedSession {
     ) -> Result<AuthedSession, ApiError> {
         let token = bearer_token(&parts.headers).ok_or_else(unauthorized)?;
         match session_for_token(state, token).await? {
-            Some((user, created_at)) => Ok(AuthedSession(Session {
-                user,
-                token: token.to_string(),
-                created_at,
-            })),
+            Some((user, created_at)) => {
+                if !parts.headers.contains_key(super::BACKGROUND) {
+                    crate::db::queue_token_touch(&state.db, &crate::db::secret_key(token));
+                }
+                Ok(AuthedSession(Session {
+                    user,
+                    token: token.to_string(),
+                    created_at,
+                }))
+            }
             None => Err(unauthorized()),
         }
     }
@@ -148,6 +153,9 @@ pub enum Purpose {
         channel: String,
     },
     DeleteAccount,
+    SignOutSessions {
+        target: String,
+    },
     /// Encrypting or decrypting the stored messages of a place (`s:<server>`, `d:<dm id>` or
     /// `*`).
     SealData {
@@ -169,6 +177,7 @@ impl Purpose {
             Purpose::P2pData { .. } => "p2p-data",
             Purpose::StaffView { .. } => "staff_view",
             Purpose::DeleteAccount => "delete_account",
+            Purpose::SignOutSessions { .. } => "sign_out_sessions",
             Purpose::SealData { .. } => "seal-data",
             Purpose::KeysSaved => "keys-saved",
             Purpose::RotateKeys => "rotate-keys",
@@ -183,6 +192,7 @@ impl Purpose {
             | Purpose::DeleteAccount
             | Purpose::KeysSaved
             | Purpose::RotateKeys => "",
+            Purpose::SignOutSessions { target } => target,
             Purpose::LinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
             Purpose::StaffView { channel } => channel,
@@ -201,6 +211,7 @@ impl Purpose {
             | Purpose::LinkIdp { .. }
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
+            | Purpose::SignOutSessions { .. }
             | Purpose::SetPassword => false,
         }
     }

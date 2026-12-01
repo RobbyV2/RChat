@@ -10578,3 +10578,32 @@ async fn move_members_upgrades_only_full_v90_administration_masks() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn saved_sessions_gain_distinct_handles_that_survive_restart() {
+    on_each_database("session_handles_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        sqlx::query("DROP INDEX idx_tokens_session_id").execute(&db).await.expect("index");
+        for column in ["session_id", "client_label", "sign_in_method", "first_address", "first_network",
+                       "last_address", "last_network", "address_at", "notice_id", "notice_client", "notice_at"] {
+            sqlx::query(sqlx::AssertSqlSafe(format!("ALTER TABLE tokens DROP COLUMN {column}")))
+                .execute(&db).await.expect("earlier token schema");
+        }
+        sqlx::query("INSERT INTO tokens(token, username, created_at, last_used_at) VALUES ($1, 'saved', 100, 110), ($2, 'saved', 101, 111)")
+            .bind(secret_key("one")).bind(secret_key("two")).execute(&db).await.expect("sessions");
+        sqlx::query("UPDATE settings SET value='91' WHERE key='schema_version'").execute(&db).await.expect("version");
+        close(&db).await;
+        let mut first = None;
+        for _ in 0..2 {
+            let db=open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db,STORED_SCHEMA).await,SCHEMA_VERSION);
+            let handles:Vec<String>=sqlx::query_scalar("SELECT session_id FROM tokens WHERE username='saved' AND client_label IS NULL AND sign_in_method IS NULL AND first_network IS NULL AND last_network IS NULL AND address_at IS NULL AND notice_id IS NULL ORDER BY last_used_at").fetch_all(&db).await.expect("preserved sessions");
+            assert_eq!(handles.len(),2);
+            assert!(handles.iter().all(|id| id.len()==32 && id.bytes().all(|b| b.is_ascii_hexdigit())));
+            assert_ne!(handles[0],handles[1]);
+            if let Some(prior) = &first { assert_eq!(&handles,prior); }
+            first=Some(handles);
+            close(&db).await;
+        }
+    }).await;
+}

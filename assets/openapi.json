@@ -15036,6 +15036,377 @@
         ]
       }
     },
+    "/api/v1/me/sessions": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List signed-in clients",
+        "description": "The current session comes first, followed by latest\nactivity. Follow `next_cursor` for subsequent pages of 50. Times are Unix seconds.",
+        "operationId": "account_sessions",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Continuation returned by the preceding page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private account sessions and the requesting session's notice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in to view your sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/sessions/notice": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get the sign-in notice",
+        "description": "Returns the newest undismissed sign-in notice for the requesting session.",
+        "operationId": "session_notice",
+        "responses": {
+          "200": {
+            "description": "This session's sign-in notice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/sessions/notice/dismiss": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Dismiss a sign-in notice",
+        "description": "Acknowledges the displayed alert for this session. A newer notice remains available.",
+        "operationId": "dismiss_session_notice",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissSessionNotice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Dismissal recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/sessions/sign_out_others": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Sign out the other sessions",
+        "description": "Keeps the requesting client signed in. Confirm with the account's password, words,\nbackup phrase or fresh identity provider proof. A phrase signs `sign_out_sessions` and `*`.",
+        "operationId": "sign_out_others",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignOutOthers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Other sessions signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in or confirm this change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Sign out a session",
+        "description": "Signing out another client requires confirmation. For a phrase, sign\npurpose `sign_out_sessions` and the target handle. Other accounts' handles give 404.",
+        "operationId": "revoke_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Public session handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Session signed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in or confirm this change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/sso": {
       "get": {
         "tags": [
@@ -35229,6 +35600,81 @@
           }
         }
       },
+      "AccountSession": {
+        "type": "object",
+        "description": "A client signed in to the requesting account.",
+        "required": [
+          "id",
+          "current",
+          "client",
+          "method",
+          "created_at",
+          "last_active_at"
+        ],
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "Client family and platform reported at sign-in."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sign-in time in Unix seconds."
+          },
+          "current": {
+            "type": "boolean",
+            "description": "This request uses the session."
+          },
+          "first_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sign-in address or network, at the site's current retention level."
+          },
+          "first_location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approximate location of the sign-in address from the site's local GeoIP file."
+          },
+          "id": {
+            "type": "string",
+            "description": "Public session handle, independent of the bearer."
+          },
+          "last_active_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Latest recorded foreground activity in Unix seconds."
+          },
+          "last_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Latest recorded address or network."
+          },
+          "last_location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approximate location of the latest recorded address."
+          },
+          "method": {
+            "$ref": "#/components/schemas/SessionMethod",
+            "description": "Credential type used to sign in."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name of the sign-in provider."
+          }
+        }
+      },
       "AddOptionReq": {
         "type": "object",
         "description": "A new option for a poll that allows adding them.",
@@ -35270,6 +35716,15 @@
             "description": "The server's key or name."
           }
         }
+      },
+      "AddressPolicy": {
+        "type": "string",
+        "description": "Site policy controlling the network addresses retained for account sessions.",
+        "enum": [
+          "full",
+          "truncated",
+          "off"
+        ]
       },
       "AdminAccount": {
         "type": "object",
@@ -38233,6 +38688,19 @@
           "unseal"
         ]
       },
+      "DismissSessionNotice": {
+        "type": "object",
+        "description": "Acknowledge a particular sign-in alert.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identifier received with the displayed sign-in alert."
+          }
+        }
+      },
       "DmCreation": {
         "type": "string",
         "description": "Who may start a direct conversation with `POST /api/v1/dms`: `everyone`, `friends` (only\nwith a friend) or `nobody`. Conversations that exist keep working, and so does the self DM.",
@@ -38928,6 +39396,10 @@
           "reports": {
             "type": "boolean",
             "description": "`POST /api/v1/reports` is available. Whether reports can be sent to servers and to the\ninstance are the `server_reports` and `instance_reports` switches of\n`GET /api/v1/settings`."
+          },
+          "sessions": {
+            "type": "boolean",
+            "description": "The account can list its sessions, view sign-in notices and sign out other clients."
           },
           "uploads": {
             "type": "boolean",
@@ -42363,6 +42835,23 @@
           }
         }
       },
+      "NoticeResponse": {
+        "type": "object",
+        "description": "The sign-in alert visible to the requesting session.",
+        "properties": {
+          "notice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionNotice",
+                "description": "Latest sign-in awaiting acknowledgement, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "OkResp": {
         "type": "object",
         "description": "Generic success response.",
@@ -45228,6 +45717,23 @@
           }
         }
       },
+      "RevokeSession": {
+        "type": "object",
+        "description": "Confirmation for signing out one client.",
+        "properties": {
+          "reauth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReAuthBody",
+                "description": "Required to sign out another session. A phrase signs purpose `sign_out_sessions` and the session handle."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "RevokedLinks": {
         "type": "object",
         "description": "How many links were revoked.",
@@ -47815,6 +48321,74 @@
           }
         }
       },
+      "SessionMethod": {
+        "type": "string",
+        "description": "Authentication method used to start a session.",
+        "enum": [
+          "password",
+          "sso",
+          "backup_phrase",
+          "unknown"
+        ]
+      },
+      "SessionNotice": {
+        "type": "object",
+        "description": "A new sign-in on this account that the requesting session can review.",
+        "required": [
+          "id",
+          "client",
+          "created_at"
+        ],
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "Client family and platform of the new session."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time of the new sign-in in Unix seconds."
+          },
+          "id": {
+            "type": "string",
+            "description": "Identifier to acknowledge when dismissing this notice."
+          }
+        }
+      },
+      "SessionPage": {
+        "type": "object",
+        "description": "A page of sessions belonging to the signed-in account.",
+        "required": [
+          "sessions"
+        ],
+        "properties": {
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Continuation for the next page, if any."
+          },
+          "notice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionNotice",
+                "description": "Latest sign-in awaiting acknowledgement on the requesting session."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountSession"
+            },
+            "description": "Current session first, then most recently active sessions."
+          }
+        }
+      },
       "Settings": {
         "type": "object",
         "description": "Instance-wide feature switches. Changes reach clients through the `settings_changed`\nWebSocket event. A switched-off feature's endpoints answer 404, except that uploads, P2P\nattachments, outgoing webhooks and new scheduled messages answer 403, guests get 401 while\nguest access is off, and `client_other_instances` gates no endpoint. What `server_creation`, `server_joining` (under\n`nobody`), `server_search`, `dm_creation` and `friend_requests` refuse carries `reason` with\nkind `off_site` and the setting's key as `control`; an account that `server_creation: some`\nleaves out gets `off_account`.",
@@ -48040,6 +48614,10 @@
           "server_search": {
             "type": "boolean",
             "description": "Server search. Off: `GET /api/v1/server_search` answers 404."
+          },
+          "session_addresses": {
+            "$ref": "#/components/schemas/AddressPolicy",
+            "description": "Addresses saved for account sessions. Full addresses, a network prefix, or none."
           },
           "sfu": {
             "type": "boolean",
@@ -48565,6 +49143,17 @@
             ],
             "description": "Server search. Off: `GET /api/v1/server_search` answers 404."
           },
+          "session_addresses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AddressPolicy",
+                "description": "How much of each sign-in address to retain."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sfu": {
             "type": [
               "boolean",
@@ -48703,6 +49292,19 @@
             "type": "string",
             "description": "Display name of the server.",
             "example": "Rustaceans"
+          }
+        }
+      },
+      "SignOutOthers": {
+        "type": "object",
+        "description": "Proof of account ownership to sign out the other clients.",
+        "required": [
+          "reauth"
+        ],
+        "properties": {
+          "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "A phrase signs purpose `sign_out_sessions` and context `*`."
           }
         }
       },
@@ -52363,6 +52965,25 @@
                 "type": "string",
                 "enum": [
                   "friend_presence"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The account can refresh its sessions and sign-in notice.",
+            "required": [
+              "username",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sessions_changed"
                 ]
               },
               "username": {

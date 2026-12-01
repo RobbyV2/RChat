@@ -688,12 +688,7 @@ pub(crate) async fn register(
     )
     .await?;
     let token = new_token();
-    sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, $2, $3)")
-        .bind(secret_key(&token))
-        .bind(&key)
-        .bind(t)
-        .execute(&mut *tx)
-        .await?;
+    super::sessions::issue(&mut tx, &token, &key, t, super::sessions::SignIn::Password).await?;
     tx.commit().await?;
     let user = match get_user(&state.db, &key).await? {
         Some(user) => user,
@@ -936,7 +931,8 @@ fn invalid_credentials() -> ApiError {
     crate::api::access::refused_login("Invalid credentials")
 }
 
-async fn issue_token(db: &Db, user: &User, t: i64) -> Result<String, ApiError> {
+async fn issue_token(state: &AppState, user: &User, t: i64) -> Result<String, ApiError> {
+    let db = &state.db;
     let token = new_token();
     let mut tx = db.begin().await?;
     let held = sqlx::query(
@@ -951,13 +947,16 @@ async fn issue_token(db: &Db, user: &User, t: i64) -> Result<String, ApiError> {
         return Err(invalid_credentials());
     }
     crate::api::account_deletion::cancel_in(&mut tx, &user.username).await?;
-    sqlx::query("INSERT INTO tokens(token, username, created_at) VALUES($1, $2, $3)")
-        .bind(secret_key(&token))
-        .bind(&user.username)
-        .bind(t)
-        .execute(&mut *tx)
-        .await?;
+    super::sessions::issue(
+        &mut tx,
+        &token,
+        &user.username,
+        t,
+        super::sessions::SignIn::Password,
+    )
+    .await?;
     tx.commit().await?;
+    super::sessions::changed(state, &user.username);
     Ok(token)
 }
 
@@ -1021,7 +1020,7 @@ pub(crate) async fn login_at(
     }
     let mut user = user;
     user.temp = temp;
-    let token = issue_token(db, &user, t).await?;
+    let token = issue_token(state, &user, t).await?;
     let me = me_payload(db, &user).await?;
     Ok(Json(AuthResp { token, user: me }))
 }
@@ -2866,7 +2865,7 @@ mod tests {
         let _ = change(&state, "lou", &mine, text("a"), text("b"))
             .await
             .expect("change");
-        let late = issue_token(&state.db, &stale, now()).await;
+        let late = issue_token(&state, &stale, now()).await;
         assert!(
             matches!(&late, Err(ApiError(StatusCode::UNAUTHORIZED, m, _)) if m == "Invalid credentials")
         );
@@ -2875,7 +2874,7 @@ mod tests {
             .await
             .expect("load")
             .expect("lou");
-        let token = issue_token(&state.db, &fresh, now())
+        let token = issue_token(&state, &fresh, now())
             .await
             .expect("fresh hash issues");
         assert!(tokens_of(&state, "lou").await.contains(&secret_key(&token)));

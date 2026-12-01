@@ -1,5 +1,6 @@
 // The site settings and branding as the client reads them.
 import type {
+  AddressPolicy,
   DmCreation,
   Link,
   ProfanityTargets,
@@ -21,6 +22,7 @@ export interface SiteSettings {
   // A server that doesn't send it has P2P attachments on.
   p2p_attachments: boolean
   guests_enabled: boolean
+  session_addresses?: AddressPolicy
   vanity_links?: boolean
   // Absent on servers before webhooks: off.
   outgoing_webhooks?: boolean

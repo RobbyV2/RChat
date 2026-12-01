@@ -335,14 +335,17 @@ async fn sign_in_once(
     .await?;
     crate::api::account_deletion::cancel_in(&mut tx, &username).await?;
     let token = auth::new_token();
-    sqlx::query("INSERT INTO tokens(token, username, created_at, sso_provider, sso_sid) VALUES($1,$2,$3,$4,$5)")
-        .bind(secret_key(&token))
-        .bind(&username)
-        .bind(t)
-        .bind(&id.provider)
-        .bind(id.sid.as_ref().map(OidcKey::as_str))
-        .execute(&mut *tx)
-        .await?;
+    crate::api::sessions::issue(
+        &mut tx,
+        &token,
+        &username,
+        t,
+        crate::api::sessions::SignIn::Sso {
+            provider: &id.provider,
+            sid: id.sid.as_ref().map(OidcKey::as_str),
+        },
+    )
+    .await?;
     let confirmation = if let Some((_, app)) = confirmation {
         let session_deadline = [
             state.limits.session_max_age_secs,
@@ -361,6 +364,7 @@ async fn sign_in_once(
         None
     };
     tx.commit().await?;
+    crate::api::sessions::changed(state, &username);
     let created = joined.is_some();
     if let Some(joined) = joined {
         auth::announce_account(state, &user, joined).await;

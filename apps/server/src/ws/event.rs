@@ -641,6 +641,10 @@ pub enum WsEvent {
         friend: String,
         online: bool,
     },
+    /// The account can refresh its sessions and sign-in notice.
+    SessionsChanged {
+        username: String,
+    },
     /// `username` changed their privacy settings; to that user's connections only.
     PrivacyChanged {
         username: String,

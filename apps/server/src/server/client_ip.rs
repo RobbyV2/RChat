@@ -100,7 +100,7 @@ impl ProxyTrust {
                 && !WARNED.swap(true, Ordering::Relaxed)
             {
                 warn!(
-                    "ignoring forwarded client address headers from {peer}, which is not in TRUSTED_PROXIES (logged once)"
+                    "ignoring forwarded client address headers from a peer outside TRUSTED_PROXIES (logged once)"
                 );
             }
             return peer;
@@ -174,11 +174,16 @@ impl ClientIp {
     /// The rate-limit key of a request from its extensions and headers: the client address,
     /// an IPv6 /64 as one.
     pub fn of(&self, extensions: &Extensions, headers: &HeaderMap) -> Option<IpAddr> {
+        self.exact(extensions, headers)
+            .map(crate::api::budget::group)
+    }
+
+    pub(crate) fn exact(&self, extensions: &Extensions, headers: &HeaderMap) -> Option<IpAddr> {
         let peer = extensions
             .get::<ConnectInfo<SocketAddr>>()
             .map(|c| c.0.ip())
             .or_else(|| extensions.get::<SocketAddr>().map(|a| a.ip()))?;
-        Some(crate::api::budget::group(self.0.client(peer, headers)))
+        Some(self.0.client(peer, headers))
     }
 }
 

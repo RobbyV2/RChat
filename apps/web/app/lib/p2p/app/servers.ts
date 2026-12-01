@@ -1137,6 +1137,15 @@ export function createServersPart(
   // Our devices in P2P servers: the list, a lost or stolen one, and recovery.
   const p2pDevices = {
     list: () => state.servers?.myDevices() ?? [],
+    linked: () => {
+      const rooms = state.servers?.myDevices() ?? []
+      const devices = new Map(rooms.map(device => [device.dk, device]))
+      for (const device of state.node?.ownDevices() ?? []) {
+        if (!devices.has(device.dk)) devices.set(device.dk, { ...device, rooms: [] })
+      }
+      for (const dk of state.node?.lostDevices() ?? []) devices.delete(dk)
+      return [...devices.values()]
+    },
     current: () => {
       const a = state.node?.author()
       return a ? keyId(a.dk.pk) : null

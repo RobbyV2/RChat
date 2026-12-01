@@ -7,6 +7,7 @@ use axum::http::{Extensions, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
+use sqlx::Row;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tracing::{debug, warn};
@@ -33,10 +34,8 @@ use super::{
     guest_sub_ok,
 };
 
-use crate::api::Settings;
-use crate::api::access::{
-    presence_mode, ws_banned, ws_is_member, ws_live_hosted, ws_member_servers,
-};
+use crate::api::access::{ws_banned, ws_is_member, ws_live_hosted, ws_member_servers};
+use crate::api::{Settings, socket_session};
 use crate::db::setting_on;
 use crate::fanout::Topic;
 use crate::hub::{AUDIO_EVERY, AddrSlot, Hub, SlotRefused};
@@ -304,18 +303,26 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
         }
     };
     let mut mode = None;
-    if let Some(user) = &username {
+    if let (Some(user), Some(token)) = (&username, &token) {
         if !state.hub.connect_ok(user) {
             debug!("closed a realtime connection of a user who reconnects too often");
             let _ = socket.send(close_frame(CLOSE_TOO_OFTEN)).await;
             return;
         }
         state.hub.listen(conn, &[Topic::User(user.clone())]);
-        // Read once listening, from the primary: a change committed before this read is seen
-        // here, a later one arrives as a `PresenceMode` event.
-        mode = match presence_mode(&state.db, user).await {
-            Ok(mode) => mode,
+        // Once listening, read presence and the credential from the primary together. A later
+        // presence change or revocation arrives through the account's subscription.
+        let row = match socket_session(&crate::ws::LAYER, &state.db, &state.limits, token).await {
+            Ok(Some(row)) => row,
+            Ok(None) => return,
             Err(e) => return refuse(e),
+        };
+        mode = match (
+            row.try_get::<i64, _>("appear_offline"),
+            row.try_get("presence_seq"),
+        ) {
+            (Ok(hidden), Ok(seq)) => Some((hidden != 0, seq)),
+            (Err(e), _) | (_, Err(e)) => return refuse(e),
         };
     }
     let member_servers: HashSet<String> = match &username {
@@ -444,7 +451,13 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                     }
                     match ev {
                         WsEvent::Banned { username: banned } if Some(banned.as_str()) == access.user.as_deref() => break,
-                        WsEvent::TokensRevoked { username: user } if Some(user.as_str()) == access.user.as_deref() && !access.check_token(&state.read(), &state.limits).await => break,
+                        WsEvent::TokensRevoked { username } if Some(username.as_str()) == access.user.as_deref() => {
+                            if !access.check_token(&state.db, &state.limits).await {
+                                break;
+                            }
+                            let refresh = WsEvent::SessionsChanged { username: username.clone() };
+                            if !sent(&mut access, out.event(&refresh)) { break; }
+                        }
                         WsEvent::SettingsChanged { settings } if !access.settings_changed(&state, conn, settings).await => break,
                         WsEvent::PresenceMode { username: user, appear_offline, seq } if Some(user.as_str()) == access.user.as_deref() => {
                             access.set_hidden(&state.hub, conn, *appear_offline, *seq);

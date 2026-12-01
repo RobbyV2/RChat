@@ -775,6 +775,7 @@ pub(super) fn wants(
             friend: _,
             online: _,
         }
+        | WsEvent::SessionsChanged { username }
         | WsEvent::PrivacyChanged {
             username,
             privacy: _,
