@@ -406,7 +406,7 @@ function PickerGrid({ sheet, label, onPick, onClose, data }: BodyProps & { data:
       radius="none"
       justify={sheet ? 'between' : 'start'}
       align={sheet ? 'stretch' : 'center'}
-      look={sheet ? '' : 'w-12 scrollbar-none'}
+      look={sheet ? '' : 'w-12'}
       place={sheet ? 'shrink-0' : 'shrink-0 overflow-y-auto'}
     >
       {CATEGORIES.filter(c => groups.some(g => g.id === c.id)).map(c => {

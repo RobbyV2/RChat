@@ -5,8 +5,8 @@ import { resizeHandleLook } from '../../lib/controls'
 import type { Said } from '../../lib/label'
 import { clampSize, dragSize, keySize, type Bounds } from '../../lib/resize'
 
-// The handle that resizes a pane from one of its edges. It sits in the pane's positioned box, at
-// its `edge` along `axis` (`x`: the end edge is the right one; `y`: the bottom one). Dragging,
+// A vertical divider occupies its own column beside the pane. A horizontal handle sits on the
+// top or bottom edge of its positioned box. Dragging,
 // the arrow keys (Shift for bigger steps), Home and End size the pane within `bounds`, and a
 // double-click puts it back at its initial size. `onSize` hears every size: `final` false while
 // a drag goes on, true when it ends and after a key.

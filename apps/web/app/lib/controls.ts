@@ -574,10 +574,10 @@ export const sliderLook = `w-full min-w-0 accent-primary disabled:opacity-40 ${F
 // A resize handle on the edge of a pane: an 8 px strip over the edge that shows a line in the
 // primary color while pointed at, focused or dragged. Phones never show it.
 export const resizeHandleLook = (axis: 'x' | 'y', edge: 'start' | 'end') =>
-  `absolute z-raised touch-none select-none outline-none before:absolute before:bg-primary before:opacity-0 before:transition-opacity hover:before:opacity-60 focus-visible:before:opacity-100 data-dragging:before:opacity-100 max-md:hidden ${
+  `z-raised touch-none select-none outline-none before:absolute before:bg-primary before:opacity-0 before:transition-opacity hover:before:opacity-60 focus-visible:before:opacity-100 data-dragging:before:opacity-100 max-md:hidden ${
     axis === 'x'
-      ? `inset-y-0 w-2 cursor-col-resize before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 ${edge === 'end' ? '-right-1' : '-left-1'}`
-      : `inset-x-0 h-2 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-0.5 before:-translate-y-1/2 ${edge === 'end' ? '-bottom-1' : '-top-1'}`
+      ? `relative w-2 shrink-0 self-stretch cursor-col-resize before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 ${edge === 'end' ? 'order-last' : 'order-first'}`
+      : `absolute inset-x-0 h-2 cursor-row-resize before:inset-x-0 before:top-1/2 before:h-0.5 before:-translate-y-1/2 ${edge === 'end' ? '-bottom-1' : '-top-1'}`
   }`
 
 // The box one ticks to select a row: it fills the row's leading edge, so the whole edge ticks it.

@@ -190,6 +190,38 @@ const SCENES: Record<string, Scene> = {
         ].every(radius => parseFloat(radius) > 0)
       })
     if (!rounded) throw new Error('The message box has a square corner')
+    await page
+      .getByText('Audit hello')
+      .first()
+      .evaluate((message, phone) => {
+        let pane = message.parentElement
+        while (pane && !['auto', 'scroll'].includes(getComputedStyle(pane).overflowY))
+          pane = pane.parentElement
+        if (!pane) throw new Error('The message has no scrolling pane')
+        const width = getComputedStyle(pane, '::-webkit-scrollbar').width
+        if (phone) {
+          if (getComputedStyle(pane).scrollbarColor !== 'auto' || width !== 'auto')
+            throw new Error('The touch message list overrides the native scrollbar')
+        } else if (
+          parseFloat(width) !== 8 ||
+          !parseFloat(getComputedStyle(pane, '::-webkit-scrollbar-thumb').borderTopLeftRadius)
+        ) {
+          throw new Error('The desktop message list has lost its thin rounded scrollbar')
+        }
+      }, f.phone)
+    if (!f.phone) {
+      const sidebar = page.getByRole('button', { name: /^general\b/i }).first()
+      const right = await sidebar.evaluate(row => {
+        const pane = row.closest('.overflow-y-auto')
+        if (!pane) throw new Error('The channel has no scrolling list')
+        return pane.getBoundingClientRect().right
+      })
+      const divider = await page
+        .getByRole('separator', { name: 'Resize channel list' })
+        .boundingBox()
+      if (!divider || divider.x < right)
+        throw new Error('The resize handle covers the channel scrollbar')
+    }
   },
   drawer: async (page, s, f) => {
     if (!f.phone) return 'skip'

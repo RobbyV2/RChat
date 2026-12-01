@@ -387,7 +387,7 @@ function OverlayLayer() {
 
 // Phones: the side panel covers the screen; wider: it sits beside the messages at its width.
 const sidePanelCls =
-  'fixed inset-x-0 top-app z-page h-app bg-surface max-md:safe-x md:relative md:z-auto md:w-pane-panel md:shrink-0 md:border-l md:border-outline-variant'
+  'fixed inset-x-0 top-app z-page h-app bg-surface max-md:safe-x md:relative md:z-auto md:grid md:w-pane-panel md:shrink-0 md:grid-cols-panel md:border-l md:border-outline-variant'
 
 const PANE_LABELS = {
   channels: 'Resize channel list',
@@ -651,13 +651,13 @@ function Chat() {
           <MessagePane onMenu={openLeft} onMembers={openRight} />
         )}
         {isChannel && !panel && !p2pHome && !p2pServer && (
-          <div className="relative hidden h-full lg:block">
+          <div className="relative hidden h-full lg:flex">
             <MemberSidebar />
             <PaneHandle pane="members" edge="start" />
           </div>
         )}
         {p2pServer && p2pMembers && !p2pPanel && (
-          <div className="relative hidden h-full lg:block">
+          <div className="relative hidden h-full lg:flex">
             <P2pMemberList />
             <PaneHandle pane="members" edge="start" />
           </div>

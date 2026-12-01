@@ -21,7 +21,8 @@ test('a resize handle is a labelled separator with its size and bounds, hidden o
   expect(html).toContain('aria-valuemax="420"')
   expect(html).toContain('tabindex="0"')
   expect(html).toContain('max-md:hidden')
-  expect(html).toContain('-left-1')
+  expect(html).toContain('order-first')
+  expect(html).toContain('shrink-0')
   const row = renderToStaticMarkup(
     <ResizeSplit
       label="Resize call"
