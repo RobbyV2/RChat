@@ -2514,10 +2514,7 @@ impl ResolvedChannel {
         .map(|r| r.try_get(0))
         .transpose()?;
         match last.map(|t| self.slowmode - (now() - t)) {
-            Some(wait) if wait > 0 => Err(ApiError::rate(
-                format!("Slow mode: wait {wait}s"),
-                Some(wait.unsigned_abs()),
-            )),
+            Some(wait) if wait > 0 => Err(ApiError::slowmode(wait.unsigned_abs())),
             _ => Ok(()),
         }
     }

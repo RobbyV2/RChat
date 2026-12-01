@@ -6451,6 +6451,7 @@ mod tests {
                 );
                 let reason = reason.expect("a reason");
                 assert_eq!(reason.kind, crate::api::ReasonKind::Rate);
+                assert_eq!(reason.control.as_deref(), Some("slowmode"));
                 assert_eq!(
                     reason
                         .retry_after

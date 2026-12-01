@@ -381,6 +381,17 @@ impl ApiError {
         ApiError::because(StatusCode::TOO_MANY_REQUESTS, error, reason)
     }
 
+    pub fn slowmode(wait: u64) -> ApiError {
+        ApiError::because(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("Slow mode: wait {wait}s"),
+            Reason {
+                retry_after: Some(wait),
+                ..Reason::by(ReasonKind::Rate, "slowmode")
+            },
+        )
+    }
+
     /// Someone else changed it, or the name is taken.
     pub fn conflict(status: StatusCode, error: impl Into<String>) -> ApiError {
         ApiError::because(status, error, Reason::of(ReasonKind::Conflict))
