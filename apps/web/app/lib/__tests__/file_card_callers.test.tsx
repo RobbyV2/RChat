@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -86,9 +87,11 @@ describe('a P2P file in a hosted message', () => {
     )
     expect(html).toContain('data-file-card="" class="msg-part w-md max-w-full min-w-0"')
     expect(html).toContain('lucide-file-image')
-    expect(html).toContain('title="Download photo.png from bob&#x27;s browser"')
+    expect(
+      controlHasTip(html, 'Download photo.png', 'Download photo.png from bob&#x27;s browser')
+    ).toBe(true)
     expect(html.includes('disabled=""')).toBe(false)
-    expect(html).toContain('title="Show image (connects to the sender)" aria-label="Show image"')
+    expect(controlHasTip(html, 'Show image', 'Show image (connects to the sender)')).toBe(true)
     expect(html).toContain('2 KB')
     expect(html).toContain('>P2P<')
   })

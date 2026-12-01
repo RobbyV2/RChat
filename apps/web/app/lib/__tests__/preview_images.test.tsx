@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { api, home } from './home_instance'
@@ -251,7 +252,7 @@ describe('link preview images', () => {
       expect(md(absolute)).not.toContain('<img')
       expect(md('/api/media/f1')).not.toContain('<img')
       expect(attached('pic.png')).not.toContain('<img')
-      expect(attached('report.pdf')).toContain('title="Download report.pdf"')
+      expect(controlHasTip(attached('report.pdf'), 'Download report.pdf')).toBe(true)
       expect(render('/api/messages/5/embeds/0/image?v=0123456789abcdef')).not.toContain('<img')
       const requests: RequestInit[] = []
       globalThis.fetch = (async (_input, init) => {
@@ -296,7 +297,7 @@ describe('link preview images', () => {
     expect(picture.includes('<img')).toBe(false)
     expect(picture.includes('chat.b.com')).toBe(false)
     const html = attached('report.pdf')
-    expect(html).toContain('title="Download report.pdf"')
+    expect(controlHasTip(html, 'Download report.pdf')).toBe(true)
     expect(html.includes('href="https://chat.b.com')).toBe(false)
     expect(html.includes('download=')).toBe(false)
   })

@@ -81,11 +81,11 @@ describe("the catalog's numbers", () => {
     expect(lively.dialog.keyframes).toEqual(subtle.dialog.keyframes)
   })
 
-  test('sheets slide up their own height; tooltips wait 300 ms', () => {
+  test('sheets slide up their own height and tooltips fade when they open', () => {
     expect(first(subtle.sheet)).toEqual({ transform: 'translateY(100%)' })
     expect(last(subtle.sheet)).toEqual({ transform: 'translateY(0)' })
     expect(subtle.sheet.timing.easing).toBe(EASINGS.decelerate)
-    expect(subtle.tooltip.timing).toEqual({ duration: 120, delay: 300, easing: EASINGS.standard })
+    expect(subtle.tooltip.timing).toEqual({ duration: 120, easing: EASINGS.standard })
     expect(subtle.tooltip.keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
   })
 

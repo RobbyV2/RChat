@@ -54,7 +54,7 @@ export interface Size {
 }
 
 export type Side = 'top' | 'bottom'
-export type Align = 'start' | 'end'
+export type Align = 'start' | 'center' | 'end'
 
 const POPOVER_GAP = 8
 const VIEWPORT_MARGIN = 8
@@ -79,7 +79,12 @@ export function placePopover(
       : fitsBelow || !fitsAbove
         ? below
         : above
-  const left = align === 'end' ? anchor.right - size.width : anchor.left
+  const left =
+    align === 'center'
+      ? (anchor.left + anchor.right - size.width) / 2
+      : align === 'end'
+        ? anchor.right - size.width
+        : anchor.left
   const clamp = (v: number, max: number) => Math.max(m, Math.min(v, max - m))
   return {
     top: clamp(top, viewport.height - size.height),

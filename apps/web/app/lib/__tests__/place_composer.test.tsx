@@ -547,7 +547,7 @@ placeContract(composer, (kind, world) => {
     expect(
       /disabled=""[^>]*aria-label="Create poll"|aria-label="Create poll"[^>]*disabled=""/.test(html)
     ).toBe(!hosted)
-    if (!hosted) expect(html).toContain('title="Polls are not available in P2P"')
+    if (!hosted) expect(html).toContain('data-tooltip="Polls are not available in P2P"')
     if (kind === 'p2pDm') expect(html).toContain('placeholder="Message Bob')
   })
 

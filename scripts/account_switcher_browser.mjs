@@ -85,7 +85,7 @@ export async function check({ actors, origins, fillCredentials, signIn }) {
   async function actions(label, user, local = null) {
     const r = row(label, user, local)
     const parent = r.locator('..')
-    await parent.getByTitle('Account actions', { exact: true }).click()
+    await parent.getByRole('button', { name: 'Account actions', exact: true }).click()
     return parent.locator('..')
   }
   const shot = (page, file) => page.screenshot({ path: join(evidence, file + '.png') })
@@ -311,7 +311,11 @@ export async function check({ actors, origins, fillCredentials, signIn }) {
     await p.keyboard.press('Escape')
 
     stage = 'scoped settings'
-    await p.getByTitle('Settings', { exact: true }).filter({ visible: true }).first().click()
+    await p
+      .getByRole('button', { name: 'Settings', exact: true })
+      .filter({ visible: true })
+      .first()
+      .click()
     await p.locator('[data-settings-section=profile]:visible').click()
     await p.getByRole('combobox', { name: 'Settings for' }).selectOption({ label: 'alice · Beta' })
     await at('Beta', 'alice')

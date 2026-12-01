@@ -121,5 +121,5 @@ test('Settings lists the trusted domains with a remove button each', () => {
   expect(html).toContain('Strip tracking parameters when sending')
   expect(html).toContain('github.com')
   expect(html).toContain('aria-label="Remove github.com"')
-  expect(html).toContain('title="Remove github.com"')
+  expect(html).toContain('data-tooltip="Remove github.com"')
 })

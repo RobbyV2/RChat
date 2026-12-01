@@ -21,7 +21,7 @@ sidebar:
 - Realtime events never carry unbounded user lists. Member and server lists load 50 at a time.
 - Schema changes go into both the SQLite and Postgres schemas, with migrations for new columns. Columns and tables are never dropped or renamed.
 - New REST endpoints have `#[utoipa::path]` with `///` docs and are registered in `openapi.rs`. API text is plain ASCII.
-- Icon-only controls have a hover `title` and an `aria-label`. Usernames, display names and server names have the `streamer` class. Every message, channel, DM and server action is reachable by right-click on desktop and by long-press on touch.
+- Icon-only controls have a hover tooltip and an `aria-label`. Usernames, display names and server names have the `streamer` class. Every message, channel, DM and server action is reachable by right-click on desktop and by long-press on touch.
 - Light and dark themes both look right, and every screen works on a phone.
 - Client settings live in localStorage per account through `writeLocal` and `home.scoped(...)` in `apps/web/app/lib/store.ts`, versioned and parsed defensively.
 - Platform APIs (notifications, badges, clipboard, share, storage, files) go through the interfaces in `apps/web/app/lib/platform/`.

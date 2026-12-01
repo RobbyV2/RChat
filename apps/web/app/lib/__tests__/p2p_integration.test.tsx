@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { pagesOf, readyLoad } from './helpers/loads'
 import { flush } from './helpers/test_clock'
 import { peerStorage } from '../client/keys'
@@ -515,7 +516,7 @@ describe('threads in a P2P conversation', () => {
     const html = render(<P2pDmPane onBack={() => {}} onMenu={() => {}} />)
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
     expect(header).toContain('data-threads-button')
-    expect(header).toContain('title="Threads" aria-label="Threads"')
+    expect(controlHasTip(header, 'Threads')).toBe(true)
     expect(html).toContain('data-thread-chip')
     expect(readText(html)).toContain('2 replies')
   })
@@ -1033,7 +1034,7 @@ describe('personal filter on P2P names', () => {
     expect(labels).toContain('Kick ****lord')
     expect(labels).toContain('Ban ****lord')
     expect(render(<ServerSettingsDialog room={SRV} tab="channels" />)).toContain(
-      'title="Delete #shit-talk"'
+      'data-tooltip="Delete #shit-talk"'
     )
     p2pState({
       enabled: true,
@@ -1042,7 +1043,7 @@ describe('personal filter on P2P names', () => {
       servers: { [SRV]: { ...v, owner: ALICE, owners: [ALICE] } },
     })
     const html = render(<ServerSettingsDialog room={SRV} tab="channels" />)
-    expect(html).toContain('title="Delete #****-talk"')
+    expect(html).toContain('data-tooltip="Delete #****-talk"')
   })
 })
 
@@ -1686,7 +1687,7 @@ describe('P2P conversations in the DM list', () => {
     const html = render(<ChannelSidebar />)
     expect(html).toContain('data-p2p-dms')
     expect(order(section(html))).toEqual([CAROL, ALICE])
-    expect(section(html)).toContain('title="Add contact" aria-label="Add contact"')
+    expect(controlHasTip(section(html), 'Add contact')).toBe(true)
     expect(section(html)).toContain('Message requests (1)')
   })
 
@@ -1797,7 +1798,7 @@ describe('P2P conversations in the DM list', () => {
   })
 
   test('Add contact shows in the DM list exactly where the P2P home shows it', () => {
-    const add = 'title="Add contact" aria-label="Add contact"'
+    const add = 'aria-label="Add contact"'
     const STATES: [string, Partial<P2pState>, boolean][] = [
       ['running', {}, true],
       ['starting', { loading: true }, false],
@@ -1926,7 +1927,7 @@ describe('P2P inbox in the app', () => {
     Object.assign(initial, { me: me('bob') })
     addInboxAdapter({ ...createP2pInbox(peerOwner, peerApp), id: 'counted', count: () => 4 })
     try {
-      expect(render(<InboxButton />)).toContain('title="Inbox, 4 notifications"')
+      expect(render(<InboxButton />)).toContain('data-tooltip="Inbox, 4 notifications"')
     } finally {
       removeInboxAdapter('counted')
     }

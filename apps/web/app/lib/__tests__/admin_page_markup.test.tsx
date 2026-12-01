@@ -127,7 +127,7 @@ test('the rail button that opens the page has a name', () => {
       <ServerRail />
     </AppRouterContext.Provider>
   )
-  const shield = html.match(/<button[^>]*title="Site administration"[^>]*>/)?.[0]
+  const shield = html.match(/<button[^>]*data-tooltip="Site administration"[^>]*>/)?.[0]
   expect(shield).toContain('aria-label="Site administration"')
 })
 

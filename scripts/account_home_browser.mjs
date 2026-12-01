@@ -156,7 +156,10 @@ export async function check({ actors, origins, dms, signIn, fillCredentials }) {
       const manage = p.getByRole('dialog', { name: /^(Switch account|Manage accounts)$/ })
       await manage.getByRole('button', { name: 'Manage accounts', exact: true }).click()
       const account = manage.locator('[data-account-row=' + JSON.stringify(actor('Beta')) + ']')
-      await account.locator('..').getByTitle('Account actions').click()
+      await account
+        .locator('..')
+        .getByRole('button', { name: 'Account actions', exact: true })
+        .click()
       stage = 'create ' + name
       await manage.getByRole('button', { name: 'Add a P2P identity' }).click()
       const trust = manage.getByRole('button', { name: 'I trust this app' })

@@ -47,6 +47,7 @@ import {
   tickBoxLook,
   tickLook,
   tileLook,
+  tooltipText,
   triLook,
   windowButtonLook,
   type AppButtonStyle,
@@ -265,7 +266,7 @@ export function IconLink<const S extends string = never>({
     <a
       href={href}
       {...rest}
-      title={tooltip ?? label}
+      {...tooltipText(tooltip ?? label)}
       aria-label={label}
       className={placed('inline-flex', iconButtonLook(tone, size, shape), place)}
     >
@@ -326,7 +327,7 @@ export function IconButton<
       type={type}
       {...rest}
       ref={ref}
-      title={tooltip ?? label}
+      {...tooltipText(tooltip ?? label)}
       aria-label={label}
       aria-pressed={pressed}
       className={placed(

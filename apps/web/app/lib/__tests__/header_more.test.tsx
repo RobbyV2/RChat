@@ -104,7 +104,7 @@ describe('header More button', () => {
   test('opens under its right edge, named as its own, with no header row', () => {
     signedIn()
     const { html, menu } = press('c1', true)
-    expect(html).toContain('title="More"')
+    expect(html).toContain('data-tooltip="More"')
     expect(html).toContain('aria-label="More"')
     expect(html).toContain('aria-haspopup="menu"')
     expect(menu && [menu.x, menu.y, menu.owner, menu.header]).toEqual([

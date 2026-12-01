@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -90,7 +91,7 @@ describe('video attachment', () => {
     expect(html).toContain('<video src="blob:clip" controls="" preload="metadata" playsInline=""')
     expect(html).toContain('group/video')
     expect(html).toContain('aria-label="Download clip.mp4"')
-    expect(html).toContain('title="Download clip.mp4"')
+    expect(html).toContain('data-tooltip="Download clip.mp4"')
     expect(html.match(/<button/g)?.length).toBe(1)
     expect(html).toContain('lucide-download')
     expect(html.includes('lucide-star')).toBe(false)
@@ -116,7 +117,7 @@ describe('video attachment', () => {
     expect(cls).toContain('translate-y-1')
   })
 
-  test('a link downloads by address; a hint goes in the title only; Save for a stored file', () => {
+  test('a link downloads by address, a hint goes in its tooltip and a stored file offers Save', () => {
     const link = body({
       primary: { label: 'Download', href: '/api/media/m1', download: 'clip.mp4' },
     })
@@ -125,7 +126,7 @@ describe('video attachment', () => {
     const hinted = body({
       primary: { label: 'Download', onClick: () => {}, hint: "from bob's browser" },
     })
-    expect(hinted).toContain('title="Download clip.mp4 from bob&#x27;s browser"')
+    expect(hinted).toContain('data-tooltip="Download clip.mp4 from bob&#x27;s browser"')
     expect(hinted).toContain('aria-label="Download clip.mp4"')
     expect(body({ primary: { label: 'Save', onClick: () => {} } })).toContain(
       'aria-label="Save clip.mp4"'
@@ -133,7 +134,7 @@ describe('video attachment', () => {
     expect(body({ primary: { label: 'Download', disabled: true } })).toContain('disabled=""')
   })
 
-  test('the label and title use the name as the filter shows it', () => {
+  test('the label and tooltip use the name as the filter shows it', () => {
     const html = body({ name: 'shit.mp4', shown: '****.mp4' })
     expect(html.includes('shit')).toBe(false)
     expect(html).toContain('aria-label="Download ****.mp4"')
@@ -148,7 +149,7 @@ describe('video attachment', () => {
 
   test('while a download it started runs, the pill cancels it and a bar says how far', () => {
     const html = body({ progress: { got: 4, total: 10 }, onCancel: () => {} })
-    expect(html).toContain('title="Cancel download" aria-label="Cancel download"')
+    expect(controlHasTip(html, 'Cancel download')).toBe(true)
     expect(html).toContain('lucide-x')
     expect(html.includes('aria-label="Download clip.mp4"')).toBe(false)
     expect(html).toContain(
@@ -253,7 +254,8 @@ describe('a hosted video', () => {
   test('plays inline from its address, with its expiry under it', () => {
     const html = render()
     expect(/<video src="[^"]*\/media\/m1" controls=""/.test(html)).toBe(true)
-    const link = /<a href="[^"]*\/media\/m1" download="clip.mp4" title="Download clip.mp4"/
+    const link =
+      /<a\b(?=[^>]*href="[^"]*\/media\/m1")(?=[^>]*download="clip.mp4")(?=[^>]*data-tooltip="Download clip.mp4")[^>]*>/
     expect(link.test(html)).toBe(true)
     expect(html).toContain('aria-label="Download clip.mp4"')
     expect(html).toContain('>Expires on ')
@@ -375,7 +377,7 @@ describe('a P2P-hosted video in a hosted message', () => {
       <MarkdownMessage message={msg(90_001, { author: user('bob'), media: file })} />
     )
     expect(html).toContain('<video src="blob:p2p-clip"')
-    expect(html).toContain('title="Download clip.mp4 from bob&#x27;s browser"')
+    expect(html).toContain('data-tooltip="Download clip.mp4 from bob&#x27;s browser"')
     expect(html).toContain('aria-label="Download clip.mp4"')
     expect(html.indexOf('>P2P<')).toBeGreaterThan(html.indexOf('<video'))
     expect(html.includes('data-file-card')).toBe(false)

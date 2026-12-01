@@ -81,14 +81,16 @@ describe('Button', () => {
 describe('IconButton', () => {
   test('its label is both its accessible name and its tooltip', () => {
     const html = renderToStaticMarkup(<IconButton icon={X} label="Close panel" />)
-    expect(attr(html, 'title')).toBe('Close panel')
+    expect(attr(html, 'data-tooltip')).toBe('Close panel')
+    expect(attr(html, 'title')).toBeUndefined()
     expect(attr(html, 'aria-label')).toBe('Close panel')
     expect(html).toContain('aria-hidden="true"')
   })
 
   test('a tooltip can stand in for a name the tooltip must not show', () => {
     const html = renderToStaticMarkup(<IconButton icon={X} label="Delete Dana" tooltip="Delete" />)
-    expect(attr(html, 'title')).toBe('Delete')
+    expect(attr(html, 'data-tooltip')).toBe('Delete')
+    expect(attr(html, 'title')).toBeUndefined()
     expect(attr(html, 'aria-label')).toBe('Delete Dana')
   })
 
@@ -249,7 +251,6 @@ describe('controls that show no words', () => {
       ),
       renderToStaticMarkup(<TriButton icon={Trash2} tone="allow" on label="Home" />),
       renderToStaticMarkup(<Tick checked label="Home" />),
-      renderToStaticMarkup(<IconButton glyph="x" label="Home" />),
     ]) {
       expect(html).toContain('aria-label="Home"')
       expect(html).toContain('title="Home"')
@@ -315,12 +316,14 @@ describe('the shared class names and close buttons', () => {
   test('close buttons are labelled icon buttons', () => {
     const close = renderToStaticMarkup(<CloseButton onClick={() => {}} />)
     expect(attr(close, 'aria-label')).toBe('Close')
-    expect(attr(close, 'title')).toBe('Close')
+    expect(attr(close, 'data-tooltip')).toBe('Close')
+    expect(attr(close, 'title')).toBeUndefined()
     const header = renderToStaticMarkup(
       <PanelHeader icon={Pin} title="Pins" closeTitle="Close pins" onClose={() => {}} />
     )
     expect(attr(header, 'aria-label')).toBe('Close pins')
-    expect(attr(header, 'title')).toBe('Close pins')
+    expect(attr(header, 'data-tooltip')).toBe('Close pins')
+    expect(attr(header, 'title')).toBeUndefined()
   })
 })
 
@@ -343,12 +346,14 @@ describe('links that look like controls', () => {
     )
     expect(html.startsWith('<a ')).toBe(true)
     expect(attr(html, 'aria-label')).toBe('Download')
-    expect(attr(html, 'title')).toBe('Download')
+    expect(attr(html, 'data-tooltip')).toBe('Download')
+    expect(attr(html, 'title')).toBeUndefined()
     expect(attr(html, 'class')).toContain(iconButtonLook('filled', 'xl', 'square'))
     const tipped = renderToStaticMarkup(
       <IconLink href="/f" icon={Download} label="Download" tooltip="Download a.txt" />
     )
-    expect(attr(tipped, 'title')).toBe('Download a.txt')
+    expect(attr(tipped, 'data-tooltip')).toBe('Download a.txt')
+    expect(attr(tipped, 'title')).toBeUndefined()
   })
 })
 

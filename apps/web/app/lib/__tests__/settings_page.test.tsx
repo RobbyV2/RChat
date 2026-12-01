@@ -167,11 +167,12 @@ test('the page can take focus itself when none of its controls shows', () => {
   expect(/<div[^>]*role="dialog"[^>]*tabindex="-1"/.test(page('general'))).toBe(true)
 })
 
-test('every icon-only control has a title and a name', () => {
+test('every icon-only control has a tooltip and an accessible name', () => {
   const html = page('general')
   for (const button of html.match(/<button[^>]*>/g) ?? []) {
     if (!button.includes('data-icon-only')) continue
-    expect(button).toContain('title=')
+    expect(button).toContain('data-tooltip=')
+    expect(button).not.toContain(' title=')
     expect(button).toContain('aria-label=')
   }
   expect(html).toContain('aria-label="Close"')
@@ -241,8 +242,8 @@ test('the page is a large dialog on wide screens and fills narrow ones', () => {
 
 test('a section screen on narrow screens has the back arrow and a close button', () => {
   const html = page('people')
-  const bar = html.slice(html.indexOf('title="Back"'), html.indexOf('<h1'))
-  expect(bar).toContain('title="Close" aria-label="Close"')
+  const bar = html.slice(html.indexOf('aria-label="Back"'), html.indexOf('<h1'))
+  expect(bar).toContain('aria-label="Close"')
   expect(bar).toContain('People')
 })
 
@@ -264,7 +265,7 @@ test('the shown section lists its parts under it in the nav, with a fold button'
   const html = groupedPage('two')
   const parts = [...html.matchAll(/data-settings-part="([a-z_]+)"/g)].map(m => m[1])
   expect(parts).toEqual(['two_a', 'two_b'])
-  const fold = /<button[^>]*title="Hide the parts of Two"[^>]*>/.exec(html)?.[0] ?? ''
+  const fold = /<button[^>]*data-tooltip="Hide the parts of Two"[^>]*>/.exec(html)?.[0] ?? ''
   expect(fold).toContain('aria-label="Hide the parts of Two"')
   expect(fold).toContain('aria-expanded="true"')
   expect(html.indexOf('data-settings-section="two"')).toBeLessThan(html.indexOf('two_a'))
@@ -289,7 +290,7 @@ test('the section header and close button sit above the content, which scrolls a
   expect(header.split(' ')).toContain('shrink-0')
   expect(header.split(' ')).toContain('border-b')
   const after = html.slice(html.indexOf('<h1'))
-  expect(after).toContain('title="Close grouped" aria-label="Close grouped"')
+  expect(after).toContain('aria-label="Close grouped"')
   const content =
     /overflow-y-auto[^"]*"><div class="[^"]*"><div class="([^"]*)"><div><div data-section-body="one" class="[^"]*"><p>One body/.exec(
       after
@@ -339,9 +340,9 @@ test('the only section opens on phones too, with no way back to a one-entry list
     />
   )
   expect(html).toContain('data-screen="section"')
-  expect(html).not.toContain('title="Back"')
+  expect(html).not.toContain('aria-label="Back"')
   expect(html).toContain('Three body')
-  expect(html.split('title="Close" aria-label="Close"').length - 1).toBe(3)
+  expect(html.split('aria-label="Close"').length - 1).toBe(3)
 })
 
 test('a lead shows above the shown section', () => {

@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Dialog } from '../../components/ui'
@@ -34,7 +35,7 @@ describe('Dialog', () => {
     )
     expect(html).toContain('outline-none')
     expect(html).toContain('>Demo</h2>')
-    expect(html).toContain('title="Close" aria-label="Close"')
+    expect(controlHasTip(html, 'Close')).toBe(true)
     expect(html).toContain('max-w-lg')
     expect(backdropOf(html)).toContain('z-page')
   })

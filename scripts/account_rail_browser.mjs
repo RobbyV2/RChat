@@ -156,7 +156,7 @@ async function run({ actors, origins, fillCredentials, signIn }) {
     const row = manage.locator(
       '[data-account-row=' + JSON.stringify(JSON.stringify([origins.Alpha, 'alice2', null])) + ']'
     )
-    await row.locator('..').getByTitle('Account actions').click()
+    await row.locator('..').getByRole('button', { name: 'Account actions', exact: true }).click()
     await manage.getByRole('button', { name: 'Add a P2P identity' }).click()
     await manage.getByRole('button', { name: 'I trust this app' }).click()
     await manage.getByLabel('Identity name').fill(name)

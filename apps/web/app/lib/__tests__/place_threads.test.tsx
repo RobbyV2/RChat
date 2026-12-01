@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ThreadsButton, ThreadsWindow } from '../../components/threads'
@@ -123,8 +124,7 @@ placeContract(threads, (kind, world) => {
         </P2pProvider>
       </AccountProvider>
     )
-    expect(html).toContain('title="Threads"')
-    expect(html).toContain('aria-label="Threads"')
+    expect(controlHasTip(html, 'Threads')).toBe(true)
     expect(html).toContain('aria-expanded="true"')
     expect(html).toContain('Loading threads')
   })

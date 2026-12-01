@@ -1,3 +1,4 @@
+import { placeTooltip } from '../tooltip'
 import { describe, expect, test } from 'bun:test'
 import {
   findTrigger,
@@ -126,5 +127,36 @@ describe('list scrolling', () => {
     expect(scrollToShow(200, 40, 0, 200)).toBe(40)
     expect(scrollToShow(0, 40, 120, 200)).toBe(0)
     expect(scrollToShow(160, 40, 0, 200)).toBe(0)
+  })
+})
+
+describe('tooltip placement', () => {
+  const view = { width: 320, height: 240 }
+  const card = { width: 100, height: 36 }
+  const middle = { left: 120, right: 160, top: 95, bottom: 115 }
+
+  test('centers the card and points to the anchor after clamping to either edge', () => {
+    expect(placeTooltip(middle, card, view, 'top')).toEqual({
+      left: 90,
+      top: 51,
+      side: 'top',
+      arrow: 50,
+    })
+    const edge = placeTooltip({ ...middle, left: 290, right: 312 }, card, view, 'bottom')
+    expect(edge).toEqual({ left: 212, top: 123, side: 'bottom', arrow: 88 })
+  })
+
+  test('flips vertical and horizontal cards when the preferred side cannot fit', () => {
+    expect(placeTooltip({ ...middle, top: 8, bottom: 28 }, card, view, 'top').side).toBe('bottom')
+    expect(placeTooltip({ ...middle, top: 205, bottom: 232 }, card, view, 'bottom').side).toBe(
+      'top'
+    )
+    expect(placeTooltip({ ...middle, left: 285, right: 310 }, card, view, 'right')).toEqual({
+      left: 177,
+      top: 87,
+      side: 'left',
+      arrow: 18,
+    })
+    expect(placeTooltip({ ...middle, left: 8, right: 28 }, card, view, 'left').side).toBe('right')
   })
 })

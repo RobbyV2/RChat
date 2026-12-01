@@ -61,9 +61,11 @@ const t0 = Date.now()
 const booted = await page
   .goto(baseUrl() + '/', { waitUntil: 'domcontentloaded' })
   .then(() =>
-    page.waitForFunction(() => document.querySelectorAll('[title]').length > 50, null, {
-      timeout: 60000,
-    })
+    page
+      .locator('[data-rail="servers"]')
+      .getByRole('button', { name: /^Big Org(?:,|$)/ })
+      .first()
+      .waitFor({ timeout: 60000 })
   )
   .then(() => true)
   .catch(() => false)

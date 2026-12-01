@@ -319,7 +319,7 @@ describe('home markup', () => {
     expect(html).toContain('Loading unread messages')
     expect(html).toContain('Pinned DMs')
     expect(html).toContain('data-pinned-dm="2"')
-    expect(html).toContain('title="Dismiss tip"')
+    expect(html).toContain('data-tooltip="Dismiss tip"')
   })
 
   test('the palette action shows once the palette registers', () => {

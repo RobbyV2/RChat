@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ScheduledChip, ScheduledList, SendButton } from '../../components/scheduled'
@@ -34,8 +35,7 @@ const item = (over: Partial<ScheduledItem>): ScheduledItem => ({
   ...over,
 })
 
-const labelled = (html: string, label: string) =>
-  html.includes(`title="${label}" aria-label="${label}"`)
+const labelled = controlHasTip
 
 describe('scheduled markup', () => {
   test('the Send button keeps its name and says it has a menu', () => {
@@ -51,7 +51,7 @@ describe('scheduled markup', () => {
     expect(off).not.toContain('disabled=""')
     expect(off).toContain('aria-disabled="true"')
     expect(off).toContain('data-long-press')
-    expect(off).toContain('title="Message is too long"')
+    expect(off).toContain('data-tooltip="Message is too long"')
   })
 
   test('list rows label every button and name their place', () => {

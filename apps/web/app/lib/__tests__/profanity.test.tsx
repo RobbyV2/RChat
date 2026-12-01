@@ -638,7 +638,7 @@ describe('in messages', () => {
       expect(owned).toContain('>shit squad</option>')
       const member = access('IK_OWNER')
       expect(member).toContain('aria-label="Remove shit head"')
-      expect(member).toContain('title="Remove shit head"')
+      expect(member).toContain('data-tooltip="Remove shit head"')
       expect(member).toContain('aria-label="Remove **** crew"')
       expect(member).toContain('>**** squad</option>')
       const picker = renderToStaticMarkup(

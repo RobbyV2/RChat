@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactElement, ReactNode } from 'react'
@@ -361,7 +362,7 @@ describe('the viewer', () => {
     expect(html).toContain('role="dialog" aria-modal="true" aria-label="Image viewer"')
   })
 
-  test('its bar has every action, each icon with a title and a label', () => {
+  test('its bar has every action, each icon with a tooltip and a label', () => {
     const html = render([one({ name: 'a.png' }), one(), one({ name: 'c.png' })], 1)
     expect(new Set(labels(html))).toEqual(
       new Set([
@@ -382,10 +383,11 @@ describe('the viewer', () => {
     )
     expect(labels(html).includes('Star')).toBe(false)
     for (const tag of html.match(/<button[^>]*>/g) ?? []) {
-      expect(tag).toContain('title="')
-      expect(tag).toContain('aria-label="')
+      expect(/ data-tooltip="[^"]+"/.test(tag)).toBe(true)
+      expect(/ aria-label="[^"]+"/.test(tag)).toBe(true)
+      expect(tag).not.toContain(' title=')
     }
-    expect(html).toContain('title="Download one.png"')
+    expect(controlHasTip(html, 'Download', 'Download one.png')).toBe(true)
   })
 
   test('its bar reads where it is, the name and the file size, with no zoom before it loads', () => {
@@ -495,7 +497,7 @@ describe('the viewer', () => {
     expect(labels(first).includes('Copy link')).toBe(false)
     expect(labels(first).includes('Previous image')).toBe(false)
     expect(labels(first)).toContain('Next image')
-    expect(first).toContain('title="Save one.png"')
+    expect(controlHasTip(first, 'Save', 'Save one.png')).toBe(true)
     const last = render([one(), one()], 1)
     expect(labels(last).includes('Next image')).toBe(false)
     expect(labels(last)).toContain('Previous image')
@@ -548,11 +550,9 @@ describe('the viewer', () => {
     const html = render([one({ alt: 'A cat on a mat' })], 0)
     expect(html).toContain('<img src="blob:one" alt="A cat on a mat"')
     const stage = html.slice(html.indexOf('data-lightbox-stage'))
-    expect(
-      /<button(?=[^>]*aria-expanded="false")[^>]*title="Image description" aria-label="ALT, image description"/.test(
-        stage
-      )
-    ).toBe(true)
+    const alt = stage.match(/<button[^>]*aria-label="ALT, image description"[^>]*>/)?.[0] ?? ''
+    expect(controlHasTip(alt, 'ALT, image description', 'Image description')).toBe(true)
+    expect(alt).toContain('aria-expanded="false"')
     const plain = render([one()], 0)
     expect(plain).toContain('<img src="blob:one" alt="one.png"')
     expect(plain.includes('data-alt-badge')).toBe(false)

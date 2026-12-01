@@ -32,7 +32,7 @@ describe('a control label', () => {
       </>
     )
     expect(html).toContain('aria-label="Close"')
-    expect(html).toContain('title="Close it"')
+    expect(html).toContain('data-tooltip="Close it"')
   })
 
   test('takes a name only through its label, which applies the filter and streamer mode', () => {

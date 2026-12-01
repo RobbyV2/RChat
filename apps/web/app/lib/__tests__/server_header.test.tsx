@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ServerHeader } from '../../components/server_header'
@@ -50,8 +51,7 @@ describe('server header gear', () => {
   test('is a plain icon button without a banner', () => {
     const html = header(null)
     expect(html).not.toContain('--gear-chip')
-    expect(html).toContain('aria-label="Server settings"')
-    expect(html).toContain('title="Server settings"')
+    expect(controlHasTip(html, 'Server settings')).toBe(true)
     expect(html).toContain('focus-visible:outline-primary')
   })
 })

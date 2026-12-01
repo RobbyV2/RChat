@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ServerSettings from '../../components/server_settings'
@@ -57,7 +58,7 @@ describe('hosted server settings', () => {
     expect(html).toContain('role="dialog" aria-modal="true" aria-label="Server Settings"')
     expect(html).toContain('md:w-[min(94vw,1120px)]')
     expect(html).toContain('placeholder="Search settings"')
-    expect(html).toContain('title="Close" aria-label="Close"')
+    expect(controlHasTip(html, 'Close')).toBe(true)
   })
 
   test('the owner sees every section', () => {
@@ -78,7 +79,7 @@ describe('hosted server settings', () => {
     expect(html).not.toContain('Delete Server')
     expect(html).not.toContain('aria-label="Server name"')
     expect(html).toContain('data-screen="section"')
-    expect(html).not.toContain('title="Back"')
+    expect(html).not.toContain('aria-label="Back"')
   })
 
   test('a deep link opens its section, on phones as well', () => {

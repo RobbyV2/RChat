@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -57,14 +58,14 @@ describe('file card', () => {
     expect(classOf(link, /<a [^>]*class="([^"]*)"/)).toContain('hover-idle:opacity-90')
   })
 
-  test("the button's label and title name the shown file; a hint goes in the title only", () => {
+  test('the button names the shown file and puts its hint in the tooltip', () => {
     const html = card()
     expect(html).toContain('aria-label="Download Mandy Save.zip"')
-    expect(html).toContain('title="Download Mandy Save.zip"')
+    expect(html).toContain('data-tooltip="Download Mandy Save.zip"')
     const hinted = card({
       primary: { label: 'Download', onClick: () => {}, hint: "from bob's browser" },
     })
-    expect(hinted).toContain('title="Download Mandy Save.zip from bob&#x27;s browser"')
+    expect(hinted).toContain('data-tooltip="Download Mandy Save.zip from bob&#x27;s browser"')
     expect(hinted).toContain('aria-label="Download Mandy Save.zip"')
     expect(card({ primary: { label: 'Save', onClick: () => {} } })).toContain(
       'aria-label="Save Mandy Save.zip"'
@@ -93,7 +94,7 @@ describe('file card', () => {
     expect(both.includes('bad')).toBe(false)
   })
 
-  test('the other buttons sit before the main one, each with its title and label', () => {
+  test('the other buttons sit before the main one, each with its tooltip and label', () => {
     const run = () => {}
     const html = card({
       extra: [
@@ -102,11 +103,9 @@ describe('file card', () => {
         { kind: 'video', run },
       ],
     })
-    expect(html).toContain('title="Show image (connects to the sender)" aria-label="Show image"')
-    expect(html).toContain(
-      'title="Show preview (connects to the sender)" aria-label="Show preview"'
-    )
-    expect(html).toContain('title="Play video" aria-label="Play video"')
+    expect(controlHasTip(html, 'Show image', 'Show image (connects to the sender)')).toBe(true)
+    expect(controlHasTip(html, 'Show preview', 'Show preview (connects to the sender)')).toBe(true)
+    expect(controlHasTip(html, 'Play video')).toBe(true)
     expect(html.indexOf('aria-label="Play video"')).toBeLessThan(
       html.indexOf('aria-label="Download Mandy Save.zip"')
     )
@@ -117,7 +116,7 @@ describe('file card', () => {
     expect(card({ extra })).toContain('aria-label="Show image"')
     const html = card({ extra, progress: { got: 42, total: 100 }, onCancel: () => {} })
     expect(html).toContain('aria-label="Cancel download"')
-    expect(html).toContain('title="Cancel download"')
+    expect(html).toContain('data-tooltip="Cancel download"')
     expect(html).toContain('Downloading 42%')
     expect(html).toContain('role="progressbar" aria-label="Downloading Mandy Save.zip"')
     expect(html).toContain('aria-valuenow="42"')
@@ -235,7 +234,7 @@ describe('a hosted file', () => {
       <MarkdownMessage message={msg(5, { author: user('bob'), media: p2p })} />
     )
     expect(html).toContain('data-file-card="" class="msg-part w-md max-w-full min-w-0 opacity-60"')
-    expect(html).toContain('title="Download report.pdf from bob&#x27;s browser"')
+    expect(html).toContain('data-tooltip="Download report.pdf from bob&#x27;s browser"')
     expect(html).toContain('disabled=""')
     expect(html).toContain('title="File not available. Ask bob to send it again."')
   })

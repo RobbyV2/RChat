@@ -19,7 +19,7 @@ export async function check({ actors, origins, dms, fillCredentials, signIn }) {
         u.searchParams.get('via') === 'AlphaDM' &&
         u.pathname === '/@' + name + '@' + betaHost + '/invite/rchat/'
     )
-    await page.getByTitle('Close invite').first().waitFor()
+    await page.getByRole('button', { name: 'Close invite', exact: true }).first().waitFor()
   }
   const addLogin = async name => {
     await fillCredentials(page, 'Beta', name)
@@ -50,7 +50,7 @@ export async function check({ actors, origins, dms, fillCredentials, signIn }) {
     assert.equal(await page.getByRole('dialog', { name: 'Choose an account' }).count(), 0)
     console.log('PASS one Beta account opens without a chooser')
     stage = 'add second Beta account'
-    await page.getByTitle('Close invite').first().click()
+    await page.getByRole('button', { name: 'Close invite', exact: true }).first().click()
     await page.locator('[data-switcher-tile]:visible').click()
     await page.getByRole('button', { name: 'Add an account on Beta', exact: true }).click()
     await addLogin('alice')

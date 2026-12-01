@@ -1,3 +1,4 @@
+import { TooltipHost } from './components/tooltip'
 import { ShareTarget } from './components/share_target'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <MobileBridge />
         <DisplayHost />
         <ActionToasts />
+        <TooltipHost />
         {children}
       </body>
     </html>

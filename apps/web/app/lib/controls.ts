@@ -5,6 +5,8 @@
 // type, so every control of a kind looks the same. On a coarse pointer every control is at least
 // 44 px high (and an icon button 44 px wide); with a mouse it keeps its size.
 
+export const tooltipText = (text: string) => ({ 'data-tooltip': text })
+
 export type ButtonVariant =
   'filled' | 'tonal' | 'text' | 'danger' | 'filled-danger' | 'accept' | 'inverse' | 'inherit'
 export type ButtonSize = 'sm' | 'md'

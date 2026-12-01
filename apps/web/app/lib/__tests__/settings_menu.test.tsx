@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { shownPeer } from './shown_peer'
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -112,10 +113,8 @@ describe('settings nav', () => {
     expect(nav).toContain('>chat.a.test</p>')
   })
 
-  test('the close button has a title and a label', () => {
-    expect(signedIn({ kind: 'settings' })).toContain(
-      'title="Close settings" aria-label="Close settings"'
-    )
+  test('the close button has a tooltip and a label', () => {
+    expect(controlHasTip(signedIn({ kind: 'settings' }), 'Close settings')).toBe(true)
   })
 })
 

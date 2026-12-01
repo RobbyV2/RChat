@@ -83,7 +83,7 @@ describe('api console markup', () => {
     expect(html).toContain('data-api-send')
     expect(html).toContain('Copy as curl')
     expect(html).toContain('Include my token and secrets')
-    expect(html).toContain('title="Back to the list"')
+    expect(html).toContain('data-tooltip="Back to the list"')
   })
 })
 

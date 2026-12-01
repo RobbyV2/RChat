@@ -129,7 +129,11 @@ try {
   await openSwitcher()
   await sibling.click()
   await openNavigation()
-  await page.getByTitle('Settings', { exact: true }).filter({ visible: true }).first().click()
+  await page
+    .getByRole('button', { name: 'Settings', exact: true })
+    .filter({ visible: true })
+    .first()
+    .click()
   await page.locator('[data-settings-section=profile]').click()
   await page.locator('[data-settings-logout]').click()
   await page.waitForURL(u => u.pathname === '/login/')

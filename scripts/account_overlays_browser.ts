@@ -140,7 +140,7 @@ try {
       const switcher = page.getByRole('dialog', { name: 'Switch account' })
       await press(switcher.getByRole('button', { name: 'Manage accounts', exact: true }))
       const manage = page.getByRole('dialog', { name: 'Manage accounts' })
-      await press(manage.getByTitle('Account actions', { exact: true }).first())
+      await press(manage.getByRole('button', { name: 'Account actions', exact: true }).first())
       await press(manage.getByRole('button', { name: 'Add a P2P identity' }))
       await press(manage.getByRole('button', { name: 'I trust this app' }))
       await manage.getByLabel('Identity name').fill('Switcher entry')
