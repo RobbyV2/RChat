@@ -569,44 +569,49 @@ pub async fn group_mentions_as(
         any_role,
         roles: role_rights,
     } = rights;
-    let wanted: HashSet<&str> = candidates.iter().map(String::as_str).collect();
-    let mut out = Vec::new();
-    if everyone.is_some() {
-        for kind in [GroupKind::Everyone, GroupKind::Here] {
-            if wanted.contains(kind.as_str()) {
-                out.push(GroupMention {
-                    kind,
-                    role_id: None,
-                });
-            }
-        }
-    }
     let rows = sqlx::query("SELECT id, name, mentionable FROM roles WHERE server = $1 ORDER BY id")
         .bind(server)
         .fetch_all(db)
         .await?;
-    let mut roles = 0;
-    for r in &rows {
-        let (id, name, mentionable): (i64, String, i64) =
-            (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?);
-        let may = any_role
-            || mentionable != 0
+    let roles = rows
+        .iter()
+        .map(|r| {
+            let id: i64 = r.try_get(0)?;
+            let mentionable = r.try_get::<i64, _>(2)? != 0
                 && match &role_rights {
                     RoleRights::Mentionable => true,
                     RoleRights::MentionableAmong(ids) => ids.contains(&id),
                     RoleRights::Nothing => false,
                 };
-        if may && wanted.contains(name.trim().to_lowercase().as_str()) {
-            out.push(GroupMention {
-                kind: GroupKind::Role,
-                role_id: Some(id),
-            });
-            roles += 1;
-            if roles >= roles_max {
-                break;
-            }
-        }
-    }
+            Ok(rchat_content::mentions::NamedRole {
+                id,
+                name: r.try_get(1)?,
+                mentionable,
+            })
+        })
+        .collect::<sqlx::Result<Vec<_>>>()?;
+    let groups = rchat_content::mentions::select(
+        &candidates,
+        everyone.is_some(),
+        any_role,
+        roles,
+        roles_max,
+    );
+    let out = [
+        groups.everyone.then_some(GroupKind::Everyone),
+        groups.here.then_some(GroupKind::Here),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|kind| GroupMention {
+        kind,
+        role_id: None,
+    })
+    .chain(groups.roles.into_iter().map(|id| GroupMention {
+        kind: GroupKind::Role,
+        role_id: Some(id),
+    }))
+    .collect();
     Ok(out)
 }
 

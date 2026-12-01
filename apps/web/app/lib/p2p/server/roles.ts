@@ -7,6 +7,8 @@ import {
   chanFactsOf,
   channelsOf,
   managesRoleOf,
+  permsOf,
+  P,
   memberOf,
   membersOf,
   membershipOf,
@@ -55,6 +57,7 @@ export interface RoleMetaPatch {
   icon?: string | null
   hoist?: boolean
   tint?: boolean
+  ment?: boolean
   dpos?: number | null
 }
 
@@ -77,6 +80,7 @@ export const roleMetaContent = (
   return {
     ...(r.extra ?? {}),
     role,
+    ...(patch.ment !== undefined || r.ment !== undefined ? { ment: patch.ment ?? r.ment } : {}),
     ...(name ? { name } : {}),
     ...(typeof color === 'number' ? { color } : {}),
     ...looks,
@@ -86,12 +90,14 @@ export const roleMetaContent = (
 // How a role shows (`role_meta`).
 export async function editRole(cx: ServerCtx, room: string, role: string, patch: RoleMetaPatch) {
   // Admitted by the generic rule: one we may not make would show nothing.
-  const s = cx.sumOf(room)
-  const r = s.roles[role]
-  if (!r || !managesRoleOf(s, cx.me, role)) throw new ServerError(CANT_TEXT)
-  return cx.emit(room, 'role_meta', () =>
-    roleMetaContent(role, r, patch, cx.local.server.roleNameMax)
-  )
+  return cx.emit(room, 'role_meta', () => {
+    const s = cx.sumOf(room)
+    const r = s.roles[role]
+    if (!r || !managesRoleOf(s, cx.me, role)) throw new ServerError(CANT_TEXT)
+    if (patch.ment && !r.ment && !(permsOf(s, cx.me) & P.MentionEveryone))
+      throw new ServerError('Needs the Mention everyone and roles permission')
+    return roleMetaContent(role, r, patch, cx.local.server.roleNameMax)
+  })
 }
 
 export function moveRole(cx: ServerCtx, room: string, role: string, pos: number, reason?: string) {

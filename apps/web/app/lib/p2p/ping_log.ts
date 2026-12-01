@@ -1,5 +1,6 @@
 import type { EventRecord, P2pStore } from './db'
 import { editOf } from './dm'
+import type { PeerGroups } from './group_mentions'
 import type { EditContent, MsgContent } from './content'
 import {
   addPings,
@@ -29,7 +30,9 @@ export const pingOf = (
   ch: string | null,
   kind: P2pPingKind,
   rec: EventRecord,
-  thread: string | null = null
+  thread: string | null = null,
+  groups?: PeerGroups,
+  uncounted = false
 ): PingRec => {
   const c = rec.wire.c as { key?: unknown } | null
   return {
@@ -37,6 +40,7 @@ export const pingOf = (
     room,
     ch,
     kind,
+    ...(groups ? { groups, ...(uncounted ? { uncounted: true as const } : {}) } : {}),
     actor: rec.sender,
     at: rec.receivedAt,
     seq: rec.seq,
@@ -59,8 +63,12 @@ export const sealPings = async (
   if (!sealing) return add
   const out: PingRow[] = []
   for (const p of add) {
-    const { kind, emoji, ...base } = p
-    const box = await sealing.box(PING_STORE, p.id, p.room, { kind, emoji })
+    const { kind, emoji, groups, uncounted, ...base } = p
+    const box = await sealing.box(PING_STORE, p.id, p.room, {
+      kind,
+      emoji,
+      ...(groups ? { groups, uncounted: uncounted === true } : {}),
+    })
     out.push(box ? { ...base, box } : p)
   }
   return out
@@ -160,9 +168,11 @@ export class PingLog {
     ch: string | null,
     kind: P2pPingKind,
     rec: EventRecord,
-    thread: string | null = null
+    thread: string | null = null,
+    groups?: PeerGroups,
+    uncounted = false
   ) {
-    this.batch.push(pingOf(room, ch, kind, rec, thread))
+    this.batch.push(pingOf(room, ch, kind, rec, thread, groups, uncounted))
     if (!this.timer) this.timer = time().after(this.limits.pingBatchMs, () => void this.flush())
   }
 
@@ -267,7 +277,8 @@ export class PingLog {
       return cut.length ? markSeen(list, new Set(cut.map(p => p.id))) : list
     }, true)
     if (!ok) return 0
-    for (const [key, n] of byThreadCounter(cut)) {
+    const counted = (await openPings(this.deps.store.sealing, cut)).filter(p => !p.uncounted)
+    for (const [key, n] of byThreadCounter(counted)) {
       const [place, thread] = key.split('#')
       const i = place.indexOf('/')
       await (

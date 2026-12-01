@@ -5,6 +5,7 @@ use serde::Deserialize;
 struct Cases {
     polls: Vec<Poll>,
     mentions: Vec<Mention>,
+    groups: GroupCases,
     links: Vec<Link>,
     expiry: Vec<Expiry>,
 }
@@ -22,6 +23,24 @@ struct Mention {
     text: String,
     masked: String,
     candidates: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct GroupCases {
+    roles: Vec<mentions::NamedRole<String>>,
+    cases: Vec<GroupCase>,
+}
+
+#[derive(Deserialize)]
+struct GroupCase {
+    text: String,
+    mass: bool,
+    any_role: bool,
+    max: usize,
+    online: bool,
+    mine: Vec<String>,
+    groups: mentions::Groups<String>,
+    addresses: Vec<rchat_notify::GroupKind>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +86,27 @@ fn mentions_match_hosted_word_and_code_boundaries() {
         assert_eq!(
             mentions::candidates(&case.text),
             case.candidates,
+            "{}",
+            case.text
+        );
+    }
+}
+
+#[test]
+fn group_targets_and_current_members_match_the_shared_cases() {
+    let table = cases().groups;
+    for case in table.cases {
+        let selected = mentions::select(
+            &mentions::candidates(&case.text),
+            case.mass,
+            case.any_role,
+            table.roles.iter().cloned(),
+            case.max,
+        );
+        assert_eq!(selected, case.groups, "{}", case.text);
+        assert_eq!(
+            mentions::addresses(&selected, case.online, &case.mine),
+            case.addresses,
             "{}",
             case.text
         );

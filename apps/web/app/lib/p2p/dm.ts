@@ -1,3 +1,4 @@
+import type { PeerGroupMention } from './group_mentions'
 import { Switches, isOff, offText } from '../features/switches'
 import type { FeatureChoices } from '../features/state'
 import type { PictureGate } from './picture_gate'
@@ -128,6 +129,8 @@ export interface P2pMessage extends PeerEmbeds {
     on?: boolean
   } | null
   everyone?: boolean
+  // Authorized top-level groups, including the signed string ids of encrypted-room roles.
+  group_mentions?: PeerGroupMention[]
   // P2P servers: it shows, but its body was purged here and is on its way back.
   unavailable?: boolean
   // Stored sealed here and it didn't open (shown as "This message can't be opened").

@@ -1,3 +1,5 @@
+import type { GroupKind } from '../../types'
+import type { PeerGroups } from '../group_mentions'
 import type { P2pPic } from '../pictures'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { isRecord } from '../../bytes'
@@ -226,7 +228,10 @@ export interface ServerArrival {
   room: string
   ch: string
   rec: EventRecord
-  ping: 'mention' | 'reply' | 'reaction' | 'everyone' | null
+  ping: 'mention' | 'reply' | 'reaction' | 'everyone' | 'here' | 'role' | null
+  // The authorized groups, with @here fixed to this device's arrival time.
+  groups?: PeerGroups
+  addressed?: GroupKind[]
   unread: boolean
   // A thread reply (or a reaction to one): the thread's root.
   thread: string | null
@@ -313,6 +318,7 @@ export interface RoleView {
   // colors their names, and its display position (null follows `pos`).
   icon: string | null
   hoist: boolean
+  mentionable?: boolean
   tint: boolean
   dpos: number | null
   bits: number
@@ -436,6 +442,8 @@ export interface ServerView {
   categories: CategoryView[]
   separators: SeparatorView[]
   roles: RoleView[]
+  // Our role ids, also kept in read-only tabs where the member list is not loaded.
+  myRoles?: string[]
   everyone: number
   members: MemberView[]
   online: number

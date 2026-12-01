@@ -18,7 +18,7 @@ import { markTargets } from './reads'
 import {
   groupBadges,
   groupHighlights,
-  groupNames,
+  groupPillKeys,
   onlineForHere,
   type GroupPings,
 } from './group_pings'
@@ -402,9 +402,7 @@ export const groupMentionsMe = (s: RChatState, m: Message): boolean =>
 export const groupPills = (s: RChatState, m: Message): string => {
   if (!m.group_mentions?.length) return ''
   const server = messageServer(s, m)
-  return groupNames(m.group_mentions, server ? s.servers[server]?.roles : undefined)
-    .map(([name, key]) => `${name}\t${key}`)
-    .join('\n')
+  return groupPillKeys(m.group_mentions, server ? s.servers[server]?.roles : undefined)
 }
 
 export const scopePingCount = (s: RChatState, scope: string) => scopePings(badgePings(s), scope)

@@ -155,6 +155,14 @@ export interface PermsModule {
   place_invite_landing(channel: string | undefined, viewable: boolean): string | undefined
   channel_takes(members: boolean, webhooks: boolean, followed: boolean, writer: string): boolean
   content_preview_links(text: string, max: number): string
+  content_group_select(
+    text: string,
+    everyone: boolean,
+    anyRole: boolean,
+    roles: string,
+    max: number
+  ): string
+  content_group_addresses(groups: string, online: boolean, mine: string): string
   content_mask_code(text: string): string
   content_mention_candidates(text: string): string
   content_poll_runoff(options: string, ballots: string): string

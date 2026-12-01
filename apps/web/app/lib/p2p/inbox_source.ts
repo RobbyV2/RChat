@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import type { InboxAdapter, InboxEntry, InboxView } from '../inbox'
-import { badgeOf, type NotifyPrefs } from '../notify'
+import { badgeOf, groupKindsShown, type NotifyPrefs } from '../notify'
 import type { AccountSession } from '../client/session'
+import { setGroupCounts, storedView } from './group_counts'
 import type { P2pState } from './app'
 import { type P2pApp } from './app/runtime'
 import { displayName } from './contacts'
@@ -13,6 +14,7 @@ import {
   P2P_INBOX,
   pagePings,
   pingEntry,
+  pingGroups,
   pingInView,
   pingUnread,
   pingVisible,
@@ -37,12 +39,21 @@ export const pingNotifies = (prefs: NotifyPrefs, p: Pick<PingRec, 'room' | 'ch'>
     p.ch === null ? { kind: 'p2p', room: p.room } : { kind: 'p2pc', room: p.room, ch: p.ch }
   )
 
+// A room's group pings follow the member's current roles. The All tab includes suppressed
+// addressed groups; the Unread tab and badges follow the room's notification settings.
+const groupListed = (p: PingRec, w: PingWorld, prefs: NotifyPrefs, unread: boolean) => {
+  if (!p.groups && p.kind !== 'everyone' && p.kind !== 'here' && p.kind !== 'role') return true
+  const kinds = pingGroups(p, w)
+  return (unread ? groupKindsShown(prefs, { kind: 'p2ps', room: p.room }, kinds) : kinds).length > 0
+}
+
 // The pings a view lists (before those whose message is gone drop out).
 export const listedIn =
   (view: InboxView, w: PingWorld, prefs: NotifyPrefs) =>
   (p: PingRec): boolean =>
     pingVisible(p, w) &&
     pingInView(p, view) &&
+    groupListed(p, w, prefs, view.unread) &&
     (!view.unread || (pingUnread(p, w.readSeq) && pingNotifies(prefs, p)))
 
 // Whether each ping's message was still there, by the room's stored content then.
@@ -61,7 +72,9 @@ const listedActivity = async (checked: Checked = new Map(), app: P2pApp) => {
     )
   )
     return null
-  const rows = snap.list.filter(p => pingUnread(p, w.readSeq) && pingVisible(p, w))
+  const prefs = app.owner.store.getState().notifyPrefs
+  const unread = snap.list.filter(p => pingUnread(p, w.readSeq))
+  const rows = unread.filter(p => pingVisible(p, w) && groupListed(p, w, prefs, true))
   const seqOf = (room: string) => st.rooms[room]?.seq ?? st.servers[room]?.seq ?? -1
   const next = new Map<string, { seq: number; ok: boolean }>()
   const ok = await Promise.all(
@@ -76,11 +89,25 @@ const listedActivity = async (checked: Checked = new Map(), app: P2pApp) => {
   checked.clear()
   for (const [id, value] of next) checked.set(id, value)
   const live = rows.filter((_, i) => ok[i])
+  const addressed = new Set(live.map(p => p.id))
+  const changes = new Map<string, number>()
+  for (const p of unread) {
+    if (!p.groups && p.kind !== 'everyone') continue
+    const delta = Number(addressed.has(p.id)) - Number(!p.uncounted)
+    if (!delta) continue
+    const key = counterKey(p)
+    const n = (changes.get(key) ?? 0) + delta
+    if (n) changes.set(key, n)
+    else changes.delete(key)
+  }
   return {
     by: byCounter(live),
     mentions: new Set(
-      live.filter(p => p.kind === 'mention' || p.kind === 'everyone').map(counterKey)
+      live
+        .filter(p => pingInView(p, { kind: 'mentions', place: null, unread: false }))
+        .map(counterKey)
     ),
+    changes,
   }
 }
 
@@ -140,8 +167,8 @@ const inputsOf = {
     Object.values(st.servers)
       .map(
         v =>
-          `${v.id}:${v.me}:${v.awaitingAcl}:${v.seq}:${v.channels.map(c => c.id).join('/')}:${Object.entries(
-            v.chans
+          `${v.id}:${v.me}:${v.myRoles?.join('/') ?? ''}:${v.awaitingAcl}:${v.seq}:${v.channels.map(c => c.id).join('/')}:${Object.entries(
+            storedView(v).chans
           )
             .map(([ch, c]) => `${ch}=${c.pings}/${c.readSeq}`)
             .join('/')}`
@@ -187,28 +214,36 @@ export const startP2pPings = (account: AccountSession, app: P2pApp, delay?: numb
           mine === run &&
           current === account.lifetime.sessionMark() &&
           loaded === useP2p.getState().countsLoaded
-        )
+        ) {
+          setGroupCounts(useP2p, activity?.changes ?? new Map())
           listed.setState({
             by: activity?.by ?? new Map(),
             mentions: activity?.mentions ?? emptyMentions,
             loaded: activity ? loaded : null,
           })
+        }
       },
       () => {}
     )
   }
-  const off = useP2p.subscribe((st, prev) => {
-    if (!st.countsLoaded && !prev.countsLoaded) return
-    if (!pingInputsChanged(st, prev)) return
+  const changed = () => {
     run += 1
     if (listed.getState().mentions.size) listed.setState({ mentions: emptyMentions })
     if (!timer) timer = time().after(delay ?? p2p.limits().inbox.recountMs, recount)
+  }
+  const off = useP2p.subscribe((st, prev) => {
+    if ((st.countsLoaded || prev.countsLoaded) && pingInputsChanged(st, prev)) changed()
+  })
+  const offPrefs = account.store.subscribe((s, prev) => {
+    if (s.notifyPrefs !== prev.notifyPrefs) changed()
   })
   recount()
   return () => {
     if (stopped) return
     stopped = true
     off()
+    offPrefs()
+    setGroupCounts(useP2p, new Map())
     timer?.()
     run += 1
     listed.setState({ by: new Map(), mentions: emptyMentions, loaded: null })

@@ -1,4 +1,5 @@
 import { visibleCards } from '../embed_removal'
+import { groupRows, shownGroups } from '../group_mentions'
 import { embedsShow } from '../acl/rules'
 import { withAlts } from '../../alt_text'
 import { mayUnban, outranks as above } from '../../perms'
@@ -23,7 +24,8 @@ import { getEvents } from '../dag'
 import { serverWire, type EventRecord, type OutboxRecord, type RoomRecord } from '../db'
 import { reactionsOf, type P2pMessage } from '../dm'
 import { around, type PageOpts } from '../jump'
-import { LIMITS as EV, type MsgContent } from '../content'
+import type { MsgContent } from '../content'
+import { isLate } from '../event_v1'
 import { clip } from '../rate'
 import type { Local } from '../limits'
 import {
@@ -144,6 +146,37 @@ const nickOf = (
   }
 }
 
+// Both the active identity and a reading tab can resolve a signed role to its current name.
+export function roleViews(
+  s: Summary,
+  lim: Local['server'],
+  rank?: Rank,
+  order = rolesOf(s)
+): ServerView['roles'] {
+  if (!order.length) return []
+  const facts = chanFactsOf(s)
+  const holders = new Map<string, number>()
+  for (const m of Object.values(s.members)) {
+    if (m.m !== 'join') continue
+    for (const id of m.roles) holders.set(id, (holders.get(id) ?? 0) + 1)
+  }
+  return order.map(r => ({
+    id: r.id,
+    name: roleName(r.name, lim),
+    color: Number.isSafeInteger(r.color) && r.color! >= 0 && r.color! <= 0xffffff ? r.color! : null,
+    pos: r.pos,
+    icon: r.icon || null,
+    hoist: r.hoist ?? true,
+    mentionable: r.ment === true,
+    tint: r.tint ?? true,
+    dpos: r.dpos ?? null,
+    bits: r.bits,
+    holders: holders.get(r.id) ?? 0,
+    below: !!rank && above(tiered(rank), tiered(roleRank(s, r.id))),
+    held: restricts(facts, r.id),
+  }))
+}
+
 // A server's view: a pure function of its room record, summary and runtime record.
 export function serverView(
   room: string,
@@ -253,26 +286,8 @@ export function serverView(
     channels: readOnly ? [] : channelViews(s, env.me, me, env.lim.display, clock),
     categories: readOnly ? [] : categoryViews(s, env.lim.display),
     separators: readOnly ? [] : separatorViews(s),
-    roles: readOnly
-      ? []
-      : order.map(r => ({
-          id: r.id,
-          name: roleName(r.name, env.lim.server),
-          color:
-            Number.isSafeInteger(r.color) && r.color! >= 0 && r.color! <= 0xffffff
-              ? r.color!
-              : null,
-          pos: r.pos,
-          // A role whose looks don't say shows its members separately and colors their names.
-          icon: r.icon || null,
-          hoist: r.hoist ?? true,
-          tint: r.tint ?? true,
-          dpos: r.dpos ?? null,
-          bits: r.bits,
-          holders: joined.filter(m => m.roles.includes(r.id)).length,
-          below: me === 'join' && !!meRank && above(tiered(meRank), tiered(roleRank(s, r.id))),
-          held: restricts(chanFactsOf(s), r.id),
-        })),
+    roles: readOnly ? [] : roleViews(s, env.lim.server, me === 'join' ? meRank : undefined, order),
+    myRoles: me === 'join' ? (mine?.roles ?? []) : [],
     everyone: s.everyone,
     members: readOnly ? [] : members,
     online: joined.filter(m => m.online).length,
@@ -827,6 +842,10 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     }
     const o = box.get(r.id)
     const pending = r.sender === cx.me && !!o && o.deliveredTo.length === 0
+    const groups =
+      !c.fwd && !r.thread && !thread && (sh.groups || sh.everyone)
+        ? shownGroups(c.body, sh.groups, c.everyone === true && sh.everyone)
+        : null
     out.push({
       id: r.id,
       sender: r.sender,
@@ -845,11 +864,12 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       edited: edit && alt ? Math.max(edit.effTs, alt.effTs) : (edit?.effTs ?? alt?.effTs ?? null),
       reactions: reactionsOf(reacts, cx.me),
       pinned: sh.pin?.on && pin && !thread ? pin.effTs : null,
-      late: r.sender !== cx.me && r.receivedAt - r.effTs > EV.lateMs,
+      late: r.sender !== cx.me && isLate(r.effTs, r.receivedAt),
       pending,
       failed: pending && !!o?.failed,
       call: null,
-      everyone: c.everyone === true && sh.everyone,
+      everyone: groups?.everyone ?? false,
+      ...(groups ? { group_mentions: groupRows(groups) } : {}),
       thread,
       ...(r.thread && !thread ? { noThread: true as const } : {}),
     })

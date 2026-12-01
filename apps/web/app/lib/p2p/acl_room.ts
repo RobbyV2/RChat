@@ -1,3 +1,4 @@
+import { signedRoles, type GroupRights } from './group_mentions'
 import { previewChoice } from './preview_visibility'
 import {
   AclReplica,
@@ -135,6 +136,7 @@ export type Judged = Admitted | Exclude<Received, { s: Stored }>
 // What a message shows: hidden or not, its last edit, its reactions and its pin, and whether its
 // mention of everyone counts.
 export interface Shown {
+  groups?: GroupRights
   hidden: Hidden | null
   edit: string | null
   removedCards?: string[]
@@ -186,6 +188,11 @@ export const trimContent = (m: ContentEv): ContentEv => {
   if (!c) return m
   const t: Record<string, unknown> = {}
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
+  if (m.t === 'msg') {
+    if (c.here === true) t.here = true
+    const ids = signedRoles(c.roles)
+    if (ids.length) t.roles = ids
+  }
   // Presence bits locate the latest edit with cards or descriptions. Their contents stay in storage.
   if (m.t === 'edit' && Object.hasOwn(c, 'emb')) t.emb = true
   if (m.t === 'edit' && Object.hasOwn(c, 'alts')) t.alts = true
@@ -1013,6 +1020,8 @@ export class AclRoom {
         pin: pin ? { id: pin.id, on: pin.c?.on === true } : null,
         everyone: v.mentionsEveryone(m),
       }
+      const groups = v.groupRights(m)
+      if (groups) out.groups = groups
       const visibility = v.previewChoice(m)
       if (visibility) out.previewChoice = { id: visibility.id, hidden: visibility.hidden }
       const removed = v.removedCards(m)

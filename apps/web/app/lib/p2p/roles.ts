@@ -84,7 +84,11 @@ export const PERM_ITEMS: { label: string; bit: number; hint?: string }[] = [
     hint: 'Make, change and give roles below their own',
   },
   { label: 'Invite', bit: P.Invite, hint: 'Invite people and make invite codes' },
-  { label: 'Mention everyone', bit: P.MentionEveryone, hint: 'Use @everyone' },
+  {
+    label: 'Mention everyone and roles',
+    bit: P.MentionEveryone,
+    hint: 'Use @everyone, @here and mention any role',
+  },
 ]
 
 // @everyone also carries what every member may do in channels.

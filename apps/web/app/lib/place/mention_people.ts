@@ -17,9 +17,11 @@ import { channelCan } from '../selectors'
 import { threadKey } from '../store'
 import type { MemberLook, Message, Role, UserRef } from '../types'
 import { viewKey } from '../view'
-import { hostedSwitches } from './features'
+import { canOf, p2pMask } from '../channel_perms'
+import { hex } from '../p2p/roles'
+import { hostedSwitches, roomSwitches } from './features'
 import { built, type Live } from './live'
-import type { ListKind } from './place'
+import type { ListKind, P2pRoom } from './place'
 
 // Who a mention can name while it is typed in one message list of a place.
 export interface MentionPeople {
@@ -55,6 +57,55 @@ export const heldPeople = (
   ask: () => {},
   trouble: noTrouble,
 })
+
+export const roomGroups = (place: P2pRoom): MentionPeople['groups'] => {
+  const { useP2p } = place.app
+  const site = place.account.store
+  const find = (initial: boolean) =>
+    built(
+      () => {
+        const s = initial ? useP2p.getInitialState() : useP2p.getState()
+        const settings = (initial ? site.getInitialState() : site.getState()).settings
+        const room = s.servers[place.room]
+        const ch = s.chat?.room === place.room ? s.chat.ch : null
+        return [room, ch, settings] as const
+      },
+      ([room, ch, settings]) => {
+        if (
+          !room ||
+          room.me !== 'join' ||
+          !ch ||
+          room.channels.find(c => c.id === ch)?.memberPosts === false
+        )
+          return noGroups
+        const mask = p2pMask(room, ch)
+        if (mask === null) return noGroups
+        const can = canOf(mask)
+        if (!can.send) return noGroups
+        const roles = room.roles.map(r => ({
+          id: r.id,
+          name: r.name,
+          mentionable: r.mentionable,
+          color: hex(r.color) ?? null,
+        }))
+        const mass = can.mention
+        const everyone = roomSwitches(room, settings, ch).part('mention_everyone') !== null
+        return (q: string) => groupSuggestions(q, mass, roles, everyone)
+      }
+    )
+  return {
+    get: find(false),
+    initial: find(true),
+    subscribe: changed => {
+      const a = useP2p.subscribe(changed)
+      const b = site.subscribe(changed)
+      return () => {
+        a()
+        b()
+      }
+    },
+  }
+}
 
 // The mentions of a hosted list: recent authors in view, then the server's members that match
 // the query (asked of the instance after a pause, and kept), then the members held here. A DM

@@ -59,13 +59,13 @@ const levelChoices = (p: NotifyPrefs, scope: NotifyScope): ArgChoice[] => {
       },
       ...radios,
     ]
-  if (scope.kind !== 'server') return radios
+  if (scope.kind !== 'server' && scope.kind !== 'p2ps') return radios
   return [
     ...radios,
     ...SUPPRESS.map(which => ({
       value: `suppress_${which}`,
       label: notAName(SUPPRESS_LABELS[which]),
-      checked: suppressedOf(p, scope.name, which),
+      checked: suppressedOf(p, scope.kind === 'server' ? scope.name : scope, which),
     })),
   ]
 }
@@ -73,9 +73,10 @@ const levelChoices = (p: NotifyPrefs, scope: NotifyScope): ArgChoice[] => {
 const applyLevel = (scope: NotifyScope, value: string, acct = client.shown()) => {
   const s = acct.store.getState()
   const which = SUPPRESS.find(w => value === `suppress_${w}`)
-  if (which && scope.kind === 'server')
-    s.setNotifySuppress(scope.name, which, !suppressedOf(s.notifyPrefs, scope.name, which))
-  else if (value === 'default' && inherits(scope)) s.setNotifyLevel(scope, null)
+  if (which && (scope.kind === 'server' || scope.kind === 'p2ps')) {
+    const server = scope.kind === 'server' ? scope.name : scope
+    s.setNotifySuppress(server, which, !suppressedOf(s.notifyPrefs, server, which))
+  } else if (value === 'default' && inherits(scope)) s.setNotifyLevel(scope, null)
   else {
     const level = LEVELS.find(l => l.level === value)?.level
     if (level) s.setNotifyLevel(scope, level)

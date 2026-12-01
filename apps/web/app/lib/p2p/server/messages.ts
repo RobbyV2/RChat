@@ -16,6 +16,7 @@ import {
   rulesOf,
   textOnlyChannel,
 } from '../acl/rules'
+import { groupTargets } from '../group_mentions'
 import { getEvents } from '../dag'
 import { deadCounts, liveThreadPings } from '../thread_pings'
 import { serverWire, type ChanCounts, type EventRecord } from '../db'
@@ -41,7 +42,7 @@ import {
   THREAD_ROOT_TEXT,
   PIN_TEXT,
   PIN_THREAD_TEXT,
-  MENTION_EVERYONE,
+  roleName,
   lessPings,
 } from './types'
 
@@ -140,10 +141,33 @@ export function content(cx: ServerCtx, room: string, t: string, c: Record<string
     }
     let body = c
     if (t === 'msg') {
-      if (c.everyone === true && switches.part('mention_everyone') === null) {
-        body = { ...c }
-        delete body.everyone
+      if (!c.fwd && !c.thread && typeof c.body === 'string' && c.body.includes('@')) {
+        const mass = mayMentionEveryone(chanFactsOf(sum), cx.me, ch)
+        const roles = Object.keys(sum.roles)
+          .sort()
+          .map(id => ({
+            id,
+            name: roleName(sum.roles[id].name, cx.local.server),
+            mentionable: sum.roles[id].ment === true,
+          }))
+        const groups = groupTargets(
+          c.body,
+          mass && switches.part('mention_everyone') !== null,
+          mass,
+          roles
+        )
+        if (groups.everyone || groups.here || groups.roles.length) {
+          body = {
+            ...c,
+            ...(groups.everyone ? { everyone: true } : {}),
+            ...(groups.here ? { here: true } : {}),
+            ...(groups.roles.length ? { roles: groups.roles } : {}),
+          }
+        }
       }
+      const fitted = fitContent(body)
+      if (!fitted) throw new ServerError(TOO_BIG_TEXT)
+      body = fitted
       const wait = await cx.slowLeft(room, ch)
       if (wait > 0) throw new SlowModeError(wait)
     }
@@ -188,13 +212,9 @@ export async function send(
       .map(m => m.ik)
       .slice(0, EV.mentions)
     if (mentions.length) content.mentions = mentions
-    if (MENTION_EVERYONE.test(msg.body) && mayMentionEveryone(F, cx.me, msg.ch))
-      content.everyone = true
   }
   requireHeld(cx, room, msg.ch, 'msg', content as unknown as Record<string, unknown>)
-  const fitted = fitContent(fitForward(content))
-  if (!fitted) throw new ServerError(TOO_BIG_TEXT)
-  return cx.content(room, 'msg', fitted as unknown as Record<string, unknown>)
+  return cx.content(room, 'msg', fitForward(content) as unknown as Record<string, unknown>)
 }
 
 // A thread reply's root, when it is one: a top-level message of the same channel held here.

@@ -15,7 +15,8 @@ import {
 import { serverWire, type ChanCounts, type EventRecord } from '../db'
 import { claimedId2, validate2, type CheckedWire2 } from '../event_v2'
 import { shownReaction, type MsgContent } from '../content'
-import { type CheckedWire } from '../event_v1'
+import { addressedGroups, countedInRoom, shownGroups } from '../group_mentions'
+import { isLate, type CheckedWire } from '../event_v1'
 import { reachedBy } from '../flows'
 import type { Message } from '../frames'
 import { isKeyId, verifyCert, verifyProfile, type Cert, type Profile } from '../keys'
@@ -550,6 +551,9 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
     const c = serverWire(rec).c
     let ch: string | null = null
     let ping: ServerArrival['ping'] = null
+    let groups: ServerArrival['groups']
+    let addressed: ServerArrival['addressed']
+    const blocked = cx.deps.node.contact(rec.sender)?.state === 'blocked'
     let unread = false
     let thread: string | null = null
     if (rec.type === 'msg' && c && rec.chan) {
@@ -559,22 +563,32 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
       unread = thread === null
       const m = c as unknown as MsgContent
       cx.gossip.stopTyping(room, ch, rec.sender, thread)
-      if (!m.fwd && m.mentions?.includes(cx.me)) ping = 'mention'
-      else if (m.everyone && sh.everyone) ping = 'everyone'
-      else if (m.reply) {
-        const t = await cx.db.get('events', m.reply)
-        if (t && t.room === room && t.type === 'msg' && t.sender === cx.me) ping = 'reply'
+      if (!blocked && !m.fwd) {
+        if (m.mentions?.includes(cx.me)) ping = 'mention'
+        else if (m.reply) {
+          const t = await cx.db.get('events', m.reply)
+          if (t && t.room === room && t.type === 'msg' && t.sender === cx.me) ping = 'reply'
+        }
+        if (!ping && !rec.thread && !thread && (sh.groups || sh.everyone)) {
+          const targets = shownGroups(m.body, sh.groups, m.everyone === true && sh.everyone)
+          if (targets.here && isLate(rec.effTs, rec.receivedAt)) targets.here = false
+          if (targets.everyone || targets.here || targets.roles.length) {
+            groups = targets
+            addressed = addressedGroups(targets, true, memberOf(s, cx.me)?.roles ?? [])
+            ping = addressed[0] ?? null
+          }
+        }
       }
     } else if (rec.type === 'react' && c?.on === true && rec.target && shownReaction(c)) {
       const t = await cx.db.get('events', rec.target)
       if (t && t.room === room && t.sender === cx.me && t.chan) {
         ch = t.chan
-        ping = 'reaction'
+        if (!blocked) ping = 'reaction'
         thread = await cx.rootOf(t)
       }
     }
     if (!ch || !(channelPermsOf(s, cx.me, ch, (F ??= chanFactsOf(s))) & P.ViewChannel)) continue
-    if (rec.type === 'msg' && c) cx.autoFetch(rec, c as unknown as MsgContent)
+    if (!blocked && rec.type === 'msg' && c) cx.autoFetch(rec, c as unknown as MsgContent)
     if (rec.effTs < since || membershipOf(s, cx.me) !== 'join') continue
     // A channel we may view lately: what was held back from us before isn't new (no unread,
     // pings or alerts for it).
@@ -583,14 +597,23 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
     const next: ChanCounts = {
       ...cur,
       unread: cur.unread + (unread ? 1 : 0),
-      pings: cur.pings + (ping ? 1 : 0),
+      pings: cur.pings + (ping && countedInRoom(groups) ? 1 : 0),
     }
     if (ping && thread)
       next.threads = Object.assign(Object.create(null) as Record<string, number>, cur.threads, {
         [thread]: (cur.threads?.[thread] ?? 0) + 1,
       })
     counts.set(ch, next)
-    arrivals.push({ room, ch, rec, ping, unread, thread })
+    if (!blocked)
+      arrivals.push({
+        room,
+        ch,
+        rec,
+        ping,
+        unread,
+        thread,
+        ...(groups ? { groups, addressed } : {}),
+      })
   }
   if (counts.size)
     await cx.updateRoom(room, cur => {

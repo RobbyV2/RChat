@@ -5397,6 +5397,7 @@ name = "rchat-content"
 version = "0.3.0"
 dependencies = [
  "form_urlencoded",
+ "rchat-notify",
  "regex-syntax",
  "serde",
  "serde_json",

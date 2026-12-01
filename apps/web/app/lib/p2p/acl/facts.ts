@@ -23,6 +23,8 @@ import {
   INVITE,
   introduces,
   NEG,
+  MENTION,
+  permsQ,
   roleMetaOk,
   channelMetaOk,
   CHANNELS,
@@ -866,7 +868,22 @@ export abstract class View {
       x => roleMetaOk(ix.ev[x], ix.rec[x].local.facts) && !this.roleMetaDenied(x)
     )
     const r = this.register(ws)
-    return r && ix.ev[r.win].c
+    if (!r) return
+    const meta = ix.ev[r.win].c
+    const mentions = ws.filter(x => {
+      const e = ix.ev[x]
+      if (typeof e.c.ment !== 'boolean') return false
+      // Turning this on lets other members ping the role. Someone who may only edit
+      // its appearance can preserve or turn off that grant.
+      return (
+        !e.c.ment ||
+        ((permsQ(ix.rec[x].local.facts, e.a) & MENTION) !== 0 && !this.metaDenied(x, MENTION))
+      )
+    })
+    const grant = this.register(mentions)
+    const ment = grant && ix.ev[grant.win].c.ment === true
+    if (meta.ment === ment) return meta
+    return { ...meta, ment }
   }
   // ProfileMode: the register over the live `profile_mode` writes whose Authority holds in
   // their own admission state and after the denies concurrent with them, as for RoleMeta.

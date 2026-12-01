@@ -143,6 +143,8 @@ placeContract(roles, (kind, world) => {
     )
     expect(html).toContain('data-roles-section')
     expect(html).toContain('data-role="Crew"')
+    expect(html).toContain('Allow anyone to mention this role')
+    if (place.kind === 'p2pRoom') expect(html).toContain('1 member')
     expect(html).toContain('data-role="@everyone"')
   })
 })

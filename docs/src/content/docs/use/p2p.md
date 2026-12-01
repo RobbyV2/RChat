@@ -23,6 +23,8 @@ Verify a contact by comparing safety numbers or scanning each other's QR code. A
 
 Create or join a P2P server from the server rail. A P2P server has channels, roles, permissions, threads, pins, reactions, voice and moderation like a hosted server. Invite people makes an invite code (shown as a QR code too), and Join with a code joins one. Members sync with each other directly: a server stays available while any member who holds it is online.
 
+In a channel message, type `@` to choose a person or role. The channel’s **Mention everyone and roles** permission also lets you use `@everyone`, `@here` and any role. With **Allow anyone to mention this role** enabled, every member who can post there can mention that role. An encrypted `@here` reaches devices that receive the message within one minute of its timestamp. In a thread, personal mentions and replies can notify members.
+
 ## Calls and files
 
 P2P DMs and P2P servers have voice and video calls and file attachments, all between devices. A file stays on the sender's device and moves straight to the people who open it, in 1 MiB blocks checked against their hash. Members you connect with can see your IP address unless you use relay only (Settings → General → Connection helpers).

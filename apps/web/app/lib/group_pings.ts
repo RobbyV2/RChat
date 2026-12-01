@@ -1,4 +1,4 @@
-import type { GroupKind, GroupMention, GroupPing, Message, Role, Unread } from './types'
+import type { GroupKind, GroupPing, Message, Unread } from './types'
 import type { PingCount, Pings } from './pings'
 
 // Unread messages that ping you through `@everyone`, `@here` or one of your roles, per channel
@@ -112,20 +112,31 @@ export const groupBadges = (
 export const onlineForHere = (me: { appear_offline: boolean } | null | undefined): boolean =>
   !!me && !me.appear_offline
 
-export interface GroupSelf {
+export interface GroupSelf<I extends string | number = number> {
   username: string
   // a member of the message's server (guests and previewers are never pinged)
   member: boolean
   // shown as online anywhere on the site (not "appear offline")
   online: boolean
   // your roles there, when known
-  roleIds: readonly number[] | null
+  roleIds: readonly I[] | null
 }
 
 // Which of a message's group mentions address you. Roles you hold count; with unknown roles
 // (member info not loaded) role mentions are left out. Only top-level channel messages from
 // someone else count, and forwarded copies never do.
-export const groupKindsFor = (m: Message, self: GroupSelf): GroupKind[] => {
+interface GroupMessage<I extends string | number> {
+  group_mentions?: readonly NamedGroup<I>[]
+  author: { username: string }
+  channel_id: string | number | null
+  thread_root_id: string | number | null
+  forward?: unknown
+}
+
+export const groupKindsFor = <I extends string | number>(
+  m: GroupMessage<I>,
+  self: GroupSelf<I>
+): GroupKind[] => {
   const mentions = m.group_mentions ?? []
   if (
     !mentions.length ||
@@ -136,11 +147,19 @@ export const groupKindsFor = (m: Message, self: GroupSelf): GroupKind[] => {
     m.forward
   )
     return []
+  return addressedKinds(mentions, self.online, self.roleIds)
+}
+
+export const addressedKinds = <I extends string | number>(
+  mentions: readonly NamedGroup<I>[],
+  online: boolean,
+  roleIds: readonly I[] | null
+): GroupKind[] => {
   const kinds = new Set<GroupKind>()
   for (const g of mentions) {
     if (g.kind === 'everyone') kinds.add('everyone')
-    else if (g.kind === 'here' && self.online) kinds.add('here')
-    else if (g.kind === 'role' && g.role_id !== null && self.roleIds?.includes(g.role_id))
+    else if (g.kind === 'here' && online) kinds.add('here')
+    else if (g.kind === 'role' && g.role_id !== null && roleIds?.includes(g.role_id))
       kinds.add('role')
   }
   return sortKinds([...kinds])
@@ -153,9 +172,14 @@ export const groupHighlights = (m: Message, self: GroupSelf): boolean =>
 
 // Lowercase names a message's group mentions render as pills, mapped to their pill key
 // (`everyone`, `here` or `r<role id>`). Roles that were deleted or are not loaded stay text.
-export const groupNames = (
-  mentions: readonly GroupMention[] | undefined,
-  roles: readonly Role[] | undefined
+export interface NamedGroup<I extends string | number> {
+  kind: GroupKind
+  role_id: I | null
+}
+
+export const groupNames = <I extends string | number>(
+  mentions: readonly NamedGroup<I>[] | undefined,
+  roles: readonly { id: I; name: string }[] | undefined
 ): [string, string][] => {
   const out: [string, string][] = []
   for (const g of mentions ?? []) {
@@ -167,6 +191,14 @@ export const groupNames = (
   }
   return out
 }
+
+export const groupPillKeys = <I extends string | number>(
+  mentions: readonly NamedGroup<I>[] | undefined,
+  roles: readonly { id: I; name: string }[] | undefined
+) =>
+  groupNames(mentions, roles)
+    .map(([name, key]) => `${name}\t${key}`)
+    .join('\n')
 
 export const groupAction = (kinds: readonly GroupKind[], role: string | null) => {
   if (kinds.includes('everyone')) return 'mentioned @everyone'

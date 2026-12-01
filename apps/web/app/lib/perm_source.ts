@@ -78,7 +78,7 @@ const P2P_TEXT: Record<string, { label?: string; hint?: string }> = {
   ManageServer: { hint: 'Rename the server and change its settings' },
   ManageRoles: { hint: 'Make, change and give roles below their own' },
   CreateInvites: { label: 'Invite', hint: 'Invite people and make invite codes' },
-  MentionEveryone: { hint: 'Use @everyone' },
+  MentionEveryone: HOSTED_TEXT.MentionEveryone,
 }
 // From the rules version where pins and giving roles have permissions of their own.
 const P2P_NEXT_TEXT: Record<string, { label?: string; hint?: string }> = {

@@ -1,7 +1,13 @@
-import { allowsAlert } from '../../notify'
 import { roomSwitches } from '../../place/features'
 import type { ShownPerson } from '../../people'
-import { followsThread, messageAlert, pingToast, resolve as resolveNotify } from '../../notify'
+import {
+  allowsAlert,
+  followsThread,
+  groupKindsShown,
+  messageAlert,
+  pingToast,
+  resolve as resolveNotify,
+} from '../../notify'
 import type { RoomExtras } from '../../profile_fields'
 import type { LockSecs, LockState, ResetField } from '../../profile_reset'
 import { lookOf, roomLookOf, shownUser } from '../../server_profile'
@@ -12,8 +18,10 @@ import type { P2pStore, RoomRecord, ServerCache } from '../db'
 import { loadDmThread, loadDmThreadAround, loadDmThreads, type P2pMessage } from '../dm'
 import { cacheKey } from '../dag'
 import { knownRules, rulesOf } from '../acl/rules'
+import { countedInRoom } from '../group_mentions'
+import { countedView } from '../group_counts'
 import { cachedSummary } from '../server/load'
-import { categoryViews, channelViews, separatorViews } from '../server/views'
+import { categoryViews, channelViews, roleViews, separatorViews } from '../server/views'
 import { keyId } from '../keys'
 import { displayName } from '../contacts'
 import type { WireV2 } from '../event_v2'
@@ -106,7 +114,7 @@ export function createServersPart(
       ? null
       : cachedSummary((await s.meta<ServerCache>(cacheKey(r.id))) ?? r.server)
     const me = sum && knownRules(sum.rules) ? membershipOf(sum, ik) : null
-    return {
+    return countedView(useP2p, {
       id: r.id,
       name: r.name ?? 'P2P server',
       color: null,
@@ -135,7 +143,8 @@ export function createServersPart(
       channels: sum && me === 'join' ? channelViews(sum, ik, me, state.limits.display) : [],
       categories: sum && me === 'join' ? categoryViews(sum, state.limits.display) : [],
       separators: sum && me === 'join' ? separatorViews(sum) : [],
-      roles: [],
+      roles: sum && me === 'join' ? roleViews(sum, state.limits.server) : [],
+      myRoles: me === 'join' ? (sum?.members[ik]?.roles ?? []) : [],
       everyone: 0,
       members: [],
       online: 0,
@@ -158,7 +167,7 @@ export function createServersPart(
       prev: null,
       carry: null,
       migrateDiff: null,
-    }
+    })
   }
 
   const refreshServers = () => {
@@ -168,7 +177,7 @@ export function createServersPart(
     for (const r of sv.serverRooms()) {
       if (r.invite) continue
       const v = sv.view(r.id)
-      if (v) out[r.id] = v
+      if (v) out[r.id] = countedView(useP2p, v)
     }
     useP2p.setState({
       servers: out,
@@ -184,7 +193,8 @@ export function createServersPart(
     const v = sv.view(room)
     const st = useP2p.getState()
     const servs = { ...st.servers }
-    if (v && !sv.serverRooms().find(r => r.id === room)?.invite) servs[room] = v
+    if (v && !sv.serverRooms().find(r => r.id === room)?.invite)
+      servs[room] = countedView(useP2p, v)
     else delete servs[room]
     const typing = { ...st.serverTyping }
     for (const c of v?.channels ?? []) {
@@ -643,13 +653,24 @@ export function createServersPart(
     reply: 'replied to you',
     reaction: 'reacted to your message',
     everyone: 'mentioned @everyone',
+    here: 'mentioned @here',
+    role: 'mentioned your role',
   }
 
   // A new message in a server channel: toasts and desktop notifications follow the channel's
   // level (Only @mentions by default), like an instance server.
   const serverArrived = (a: ServerArrival) => {
     if (!parts.viewing.peerVisible(useP2p.getState(), a.room, a.ch)) return
-    if (a.ping) state.pingLog?.note(a.room, a.ch, a.ping, a.rec, a.thread)
+    if (a.ping || a.groups)
+      state.pingLog?.note(
+        a.room,
+        a.ch,
+        a.ping ?? 'role',
+        a.rec,
+        a.thread,
+        a.groups,
+        !countedInRoom(a.groups)
+      )
     const st = useP2p.getState()
     const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
     const t = st.thread
@@ -670,6 +691,9 @@ export function createServersPart(
       return
     }
     const prefs = p2pHost.prefs()
+    const v = st.servers[a.room]
+    const kinds = a.addressed ?? (a.ping === 'everyone' ? ([a.ping] as const) : null)
+    const ping = kinds ? groupKindsShown(prefs, serverScope(a.room), kinds)[0] : a.ping
     const rule = resolveNotify(prefs, channelScope(a.room, a.ch), time().now())
     const follows = a.thread
       ? followsThread(
@@ -679,27 +703,26 @@ export function createServersPart(
         )
       : undefined
     if (
-      !(a.ping ? pingToast(rule) : messageAlert(rule, false, follows)) ||
-      !allowsAlert(prefs, a.ping === 'reply' ? 'replies' : a.ping ? 'mentions' : null, time().now())
+      !(ping ? pingToast(rule) : messageAlert(rule, false, follows)) ||
+      !allowsAlert(prefs, ping === 'reply' ? 'replies' : ping ? 'mentions' : null, time().now())
     )
       return
-    const v = st.servers[a.room]
     const c = a.rec.wire.c as { body?: string; key?: string } | null
     p2pHost.alert({
       key: `p2p:${a.room}/${a.ch}`,
       actor: memberUser(a.room, a.rec.sender),
-      action: a.ping
-        ? a.ping === 'reaction' && c?.key
+      action: ping
+        ? ping === 'reaction' && c?.key
           ? `reacted ${c.key} to your message`
-          : SERVER_PING[a.ping]
+          : SERVER_PING[ping]
         : '',
-      body: a.ping === 'reaction' ? '' : (c?.body ?? ''),
+      body: ping === 'reaction' ? '' : (c?.body ?? ''),
       server: v?.name ?? 'P2P server',
       channel: v?.channels.find(x => x.id === a.ch)?.name ?? null,
       dm: false,
-      message: a.ping !== 'reaction',
+      message: ping !== 'reaction',
       name: memberName(a.room, a.rec.sender),
-      generic: a.ping ? 'New notification' : 'New message',
+      generic: ping ? 'New notification' : 'New message',
       go: () =>
         a.thread
           ? void parts.inbox.p2pOpenAt(

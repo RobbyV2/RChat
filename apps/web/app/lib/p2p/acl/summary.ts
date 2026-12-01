@@ -26,7 +26,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 13
+export const SUM_SHAPE = 14
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 
@@ -89,6 +89,7 @@ export interface RoleSum {
   icon?: string
   hoist?: boolean
   tint?: boolean
+  ment?: boolean
   dpos?: number | null
   // The fields of its latest `role_meta` this version doesn't know, kept by the next write.
   extra?: Record<string, unknown>
@@ -96,7 +97,7 @@ export interface RoleSum {
 
 // The fields of a role's look, each read where it has the right type.
 export const ROLE_LOOKS = ['icon', 'hoist', 'tint', 'dpos'] as const
-const ROLE_META = new Set<string>(['role', 'name', 'color', ...ROLE_LOOKS])
+const ROLE_META = new Set<string>(['role', 'name', 'color', 'ment', ...ROLE_LOOKS])
 const ICON_MAX = 64
 
 const lookOk: Record<(typeof ROLE_LOOKS)[number], (x: unknown) => boolean> = {
@@ -348,6 +349,7 @@ export const rolesOf = (F: EvalResult['facts'], ix: Ix) => {
       const v = m && lookOk[k](m[k]) ? m[k] : c && lookOk[k](c[k]) ? c[k] : undefined
       if (v !== undefined) (r as unknown as Record<string, unknown>)[k] = v
     }
+    if (typeof m?.ment === 'boolean') r.ment = m.ment
     const extra = m ? Object.entries(m).filter(([k]) => !ROLE_META.has(k)) : []
     if (extra.length) r.extra = Object.fromEntries(extra)
     roles[R] = r

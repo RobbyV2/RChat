@@ -95,7 +95,7 @@ import { markSpoilers, spoilerParts } from '../lib/spoilers'
 import { hideSpoilers, type MdNode as SpoilerNode } from '../lib/spoiler_tree'
 import { openActionMenu } from '../lib/actions/menu'
 import { warnsBefore } from '../lib/link_open'
-import { Ended, errorText, groupPills, useMask, userRefFor, useStore } from '../lib/store'
+import { Ended, errorText, useMask, userRefFor, useStore } from '../lib/store'
 import { useChat } from '../lib/place/use_chat'
 import { useWatch } from '../lib/place/react'
 import type { Embed, Message, MessageMedia, RichEmbed } from '../lib/types'
@@ -387,28 +387,23 @@ const childText = (c: ReactNode): string =>
 
 // `@everyone` and `@here` in a neutral pill, a role in its color.
 function GroupPill({ group, text }: { group: string; text: string }) {
-  const id = group[0] === 'r' ? Number(group.slice(1)) : null
-  const role = useStore(s => {
-    for (const detail of Object.values(s.servers)) {
-      const r = detail.roles.find(x => x.id === id)
-      if (r) return r
-    }
-    return null
-  })
-  const owner = useStore(
-    s => Object.values(s.servers).find(d => d.roles.some(x => x.id === id))?.creator ?? null
-  )
+  const chat = useChat()
+  const role = useWatch(() => chat.groupRole(group), [chat, group])
   if (role)
     return (
       <span
         data-group={group}
-        style={{ color: role.color, backgroundColor: `${role.color}26` }}
-        className="md-mark"
+        style={role.color ? { color: role.color, backgroundColor: `${role.color}26` } : undefined}
+        className="md-mark bg-on-surface/10 text-on-surface"
       >
         @
-        <MaskControl>
-          <Masked text={role.name} by={owner} />
-        </MaskControl>
+        {role.hostedOwner === undefined ? (
+          role.name
+        ) : (
+          <MaskControl>
+            <Masked text={role.name} by={role.hostedOwner} />
+          </MaskControl>
+        )}
       </span>
     )
   return (
@@ -1544,7 +1539,7 @@ export const MarkdownMessage = memo(function MarkdownMessage({
   const self = useWatch(() => chat.self, [chat])
   const mineCards = !message.webhook && self !== null && self === message.author.username
   const takesCards = canDelete || (!event && mineCards)
-  const pills = useStore(s => groupPills(s, message))
+  const pills = useWatch(() => chat.groupPills(message, event), [chat, message, event])
   const own = useOwn(message.webhook || message.forward ? null : message.author.username)
   const mask = useMask(own)
   const card = useCardText()

@@ -95,3 +95,66 @@ pub fn candidates(content: &str) -> Vec<String> {
     }
     out
 }
+
+/// A role as known at the place being addressed. The caller supplies roles in its stable
+/// order, with mentionability restricted to the roles the sender is entitled to use.
+#[derive(Clone, serde::Deserialize)]
+pub struct NamedRole<I> {
+    pub id: I,
+    pub name: String,
+    pub mentionable: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Groups<I> {
+    pub everyone: bool,
+    pub here: bool,
+    pub roles: Vec<I>,
+}
+
+/// Group mentions the author can send in this channel. In a hosted channel the role id is an
+/// integer; in an encrypted room it is the role's signed event id.
+pub fn select<I>(
+    candidates: &[String],
+    everyone: bool,
+    any_role: bool,
+    roles: impl IntoIterator<Item = NamedRole<I>>,
+    max: usize,
+) -> Groups<I> {
+    let wanted: HashSet<&str> = candidates.iter().map(String::as_str).collect();
+    let roles = roles
+        .into_iter()
+        .filter(|r| {
+            (any_role || r.mentionable) && wanted.contains(r.name.trim().to_lowercase().as_str())
+        })
+        .take(max)
+        .map(|r| r.id)
+        .collect();
+    Groups {
+        everyone: everyone && wanted.contains("everyone"),
+        here: everyone && wanted.contains("here"),
+        roles,
+    }
+}
+
+/// The groups a member belongs to for this message, in display order. The caller supplies
+/// online status at delivery and the member's current roles.
+pub fn addresses<I: PartialEq>(
+    groups: &Groups<I>,
+    online: bool,
+    mine: &[I],
+) -> Vec<rchat_notify::GroupKind> {
+    use rchat_notify::GroupKind;
+    [
+        groups.everyone.then_some(GroupKind::Everyone),
+        (online && groups.here).then_some(GroupKind::Here),
+        groups
+            .roles
+            .iter()
+            .any(|r| mine.contains(r))
+            .then_some(GroupKind::Role),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}

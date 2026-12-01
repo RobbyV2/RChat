@@ -1,4 +1,109 @@
 {
+  "groups": {
+    "roles": [
+      {
+        "id": "r1",
+        "name": " Crew ",
+        "mentionable": true
+      },
+      {
+        "id": "r2",
+        "name": "Staff",
+        "mentionable": false
+      },
+      {
+        "id": "r3",
+        "name": "Café",
+        "mentionable": true
+      }
+    ],
+    "cases": [
+      {
+        "text": "@everyone @here @CREW @staff",
+        "mass": true,
+        "any_role": true,
+        "max": 20,
+        "online": true,
+        "mine": ["r2"],
+        "groups": {
+          "everyone": true,
+          "here": true,
+          "roles": ["r1", "r2"]
+        },
+        "addresses": ["everyone", "here", "role"]
+      },
+      {
+        "text": "@everyone @here @crew @staff",
+        "mass": false,
+        "any_role": false,
+        "max": 20,
+        "online": true,
+        "mine": ["r2"],
+        "groups": {
+          "everyone": false,
+          "here": false,
+          "roles": ["r1"]
+        },
+        "addresses": []
+      },
+      {
+        "text": "@everyone @here @crew @staff",
+        "mass": false,
+        "any_role": true,
+        "max": 20,
+        "online": false,
+        "mine": ["r2"],
+        "groups": {
+          "everyone": false,
+          "here": false,
+          "roles": ["r1", "r2"]
+        },
+        "addresses": ["role"]
+      },
+      {
+        "text": "`@Crew` @here @Café",
+        "mass": true,
+        "any_role": true,
+        "max": 20,
+        "online": false,
+        "mine": ["r3"],
+        "groups": {
+          "everyone": false,
+          "here": true,
+          "roles": ["r3"]
+        },
+        "addresses": ["role"]
+      },
+      {
+        "text": "@staff @crew @café @here",
+        "mass": true,
+        "any_role": true,
+        "max": 1,
+        "online": true,
+        "mine": [],
+        "groups": {
+          "everyone": false,
+          "here": true,
+          "roles": ["r1"]
+        },
+        "addresses": ["here"]
+      },
+      {
+        "text": "@here @crew",
+        "mass": true,
+        "any_role": false,
+        "max": 0,
+        "online": false,
+        "mine": ["r1"],
+        "groups": {
+          "everyone": false,
+          "here": true,
+          "roles": []
+        },
+        "addresses": []
+      }
+    ]
+  },
   "expiry": [
     {
       "cap_days": 0,

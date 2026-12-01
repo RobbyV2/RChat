@@ -1,5 +1,6 @@
 import { DM_PLACE, type InboxEntry, type InboxPlace, type InboxView } from '../inbox'
-import type { InboxFilter } from '../types'
+import type { GroupKind, InboxFilter } from '../types'
+import { addressedGroups, readGroups, type PeerGroups } from './group_mentions'
 import type { RoomRecord } from './db'
 import type { Membership } from './state'
 import { LOCAL, type Local } from './limits'
@@ -10,7 +11,7 @@ import { LOCAL, type Local } from './limits'
 // or channel was read past it (`seq` at or below the read position): the counters stay the truth
 // for badges, marking one ping takes one off them and never moves a read position.
 
-export type P2pPingKind = 'mention' | 'reply' | 'reaction' | 'everyone'
+export type P2pPingKind = 'mention' | 'reply' | 'reaction' | GroupKind
 
 export interface PingRec {
   // The event that pinged: a message, or a reaction.
@@ -19,6 +20,10 @@ export interface PingRec {
   // The server channel; null in a direct message.
   ch: string | null
   kind: P2pPingKind
+  // Signed channel groups; role holdings are checked when the list is read.
+  groups?: PeerGroups
+  // This group is counted from the local inbox, so marking it must leave room counters alone.
+  uncounted?: true
   actor: string
   // When it arrived here (ms) and its arrival number in the room.
   at: number
@@ -33,7 +38,7 @@ export interface PingRec {
 }
 
 // What every stored ping row holds: ids, the sender, times and whether it was seen.
-export type PingBase = Omit<PingRec, 'kind' | 'emoji'>
+export type PingBase = Omit<PingRec, 'kind' | 'emoji' | 'groups' | 'uncounted'>
 
 // The row of a ping of a room or DM that stores its events sealed (sealed_db.ts): what the ping
 // is, its kind and emoji, is kept in `box`, a device record. The rest stays as it is, so the log
@@ -47,10 +52,7 @@ export type PingRow = PingRec | SealedPing
 export const isSealedPing = (p: PingRow): p is SealedPing => 'box' in p
 
 // What a sealed row keeps in its box.
-export interface PingWhat {
-  kind: P2pPingKind
-  emoji: string | null
-}
+export type PingWhat = Pick<PingRec, 'kind' | 'emoji' | 'groups' | 'uncounted'>
 
 export const PING_LOG = 'inbox'
 // limits.ts `inbox`: pings kept and for how long, the page, and how soon counts and writes follow.
@@ -58,7 +60,7 @@ export type InboxLimits = Local['inbox']
 export const P2P_INBOX = 'p2p'
 export const P2P_DM_LABEL = 'P2P direct message'
 
-const KINDS: readonly P2pPingKind[] = ['mention', 'reply', 'reaction', 'everyone']
+const KINDS: readonly P2pPingKind[] = ['mention', 'reply', 'reaction', 'everyone', 'here', 'role']
 
 const text = (x: unknown, max = 200) =>
   typeof x === 'string' && x.length > 0 && x.length <= max ? x : null
@@ -69,7 +71,13 @@ export const whatOf = (x: unknown): PingWhat | null => {
   if (typeof x !== 'object' || x === null) return null
   const o = x as Record<string, unknown>
   if (!KINDS.includes(o.kind as P2pPingKind)) return null
-  return { kind: o.kind as P2pPingKind, emoji: o.emoji === null ? null : text(o.emoji, 64) }
+  const groups = readGroups(o.groups)
+  if (o.groups !== undefined && !groups) return null
+  return {
+    kind: o.kind as P2pPingKind,
+    emoji: o.emoji === null ? null : text(o.emoji, 64),
+    ...(groups ? { groups, ...(o.uncounted === true ? { uncounted: true as const } : {}) } : {}),
+  }
 }
 
 const recOf = (x: unknown): PingRow | null => {
@@ -171,10 +179,25 @@ export interface PingWorld {
   servers: Readonly<
     Record<
       string,
-      { name: string; me: Membership | null; channels: readonly { id: string; name: string }[] }
+      {
+        name: string
+        me: Membership | null
+        myRoles?: string[]
+        roles?: readonly { id: string; name: string }[]
+        channels: readonly { id: string; name: string }[]
+      }
     >
   >
 }
+
+// The recipient's current roles decide which group remains addressed. Earlier clients stored
+// single @everyone pings, which still address each joined member.
+export const pingGroups = (p: PingRec, w: PingWorld): GroupKind[] =>
+  p.groups
+    ? addressedGroups(p.groups, true, w.servers[p.room]?.myRoles ?? [])
+    : p.kind === 'everyone' || p.kind === 'here' || p.kind === 'role'
+      ? [p.kind]
+      : []
 
 // Pings of places still open to the user: a conversation with a contact who isn't blocked, or a
 // channel of a server they are still in. Pings by blocked contacts never show.
@@ -189,7 +212,7 @@ export const pingVisible = (p: PingRec, w: PingWorld) => {
 }
 
 const FILTER_KINDS: Record<InboxFilter, readonly P2pPingKind[]> = {
-  mentions: ['mention', 'everyone'],
+  mentions: ['mention', 'everyone', 'here', 'role'],
   replies: ['reply'],
   reactions: ['reaction'],
   friends: [],
@@ -283,7 +306,7 @@ export const pingEntry = (
   id: p.seq,
   created_at: Math.floor(p.at / 1000),
   unread: pingUnread(p, w.readSeq),
-  kind: p.kind,
+  kind: p.groups ? (pingGroups(p, w)[0] ?? p.kind) : p.kind,
   actor: {
     username: p.actor,
     display_name: actorName,
@@ -292,7 +315,14 @@ export const pingEntry = (
     avatar_image: null,
   },
   emoji: p.emoji,
-  role: null,
+  role:
+    p.groups?.roles
+      .map(id =>
+        w.servers[p.room]?.myRoles?.includes(id)
+          ? w.servers[p.room]?.roles?.find(r => r.id === id)?.name
+          : null
+      )
+      .find(Boolean) ?? null,
   where: pingPlace(p, w),
   content: shown.content,
   media: shown.media,

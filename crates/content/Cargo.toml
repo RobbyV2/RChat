@@ -9,6 +9,7 @@ schema = ["dep:utoipa"]
 
 [dependencies]
 form_urlencoded = "1"
+rchat-notify = { path = "../notify" }
 serde = { version = "1", features = ["derive"] }
 utoipa = { version = "6", optional = true }
 

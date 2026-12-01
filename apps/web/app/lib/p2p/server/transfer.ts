@@ -42,6 +42,7 @@ import type { ServerCtx } from './context'
 import { SYNC_TEXT, OLD_GONE_TEXT, ServerError, type Migrated } from './types'
 import { type Rt, syncPart, xferPart } from './rt'
 import { clip } from '../rate'
+import { roleMetaContent } from './roles'
 import { malformed } from '../strike'
 
 // The `role_create` a new copy makes from a role of the old one: its position, bits, name, color
@@ -49,6 +50,7 @@ import { malformed } from '../strike'
 const carriedRole = (role: RoleSum, from: number | null) => {
   const out: Record<string, unknown> = { ...role, bits: carriedBits(role.bits, false, from) }
   delete out.extra
+  delete out.ment
   return out
 }
 
@@ -596,7 +598,7 @@ export async function carryOver(cx: ServerCtx, to: string) {
             await cx.emit(to, 'settings', () => knownSettings(s.settings ?? {}))
         },
       ])
-    for (const [id, role] of Object.entries(s.roles).sort(([, a], [, b]) => a.pos - b.pos))
+    for (const [id, role] of Object.entries(s.roles).sort(([, a], [, b]) => a.pos - b.pos)) {
       steps.push([
         `r:${id}`,
         async () => {
@@ -607,6 +609,19 @@ export async function carryOver(cx: ServerCtx, to: string) {
           await save({ roles: { ...carry.roles, [id]: made } })
         },
       ])
+      if (role.ment)
+        steps.push([
+          `role-mentions:${id}`,
+          async () => {
+            const target = carry.roles[id]
+            const now = cur().roles[target]
+            if (now && !now.ment)
+              await cx.emit(to, 'role_meta', () =>
+                roleMetaContent(target, now, { ment: true }, cx.local.server.roleNameMax)
+              )
+          },
+        ])
+    }
     // Overwrites, their role subjects mapped to the new roles.
     for (const [ch, ov] of Object.entries(s.overwrites ?? {}))
       for (const [subj, o] of Object.entries(ov))

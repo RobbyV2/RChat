@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import cases from '../../../../../assets/content_cases.json'
 import { previewUrls, spoileredUrls } from '../embed_links'
+import { groupKindsFor } from '../group_pings'
+import { groupRows, type PeerGroups } from '../p2p/group_mentions'
 import { maskCode, mentionCandidates } from '../mentions'
 import { runoffRows } from '../polls'
 import { uploadLifetime } from '../upload_expiry'
@@ -20,6 +22,38 @@ for (const [name, build] of [
         expect(JSON.parse(rules.content_mention_candidates(text))).toEqual(candidates)
         expect(maskCode(text)).toBe(masked)
         expect(mentionCandidates(text)).toEqual(candidates)
+      }
+    })
+
+    test('the same authorized groups and current recipients in encrypted and hosted rows', async () => {
+      const rules = await build()
+      for (const c of cases.groups.cases) {
+        const groups = JSON.parse(
+          rules.content_group_select(
+            c.text,
+            c.mass,
+            c.any_role,
+            JSON.stringify(cases.groups.roles),
+            c.max
+          )
+        ) as PeerGroups
+        expect(groups).toEqual(c.groups)
+        expect(
+          JSON.parse(
+            rules.content_group_addresses(JSON.stringify(groups), c.online, JSON.stringify(c.mine))
+          )
+        ).toEqual(c.addresses)
+        expect(c.addresses).toEqual(
+          groupKindsFor(
+            {
+              group_mentions: groupRows(groups),
+              author: { username: 'author' },
+              channel_id: 'c',
+              thread_root_id: null,
+            },
+            { username: 'member', member: true, online: c.online, roleIds: c.mine }
+          )
+        )
       }
     })
 

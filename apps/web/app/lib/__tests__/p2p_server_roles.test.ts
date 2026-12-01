@@ -468,6 +468,30 @@ describe('role_meta: a role keeps its name and color in a register', () => {
     expect(F(w).roleMeta.get(LOW)?.color).toBe(2)
   })
 
+  test('granting role mentions needs the mass permission, including through a concurrent demotion', () => {
+    const w = world()
+    const manager = role(w, 5, ROLES)
+    const mass = role(w, 4, P.MentionEveryone)
+    const target = role(w, 2, 0)
+    join(w, 'A1')
+    give(w, 'A', manager)
+    w.ok('A1', 'role_meta', { role: target, name: 'Crew', ment: true })
+    const enabled = () => F(w).roleMeta.get(target)?.ment === true
+    expect(enabled()).toBe(false)
+    give(w, 'A', mass)
+    const at = w.heads()
+    w.ok('A1', 'role_meta', { role: target, name: 'Crew', ment: true }, { ap: at })
+    expect(enabled()).toBe(true)
+    w.ok('O1', 'revoke', { to: 'A', role: mass }, { ap: at })
+    expect(enabled()).toBe(false)
+    w.ok('O1', 'role_meta', { role: target, name: 'Crew', ment: true })
+    w.ok('A1', 'role_meta', { role: target, name: 'Helpers' })
+    expect(enabled()).toBe(true)
+    expect(meta(w, target)).toBe('Helpers')
+    w.ok('A1', 'role_meta', { role: target, name: 'Helpers', ment: false })
+    expect(enabled()).toBe(false)
+  })
+
   test('concurrent renames resolve by the register rule in every order; a demoted moderator’s is cut', () => {
     const w = world()
     const HIGH = role(w, 6, ROLES)

@@ -558,16 +558,21 @@ export const SUPPRESS_LABELS: Record<Suppress, string> = {
 const suppressField = (which: Suppress) =>
   which === 'everyone' ? 'suppressEveryone' : 'suppressRoles'
 
-export const suppressedOf = (p: NotifyPrefs, server: string, which: Suppress): boolean =>
-  !!ruleIn(p.servers, server)?.[suppressField(which)]
+export type NotifyServer = string | Extract<NotifyScope, { kind: 'p2ps' }>
+
+const serverScopeOf = (server: NotifyServer): NotifyScope =>
+  typeof server === 'string' ? { kind: 'server', name: server } : server
+
+export const suppressedOf = (p: NotifyPrefs, server: NotifyServer, which: Suppress): boolean =>
+  !!ownRule(p, serverScopeOf(server))?.[suppressField(which)]
 
 export const setSuppress = (
   p: NotifyPrefs,
-  server: string,
+  server: NotifyServer,
   which: Suppress,
   on: boolean
 ): NotifyPrefs => {
-  const scope: NotifyScope = { kind: 'server', name: server }
+  const scope = serverScopeOf(server)
   return putRule(p, scope, { ...(ownRule(p, scope) ?? {}), [suppressField(which)]: on })
 }
 
@@ -575,11 +580,11 @@ export const setSuppress = (
 // "Suppress @everyone and @here", role mentions with "Suppress role mentions".
 export const groupKindsShown = (
   p: NotifyPrefs,
-  server: string | null,
+  server: NotifyServer | null,
   kinds: readonly GroupKind[]
 ): GroupKind[] => {
   if (!loaded()) return []
-  const rule = server === null ? undefined : ruleIn(p.servers, server)
+  const rule = server === null ? undefined : ownRule(p, serverScopeOf(server))
   return kinds.filter(kind =>
     sharedRules().notify_allows_group(kind, !!rule?.suppressEveryone, !!rule?.suppressRoles)
   )

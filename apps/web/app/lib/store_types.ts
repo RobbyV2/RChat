@@ -28,7 +28,7 @@ import type { DmSections, DmZone, Layout } from './nav_layout'
 import type { Blocked } from './blocks'
 import type { FriendsTab, Privacy, SendResult } from './friends'
 import type { Notice } from './notices'
-import type { Level, MuteUntil, NotifyPrefs, NotifyScope, Suppress } from './notify'
+import type { Level, MuteUntil, NotifyPrefs, NotifyScope, NotifyServer, Suppress } from './notify'
 import type { PassKind, Secret } from './password'
 import type { Pings } from './pings'
 import type { GroupPings } from './group_pings'
@@ -694,7 +694,7 @@ export interface RChatState {
   setThreadFollow: (key: string, follow: boolean, byDefault: boolean) => void
   setNotifyLevel: (scope: NotifyScope, level: Level | null) => void
   // "Suppress @everyone and @here" / "Suppress role mentions" for a server
-  setNotifySuppress: (server: string, which: Suppress, on: boolean) => void
+  setNotifySuppress: (server: NotifyServer, which: Suppress, on: boolean) => void
   muteScope: (scope: NotifyScope, until: MuteUntil | null) => void
   muteServers: (names: string[], until: MuteUntil | null) => void
   resetNotify: (scope: NotifyScope) => void

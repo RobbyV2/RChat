@@ -1,4 +1,4 @@
-import type { Role, UserRef } from './types'
+import type { UserRef } from './types'
 
 const SUGGEST_MAX = 10
 export const SUGGEST_DEBOUNCE = 150
@@ -74,7 +74,12 @@ const GROUPS_MAX = 5
 export const groupSuggestions = (
   query: string,
   allowed: boolean,
-  roles: readonly Role[],
+  roles: readonly {
+    id: string | number
+    name: string
+    color: string | null
+    mentionable?: boolean
+  }[],
   everyone = true
 ): GroupSuggestion[] => {
   const q = query.toLowerCase()

@@ -1,3 +1,4 @@
+import { ChannelPermBit, Perm } from '../perm_bits'
 import { expect, test } from 'bun:test'
 import { chat, accountChat, type Chat } from '../place/chat'
 import { featureAt, isUnsupported } from '../place/feature'
@@ -155,6 +156,75 @@ placeContract(chat, (kind, world) => {
     expect(find('b').map(u => u.username)).toEqual([hosted ? 'bob' : 'Bob'])
     expect(people.groups.get()('every')).toEqual([])
   })
+
+  if (kind === 'p2pRoom')
+    test('room roles appear in the composer and the same role colors the stored message pill', () => {
+      const seat = world().ann
+      const here = seated(world(), seat, { reacted: [], picked: [] })
+      const { place } = seat
+      if (place.kind !== 'p2pRoom') throw new Error('room required')
+      const st = place.app.useP2p.getState()
+      const room = st.servers[place.room]
+      const crew = { id: 'signed-role', name: 'Crew', color: 0xbb3366, mentionable: true }
+      const staff = { id: 'staff-role', name: 'Staff', color: null, mentionable: false }
+      const channel = { id: 'c1', perms: ChannelPermBit.ViewChannels | ChannelPermBit.SendMessages }
+      place.app.useP2p.setState({
+        servers: {
+          [place.room]: {
+            ...room,
+            me: 'join',
+            rules: 5,
+            perms: 0,
+            owners: [],
+            channels: [channel],
+            roles: [crew, staff],
+          },
+        },
+        chat: {
+          ...st.chat!,
+          messages: st.chat!.messages.map(m => ({
+            ...m,
+            group_mentions: [{ kind: 'role', role_id: crew.id }],
+          })),
+        },
+      } as never)
+      expect(
+        here
+          .people('main')
+          .groups.get()('')
+          .map(g => g.label)
+      ).toEqual(['@Crew'])
+      expect(here.people('thread').groups.get()('')).toEqual([])
+      expect(here.groupPills(message(), 'e1').get()).toBe('crew\trsigned-role')
+      expect(here.groupRole('rsigned-role').get()).toEqual({ name: 'Crew', color: '#bb3366' })
+      const withRoom = place.app.useP2p.getState().servers[place.room]
+      place.app.useP2p.setState({
+        servers: {
+          [place.room]: {
+            ...withRoom,
+            channels: [{ ...withRoom.channels[0], perms: channel.perms | Perm.MentionEveryone }],
+          },
+        },
+      })
+      expect(
+        here
+          .people('main')
+          .groups.get()('')
+          .map(g => g.label)
+      ).toEqual(['@everyone', '@here', '@Crew', '@Staff'])
+      const withMass = place.app.useP2p.getState().servers[place.room]
+      place.app.useP2p.setState({
+        servers: {
+          [place.room]: {
+            ...withMass,
+            channels: [{ ...withMass.channels[0], memberPosts: false }],
+          },
+        },
+      })
+      expect(here.people('main').groups.get()('')).toEqual([])
+      place.app.useP2p.setState({ servers: { [place.room]: { ...withMass, me: 'leave' } } })
+      expect(here.people('main').groups.get()('')).toEqual([])
+    })
 
   test('typing asks a hosted server for members it does not hold, after a pause', async () => {
     const clock = testClock()

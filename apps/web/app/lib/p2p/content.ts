@@ -91,6 +91,8 @@ export interface MsgContent {
   // the thread's root (a top-level message of the same channel).
   ch?: string
   everyone?: true
+  here?: true
+  roles?: string[]
   thread?: string
 }
 

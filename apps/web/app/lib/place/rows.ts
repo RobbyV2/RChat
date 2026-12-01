@@ -1,5 +1,6 @@
 import type { AccountSession } from '../client/session'
 import { describable, describableFile } from '../alt_text'
+import { addressedKinds } from '../group_pings'
 import { CAN_ALL, canOf, p2pMask, type ChannelCan } from '../channel_perms'
 import { time } from '../platform/time'
 import { canForward } from '../forward'
@@ -356,6 +357,8 @@ const actsUnder = ({ first, then }: GateState) =>
 
 // Where a P2P message is listed, and what the reader holds there.
 export interface PeerWhere {
+  myRoles?: readonly string[]
+  blockedAuthors?: ReadonlySet<string>
   memberPosts?: boolean
   me: string | null
   // Whether the reader may act on the list's rows at all, a timeout aside.
@@ -391,13 +394,23 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
   const act = w.acts && !p.archived
   const write = act && !at.timedOut
   const can = messageActs(p, write, mine)
+  const groupMentioned =
+    w.room &&
+    !p.thread &&
+    !p.noThread &&
+    (p.group_mentions
+      ? w.myRoles !== undefined && addressedKinds(p.group_mentions, !p.late, w.myRoles).length > 0
+      : p.everyone === true)
   return {
     event: p.id,
     server: null,
     local: true,
     mentioned:
+      me !== null &&
       !mine &&
-      ((me !== null && p.mentions.includes(me)) || p.reply?.sender === me || p.everyone === true),
+      !w.blockedAuthors?.has(p.sender) &&
+      !p.fwd &&
+      (p.mentions.includes(me) || p.reply?.sender === me || groupMentioned),
     canEdit: can.edit && w.features.edit,
     ...(!w.features.edit ? { editsOff: true } : {}),
     canEditAlt:
@@ -469,6 +482,8 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
             v?.timedOutUntil ?? null,
             v?.owners,
             v?.members,
+            v?.me === 'join' ? v.myRoles : undefined,
+            s.contacts,
             s.reader || s.elsewhere || s.status === 'moved',
             place.kind === 'p2pDm' ? s.contacts.find(c => c.ik === peerIk) : undefined,
             place.kind === 'p2pDm' && list === 'main' && s.rooms[room]?.peerFull === true,
@@ -484,6 +499,8 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
           until,
           owners,
           members,
+          myRoles,
+          contacts,
           away,
           contact,
           peerFull,
@@ -509,6 +526,8 @@ const peer = (place: P2pRoom | P2pDm): Rows =>
           const facts: PeerWhere = {
             memberPosts: gated?.then?.kind !== 'memberPostsOff',
             me,
+            myRoles: myRoles ?? members?.find(m => m.ik === me && m.m === 'join')?.roles,
+            blockedAuthors: new Set(contacts.filter(c => c.state === 'blocked').map(c => c.ik)),
             mayModerate: author => owner || below.has(author),
             acts,
             held,

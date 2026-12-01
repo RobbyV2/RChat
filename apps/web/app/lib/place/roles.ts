@@ -348,8 +348,9 @@ const peer = (app: P2pApp, room: string): Roles => {
             deletable: edit && r.below && (!r.held || viewCan(v, P.ManageChannels)),
             fields: locked === null,
             movable: edit && r.below,
-            mentionable: null,
-            mentionBlock: null,
+            mentionable: r.mentionable === true,
+            mentionBlock:
+              locked ?? (!r.mentionable && !viewCan(v, P.MentionEveryone) ? NO_MENTION : null),
             holders: r.holders,
           }
         }
@@ -425,7 +426,7 @@ const peer = (app: P2pApp, room: string): Roles => {
       if (r) void p2pServer.editRole(room, key, { name: r.name, color: fromHex(color) })
     },
     restyle: (key, patch) => void p2pServer.editRole(room, key, patch),
-    setMentionable: () => {},
+    setMentionable: (key, on) => void p2pServer.editRole(room, key, { ment: on }),
     remove: key => {
       const v = view()
       const r = roleOf(key)

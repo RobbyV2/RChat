@@ -111,7 +111,7 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
           )}
         </Row>
         <Row {...keepPress} gap="sm" wrap>
-          {r.mentionable !== null ? (
+          {r.mentionable !== null && (
             <label
               title={
                 r.mentionBlock ?? 'Members without Mention everyone and roles can mention it too'
@@ -129,8 +129,9 @@ function RoleRow({ roles, r, own }: { roles: Roles; r: RoleEntry; own: boolean }
                 Allow anyone to mention this role
               </Row>
             </label>
-          ) : (
-            <p className="min-w-0 flex-1 text-xs text-on-surface-variant">
+          )}
+          {r.holders !== null && (
+            <p className="text-xs text-on-surface-variant">
               {r.holders} {r.holders === 1 ? 'member' : 'members'}
             </p>
           )}

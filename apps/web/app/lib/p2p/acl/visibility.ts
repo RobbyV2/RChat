@@ -1,3 +1,4 @@
+import { signedRoles, type GroupRights } from '../group_mentions'
 import { channelTakes } from '../../channel_follows'
 import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
 import { previewHidden, removedCardKey } from '../content'
@@ -636,6 +637,25 @@ export class ContentView {
     return (
       mayMentionEveryone(facts, m.a, ch) && switchesAt(facts, ch).part('mention_everyone') !== null
     )
+  }
+
+  groupRights(m: ContentEv): GroupRights | undefined {
+    if (m.t !== 'msg' || !m.c || (m.c.here !== true && !m.c.roles)) return
+    const facts = this.stateOf(m).facts
+    const ch = chOf(m)
+    const mass = mayMentionEveryone(facts, m.a, ch)
+    const here =
+      m.c.here === true && mass && switchesAt(facts, ch).part('mention_everyone') !== null
+    const roles = signedRoles(m.c.roles).flatMap(id => {
+      if (!facts.roles.has(id)) return []
+      const meta = facts.roleMeta.get(id)
+      const mentionable = meta?.ment === true
+      if (!mass && !mentionable) return []
+      const created = this.ix.roleCreate.get(id)
+      const name = meta?.name ?? (created === undefined ? undefined : this.ix.ev[created].c.name)
+      return [{ id, name: typeof name === 'string' ? name : 'Role', mentionable }]
+    })
+    return here || roles.length ? { here, roles } : undefined
   }
 
   // m belongs to X's history under `joined` if m is X's own or its position holds the live

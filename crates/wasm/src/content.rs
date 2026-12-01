@@ -63,3 +63,34 @@ pub fn content_upload_lifetime(stored: Option<f64>, cap_days: u32) -> Option<f64
 pub fn content_hook_events() -> String {
     serde_json::to_string(&hooks::EVENTS).expect("webhook events")
 }
+
+/// Channel-scoped role ids and names in display order, with each role's mentionability.
+#[wasm_bindgen]
+pub fn content_group_select(
+    text: &str,
+    everyone: bool,
+    any_role: bool,
+    roles: &str,
+    max: u32,
+) -> String {
+    let roles = serde_json::from_str::<Vec<mentions::NamedRole<String>>>(roles).unwrap_or_default();
+    let groups = mentions::select(
+        &mentions::candidates(text),
+        everyone,
+        any_role,
+        roles,
+        max as usize,
+    );
+    serde_json::to_string(&groups).expect("group mentions")
+}
+
+#[wasm_bindgen]
+pub fn content_group_addresses(groups: &str, online: bool, mine: &str) -> String {
+    let (Ok(groups), Ok(mine)) = (
+        serde_json::from_str::<mentions::Groups<String>>(groups),
+        serde_json::from_str::<Vec<String>>(mine),
+    ) else {
+        return "[]".into();
+    };
+    serde_json::to_string(&mentions::addresses(&groups, online, &mine)).expect("addressed groups")
+}

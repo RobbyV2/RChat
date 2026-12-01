@@ -307,6 +307,7 @@ export const effectHolds = (
         !!r &&
         (c.name === undefined || r.name === c.name) &&
         (c.color === undefined || r.color === c.color) &&
+        (typeof c.ment !== 'boolean' || (r.ment === true) === c.ment) &&
         ROLE_LOOKS.every(k => c[k] === undefined || same(r[k], c[k]))
       )
     }
