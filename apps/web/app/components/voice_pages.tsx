@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useDisplay } from '../lib/display_store'
 import { labelWith } from '../lib/names'
 import { fitGrid, TILE_GAP, type GridFit, type gridPages } from '../lib/voice_layout'
 import { IconButton } from './controls'
@@ -65,9 +66,12 @@ export function VoicePages<T>({
 
   const status = labelWith`Page ${current + 1} of ${count}`
   const indexes = Array.from({ length: count }, (_, i) => i)
-  const dotsFit = count * 44 <= box.width
+  const zoom = useDisplay(s => s.display.zoom)
+  const tileGap = TILE_GAP * zoom
+  // Allow 48 px for the caption, a 44 px target per page and the 6 px gaps at this scale.
+  const numbersFit = (48 + count * 50) * zoom <= box.width
   return (
-    <Stack gap="none" place="h-full min-h-0">
+    <Stack gap="md" place="h-full min-h-0">
       <div
         ref={scroller}
         role="region"
@@ -87,43 +91,52 @@ export function VoicePages<T>({
           const end = Math.min(tiles.length, start + size)
           const fit =
             box.width > 0 && Math.abs(i - current) <= 1
-              ? fitGrid(end - start, box.width, box.height, TILE_GAP, 0)
+              ? fitGrid(end - start, box.width, box.height, tileGap, 0)
               : null
           return (
             <Row
               key={i}
-              gap="sm"
+              gap="none"
               justify="center"
-              wrap
               inert={i !== current}
               place="h-full w-full min-w-0 shrink-0"
-              look="snap-start content-center"
+              look="snap-start"
             >
-              {fit && tiles.slice(start, end).map(t => renderTile(t, fit))}
+              {fit && (
+                <Row
+                  gap="sm"
+                  justify="center"
+                  wrap
+                  place="w-full"
+                  at={{ maxWidth: fit.cols * fit.width + (fit.cols - 1) * tileGap }}
+                >
+                  {tiles.slice(start, end).map(t => renderTile(t, fit))}
+                </Row>
+              )}
             </Row>
           )
         })}
       </div>
-      <Row gap="none" justify="center" place="shrink-0">
-        {dotsFit ? (
-          indexes.map(i => (
-            <IconButton
-              key={i}
-              size="sm"
-              glyph={
-                <span
-                  className={
-                    i === current
-                      ? 'block size-2 rounded-full bg-on-surface'
-                      : 'block size-1.5 rounded-full bg-on-surface-variant/55'
-                  }
-                />
-              }
-              label={labelWith`Page ${i + 1} of ${count}`}
-              aria-current={i === current ? 'page' : undefined}
-              onClick={() => scrollToPage(scroller.current, i)}
-            />
-          ))
+      <Row gap="xs" justify="center" place="shrink-0" role="group" aria-label="Participant pages">
+        {numbersFit ? (
+          <>
+            <span aria-hidden className="text-sm text-on-surface-variant">
+              Pages
+            </span>
+            {indexes.map(i => (
+              <IconButton
+                key={i}
+                size="sm"
+                glyph={<span className="text-sm font-medium tabular-nums">{i + 1}</span>}
+                label={labelWith`Page ${i + 1} of ${count}`}
+                aria-current={i === current ? 'page' : undefined}
+                onClick={() => scrollToPage(scroller.current, i)}
+              />
+            ))}
+            <span role="status" className="sr-only">
+              {status}
+            </span>
+          </>
         ) : (
           <>
             <IconButton
@@ -132,7 +145,9 @@ export function VoicePages<T>({
               disabled={current === 0}
               onClick={() => scrollToPage(scroller.current, current - 1)}
             />
-            <span className="text-xs text-on-surface-variant tabular-nums">{status}</span>
+            <span role="status" className="text-sm text-on-surface-variant tabular-nums">
+              {status}
+            </span>
             <IconButton
               icon={ChevronRight}
               label="Next page"
@@ -141,9 +156,6 @@ export function VoicePages<T>({
             />
           </>
         )}
-        <span role="status" className="sr-only">
-          {status}
-        </span>
       </Row>
     </Stack>
   )
