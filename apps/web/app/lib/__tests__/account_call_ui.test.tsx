@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { callSource } from './helpers/call_source'
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -304,10 +305,10 @@ test('a running timeout in a P2P room disables the mic and camera controls of it
       }
       const timed = controls(Date.now() + 60_000)
       for (const label of [TIMED_OUT_MIC, TIMED_OUT_CAMERA]) {
-        const off = new RegExp(
-          `<button(?=[^>]* disabled="")[^>]* title="${label}" aria-label="${label}"`
+        const off = (timed.match(/<button[^>]* disabled=""[^>]*>/g) ?? []).some(tag =>
+          controlHasTip(tag, label)
         )
-        expect(off.test(timed)).toBe(true)
+        expect(off).toBe(true)
       }
       expect(timed).not.toContain('aria-label="Mute"')
       const over = controls(Date.now() - 1)

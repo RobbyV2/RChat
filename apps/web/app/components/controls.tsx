@@ -567,7 +567,7 @@ export function AvatarStack<T>({
   return (
     <span
       role="img"
-      title={label}
+      {...tooltipText(label)}
       aria-label={label}
       className="inline-flex shrink-0 items-center gap-1"
     >
@@ -701,7 +701,8 @@ export function Tile<
       type={type}
       {...rest}
       ref={ref}
-      title={tooltip ?? label}
+      {...tooltipText(tooltip ?? label)}
+      data-tip-side="right"
       aria-label={label}
       aria-pressed={pressed}
       style={tint}
@@ -727,7 +728,9 @@ export function RailToggle<const T extends string = never>({
     <button
       type={type}
       {...rest}
-      title={tooltip}
+      {...tooltipText(tooltip)}
+      data-tip-side="right"
+      aria-label={tooltip}
       aria-expanded={open}
       className={`flex ${railToggleLook(chip)}`}
     >
@@ -814,7 +817,7 @@ export function CallButton<
     <button
       type={type}
       {...rest}
-      title={tooltip ?? label}
+      {...tooltipText(tooltip ?? label)}
       aria-label={label}
       aria-pressed={pressed}
       className={placed('flex', callButtonLook(tone, size), place)}
@@ -972,7 +975,7 @@ export function Hotspot<const L extends string = never, const T extends string =
     <button
       type={type}
       {...rest}
-      title={tooltip ?? label}
+      {...tooltipText(tooltip ?? label)}
       aria-label={label}
       aria-labelledby={labelledBy}
       aria-pressed={pressed}
@@ -996,7 +999,7 @@ export function Swatch<const L extends string = never, const T extends string = 
     <button
       type={type}
       {...rest}
-      title={tooltip ?? label}
+      {...tooltipText(tooltip ?? label)}
       aria-label={label}
       aria-pressed={on}
       style={{ background: color, color: ink }}
@@ -1128,7 +1131,7 @@ export function Tick<const L extends string = never>({
       role="checkbox"
       aria-checked={checked}
       aria-label={label}
-      title={label}
+      {...tooltipText(label)}
       className={`flex ${tickLook}`}
     >
       <span className={`flex ${tickBoxLook}`}>
@@ -1150,7 +1153,7 @@ export function WindowButton<const L extends string = never>({
     <button
       type={type}
       {...rest}
-      title={label}
+      {...tooltipText(label)}
       aria-label={label}
       className={`flex ${windowButtonLook(kind)}`}
     >
@@ -1231,7 +1234,7 @@ export function TriButton<const L extends string = never, const T extends string
     <button
       type={type}
       {...rest}
-      title={tooltip ?? label}
+      {...tooltipText(tooltip ?? label)}
       aria-label={label}
       aria-pressed={on}
       className={`flex ${triLook(tone)}`}

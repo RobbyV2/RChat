@@ -1,3 +1,4 @@
+import { controlHasTip } from './helpers/control_markup'
 import { describe, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Download, Pin, Trash2, X } from 'lucide-react'
@@ -252,8 +253,7 @@ describe('controls that show no words', () => {
       renderToStaticMarkup(<TriButton icon={Trash2} tone="allow" on label="Home" />),
       renderToStaticMarkup(<Tick checked label="Home" />),
     ]) {
-      expect(html).toContain('aria-label="Home"')
-      expect(html).toContain('title="Home"')
+      expect(controlHasTip(html, 'Home')).toBe(true)
       expect(html).toContain('type="button"')
     }
   })
@@ -264,8 +264,8 @@ describe('controls that show no words', () => {
         A
       </Tile>
     )
-    expect(html).toContain('aria-label="alice"')
-    expect(html).toContain('title="Account"')
+    expect(controlHasTip(html, 'alice', 'Account')).toBe(true)
+    expect(html).toContain('data-tip-side="right"')
   })
 
   test('a switch row says whether it is on and is described by its hint', () => {

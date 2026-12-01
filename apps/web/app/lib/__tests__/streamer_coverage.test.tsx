@@ -73,11 +73,11 @@ const signedIn = (streamer: boolean, over = {}) =>
 describe('streamer mode', () => {
   test('rail tooltips name no server', () => {
     signedIn(false)
-    expect(render(<ServerRail />)).toContain('title="Secret Hideout (Creator)"')
+    expect(render(<ServerRail />)).toContain('data-tooltip="Secret Hideout (Creator)"')
     signedIn(true)
     const html = render(<ServerRail />)
     expect(html.includes('Secret Hideout')).toBe(false)
-    expect(html).toContain('title="Server (Creator)"')
+    expect(html).toContain('data-tooltip="Server (Creator)"')
   })
 
   test('the previewed server tile names no server', () => {
@@ -88,7 +88,7 @@ describe('streamer mode', () => {
     signedIn(true, { view, servers })
     const html = render(<ServerRail />)
     expect(html.includes('Peeked Place')).toBe(false)
-    expect(html).toContain('title="Previewing a server"')
+    expect(html).toContain('data-tooltip="Previewing a server"')
   })
 
   test('the config string stays covered until shown, in and out of streamer mode', () => {

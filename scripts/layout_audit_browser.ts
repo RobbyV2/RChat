@@ -629,7 +629,7 @@ const SCENES: Record<string, Scene> = {
         !stack ||
         stack.x < row.x ||
         stack.x + stack.width > row.x + row.width ||
-        (await people.getAttribute('title')) !== label
+        (await people.getAttribute('data-tooltip')) !== label
       )
         throw new Error('Folded voice pictures or tooltip outside their category')
       await folded.click()
@@ -760,7 +760,11 @@ const SCENES: Record<string, Scene> = {
   'add-server': async (page, s, f) => {
     await channel(page, s, f)
     await openMenu(page)
-    await page.locator('[title="Add a server"]:visible').first().click()
+    await page
+      .getByRole('button', { name: 'Add a server', exact: true })
+      .filter({ visible: true })
+      .first()
+      .click()
     await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
     await settle(page)
   },

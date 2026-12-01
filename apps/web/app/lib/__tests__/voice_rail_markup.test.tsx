@@ -130,8 +130,8 @@ describe('hosted tiles', () => {
       <FolderEntry folder={F({ open: true })} servers={servers} at={0} />
     )
     expect(badges(html)).toEqual(['2', '1'])
-    expect(html).toContain('title="a, voice active"')
-    expect(html).toContain('title="b, voice active"')
+    expect(html).toContain('data-tooltip="a, voice active"')
+    expect(html).toContain('data-tooltip="b, voice active"')
   })
 
   test('a collapsed folder sums its servers', () => {
@@ -147,7 +147,7 @@ describe('hosted tiles', () => {
       <FolderEntry folder={F({ open: true })} servers={servers} at={0} />
     )
     expect(badges(html)).toEqual(['1'])
-    expect(html).toContain('title="a"')
+    expect(html).toContain('data-tooltip="a"')
   })
 
   test('a server without a current channel list shows no badge', () => {

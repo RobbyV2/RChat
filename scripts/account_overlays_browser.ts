@@ -184,7 +184,7 @@ try {
       })
       await copyLink.click()
       await page.getByRole('alert').filter({ hasText: "Couldn't copy." }).waitFor()
-      assert.equal(await copyLink.getAttribute('title'), 'Copy link')
+      assert.equal(await copyLink.getAttribute('data-tooltip'), 'Copy link')
       await page.evaluate(() => {
         Reflect.deleteProperty(navigator.clipboard, 'writeText')
         Reflect.deleteProperty(document, 'execCommand')
@@ -214,7 +214,7 @@ try {
 
       const owner = page.getByRole('region', { name: 'Owner account rail and overlays' })
       const shown = page.getByRole('region', { name: 'Shown account overlays' })
-      const tile = owner.getByTitle('Garden', { exact: true })
+      const tile = owner.getByRole('button', { name: 'Garden', exact: true })
       if (viewport.width < 500) {
         await hold(tile, owner.locator('[data-lifted]'))
       } else {

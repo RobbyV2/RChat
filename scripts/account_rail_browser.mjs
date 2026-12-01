@@ -100,12 +100,14 @@ async function run({ actors, origins, fillCredentials, signIn }) {
     await api('POST', '/channels/' + channel.id + '/messages', { content: '@alice rail test' })
   })
   await rail
-    .locator('[data-account-section] button[title^="garden"][title*="notification"]')
+    .locator('[data-account-section] button[data-tooltip^="garden"][data-tooltip*="notification"]')
     .first()
     .waitFor()
   assert.equal(
     await rail
-      .locator('[data-account-section] button[title^="garden"][title*="notification"]')
+      .locator(
+        '[data-account-section] button[data-tooltip^="garden"][data-tooltip*="notification"]'
+      )
       .count(),
     1
   )
