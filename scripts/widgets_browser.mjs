@@ -17,6 +17,14 @@ const host = 'http://localhost:' + hostPort
 const deniedHost = 'http://localhost:' + (hostPort + 1)
 const suffix = Date.now().toString(36)
 const password = 'browser-fixture-password'
+
+function keyboardViewport(open) {
+  const viewport = window.visualViewport
+  const height = window.innerHeight - (open ? Math.min(300, window.innerHeight / 2) : 0)
+  Object.defineProperty(viewport, 'height', { configurable: true, value: height / viewport.scale })
+  viewport.dispatchEvent(new Event('resize'))
+}
+
 async function request(method, path, body, token, extra = {}) {
   const res = await fetch(base + '/api/v1' + path, {
     method,
@@ -535,6 +543,17 @@ try {
   const b = await frame(chat)
   const editor = x => x.f.getByRole('textbox', { name: 'Message as a guest' })
   await a.f.getByText('Selected channel history').waitFor()
+  for (const open of [true, false]) {
+    await a.document().evaluate(keyboardViewport, open)
+    const fits = await a.f.getByRole('main', { name: 'Channel widget' }).evaluate(el => {
+      const viewport = window.visualViewport
+      return Math.abs(el.getBoundingClientRect().bottom - viewport.height * viewport.scale) <= 1
+    })
+    assert.ok(
+      fits,
+      'The guest frame must fit the visible viewport as the keyboard opens and closes'
+    )
+  }
   assert.equal(await a.f.getByText('Only in the other channel').count(), 0)
   await a.f.getByText(/only while it is open/).waitFor()
   await editor(a).fill('From the external chat frame')
@@ -1271,14 +1290,7 @@ try {
         await bar.getByRole('combobox', { name: 'Message as a guest' }).focus()
         assert.equal(await phoneNav.isVisible(), false)
       }
-      await screen.evaluate(open => {
-        const viewport = window.visualViewport
-        Object.defineProperty(viewport, 'height', {
-          configurable: true,
-          value: (window.innerHeight - (open ? 300 : 0)) / viewport.scale,
-        })
-        viewport.dispatchEvent(new Event('resize'))
-      }, keyboard)
+      await screen.evaluate(keyboardViewport, keyboard)
       await screen.waitForFunction(
         open => document.documentElement.hasAttribute('data-keyboard') === open,
         keyboard

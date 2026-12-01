@@ -500,7 +500,7 @@ export default function WidgetPage() {
   const room = gated ? null : client?.room
   return (
     <main
-      className="flex h-dvh min-w-0 flex-col overflow-y-auto bg-surface text-on-surface"
+      className="flex h-app min-w-0 flex-col overflow-y-auto bg-surface text-on-surface"
       aria-label="Channel widget"
     >
       {client && <WidgetVoiceKeys client={client} />}

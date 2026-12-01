@@ -754,6 +754,7 @@ body {
    everything else sits below both. */
 :root {
   --titlebar-h: 0px;
+  --app-height: 100dvh;
   --safe-top: calc(env(safe-area-inset-top, 0px) + var(--titlebar-h));
 }
 
@@ -789,11 +790,15 @@ body {
 }
 
 @utility h-app {
-  height: calc(var(--app-height, 100dvh) - var(--safe-top));
+  height: calc(var(--app-height) - var(--safe-top));
 }
 
 @utility min-h-app {
-  min-height: calc(100dvh - var(--safe-top));
+  min-height: calc(var(--app-height) - var(--safe-top));
+}
+
+@utility inset-visible-viewport {
+  inset: 0 0 max(0px, calc(100dvh - var(--app-height)));
 }
 
 @utility top-app {
@@ -913,7 +918,7 @@ body {
 }
 
 @utility top-palette {
-  top: max(4rem, 12vh);
+  top: max(4rem, 12%);
 }
 
 @utility w-palette {
@@ -921,15 +926,15 @@ body {
 }
 
 @utility h-palette {
-  height: min(44rem, 80vh);
+  height: min(44rem, 80%, calc(100% - 4.5rem));
 }
 
 @utility max-h-palette {
-  max-height: min(40rem, 80vh);
+  max-height: min(40rem, 80%, calc(100% - 4.5rem));
 }
 
 @utility max-h-float-sheet {
-  max-height: min(70vh, calc(100% - 2rem));
+  max-height: min(70%, calc(100% - 2rem));
 }
 
 @utility w-dialog-wide {
@@ -964,7 +969,7 @@ body {
 
 /* Incoming and ongoing calls, stacked under the top of the app. */
 .call-stack {
-  max-height: calc(100dvh - var(--safe-top));
+  max-height: calc(var(--app-height) - var(--safe-top));
   gap: var(--space-sm);
   padding-block: var(--space-md) var(--space-lg);
 }
@@ -1182,11 +1187,11 @@ body {
 
 /* A part of the screen's height. */
 @utility h-dvh-* {
-  height: calc(--value(integer) * 1dvh);
+  height: calc(var(--app-height) * --value(integer) / 100);
 }
 
 @utility max-h-dvh-* {
-  max-height: calc(--value(integer) * 1dvh);
+  max-height: calc(var(--app-height) * --value(integer) / 100);
 }
 
 @utility h-titlebar {
@@ -1220,7 +1225,7 @@ body {
 
 /* Sizes that keep a floating panel inside the screen, and scroll behaviours. */
 @utility max-h-screen-inset {
-  max-height: calc(100dvh - 1rem);
+  max-height: calc(var(--app-height) - 1rem);
 }
 
 @utility max-w-screen-inset {
@@ -1238,7 +1243,7 @@ body {
 
 /* A floating card that stays inside the screen. */
 @utility max-h-float {
-  max-height: min(28rem, calc(100dvh - 6rem));
+  max-height: min(28rem, calc(var(--app-height) - 6rem));
 }
 
 @utility max-w-float {

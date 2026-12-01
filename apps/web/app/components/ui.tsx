@@ -1024,7 +1024,7 @@ export function TopDialog({
         e.stopPropagation()
         onKeyDown?.(e)
       }}
-      className={`fixed inset-0 m-auto max-h-dvh-85 max-w-full flex-col overflow-hidden rounded-3xl bg-surface-container-high text-on-surface shadow-elevation-3 open:flex backdrop:bg-scrim/60 ${
+      className={`fixed inset-visible-viewport m-auto max-h-dvh-85 max-w-full flex-col overflow-hidden rounded-3xl bg-surface-container-high text-on-surface shadow-elevation-3 open:flex backdrop:bg-scrim/60 ${
         wide ? 'w-[min(32rem,calc(100%-2rem))]' : 'w-[min(24rem,calc(100%-2rem))]'
       }`}
       {...(backdrop ? beside : {})}
