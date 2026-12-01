@@ -427,7 +427,7 @@ export const signInFieldLook = 'rounded-lg border bg-transparent px-3 py-2 outli
 
 // Someone in a voice channel, under its row in the sidebar.
 export const sideSeatLook =
-  'mr-2 ml-7 flex items-center gap-2 rounded-md px-2 py-1 text-sm text-on-surface-variant -outline-offset-2'
+  'mr-2 ml-7 flex items-center gap-2 rounded-md px-2 py-1 text-sm text-on-surface-variant [&>button]:justify-center [&>button:hover]:bg-surface-container [&>button:hover]:text-on-surface [&>button:active]:bg-surface-container-high pointer-coarse:[&>button]:min-h-11 pointer-coarse:[&>button]:min-w-11'
 
 // The mark of a member muted by a moderator, on their tile.
 export const muteBadgeLook = 'rounded-full bg-mute p-0.5 text-on-mute'

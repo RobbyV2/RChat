@@ -1,3 +1,4 @@
+import { createStore, type StoreApi } from 'zustand/vanilla'
 import { CAN_ALL, canOf, p2pMask } from '../channel_perms'
 import { accountPrompt } from '../features'
 import { guestVoiceOff, voiceSelf } from '../guest_voice'
@@ -86,7 +87,7 @@ export interface StageState {
   roster: (who: string) => SeatAudio | null
 }
 
-export interface Stage {
+interface StageMedia {
   state: Live<StageState>
   user: (who: string) => UserRef
   // The reader's own seat while joined; `quiet`: nobody plays their audio.
@@ -94,6 +95,15 @@ export interface Stage {
   seat: (who: string, quiet: boolean, hidden: boolean) => SeatMedia
   share: (who: string, self: boolean, hidden: boolean) => ShareMedia
   join: () => void
+}
+
+interface SharePreview {
+  who: string
+  capture: string
+}
+
+export interface Stage extends StageMedia {
+  preview: StoreApi<SharePreview | null>
 }
 
 export interface Stages {
@@ -114,13 +124,13 @@ const keep = () => {
   }
 }
 
-const perChannel = (make: (channel: string | null) => Stage): Stages => {
+const perChannel = (make: (channel: string | null) => StageMedia): Stages => {
   const made = new Map<string | null, Stage>()
   return {
     at: channel => {
       let known = made.get(channel)
       if (!known) {
-        known = make(channel)
+        known = { ...make(channel), preview: createStore<SharePreview | null>(() => null) }
         made.set(channel, known)
       }
       return known
@@ -176,7 +186,7 @@ const p2pOwn = (p2p: P2pManager): SeatMedia => ({
   live: null,
 })
 
-const hostedVoice = ({ account, server }: HostedServer, channel: string | null): Stage => {
+const hostedVoice = ({ account, server }: HostedServer, channel: string | null): StageMedia => {
   const { store, rtc } = account
   const id = channel === null ? null : Number(channel)
   const muted = keep()
@@ -263,7 +273,7 @@ const hostedVoice = ({ account, server }: HostedServer, channel: string | null):
   }
 }
 
-const hostedCall = ({ account, dmId }: HostedDm): Stage => {
+const hostedCall = ({ account, dmId }: HostedDm): StageMedia => {
   const { store, rtc, files: p2p } = account
   const callOf = (s: RChatState) => (s.call?.dmId === dmId ? s.call : null)
   const state = (initial: boolean) =>
@@ -365,7 +375,7 @@ const hostedCall = ({ account, dmId }: HostedDm): Stage => {
 
 type PeerState = ReturnType<P2pApp['useP2p']['getState']>
 
-const roomVoice = (place: P2pRoom, channel: string | null): Stage => {
+const roomVoice = (place: P2pRoom, channel: string | null): StageMedia => {
   const { app, account, room } = place
   const { useP2p } = app
   const { store } = account
@@ -444,7 +454,7 @@ const roomVoice = (place: P2pRoom, channel: string | null): Stage => {
   }
 }
 
-const contactCall = (place: P2pDm): Stage => {
+const contactCall = (place: P2pDm): StageMedia => {
   const { app, account, room } = place
   const { useP2p } = app
   const { store } = account

@@ -13,7 +13,7 @@ A call in a DM rings the other person, with or without video. Voice channels and
 
 Use the speaker button on someone's tile to adjust how loud they sound or choose **Mute for me**. Their screen share has its own volume control. Your account remembers both settings on this device.
 
-Choose **Watch camera** or **Watch stream** on a tile to receive that person's video. Watching a screen also plays its shared audio. Choose **Stop watching** on the same tile to keep talking with just the microphones. Each new share starts with its own Watch button.
+Choose **Watch camera** or **Watch stream** on a tile to receive that person's video. Watching a screen also plays its shared audio. Choose **Stop watching** on the same tile to keep talking with just the microphones. Each new share starts with its own Watch button. Select someone's **LIVE** badge in the channel list to open their screen tile. Choose **Watch stream** there to receive the share.
 
 A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by default). The site admin can turn calls through the instance off (`FEATURE_CALLS`), which also ends running calls. P2P calls follow the P2P switch (`FEATURE_P2P`).
 

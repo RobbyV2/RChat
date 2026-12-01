@@ -1,4 +1,5 @@
 'use client'
+import { useStore as useStageStore } from 'zustand'
 import { tooltipText } from '../lib/controls'
 import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
 import { CallPlayback } from './voice_playback'
@@ -386,6 +387,7 @@ export function Tile({
       />
       {watch && !watch.watching && (
         <Button
+          data-watch-source
           variant="tonal"
           icon={Play}
           label={screen ? labelWith`Watch ${name}'s screen` : labelWith`Watch ${name}'s camera`}
@@ -1120,6 +1122,28 @@ function Stage({
     if (next.focus !== null) setFocus(next.focus)
   }, [store, shares])
   const area = useRef<HTMLDivElement>(null)
+  const previewFocus = useRef<string | null>(null)
+  const preview = useStageStore(stage.preview)
+  const previewKey =
+    preview &&
+    tiles.find(t => t.screen && t.user.username === preview.who && t.shareId === preview.capture)
+      ?.key
+  useEffect(() => {
+    if (!preview || stage.preview.getState() !== preview) return
+    if (previewKey) {
+      previewFocus.current = previewKey
+      setFocus(previewKey)
+    }
+    stage.preview.setState(null, true)
+  }, [stage, preview, previewKey])
+  useLayoutEffect(() => {
+    const key = previewFocus.current
+    if (!key || focus !== key) return
+    previewFocus.current = null
+    const tile = area.current?.querySelector<HTMLElement>(`[data-tile="${CSS.escape(key)}"]`)
+    const target = tile?.parentElement?.querySelector<HTMLElement>('[data-watch-source]') ?? tile
+    target?.focus()
+  })
   const refocus = useRef<string | null>(null)
   useEscape(() => {
     refocus.current = focus

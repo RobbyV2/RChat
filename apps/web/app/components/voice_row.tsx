@@ -1,6 +1,7 @@
 'use client'
 
-import { p2pName, type NameValue, notAName } from '../lib/names'
+import { labelWith, p2pName, type NameValue, notAName } from '../lib/names'
+import type { UserRef } from '../lib/types'
 import { personName } from '../lib/names'
 import { Name, useNameLabels } from './name'
 import { channelHint } from './channel_hint'
@@ -14,6 +15,7 @@ import type { ChannelEntry } from '../lib/place/channels'
 import { isUnsupported } from '../lib/place/feature'
 import { useFeature, useLive, usePlace } from '../lib/place/react'
 import { useChannelCan } from '../lib/place/use_rights'
+import { stage as stageFeature } from '../lib/place/stage'
 import { voice as voiceFeature, type Voice, type VoiceSeat } from '../lib/place/voice'
 import { userRefFor } from '../lib/selectors'
 import { useMask } from '../lib/store'
@@ -29,25 +31,32 @@ import { Masked } from './ui'
 import { UserAvatar } from './user_avatar'
 import { LiveBadge } from './voice_grid'
 import { VoiceStatusIcons } from './voice_status'
-import { Inset, Surface } from './layout'
+import { Inset, Row as Inline, Surface } from './layout'
 import { sideSeatLook } from '../lib/controls'
 import { SideRow, Pressable } from './controls'
 
 const seatCls = sideSeatLook
-const opensCls =
-  'cursor-pointer hover:bg-surface-container hover:text-on-surface focus-visible:outline-2 focus-visible:outline-primary active:bg-surface-container-high'
+
+type ShowShare = (seat: VoiceSeat) => void
 
 function SeatBody({
   seat,
   face,
   name,
+  profile,
+  menu,
+  showShare,
 }: {
   seat: VoiceSeat
   face: React.ReactNode
   name: NameValue
+  profile?: { user: UserRef; server: string }
+  menu?: ((x: number, y: number) => void) | null
+  showShare: ShowShare
 }) {
-  return (
-    <>
+  const say = useNameLabels()
+  const person = (
+    <Inline as="span" gap="sm" place="min-w-0 flex-1">
       <span
         data-speaking={seat.speaking || undefined}
         className={`flex shrink-0 rounded-full transition-shadow ${
@@ -63,11 +72,31 @@ function SeatBody({
         withUsername
         look={seat.speaking ? 'min-w-0 flex-1 truncate text-on-surface' : 'min-w-0 flex-1 truncate'}
       />
-      {seat.live && (
-        <LiveBadge
-          size="sm"
-          title={seat.self ? "You're sharing your screen" : 'Sharing their screen'}
-        />
+    </Inline>
+  )
+  return (
+    <div
+      className={seatCls}
+      data-voice-member={seat.face.kind === 'key' ? seat.face.name : undefined}
+    >
+      {profile ? (
+        <ProfileButton {...profile} place="min-w-0 flex-1 self-stretch">
+          {person}
+        </ProfileButton>
+      ) : menu ? (
+        <Pressable
+          {...longPress(menu)}
+          onClick={e => {
+            const bounds = e.currentTarget.getBoundingClientRect()
+            menu(bounds.left + 24, bounds.bottom)
+          }}
+          aria-haspopup="menu"
+          place="min-w-0 flex-1 self-stretch"
+        >
+          {person}
+        </Pressable>
+      ) : (
+        person
       )}
       <VoiceStatusIcons
         status={seat.status}
@@ -76,74 +105,50 @@ function SeatBody({
         variant="row"
         camera={seat.camera}
       />
-    </>
+      {seat.live && (
+        <Pressable
+          label={
+            seat.self
+              ? notAName('Open your screen share')
+              : labelWith`Open screen share from ${say(name)}`
+          }
+          onClick={() => showShare(seat)}
+          place="shrink-0"
+        >
+          <LiveBadge
+            size="sm"
+            title={seat.self ? "You're sharing your screen" : 'Sharing their screen'}
+          />
+        </Pressable>
+      )}
+    </div>
   )
 }
 
-// An account in a voice channel: shown as its server shows it, opening its profile card (a
-// guest opens the menu the server has for guests, where you have one).
 function AccountSeat({
   seat,
   username,
   server,
+  showShare,
 }: {
   seat: VoiceSeat
   username: string
   server: string
+  showShare: ShowShare
 }) {
   const user = useStore(s => userRefFor(s, username))
   const shown = useShown(user, server)
   const menu = useGuestMenu(server, username)
   const guest = isGuestName(username)
-  const body = (
-    <SeatBody seat={seat} face={<UserAvatar person={shown} size={22} />} name={personName(shown)} />
-  )
-  return guest ? (
-    <div {...(menu ? longPress(menu) : {})} className={seatCls}>
-      {body}
-    </div>
-  ) : (
-    <ProfileButton user={user} server={server} place="flex w-full">
-      <span className={`${seatCls} ${opensCls} min-w-0 flex-1`}>{body}</span>
-    </ProfileButton>
-  )
-}
-
-// An identity in a voice channel: the picture and name its room has for it, opening the menu
-// the room has for its members.
-function KeySeat({
-  seat,
-  face,
-  open,
-}: {
-  seat: VoiceSeat
-  face: Extract<VoiceSeat['face'], { kind: 'key' }>
-  open: ((x: number, y: number) => void) | null
-}) {
-  const body = (
+  return (
     <SeatBody
       seat={seat}
-      face={<MemberAvatar members={face.of} ik={face.ik} size={22} />}
-      name={p2pName(face.name, seat.self)}
+      name={personName(shown)}
+      face={<UserAvatar person={shown} size={22} />}
+      profile={guest ? undefined : { user, server }}
+      menu={guest ? menu : null}
+      showShare={showShare}
     />
-  )
-  return open ? (
-    <Pressable
-      data-voice-member={face.name}
-      {...longPress(open)}
-      onClick={e => {
-        const r = e.currentTarget.getBoundingClientRect()
-        open(r.left + 24, r.bottom)
-      }}
-      aria-haspopup="menu"
-      place="flex w-full"
-    >
-      <span className={`${seatCls} ${opensCls} min-w-0 flex-1`}>{body}</span>
-    </Pressable>
-  ) : (
-    <div data-voice-member={face.name} className={seatCls}>
-      {body}
-    </div>
   )
 }
 
@@ -204,6 +209,7 @@ function Row({
   drag?: DragSpec
 }) {
   const place = usePlace()
+  const stages = useFeature(stageFeature)
   const mask = useMask(own)
   const { connected, seats, off, userLimit, capacityBlocked } = useLive(voice.channel(channel.key))
   const can = useChannelCan(
@@ -219,6 +225,21 @@ function Row({
   const description = channel.topic?.trim() || why
   const hint =
     description && header ? header : connected ? 'Open voice channel' : 'Join voice channel'
+  const showShare = (seat: VoiceSeat) => {
+    if (
+      isUnsupported(stages) ||
+      !voice
+        .channel(channel.key)
+        .get()
+        .seats.some(s => s.key === seat.key && s.live)
+    )
+      return
+    const stage = stages.at(channel.key)
+    const capture = stage.share(seat.key, seat.self, false).id
+    if (!stage.state.get().joined || capture === null) return
+    stage.preview.setState({ who: seat.key, capture }, true)
+    voice.enter(channel.key)
+  }
   const count = seats.length
   const occupancy = userLimit
     ? `, ${count} of ${userLimit} connected`
@@ -263,15 +284,18 @@ function Row({
           <AccountSeat
             key={seat.key}
             seat={seat}
+            showShare={showShare}
             username={seat.face.username}
             server={seat.face.server}
           />
         ) : (
-          <KeySeat
+          <SeatBody
             key={seat.key}
             seat={seat}
-            face={seat.face}
-            open={voice.seatMenu ? (x, y) => voice.seatMenu?.(channel.key, seat.key, x, y) : null}
+            name={p2pName(seat.face.name, seat.self)}
+            face={<MemberAvatar members={seat.face.of} ik={seat.face.ik} size={22} />}
+            showShare={showShare}
+            menu={voice.seatMenu ? (x, y) => voice.seatMenu?.(channel.key, seat.key, x, y) : null}
           />
         )
       )}
