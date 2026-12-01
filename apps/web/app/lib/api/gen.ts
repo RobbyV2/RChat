@@ -764,6 +764,7 @@ export interface FeatureChoice {
 
 export interface Features {
   backup_phrase: boolean
+  forward_attachment_choice?: boolean
   guests: boolean
   identity_assertions: boolean
   lookups: boolean
@@ -2257,6 +2258,7 @@ export interface SendReq {
   content: string
   embeds?: RichEmbed[]
   forward_of?: number | null
+  include_attachments?: boolean | null
   media_alt?: string | null
   media_id?: string | null
   media_spoiler?: boolean | null
@@ -3877,7 +3879,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ExpiryMode: ref((): Schema<ExpiryMode> => choice('default', 'custom', 'never') as Schema<ExpiryMode>),
   Extended: ref((): Schema<Extended> => obj({ bytes: int(), files: int(), left_bytes: int(), left_files: int() }) as Schema<Extended>),
   FeatureChoice: ref((): Schema<FeatureChoice> => obj({ key: str(), on: bool }) as Schema<FeatureChoice>),
-  Features: ref((): Schema<Features> => obj({ backup_phrase: bool, guests: bool, identity_assertions: bool, lookups: bool, p2p_attachments: bool, p2p_backup: bool, previews: bool, report_forms: bool, reports: bool, uploads: bool }) as Schema<Features>),
+  Features: ref((): Schema<Features> => obj({ backup_phrase: bool, forward_attachment_choice: opt(bool), guests: bool, identity_assertions: bool, lookups: bool, p2p_attachments: bool, p2p_backup: bool, previews: bool, report_forms: bool, reports: bool, uploads: bool }) as Schema<Features>),
   FeaturesPatch: ref((): Schema<FeaturesPatch> => obj({ features: record(bool) }) as Schema<FeaturesPatch>),
   Feed: ref((): Schema<Feed> => obj({ announcements: arr(ref(() => decode.Announcement)), next_change: orNull(int()), server_time: int() }) as Schema<Feed>),
   Field: ref((): Schema<Field> => obj({ help: opt(nullable(str())), id: str(), kind: ref(() => decode.FieldKind), label: str(), max: opt(nullable(int())), min: opt(nullable(int())), options: opt(arr(ref(() => decode.Choice))), placeholder: opt(nullable(str())), reason: opt(bool), required: opt(bool), template: opt(nullable(str())) }) as Schema<Field>),
@@ -4102,7 +4104,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),
-  SendReq: ref((): Schema<SendReq> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))), forward_of: opt(nullable(int())), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
+  SendReq: ref((): Schema<SendReq> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
   Separator: ref((): Schema<Separator> => obj({ after: int(), category_id: orNull(int()), id: int(), label: str(), style: ref(() => decode.SeparatorStyle) }) as Schema<Separator>),
   SeparatorPatch: ref((): Schema<SeparatorPatch> => obj({ label: opt(nullable(str())), style: opt(nullable(ref(() => decode.SeparatorStyle))) }) as Schema<SeparatorPatch>),
   SeparatorPlace: ref((): Schema<SeparatorPlace> => obj({ after: int(), category_id: opt(nullable(int())), id: int() }) as Schema<SeparatorPlace>),

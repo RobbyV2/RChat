@@ -126,7 +126,9 @@ export const peerChat = identityActions(identity => {
     acct = identity().owner
   ) => {
     const clip = clipForP2p(p, m, author, draftKey, acct)
-    if (clip) acct.store.getState().copyForwardClip(clip)
+    if (!clip) return
+    acct.store.getState().copyForwardClip(clip)
+    return acct.store.getState().forwardClip === clip ? clip : undefined
   }
 
   // Forwards straight into a P2P conversation with a contact. `author`: the sender's own profile
@@ -346,7 +348,16 @@ export const peerChat = identityActions(identity => {
         if (!t) return
         const author = t.chat.ownName(t.p.sender)
         if (to === COPY) copyForP2p(t.p, t.m, author, t.chat.draftKey, ctx.acct)
-        else void forwardTo(to, t.p, author, ctx.acct, t.chat.draftKey)
+        else if ((t.p.fwd?.att ?? t.p.att).length) {
+          const clip = copyForP2p(t.p, t.m, author, t.chat.draftKey, ctx.acct)
+          if (!clip) return
+          identity().p2p.openHome()
+          void identity().p2pDm.openDm(
+            to,
+            'home',
+            () => ctx.acct.store.getState().forwardClip === clip
+          )
+        } else void forwardTo(to, t.p, author, ctx.acct, t.chat.draftKey)
       },
     },
     {

@@ -138,6 +138,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
             lookups: true,
             reports: true,
             report_forms: true,
+            forward_attachment_choice: true,
         },
         state.sso.auth_info(password_login, registration),
         &state.limits,
@@ -1788,6 +1789,7 @@ mod tests {
             lookups: true,
             reports: true,
             report_forms: true,
+            forward_attachment_choice: true,
         };
         let advertised = |config: InstanceConfig, origin: &'static str| {
             let (db, limits) = (state.db.clone(), state.limits.clone());
@@ -1857,6 +1859,7 @@ mod tests {
             lookups: true,
             reports: true,
             report_forms: true,
+            forward_attachment_choice: true,
         };
         let instance = Instance::load(&state.db, &InstanceConfig::default())
             .await
@@ -2016,6 +2019,7 @@ mod tests {
                 lookups: true,
                 reports: true,
                 report_forms: true,
+                forward_attachment_choice: true,
             },
             state.sso.auth_info(true, Default::default()),
             &state.limits,

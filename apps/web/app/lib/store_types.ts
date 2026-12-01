@@ -681,6 +681,7 @@ export interface RChatState {
   alertFrom: (alert: AlertInput) => void
   clearForward: () => void
   setForwardShowSource: (key: string, on: boolean) => void
+  setForwardAttachments: (include: boolean) => void
   openPins: () => void
   closePins: () => void
   openThreads: () => void

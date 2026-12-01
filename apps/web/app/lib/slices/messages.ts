@@ -1,3 +1,4 @@
+import { FORWARD_FILES_UNSUPPORTED, FORWARD_NO_TEXT } from '../forward'
 import { client } from '../client/client'
 import { altError, altText, altToSend, describable } from '../alt_text'
 import type { AccountSession } from '../client/session'
@@ -187,7 +188,7 @@ export interface MessagesDeps {
   persistGuestServers: (list: string[]) => void
   pinSelf: () => void
   readsHub: { more: () => boolean }
-  saveForward: (clip: ComposerClip | null) => void
+  saveForward: (clip: ComposerClip | null, source?: RChatState['forwardShowSource']) => void
   saveLayout: (next: Layout) => void
   selfDmId: () => number | undefined
   toast: (text: string, name?: string) => void
@@ -1710,6 +1711,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     | 'copyForward'
     | 'clearForward'
     | 'setForwardShowSource'
+    | 'setForwardAttachments'
     | 'copyForwardClip'
     | 'copyPlaceClip'
     | 'forwardLinkPath'
@@ -1969,6 +1971,17 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     setForwardShowSource: (key, on) =>
       set(s => (activeForward(s.forwardClip) ? { forwardShowSource: { key, on } } : {})),
 
+    setForwardAttachments: include => {
+      const { forwardClip, forwardShowSource } = get()
+      const clip = activeForward(forwardClip)
+      if (clip?.has_media) {
+        saveForward(
+          { ...clip, include_attachments: include ? undefined : false },
+          forwardShowSource
+        )
+      }
+    },
+
     copyForwardClip: clip => {
       const { me, guest } = get()
       if (!me || guest || !clipAllowed(get(), clip, acct)) return
@@ -2034,7 +2047,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         !clip ||
         !clipAllowed(get(), clip, acct) ||
         !draftSwitches(get(), key).part('forwarding') ||
-        (textOnlyDestination(get(), key) && !clip.p2p && (clip.has_media || clip.has_poll)) ||
+        (textOnlyDestination(get(), key) &&
+          !clip.p2p &&
+          ((clip.has_media && clip.include_attachments !== false) || clip.has_poll)) ||
         (!clip.p2p && clip.has_poll && draftSwitches(get(), key).part('polls') === null) ||
         forwardPending(get().outbox[key], clip.id) ||
         slowBlocked(key)
@@ -2044,11 +2059,21 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       // of the text (the forward bar asked first).
       if (clip.p2p) {
         const body = clip.body ?? clip.snippet
+        if (!body.trim()) {
+          toast(FORWARD_NO_TEXT)
+          return
+        }
         const view = get().view
         if (key[0] === 't') get().sendThreadMessage(body)
         else if (view && viewKey(view) === key) queueMessage(view, me, body, null, null, null)
         else return
         saveForward(null)
+        return
+      }
+      const omitting = clip.include_attachments === false
+      const supported = () => get().instance?.features?.forward_attachment_choice === true
+      if (omitting && !supported()) {
+        toast(FORWARD_FILES_UNSUPPORTED)
         return
       }
       const id = Number(key.slice(1))
@@ -2076,6 +2101,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const tempId = nextTempId()
       const opts = {
         forward_of: clip.id,
+        ...(omitting ? { include_attachments: false } : {}),
         ...(showSource === undefined ? {} : { show_source: showSource }),
       }
       enqueue({
@@ -2115,12 +2141,14 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           poll: null,
           webhook: null,
         },
-        send: () =>
-          kind === 'c'
+        send: () => {
+          if (omitting && !supported()) return Promise.reject(new Error(FORWARD_FILES_UNSUPPORTED))
+          return kind === 'c'
             ? api.sendChannelMessage(id, '', opts)
             : kind === 'd'
               ? api.sendDmMessage(id, '', opts)
-              : api.sendThreadMessage(id, '', opts),
+              : api.sendThreadMessage(id, '', opts)
+        },
       })
       void sentAs(tempId).then(sent => {
         if (!sent) return

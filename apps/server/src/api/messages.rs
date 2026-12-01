@@ -126,6 +126,10 @@ pub struct SendReq {
     /// one. Ignored without `forward_of`.
     #[serde(default)]
     pub(crate) show_source: Option<bool>,
+    /// With `forward_of`, include the original attachment and its description. Defaults to
+    /// true. False copies neither the file nor its name, including on a forward of a copy.
+    #[serde(default)]
+    pub(crate) include_attachments: Option<bool>,
     /// Optional poll: the message becomes a `poll` message whose text is the question
     /// (`content` is ignored). It cannot have an attachment. Ignored with `forward_of`.
     #[serde(default)]
@@ -151,6 +155,7 @@ impl SendReq {
             p2p: None,
             forward_of: None,
             show_source: None,
+            include_attachments: None,
             poll: None,
             embeds: Vec::new(),
         }
@@ -1475,6 +1480,7 @@ pub(crate) async fn insert_message(
         mention_reply: _,
         forward_of: _,
         show_source: _,
+        include_attachments: _,
         poll,
         embeds: _,
     } = req;
@@ -1739,6 +1745,14 @@ pub(crate) async fn shown_source(
 }
 
 impl Forwarded {
+    fn omit_attachments(self) -> Self {
+        Self {
+            media: None,
+            dropped: None,
+            ..self
+        }
+    }
+
     /// The copy for a place that takes no file from its sender: the file is left out by name.
     fn without_file(self) -> Forwarded {
         let dropped = match &self.media {
@@ -1906,10 +1920,11 @@ async fn forwarded(
         (Some(_), 0, MediaKind::P2p) => (None, Some(filename)),
         (_, _, _) => (None, left_behind),
     };
-    if content.trim().is_empty() && media.is_none() && dropped.is_none() {
+    let forwarded_at: Option<i64> = row.try_get(14)?;
+    if content.trim().is_empty() && media.is_none() && dropped.is_none() && forwarded_at.is_none() {
         return Err(cannot_forward());
     }
-    let (author, created_at) = match row.try_get::<Option<i64>, _>(14)? {
+    let (author, created_at) = match forwarded_at {
         Some(created_at) => (row.try_get::<Option<String>, _>(13)?, created_at),
         None => (Some(row.try_get::<String, _>(11)?), row.try_get(12)?),
     };
@@ -2197,6 +2212,11 @@ async fn deliver(
                 settings,
             )
             .await?;
+            let fwd = if req.include_attachments == Some(false) {
+                fwd.omit_attachments()
+            } else {
+                fwd
+            };
             if fwd.media.is_some() {
                 switches.on::<fs::Attachments>()?;
             }
@@ -5715,6 +5735,7 @@ mod tests {
                 mention_reply: true,
                 forward_of: None,
                 show_source: None,
+                include_attachments: None,
                 poll: None,
                 embeds: Vec::new(),
             }),
@@ -5764,6 +5785,7 @@ mod tests {
                 mention_reply: true,
                 forward_of: None,
                 show_source: None,
+                include_attachments: None,
                 poll: None,
                 embeds: Vec::new(),
             }),
@@ -5829,6 +5851,7 @@ mod tests {
                 mention_reply: true,
                 forward_of: None,
                 show_source: None,
+                include_attachments: None,
                 poll: None,
                 embeds: Vec::new(),
             }),
@@ -5947,6 +5970,7 @@ mod tests {
             mention_reply: true,
             forward_of: None,
             show_source: None,
+            include_attachments: None,
             poll: None,
             embeds: Vec::new(),
         }
@@ -6275,6 +6299,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn forwarded_copies_can_omit_an_attachment_and_its_metadata() {
+        let (state, path) = temp_state("forward_omit_file").await;
+        let db = &state.db;
+        let channel = general_id(db).await;
+        add_member(db, "rchat", "alice", 0, 0, now()).await;
+        let file = "cd".repeat(16);
+        add_media(db, &file, Some("alice")).await;
+        let source = send_with(&state, channel, "alice", String::new(), Some(&file))
+            .await
+            .expect("file-only message")
+            .0;
+        let mut req = SendReq::text(String::new(), None);
+        req.forward_of = Some(source.id);
+        req.show_source = Some(false);
+        req.include_attachments = Some(false);
+        let copy = send_req(&state, channel, req)
+            .await
+            .expect("forward without file");
+        assert!(copy.media.is_none() && copy.embeds.is_empty());
+        let receipt = copy.forward.as_ref().expect("source receipt");
+        assert_eq!(receipt.source_id, source.id);
+        assert!(receipt.dropped.is_none());
+        let stored = serde_json::to_string(&copy).expect("wire response");
+        assert!(!stored.contains("a.txt") && !stored.contains(&file));
+        let again = forward(&state, (Some(channel), None, None), "alice", copy.id)
+            .await
+            .expect("forward a file-free receipt");
+        assert!(again.media.is_none());
+        assert!(again.forward.expect("copy receipt").dropped.is_none());
+        assert_eq!(
+            crate::api::media::references(db, &file)
+                .await
+                .expect("file refs"),
+            1
+        );
+        set_switch(db, "asset_uploads", false).await;
+        let named = forward(&state, (Some(channel), None, None), "alice", source.id)
+            .await
+            .expect("existing file-unavailable receipt");
+        assert!(named.forward.as_ref().expect("receipt").dropped.is_some());
+        let mut req = SendReq::text(String::new(), None);
+        req.forward_of = Some(named.id);
+        req.include_attachments = Some(false);
+        let unnamed = send_req(&state, channel, req)
+            .await
+            .expect("omit unavailable file name");
+        assert!(unnamed.forward.expect("receipt").dropped.is_none());
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn forwards_drop_server_files_while_uploads_are_off() {
         let (state, path) = temp_state("fwd_uploads_off").await;
         let db = &state.db;
@@ -6344,6 +6419,7 @@ mod tests {
                     mention_reply: true,
                     forward_of: None,
                     show_source: None,
+                    include_attachments: None,
                     poll: None,
                     embeds: Vec::new(),
                 }),
@@ -6374,6 +6450,7 @@ mod tests {
                     mention_reply: true,
                     forward_of: None,
                     show_source: None,
+                    include_attachments: None,
                     poll: None,
                     embeds: Vec::new(),
                 }),
@@ -10604,6 +10681,7 @@ mod tests {
                         mention_reply: true,
                         forward_of: None,
                         show_source: None,
+                        include_attachments: None,
                         poll: None,
                         embeds: Vec::new(),
                     }),
@@ -10667,6 +10745,7 @@ mod tests {
             mention_reply,
             forward_of: None,
             show_source: None,
+            include_attachments: None,
             poll: None,
             embeds: Vec::new(),
         };
@@ -13540,6 +13619,7 @@ mod tests {
             mention_reply: true,
             forward_of: Some(source),
             show_source,
+            include_attachments: None,
             poll: None,
             embeds: Vec::new(),
         };
@@ -15056,6 +15136,7 @@ mod tests {
             mention_reply: false,
             forward_of: None,
             show_source: None,
+            include_attachments: None,
             poll: None,
             embeds: Vec::new(),
         };

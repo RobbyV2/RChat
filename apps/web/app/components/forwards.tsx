@@ -28,6 +28,7 @@ import {
   Forward,
   Hash,
   Image as ImageIcon,
+  Paperclip,
   Lock,
   MapPin,
   SendHorizontal,
@@ -37,7 +38,13 @@ import { insertCopiedPlace } from '../lib/insert_place'
 import { clipAllowed, clipSourceNames, sourceAccess } from '../lib/forward_viewing'
 import { useForwardAccess, useLocated } from '../lib/forward_access'
 import { locateFailed, locateOnce, locatedNow } from '../lib/forward_locate'
-import { forwardPending, forwardSourceDefault, shownSource } from '../lib/forward'
+import {
+  FORWARD_FILES_UNSUPPORTED,
+  FORWARD_NO_TEXT,
+  forwardPending,
+  forwardSourceDefault,
+  shownSource,
+} from '../lib/forward'
 import {
   PENDING,
   carriedOf,
@@ -146,6 +153,7 @@ function useReadableForward(clip: ForwardClip | null) {
 export const useForwardClip = () => useReadableForward(useStore(s => activeForward(s.forwardClip)))
 
 const SHOW_SOURCE = "Show where it's from"
+const INCLUDE_ATTACHMENTS = 'Include attachments'
 
 // Whether the sender owns the clip's source server: its names are their own text.
 const useOwnSource = (account: AccountSession, source?: ForwardSource) => {
@@ -231,10 +239,20 @@ export function ForwardBar({
   const compose = useCompose(list)
   const to = useLive(compose.forwardTo)
   const draftKey = to?.key ?? ''
-  const onInstance = to?.destination.kind !== 'p2p'
-  // A copy from a device to the instance carries no files or poll: text fits anywhere.
+  const onInstance = to?.destination.kind === 'instance'
+  const sameTransport = !!to && (to.destination.kind === 'p2p') === (clip?.p2p === true)
+  const includeFiles = sameTransport && clip?.include_attachments !== false
+  const supportsExclusion = useStore(s => s.instance?.features?.forward_attachment_choice === true)
+  const setAttachments = useStore(s => s.setForwardAttachments)
+  const fileProblem =
+    clip?.include_attachments === false && onInstance && !clip.p2p && !supportsExclusion
+      ? FORWARD_FILES_UNSUPPORTED
+      : onInstance && clip?.p2p && !(clip.body ?? clip.snippet).trim()
+        ? FORWARD_NO_TEXT
+        : null
   const blocked =
-    !!to?.textOnly && !(onInstance && clip?.p2p) && (clip?.has_media || clip?.has_poll)
+    !!to?.textOnly &&
+    ((clip?.has_media && includeFiles) || (clip?.has_poll && !(onInstance && clip.p2p)))
   const pollBlocked = useStore(s =>
     to && onInstance && !clip?.p2p && clip?.has_poll ? pollStop(draftSwitches(s, draftKey)) : null
   )
@@ -304,6 +322,20 @@ export function ForwardBar({
               <span className="@max-sm:hidden">{SHOW_SOURCE}</span>
             </Chip>
           )}
+          {clip.has_media && to && (
+            <Chip
+              title={INCLUDE_ATTACHMENTS}
+              label={INCLUDE_ATTACHMENTS}
+              as="switch"
+              on={includeFiles}
+              icon={Paperclip}
+              disabled={!sameTransport}
+              onClick={() => setAttachments(!includeFiles)}
+              place="shrink-0"
+            >
+              <span className="@max-sm:hidden">{INCLUDE_ATTACHMENTS}</span>
+            </Chip>
+          )}
           {insert && (
             <Button variant="text" onClick={() => void insertLink()}>
               Insert link
@@ -314,17 +346,21 @@ export function ForwardBar({
               variant="filled"
               icon={SendHorizontal}
               title={
-                blocked
-                  ? 'This channel only accepts text'
-                  : pollBlocked
-                    ? notAName(pollBlocked)
-                    : waiting
-                      ? "Checking where it's from"
-                      : remaining > 0
-                        ? notAName(`Slow mode: ${clock(remaining)}`)
-                        : 'Forward here'
+                fileProblem
+                  ? notAName(fileProblem)
+                  : blocked
+                    ? 'This channel only accepts text'
+                    : pollBlocked
+                      ? notAName(pollBlocked)
+                      : waiting
+                        ? "Checking where it's from"
+                        : remaining > 0
+                          ? notAName(`Slow mode: ${clock(remaining)}`)
+                          : 'Forward here'
               }
-              disabled={busy || blocked || pollBlocked !== null || waiting || remaining > 0}
+              disabled={
+                busy || !!fileProblem || blocked || pollBlocked !== null || waiting || remaining > 0
+              }
               onClick={send}
               place="shrink-0"
             >
@@ -357,9 +393,18 @@ export function ForwardBar({
               own={own}
             />
           </span>
-          {clip.has_media && <ImageIcon size={12} className="shrink-0" aria-label="Attachment" />}
+          {clip.has_media && includeFiles && (
+            <ImageIcon size={12} className="shrink-0" aria-label="Attachment" />
+          )}
         </Row>
       </Row>
+      {fileProblem ? (
+        <span role="status" className="block text-xs">
+          {fileProblem}
+        </span>
+      ) : clip.has_media && to && !sameTransport ? (
+        <span className="block text-xs">Files stay in the original conversation.</span>
+      ) : null}
       {show !== null && (
         <span data-forward-source className="block truncate text-xs">
           {waiting ? (

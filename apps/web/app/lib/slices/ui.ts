@@ -318,10 +318,13 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     )
   }
 
-  const saveForward = (clip: ComposerClip | null) => {
+  const saveForward = (
+    clip: ComposerClip | null,
+    source: RChatState['forwardShowSource'] = null
+  ) => {
     const username = get().me?.username
     if (!username && !get().guest) return
-    set({ forwardClip: clip, forwardShowSource: null })
+    set({ forwardClip: clip, forwardShowSource: source })
     if (username) forwardSetting.write(home, clip, username)
   }
 

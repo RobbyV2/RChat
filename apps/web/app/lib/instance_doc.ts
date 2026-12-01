@@ -2,6 +2,7 @@
 import type { AuthInfo } from './api/gen'
 
 export interface InstanceFeatures {
+  forward_attachment_choice?: boolean
   guests: boolean
   uploads: boolean
   // A server that doesn't send it has P2P attachments on.

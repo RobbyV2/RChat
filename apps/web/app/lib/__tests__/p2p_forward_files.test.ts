@@ -147,3 +147,25 @@ test('a destination that turns off files before Send cannot gain a forwarded att
   expect(sent).toEqual([])
   expect(notices).toEqual(["You can't send files here."])
 })
+
+test('excluding files sends a receipt without asking the identity for any file descriptors', async () => {
+  const { app, account, restored, forward, sent } = setup()
+  const two = [
+    file,
+    { ...file, name: 'secret-photo.jpg', alt: 'private description', thumb: 'private-preview' },
+  ]
+  let reads = 0
+  app.messageAtLink = async () => {
+    reads++
+    return { ...original, att: two }
+  }
+  account.store.setState({ forwardClip: { ...restored, body: '', snippet: '' } })
+  account.store.getState().setForwardAttachments(false)
+  expect(await forward(false)).toBe(true)
+  expect(reads).toBe(0)
+  expect(sent).toEqual([{ name: note.name, body: '', ts: note.ts, ev: event, src: { dm: true } }])
+  account.store.setState({ forwardClip: restored })
+  expect(await forward(false)).toBe(true)
+  expect(reads).toBe(1)
+  expect(sent[1].att).toEqual(two)
+})

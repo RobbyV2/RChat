@@ -1,9 +1,16 @@
 import { flush } from './helpers/test_clock'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { previewServer, useStore } from '../store'
-import { activeForward, clipOf, forwardKey } from '../forward'
+import {
+  activeForward,
+  clipOf,
+  forwardKey,
+  forwardValue,
+  parseForward,
+  FORWARD_FILES_UNSUPPORTED,
+} from '../forward'
 import type { Message } from '../types'
-import { me, memoryStorage, msg, serverAnswer, until, user } from './fixtures'
+import { me, media, memoryStorage, msg, serverAnswer, until, user } from './fixtures'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -134,6 +141,43 @@ afterEach(() => {
 })
 
 describe('sending a forward', () => {
+  test('the attachment choice survives reload, stays independent of the source, and fails closed on older sites', async () => {
+    const before = st().instance
+    try {
+      useStore.setState({ instance: null })
+      st().copyForward({ ...source, media: media() })
+      st().setForwardShowSource('c77', true)
+      st().setForwardAttachments(false)
+      expect(st().forwardShowSource).toEqual({ key: 'c77', on: true })
+      const savedClip = forwardValue(st().forwardClip)
+      expect(JSON.parse(savedClip!).v).toBe(3)
+      expect(parseForward(savedClip)?.include_attachments).toBe(false)
+      useStore.setState({ forwardClip: null })
+      st().reloadForward()
+      expect(activeForward(st().forwardClip)?.include_attachments).toBe(false)
+      st().sendForward('c77', true)
+      await tick()
+      expect(posts).toEqual([])
+      expect(st().toast?.text).toBe(FORWARD_FILES_UNSUPPORTED)
+      useStore.setState({
+        instance: {
+          ...before,
+          features: { ...before?.features, forward_attachment_choice: true },
+        } as NonNullable<typeof before>,
+      })
+      st().sendForward('c77', false)
+      await tick()
+      expect(posts.map(p => p.body)).toEqual([
+        { content: '', forward_of: 40, include_attachments: false, show_source: false },
+      ])
+      st().copyForward({ ...source, media: media() })
+      expect(activeForward(st().forwardClip)?.include_attachments).toBeUndefined()
+      expect(JSON.parse(forwardValue(st().forwardClip)!).v).toBe(1)
+    } finally {
+      useStore.setState({ instance: before })
+    }
+  })
+
   test('a copied forward rechecks the source and destination before sending', async () => {
     const server = st().servers.s
     const original = server.channels[0]
@@ -253,6 +297,21 @@ describe('the shared message and link clipboard', () => {
     expect(await st().forwardLinkPath(copy)).toBeNull()
     st().clearForward()
     expect(memoryStorage.getItem(forwardKey('bob'))).toBeNull()
+  })
+
+  test('a saved link keeps its attachment exclusion when it becomes a forward', () => {
+    const clip = {
+      ...clipOf({ ...source, media: media() }),
+      path,
+      include_attachments: false as const,
+    }
+    st().copyPlaceClip(path, clip)
+    const stored = memoryStorage.getItem(forwardKey('bob'))
+    expect(JSON.parse(stored!).v).toBe(3)
+    useStore.setState({ forwardClip: null })
+    st().reloadForward()
+    st().forwardCopiedLink()
+    expect(activeForward(st().forwardClip)?.include_attachments).toBe(false)
   })
 
   test('an older stored forward resolves its original thread address through the viewer', async () => {

@@ -644,6 +644,7 @@ export interface SendOpts {
   mention_reply?: boolean
   forward_of?: number
   show_source?: boolean
+  include_attachments?: boolean
   poll?: PollReq
   embeds?: RichEmbed[]
 }

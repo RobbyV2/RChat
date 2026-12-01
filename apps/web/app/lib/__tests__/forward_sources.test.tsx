@@ -18,7 +18,7 @@ import { home } from './home_instance'
 import { resetSessionCaches, useStore } from '../store'
 import type { ForwardRef, Message, MessageLocation } from '../types'
 import { channelTarget, markPersonally, requestViewing } from '../viewing'
-import { me, memoryStorage, msg, serverDetail, user } from './fixtures'
+import { me, media, memoryStorage, msg, serverDetail, user } from './fixtures'
 import { searchResults } from './helpers/loads'
 import { writeJson } from '../api/masks'
 import { answerPrompt } from './helpers/viewing'
@@ -378,6 +378,30 @@ test('the forward bar offers "Show where it\'s from" and says what the server wi
   expect(fromDm).toContain('data-forward-bar')
   expect(fromDm).not.toContain('role="switch"')
   expect(fromDm).not.toContain('data-forward-source')
+})
+
+test('the forward bar shows the file choice for attachments and explains an unsupported exclusion', () => {
+  signedIn()
+  const clip = clipOf(msg(82, { channel_id: null, dm_id: 3, media: media() }))
+  setBoth({
+    instance: null,
+    view: { kind: 'channel', server: 'club', channelId: 1 },
+    forwardClip: clip,
+  })
+  const bar = () => renderToStaticMarkup(<ForwardBar list="main" remaining={0} />)
+  const included = bar()
+  expect(included).toContain('aria-label="Include attachments"')
+  expect(included).toContain('aria-checked="true"')
+  setBoth({ forwardClip: { ...clip, include_attachments: false } })
+  const excluded = bar()
+  expect(excluded).toContain('aria-checked="false"')
+  expect(excluded).toContain(
+    'title="This site needs an update to forward without attachments." disabled=""'
+  )
+  setBoth({ forwardClip: { ...clip, p2p: true, body: '', snippet: '' } })
+  const cross = bar()
+  expect(cross).toContain('This message has no text to copy here.')
+  expect(cross).toContain('aria-checked="false"')
 })
 
 test('a forward into P2P names its original and, when shown, what the sender may name', async () => {

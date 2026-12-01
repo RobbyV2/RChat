@@ -970,6 +970,7 @@ mod tests {
             mention_reply: false,
             forward_of: None,
             show_source: None,
+            include_attachments: None,
             poll: None,
             embeds: Vec::new(),
         })

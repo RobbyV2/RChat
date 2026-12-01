@@ -23,6 +23,8 @@ export interface ForwardClip {
   author: UserRef | null
   snippet: string
   has_media: boolean
+  // An explicit choice for this copy, retained when reopening the composer.
+  include_attachments?: false
   has_poll?: true
   created_at: number
   // The whole text, for forwards into P2P conversations (which copy it).
@@ -132,6 +134,8 @@ function readForward(clip: unknown): ForwardClip | null {
     (p2p !== undefined && p2p !== true)
   )
     return null
+  const files = (clip as Record<string, unknown>).include_attachments
+  if (files !== undefined && typeof files !== 'boolean') return null
   const path = clipPath((clip as Record<string, unknown>).path)
   return {
     source,
@@ -156,6 +160,7 @@ function readForward(clip: unknown): ForwardClip | null {
           },
     snippet: [...snippet].slice(0, 200).join(''),
     has_media,
+    ...(files === false ? { include_attachments: false as const } : {}),
     ...((clip as Record<string, unknown>).has_poll === true ? { has_poll: true as const } : {}),
     created_at,
   }
@@ -164,8 +169,15 @@ function readForward(clip: unknown): ForwardClip | null {
 export function parseComposerClip(raw: string | null): ComposerClip | null {
   const data = jsonOr(raw, jsonObject, null)
   if (data?.v === 1) return readForward(data.clip)
-  if (data?.v !== 2) return null
+  if (data?.v !== 2 && data?.v !== 3) return null
   const value = data.clip
+  if (
+    data.v === 3 &&
+    !(value && typeof value === 'object' && 'kind' in value && value.kind === 'link')
+  ) {
+    const clip = readForward(value)
+    return clip?.include_attachments === false ? clip : null
+  }
   if (
     !value ||
     typeof value !== 'object' ||
@@ -183,6 +195,7 @@ export function parseComposerClip(raw: string | null): ComposerClip | null {
   )
     return null
   const message = 'message' in value ? readForward(value.message) : null
+  if (data.v === 3 && (message?.include_attachments !== false || message.path !== path)) return null
   return {
     kind: 'link',
     path,
@@ -194,7 +207,15 @@ export function parseComposerClip(raw: string | null): ComposerClip | null {
 export const parseForward = (raw: string | null) => activeForward(parseComposerClip(raw))
 
 export const forwardValue = (clip: ComposerClip | null) =>
-  clip ? JSON.stringify({ v: clip.kind === 'link' ? 2 : 1, clip }) : null
+  clip
+    ? JSON.stringify({
+        v: clipMessage(clip)?.include_attachments === false ? 3 : clip.kind === 'link' ? 2 : 1,
+        clip,
+      })
+    : null
+
+export const FORWARD_FILES_UNSUPPORTED = 'This site needs an update to forward without attachments.'
+export const FORWARD_NO_TEXT = 'This message has no text to copy here.'
 
 export const forwardSetting = defineSetting<ComposerClip | null, [string]>({
   scope: 'account',

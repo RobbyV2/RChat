@@ -1474,7 +1474,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const clip = activeForward(s.forwardClip)
         if (key === null || !clip || !clipAllowed(s, clip, place.account)) return false
         let attachments
-        if (clip.p2p && clip.has_media) {
+        if (clip.p2p && clip.has_media && clip.include_attachments !== false) {
           const found = await peerClipFiles(place.account, clip)
           const now = store.getState()
           if (

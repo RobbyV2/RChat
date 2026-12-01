@@ -33217,6 +33217,10 @@
             "type": "boolean",
             "description": "Backup phrases (`/api/v1/me/recovery` and `POST /api/v1/auth/recovery`) are supported.\nWhether new phrases can be set is the `backup_phrase` switch of `GET /api/v1/settings`."
           },
+          "forward_attachment_choice": {
+            "type": "boolean",
+            "description": "Message forwards support omitting attachments and their metadata."
+          },
           "guests": {
             "type": "boolean",
             "description": "Guest access (reading servers without an account) is on."
@@ -40147,6 +40151,13 @@
             "format": "int64",
             "description": "Optional id of a message to forward here. The server makes the new message as a copy: its\ntext, its server-hosted attachment (unless removed, expired, uploads are off, or 50\nmessages already carry that file; P2P attachments are not forwarded) and its link\npreviews. `forward` names the original author and time. `content`, the attachment fields\nand `reply_to` are then ignored. It must be a `user` message you can read. Unknown and\nunreadable sources both give `400 Cannot forward that message`. Forwarding must be\nenabled at both the source and the destination. Forwards never ping anyone.",
             "example": 42
+          },
+          "include_attachments": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "With `forward_of`, include the original attachment and its description. Defaults to\ntrue. False copies neither the file nor its name, including on a forward of a copy."
           },
           "media_alt": {
             "type": [

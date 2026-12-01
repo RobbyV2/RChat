@@ -481,6 +481,9 @@ pub struct Features {
     pub reports: bool,
     /// Reports take a `form` and `answers` (`GET /api/v1/report_forms`).
     pub report_forms: bool,
+    /// Message forwards support omitting attachments and their metadata.
+    #[serde(default)]
+    pub forward_attachment_choice: bool,
 }
 
 /// Limits of this instance.

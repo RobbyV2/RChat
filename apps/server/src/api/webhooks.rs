@@ -1393,6 +1393,7 @@ async fn post(
         mention_reply: false,
         forward_of: None,
         show_source: None,
+        include_attachments: None,
         poll,
         embeds: Vec::new(),
     };
