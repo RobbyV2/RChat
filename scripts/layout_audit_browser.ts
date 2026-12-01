@@ -157,7 +157,7 @@ const settings =
   async (page, s) => {
     await channel(page, s, FRAMES[0])
     await openMenu(page)
-    await page.locator('button[title="Settings"]:visible').first().click()
+    await page.locator('button[aria-label="Settings"]:visible').first().click()
     await page.getByRole('dialog').last().waitFor({ timeout: 15000 })
     if (section) await page.locator(`[data-settings-section="${section}"]:visible`).first().click()
     await settle(page)
@@ -222,6 +222,56 @@ const SCENES: Record<string, Scene> = {
       if (!divider || divider.x < right)
         throw new Error('The resize handle covers the channel scrollbar')
     }
+  },
+  'channel-tooltip': async (page, s, f) => {
+    const long = 'Updates ' + '·'.repeat(82)
+    const short = 'News'
+    const detail = await api('GET', `/servers/${s.club}`, undefined, s.token)
+    for (const name of [long, short]) {
+      if (!detail.categories.some((c: { name: string }) => c.name === name))
+        await api('POST', `/servers/${s.club}/categories`, { name }, s.token)
+    }
+    await channel(page, s, f)
+    if (f.phone) await openMenu(page)
+    const row = (name: string) =>
+      page.getByRole('button', { name, exact: true }).filter({ visible: true }).first()
+    const tip = page.getByRole('tooltip')
+    if (f.phone) {
+      await press(page, f, row(long))
+      const menu = page
+        .getByRole('menu')
+        .or(page.getByRole('dialog'))
+        .filter({ visible: true })
+        .first()
+      await menu.getByText(long, { exact: true }).waitFor()
+      if (await tip.count()) throw new Error('A tooltip covered the touch menu')
+      return
+    }
+    const add = row('Create category')
+    await add.hover()
+    await tip.filter({ hasText: /^Create category$/ }).waitFor()
+    if (await add.getAttribute('title')) throw new Error('The control also has a native tooltip')
+    await row(short).hover()
+    await settle(page, 500)
+    if (await tip.count()) throw new Error('A category that fits still shows a tooltip')
+    await row(long).hover()
+    await tip.filter({ hasText: long }).waitFor()
+    const trigger = await row(long).boundingBox()
+    if (!trigger) throw new Error('Missing category row')
+    // A rich card can grow over its trigger as a lookup finishes. Escape must still dismiss it.
+    await tip.evaluate((el, { x, y }) => {
+      el.style.left = x + 'px'
+      el.style.top = y + 'px'
+    }, trigger)
+    await page.mouse.move(trigger.x + 12, trigger.y + 8)
+    await page.keyboard.press('Escape')
+    await tip.waitFor({ state: 'detached' })
+    await settle(page, 450)
+    if (await tip.count()) throw new Error('Escape reopened the tooltip under the cursor')
+    await row(long).focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await tip.filter({ hasText: long }).waitFor()
   },
   drawer: async (page, s, f) => {
     if (!f.phone) return 'skip'

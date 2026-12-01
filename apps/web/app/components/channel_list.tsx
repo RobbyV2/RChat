@@ -19,6 +19,9 @@ import { CategoryLine, ChannelSeparatorRow } from './channel_separator'
 import { categoryStyleOf } from '../lib/categories'
 import { longPress } from './context_menu'
 import { IconButton, SideRow } from './controls'
+import { OverflowTip } from './tooltip'
+import { Covered } from './covered'
+import { useNameLabels } from './name'
 import type { DragSpec } from './drag'
 import { Row, Stack, Surface } from './layout'
 import { Masked, renameFieldCls } from './ui'
@@ -31,7 +34,7 @@ import { useLoaded, useServerLooks } from '../lib/place/use_looks'
 import { ChannelRowEnd } from './typing_indicator'
 import type { ChannelTyping } from '../lib/display'
 import { look as moves } from '../lib/motion/play'
-import { notAName } from '../lib/names'
+import { labelWith } from '../lib/names'
 import type { ShownPerson } from '../lib/people'
 import { VoiceAvatars } from './voice_avatars'
 
@@ -203,42 +206,51 @@ export function ChannelList({
   rowProps?: (channel: ChannelEntry) => Record<`data-${string}`, string>
   categoryProps?: (category: CategoryEntry) => Record<`data-${string}`, string>
 }) {
+  const say = useNameLabels()
   const ends = useLive(channels.ends)
   const mutedUnread = useDisplay(s => s.display.mutedUnread)
   const channelTyping = useDisplay(s => s.display.channelTyping)
   useLoaded(useServerLooks(ends.server), ends.ask)
+  const fullName = (text: string) =>
+    say.hiding ? null : (
+      <Covered what="channel" look="wrap-anywhere">
+        <Masked text={text} own={state.ownPlace} />
+      </Covered>
+    )
   const textRow = (c: ChannelEntry) => {
     const end = ends.of.get(c.key)
     const muted = end?.muted ?? false
     const bold = end?.bold ?? false
+    const header = fullName(c.name)
     return (
-      <SideRow
-        key={c.key}
-        {...rowProps?.(c)}
-        onClick={() => channels.open(c.key)}
-        {...longPress((x, y) => channels.channelMenu(c.key, x, y), drag?.channel(c))}
-        tone={bold ? 'strong' : 'plain'}
-        current={c.active}
-        dim={muted}
-      >
-        <Hash size={16} className="shrink-0" />
-        <span className="truncate">
-          <Masked text={c.name} own={state.ownPlace} />
-        </span>
-        {c.private && <PrivateIcon />}
-        {end && (
-          <>
-            <MutedIcon scope={end.scope} />
-            <ChannelRowEnd
-              mode={channelTyping}
-              peer={ends.server === null}
-              typers={end.typers}
-              pings={end.pings}
-              unread={showChannelUnread(end, mutedUnread)}
-            />
-          </>
-        )}
-      </SideRow>
+      <OverflowTip key={c.key} content={header}>
+        <SideRow
+          {...rowProps?.(c)}
+          onClick={() => channels.open(c.key)}
+          {...longPress((x, y) => channels.channelMenu(c.key, x, y, { header }), drag?.channel(c))}
+          tone={bold ? 'strong' : 'plain'}
+          current={c.active}
+          dim={muted}
+        >
+          <Hash size={16} className="shrink-0" />
+          <Covered what="channel" data-tip-text="" look="truncate">
+            <Masked text={c.name} own={state.ownPlace} />
+          </Covered>
+          {c.private && <PrivateIcon />}
+          {end && (
+            <>
+              <MutedIcon scope={end.scope} />
+              <ChannelRowEnd
+                mode={channelTyping}
+                peer={ends.server === null}
+                typers={end.typers}
+                pings={end.pings}
+                unread={showChannelUnread(end, mutedUnread)}
+              />
+            </>
+          )}
+        </SideRow>
+      </OverflowTip>
     )
   }
   const draft = useLive(channels.draft)
@@ -279,6 +291,7 @@ export function ChannelList({
     const kept = unfolded(category)
     const hidden = category.channels.filter(c => !kept.includes(c))
     const zone = drag?.zoneOf(category.key)
+    const header = fullName(category.name)
     return (
       <Surface
         key={category.key}
@@ -290,32 +303,40 @@ export function ChannelList({
       >
         <Surface pad="sm" inset="bar" tone="plain" radius="none">
           <Row gap="none">
-            <SideRow
-              {...categoryProps?.(category)}
-              onClick={() => channels.setOpen(category.key, !category.open)}
-              {...longPress(
-                (x, y) => channels.categoryMenu(category.key, x, y),
-                drag?.category(category)
-              )}
-              tone="heading"
-              open={category.open}
-              caps={categoryStyleOf(category.style) === 'default'}
-            >
-              <ChevronDown
-                size={14}
-                {...moves('expand')}
-                className={`shrink-0 ${category.open ? '' : '-rotate-90'}`}
-              />
-              <span className="truncate">
-                <Masked text={category.name} own={state.ownPlace} />
-              </span>
-              <CategoryLine style={category.style} />
-              {hidden.length > 0 && <FoldedEnd ends={ends} hidden={hidden} mode={channelTyping} />}
-            </SideRow>
+            <OverflowTip content={header}>
+              <SideRow
+                {...categoryProps?.(category)}
+                onClick={() => channels.setOpen(category.key, !category.open)}
+                {...longPress(
+                  (x, y) => channels.categoryMenu(category.key, x, y, { header }),
+                  drag?.category(category)
+                )}
+                tone="heading"
+                open={category.open}
+                caps={categoryStyleOf(category.style) === 'default'}
+              >
+                <ChevronDown
+                  size={14}
+                  {...moves('expand')}
+                  className={`shrink-0 ${category.open ? '' : '-rotate-90'}`}
+                />
+                <Covered what="channel" data-tip-text="" look="truncate">
+                  <Masked text={category.name} own={state.ownPlace} />
+                </Covered>
+                <CategoryLine style={category.style} />
+                {hidden.length > 0 && (
+                  <FoldedEnd ends={ends} hidden={hidden} mode={channelTyping} />
+                )}
+              </SideRow>
+            </OverflowTip>
             {state.canManage && (
               <IconButton
                 icon={Plus}
-                label={notAName(`Create channel in ${category.name}`)}
+                label={say.line(
+                  'Create channel',
+                  () =>
+                    labelWith`Create channel in ${say.covered(category.name, 'category', state.ownPlace)}`
+                )}
                 tooltip="Create channel"
                 size="sm"
                 onClick={() => channels.startCreate(category.key)}

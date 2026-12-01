@@ -1,3 +1,4 @@
+import type { ContextMenuOptions } from '../store_types'
 import { actionPress, openActionMenu } from '../actions/menu'
 import { categoryStyleOf, channelGroups, roomGroups, separatorStyleOf } from '../categories'
 import type { AccountSession } from '../client/session'
@@ -178,8 +179,8 @@ export interface Channels {
   // Shows a text channel.
   open: (key: string) => void
   setOpen: (category: string, open: boolean) => void
-  channelMenu: (key: string, x: number, y: number) => void
-  categoryMenu: (key: string, x: number, y: number) => void
+  channelMenu: (key: string, x: number, y: number, options?: ContextMenuOptions) => void
+  categoryMenu: (key: string, x: number, y: number, options?: ContextMenuOptions) => void
   separatorMenu: (key: string, x: number, y: number) => void
 }
 
@@ -473,13 +474,13 @@ const hosted = (account: AccountSession, server: string): Channels => {
     open: key => void store.getState().openChannel(server, Number(key)),
     setOpen: (category, open) =>
       store.getState().setCategoriesCollapsed(server, [Number(category)], !open),
-    channelMenu: (key, x, y) => {
+    channelMenu: (key, x, y, options) => {
       const channel = detail()?.channels.find(c => String(c.id) === key)
-      if (channel) openActionMenu(x, y, { kind: 'channel', server, channel }, undefined, account)
+      if (channel) openActionMenu(x, y, { kind: 'channel', server, channel }, options, account)
     },
-    categoryMenu: (key, x, y) => {
+    categoryMenu: (key, x, y, options) => {
       const category = detail()?.categories?.find(c => String(c.id) === key)
-      if (category) openActionMenu(x, y, { kind: 'category', server, category }, undefined, account)
+      if (category) openActionMenu(x, y, { kind: 'category', server, category }, options, account)
     },
     separatorMenu: (key, x, y) => {
       const separator = detail()?.separators?.find(s => String(s.id) === key)
@@ -761,16 +762,15 @@ const peer = (app: P2pApp, room: string): Channels => {
     },
     open: key => void p2pServer.openChannel(key),
     setOpen: fold,
-    channelMenu: (key, x, y) => {
+    channelMenu: (key, x, y, options) => {
       const v = view()
       const ch = v?.channels.find(c => c.id === key)
-      if (v && ch) openActionMenu(x, y, { kind: 'p2p_channel', v, ch }, undefined, app.owner, app)
+      if (v && ch) openActionMenu(x, y, { kind: 'p2p_channel', v, ch }, options, app.owner, app)
     },
-    categoryMenu: (key, x, y) => {
+    categoryMenu: (key, x, y, options) => {
       const v = view()
       const cat = v?.categories.find(c => c.id === key)
-      if (v && cat)
-        openActionMenu(x, y, { kind: 'p2p_category', v, cat }, undefined, app.owner, app)
+      if (v && cat) openActionMenu(x, y, { kind: 'p2p_category', v, cat }, options, app.owner, app)
     },
     separatorMenu: (key, x, y) => {
       const v = view()
