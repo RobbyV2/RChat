@@ -1,5 +1,6 @@
 import { writeJson } from '../api/masks'
 import { testClock, type ManualTime } from './helpers/test_clock'
+import { own } from './helpers/fixture'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { client } from '../client/client'
 import { home } from './home_instance'
@@ -7,7 +8,15 @@ import { getHomeSession, useStore, resetSessionCaches } from '../store'
 import { SELF_AUDIO_IDLE, toggleDeafenAudio, toggleMicAudio, type SelfAudio } from '../voice_layout'
 import { ChannelPermBit, type VoiceMsg } from '../types'
 import { TIMED_OUT_CAMERA, TIMED_OUT_SHARE } from '../timeouts'
-import { dmWith, drain, me, serverAnswer, summary as summaryOf, until } from './fixtures'
+import {
+  dmWith,
+  drain,
+  me,
+  serverAnswer,
+  summary as summaryOf,
+  textChannel,
+  until,
+} from './fixtures'
 import { AUDIO_SEND_MS } from '../slices/rtc'
 
 let clock: ManualTime
@@ -142,6 +151,85 @@ describe('self audio transitions', () => {
 })
 
 describe('voice and call mic state', () => {
+  for (const guest of [false, true]) {
+    test(`a full channel declines a ${guest ? 'guest' : 'member'} before taking the microphone or switching a call`, async () => {
+      const { servers, voiceUsers, guestVoiceName, settings, instance } = st()
+      own({ servers, voiceUsers, guestVoiceName, settings, instance }, s => useStore.setState(s))
+      useStore.setState({
+        me: guest ? null : me('alice'),
+        guest,
+        guestVoiceName: guest ? '@guest:one' : null,
+        settings: { ...settings, guest_voice_enabled: true },
+        servers: {
+          lounge: serverAnswer('lounge', {
+            guest_voice: true,
+            channels: [{ ...textChannel(1), kind: 'voice', user_limit: 1 }],
+          }),
+        },
+        voiceUsers: { 1: ['bob'] },
+      })
+      await st().joinVoice('lounge', 2)
+      const before = [...sent]
+      expect(tracks).toHaveLength(1)
+      await st().joinVoice('lounge', 1)
+      expect(st().error).toBe('This channel is full')
+      expect(st().voice?.channelId).toBe(2)
+      expect(st().confirm).toBeNull()
+      expect(tracks).toHaveLength(1)
+      expect(sent).toEqual(before)
+    })
+  }
+
+  test('a seat taken while Switch call is open keeps the current call and microphone', async () => {
+    const { servers, voiceUsers } = st()
+    own({ servers, voiceUsers }, s => useStore.setState(s))
+    useStore.setState({
+      servers: {
+        lounge: serverAnswer('lounge', {
+          channels: [{ ...textChannel(1), kind: 'voice', user_limit: 1 }],
+        }),
+      },
+      voiceUsers: {},
+    })
+    await st().joinVoice('lounge', 2)
+    const before = [...sent]
+    const switching = st().joinVoice('lounge', 1)
+    await until(() => !!st().confirm)
+    useStore.setState({ voiceUsers: { 1: ['bob'] } })
+    await switching
+    expect(st().confirm).toBeNull()
+    expect(st().error).toBe('This channel is full')
+    expect(st().voice?.channelId).toBe(2)
+    expect(tracks).toHaveLength(1)
+    expect(sent).toEqual(before)
+  })
+
+  test('Move members bypasses the channel limit until the site limit is reached', async () => {
+    const { servers, voiceUsers, instance } = st()
+    own({ servers, voiceUsers, instance }, s => useStore.setState(s))
+    const perms = ChannelPermBit.Connect | ChannelPermBit.ViewChannels | ChannelPermBit.MoveMembers
+    useStore.setState({
+      me: me('alice', { servers: [summaryOf('lounge')] }),
+      servers: {
+        lounge: serverAnswer('lounge', {
+          channels: [{ ...textChannel(1), kind: 'voice', user_limit: 1, my_perms: perms }],
+        }),
+      },
+      voiceUsers: { 1: ['bob'] },
+      instance: { ...instance, limits: { ...instance?.limits, voice_room_max: 1 } } as NonNullable<
+        typeof instance
+      >,
+    })
+    await st().joinVoice('lounge', 1)
+    expect(st().error).toBe('This channel is full')
+    expect(tracks).toHaveLength(0)
+    useStore.setState({ instance: null, error: null })
+    await st().joinVoice('lounge', 1)
+    expect(st().error).toBeNull()
+    expect(tracks).toHaveLength(1)
+    expect(sent.at(-1)?.type).toBe('voice_join')
+  })
+
   test('deafen, then switch channel: deafened carries over and the new mic starts muted', async () => {
     await st().joinVoice('lounge', 1)
     expect(lastTrack().enabled).toBe(true)

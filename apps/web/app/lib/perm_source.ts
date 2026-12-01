@@ -56,6 +56,7 @@ const GROUP_OF: Record<string, PermGroup> = {
 
 // Labels and hints where a side words a permission its own way.
 const HOSTED_TEXT: Record<string, { label?: string; hint?: string }> = {
+  MoveMembers: { hint: 'Join voice channels that have reached their participant limit' },
   ViewMembers: { hint: 'See who is in the server, who is online, and get member suggestions' },
   DeleteMessages: { hint: "Delete others' messages and close their polls" },
   BypassSlowmode: { hint: 'Send without waiting in slow mode channels' },
@@ -82,6 +83,7 @@ const P2P_TEXT: Record<string, { label?: string; hint?: string }> = {
 // From the rules version where pins and giving roles have permissions of their own.
 const P2P_NEXT_TEXT: Record<string, { label?: string; hint?: string }> = {
   ...P2P_TEXT,
+  MoveMembers: HOSTED_TEXT.MoveMembers,
   DeleteMessages: { hint: "Delete others' messages" },
   ManageRoles: { hint: 'Make and change roles below their own' },
   TimeoutMembers: { hint: 'Stop members from chatting for a while' },

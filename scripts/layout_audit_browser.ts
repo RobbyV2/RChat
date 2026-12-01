@@ -756,6 +756,53 @@ const SCENES: Record<string, Scene> = {
       await friend.leaveIfNew()
     }
   },
+  'voice-capacity': async (page, s, f) => {
+    const member = await friendInClub(s)
+    const ctx = await context(browser, f)
+    const voice = await api(
+      'POST',
+      `/servers/${s.club}/channels`,
+      { name: 'Watch room', kind: 'voice', user_limit: 1 },
+      s.token
+    )
+    try {
+      if (voice.user_limit !== 1) throw new Error('The channel did not save its participant limit')
+      await ctx.grantPermissions(['microphone'], { origin: BASE })
+      await page.context().grantPermissions(['microphone'], { origin: BASE })
+      const other = await signIn(ctx, 'audit-friend')
+      await channel(other, s, f)
+      await channel(page, s, f)
+      if (f.phone) {
+        await openMenu(page)
+        await openMenu(other)
+      }
+      const empty = { name: 'Join voice channel Watch room, 0 of 1 connected', exact: true }
+      await other.getByRole('button', empty).waitFor()
+      await page.getByRole('button', empty).click()
+      const full = other.getByRole('button', {
+        name: 'Join voice channel Watch room, 1 of 1 connected. This channel is full',
+        exact: true,
+      })
+      await full.waitFor()
+      if ((await full.getAttribute('aria-disabled')) !== 'true')
+        throw new Error('A member can join a full channel')
+      const { layout, frame } = await measure(other)
+      const issues = layoutIssues(layout, frame)
+      if (issues.length) throw new Error(issues.map(describeIssue).join('\n'))
+      await api('PATCH', `/channels/${voice.id}`, { user_limit: 2 }, s.token)
+      const available = other.getByRole('button', {
+        name: 'Join voice channel Watch room, 1 of 2 connected',
+        exact: true,
+      })
+      await available.click()
+      await other.waitForURL(url => url.pathname.endsWith(`/${voice.id}/`))
+    } finally {
+      await ctx.close()
+      await channel(page, s, f)
+      await api('DELETE', `/channels/${voice.id}`, undefined, s.token)
+      await member.leaveIfNew()
+    }
+  },
   'folded-voice': async (page, s, f) => {
     const friend = await friendInClub(s)
     const guest = await context(browser, f)

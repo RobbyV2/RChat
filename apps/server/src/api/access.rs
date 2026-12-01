@@ -1882,7 +1882,7 @@ impl ServerAccess {
             return Err(not_found());
         }
         let row = sqlx::query(
-            "SELECT server, kind, name, slowmode_seconds, sensitive, text_only FROM channels WHERE id = $1 AND server = $2",
+            "SELECT server, kind, name, slowmode_seconds, sensitive, text_only, user_limit FROM channels WHERE id = $1 AND server = $2",
         )
         .bind(id)
         .bind(self.name())
@@ -1918,6 +1918,7 @@ impl ServerAccess {
             kind: ChannelKind::parse(&row.try_get::<String, _>(1)?)?,
             name: row.try_get(2)?,
             slowmode: row.try_get(3)?,
+            user_limit: row.try_get(6)?,
             sensitive: row.try_get::<i64, _>(4)? != 0,
             text_only: row.try_get::<i64, _>(5)? != 0,
             rights,
@@ -1961,6 +1962,7 @@ pub struct ResolvedChannel {
     kind: ChannelKind,
     name: String,
     slowmode: i64,
+    user_limit: i64,
     features: Vec<switches::FeatureChoice>,
     text_only: bool,
     sensitive: bool,
@@ -2128,7 +2130,7 @@ async fn configured_channel(
     rights: ChannelAccess,
 ) -> Result<ResolvedChannel, ApiError> {
     let r = sqlx::query(
-        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
+        "SELECT c.kind, c.name, c.slowmode_seconds, c.sensitive, s.name, s.display_name, s.creator, s.password_hash, s.banner_color, s.name_color, s.public_read, s.guest_voice_opt_in, s.members_visible, s.guest_chat_opt_in, s.join_mode, s.listed, s.profiles_mode, s.description, s.icon_kind, s.seal, s.seal_forced, s.hide_members, s.icon_image, s.joins_paused_at, s.joins_paused_until, c.text_only, c.user_limit FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND COALESCE(s.password_hash, '') <> '!purging'",
     )
     .bind(id)
     .fetch_optional(db)
@@ -2147,6 +2149,7 @@ async fn configured_channel(
         kind: ChannelKind::parse(&r.try_get::<String, _>(0)?)?,
         name: r.try_get(1)?,
         slowmode: r.try_get(2)?,
+        user_limit: r.try_get(26)?,
         sensitive: r.try_get::<i64, _>(3)? != 0,
         text_only: r.try_get::<i64, _>(25)? != 0,
         rights,
@@ -2242,6 +2245,17 @@ impl ResolvedChannel {
             Some(&self.features),
             self.text_only,
         )
+    }
+
+    /// The cap for this join. The destination's Move members permission bypasses its own
+    /// user limit. Every join is still subject to the site's configured maximum.
+    pub(crate) fn voice_capacity(&self, site: usize, may_move_members: bool) -> usize {
+        let channel = usize::try_from(self.user_limit).unwrap_or_default();
+        match (site, channel, may_move_members) {
+            (site, 0, _) | (site, _, true) => site,
+            (0, channel, false) => channel,
+            (site, channel, false) => site.min(channel),
+        }
     }
 
     pub fn kind(&self) -> ChannelKind {
@@ -4193,7 +4207,7 @@ pub(crate) async fn ws_channel_now(
 
 async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>> {
     let row =
-        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync FROM channels WHERE id = $1")
+        sqlx::query("SELECT server, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit FROM channels WHERE id = $1")
             .bind(id)
             .fetch_optional(db)
             .await?;
@@ -4205,6 +4219,7 @@ async fn channel_now(db: &Db, id: i64) -> sqlx::Result<Option<(String, Channel)>
                 name: r.try_get(1)?,
                 kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
                 slowmode_seconds: r.try_get(3)?,
+                user_limit: r.try_get(12)?,
                 restrict_view: r.try_get::<i64, _>(4)? != 0,
                 restrict_send: r.try_get::<i64, _>(5)? != 0,
                 topic: r.try_get(6)?,

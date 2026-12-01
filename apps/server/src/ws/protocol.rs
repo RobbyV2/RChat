@@ -69,6 +69,21 @@ impl From<ApiError> for Refused {
     }
 }
 
+impl From<crate::hub::VoiceJoinError> for Refused {
+    fn from(error: crate::hub::VoiceJoinError) -> Self {
+        match error {
+            crate::hub::VoiceJoinError::Full => ApiError::capacity(
+                axum::http::StatusCode::CONFLICT,
+                error.message(),
+                crate::api::error::Cap::VoiceChannel,
+                None,
+            )
+            .into(),
+            _ => error.message().into(),
+        }
+    }
+}
+
 impl From<sqlx::Error> for Refused {
     fn from(e: sqlx::Error) -> Refused {
         ApiError::from(e).into()

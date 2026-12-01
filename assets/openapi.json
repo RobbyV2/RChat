@@ -7092,7 +7092,7 @@
           "Channels"
         ],
         "summary": "Update a channel",
-        "description": "Renames a channel, sets its slow mode, its topic and/or its restrictions; omitted fields\nare left unchanged. Text and voice channels can both have a topic. Slow mode is 0 to 21600 seconds and only text channels may have it. With\n`restrict_view` or `restrict_send` on, only roles and members with a matching channel rule\n(`can_view` / `can_send`) can see or send; people who manage channels always can, so with no\nrules only they can. Requires the Manage channels permission in the channel's server. When a\nrestriction changed, emits `channel_perms_changed` to the server first and removes users from\nthe channel's voice room if they can no longer view it. Then emits `channel_renamed` with the\nupdated channel when the name changed, otherwise `channel_updated`. General rate-limit bucket.",
+        "description": "Updates the supplied channel fields. Text and voice channels can both have a topic.\nText channels accept slow mode from 0 to 21600 seconds. Voice channels accept a\n`user_limit` from 0 (off) to the site's voice room size, up to 10000. Lowering the limit\nkeeps current occupants in voice. Move members in the destination bypasses its channel\nlimit while the site room size applies to every new occupant. With\n`restrict_view` or `restrict_send` on, only roles and members with a matching channel rule\n(`can_view` / `can_send`) can see or send; people who manage channels always can, so with no\nrules only they can. Requires the Manage channels permission in the channel's server. When a\nrestriction changed, emits `channel_perms_changed` to the server first and removes users from\nthe channel's voice room if they can no longer view it. Then emits `channel_renamed` with the\nupdated channel when the name changed, otherwise `channel_updated`. General rate-limit bucket.",
         "operationId": "update_channel",
         "parameters": [
           {
@@ -7137,7 +7137,7 @@
             }
           },
           "400": {
-            "description": "Slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "User limit out of range or set on a text channel, slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22794,7 +22794,7 @@
           "Channels"
         ],
         "summary": "Create a channel",
-        "description": "Adds a text or voice channel to the server, with slow mode off, at the end of its category\n(or of the channels without one). A server can have at most 500 channels by default\n(`SERVER_CHANNELS_MAX`). Requires the Manage channels permission. Raises the layout version, then emits `channel_created` and\n`layout_changed` to the server; only connections that can view the new channel get either.\nGeneral rate-limit bucket.",
+        "description": "Adds a text or voice channel to the server, with slow mode off, at the end of its category\n(or of the channels without one). A voice channel can start with a `user_limit`.\nA server can have at most 500 channels by default\n(`SERVER_CHANNELS_MAX`). Requires the Manage channels permission. Raises the layout version, then emits `channel_created` and\n`layout_changed` to the server; only connections that can view the new channel get either.\nGeneral rate-limit bucket.",
         "operationId": "create_channel",
         "parameters": [
           {
@@ -22838,7 +22838,7 @@
             }
           },
           "400": {
-            "description": "Invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), the name is taken in this server, or `A server can have at most 500 channels` with the configured number (`SERVER_CHANNELS_MAX`, reason `limit`). Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "Invalid user limit, a user limit set on a text channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), the name is taken in this server, or `A server can have at most 500 channels` with the configured number (`SERVER_CHANNELS_MAX`, reason `limit`). Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -36813,6 +36813,11 @@
               "null"
             ],
             "description": "Channel topic: plain text, links are shown as links. At most 1024 characters, no\ncontrol characters other than newlines; `null` when the channel has none."
+          },
+          "user_limit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People allowed in this voice channel. Zero leaves the site room limit in effect."
           }
         }
       },
@@ -36987,6 +36992,14 @@
               "null"
             ],
             "description": "Channel topic, plain text where links show as links. At most 1024 characters (code\npoints) after cleanup: trimmed, control characters other than newlines dropped, runs of\n3 or more newlines cut to 2. Checked by the profanity filter (`channel_topics` target).\nEmpty or `null` clears it. Omit to keep it."
+          },
+          "user_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "People allowed in a voice channel. Zero clears its limit. The maximum is the\nsite voice room size, or 10000 when the site sets no limit."
           }
         }
       },
@@ -37783,6 +37796,11 @@
           "text_only": {
             "type": "boolean",
             "description": "Start a text channel with text-only messages."
+          },
+          "user_limit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People allowed in a new voice channel. Zero (the default) leaves the site cap in effect."
           }
         }
       },
@@ -40728,6 +40746,12 @@
           "upload_kept_limited": {
             "type": "boolean",
             "description": "Whether the instance limits how much a server and one account keep longer than\n`media_retention_secs` (`UPLOAD_SERVER_KEPT_MIB`, `UPLOAD_OWNER_KEPT_MIB`). While it\ndoes, a file that does not fit is still posted and stays for `media_retention_secs`."
+          },
+          "voice_room_max": {
+            "type": "integer",
+            "description": "Maximum people per voice channel. Zero means the site sets no room limit.",
+            "example": 25,
+            "minimum": 0
           }
         }
       },

@@ -109,12 +109,14 @@ describe('the permissions each side offers', () => {
   })
 
   test('a rule carries the channel permissions of its place', () => {
+    const voice = ['MoveMembers', 'ViewChannels', 'Connect', 'Speak', 'Video']
     const text = names(ruleItems(HOSTED, 'text'))
     expect(text).toContain('SendMessages')
     expect(text).toContain('PinMessages')
     expect(text).not.toContain('Connect')
+    expect(text).not.toContain('MoveMembers')
     expect(text).not.toContain('Kick')
-    expect(names(ruleItems(HOSTED, 'voice'))).toEqual(['ViewChannels', 'Connect', 'Speak', 'Video'])
+    expect(names(ruleItems(HOSTED, 'voice'))).toEqual(voice)
     const category = names(ruleItems(HOSTED, 'category'))
     expect(category).toContain('Connect')
     expect(category).toContain('SendMessages')
@@ -125,7 +127,7 @@ describe('the permissions each side offers', () => {
     expect(v5).toContain('AddReactions')
     expect(v5).toContain('DeleteMessages')
     expect(v5).not.toContain('Speak')
-    expect(names(ruleItems(5, 'voice'))).toEqual(['ViewChannels', 'Connect', 'Speak', 'Video'])
+    expect(names(ruleItems(5, 'voice'))).toEqual(voice)
     const k5 = names(ruleItems(5, 'category'))
     expect(k5).toContain('Speak')
     expect(k5).toContain('PinMessages')

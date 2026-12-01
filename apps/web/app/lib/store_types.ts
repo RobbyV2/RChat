@@ -829,6 +829,7 @@ export interface RChatState {
   setChannelSensitive: (server: string, id: number, sensitive: boolean) => Promise<void>
   setSlowmode: (id: number, seconds: number, checked?: boolean) => Promise<void>
   setChannelTopic: (server: string, id: number, topic: string) => Promise<string | null>
+  setVoiceUserLimit: (server: string, id: number, limit: number) => Promise<string | null>
   setChannelRestrict: (
     id: number,
     patch: { restrict_view?: boolean; restrict_send?: boolean }

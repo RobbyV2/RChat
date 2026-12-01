@@ -1,7 +1,19 @@
 import { describe, expect, test } from 'bun:test'
 import { Hub, ManualClock } from './p2p_net'
-import { general, joinWithCode, makeMember, pump, type Member } from './p2p_server_net'
+import {
+  general,
+  joinWithCode,
+  makeMember,
+  pump,
+  restart,
+  stopMember,
+  type Member,
+} from './p2p_server_net'
 import { NO_VOICE, type VoiceMedia } from '../p2p/voice'
+import { bit, toWire } from '../perms'
+import { canBypassVoiceLimit } from '../p2p/state'
+import { VOICE_CHANNEL_FULL } from '../voice_capacity'
+import { AclWorld } from './p2p_acl_world'
 
 class FakeMedia implements VoiceMedia {
   choices = { cameraAllowed: true, screenAllowed: true }
@@ -31,6 +43,92 @@ const failure = (p: Promise<unknown>) =>
   )
 
 describe('P2P server voice channels', () => {
+  test('signed settings reach peers on other sites, survive a rename and reopen, and gate real admissions', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const alice = await makeMember(hub, 'Alice', clock, { servers: { voiceUserLimitMax: () => 3 } })
+    const bob = await makeMember(hub, 'Bob', clock, { servers: { voiceUserLimitMax: () => 1 } })
+    const room = await alice.servers.create('Voice club')
+    await joinWithCode(clock, alice, room, bob)
+    const ch = await alice.servers.addChannel(room, 'Lounge', { kind: 'voice' })
+    const limit = (m: Member) =>
+      m.servers.view(room)?.channels.find(c => c.id === ch)?.userLimit ?? 0
+    expect(() => alice.servers.editChannel(room, general(alice, room), { userLimit: 2 })).toThrow(
+      'Only voice channels'
+    )
+    for (const invalid of [4, -1, 1.5])
+      expect(() => alice.servers.editChannel(room, ch, { userLimit: invalid })).toThrow('0 to 3')
+    await alice.servers.editChannel(room, ch, { userLimit: 3 })
+    await pump(
+      clock,
+      () => limit(bob) === 3,
+      'the signed limit reaches a peer with a lower local maximum'
+    )
+    expect(await failure(bob.servers.editChannel(room, ch, { userLimit: 0 }))).not.toBe('ok')
+    await alice.servers.editChannel(room, ch, { userLimit: 1 })
+    await alice.servers.editChannel(room, ch, { name: 'Quiet' })
+    expect(limit(alice)).toBe(1)
+    await pump(
+      clock,
+      () => bob.servers.view(room)?.channels.some(c => c.name === 'Quiet') === true,
+      'the rename arrives'
+    )
+    expect(limit(bob)).toBe(1)
+    const join = (m: Member) => m.servers.voice.join(room, ch, { plan, muted: false })
+    alice.servers.voice.media = new FakeMedia()
+    bob.servers.voice.media = new FakeMedia()
+    await join(alice)
+    await pump(
+      clock,
+      () => listed(bob, room, ch).includes(alice.node.ik),
+      'the member sees the occupied seat'
+    )
+    expect(await failure(join(bob))).toBe(VOICE_CHANNEL_FULL)
+    const move = toWire(bit('MoveMembers'), 5)
+    expect(move).toBe(1 << 26)
+    await alice.servers.setOverwrite(room, ch, 'u:' + bob.node.ik, move, 0)
+    await pump(
+      clock,
+      () =>
+        !!(
+          (bob.servers.view(room)?.channels.find(c => c.id === ch)?.perms ?? 0n) &
+          bit('MoveMembers')
+        ),
+      'the channel mover grant arrives'
+    )
+    await join(bob)
+    await pump(
+      clock,
+      () => listed(alice, room, ch).length === 2,
+      'the mover and the incumbent share the call'
+    )
+    bob.servers.voice.leave()
+    await pump(clock, () => listed(alice, room, ch).length === 1, 'the mover left')
+    stopMember(alice)
+    const reopened = await restart(hub, alice, clock)
+    expect(limit(reopened)).toBe(1)
+    await reopened.servers.editChannel(room, ch, { userLimit: 0 })
+    await pump(clock, () => limit(bob) === 0, 'a later explicit zero releases the limit')
+    expect(canBypassVoiceLimit(4, 0n, false)).toBe(false)
+    expect(canBypassVoiceLimit(4, 0n, true)).toBe(true)
+  }, 120_000)
+
+  test('concurrent explicit changes keep the tighter limit across a legacy rename', () => {
+    const w = new AclWorld({ model: false })
+    w.genesis('A1', ['A'])
+    w.ok('A2', 'device_add')
+    const base = { id: 'lounge', kind: 'voice', name: 'Lounge', pos: 4 }
+    const before = w.ok('A1', 'channel', base)
+    w.ok('A1', 'channel', { ...base, userLimit: 5 })
+    w.ok('A2', 'channel', { ...base, userLimit: 2 }, { ap: [before.id] })
+    expect(w.ref.state().facts.channels.get(base.id)?.userLimit).toBe(2)
+    w.ok('A1', 'channel', { ...base, name: 'Older client' })
+    expect(w.ref.state().facts.channels.get(base.id)?.userLimit).toBe(2)
+    w.ok('A1', 'channel', { ...base, userLimit: 10_001 })
+    expect(w.ref.state().facts.channels.get(base.id)?.userLimit).toBe(2)
+    w.ok('A1', 'channel', { ...base, userLimit: 0 })
+    expect(w.ref.state().facts.channels.get(base.id)?.userLimit).toBeUndefined()
+  })
   test('three join, all list and connect to each other, one leaves and the others go on', async () => {
     const clock = new ManualClock()
     const hub = new Hub()

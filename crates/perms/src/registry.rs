@@ -159,8 +159,8 @@ pub const BITS: &[Bit] = &[
         1 << 10,
         Channel,
         false,
-        Reserved,
-        wire(1 << 26, Reserved, 5),
+        Live,
+        wire(1 << 26, Live, 5),
     ),
     bit(
         "ManageAutomations",

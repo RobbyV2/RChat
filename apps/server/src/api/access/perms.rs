@@ -21,6 +21,7 @@ pub enum Perm {
     TimeoutMembers = 128,
     ManageWebhooks = 256,
     ManageReports = 512,
+    MoveMembers = 1 << 10,
     ManageServer = 4096,
     ManageInvites = 8192,
     ManageRoles = 16384,
@@ -46,6 +47,7 @@ impl Perm {
             Perm::TimeoutMembers => "TimeoutMembers",
             Perm::ManageWebhooks => "ManageWebhooks",
             Perm::ManageReports => "ManageReports",
+            Perm::MoveMembers => "MoveMembers",
             Perm::ManageServer => "ManageServer",
             Perm::ManageInvites => "ManageInvites",
             Perm::ManageRoles => "ManageRoles",
@@ -156,6 +158,7 @@ pub mod held {
     pub const POLLS: Mask = value("CreatePolls");
     pub const THREADS: Mask = value("StartThreads");
     pub const CONNECT: Mask = value("Connect");
+    pub const MOVE_MEMBERS: Mask = value("MoveMembers");
     pub const SPEAK: Mask = value("Speak");
     pub const VIDEO: Mask = value("Video");
     pub const PIN: Mask = value("PinMessages");
@@ -544,6 +547,7 @@ mod tests {
             Perm::TimeoutMembers,
             Perm::ManageWebhooks,
             Perm::ManageReports,
+            Perm::MoveMembers,
             Perm::ManageServer,
             Perm::ManageInvites,
             Perm::ManageRoles,
@@ -569,16 +573,24 @@ mod tests {
     fn stored_masks_keep_the_gated_management_bits() {
         let split = Perm::PinMessages as i64 | Perm::BypassSlowmode as i64;
         let (ban, create) = (Perm::BanMembers as i64, Perm::CreateInvites as i64);
-        assert_eq!(ALL_PERMS | create, PRE_SPLIT_PERMS | split | ban | create);
+        let move_members = Perm::MoveMembers as i64;
+        assert_eq!(
+            ALL_PERMS | create,
+            PRE_SPLIT_PERMS | split | ban | create | move_members
+        );
         assert_eq!(perm_bits(true, 0, 5), ALL_PERMS);
-        assert_eq!(perm_bits(true, 4 | 1024 | 1 << 17, 1), 4);
+        assert_eq!(
+            perm_bits(true, 4 | move_members | 1 << 17, 1),
+            4 | move_members
+        );
         assert_eq!(perm_bits(false, 4, 1 | 2048 | 1 << 29), 1 | 1 << 29);
         assert_eq!(perm_bits(false, 0, -1), ALL_PERMS);
         assert_eq!(update_bits(1 | 4 | 4096, 4096 | 8192 | 2, 8192), 12295);
         assert_eq!(update_bits(0, -1, 0), PRE_DELEGATION_PERMS);
         assert_eq!(update_bits(-1, 0, 0), ALL_PERMS);
         assert_eq!(update_bits(-1, 0, -1), 0);
-        assert!(can_grant(4, false, 4 | 1024) && !can_grant(4, false, 5));
+        assert!(can_grant(4, false, 4 | 2048) && !can_grant(4, false, 5));
+        assert!(!can_grant(4, false, 4 | move_members));
         assert!(can_grant(0, true, ALL_PERMS));
     }
 

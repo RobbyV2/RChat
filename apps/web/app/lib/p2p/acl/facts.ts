@@ -13,6 +13,7 @@ import {
 } from '../../profile_reset'
 import {
   textOnlyRules,
+  voiceLimitField,
   ALL,
   BOT,
   changesProfile,
@@ -822,7 +823,8 @@ export abstract class View {
     return r.maxes.some(x => joined(this.ix.ev[x].c.history)) ? { ...c, history: 'joined' } : c
   }
   channel(id: string): AclContent | undefined {
-    const r = this.register(this.ix.channelEv.get(id) ?? EMPTY)
+    const writes = this.ix.channelEv.get(id) ?? EMPTY
+    const r = this.register(writes)
     if (!r) return undefined
     const cs = r.maxes.map(x => this.ix.ev[x].c)
     const out: AclContent = { ...this.ix.ev[r.win].c }
@@ -835,6 +837,22 @@ export abstract class View {
       ...cs.map(c => (Number.isSafeInteger(c.slow) ? (c.slow as number) : 0))
     )
     if (slow > 0) out.slow = slow
+    delete out.userLimit
+    if (out.kind === 'voice') {
+      const limits = this.register(
+        writes.filter(x => {
+          const c = this.ix.ev[x].c
+          return c.kind === 'voice' && voiceLimitField(c.userLimit)
+        })
+      )
+      if (limits) {
+        // Concurrent limits keep the tighter positive one. A later explicit zero releases it.
+        const positive = limits.maxes
+          .map(x => this.ix.ev[x].c.userLimit as number)
+          .filter(n => n > 0)
+        if (positive.length) out.userLimit = Math.min(...positive)
+      }
+    }
     return out
   }
   // RoleMeta(R): the register over the live writes whose Authority holds in their own

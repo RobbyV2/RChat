@@ -4,6 +4,7 @@ import {
   CHANGE_PROFILE,
   channelPerms,
   textOnlyChannel,
+  voiceLimitField,
   cmp,
   EVERYONE,
   managesAt,
@@ -54,6 +55,8 @@ export interface ChannelContent {
   restrict_send?: true
   // Slow mode, in seconds.
   slow?: number
+  // People in a voice channel. An omitted limit is unlimited.
+  userLimit?: number
 }
 
 export interface SystemContent {
@@ -83,6 +86,7 @@ const CHANNEL_FIELDS = [
   'sensitive',
   'text_only',
   'slow',
+  'userLimit',
 ]
 export const knownChannel = (c: object) => pick(c as Record<string, unknown>, CHANNEL_FIELDS)
 
@@ -175,6 +179,8 @@ export const channelsOf = (s: Summary, lim: Pick<DisplayLimits, 'name' | 'topic'
     if (c.restrict_send === true) ch.restrict_send = true
     const slow = int(c.slow)
     if (slow !== null && slow > 0) ch.slow = slow
+    if (kind === 'voice' && voiceLimitField(c.userLimit) && c.userLimit > 0)
+      ch.userLimit = c.userLimit
     out.push(ch)
   }
   return out.sort((a, b) => a.pos - b.pos || (a.id < b.id ? -1 : 1))
@@ -184,6 +190,9 @@ export const channelOf = (s: Summary, id: string) => {
   const c = s.channels[id]
   return c && c.gone !== true ? c : undefined
 }
+
+export const canBypassVoiceLimit = (rules: unknown, mask: bigint, manager: boolean) =>
+  rulesOf(rules) < RULES_NEXT ? manager : hasBit(mask, bit('MoveMembers'))
 
 type DisplayNames = Pick<DisplayLimits, 'name' | 'topic'>
 

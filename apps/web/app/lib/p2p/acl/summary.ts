@@ -26,7 +26,7 @@ import {
 // (acl_room.ts) is a SummarySource.
 
 // The shape of the page's summary: a cached one of another shape is not used.
-export const SUM_SHAPE = 11
+export const SUM_SHAPE = 12
 
 export type Membership = 'invite' | 'join' | 'leave' | 'ban'
 

@@ -17,6 +17,7 @@ Channel options, set by people who manage channels:
 | ------------------ | --------------------------------------------------------------------------------------------------------- |
 | Topic              | Plain text under the channel name, up to 1024 characters.                                                 |
 | Slow mode          | Seconds between two messages of one member, 0 to 21600. Members with Bypass slow mode are exempt.         |
+| Participant limit  | Number of people who can join a voice channel. Set it to 0 to remove the channel limit.                   |
 | Text only          | New messages may contain text only. Links stay readable as text, and earlier messages keep what they had. |
 | Restricted viewing | Only the roles and members a rule lets view the channel, and people who manage channels, see it.          |
 | Restricted sending | Only the roles and members a rule lets send, and people who manage channels, can post.                    |

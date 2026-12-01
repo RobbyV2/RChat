@@ -54,6 +54,20 @@ pub(crate) async fn set_slowmode(
     Ok(())
 }
 
+pub(crate) async fn set_user_limit(
+    conn: &mut sqlx::AnyConnection,
+    _: &Granted<'_, ManageChannels>,
+    channel: &ResolvedChannel,
+    limit: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE channels SET user_limit = $1 WHERE id = $2")
+        .bind(limit)
+        .bind(channel.key())
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn set_flag(
     conn: &mut sqlx::AnyConnection,
     _: &Granted<'_, ManageChannels>,

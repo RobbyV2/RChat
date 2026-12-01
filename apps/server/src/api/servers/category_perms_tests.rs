@@ -84,6 +84,7 @@ async fn channel(state: &AppState, name: &str, category_id: Option<i64>, private
         Authed(mem_user("alice", false)),
         Path("club".to_string()),
         Json(CreateChannelReq {
+            user_limit: 0,
             name: name.to_string(),
             kind: None,
             restrict_view: private,
@@ -387,6 +388,7 @@ async fn category_rules_are_checked_against_the_editor_and_every_copy() {
         Authed(mem_user("bob", false)),
         Path("club".to_string()),
         Json(CreateChannelReq {
+            user_limit: 0,
             name: "more".to_string(),
             kind: None,
             restrict_view: false,

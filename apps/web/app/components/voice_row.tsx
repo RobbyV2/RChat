@@ -18,6 +18,7 @@ import { voice as voiceFeature, type Voice, type VoiceSeat } from '../lib/place/
 import { userRefFor } from '../lib/selectors'
 import { useMask } from '../lib/store'
 import { NO_CONNECT } from '../lib/timeouts'
+import { VOICE_CHANNEL_FULL, voiceLimitReached } from '../lib/voice_capacity'
 import { longPress } from './context_menu'
 import type { DragSpec } from './drag'
 import { useGuestMenu } from './guest_voice_menu'
@@ -28,7 +29,7 @@ import { Masked } from './ui'
 import { UserAvatar } from './user_avatar'
 import { LiveBadge } from './voice_grid'
 import { VoiceStatusIcons } from './voice_status'
-import { Surface } from './layout'
+import { Inset, Surface } from './layout'
 import { sideSeatLook } from '../lib/controls'
 import { SideRow, Pressable } from './controls'
 
@@ -140,6 +141,49 @@ function KeySeat({
   )
 }
 
+function VoiceCount({ count, limit }: { count: number; limit: number }) {
+  if (!count && !limit) return null
+  if (limit)
+    return (
+      <Surface
+        as="span"
+        aria-hidden
+        title={`${count} of ${limit} connected`}
+        row
+        pad="none"
+        tone={voiceLimitReached(count, limit) ? 'error' : 'highest'}
+        radius="full"
+        text="2xs"
+        look="overflow-hidden leading-4 font-medium tabular-nums"
+        place="ml-auto shrink-0"
+      >
+        <Inset as="span" pad="xs" inset="sides">
+          {String(count).padStart(2, '0')}
+        </Inset>
+        <Inset as="span" pad="xs" inset="sides" look="voice-count-limit">
+          {String(limit).padStart(2, '0')}
+        </Inset>
+      </Surface>
+    )
+  return (
+    <Surface
+      as="span"
+      aria-hidden
+      title={`${count} in voice`}
+      pad="xs"
+      inset="sides"
+      tone="highest"
+      radius="full"
+      text="2xs"
+      ink="muted"
+      look="leading-4 font-medium tabular-nums"
+      place="ml-auto shrink-0"
+    >
+      {count}
+    </Surface>
+  )
+}
+
 function Row({
   voice,
   channel,
@@ -155,12 +199,14 @@ function Row({
 }) {
   const place = usePlace()
   const mask = useMask(own)
-  const { connected, seats, off } = useLive(voice.channel(channel.key))
+  const { connected, seats, off, userLimit, capacityBlocked } = useLive(voice.channel(channel.key))
   const can = useChannelCan(
     place,
     place?.kind === 'hostedServer' ? Number(channel.key) : channel.key
   )
-  const why = connected ? null : (off ?? (can.connect ? null : NO_CONNECT))
+  const why = connected
+    ? null
+    : (off ?? (!can.connect ? NO_CONNECT : capacityBlocked ? VOICE_CHANNEL_FULL : null))
   const locked = why !== null
   const say = useNameLabels()
   const header = channelHint(channel.name, own, say.hiding, channel.topic, why)
@@ -168,19 +214,22 @@ function Row({
   const hint =
     description && header ? header : connected ? 'Open voice channel' : 'Join voice channel'
   const count = seats.length
+  const occupancy = userLimit
+    ? `, ${count} of ${userLimit} connected`
+    : count
+      ? `, ${count} connected`
+      : ''
   return (
     <div data-drag-box className="flex flex-col rounded-lg">
       <Tooltip content={hint} side={channel.topic && !say.hiding ? 'right' : undefined}>
         <SideRow
           data-voice-channel={channel.name}
           label={notAName(
-            `${connected ? 'Open' : 'Join'} voice channel${say.hiding ? '' : ` ${mask(channel.name)}`}${
-              count ? `, ${count} connected` : ''
-            }${why !== null ? `. ${why}` : ''}`
+            `${connected ? 'Open' : 'Join'} voice channel${say.hiding ? '' : ` ${mask(channel.name)}`}${occupancy}${why !== null ? `. ${why}` : ''}`
           )}
           aria-disabled={locked || undefined}
           onClick={() => {
-            if (!locked) voice.enter(channel.key)
+            if (!locked || why === VOICE_CHANNEL_FULL) voice.enter(channel.key)
           }}
           {...longPress((x, y) => menu(x, y, { header }), drag)}
           current={channel.active}
@@ -200,22 +249,7 @@ function Row({
               <Lock size={12} />
             </span>
           )}
-          {count > 0 && (
-            <Surface
-              title={`${count} in voice`}
-              as="span"
-              pad="xs"
-              inset="sides"
-              tone="highest"
-              radius="full"
-              text="2xs"
-              ink="muted"
-              look="leading-4 font-medium tabular-nums"
-              place="ml-auto shrink-0"
-            >
-              {count}
-            </Surface>
-          )}
+          <VoiceCount count={count} limit={userLimit} />
         </SideRow>
       </Tooltip>
       {seats.map(seat =>

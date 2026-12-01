@@ -43,15 +43,15 @@ fn bits_are_distinct_single_bits_below_2_pow_53() {
 #[test]
 fn masks_have_their_values() {
     assert_eq!(masks::BASE, 52076347392);
-    assert_eq!(masks::CHANNEL, 36238655522);
-    assert_eq!(masks::MOD_CHANNEL, 1610612770);
+    assert_eq!(masks::CHANNEL, 36238656546);
+    assert_eq!(masks::MOD_CHANNEL, 1610613794);
     assert_eq!(masks::SEND_GROUP, 32768000);
     assert_eq!(masks::MANAGER_PASS, 35701784576);
     assert_eq!(masks::TIMED_OUT_KEEP, 34360393792);
-    assert_eq!(masks::ALL, 62277022719);
+    assert_eq!(masks::ALL, 62277023743);
     assert_eq!(ALL_HOSTED, masks::BASE | masks::MGMT);
     assert_eq!(masks::BASE & masks::MGMT, 0);
-    assert_eq!(masks::MGMT, 127999 | 1 << 29 | 1 << 30 | 1 << 33);
+    assert_eq!(masks::MGMT, 127999 | 1 << 10 | 1 << 29 | 1 << 30 | 1 << 33);
 }
 
 #[test]
@@ -101,4 +101,6 @@ fn wire_bits_round_trip() {
     assert_eq!(from_wire(256, 5), masks::VIEW);
     assert_eq!(from_wire(1 << 20, 4), 0);
     assert_eq!(from_wire(1 << 20, 5), 1 << 29);
+    assert_eq!(from_wire(1 << 26, 4), 0);
+    assert_eq!(from_wire(1 << 26, 5), 1 << 10);
 }

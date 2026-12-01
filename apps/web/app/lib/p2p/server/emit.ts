@@ -3,6 +3,7 @@ import { reasonField } from '../../audit_format'
 import { isRecord } from '../../bytes'
 import { deviceCertOk, genesisBundle, genesisSrv } from '../acl/binding'
 import { aclContentOk, checkedUnder, knownRules, RULES_VERSION, textOnlyRules } from '../acl/rules'
+import { VOICE_USER_LIMIT_MAX, voiceLimitProblem } from '../../voice_capacity'
 import type { Judged, Plan } from '../acl_room'
 import type { Summary } from '../acl/summary'
 import { b64u, bytesOf, randomBytes } from '../canonical'
@@ -519,6 +520,13 @@ export function editChannel(cx: ServerCtx, room: string, id: string, patch: Chan
   if (patch.text_only !== undefined && !supports)
     throw new ServerError('Text-only mode is unavailable in this channel.')
   const next: Record<string, unknown> = { ...knownChannel(cur), ...patch, id }
+  if (patch.userLimit === undefined) delete next.userLimit
+  else {
+    const max = cx.deps.voiceUserLimitMax?.() ?? VOICE_USER_LIMIT_MAX
+    if (cur.kind !== 'voice') throw new ServerError('Only voice channels have a user limit')
+    const problem = voiceLimitProblem(patch.userLimit, Math.min(max, VOICE_USER_LIMIT_MAX))
+    if (problem) throw new ServerError(problem)
+  }
   if (!supports || next.text_only !== true) delete next.text_only
   if (patch.name !== undefined) next.name = clip(patch.name.trim(), cx.local.server.nameMax)
   if (next.topic === '') delete next.topic

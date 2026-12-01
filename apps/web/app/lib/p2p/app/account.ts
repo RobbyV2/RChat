@@ -9,6 +9,8 @@ import { BADGE_NOT_SPREAD } from './badge'
 import { client } from '../../client/client'
 import type { AccountSession } from '../../client/session'
 import { instanceLabel } from '../../instance_label'
+import { voiceUserLimitMax } from '../../instance_limits'
+import { VOICE_CHANNEL_FULL } from '../../voice_capacity'
 import { sessionStore, shareOrigin } from '../../instances'
 import { probeAddress } from '../../ice'
 import { keepAsker } from '../keep'
@@ -477,6 +479,8 @@ export function createAccountPart(
       node: n,
       store: s,
       dms: d,
+      voiceUserLimitMax: () => voiceUserLimitMax(account.store.getState().instance),
+      voiceFull: () => p2pHost.toast(VOICE_CHANNEL_FULL),
       audio: () => {
         const { muted, deafened } = account.store.getState().selfAudio
         return { muted, deafened }

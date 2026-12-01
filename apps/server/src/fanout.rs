@@ -1105,6 +1105,7 @@ mod tests {
             name: s("general"),
             kind: crate::db::ChannelKind::Text,
             slowmode_seconds: 5,
+            user_limit: 0,
             sensitive: false,
             text_only: false,
             restrict_view: false,

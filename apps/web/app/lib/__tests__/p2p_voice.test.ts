@@ -14,6 +14,9 @@ import { instanceLocal } from '../p2p/user_limits'
 import {
   AUDIO_TAG,
   audioBody,
+  NO_VOICE,
+  SEAT_TAG,
+  seatBody,
   pastFit,
   readVoiceFrame,
   readVoiceRefuse,
@@ -83,6 +86,9 @@ class FakeMedia implements VoiceMedia {
 
 class Net {
   nodes: Node[] = []
+  userLimit = 0
+  movers = new Set<string>()
+  crowded: string[] = []
   queue: (() => Promise<unknown> | unknown)[] = []
   // Frames held back (delivered later, out of order).
   held: (() => Promise<unknown> | unknown)[] = []
@@ -125,6 +131,9 @@ class Net {
       signer: () => ({ dk: node.dk, sk: node.dkKey.sk }),
       audio: () => node.audio,
       allowed: (_room, _ch, x) => !node.hidden.has(x),
+      userLimit: (_room, ch) => (ch === CH ? this.userLimit : 0),
+      bypassLimit: (_room, _ch, x) => this.movers.has(x),
+      onFull: () => this.crowded.push(node.ik),
       certs: x => ({
         ik: x,
         certs: this.nodes.filter(n => n.ik === x).map(n => ({ dk: n.dk }) as unknown as Cert),
@@ -342,6 +351,19 @@ describe('P2P voice frames', () => {
 })
 
 describe('the voice roster', () => {
+  test('an expired device announcement cannot reclaim its seat and a former device cannot release the current one', () => {
+    const r = new VoiceRoster(30)
+    const ik = 'member'
+    const first = { ch: CH, n: 100, on: true, dk: 'desk' }
+    expect(r.apply(ROOM, ik, first, 100, true)).toBe(true)
+    expect(r.prune(131)).toEqual([ROOM])
+    expect(r.apply(ROOM, ik, first, 132, true)).toBe(false)
+    expect(r.apply(ROOM, ik, { ...first, dk: 'mobile', n: 133 }, 133, true)).toBe(true)
+    expect(r.apply(ROOM, ik, { ...first, on: false, n: 134 }, 134, true)).toBe(false)
+    expect(r.state(ROOM, ik, 134)?.dk).toBe('mobile')
+    expect(r.apply(ROOM, ik, { ...first, dk: 'mobile', on: false, n: 135 }, 135, true)).toBe(true)
+    expect(r.in(ROOM, CH, 135)).toEqual([])
+  })
   test('a late copy never undoes a newer frame, and silence expires', () => {
     const r = new VoiceRoster(60_000)
     const a = ik()
@@ -375,6 +397,135 @@ describe('the voice roster', () => {
 })
 
 describe('voice participant sets', () => {
+  test('a relayed signed start binds the identity, channel, and refresh; an unconfirmed old start cannot displace the incumbent', async () => {
+    const net = new Net()
+    net.userLimit = 1
+    const [a, b, c] = ['A', 'B', 'C'].map(n => net.add(n))
+    net.mesh([a, b, c])
+    await a.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    const primary = a.sessions
+      .get(b.dk)!
+      .sent.find(m => m.t === 'gvoice' && m.on === true) as unknown as VoiceFrame
+    const seat = primary.seat!
+    expect(verifyTagged(a.dk, SEAT_TAG, seatBody(primary, a.ik, seat.joined), seat.sig)).toBe(true)
+    expect(
+      verifyTagged(a.dk, SEAT_TAG, seatBody({ ...primary, ch: CH2 }, a.ik, seat.joined), seat.sig)
+    ).toBe(false)
+    const now = net.clock.now()
+    const incoming = signedBy(b, { n: now + 100, seat }) as unknown as VoiceFrame
+    const session = a.sessions.get(b.dk)!
+    await session.deliver(incoming as unknown as Message)
+    expect(session.strikes).toBe(1)
+    expect(a.voice.current()).toEqual({ room: ROOM, ch: CH })
+    expect(a.voice.keeps(b.ik)).toBe(false)
+    // An implausibly old or future start gets local arrival priority.
+    for (const [who, joined] of [
+      [b, now - a.voice.limits.ttlMs - a.voice.limits.skewMs - 1],
+      [c, now + a.voice.limits.skewMs + 1],
+    ] as const) {
+      const n = Math.max(now + 101, joined)
+      const base = { room: ROOM, ch: CH, n }
+      const signed = {
+        joined,
+        sig: signTagged(who.dkKey.sk, SEAT_TAG, seatBody(base, who.ik, joined)),
+      }
+      await a.sessions.get(who.dk)!.deliver(signedBy(who, { ...base, seat: signed }))
+      expect(a.voice.current()).toEqual({ room: ROOM, ch: CH })
+      expect(a.voice.keeps(who.ik)).toBe(false)
+    }
+  })
+  test('two contenders for one last seat converge, and every visible observer sees who stayed', async () => {
+    const net = new Net()
+    net.userLimit = 2
+    const [a, b, c, observer] = ['incumbent', 'B', 'C', 'observer'].map(n => net.add(n))
+    net.mesh([a, b, c, observer])
+    const join = (n: Node) => n.voice.join(ROOM, CH, { plan, muted: false })
+    await join(a)
+    await net.flush()
+    await Promise.all([join(b), join(c)])
+    await net.flush()
+    const [winner, loser] = [b, c].sort((x, y) => (x.ik < y.ik ? -1 : 1))
+    for (const n of [a, b, c, observer]) expect(inCh(n)).toEqual([a.ik, winner.ik].sort())
+    expect(net.crowded).toEqual([loser.ik])
+    expect(loser.voice.current()).toBeNull()
+    expect(winner.media.users.sort()).toEqual([a.ik, winner.ik].sort())
+    const refused = await join(loser).catch((e: { message: string; refusal: unknown }) => e)
+    expect(refused).toMatchObject({
+      message: 'This channel is full',
+      refusal: { reason: { kind: 'capacity', control: 'voice_channel' } },
+    })
+    winner.voice.leave()
+    await net.flush()
+    await join(loser)
+    await net.flush()
+    expect(inCh(observer)).toEqual([a.ik, loser.ik].sort())
+  })
+
+  test('lowering a limit keeps occupied seats and a mover with Connect may join', async () => {
+    const net = new Net()
+    const [a, b, c, d] = ['A', 'B', 'C', 'D'].map(n => net.add(n))
+    net.mesh([a, b, c, d])
+    const join = (n: Node) => n.voice.join(ROOM, CH, { plan, muted: false })
+    await join(a)
+    await net.flush()
+    await join(b)
+    await net.flush()
+    net.userLimit = 1
+    for (const n of [a, b, c, d]) await n.voice.recheck(ROOM)
+    expect(await join(c).catch((e: Error) => e.message)).toBe('This channel is full')
+    await join(a)
+    net.movers.add(d.ik)
+    d.hidden.add(d.ik)
+    expect(await join(d).catch((e: Error) => e.message)).toBe(NO_VOICE)
+    d.hidden.clear()
+    await join(d)
+    await net.flush()
+    for (const n of [a, b, d]) expect(n.media.users.sort()).toEqual([a.ik, b.ik, d.ik].sort())
+    expect(net.crowded).toEqual([])
+  })
+
+  test('a channel that fills during the relay check keeps the previous call', async () => {
+    const net = new Net()
+    net.userLimit = 1
+    const [a, b] = ['A', 'B'].map(n => net.add(n))
+    net.mesh([a, b])
+    await a.voice.join(ROOM, CH2, { plan, muted: false })
+    await net.flush()
+    const openRelay = async () => {
+      await b.voice.join(ROOM, CH, { plan, muted: false })
+      await net.flush()
+      return plan
+    }
+    expect(
+      await a.voice.join(ROOM, CH, { plan: openRelay, muted: false }).catch((e: Error) => e.message)
+    ).toBe('This channel is full')
+    expect(a.voice.current()).toEqual({ room: ROOM, ch: CH2 })
+  })
+
+  test('an observer counts distinct people beyond the usual list bound', async () => {
+    const net = new Net()
+    net.userLimit = 3
+    const [a, b, c, d] = [
+      net.add('A'),
+      net.add('B'),
+      net.add('C'),
+      net.add('D', undefined, { listMax: 1 }),
+    ]
+    const laptop = net.add('A', a)
+    net.mesh([a, b, c, d, laptop])
+    for (const n of [a, b, c]) {
+      await n.voice.join(ROOM, CH, { plan, muted: false })
+      await net.flush()
+    }
+    expect(inCh(d)).toEqual([a.ik, b.ik, c.ik].sort())
+    expect(
+      await d.voice.join(ROOM, CH, { plan, muted: false }).catch((e: Error) => e.message)
+    ).toBe('This channel is full')
+    await laptop.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    expect(inCh(d)).toEqual([a.ik, b.ik, c.ik].sort())
+  })
   test('converge with joins and leaves under a partition', async () => {
     const net = new Net()
     const [a, b, c, d, e] = ['A', 'B', 'C', 'D', 'E'].map(n => net.add(n))

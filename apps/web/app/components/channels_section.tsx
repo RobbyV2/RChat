@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Clock, Hash, Lock, Trash2, Volume2 } from 'lucide-react'
 import { enterKey } from '../lib/keys'
 import { labelWith } from '../lib/names'
@@ -14,6 +14,7 @@ import { featureAt, isUnsupported } from '../lib/place/feature'
 import { isHosted, type HostedServer, type P2pRoom } from '../lib/place/place'
 import { useLive } from '../lib/place/react'
 import { slowTitle } from '../lib/slowmode'
+import { voiceLimitProblem } from '../lib/voice_capacity'
 import { useStore } from '../lib/store'
 import { useP2p, withP2pIdentity } from '../lib/client/p2p_react'
 import { TopicEditor } from './channel_topic'
@@ -24,7 +25,7 @@ import { ChannelAccess } from './p2p/p2p_server_roles'
 import { P2pChannelMemberList } from './p2p/p2p_member_list'
 import { HostedRules } from './perm_dialog'
 import { SettingSwitch, SlowmodeField } from './settings_fields'
-import { Masked, fieldCls } from './ui'
+import { FieldError, Masked, fieldCls, smallFieldCls } from './ui'
 
 type ChannelPlace = HostedServer | P2pRoom
 
@@ -129,6 +130,68 @@ function NameField({
   )
 }
 
+function ParticipantLimit({
+  current,
+  max,
+  save,
+}: {
+  current: number
+  max: number
+  save: (limit: number) => Promise<string | null>
+}) {
+  const id = useId()
+  const [text, setText] = useState(String(current))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const value = text === '' ? NaN : Number(text)
+  const problem = voiceLimitProblem(value, max)
+  const change = !busy && !problem && value !== current
+  return (
+    <Stack gap="2xs">
+      <Row
+        as="form"
+        gap="sm"
+        wrap
+        onSubmit={async e => {
+          e.preventDefault()
+          if (!change) return
+          setBusy(true)
+          setError(await save(value))
+          setBusy(false)
+        }}
+      >
+        <label htmlFor={id} className="text-sm">
+          Participant limit
+        </label>
+        <input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={max}
+          step={1}
+          value={text}
+          disabled={busy}
+          aria-invalid={!!(problem ?? error)}
+          aria-describedby={`${id}-hint${problem || error ? ` ${id}-error` : ''}`}
+          onChange={e => {
+            setText(e.target.value)
+            setError(null)
+          }}
+          className={`w-24 ${smallFieldCls}`}
+        />
+        <Button type="submit" disabled={!change}>
+          Save limit
+        </Button>
+      </Row>
+      <p id={`${id}-hint`} className="text-xs text-on-surface-variant">
+        0 means no limit. Maximum {max}.
+      </p>
+      <FieldError id={`${id}-error`} message={problem ?? error} />
+    </Stack>
+  )
+}
+
 function ChannelCard({
   place,
   settings,
@@ -229,6 +292,14 @@ function ChannelCard({
         </Row>
       )}
       {!state.canManage && row.topic && <Line>{row.topic}</Line>}
+      {voice && state.canManage && (
+        <ParticipantLimit
+          key={row.userLimit}
+          current={row.userLimit}
+          max={state.maxUserLimit}
+          save={limit => settings.setUserLimit(row.key, limit)}
+        />
+      )}
       {row.textOnly !== null && state.canManage && (
         <SettingSwitch
           label="Text-only channel"

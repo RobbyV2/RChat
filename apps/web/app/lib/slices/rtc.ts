@@ -14,9 +14,18 @@ import { HostedDm, HostedServer } from '../place/place'
 import { DENIED_CALL, hidesIp } from '../relays'
 import { JoinAborted } from '../rtc'
 import { CAN_ALL } from '../channel_perms'
-import { channelCan, channelMask, myTimeoutEnds, voiceHushedIn, voiceMutedIn } from '../selectors'
+import {
+  channelCan,
+  channelMask,
+  hostedVoiceFull,
+  myTimeoutEnds,
+  voiceHushedIn,
+  voiceMutedIn,
+} from '../selectors'
+import { voiceChannelFull } from '../voice_capacity'
+import { Refused, refusal } from '../refusal'
 import type { RChatState } from '../store_types'
-import { NO_VIDEO, TIMED_OUT_CAMERA, TIMED_OUT_SHARE, timedOutLine } from '../timeouts'
+import { NO_CONNECT, NO_VIDEO, TIMED_OUT_CAMERA, TIMED_OUT_SHARE, timedOutLine } from '../timeouts'
 import type { CallKind, VoiceMsg, WsEvent } from '../types'
 import { SELF_AUDIO_IDLE, type SelfAudio, toggleDeafenAudio, toggleMicAudio } from '../voice_layout'
 import type { SeatAudio } from '../voice_status'
@@ -645,12 +654,18 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         const shut = guestVoiceOff(get(), server)
         if (shut !== null) throw new Error(shut)
         if (voice?.channelId === channelId) return
+        if (!channelCan(get(), server, channelId).connect) throw new Error(NO_CONNECT)
+        const full = () => hostedVoiceFull(get(), server, channelId)
+        if (full()) throw voiceChannelFull()
         const claim = await acquire(
           HostedServer.open(acct, server),
           undefined,
-          () => get().view === view
+          () => get().view === view && !full()
         )
-        if (!claim?.current()) return
+        if (!claim?.current()) {
+          if (get().view === view && full()) throw voiceChannelFull()
+          return
+        }
         const at = sessionMark()
         try {
           p2p.endMedia()
@@ -660,6 +675,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
             endVoiceMedia()
             return
           }
+          if (full()) throw voiceChannelFull()
           applyMic()
         } catch (e) {
           if (captureAborted(claim, e)) return
@@ -952,7 +968,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     guest_name: ev => set({ guestVoiceName: ev.name }),
 
     error: ev => {
-      fail(new Error(ev.message))
+      fail(ev.reason ? new Refused(refusal(ev.message, ev.reason)) : new Error(ev.message))
       const { request } = ev
       if (request?.type === 'other') return
       if (request?.type === 'call' || !request) {

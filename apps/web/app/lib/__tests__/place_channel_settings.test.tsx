@@ -8,7 +8,7 @@ import { P } from '../p2p/state'
 import { channelSettings } from '../place/channel_settings'
 import { featureAt, isUnsupported } from '../place/feature'
 import type { RChatState } from '../store_types'
-import type { Channel } from '../types'
+import type { Channel, InstanceInfo } from '../types'
 import { serverDetail, textChannel, user } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 
@@ -19,6 +19,7 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
     const list = [
       { ...textChannel(1), name: 'deck', topic: 'the deck' },
       { ...textChannel(2), name: 'dock' },
+      { ...textChannel(3), name: 'bridge', kind: 'voice', user_limit: 2 },
     ] as unknown as Channel[]
     account.store.setState({
       servers: {
@@ -31,6 +32,10 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       },
       renameChannel: async (...a: unknown[]) => void calls.push(['rename', ...a]),
       createChannel: async (...a: unknown[]) => void calls.push(['create', ...a]),
+      setVoiceUserLimit: async (...a: unknown[]) => {
+        calls.push(['limit', ...a])
+        return null
+      },
     } as unknown as Partial<RChatState>)
   } else if (place.kind === 'p2pRoom') {
     const ch = (id: string, name: string, topic = '') => ({
@@ -50,7 +55,11 @@ const seat = (world: ContractWorld, calls: unknown[][]) => {
       members: [],
       categories: [],
       textOnlyChannels: true,
-      channels: [ch('c1', 'deck', 'the deck'), ch('c2', 'dock')],
+      channels: [
+        ch('c1', 'deck', 'the deck'),
+        ch('c2', 'dock'),
+        { ...ch('c3', 'bridge'), kind: 'voice', userLimit: 2 },
+      ],
       memberList: { hide: false, roles: null, channels: [] },
     } as unknown as ServerView
     const state = { servers: { [world.room]: view }, me: 'A' }
@@ -89,6 +98,7 @@ placeContract(channelSettings, (kind, world) => {
     expect(s.rows.map(r => [r.name, r.topic])).toEqual([
       ['deck', 'the deck'],
       ['dock', ''],
+      ['bridge', ''],
     ])
     expect(s.rows[0].sensitive === null).toBe(!hosted)
     expect(await here.rename(s.rows[1].key, 'pier')).toBeNull()
@@ -96,18 +106,64 @@ placeContract(channelSettings, (kind, world) => {
     expect(calls.map(c => c[0])).toEqual(['rename', 'create'])
   })
 
-  test('one section draws either side', () => {
-    open()
+  const render = () => {
     const { account, app, place } = world().ann
-    const html = renderToStaticMarkup(
+    return renderToStaticMarkup(
       <AccountProvider session={account}>
         <P2pProvider identity={app}>
           <ChannelsSection place={place as never} />
         </P2pProvider>
       </AccountProvider>
     )
+  }
+
+  test('one section draws either side with a participant limit only on voice channels', () => {
+    open()
+    const html = render()
     expect(html).toContain('data-channels-section')
     expect(html).toContain('aria-label="Name of #deck"')
     expect(html).toContain('aria-label="New channel name"')
+    expect(html.match(/Participant limit/g)).toHaveLength(1)
+    expect(html).toContain('0 means no limit.')
+    expect(html).toContain('max="25"')
+  })
+
+  test('saving checks the latest site maximum, target kind and manage permission', async () => {
+    const calls: unknown[][] = []
+    const here = open(calls)
+    const { account, place } = world().ann
+    account.store.setState({ instance: { limits: { voice_room_max: 3 } } as InstanceInfo })
+    const row = here.state.get().rows[2]
+    expect(row.userLimit).toBe(2)
+    expect(here.state.get().maxUserLimit).toBe(3)
+    for (const n of [-1, 1.5, 4, NaN])
+      expect(await here.setUserLimit(row.key, n)).toContain('0 to 3')
+    expect(await here.setUserLimit(here.state.get().rows[0].key, 1)).toContain('voice channel')
+    expect(calls).toEqual([])
+    expect(await here.setUserLimit(row.key, 3)).toBeNull()
+    expect(await here.setUserLimit(row.key, 0)).toBeNull()
+    expect(calls).toEqual(
+      hosted
+        ? [
+            ['limit', world().server, 3, 3],
+            ['limit', world().server, 3, 0],
+          ]
+        : [
+            ['rename', world().room, 'c3', { userLimit: 3 }, true],
+            ['rename', world().room, 'c3', { userLimit: 0 }, true],
+          ]
+    )
+    if (place.kind === 'p2pRoom') {
+      const view = place.app.useP2p.getState().servers[world().room]
+      const servers = { [world().room]: { ...view, perms: 0, owners: [] } }
+      place.app.useP2p.setState({ servers })
+      Object.assign(place.app.useP2p.getInitialState(), { servers })
+    } else {
+      account.store.setState({ me: null })
+      Object.assign(account.store.getInitialState(), { me: null })
+    }
+    expect(await here.setUserLimit(row.key, 1)).toContain('Manage channels')
+    expect(render()).not.toContain('Participant limit')
+    expect(calls).toHaveLength(2)
   })
 })

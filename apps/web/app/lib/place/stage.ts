@@ -5,15 +5,17 @@ import { handleName, personName, type NameValue } from '../names'
 import type { P2pManager } from '../p2p'
 import { displayName } from '../p2p/contacts'
 import type { P2pApp } from '../p2p/app/runtime'
+import { peerVoiceFull } from '../p2p/roles'
 import type { VoiceUser } from '../p2p/voice'
 import { asAccount } from '../people'
 import type { RtcManager } from '../rtc'
-import { channelCan, userRefFor, voiceHushedIn, voiceMutedIn } from '../selectors'
+import { channelCan, hostedVoiceFull, userRefFor, voiceHushedIn, voiceMutedIn } from '../selectors'
 import { shownIn } from '../server_profile'
 import type { RChatState } from '../store_types'
 import type { SelfAudio } from '../voice_layout'
 import type { Channel, UserRef } from '../types'
 import type { SeatAudio } from '../voice_status'
+import { VOICE_CHANNEL_FULL } from '../voice_capacity'
 import { defineFeature } from './feature'
 import { built, type Live } from './live'
 import type { HostedDm, HostedServer, P2pDm, P2pRoom } from './place'
@@ -187,14 +189,18 @@ const hostedVoice = ({ account, server }: HostedServer, channel: string | null):
           s.settings,
           s.members[server],
           s.memberInfo[server],
+          s.instance,
         ] as const
       },
       ([users, audio, voice, , selfAudio]): StageState => {
         const s = initial ? store.getInitialState() : store.getState()
         const mine = voiceSelf(s)
-        const shut = guestVoiceOff(s, server)
+        const guestOff = guestVoiceOff(s, server)
         const listed = muted(voiceMutedIn(s, id))
         const can = id === null ? CAN_ALL : channelCan(s, server, id)
+        const shut =
+          guestOff ??
+          (id !== null && can.connect && hostedVoiceFull(s, server, id) ? VOICE_CHANNEL_FULL : null)
         return {
           joined: id !== null && voice?.channelId === id,
           self: mine ?? undefined,
@@ -370,6 +376,7 @@ const roomVoice = (place: P2pRoom, channel: string | null): Stage => {
         const users = v?.voice[ch] ?? []
         const mask = v ? p2pMask(v, ch) : null
         const can = mask === null ? CAN_ALL : canOf(mask)
+        const full = can.connect && peerVoiceFull(v, ch, me)
         const timeouts = (v?.members ?? []).flatMap(m =>
           m.timeoutUntil === undefined ? [] : [{ who: m.ik, until: m.timeoutUntil }]
         )
@@ -384,7 +391,11 @@ const roomVoice = (place: P2pRoom, channel: string | null): Stage => {
           topic: null,
           mesh: users,
           empty: elsewhere ? 'P2P is open in another tab.' : JOIN_LINE,
-          join: elsewhere ? { kind: 'none' } : { kind: 'join', can: can.connect },
+          join: elsewhere
+            ? { kind: 'none' }
+            : full
+              ? { kind: 'shut', line: VOICE_CHANNEL_FULL }
+              : { kind: 'join', can: can.connect },
           clear: true,
           selfAudio,
           silenced: unheard(users.filter(u => u.silenced).map(u => u.ik)),

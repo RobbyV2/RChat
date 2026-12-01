@@ -974,6 +974,7 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     | 'setChannelSensitive'
     | 'setChannelTextOnly'
     | 'setChannelTopic'
+    | 'setVoiceUserLimit'
     | 'deleteChannel'
     | 'kickMember'
     | 'timeoutMember'
@@ -1171,6 +1172,15 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
           channels: withChannel(d.channels, channel),
         }))
         return null
+      } catch (e) {
+        return errorText(e)
+      }
+    },
+    setVoiceUserLimit: async (server, id, limit) => {
+      try {
+        const channel = await live(api.updateChannel(id, { user_limit: limit }))
+        onChannelChange({ type: 'channel_updated', server, channel })
+        return (channel.user_limit ?? 0) === limit ? null : 'This server could not save the limit.'
       } catch (e) {
         return errorText(e)
       }

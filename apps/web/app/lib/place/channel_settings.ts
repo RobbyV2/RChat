@@ -1,4 +1,5 @@
 import type { AccountSession } from '../client/session'
+import { voiceUserLimitMax } from '../instance_limits'
 import { fieldMax } from '../p2p/event_v2'
 import { voiceNotice } from '../p2p/voice'
 import type { P2pApp } from '../p2p/app/runtime'
@@ -6,10 +7,11 @@ import { viewCan } from '../p2p/roles'
 import { ownsP2pServer } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { canDeleteChannel, NAME_MAX } from '../rules'
-import { myPerms } from '../selectors'
+import { myPerms, myTimeoutEnds } from '../selectors'
 import { errorText } from '../slices/ctx'
 import { TOPIC_MAX } from '../topic'
 import { Perm, hasPerm } from '../types'
+import { voiceLimitProblem } from '../voice_capacity'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
 
@@ -22,6 +24,8 @@ export interface ChannelRow {
   private: boolean
   // Slow mode, in seconds; 0 for none.
   slow: number
+  // Voice connections allowed by this channel; 0 is unlimited.
+  userLimit: number
   // The switches the place has for it; null where it has none.
   sensitive: boolean | null
   textOnly: boolean | null
@@ -44,6 +48,7 @@ export interface ChannelSettingsState {
   own: boolean
   nameMax: number
   topicMax: number
+  maxUserLimit: number
   // Slow mode is set here (else it is only shown).
   slowmode: boolean
   categories: CategoryRow[]
@@ -59,6 +64,7 @@ export interface ChannelSettings {
   setSensitive: (key: string, on: boolean) => void
   setTextOnly: (key: string, on: boolean) => void
   setSlowmode: (key: string, seconds: number, checked?: boolean) => Promise<void>
+  setUserLimit: (key: string, limit: number) => Promise<string | null>
   // Asks, then deletes.
   remove: (key: string) => void
   create: (name: string, kind: 'text' | 'voice', checked?: boolean) => Promise<void>
@@ -72,6 +78,7 @@ const WAITING: ChannelSettingsState = {
   own: false,
   nameMax: NAME_MAX,
   topicMax: TOPIC_MAX,
+  maxUserLimit: voiceUserLimitMax(null),
   slowmode: false,
   categories: [],
   rows: [],
@@ -84,6 +91,19 @@ const failed = (change: Promise<unknown>) =>
     (e: unknown) => errorText(e)
   )
 
+const setVoiceLimit =
+  (
+    read: () => ChannelSettingsState,
+    save: ChannelSettings['setUserLimit']
+  ): ChannelSettings['setUserLimit'] =>
+  async (key, limit) => {
+    const state = read()
+    if (!state.canManage) return 'You need Manage channels to change the participant limit.'
+    if (!state.rows.some(row => row.key === key && row.kind === 'voice'))
+      return 'Choose a voice channel.'
+    return voiceLimitProblem(limit, state.maxUserLimit) ?? save(key, limit)
+  }
+
 const hosted = (account: AccountSession, server: string): ChannelSettings => {
   const { store } = account
   const done = account.lifetime.inSession(() => {})
@@ -91,9 +111,14 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
     built(
       () => {
         const s = initial ? store.getInitialState() : store.getState()
-        return [s.servers[server], myPerms(s, server), s.me] as const
+        const detail = s.servers[server]
+        const perms =
+          s.me && !s.me.is_site_admin && myTimeoutEnds(s, server) === null
+            ? (detail?.my_perms ?? myPerms(s, server))
+            : myPerms(s, server)
+        return [detail, perms, s.me, voiceUserLimitMax(s.instance)] as const
       },
-      ([detail, perms, me]): ChannelSettingsState => {
+      ([detail, perms, me, maxUserLimit]): ChannelSettingsState => {
         if (!detail) return WAITING
         const canManage = hasPerm(perms, Perm.ManageChannels)
         return {
@@ -103,6 +128,7 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
           own: me !== null && detail.creator === me.username,
           nameMax: NAME_MAX,
           topicMax: TOPIC_MAX,
+          maxUserLimit,
           slowmode: true,
           categories: (detail.categories ?? []).map(c => ({
             key: String(c.id),
@@ -116,6 +142,7 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
             topic: c.topic ?? '',
             private: !!c.restrict_view,
             slow: c.slowmode_seconds ?? 0,
+            userLimit: c.user_limit ?? 0,
             sensitive: c.sensitive === true,
             textOnly: c.kind === 'text' ? c.text_only === true : null,
             deletable: canManage && canDeleteChannel(detail.channels, c),
@@ -126,9 +153,10 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
     )
   const channel = (key: string) =>
     store.getState().servers[server]?.channels.find(c => String(c.id) === key)
+  const get = state(false)
   return {
     state: {
-      get: state(false),
+      get,
       initial: state(true),
       subscribe: changed => store.subscribe(changed),
     },
@@ -140,6 +168,9 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
       void store.getState().setChannelTextOnly(server, Number(key), on).then(done),
     setSlowmode: (key, seconds, checked) =>
       store.getState().setSlowmode(Number(key), seconds, checked),
+    setUserLimit: setVoiceLimit(get, (key, limit) =>
+      store.getState().setVoiceUserLimit(server, Number(key), limit)
+    ),
     remove: key => {
       const c = channel(key)
       if (!c) return
@@ -164,9 +195,16 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
       () => {
         const s = initial ? useP2p.getInitialState() : useP2p.getState()
         const { server, display } = p2p.limits()
-        return [s.servers[room], s.me, server.nameMax, fieldMax(display.topic)] as const
+        const account = initial ? app.owner.store.getInitialState() : app.owner.store.getState()
+        return [
+          s.servers[room],
+          s.me,
+          server.nameMax,
+          fieldMax(display.topic),
+          voiceUserLimitMax(account.instance),
+        ] as const
       },
-      ([v, me, nameMax, topicMax]): ChannelSettingsState => {
+      ([v, me, nameMax, topicMax, maxUserLimit]): ChannelSettingsState => {
         if (!v) return WAITING
         const edit = viewCan(v, P.ManageChannels)
         const shown = v.channels.filter(c => c.kind === 'text' || c.kind === 'voice')
@@ -178,6 +216,7 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
           own: ownsP2pServer(v, me),
           nameMax,
           topicMax,
+          maxUserLimit,
           slowmode: true,
           categories: edit
             ? v.categories.map(c => ({
@@ -193,6 +232,7 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
             topic: c.topic ?? '',
             private: !!c.restrict_view,
             slow: c.slow ?? 0,
+            userLimit: c.userLimit ?? 0,
             sensitive: null,
             textOnly: c.kind === 'text' && v.textOnlyChannels ? c.text_only === true : null,
             deletable: edit && (c.kind === 'voice' || texts > 1),
@@ -207,11 +247,15 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
       }
     )
   const channel = (key: string) => view()?.channels.find(c => c.id === key)
+  const get = state(false)
   return {
     state: {
-      get: state(false),
+      get,
       initial: state(true),
-      subscribe: changed => useP2p.subscribe(changed),
+      subscribe: changed => {
+        const stops = [useP2p.subscribe(changed), app.owner.store.subscribe(changed)]
+        return () => stops.forEach(stop => stop())
+      },
     },
     rename: (key, name) => {
       const c = channel(key)
@@ -229,6 +273,9 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
     setTextOnly: (key, on) => void p2pServer.editChannel(room, key, { text_only: on }),
     setSlowmode: async (key, seconds, checked) =>
       void (await p2pServer.editChannel(room, key, { slow: seconds }, checked)),
+    setUserLimit: setVoiceLimit(get, (key, limit) =>
+      failed(p2pServer.editChannel(room, key, { userLimit: limit }, true))
+    ),
     remove: key => {
       const c = channel(key)
       if (!c) return

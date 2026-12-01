@@ -360,6 +360,7 @@ export interface Channel {
   slowmode_seconds: number
   text_only?: boolean
   topic: string | null
+  user_limit?: number
 }
 
 export type ChannelKind = 'text' | 'voice'
@@ -395,6 +396,7 @@ export interface ChannelPatch {
   slowmode_seconds?: number | null
   text_only?: boolean | null
   topic?: string | null
+  user_limit?: number | null
 }
 
 export interface ChannelPerm {
@@ -547,6 +549,7 @@ export interface CreateChannelReq {
   name: string
   restrict_view?: boolean
   text_only?: boolean
+  user_limit?: number
 }
 
 export interface CreateReport {
@@ -1136,6 +1139,7 @@ export interface Limits {
   session_max_age_secs: number
   upload_bytes: number
   upload_kept_limited: boolean
+  voice_room_max?: number
 }
 
 export interface Link {
@@ -3803,12 +3807,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   CategoryStyle: ref((): Schema<CategoryStyle> => choice('default', 'dots', 'line') as Schema<CategoryStyle>),
   Challenge: ref((): Schema<Challenge> => obj({ expires_at: int(), nonce: str(), username: str() }) as Schema<Challenge>),
   ChallengeReq: ref((): Schema<ChallengeReq> => obj({ username: str() }) as Schema<ChallengeReq>),
-  Channel: ref((): Schema<Channel> => obj({ category_id: orNull(int()), features: opt(arr(ref(() => decode.FeatureChoice))), id: int(), kind: ref(() => decode.ChannelKind), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()) }) as Schema<Channel>),
+  Channel: ref((): Schema<Channel> => obj({ category_id: orNull(int()), features: opt(arr(ref(() => decode.FeatureChoice))), id: int(), kind: ref(() => decode.ChannelKind), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
   ChannelKind: ref((): Schema<ChannelKind> => choice('text', 'voice') as Schema<ChannelKind>),
   ChannelLayout: ref((): Schema<ChannelLayout> => obj({ categories: arr(ref(() => decode.LayoutCategory)), separators: opt(arr(ref(() => decode.Separator))), uncategorized: arr(int()), version: int() }) as Schema<ChannelLayout>),
   ChannelLink: ref((): Schema<ChannelLink> => obj({ channel_id: int(), kind: str(), name: str(), own: bool, sensitive: bool, server: str(), server_name: str() }) as Schema<ChannelLink>),
   ChannelLinkQuery: ref((): Schema<ChannelLinkQuery> => obj({ current: opt(nullable(str())), query: str(), servers: opt(arr(str())) }) as Schema<ChannelLinkQuery>),
-  ChannelPatch: ref((): Schema<ChannelPatch> => obj({ name: opt(nullable(str())), restrict_send: opt(nullable(bool)), restrict_view: opt(nullable(bool)), sensitive: opt(nullable(bool)), slowmode_seconds: opt(nullable(int())), text_only: opt(nullable(bool)), topic: opt(nullable(str())) }) as Schema<ChannelPatch>),
+  ChannelPatch: ref((): Schema<ChannelPatch> => obj({ name: opt(nullable(str())), restrict_send: opt(nullable(bool)), restrict_view: opt(nullable(bool)), sensitive: opt(nullable(bool)), slowmode_seconds: opt(nullable(int())), text_only: opt(nullable(bool)), topic: opt(nullable(str())), user_limit: opt(nullable(int())) }) as Schema<ChannelPatch>),
   ChannelPerm: ref((): Schema<ChannelPerm> => obj({ allow: mask, can_read_history: bool, can_send: bool, can_view: bool, deny: mask, mode: ref(() => decode.PermMode), subject: str() }) as Schema<ChannelPerm>),
   ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<ChannelPermSet>),
   Choice: ref((): Schema<Choice> => obj({ id: str(), label: str() }) as Schema<Choice>),
@@ -3839,7 +3843,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ConsentRequest: ref((): Schema<ConsentRequest> => obj({ action: ref(() => decode.ConsentAction), receipt: str() }) as Schema<ConsentRequest>),
   ConsentResult: ref((): Schema<ConsentResult> => obj({ challenge: str(), code: orNull(str()), origin: str() }) as Schema<ConsentResult>),
   CopiesReq: ref((): Schema<CopiesReq> => obj({ confirmed: bool }) as Schema<CopiesReq>),
-  CreateChannelReq: ref((): Schema<CreateChannelReq> => obj({ category_id: opt(nullable(int())), kind: opt(nullable(ref(() => decode.ChannelKind))), name: str(), restrict_view: opt(bool), text_only: opt(bool) }) as Schema<CreateChannelReq>),
+  CreateChannelReq: ref((): Schema<CreateChannelReq> => obj({ category_id: opt(nullable(int())), kind: opt(nullable(ref(() => decode.ChannelKind))), name: str(), restrict_view: opt(bool), text_only: opt(bool), user_limit: opt(int()) }) as Schema<CreateChannelReq>),
   CreateReport: ref((): Schema<CreateReport> => obj({ answers: opt(arr(ref(() => decode.Answer))), context: opt(int()), form: opt(nullable(str())), note: opt(nullable(str())), reason: opt(nullable(str())), target: ref(() => decode.Target), to: ref(() => decode.ReportKind) }) as Schema<CreateReport>),
   CreateServerReq: ref((): Schema<CreateServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), password: opt(nullable(str())) })) as Schema<CreateServerReq>),
   Created: ref((): Schema<Created> => obj({ id: int() }) as Schema<Created>),
@@ -3932,7 +3936,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LayoutCategory: ref((): Schema<LayoutCategory> => obj({ channels: arr(int()), id: int(), name: str(), style: opt(ref(() => decode.CategoryStyle)) }) as Schema<LayoutCategory>),
   LayoutReq: ref((): Schema<LayoutReq> => obj({ categories: arr(ref(() => decode.CategoryOrder)), separators: opt(nullable(arr(ref(() => decode.SeparatorPlace)))), uncategorized: arr(int()), version: int() }) as Schema<LayoutReq>),
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
-  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool }) as Schema<Limits>),
+  Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),
   LinkRoom: ref((): Schema<LinkRoom> => union(obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') })) as Schema<LinkRoom>),
   LinkStop: ref((): Schema<LinkStop> => choice('maker_left', 'maker_cant_invite') as Schema<LinkStop>),

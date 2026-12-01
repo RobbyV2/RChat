@@ -86,6 +86,7 @@ const MOD_BITS: bigint[] = [
   Perm.MentionEveryone,
   ChannelPermBit.PinMessages,
   ChannelPermBit.BypassSlowmode,
+  ChannelPermBit.MoveMembers,
 ]
 const maskOf = (bits: bigint[]) => bits.reduce((mask, bit) => mask | bit, 0n)
 
@@ -100,6 +101,7 @@ export const legacyMask = (readOnly: boolean, perms: bigint): bigint => {
     ...(messages ? [Perm.DeleteMessages] : []),
     ...(messages || hasBit(perms, Perm.PinMessages) ? [ChannelPermBit.PinMessages] : []),
     ...(hasBit(perms, Perm.MentionEveryone) ? [Perm.MentionEveryone] : []),
+    ...(hasBit(perms, Perm.MoveMembers) ? [ChannelPermBit.MoveMembers] : []),
     ...(messages || hasBit(perms, Perm.ManageChannels) || hasBit(perms, Perm.BypassSlowmode)
       ? [ChannelPermBit.BypassSlowmode]
       : []),

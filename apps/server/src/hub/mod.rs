@@ -101,6 +101,23 @@ pub fn voice_blocked_text(left_ms: i64) -> String {
     format!("{}. Try again in {left}", crate::ws::REMOVED_BY_STAFF)
 }
 
+#[derive(Debug)]
+pub(crate) enum VoiceJoinError {
+    Full,
+    Blocked(i64),
+    Unavailable,
+}
+
+impl VoiceJoinError {
+    pub(crate) fn message(self) -> String {
+        match self {
+            Self::Full => "This channel is full".into(),
+            Self::Blocked(left) => voice_blocked_text(left),
+            Self::Unavailable => "Realtime service unavailable".into(),
+        }
+    }
+}
+
 pub fn stream_pos(id: &str) -> (u64, u64) {
     let (ms, seq) = id.split_once('-').unwrap_or((id, "0"));
     (ms.parse().unwrap_or(0), seq.parse().unwrap_or(0))
@@ -866,6 +883,7 @@ impl Hub {
             Audio::default(),
         )
         .await
+        .map_err(VoiceJoinError::message)
     }
 
     /// `voice_join_capped`, with what the user says about their own `audio` from the start.
@@ -877,7 +895,7 @@ impl Hub {
         (server, channel_id): (&str, i64),
         cap: usize,
         audio: Audio,
-    ) -> Result<Vec<CallEnd>, String> {
+    ) -> Result<Vec<CallEnd>, VoiceJoinError> {
         self.join_room(user, conn, (server, channel_id), cap, None, audio)
             .await
     }
@@ -903,6 +921,7 @@ impl Hub {
             Audio::default(),
         )
         .await
+        .map_err(VoiceJoinError::message)
     }
 
     /// `guest_voice_join`, with what the guest says about its own `audio` from the start.
@@ -914,7 +933,7 @@ impl Hub {
         (server, channel_id): (&str, i64),
         cap: usize,
         audio: Audio,
-    ) -> Result<Vec<CallEnd>, String> {
+    ) -> Result<Vec<CallEnd>, VoiceJoinError> {
         let addr = addr.map(|a| crate::api::budget::group(a).to_string());
         self.join_room(name, conn, (server, channel_id), cap, addr, audio)
             .await
@@ -928,7 +947,7 @@ impl Hub {
         cap: usize,
         addr: Option<String>,
         audio: Audio,
-    ) -> Result<Vec<CallEnd>, String> {
+    ) -> Result<Vec<CallEnd>, VoiceJoinError> {
         let Audio { muted, deafened } = audio;
         let op = Op::VoiceJoin {
             user: user.to_string(),
@@ -942,9 +961,9 @@ impl Hub {
         };
         match self.ask(op).await {
             Outcome::Ends(ends) => Ok(ends),
-            Outcome::Full => Err(format!("This voice channel is full ({cap} people)")),
-            Outcome::Blocked(left) => Err(voice_blocked_text(left)),
-            Outcome::Lost => Err("Realtime service unavailable".to_string()),
+            Outcome::Full => Err(VoiceJoinError::Full),
+            Outcome::Blocked(left) => Err(VoiceJoinError::Blocked(left)),
+            Outcome::Lost => Err(VoiceJoinError::Unavailable),
             _ => Ok(Vec::new()),
         }
     }

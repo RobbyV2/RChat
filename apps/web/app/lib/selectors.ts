@@ -1,6 +1,7 @@
 // Pure reads of the store state, used in component selectors and by the store itself.
 
-import { guestRef, isGuestName } from './guest_voice'
+import { guestRef, isGuestName, voiceSelf } from './guest_voice'
+import { voiceLimitReached } from './voice_capacity'
 import { anyDmUnread, unreadServers } from './lists'
 import { dmSections, folderChildren, folderTitle, railNames, type Folder } from './nav_layout'
 import {
@@ -123,6 +124,21 @@ export const channelMask = (s: RChatState, server: string, channelId: number | n
     myPerms(s, server),
     s.me?.servers.some(x => x.name === server) ?? false
   )
+
+// An existing voice identity keeps its seat. Move members bypasses the channel's limit;
+// the site's advertised room size applies to everyone taking a new seat.
+export const hostedVoiceFull = (s: RChatState, server: string, id: number): boolean => {
+  const users = s.voiceUsers[id]
+  if (!users?.length || s.voice?.channelId === id) return false
+  const self = voiceSelf(s)
+  if (self !== null && users.includes(self)) return false
+  if (voiceLimitReached(users.length, s.instance?.limits?.voice_room_max ?? 0)) return true
+  const channel = s.servers[server]?.channels.find(c => c.id === id)
+  return (
+    voiceLimitReached(users.length, channel?.user_limit ?? 0) &&
+    (!s.me || !hasBit(channelMask(s, server, id), Perm.MoveMembers))
+  )
+}
 
 // What a member holding `roleIds` looks like: the name color and icon of their first roles in
 // display order that give them.

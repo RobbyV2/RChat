@@ -1,11 +1,13 @@
 import { Volume2 } from 'lucide-react'
-import { labelWith } from '../lib/names'
+import { labelWith, unnamed } from '../lib/names'
 import { channels as channelFeature, type Channels } from '../lib/place/channels'
 import { featureAt, isUnsupported } from '../lib/place/feature'
 import type { HostedServer, P2pRoom } from '../lib/place/place'
-import { useLive } from '../lib/place/react'
+import { constant, derived } from '../lib/place/live'
+import { useLive, useWatch } from '../lib/place/react'
 import { useChannelCan } from '../lib/place/use_rights'
 import { voice as voiceFeature, type Voice } from '../lib/place/voice'
+import { VOICE_CHANNEL_FULL } from '../lib/voice_capacity'
 import { ListRow } from './controls'
 import { useNameLabels } from './name'
 import { VoiceAvatars } from './voice_avatars'
@@ -35,6 +37,10 @@ function Activity({
   const key = roster?.[0] ?? null
   const peer = place.kind === 'p2pRoom'
   const can = useChannelCan(place, key === null || peer ? key : Number(key))
+  const full = useWatch(
+    () => (key === null ? constant(false) : derived(voice.channel(key), s => s.capacityBlocked)),
+    [voice, key]
+  )
   if (!roster) return null
   const channel =
     list.uncategorized.find(c => c.key === key) ??
@@ -43,15 +49,24 @@ function Activity({
   const people = new Map(roster[1].map(person => [person.username, person]))
   const name = say.covered(channel.name, 'a voice channel', list.ownPlace)
   const join = !channel.connected && can.connect
+  const blocked = join && full
   return (
     <ListRow
       data-profile-voice
       icon={Volume2}
-      name={join ? labelWith`Join ${name}` : labelWith`Go to ${name}`}
+      name={
+        blocked
+          ? labelWith`Join ${name}. ${unnamed(VOICE_CHANNEL_FULL)}`
+          : join
+            ? labelWith`Join ${name}`
+            : labelWith`Go to ${name}`
+      }
       label={say.line('In voice', () => labelWith`In #${name}`)}
-      description={join ? 'Join voice' : 'Go to channel'}
+      description={blocked ? VOICE_CHANNEL_FULL : join ? 'Join voice' : 'Go to channel'}
+      aria-disabled={blocked || undefined}
       trailing={<VoiceAvatars people={[...people.values()]} peer={peer} limit={4} />}
       onClick={() => {
+        if (blocked) return
         close()
         if (join) voice.enter(channel.key)
         else channels.open(channel.key)

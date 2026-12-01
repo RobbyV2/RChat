@@ -15,6 +15,7 @@ export interface InstanceLimits {
   name_chars: number
   upload_bytes: number
   avatar_upload_bytes?: number
+  voice_room_max?: number
   media_retention_secs: number
   page_size: number
   assertion_ttl_secs: number

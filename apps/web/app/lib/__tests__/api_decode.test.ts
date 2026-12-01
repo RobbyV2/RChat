@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { decode } from '../api/gen'
 import { readJson } from '../api/masks'
+import { textChannel } from './fixtures'
 
 const user = { username: 'bob', display_name: 'Bob', avatar_kind: 'identicon', avatar_color: null }
 
@@ -22,6 +23,16 @@ const message = {
 }
 
 describe('generated decoders', () => {
+  test('voice channels read with a participant limit or with it absent', () => {
+    const room = { ...textChannel(3), kind: 'voice' }
+    const existing = decode.Channel.parse(room)
+    expect(existing.ok && existing.value.user_limit === undefined).toBe(true)
+    for (const limit of [0, 2]) {
+      const answer = decode.Channel.parse({ ...room, user_limit: limit })
+      expect(answer.ok && answer.value.user_limit).toBe(limit)
+    }
+  })
+
   test('a message reads with the fields a server left out as null, and newer fields dropped', () => {
     const r = decode.Message.parse(message)
     if (!r.ok) throw new Error('not read')

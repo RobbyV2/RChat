@@ -2,11 +2,14 @@ import { openActionMenu } from '../actions/menu'
 import type { AccountSession } from '../client/session'
 import { voiceSelf } from '../guest_voice'
 import type { P2pApp } from '../p2p/app/runtime'
+import { peerVoiceFull } from '../p2p/roles'
 import type { MemberView } from '../p2p/server'
+import { hostedVoiceFull } from '../selectors'
 import type { Channel } from '../types'
 import { shownMedia } from '../timeouts'
 import { channelTarget } from '../viewing'
 import { voiceStatus, type VoiceStatus } from '../voice_status'
+import { VOICE_CHANNEL_FULL } from '../voice_capacity'
 import { defineFeature, notInDms } from './feature'
 import { hostedSwitches, offHere, roomSwitches } from './features'
 import { built, type Live } from './live'
@@ -30,6 +33,8 @@ export interface VoiceChannelState {
   connected: boolean
   // Who is in it; nobody while the channel is closed by a viewing choice here.
   seats: VoiceSeat[]
+  userLimit: number
+  capacityBlocked: boolean
   // Why nobody can join it now: calls turned off here or on the site. Null while they are on.
   off: string | null
 }
@@ -56,6 +61,15 @@ const perChannel = (make: (key: string) => Live<VoiceChannelState>) => {
 
 const NOBODY: string[] = []
 
+const maySeeRoster = (
+  account: AccountSession,
+  viewer: string | null,
+  server: string,
+  channel: Channel | undefined
+) =>
+  !!channel &&
+  !!account.viewing.canView(channelTarget(viewer, 'instance', server, channel, account.conn))
+
 // A hosted call takes precedence over the last voice room this device reported.
 export const connectedPeerChannel = (
   room: string,
@@ -70,12 +84,7 @@ export const visibleVoiceUsers = (
   server: string,
   channel: Channel | undefined,
   users: string[] | undefined
-) =>
-  channel &&
-  users?.length &&
-  account.viewing.canView(channelTarget(viewer, 'instance', server, channel, account.conn))
-    ? users
-    : NOBODY
+) => (users?.length && maySeeRoster(account, viewer, server, channel) ? users : NOBODY)
 
 const hosted = (account: AccountSession, server: string): Voice => {
   const { store, rtc, viewing } = account
@@ -102,34 +111,40 @@ const hosted = (account: AccountSession, server: string): Voice => {
             s.voiceAudio[id],
             viewing.useViewing.getState().revision,
             offHere(hostedSwitches(s, server), 'calls'),
+            hostedVoiceFull(s, server, id),
           ] as const
         },
-        ([channels, users, inRoom, mine, me, selfAudio, , muted, hushedBy, audio, , off]) => {
+        ([channels, users, inRoom, mine, me, selfAudio, , muted, hushedBy, audio, , off, full]) => {
           const c = channels?.find(x => x.id === id)
-          const seats = visibleVoiceUsers(account, me, server, c, users).map(
-            (username): VoiceSeat => {
-              const self = mine === username
-              const silenced = Object.values(muted).some(l => l.includes(username))
-              const hushed = Object.values(hushedBy).some(l => l.includes(username))
-              const peer = inRoom && !self ? rtc.peer(username) : undefined
-              return {
-                key: username,
-                self,
-                face: { kind: 'account', username, server },
-                speaking: inRoom && rtc.isSpeaking(username) && !silenced && !hushed,
-                status: voiceStatus({
-                  self: self && inRoom,
-                  selfAudio,
-                  live: peer ? { muted: peer.muted } : null,
-                  roster: audio?.[username] ?? null,
-                  forced: hushed ? 'staff' : silenced ? 'timeout' : null,
-                }),
-                live:
-                  inRoom && (self ? rtc.sharing : shownMedia(rtc.peer(username), silenced).screen),
-              }
+          const shown = maySeeRoster(account, me, server, c)
+          const seats = (shown && users ? users : NOBODY).map((username): VoiceSeat => {
+            const self = mine === username
+            const silenced = Object.values(muted).some(l => l.includes(username))
+            const hushed = Object.values(hushedBy).some(l => l.includes(username))
+            const peer = inRoom && !self ? rtc.peer(username) : undefined
+            return {
+              key: username,
+              self,
+              face: { kind: 'account', username, server },
+              speaking: inRoom && rtc.isSpeaking(username) && !silenced && !hushed,
+              status: voiceStatus({
+                self: self && inRoom,
+                selfAudio,
+                live: peer ? { muted: peer.muted } : null,
+                roster: audio?.[username] ?? null,
+                forced: hushed ? 'staff' : silenced ? 'timeout' : null,
+              }),
+              live:
+                inRoom && (self ? rtc.sharing : shownMedia(rtc.peer(username), silenced).screen),
             }
-          )
-          return { connected: inRoom, seats, off }
+          })
+          return {
+            connected: inRoom,
+            seats,
+            off,
+            userLimit: shown ? (c?.user_limit ?? 0) : 0,
+            capacityBlocked: shown && full,
+          }
         }
       )
     return { get: state(false), initial: state(true), subscribe }
@@ -137,7 +152,9 @@ const hosted = (account: AccountSession, server: string): Voice => {
   return {
     channel,
     enter: key => {
-      if (offHere(hostedSwitches(store.getState(), server), 'calls') !== null) return
+      const state = channel(key).get()
+      if (state.capacityBlocked) return store.getState().setError(VOICE_CHANNEL_FULL)
+      if (!state.connected && state.off !== null) return
       void store.getState().joinVoice(server, Number(key))
     },
     seatMenu: null,
@@ -178,9 +195,11 @@ const peer = (app: P2pApp, room: string): Voice => {
             !!target && !owner.viewing.canView(target),
             owner.viewing.useViewing.getState().revision,
             offHere(roomSwitches(v, a.settings), 'calls'),
+            v?.channels.find(c => c.id === key)?.userLimit ?? 0,
+            peerVoiceFull(v, key, s.me),
           ] as const
         },
-        ([users, members, inRoom, me, myName, selfAudio, , closed, , off]) => {
+        ([users, members, inRoom, me, myName, selfAudio, , closed, , off, limit, full]) => {
           const seats = (closed ? [] : (users ?? [])).map((u): VoiceSeat => {
             const self = u.ik === me
             const other = inRoom && !self ? callRtc.peer(u.ik) : undefined
@@ -205,7 +224,13 @@ const peer = (app: P2pApp, room: string): Voice => {
               live: inRoom && (self ? callRtc.sharing : (other?.screenOn ?? false)),
             }
           })
-          return { connected: inRoom, seats, off }
+          return {
+            connected: inRoom,
+            seats,
+            off,
+            userLimit: closed ? 0 : limit,
+            capacityBlocked: !inRoom && !closed && full,
+          }
         }
       )
     return { get: state(false), initial: state(true), subscribe }
@@ -214,13 +239,11 @@ const peer = (app: P2pApp, room: string): Voice => {
     channel,
     enter: key => {
       if (connected(key)) void p2pServer.openChannel(key)
-      else if (
-        offHere(
-          roomSwitches(useP2p.getState().servers[room], owner.store.getState().settings),
-          'calls'
-        ) === null
-      )
-        void p2pVoice.join(room, key)
+      else {
+        const state = channel(key).get()
+        if (state.capacityBlocked) return owner.store.getState().setError(VOICE_CHANNEL_FULL)
+        if (state.off === null) void p2pVoice.join(room, key)
+      }
     },
     seatMenu: (_channel, seat, x, y) => {
       const v = useP2p.getState().servers[room]

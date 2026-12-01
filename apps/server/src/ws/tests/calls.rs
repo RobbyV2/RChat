@@ -431,6 +431,88 @@ async fn as_guest(
 }
 
 #[tokio::test]
+async fn voice_user_limit_reserves_the_last_seat_for_one_join_and_preserves_the_old_room() {
+    use crate::api::access::perms::held;
+    for (state, temp) in crate::api::test_util::each_db("voice_user_limit_join").await {
+        let state = state.with_limits(std::sync::Arc::new(crate::limits::Limits {
+            voice_room_max: 2,
+            ..Default::default()
+        }));
+        let rooms = reading_world(&state).await;
+        let channel = rooms
+            .iter()
+            .find(|(name, _)| *name == "open")
+            .expect("open room")
+            .1;
+        let db = &state.db;
+        for name in ["bob", "carol", "mover"] {
+            add_user_row(db, name).await;
+            crate::api::test_util::add_member(db, "open", name, 0, 0, 0).await;
+        }
+        sqlx::query("UPDATE channels SET user_limit = 1 WHERE id = $1")
+            .bind(channel)
+            .execute(db)
+            .await
+            .expect("limit");
+        sqlx::query("INSERT INTO channel_perms(channel_id, subject, allow, deny) VALUES($1, 'u:mover', $2, 0)")
+            .bind(channel).bind(held::MOVE_MEMBERS as i64).execute(db).await.expect("destination Move members");
+        let join = |name, id, conn| voice_msg(&state, name, conn, join_msg(id));
+        let full = |refusal: crate::ws::protocol::Refused| {
+            let (message, reason) = refusal.into_parts();
+            assert_eq!(message, "This channel is full");
+            let reason = reason.expect("typed refusal");
+            assert_eq!(reason.kind, crate::api::ReasonKind::Capacity);
+            assert_eq!(reason.control.as_deref(), Some("voice_channel"));
+        };
+        let (bob, carol) = tokio::join!(join("bob", channel, 1), join("carol", channel, 2));
+        let (winner, other) = match (bob, carol) {
+            (Ok(()), Err(e)) => {
+                full(e);
+                ("bob", "carol")
+            }
+            (Err(e), Ok(())) => {
+                full(e);
+                ("carol", "bob")
+            }
+            pair => panic!("one winner: {pair:?}"),
+        };
+        join(winner, channel, 10)
+            .await
+            .expect("rejoin the same seat");
+        let spare = insert_id(db, "INSERT INTO channels(server, name, kind, created_at) VALUES('open', 'spare', 'voice', 0) RETURNING id").await;
+        join(other, spare, 11).await.expect("other room");
+        full(join(other, channel, 11).await.expect_err("refused move"));
+        assert_eq!(state.hub.room_in(other, "open"), Some(spare));
+        let guest = guest_at(&["open"], &[]);
+        full(
+            as_guest(&state, &guest, join_msg(channel))
+                .await
+                .expect_err("guest at channel cap"),
+        );
+        join("mover", channel, 12)
+            .await
+            .expect("allowed past the channel cap");
+        full(
+            join("alice", channel, 13)
+                .await
+                .expect_err("site cap even for owner"),
+        );
+        voice_msg(&state, "mover", 12, ClientMsg::VoiceLeave)
+            .await
+            .expect("mover leaves");
+        voice_msg(&state, winner, 10, ClientMsg::VoiceLeave)
+            .await
+            .expect("winner leaves");
+        as_guest(&state, &guest, join_msg(channel))
+            .await
+            .expect("guest takes the seat");
+        full(join(other, channel, 11).await.expect_err("guest counts"));
+        assert_eq!(state.hub.room_in(other, "open"), Some(spare));
+        temp.done(state).await;
+    }
+}
+
+#[tokio::test]
 async fn guests_use_voice_where_they_can_open_the_server() {
     let (state, path) = crate::api::test_util::temp_state("guest_voice").await;
     let db = &state.db;

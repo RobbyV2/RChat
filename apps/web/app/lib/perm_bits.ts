@@ -12,6 +12,7 @@ export const Perm = {
   TimeoutMembers: 128n,
   ManageWebhooks: 256n,
   ManageReports: 512n,
+  MoveMembers: 1024n,
   ManageServer: 4096n,
   ManageInvites: 8192n,
   ManageRoles: 16384n,
@@ -23,10 +24,11 @@ export const Perm = {
   CreateInvites: 17179869184n,
 } as const
 
-export const ALL_PERMS = 10200675327n
+export const ALL_PERMS = 10200676351n
 
 // The permissions a channel rule can allow or deny besides Manage messages and Mention everyone.
 export const ChannelPermBit = {
+  MoveMembers: Perm.MoveMembers,
   ViewChannels: 131072n,
   SendMessages: 262144n,
   ReadHistory: 524288n,
@@ -47,6 +49,6 @@ export const ChannelPermBit = {
 export const CHANGE_PROFILE = 268435456n
 
 // Every bit a role may hold: the management bits and the ones everyone starts with.
-export const ROLE_BITS = 62277022719n
+export const ROLE_BITS = 62277023743n
 
 export const hasPerm = (perms: bigint, perm: bigint) => hasBit(perms, perm)

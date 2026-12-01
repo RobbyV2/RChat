@@ -115,12 +115,12 @@
   },
   {
     "everyone": false,
-    "hosted": "reserved",
+    "hosted": "live",
     "label": "Move members",
     "name": "MoveMembers",
     "p2p": {
       "since": 5,
-      "state": "reserved",
+      "state": "live",
       "value": 67108864
     },
     "scope": "channel",

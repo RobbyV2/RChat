@@ -79,6 +79,7 @@ Most events about a channel carry `server` and `channel_id`, and most events abo
 - `layout_changed` (`{server, layout}`) carries the channel order with only the channels the connection can see.
 - `settings_changed` (`{settings}`) carries the same object as `GET /api/v1/settings` after a site switch changed.
 - `error` (`{message, request, reason}`) answers a refused frame, with the `reason` object of REST errors when the error has one.
+- A full channel refuses `voice_join` with `reason.kind = "capacity"`, `reason.control = "voice_channel"` and the destination in `request.channel_id`. A refused switch keeps the connection in its previous voice channel.
 - `resync` says the connection missed events. Clients load their state again.
 
 ## Close codes

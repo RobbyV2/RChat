@@ -293,6 +293,9 @@ export class Servers {
       },
       audio: () => deps.audio?.() ?? { muted: false, deafened: false },
       allowed: (room, ch, ik) => this.voiceAllowed(room, ch, ik),
+      userLimit: (room, ch) => search.voiceUserLimit(ctx(this), room, ch),
+      bypassLimit: (room, ch, ik) => search.voiceBypassLimit(ctx(this), room, ch, ik),
+      onFull: deps.voiceFull,
       mediaChoices: (room, ch) => callMediaChoices(messages.switchesIn(ctx(this), room, ch)),
       rights: (room, ch, ik) => search.voiceRights(ctx(this), room, ch, ik),
       certs: ik => {

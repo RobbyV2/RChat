@@ -53,7 +53,7 @@ pub(super) async fn guest_voice(
         } => {
             let settings = crate::api::Settings::cached(&state.db).await;
             voice_on(&settings)?;
-            let (server, switches) = admit(state, access, channel_id).await?;
+            let (server, switches, capacity) = admit(state, access, channel_id).await?;
             let on = switches.on::<Calls>()?;
             let ends = state
                 .hub
@@ -62,7 +62,7 @@ pub(super) async fn guest_voice(
                     (name, access.addr),
                     conn,
                     (&server, channel_id),
-                    state.limits.voice_room_max,
+                    capacity,
                     Audio { muted, deafened },
                 )
                 .await?;
@@ -95,7 +95,7 @@ pub(super) async fn guest_voice(
             if !state.hub.rtc_shared(name, &to, Some(channel_id), None) {
                 return Err(Refused::NoSharedVoice);
             }
-            let (_, switches) = admit(state, access, channel_id).await.inspect_err(|_| {
+            let (_, switches, _) = admit(state, access, channel_id).await.inspect_err(|_| {
                 state.hub.evict_voice(name, channel_id);
             })?;
             voice_on(&crate::api::Settings::cached(&state.db).await)?;
@@ -158,7 +158,7 @@ async fn admit(
     state: &AppState,
     access: &Access,
     channel_id: i64,
-) -> Result<(String, Switches), Refused> {
+) -> Result<(String, Switches, usize), Refused> {
     let gone = || Refused::from("Channel not found");
     let Some((server, _)) = ws_channel_now(&crate::ws::LAYER, &state.db, channel_id).await? else {
         return Err(gone());
@@ -190,7 +190,11 @@ async fn admit(
     }
     let switches = channel.switches(&settings);
     switches.on::<Calls>()?;
-    Ok((server, switches))
+    Ok((
+        server,
+        switches,
+        channel.voice_capacity(state.limits.voice_room_max, false),
+    ))
 }
 
 /// Takes every guest out of the voice of `server`, whose option now keeps guests out.

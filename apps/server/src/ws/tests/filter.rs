@@ -543,6 +543,7 @@ fn every_event() -> Vec<WsEvent> {
         name: s("c"),
         kind: ChannelKind::Text,
         slowmode_seconds: 0,
+        user_limit: 0,
         sensitive: false,
         text_only: false,
         restrict_view: false,

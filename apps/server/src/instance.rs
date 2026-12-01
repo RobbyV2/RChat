@@ -486,6 +486,10 @@ pub struct Features {
 /// Limits of this instance.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct Limits {
+    /// Maximum people per voice channel. Zero means the site sets no room limit.
+    #[serde(default)]
+    #[schema(example = 25)]
+    pub voice_room_max: usize,
     /// Longest message text, in characters: by default 4000 (`MESSAGE_MAX_CHARS`).
     #[schema(example = 4000)]
     pub message_chars: usize,
@@ -564,6 +568,7 @@ impl Limits {
     pub fn of(limits: &crate::limits::Limits) -> Limits {
         Limits {
             message_chars: limits.message_max_chars,
+            voice_room_max: limits.voice_room_max,
             name_chars: crate::api::NAME_MAX,
             upload_bytes: limits.upload_bytes(),
             avatar_upload_bytes: limits.avatar_upload_bytes(),

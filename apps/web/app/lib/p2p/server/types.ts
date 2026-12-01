@@ -515,6 +515,9 @@ export interface ServerDeps {
   limits?: Partial<SyncLimits>
   gossip?: Partial<GossipLimits>
   voice?: Partial<VoiceLimits>
+  // The publishing device's maximum when a manager changes a voice channel's user limit.
+  voiceUserLimitMax?: () => number
+  voiceFull?: () => void
   roomCap?: number
   totalCap?: number
   roomBytes?: number
@@ -653,6 +656,7 @@ export type ChannelPatch = {
   text_only?: boolean
   restrict_send?: boolean
   slow?: number
+  userLimit?: number
 }
 
 export const NO_ROOM_TEXT = 'No room for a new role below your highest role. Move a role first.'

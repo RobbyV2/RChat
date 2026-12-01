@@ -1,9 +1,9 @@
 import { registeredSwitches } from '../../features/parts'
 import { bit, hasBit } from '../../perms'
-import { RULES_NEXT, rulesOf } from '../acl/rules'
+import { RULES_NEXT, rulesOf, voiceLimitField } from '../acl/rules'
 import type { PackedRec } from '../acl_room'
 import type { EventRecord } from '../db'
-import { channelMaskOf, channelOf, isShortId } from '../state'
+import { can, canBypassVoiceLimit, channelMaskOf, channelOf, isOwner, isShortId, P } from '../state'
 import type { VoiceRights } from '../voice'
 import { candidates, matches, words } from '../search'
 import type { P2pMessage } from '../dm'
@@ -175,6 +175,21 @@ export function isChannel(cx: ServerCtx, room: string, ch: string) {
 export function isVoiceChannel(cx: ServerCtx, room: string, ch: string) {
   if (!isShortId(ch) || cx.frozen(room)) return false
   return channelOf(cx.sumOf(room), ch)?.kind === 'voice'
+}
+
+export function voiceUserLimit(cx: ServerCtx, room: string, ch: string) {
+  const channel = channelOf(cx.sumOf(room), ch)
+  return channel?.kind === 'voice' && voiceLimitField(channel.userLimit) ? channel.userLimit : 0
+}
+
+export function voiceBypassLimit(cx: ServerCtx, room: string, ch: string, ik: string) {
+  const s = cx.sumOf(room)
+  if ((s.members[ik]?.timeoutUntil ?? -Infinity) > cx.clock.now()) return false
+  return canBypassVoiceLimit(
+    s.rules,
+    channelMaskOf(s, ik, ch),
+    isOwner(s, ik) || can(s, ik, P.ManageChannels)
+  )
 }
 
 // A joined member of a room we are joined in (voice frames come and go only between them).

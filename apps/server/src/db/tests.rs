@@ -10502,3 +10502,28 @@ async fn existing_invites_admit_members_after_upgrade() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn voice_user_limit_upgrades_existing_channels_and_survives_restart() {
+    on_each_database("voice_user_limit_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE channels DROP COLUMN user_limit",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 1)",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('club','talk','voice',1)",
+            "UPDATE settings SET value = '90' WHERE key = 'schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for expected in [0, 4] {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(count(&db, "SELECT user_limit FROM channels WHERE server = 'club' AND name = 'talk'").await, expected);
+            if expected == 0 {
+                sqlx::query("UPDATE channels SET user_limit = 4 WHERE server = 'club' AND name = 'talk'").execute(&db).await.expect("set a limit");
+            }
+            close(&db).await;
+        }
+    }).await;
+}

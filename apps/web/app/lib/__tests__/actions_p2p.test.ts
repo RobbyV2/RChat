@@ -56,9 +56,10 @@ import type { P2pMessage } from '../p2p/dm'
 import { keyId, newKeyPair } from '../p2p/keys'
 import type { MemberView, RoleView, ServerView } from '../p2p/server'
 import { P } from '../p2p/state'
+import { RULES_NEXT } from '../p2p/acl/rules'
 import { setSharing, sharing } from '../platform'
 import { useStore, type ConfirmRequest, type ContextMenuItem } from '../store'
-import type { Message } from '../types'
+import { ChannelPermBit as B, type Message } from '../types'
 
 const initial = useStore.getState()
 const p2pInitial = shownPeer().useP2p.getState()
@@ -568,6 +569,34 @@ describe("a P2P channel's menu", () => {
     expect(labels(t)[0]).toBe('Leave Voice')
     expect([leave.icon, leave.danger]).toEqual([Volume2, true])
     expect(await run(leave)).toEqual([['voice.leave']])
+  })
+  test('Join Voice reads live occupancy and channel permissions before a menu action runs', async () => {
+    state()
+    const channel = { ...VOICE, userLimit: 1, perms: B.Connect | B.ViewChannels }
+    const view = server({ rules: RULES_NEXT, channels: [channel], voice: { v1: [] } })
+    const target = onChannel(view, channel)
+    const update = (v: ServerView) => shownPeer().useP2p.setState({ servers: { [SRV]: v } })
+    update(view)
+    const app = shownPeer()
+    openActionMenu(0, 0, target, {}, app.owner, app)
+    const openJoin = () =>
+      useStore.getState().contextMenu?.items.find(item => item.label === 'Join Voice')
+    const join = row(target, 'Join Voice')
+    expect(join?.disabled).toBe(false)
+    const full = {
+      ...view,
+      voice: { v1: [{ ik: BOB, muted: false, deafened: false, video: false }] },
+    }
+    update(full)
+    expect(openJoin()?.disabled).toBe(true)
+    expect(row(target, 'Join Voice')?.subtitle).toBe('This channel is full')
+    expect(row(target, 'Join Voice')?.disabled).toBe(true)
+    expect(await run(join)).toEqual([])
+    expect(useStore.getState().error).toBe('This channel is full')
+    update({ ...full, channels: [{ ...channel, perms: channel.perms | B.MoveMembers }] })
+    expect(openJoin()?.disabled).toBe(false)
+    expect(row(target, 'Join Voice')?.disabled).toBe(false)
+    expect(await run(row(target, 'Join Voice'))).toEqual([['voice.join', SRV, 'v1']])
   })
 })
 

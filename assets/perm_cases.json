@@ -14434,14 +14434,28 @@
         "mask": [],
         "restrict": 3,
         "ev": { "deny": ["ViewChannels", "DeleteMessages"] },
-        "out": ["OPEN", "DeleteMessages", "MentionEveryone", "PinMessages", "BypassSlowmode"]
+        "out": [
+          "OPEN",
+          "DeleteMessages",
+          "MentionEveryone",
+          "MoveMembers",
+          "PinMessages",
+          "BypassSlowmode"
+        ]
       },
       {
         "name": "staff hold every channel bit",
         "who": "staff",
         "restrict": 3,
         "ev": { "deny": ["ViewChannels", "DeleteMessages"] },
-        "out": ["OPEN", "DeleteMessages", "MentionEveryone", "PinMessages", "BypassSlowmode"]
+        "out": [
+          "OPEN",
+          "DeleteMessages",
+          "MentionEveryone",
+          "MoveMembers",
+          "PinMessages",
+          "BypassSlowmode"
+        ]
       },
       {
         "name": "a timed-out member keeps reading while acting",
@@ -14812,7 +14826,14 @@
         "who": "owner",
         "restrict": 3,
         "ev": { "deny": ["ViewChannels", "DeleteMessages"] },
-        "out": ["OPEN", "DeleteMessages", "MentionEveryone", "PinMessages", "BypassSlowmode"]
+        "out": [
+          "OPEN",
+          "DeleteMessages",
+          "MentionEveryone",
+          "MoveMembers",
+          "PinMessages",
+          "BypassSlowmode"
+        ]
       },
       {
         "name": "Manage channels passes the base bits only",

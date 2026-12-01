@@ -5,6 +5,8 @@ import { actParts, roleMoveWarns } from './flows'
 import type { MemberView, RoleView, ServerView } from './server/types'
 import { LOCAL, type Local } from './limits'
 import { reorder } from '../perms'
+import { voiceLimitReached } from '../voice_capacity'
+import { canBypassVoiceLimit } from './state'
 import { groupOf, hoistGroups, lookOf, onlineFirst, p2pShown, type Look } from '../role_looks'
 
 // Roles and channel permissions of P2P servers as the settings and the member list show them:
@@ -14,6 +16,17 @@ import { groupOf, hoistGroups, lookOf, onlineFirst, p2pShown, type Look } from '
 // Whether we hold `bit` in the server as a joined member.
 export const viewCan = (v: Pick<ServerView, 'me' | 'perms'>, bit: number) =>
   v.me === 'join' && (v.perms & bit) !== 0
+
+export const peerVoiceFull = (v: ServerView | undefined, key: string, me: string | null) => {
+  const channel = v?.channels.find(c => c.id === key)
+  const users = v?.voice[key]
+  if (!v || !channel || !users || !voiceLimitReached(users.length, channel.userLimit ?? 0))
+    return false
+  return (
+    !users.some(u => u.ik === me) &&
+    !canBypassVoiceLimit(v.rules, channel.perms ?? 0n, viewCan(v, P.ManageChannels))
+  )
+}
 
 // Whether we may take role `r` from member `m`: ours we may always drop, others' with Manage roles
 // above both; a role a channel's overwrites hold its holders back with only with Manage channels

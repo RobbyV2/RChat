@@ -520,6 +520,9 @@ pub struct Channel {
     /// Minimum seconds between two messages from the same member, 0 (off) to 21600; members
     /// with Bypass slow mode in the channel (Manage channels passes it) are exempt.
     pub slowmode_seconds: i64,
+    /// People allowed in this voice channel. Zero leaves the site room limit in effect.
+    #[serde(default)]
+    pub user_limit: i64,
     /// Only the roles and members a rule allows View channels, and people who manage channels,
     /// can see it.
     #[serde(default)]

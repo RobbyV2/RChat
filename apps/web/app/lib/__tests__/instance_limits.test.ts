@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { reconnectDelay } from '../backoff'
-import { DEFAULT_LIMITS, limitsOf, tooLargeText } from '../instance_limits'
+import { DEFAULT_LIMITS, limitsOf, tooLargeText, voiceUserLimitMax } from '../instance_limits'
 import { InstanceConnection } from '../instances'
 import { startMode, useStore } from '../store'
 import type { InstanceInfo, SiteSettings } from '../types'
@@ -37,6 +37,7 @@ describe('instance limits', () => {
       message_chars: 4000,
       upload_bytes: 25 * MIB,
       avatar_upload_bytes: 8 * MIB,
+      voice_room_max: 25,
       reconnect_base_ms: 1000,
       reconnect_cap_ms: 30000,
       reconnect_floor_ms: 250,
@@ -119,6 +120,14 @@ describe('instance limits', () => {
   test('the same info gives the same limits object', () => {
     const x = { ...info, limits: { ...info.limits, message_chars: 9 } }
     expect(limitsOf(x)).toBe(limitsOf(x))
+  })
+
+  test('voice channel settings follow the advertised room size, including unlimited sites and older servers', () => {
+    const size = (n: number) => ({ ...info, limits: { ...info.limits, voice_room_max: n } })
+    expect(voiceUserLimitMax(info)).toBe(25)
+    expect(voiceUserLimitMax(size(7))).toBe(7)
+    expect(limitsOf(size(0)).voice_room_max).toBe(0)
+    expect(voiceUserLimitMax(size(0))).toBe(10_000)
   })
 
   test('the upload error names the configured size', () => {

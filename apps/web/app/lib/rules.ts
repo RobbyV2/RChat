@@ -33,6 +33,11 @@ export const PERM_ITEMS: { label: string; bit: bigint; hint?: string }[] = [
   },
   { label: 'Kick', bit: Perm.Kick },
   { label: 'Ban', bit: Perm.BanMembers },
+  {
+    label: 'Move members',
+    bit: Perm.MoveMembers,
+    hint: 'Join voice channels that have reached their participant limit',
+  },
   { label: 'Create invites', bit: Perm.CreateInvites, hint: 'Make invite links of their own' },
   { label: 'Delete server', bit: Perm.DeleteServer },
   { label: 'Manage server settings', bit: Perm.ManageServer },

@@ -20,6 +20,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "kind TEXT NOT NULL DEFAULT 'text' CHECK(kind IN ('text','voice'))",
     ),
     ("channels", "slowmode_seconds {INT} NOT NULL DEFAULT 0"),
+    ("channels", "user_limit {INT} NOT NULL DEFAULT 0"),
     ("messages", "search_root_at {INT}"),
     ("messages", "media_spoiler {INT} NOT NULL DEFAULT 0"),
     (
@@ -394,7 +395,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 88: the index of plaintext account pictures awaiting site encryption.
 /// 89: the dimensions and ThumbHash of a cached link preview image.
 /// 90: reversible suppression of a message's link previews.
-pub const SCHEMA_VERSION: i64 = 90;
+/// 91: the optional occupancy limit of a voice channel.
+pub const SCHEMA_VERSION: i64 = 91;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

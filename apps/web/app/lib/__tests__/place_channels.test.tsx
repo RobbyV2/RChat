@@ -11,7 +11,7 @@ import { setMute } from '../notify'
 import { channels, showChannelUnread, unfolded } from '../place/channels'
 import { featureAt, isUnsupported } from '../place/feature'
 import type { RChatState } from '../store_types'
-import type { Channel } from '../types'
+import { ChannelPermBit, type Channel } from '../types'
 import { channelTarget } from '../viewing'
 import { member, serverDetail, textChannel } from './fixtures'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
@@ -278,10 +278,20 @@ placeContract(channels, (kind, world) => {
     const { ann, server, room } = world()
     const users = ['ada', 'bea', 'cal', 'dee']
     const name = 'Skipper'
+    const perms = ChannelPermBit.Connect | ChannelPermBit.ViewChannels | VIEW_MEMBERS
     if (hosted) {
       const detail = ann.account.store.getState().servers[server]
       ann.account.store.setState({
-        servers: { [server]: { ...detail, hide_members: false, my_perms: VIEW_MEMBERS } },
+        servers: {
+          [server]: {
+            ...detail,
+            hide_members: false,
+            my_perms: VIEW_MEMBERS,
+            channels: detail.channels.map(c =>
+              c.kind === 'voice' ? { ...c, user_limit: 1, my_perms: perms } : c
+            ),
+          },
+        },
         settings: {
           ...ann.account.store.getState().settings,
           server_profiles: true,
@@ -307,6 +317,9 @@ placeContract(channels, (kind, world) => {
             rules: 3,
             perms: 0,
             memberList: { hide: false, roles: null, channels: [] },
+            channels: view.channels.map(c =>
+              c.kind === 'voice' ? { ...c, userLimit: 1, perms } : c
+            ),
             members: users.map((ik): MemberView => ({
               ik,
               m: 'join',
@@ -354,6 +367,8 @@ placeContract(channels, (kind, world) => {
     expect(markup()).toContain('>+1<')
     const profile = markup('ada')
     expect(profile).toContain('data-profile-voice')
+    expect(profile).toContain('This channel is full')
+    expect(profile).toContain('aria-disabled="true"')
     expect(profile).toContain('Skipper, bea, cal, dee in voice')
     expect(profile).toContain('#446688')
     expect(profile).not.toContain('>+1<')

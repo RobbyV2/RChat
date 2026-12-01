@@ -1,5 +1,6 @@
 import { SETTING_DEFAULTS as D } from './admin/rows.gen'
 import type { InstanceInfo } from './types'
+import { VOICE_USER_LIMIT_MAX } from './voice_capacity'
 
 const MIB = 1024 * 1024
 
@@ -9,6 +10,7 @@ export interface ClientLimits {
   message_chars: number
   upload_bytes: number
   avatar_upload_bytes: number
+  voice_room_max: number
   reconnect_base_ms: number
   reconnect_cap_ms: number
   reconnect_floor_ms: number
@@ -27,6 +29,7 @@ export const DEFAULT_LIMITS: Readonly<ClientLimits> = Object.freeze({
   message_chars: D.MESSAGE_MAX_CHARS,
   upload_bytes: D.UPLOAD_MAX_MIB * MIB,
   avatar_upload_bytes: D.AVATAR_UPLOAD_MAX_MIB * MIB,
+  voice_room_max: D.VOICE_ROOM_MAX,
   reconnect_base_ms: D.RECONNECT_BASE_MS,
   reconnect_cap_ms: D.RECONNECT_CAP_MS,
   reconnect_floor_ms: D.RECONNECT_FLOOR_MS,
@@ -61,3 +64,7 @@ export const limitsOf = (info: InstanceInfo | null): ClientLimits => {
 
 export const tooLargeText = (bytes: number) =>
   `File exceeds ${Math.max(1, Math.round(bytes / MIB))}MB limit`
+
+// A site with unlimited voice rooms still bounds the number stored in a channel setting.
+export const voiceUserLimitMax = (info: InstanceInfo | null) =>
+  Math.min(limitsOf(info).voice_room_max || VOICE_USER_LIMIT_MAX, VOICE_USER_LIMIT_MAX)

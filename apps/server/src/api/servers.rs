@@ -78,6 +78,9 @@ pub struct CreateChannelReq {
     /// until rules are added. Optional; omitted means off.
     #[serde(default)]
     restrict_view: bool,
+    /// People allowed in a new voice channel. Zero (the default) leaves the site cap in effect.
+    #[serde(default)]
+    user_limit: i64,
     /// Start a text channel with text-only messages.
     #[serde(default)]
     text_only: bool,
@@ -299,6 +302,9 @@ pub struct ChannelPatch {
     /// Voice channels only accept 0.
     #[schema(example = 10)]
     slowmode_seconds: Option<i64>,
+    /// People allowed in a voice channel. Zero clears its limit. The maximum is the
+    /// site voice room size, or 10000 when the site sets no limit.
+    user_limit: Option<i64>,
     /// Require roles to view: only roles and members with a `can_view` rule (and people who
     /// manage channels) can see the channel. With no rules, only they can.
     restrict_view: Option<bool>,
@@ -1300,6 +1306,7 @@ fn channel_row(r: &sqlx::any::AnyRow) -> Result<Channel, ApiError> {
         name: r.try_get(1)?,
         kind: ChannelKind::parse(&r.try_get::<String, _>(2)?)?,
         slowmode_seconds: r.try_get(3)?,
+        user_limit: r.try_get(12)?,
         restrict_view,
         restrict_send,
         topic: r.try_get(6)?,
@@ -1353,7 +1360,7 @@ async fn server_detail(
         joins_paused,
     } = access.lite().clone();
     let rows = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync FROM channels WHERE server = $1 ORDER BY position, id",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit FROM channels WHERE server = $1 ORDER BY position, id",
     )
     .bind(&name)
     .fetch_all(db)
@@ -4452,10 +4459,31 @@ pub(crate) async fn delete_server(
     }
 }
 
+fn check_voice_user_limit(kind: ChannelKind, limit: i64, site: usize) -> Result<(), ApiError> {
+    let maximum = match site {
+        0 => rchat_settings::items::VOICE_ROOM_MAX.max(),
+        site => site as i64,
+    };
+    if !(0..=maximum).contains(&limit) {
+        return Err(ApiError::invalid(
+            format!("Voice user limit must be between 0 and {maximum}"),
+            "user_limit",
+        ));
+    }
+    if kind != ChannelKind::Voice && limit != 0 {
+        return Err(ApiError::invalid(
+            "User limits only apply to voice channels",
+            "user_limit",
+        ));
+    }
+    Ok(())
+}
+
 /// Create a channel
 ///
 /// Adds a text or voice channel to the server, with slow mode off, at the end of its category
-/// (or of the channels without one). A server can have at most 500 channels by default
+/// (or of the channels without one). A voice channel can start with a `user_limit`.
+/// A server can have at most 500 channels by default
 /// (`SERVER_CHANNELS_MAX`). Requires the Manage channels permission. Raises the layout version, then emits `channel_created` and
 /// `layout_changed` to the server; only connections that can view the new channel get either.
 /// General rate-limit bucket.
@@ -4467,7 +4495,7 @@ pub(crate) async fn delete_server(
     request_body = CreateChannelReq,
     responses(
         (status = 200, description = "The created channel", body = Channel),
-        (status = 400, description = "Invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), the name is taken in this server, or `A server can have at most 500 channels` with the configured number (`SERVER_CHANNELS_MAX`, reason `limit`). Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
+        (status = 400, description = "Invalid user limit, a user limit set on a text channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), the name is taken in this server, or `A server can have at most 500 channels` with the configured number (`SERVER_CHANNELS_MAX`, reason `limit`). Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage channels permission", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses). `Category not found`: `category_id` is not a category of this server", body = ApiErrorBody),
@@ -4494,6 +4522,7 @@ pub(crate) async fn create_channel(
     .await?;
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
     let may_manage_channels = access.grant::<grants::ManageChannels>(&state.db).await?;
+    check_voice_user_limit(kind, req.user_limit, state.limits.voice_room_max)?;
     if kind == ChannelKind::Voice && req.text_only {
         return Err(ApiError::invalid(
             "Text only applies to text channels",
@@ -4536,10 +4565,10 @@ pub(crate) async fn create_channel(
     }
     let sql = match req.category_id {
         Some(_) => format!(
-            "INSERT INTO channels(server, name, kind, created_at, restrict_view, category_id, text_only, position) SELECT $1, $2, $3, $4, $5, $6, $7, {NEXT_POSITION} WHERE EXISTS(SELECT 1 FROM channel_categories WHERE id = $6 AND server = $1) RETURNING id"
+            "INSERT INTO channels(server, name, kind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, {NEXT_POSITION} WHERE EXISTS(SELECT 1 FROM channel_categories WHERE id = $6 AND server = $1) RETURNING id"
         ),
         None => format!(
-            "INSERT INTO channels(server, name, kind, created_at, restrict_view, category_id, text_only, position) SELECT $1, $2, $3, $4, $5, $6, $7, {NEXT_POSITION} RETURNING id"
+            "INSERT INTO channels(server, name, kind, created_at, restrict_view, category_id, text_only, user_limit, position) SELECT $1, $2, $3, $4, $5, $6, $7, $8, {NEXT_POSITION} RETURNING id"
         ),
     };
     let Some(row) = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -4550,6 +4579,7 @@ pub(crate) async fn create_channel(
         .bind(i64::from(req.restrict_view))
         .bind(req.category_id)
         .bind(i64::from(req.text_only))
+        .bind(req.user_limit)
         .fetch_optional(&mut *tx)
         .await?
     else {
@@ -4578,6 +4608,7 @@ pub(crate) async fn create_channel(
             Details::new()
                 .channel(&created)
                 .set("kind", kind.as_str())
+                .set("user_limit", req.user_limit)
                 .set("text_only", req.text_only)
                 .set("restrict_view", req.restrict_view),
         ),
@@ -4594,6 +4625,7 @@ pub(crate) async fn create_channel(
         name: channel_name,
         kind,
         slowmode_seconds: 0,
+        user_limit: req.user_limit,
         sensitive: false,
         text_only: req.text_only,
         restrict_view: req.restrict_view,
@@ -4623,8 +4655,11 @@ pub(crate) async fn create_channel(
 
 /// Update a channel
 ///
-/// Renames a channel, sets its slow mode, its topic and/or its restrictions; omitted fields
-/// are left unchanged. Text and voice channels can both have a topic. Slow mode is 0 to 21600 seconds and only text channels may have it. With
+/// Updates the supplied channel fields. Text and voice channels can both have a topic.
+/// Text channels accept slow mode from 0 to 21600 seconds. Voice channels accept a
+/// `user_limit` from 0 (off) to the site's voice room size, up to 10000. Lowering the limit
+/// keeps current occupants in voice. Move members in the destination bypasses its channel
+/// limit while the site room size applies to every new occupant. With
 /// `restrict_view` or `restrict_send` on, only roles and members with a matching channel rule
 /// (`can_view` / `can_send`) can see or send; people who manage channels always can, so with no
 /// rules only they can. Requires the Manage channels permission in the channel's server. When a
@@ -4639,7 +4674,7 @@ pub(crate) async fn create_channel(
     request_body = ChannelPatch,
     responses(
         (status = 200, description = "The updated channel", body = Channel),
-        (status = 400, description = "Slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
+        (status = 400, description = "User limit out of range or set on a text channel, slow mode out of range or set on a voice channel, `restrict_send` turned on for a voice channel, an invalid channel name (blank, longer than 100 characters or blocked by the profanity filter), a topic over 1024 characters or blocked by the profanity filter, or the name is taken in this server. A non-integer `id`, malformed JSON or a missing `Content-Type` give a plain-text 400 or 415", body = ApiErrorBody),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage channels permission", body = ApiErrorBody),
         (status = 404, description = "`Not found`: no such channel, a channel you cannot see, or one in a password-protected server you have no access to (identical responses)", body = ApiErrorBody),
@@ -4657,6 +4692,7 @@ pub(crate) async fn update_channel(
     let ChannelPatch {
         name,
         slowmode_seconds,
+        user_limit,
         restrict_view,
         restrict_send,
         sensitive,
@@ -4686,6 +4722,9 @@ pub(crate) async fn update_channel(
                 "slowmode_seconds",
             ));
         }
+    }
+    if let Some(limit) = user_limit {
+        check_voice_user_limit(kind, limit, state.limits.voice_room_max)?;
     }
     if kind == ChannelKind::Voice && text_only == Some(true) {
         return Err(ApiError::invalid(
@@ -4730,7 +4769,7 @@ pub(crate) async fn update_channel(
     let actor = manage.actor().clone();
     let mut tx = state.db.begin().await?;
     let old = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only FROM channels c WHERE c.id = $1",
+        "SELECT c.name, c.topic, c.slowmode_seconds, c.restrict_view, c.restrict_send, CASE WHEN {} THEN 1 ELSE 0 END, c.sensitive, c.text_only, c.user_limit FROM channels c WHERE c.id = $1",
         private_sql()
     )))
         .bind(id)
@@ -4743,6 +4782,7 @@ pub(crate) async fn update_channel(
     let was_private = old.try_get::<i64, _>(5)? != 0;
     let was_text_only = old.try_get::<i64, _>(7)? != 0;
     let was_sensitive = old.try_get::<i64, _>(6)? != 0;
+    let was_limit = old.try_get::<i64, _>(8)?;
     if let Some(channel_name) = &channel_name {
         let taken =
             sqlx::query("SELECT 1 FROM channels WHERE server = $1 AND name = $2 AND id != $3")
@@ -4766,6 +4806,9 @@ pub(crate) async fn update_channel(
     if let Some(secs) = slowmode_seconds {
         channels::set_slowmode(&mut tx, &manage, &channel, secs).await?;
     }
+    if let Some(limit) = user_limit {
+        channels::set_user_limit(&mut tx, &manage, &channel, limit).await?;
+    }
     for (flag, value) in [
         (channels::Flag::Sensitive, sensitive),
         (channels::Flag::TextOnly, text_only),
@@ -4777,6 +4820,7 @@ pub(crate) async fn update_channel(
         }
     }
     let changes = Details::new()
+        .change("user_limit", was_limit, user_limit.unwrap_or(was_limit))
         .change(
             "text_only",
             was_text_only,
@@ -4827,7 +4871,7 @@ pub(crate) async fn update_channel(
     }
     tx.commit().await?;
     let row = sqlx::query(
-        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync FROM channels WHERE id = $1",
+        "SELECT id, name, kind, slowmode_seconds, restrict_view, restrict_send, topic, category_id, position, sensitive, text_only, perm_sync, user_limit FROM channels WHERE id = $1",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -8686,6 +8730,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path(server.to_string()),
             Json(CreateChannelReq {
+                user_limit: 0,
                 name: name.to_string(),
                 kind: None,
                 text_only: false,
@@ -9154,6 +9199,7 @@ mod tests {
                     Authed(mem_user("alice", false)),
                     Path("lim".to_string()),
                     Json(CreateChannelReq {
+                        user_limit: 0,
                         name,
                         kind: Some(kind),
                         text_only: false,
@@ -13149,6 +13195,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".into()),
             Json(CreateChannelReq {
+                user_limit: 0,
                 name: "staff".into(),
                 kind: None,
                 text_only: false,
@@ -13841,6 +13888,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("cap".to_string()),
             Json(CreateChannelReq {
+                user_limit: 0,
                 name: "extra".to_string(),
                 kind: None,
                 text_only: false,
@@ -15177,6 +15225,125 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn voice_user_limit_is_managed_and_published_with_the_channel() {
+        for (state, temp) in crate::api::test_util::each_db("voice_user_limit_patch").await {
+            let state = capped(state, |limits| limits.voice_room_max = 2);
+            club_with(&state, &["pat", "bob"]).await;
+            give_role(&state.db, "club", "pat", Perm::ManageChannels as i64).await;
+            let create = |kind, user_limit| {
+                create_channel(
+                    State(state.clone()),
+                    Authed(mem_user("pat", false)),
+                    Path("club".into()),
+                    Json(CreateChannelReq {
+                        name: "stage".into(),
+                        kind: Some(kind),
+                        user_limit,
+                        restrict_view: false,
+                        text_only: false,
+                        category_id: None,
+                    }),
+                )
+            };
+            for (kind, invalid) in [(ChannelKind::Voice, 3), (ChannelKind::Text, 1)] {
+                let error = create(kind, invalid)
+                    .await
+                    .err()
+                    .expect("invalid initial limit");
+                assert_eq!(
+                    error.reason().and_then(|r| r.field.as_deref()),
+                    Some("user_limit")
+                );
+            }
+            let mut created = state.hub.subscribe();
+            let voice = create(ChannelKind::Voice, 1)
+                .await
+                .expect("create with a limit");
+            assert_eq!(voice.user_limit, 1);
+            let voice = voice.id;
+            assert!(
+                matches!(created.try_recv(), Ok(WsEvent::ChannelCreated {channel, ..}) if channel.id == voice && channel.user_limit == 1)
+            );
+            let text: i64 =
+                sqlx::query("SELECT id FROM channels WHERE server = 'club' AND kind = 'text'")
+                    .fetch_one(&state.db)
+                    .await
+                    .expect("text")
+                    .get(0);
+            let patch = |who, id, user_limit| {
+                update_channel(
+                    State(state.clone()),
+                    Authed(mem_user(who, false)),
+                    Path(id),
+                    Json(ChannelPatch {
+                        user_limit: Some(user_limit),
+                        ..Default::default()
+                    }),
+                )
+            };
+            assert!(matches!(
+                patch("bob", voice, 1).await,
+                Err(ApiError(StatusCode::FORBIDDEN, _, _))
+            ));
+            for (id, invalid) in [(voice, -1), (voice, 3), (text, 1)] {
+                let error = patch("pat", id, invalid)
+                    .await
+                    .err()
+                    .expect("invalid user limit");
+                assert_eq!(
+                    error.reason().and_then(|r| r.field.as_deref()),
+                    Some("user_limit")
+                );
+            }
+            let mut events = state.hub.subscribe();
+            assert_eq!(patch("pat", voice, 2).await.expect("manager").user_limit, 2);
+            assert!(
+                matches!(events.try_recv(), Ok(WsEvent::ChannelUpdated {channel, ..}) if channel.id == voice && channel.user_limit == 2)
+            );
+            let detail = get_server(
+                State(state.clone()),
+                MaybeAuthed(Some(mem_user("bob", false))),
+                HeaderMap::new(),
+                Path("club".into()),
+            )
+            .await
+            .expect("detail");
+            assert_eq!(
+                detail
+                    .channels
+                    .iter()
+                    .find(|c| c.id == voice)
+                    .expect("voice")
+                    .user_limit,
+                2
+            );
+            assert_eq!(patch("pat", voice, 0).await.expect("clear").user_limit, 0);
+            let state = capped(state, |limits| limits.voice_room_max = 0);
+            let patch = |limit| {
+                update_channel(
+                    State(state.clone()),
+                    Authed(mem_user("pat", false)),
+                    Path(voice),
+                    Json(ChannelPatch {
+                        user_limit: Some(limit),
+                        ..Default::default()
+                    }),
+                )
+            };
+            let maximum = rchat_settings::items::VOICE_ROOM_MAX.max();
+            assert_eq!(
+                patch(maximum).await.expect("site without a cap").user_limit,
+                maximum
+            );
+            assert!(matches!(
+                patch(maximum + 1).await,
+                Err(ApiError(StatusCode::BAD_REQUEST, _, _))
+            ));
+            temp.done(state).await;
+        }
+    }
+
+    #[tokio::test]
     async fn channel_managers_can_toggle_text_only_for_their_server() {
         let (state, path) = temp_state("text_only_managers").await;
         club_with(&state, &["pat", "bob"]).await;
@@ -15212,6 +15379,7 @@ mod tests {
                 Authed(mem_user("pat", false)),
                 Path("club".to_string()),
                 Json(CreateChannelReq {
+                    user_limit: 0,
                     name: "quiet".to_string(),
                     kind: Some(kind),
                     text_only: true,
@@ -15466,6 +15634,7 @@ mod tests {
                 name: "general".to_string(),
                 kind: ChannelKind::Text,
                 slowmode_seconds: 0,
+                user_limit: 0,
                 sensitive: false,
                 text_only: false,
                 restrict_view: false,
@@ -15948,6 +16117,7 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path("club".to_string()),
             Json(CreateChannelReq {
+                user_limit: 0,
                 name: "staff".to_string(),
                 kind: None,
                 text_only: false,

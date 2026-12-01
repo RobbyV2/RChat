@@ -232,15 +232,14 @@ pub(super) async fn voice_msg(
         } => {
             let settings = Settings::cached(&state.db).await;
             voice_on(&settings)?;
-            let channel =
-                ws_voice_channel(&crate::ws::LAYER, &state.read(), user, channel_id).await?;
+            let channel = ws_voice_channel(&crate::ws::LAYER, &state.db, user, channel_id).await?;
             if channel.kind() != ChannelKind::Voice {
                 return Err("Not a voice channel".into());
             }
             if channel.server().via() == crate::api::access::Via::Staff {
                 return Err("Join this server to use voice".into());
             }
-            let rights = channel.member_rights(&state.read()).await?;
+            let rights = channel.member_rights(&state.db).await?;
             if !rights.view() {
                 return Err("Channel not found".into());
             }
@@ -258,7 +257,10 @@ pub(super) async fn voice_msg(
                     user,
                     conn,
                     (&server, channel_id),
-                    state.limits.voice_room_max,
+                    channel.voice_capacity(
+                        state.limits.voice_room_max,
+                        rights.holds(held::MOVE_MEMBERS),
+                    ),
                     Audio { muted, deafened },
                 )
                 .await?;

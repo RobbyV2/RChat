@@ -30,6 +30,7 @@ import { ROLE_DOWN_TEXT, TRANSFER_CO_OWNERS_TEXT, transferText, WITHDRAW_TEXT } 
 import {
   displayMoves,
   mayTakeRole,
+  peerVoiceFull,
   movesWarn,
   placeRole,
   shownOrder,
@@ -59,6 +60,7 @@ import type { Action, ActionCtx, ArgChoice, Target } from './types'
 import { labelsOf, markedLabelsOf } from './ctx'
 import { identityActions } from './identity'
 import { time } from '../platform/time'
+import { VOICE_CHANNEL_FULL } from '../voice_capacity'
 import { systemChannelAction } from './system_channel'
 import { unnamed, labelWith, p2pName, type Label, type Said, notAName } from '../names'
 export const peerServer = identityActions(identity => {
@@ -456,6 +458,16 @@ export const peerServer = identityActions(identity => {
     return t && t.ch.kind === 'voice' ? t : null
   }
 
+  const fullVoice = (ctx: ActionCtx) => {
+    const t = voiceChannel(ctx)
+    if (!t) return false
+    const app = identity()
+    const s = app.useP2p.getState()
+    if (!peerVoiceFull(s.servers[t.v.id], t.ch.id, s.me)) return false
+    const target = app.peerTarget(s, t.v.id, t.ch.id)
+    return !target || !!app.owner.viewing.canView(target)
+  }
+
   const managed = (ctx: ActionCtx) => {
     const t = channelOf(ctx)
     return t && can(t.v, P.ManageChannels) ? t : null
@@ -480,6 +492,8 @@ export const peerServer = identityActions(identity => {
       icon: Volume2,
       ...onChannel,
       order: 100,
+      disabled: fullVoice,
+      subtitle: ctx => (fullVoice(ctx) ? VOICE_CHANNEL_FULL : undefined),
       available: ctx => {
         const t = voiceChannel(ctx)
         return !!t && !inVoice(t.v, t.ch.id)
@@ -487,6 +501,7 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const t = voiceChannel(ctx)
         if (!t) return
+        if (fullVoice(ctx)) return ctx.acct.store.getState().setError(VOICE_CHANNEL_FULL)
         void identity().p2pVoice.join(t.v.id, t.ch.id)
       },
     },

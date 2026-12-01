@@ -7,7 +7,9 @@ sidebar:
 
 ## Voice channels and calls
 
-Joining a voice channel connects you to everyone in it. A voice channel holds up to `VOICE_ROOM_MAX` people (25 by default). A call in a DM rings the other person, with or without video. Voice channels and calls support video and screen share, and each person mutes their mic or deafens their sound. Server staff can mute guests in voice or take them out of it, and a timed-out member stays muted until the timeout ends.
+Joining a voice channel connects you to everyone in it. A channel with a participant limit shows the number connected beside the limit. Once it fills, you can join when someone leaves or if you have Move members in that channel. Lowering the limit keeps everyone already connected. The site can also cap hosted voice rooms with `VOICE_ROOM_MAX` (25 by default).
+
+A call in a DM rings the other person, with or without video. Voice channels and calls support video and screen share, and each person mutes their mic or deafens their sound. Server staff can mute guests in voice or take them out of it, and a timed-out member stays muted until the timeout ends.
 
 A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by default). The site admin can turn calls through the instance off (`FEATURE_CALLS`), which also ends running calls. P2P calls follow the P2P switch (`FEATURE_P2P`).
 

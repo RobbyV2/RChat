@@ -107,7 +107,7 @@ export const itemFor = (id: string, ctx: ActionCtx): ContextMenuItem | null => {
   return a && isAvailable(a, ctx) ? (guardAction(a, () => rows(a, ctx), [])[0]?.item ?? null) : null
 }
 
-const idsOf = (built: Built[]) => JSON.stringify(built.map(r => r.id))
+const idsOf = (built: Built[]) => JSON.stringify(built.map(r => [r.id, !!r.item.disabled]))
 
 // Puts a menu on screen for `acct`. The one place that makes an open menu: its rows are the
 // registry's.
@@ -178,9 +178,18 @@ export const openActionMenu = (
   const offClient = client.subscribe(() => {
     if (live?.ctx.acct === acct && !client.live().includes(acct)) clearLive()
   })
+  const room = target.kind === 'p2p_channel' && target.ch.kind === 'voice' ? target.v.id : null
+  const offVoice =
+    room === null
+      ? undefined
+      : ctx.identity?.useP2p.subscribe((state, previous) => {
+          if (state.servers[room] !== previous.servers[room] || state.voice !== previous.voice)
+            refreshOpenMenu()
+        })
   unwatch = () => {
     off()
     offClient()
+    offVoice?.()
   }
 }
 
