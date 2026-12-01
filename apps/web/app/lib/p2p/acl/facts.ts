@@ -1,3 +1,4 @@
+import { validVoiceLimit } from '../../voice_capacity'
 import { readSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
 import { LOCAL } from '../limits'
@@ -13,7 +14,6 @@ import {
 } from '../../profile_reset'
 import {
   textOnlyRules,
-  voiceLimitField,
   ALL,
   BOT,
   changesProfile,
@@ -842,7 +842,7 @@ export abstract class View {
       const limits = this.register(
         writes.filter(x => {
           const c = this.ix.ev[x].c
-          return c.kind === 'voice' && voiceLimitField(c.userLimit)
+          return c.kind === 'voice' && validVoiceLimit(c.userLimit)
         })
       )
       if (limits) {

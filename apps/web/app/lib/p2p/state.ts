@@ -1,10 +1,10 @@
+import { validVoiceLimit } from '../voice_capacity'
 import { bytesOf } from './canonical'
 import { bit, fromWire, hasBit, outranks as above } from '../perms'
 import {
   CHANGE_PROFILE,
   channelPerms,
   textOnlyChannel,
-  voiceLimitField,
   cmp,
   EVERYONE,
   managesAt,
@@ -179,7 +179,7 @@ export const channelsOf = (s: Summary, lim: Pick<DisplayLimits, 'name' | 'topic'
     if (c.restrict_send === true) ch.restrict_send = true
     const slow = int(c.slow)
     if (slow !== null && slow > 0) ch.slow = slow
-    if (kind === 'voice' && voiceLimitField(c.userLimit) && c.userLimit > 0)
+    if (kind === 'voice' && validVoiceLimit(c.userLimit) && c.userLimit > 0)
       ch.userLimit = c.userLimit
     out.push(ch)
   }

@@ -1,5 +1,4 @@
 import { isRecord } from '../../bytes'
-import { VOICE_USER_LIMIT_MAX } from '../../voice_capacity'
 import { bytesOf, canonical, isInt } from '../canonical'
 import { AGREED, LOCAL, type Agreed, type Local } from '../limits'
 import type { EvalResult, Facts, FactsQ } from './facts'
@@ -56,12 +55,6 @@ export const ROLES = P.ManageRoles
 export const INVITE = P.Invite
 export const SERVER = P.ManageServer
 export const CHANNELS = P.ManageChannels
-// An absent field in an older channel write leaves the previous limit in force. Zero clears it.
-export const voiceLimitField = (value: unknown): value is number =>
-  typeof value === 'number' &&
-  Number.isSafeInteger(value) &&
-  value >= 0 &&
-  value <= VOICE_USER_LIMIT_MAX
 export const MESSAGES = P.ManageMessages
 export const MENTION = P.MentionEveryone
 export const SEND = P.SendMessages

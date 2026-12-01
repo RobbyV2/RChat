@@ -1,6 +1,7 @@
+import { validVoiceLimit } from '../../voice_capacity'
 import { registeredSwitches } from '../../features/parts'
 import { bit, hasBit } from '../../perms'
-import { RULES_NEXT, rulesOf, voiceLimitField } from '../acl/rules'
+import { RULES_NEXT, rulesOf } from '../acl/rules'
 import type { PackedRec } from '../acl_room'
 import type { EventRecord } from '../db'
 import { can, canBypassVoiceLimit, channelMaskOf, channelOf, isOwner, isShortId, P } from '../state'
@@ -179,7 +180,7 @@ export function isVoiceChannel(cx: ServerCtx, room: string, ch: string) {
 
 export function voiceUserLimit(cx: ServerCtx, room: string, ch: string) {
   const channel = channelOf(cx.sumOf(room), ch)
-  return channel?.kind === 'voice' && voiceLimitField(channel.userLimit) ? channel.userLimit : 0
+  return channel?.kind === 'voice' && validVoiceLimit(channel.userLimit) ? channel.userLimit : 0
 }
 
 export function voiceBypassLimit(cx: ServerCtx, room: string, ch: string, ik: string) {
