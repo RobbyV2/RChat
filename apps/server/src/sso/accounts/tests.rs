@@ -143,7 +143,10 @@ async fn second_sign_in_reuses_the_link_and_syncs_the_name() {
             session(sign_in(&state, &id, None).await.unwrap(), false).display_name,
             "A. Smith"
         );
-        assert!(matches!(events.try_recv(), Ok(WsEvent::UserUpdated { .. })));
+        assert!(matches!(events.try_recv(), Ok(WsEvent::UserUpdated { user, .. })
+            if user.username == "alice" && user.display_name == "A. Smith"));
+        assert!(matches!(events.try_recv(), Ok(WsEvent::SessionsChanged { username })
+            if username == "alice"));
         configure(&mut state, true, false);
         let long = "Alice Morgan from Silver Lake and Green Bay";
         let clipped: String = long.chars().take(32).collect();

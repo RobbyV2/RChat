@@ -939,11 +939,13 @@ pub(super) async fn init_schema(
         seed_setting(conn, BUILTIN_STATE, "kept").await?;
     }
     let started = match controls {
-        Some(controls) => apply_controls(conn, controls).await?,
+        Some(controls) => {
+            let started = apply_controls(conn, controls).await?;
+            crate::api::sessions::apply_address_policy(conn).await?;
+            started
+        }
         None => ConfigStart::default(),
     };
-    seed_setting(conn, "session_addresses", "full").await?;
-    crate::api::sessions::apply_address_policy(conn).await?;
     seed_setting(conn, "instance_id", &crate::identity::random_id()).await?;
     crate::crypt::secrets::settle(conn, ring, supplied).await?;
     if version == 33 {

@@ -364,7 +364,6 @@ async fn sign_in_once(
         None
     };
     tx.commit().await?;
-    crate::api::sessions::changed(state, &username);
     let created = joined.is_some();
     if let Some(joined) = joined {
         auth::announce_account(state, &user, joined).await;
@@ -374,6 +373,7 @@ async fn sign_in_once(
             scope: crate::api::access::user_scope(&state.read(), &username).await,
         });
     }
+    crate::api::sessions::changed(state, &username);
     super::audit::note(
         &state.db,
         &username,
