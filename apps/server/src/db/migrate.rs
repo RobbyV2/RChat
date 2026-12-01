@@ -7,7 +7,7 @@ use super::indexes::{ONLINE_INDEXES, build_inline, create_indexes};
 use super::schema::{POSTGRES_SCHEMA, POSTGRES_TRIGGERS, SQLITE_SCHEMA, SQLITE_TRIGGERS};
 use super::secrets::secret_key;
 use super::{BUILTIN_STATE, NO_EXTRA_HASH, now};
-use crate::api::access::perms::{PRE_REPORT_PERMS, Perm};
+use crate::api::access::perms::{PRE_REPORT_PERMS, PRE_SPLIT_PERMS, Perm};
 use crate::api::controls::{Control, ControlSeeds};
 use crate::crypt::ring::Ring;
 use crate::crypt::secrets::Supplied;
@@ -395,7 +395,7 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 88: the index of plaintext account pictures awaiting site encryption.
 /// 89: the dimensions and ThumbHash of a cached link preview image.
 /// 90: reversible suppression of a message's link previews.
-/// 91: the optional occupancy limit of a voice channel.
+/// 91: the optional occupancy limit of a voice channel and the Move members permission.
 pub const SCHEMA_VERSION: i64 = 91;
 
 /// The schema version that has the Reset server profiles permission.
@@ -907,6 +907,9 @@ pub(super) async fn init_schema(
     if version < EVERYONE_INVITES_VERSION {
         grant_everyone_invites(conn).await?;
     }
+    if version < 91 {
+        grant_move_members(conn).await?;
+    }
     if stored_setting(conn, BUILTIN_STATE).await?.is_none() {
         let t = now();
         sqlx::query("INSERT INTO servers(name, display_name, creator, created_at, roles_order_confirmed) VALUES('rchat', 'RChat', NULL, $1, 1) ON CONFLICT(name) DO NOTHING")
@@ -1041,6 +1044,27 @@ async fn grant_ban_members(conn: &mut AnyConnection) -> anyhow::Result<()> {
 /// that holds Manage invites, which makes every kind of invite.
 async fn grant_create_invites(conn: &mut AnyConnection) -> anyhow::Result<()> {
     grant_with(conn, Perm::CreateInvites, Perm::ManageInvites).await
+}
+
+/// Gives Move members to admins and roles that held every v90 administration permission.
+/// Roles can also carry member permissions. An admin with the zero mask already holds every
+/// administration permission.
+async fn grant_move_members(conn: &mut AnyConnection) -> anyhow::Result<()> {
+    const V90_ADMIN_PERMS: i64 = PRE_SPLIT_PERMS
+        | Perm::PinMessages as i64
+        | Perm::BypassSlowmode as i64
+        | Perm::BanMembers as i64;
+    for sql in [
+        "UPDATE members SET perms = perms | $1 WHERE is_admin <> 0 AND (perms & $2) = $2 AND (perms & $1) = 0",
+        "UPDATE roles SET perms = perms | $1 WHERE (perms & $2) = $2 AND (perms & $1) = 0",
+    ] {
+        sqlx::query(sql)
+            .bind(Perm::MoveMembers as i64)
+            .bind(V90_ADMIN_PERMS)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Create invites joins @everyone's defaults. Servers people join by name or with an invite that

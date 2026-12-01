@@ -336,17 +336,14 @@ pub struct UsernameReq {
 /// Request body for setting a server admin's permissions.
 #[derive(Deserialize, ToSchema)]
 pub struct PermsReq {
-    /// Permission bitmask: 1 Manage channels, 2 Manage messages (delete messages of others and
-    /// close their polls), 4 Kick, 8 Delete server, 16 Manage admins, 32 Mention everyone and
-    /// roles, 64 View audit log, 128 Timeout members, 256 Manage webhooks, 512 Manage reports,
-    /// 4096 Manage server settings, 8192 Manage invites, 16384 Manage roles, 32768 Assign roles,
-    /// 65536 Reset server profiles, 536870912 Pin messages and 1073741824 Bypass slow mode. Bits
-    /// outside 1610740735 are dropped. For an admin, 0 means all permissions.
-    #[schema(example = 7)]
+    /// Server administration permissions listed in `Role.perms`. The server drops unsupported
+    /// bits and the permissions everyone can hold. For an admin, 0 grants every administration
+    /// permission.
+    #[schema(example = 1024)]
     perms: i64,
-    /// The permission bits `perms` sets; send 1610740735. The admin keeps the bits they hold
+    /// Send the mask of permission controls the client can edit. The admin keeps permissions
     /// outside it. Set bits within 1023 are also added for compatibility. Defaults to 511.
-    #[schema(example = 1610740735)]
+    #[schema(example = 1028)]
     mask: Option<i64>,
 }
 
@@ -360,15 +357,9 @@ pub struct RoleReq {
     /// Role color as `#rrggbb`, stored as sent.
     #[schema(example = "#22c55e")]
     color: String,
-    /// Permission bitmask for members with the role: 1 Manage channels, 2 Manage messages (delete
-    /// messages of others and close their polls), 4 Kick, 8 Delete server, 16 Manage admins, 32
-    /// Mention everyone and roles, 64 View audit log, 128 Timeout members, 256 Manage webhooks, 512
-    /// Manage reports, 4096 Manage server settings, 8192 Manage invites, 16384 Manage roles, 32768
-    /// Assign roles, 65536 Reset server profiles, 536870912 Pin messages and 1073741824 Bypass slow
-    /// mode,
-    /// and the bits everyone can hold (see `PATCH /api/v1/servers/{name}/everyone`). Other bits
-    /// are dropped. Roles only add permissions to members who are not admins. Admins use their
-    /// own admin permissions and get only the bits everyone can hold from their roles.
+    /// Permissions listed in `Role.perms`, including those everyone can hold. The server drops
+    /// unsupported bits. Members gain the role's permissions. Admins use their own administration
+    /// permissions and gain the bits everyone can hold from their roles.
     #[schema(example = 6)]
     perms: i64,
     /// Anyone who can send may mention the role (default `false`: only members with the Mention
@@ -5742,11 +5733,10 @@ pub(crate) async fn transfer_admin(
 
 /// Set an admin's permissions
 ///
-/// Replaces the permission bits of the admin `username` that `mask` covers and also adds set bits
-/// within 1023 (bits outside 1610740735 are dropped; 0 means all permissions). The admin's
-/// permissions before and after must all be ones you have (equal is fine), and an admin holding
-/// every permission is changed only by someone who does too, so only callers holding every
-/// permission can set 0. A nonzero update must leave a supported permission. Requires the Manage admins server permission. Emits
+/// Replaces the supported administration permissions that `mask` covers and also adds set bits
+/// within 1023. The default mask is 511. Setting `perms` to 0 grants every administration
+/// permission. A nonzero update must leave at least one supported permission. You must hold
+/// Manage admins and all permissions the target holds before and after the update. Emits
 /// `admin_changed` to the server and the user. General rate-limit bucket.
 #[utoipa::path(
     patch,
@@ -5756,11 +5746,12 @@ pub(crate) async fn transfer_admin(
     request_body = PermsReq,
     responses(
         (status = 200, description = "Admin permissions updated", body = OkResp),
-        (status = 400, description = "Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415 (plain-text framework error)", content_type = "text/plain", body = String),
+        (status = 400, description = "A nonzero update leaves no supported administration permission (reason `invalid`, field `perms`). Malformed JSON gives a plain-text 400.", content((ApiErrorBody = "application/json"), (String = "text/plain"))),
         (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
         (status = 403, description = "Missing the Manage admins permission, or the permissions before or after include some you don't have (`You can't grant permissions you don't have`)", body = ApiErrorBody),
         (status = 404, description = "`Server not found or wrong password`: no such server, or a password-protected one you have no access to (identical responses); or the user is not an admin of it", body = ApiErrorBody),
         (status = 409, description = "Admin permissions changed during this request", body = ApiErrorBody),
+        (status = 415, description = "Missing JSON `Content-Type`", content_type = "text/plain", body = String),
         (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String),
         (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)
     ),
@@ -7387,9 +7378,9 @@ pub struct ChannelPermSet {
 /// turned on allows its permissions, one turned off denies them, and the rule keeps its other
 /// bits and its mode. A channel can have at most 500 rules. Requires the Manage channels
 /// permission in the channel's server. You can only allow, or stop denying, permissions you hold
-/// in the channel, and deny Manage messages, Mention everyone, Pin messages or Bypass slow mode
-/// only when you hold it. Denying one of them, or no longer allowing it, also needs a role you
-/// could edit or a member you could moderate. Emits `channel_perms_changed` to the server and
+/// in the channel. Denying Manage messages, Mention everyone, Move members, Pin messages or
+/// Bypass slow mode requires that permission. Denying one of them, or no longer allowing it, also
+/// needs a role you could edit or a member you could moderate. Emits `channel_perms_changed` to the server and
 /// removes users from the channel's voice room if they can no longer view it. General
 /// rate-limit bucket.
 #[utoipa::path(
@@ -14597,8 +14588,10 @@ mod tests {
             Authed(mem_user("alice", false)),
             Path(("club".to_string(), id)),
             Json(
-                serde_json::from_value(serde_json::json!({"perms":516 | Perm::AssignRoles as i64}))
-                    .expect("patch"),
+                serde_json::from_value(serde_json::json!({
+                    "perms": 516 | Perm::AssignRoles as i64 | Perm::MoveMembers as i64
+                }))
+                .expect("patch"),
             ),
         )
         .await
@@ -14647,10 +14640,32 @@ mod tests {
         assert_eq!(member_row(db, "dave").await, (1, reports));
         set("dave", serde_json::json!({ "perms": 0 })).await;
         assert_eq!(member_row(db, "dave").await, (1, 0));
-        let unsupported = set_perms(&state, mem_user("alice", false), "dave", 1024 | 2048).await;
-        assert!(matches!(unsupported, Err((StatusCode::BAD_REQUEST, _))));
-        assert_eq!(member_row(db, "dave").await, (1, 0));
         let every = |perms: i64| serde_json::json!({ "perms": perms, "mask": ALL_PERMS });
+        let move_members = Perm::MoveMembers as i64;
+        let reserved = 1 << 11;
+        let unknown = 1 << 61;
+        set("dave", every(move_members | reserved)).await;
+        assert_eq!(member_row(db, "dave").await, (1, move_members));
+        for bits in [reserved, unknown] {
+            assert_eq!(
+                set_perms(&state, mem_user("alice", false), "dave", bits).await,
+                Err((
+                    StatusCode::BAD_REQUEST,
+                    "Choose a supported permission or revoke admin.".to_string()
+                ))
+            );
+        }
+        assert_eq!(member_row(db, "dave").await, (1, move_members));
+        let v90_mask = ALL_PERMS & !move_members;
+        set("dave", serde_json::json!({"perms": KICK, "mask": v90_mask})).await;
+        assert_eq!(member_row(db, "dave").await, (1, KICK | move_members));
+        set("dave", every(KICK)).await;
+        set(
+            "dave",
+            serde_json::json!({"perms": KICK | move_members, "mask": v90_mask}),
+        )
+        .await;
+        assert_eq!(member_row(db, "dave").await, (1, KICK));
         set("bob", every(MA | KICK)).await;
         assert_eq!(member_row(db, "bob").await, (1, MA | KICK));
         set("carol", every(511 & !KICK)).await;

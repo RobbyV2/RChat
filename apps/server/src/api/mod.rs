@@ -646,12 +646,13 @@ pub struct Role {
     #[schema(example = "#e91e63")]
     pub color: String,
     /// Permission bits of the role: 1 Manage channels, 2 Manage messages (delete messages of
-    /// others and close their polls), 4 Kick (also bans), 8 Delete server, 16 Manage admins,
+    /// others and close their polls), 4 Kick, 8 Delete server, 16 Manage admins,
     /// 32 Mention everyone and roles (`@everyone`, `@here` and every role), 64 View audit log,
     /// 128 Timeout members, 256 Manage webhooks, 512 Manage reports (see and act on reports in the
-    /// server), 4096 Manage server settings, 8192 Manage invites, 16384 Manage roles, 32768 Assign
-    /// roles, 65536 Reset server profiles (clear and lock the server profile of another member),
-    /// 536870912 Pin messages, 1073741824 Bypass slow mode.
+    /// server), 1024 Move members (can join a full voice channel), 4096 Manage server settings,
+    /// 8192 Manage invites, 16384 Manage roles, 32768 Assign roles, 65536 Reset server profiles
+    /// (clear and lock the server profile of another member), 536870912 Pin messages,
+    /// 1073741824 Bypass slow mode, 8589934592 Ban members.
     /// A role can also hold the bits everyone can hold (see
     /// `PATCH /api/v1/servers/{name}/everyone`).
     #[schema(example = 6)]
@@ -727,8 +728,8 @@ pub struct ChannelPerm {
     pub can_send: bool,
     /// The subject can read messages sent before now.
     pub can_read_history: bool,
-    /// Permission bits the rule allows: 2 Manage messages, 32 Mention everyone, 131072 View
-    /// channels, 262144 Send messages, 524288 Read history, 1048576 Add reactions, 2097152 Attach
+    /// Permission bits the rule allows: 2 Manage messages, 32 Mention everyone, 1024 Move members,
+    /// 131072 View channels, 262144 Send messages, 524288 Read history, 1048576 Add reactions, 2097152 Attach
     /// files, 4194304 Embed links, 8388608 Create polls, 16777216 Start threads, 33554432 Connect,
     /// 67108864 Speak, 134217728 Video, 536870912 Pin messages and 1073741824 Bypass slow mode.
     /// A rule stored with the three flags alone reports the bits they stand for: `can_send`

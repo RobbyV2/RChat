@@ -10527,3 +10527,54 @@ async fn voice_user_limit_upgrades_existing_channels_and_survives_restart() {
         }
     }).await;
 }
+
+#[tokio::test]
+async fn move_members_upgrades_only_full_v90_administration_masks() {
+    on_each_database("move_members_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let full = 10_200_675_327_i64;
+        let move_members = Perm::MoveMembers as i64;
+        let kick = Perm::Kick as i64;
+        let cases = [
+            // Name, admin flag, stored member/role bits, whether these are full management rights.
+            ("explicit", 1_i64, full, true),
+            ("with_invites", 1, full | CREATE_RIGHTS, true),
+            ("short_one", 1, (full & !kick) | CREATE_RIGHTS, false),
+            ("manager", 1, Perm::ManageChannels as i64, false),
+            ("regular", 0, full, true),
+            ("zero", 1, 0, false),
+        ];
+        for (name, admin, bits, _) in cases {
+            sqlx::query("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('rchat', $1, $2, $3, 1)")
+                .bind(name).bind(admin).bind(bits).execute(&db).await.expect("member");
+            sqlx::query("INSERT INTO roles(server, name, color, perms) VALUES('rchat', $1, '#ffffff', $2)")
+                .bind(name).bind(bits).execute(&db).await.expect("role");
+        }
+        sqlx::query("UPDATE settings SET value = '90' WHERE key = 'schema_version'")
+            .execute(&db).await.expect("version");
+        close(&db).await;
+
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            for (name, admin, bits, held_all) in cases {
+                let stored: (i64, i64) = sqlx::query_as(
+                    "SELECT m.perms, r.perms FROM members m JOIN roles r ON r.server = m.server AND r.name = m.username WHERE m.server = 'rchat' AND m.username = $1",
+                ).bind(name).fetch_one(&db).await.expect("stored permissions");
+                let grant = if held_all && (name != "explicit" || round == 0) { move_members } else { 0 };
+                let member = if admin == 1 { bits | grant } else { bits };
+                assert_eq!(stored, (member, bits | grant), "{name}, start {round}");
+            }
+            if round == 0 {
+                // Revoking only Move members on v91 stores exactly the old full mask again.
+                for sql in [
+                    "UPDATE members SET perms = $1 WHERE server = 'rchat' AND username = 'explicit'",
+                    "UPDATE roles SET perms = $1 WHERE server = 'rchat' AND name = 'explicit'",
+                ] {
+                    sqlx::query(sql).bind(full).execute(&db).await.expect("revoke");
+                }
+            }
+            close(&db).await;
+        }
+    }).await;
+}

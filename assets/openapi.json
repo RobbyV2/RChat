@@ -7957,7 +7957,7 @@
           "Channels"
         ],
         "summary": "Set a channel permission rule",
-        "description": "Creates or replaces the rule for `subject` on the channel. The subject is `everyone`,\n`u:<username>` (an existing account; a name outside the server counts against your hourly\nlookup misses, `LOOKUP_MISSES_PER_HOUR`, when no account has it) or `r:<role id>` (a role of\nthe channel's server), case-insensitive. Send `allow` and `deny` (bits of `ChannelPerm.allow`); with both 0 the rule\nis removed. A body with `can_view`, `can_send` and `can_read_history` instead stores a rule\nthat allows what is on and denies what is off. A body with the flags and the `allow`, `deny`\nand `mode` that `GET` lists for the stored rule changes only the flags that differ: a flag\nturned on allows its permissions, one turned off denies them, and the rule keeps its other\nbits and its mode. A channel can have at most 500 rules. Requires the Manage channels\npermission in the channel's server. You can only allow, or stop denying, permissions you hold\nin the channel, and deny Manage messages, Mention everyone, Pin messages or Bypass slow mode\nonly when you hold it. Denying one of them, or no longer allowing it, also needs a role you\ncould edit or a member you could moderate. Emits `channel_perms_changed` to the server and\nremoves users from the channel's voice room if they can no longer view it. General\nrate-limit bucket.",
+        "description": "Creates or replaces the rule for `subject` on the channel. The subject is `everyone`,\n`u:<username>` (an existing account; a name outside the server counts against your hourly\nlookup misses, `LOOKUP_MISSES_PER_HOUR`, when no account has it) or `r:<role id>` (a role of\nthe channel's server), case-insensitive. Send `allow` and `deny` (bits of `ChannelPerm.allow`); with both 0 the rule\nis removed. A body with `can_view`, `can_send` and `can_read_history` instead stores a rule\nthat allows what is on and denies what is off. A body with the flags and the `allow`, `deny`\nand `mode` that `GET` lists for the stored rule changes only the flags that differ: a flag\nturned on allows its permissions, one turned off denies them, and the rule keeps its other\nbits and its mode. A channel can have at most 500 rules. Requires the Manage channels\npermission in the channel's server. You can only allow, or stop denying, permissions you hold\nin the channel. Denying Manage messages, Mention everyone, Move members, Pin messages or\nBypass slow mode requires that permission. Denying one of them, or no longer allowing it, also\nneeds a role you could edit or a member you could moderate. Emits `channel_perms_changed` to the server and\nremoves users from the channel's voice room if they can no longer view it. General\nrate-limit bucket.",
         "operationId": "set_channel_perm",
         "parameters": [
           {
@@ -21854,7 +21854,7 @@
           "Moderation"
         ],
         "summary": "Set an admin's permissions",
-        "description": "Replaces the permission bits of the admin `username` that `mask` covers and also adds set bits\nwithin 1023 (bits outside 1610740735 are dropped; 0 means all permissions). The admin's\npermissions before and after must all be ones you have (equal is fine), and an admin holding\nevery permission is changed only by someone who does too, so only callers holding every\npermission can set 0. A nonzero update must leave a supported permission. Requires the Manage admins server permission. Emits\n`admin_changed` to the server and the user. General rate-limit bucket.",
+        "description": "Replaces the supported administration permissions that `mask` covers and also adds set bits\nwithin 1023. The default mask is 511. Setting `perms` to 0 grants every administration\npermission. A nonzero update must leave at least one supported permission. You must hold\nManage admins and all permissions the target holds before and after the update. Emits\n`admin_changed` to the server and the user. General rate-limit bucket.",
         "operationId": "set_admin_perms",
         "parameters": [
           {
@@ -21907,16 +21907,16 @@
             }
           },
           "400": {
-            "description": "Malformed JSON or a missing `Content-Type` give a plain-text 400 or 415 (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "description": "A nonzero update leaves no supported administration permission (reason `invalid`, field `perms`). Malformed JSON gives a plain-text 400.; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
             "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              },
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -21957,6 +21957,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Missing JSON `Content-Type`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -37019,7 +37029,7 @@
           "allow": {
             "type": "integer",
             "format": "int64",
-            "description": "Permission bits the rule allows: 2 Manage messages, 32 Mention everyone, 131072 View\nchannels, 262144 Send messages, 524288 Read history, 1048576 Add reactions, 2097152 Attach\nfiles, 4194304 Embed links, 8388608 Create polls, 16777216 Start threads, 33554432 Connect,\n67108864 Speak, 134217728 Video, 536870912 Pin messages and 1073741824 Bypass slow mode.\nA rule stored with the three flags alone reports the bits they stand for: `can_send`\ncovers Send messages, Add reactions, Attach files, Embed links, Create polls and Start\nthreads."
+            "description": "Permission bits the rule allows: 2 Manage messages, 32 Mention everyone, 1024 Move members,\n131072 View channels, 262144 Send messages, 524288 Read history, 1048576 Add reactions, 2097152 Attach\nfiles, 4194304 Embed links, 8388608 Create polls, 16777216 Start threads, 33554432 Connect,\n67108864 Speak, 134217728 Video, 536870912 Pin messages and 1073741824 Bypass slow mode.\nA rule stored with the three flags alone reports the bits they stand for: `can_send`\ncovers Send messages, Add reactions, Attach files, Embed links, Create polls and Start\nthreads."
           },
           "can_read_history": {
             "type": "boolean",
@@ -42869,14 +42879,14 @@
               "null"
             ],
             "format": "int64",
-            "description": "The permission bits `perms` sets; send 1610740735. The admin keeps the bits they hold\noutside it. Set bits within 1023 are also added for compatibility. Defaults to 511.",
-            "example": 1610740735
+            "description": "Send the mask of permission controls the client can edit. The admin keeps permissions\noutside it. Set bits within 1023 are also added for compatibility. Defaults to 511.",
+            "example": 1028
           },
           "perms": {
             "type": "integer",
             "format": "int64",
-            "description": "Permission bitmask: 1 Manage channels, 2 Manage messages (delete messages of others and\nclose their polls), 4 Kick, 8 Delete server, 16 Manage admins, 32 Mention everyone and\nroles, 64 View audit log, 128 Timeout members, 256 Manage webhooks, 512 Manage reports,\n4096 Manage server settings, 8192 Manage invites, 16384 Manage roles, 32768 Assign roles,\n65536 Reset server profiles, 536870912 Pin messages and 1073741824 Bypass slow mode. Bits\noutside 1610740735 are dropped. For an admin, 0 means all permissions.",
-            "example": 7
+            "description": "Server administration permissions listed in `Role.perms`. The server drops unsupported\nbits and the permissions everyone can hold. For an admin, 0 grants every administration\npermission.",
+            "example": 1024
           }
         }
       },
@@ -45436,7 +45446,7 @@
           "perms": {
             "type": "integer",
             "format": "int64",
-            "description": "Permission bits of the role: 1 Manage channels, 2 Manage messages (delete messages of\nothers and close their polls), 4 Kick (also bans), 8 Delete server, 16 Manage admins,\n32 Mention everyone and roles (`@everyone`, `@here` and every role), 64 View audit log,\n128 Timeout members, 256 Manage webhooks, 512 Manage reports (see and act on reports in the\nserver), 4096 Manage server settings, 8192 Manage invites, 16384 Manage roles, 32768 Assign\nroles, 65536 Reset server profiles (clear and lock the server profile of another member),\n536870912 Pin messages, 1073741824 Bypass slow mode.\nA role can also hold the bits everyone can hold (see\n`PATCH /api/v1/servers/{name}/everyone`).",
+            "description": "Permission bits of the role: 1 Manage channels, 2 Manage messages (delete messages of\nothers and close their polls), 4 Kick, 8 Delete server, 16 Manage admins,\n32 Mention everyone and roles (`@everyone`, `@here` and every role), 64 View audit log,\n128 Timeout members, 256 Manage webhooks, 512 Manage reports (see and act on reports in the\nserver), 1024 Move members (can join a full voice channel), 4096 Manage server settings,\n8192 Manage invites, 16384 Manage roles, 32768 Assign roles, 65536 Reset server profiles\n(clear and lock the server profile of another member), 536870912 Pin messages,\n1073741824 Bypass slow mode, 8589934592 Ban members.\nA role can also hold the bits everyone can hold (see\n`PATCH /api/v1/servers/{name}/everyone`).",
             "example": 6
           },
           "position": {
@@ -45681,7 +45691,7 @@
           "perms": {
             "type": "integer",
             "format": "int64",
-            "description": "Permission bitmask for members with the role: 1 Manage channels, 2 Manage messages (delete\nmessages of others and close their polls), 4 Kick, 8 Delete server, 16 Manage admins, 32\nMention everyone and roles, 64 View audit log, 128 Timeout members, 256 Manage webhooks, 512\nManage reports, 4096 Manage server settings, 8192 Manage invites, 16384 Manage roles, 32768\nAssign roles, 65536 Reset server profiles, 536870912 Pin messages and 1073741824 Bypass slow\nmode,\nand the bits everyone can hold (see `PATCH /api/v1/servers/{name}/everyone`). Other bits\nare dropped. Roles only add permissions to members who are not admins. Admins use their\nown admin permissions and get only the bits everyone can hold from their roles.",
+            "description": "Permissions listed in `Role.perms`, including those everyone can hold. The server drops\nunsupported bits. Members gain the role's permissions. Admins use their own administration\npermissions and gain the bits everyone can hold from their roles.",
             "example": 6
           }
         }
