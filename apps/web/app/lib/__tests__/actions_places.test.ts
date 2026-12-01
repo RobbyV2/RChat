@@ -16,6 +16,7 @@ import { getHomeSession, useStore, type ConfirmRequest, type ContextMenuItem } f
 import { Perm, type Channel, type DmSummary } from '../types'
 import { drain, me, member, memoryStorage, paged, role, serverDetail, user } from './fixtures'
 import { Secret } from '../secret'
+import { closePalette } from '../palette_store'
 
 const realSharing = sharing()
 const g = globalThis as { window?: unknown }
@@ -228,6 +229,11 @@ const effects = async (rows: ContextMenuItem[]) => {
       const calls = recorder()
       leaf.action?.()
       await drain()
+      const { view } = getHomeSession().palettePrefs.usePaletteUi.getState()
+      if (view.kind === 'here') {
+        calls.push(['openHereRequest', view.request.id])
+        closePalette()
+      }
       out.push([leaf.label, [...calls]])
     }
   return out
@@ -261,6 +267,7 @@ test('server icon: a channel manager, inside a folder, and the rchat server', ()
     'Create category',
     'Create separator',
     'App previews',
+    'Commands here',
     'Copy Server Link',
     'Copy Invite Link',
     'Copy Server ID',
@@ -319,6 +326,7 @@ test('each server row item runs its store action', async () => {
     ['Create category', [['openDialog', { kind: 'category', server: 's' }]]],
     ['Create separator', [['openDialog', { kind: 'separator', server: 's', category: null }]]],
     ['App previews', [['openDialog', { kind: 'app_preview', server: 's' }]]],
+    ['Create a channel', [['openHereRequest', 'here_channel']]],
     ['Copy Server Link', [['copy', 'https://chat.test/s/s/']]],
     ['Copy Invite Link', [['copy', 'https://chat.test/i/garden/']]],
     ['Copy Server ID', [['copy', 's']]],
@@ -456,6 +464,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
     ['Mark as read', false],
     ['Mute Channel', false],
     ['Notification settings', false],
+    ['Commands here', false],
     ['Mark sensitive on this device', false],
     ['Copy Channel Link', false],
     ['Copy Channel ID', false],
@@ -471,6 +480,7 @@ test('a text and a voice channel, as a member and as a manager', () => {
     'Mark as read',
     'Mute Channel',
     'Notification settings',
+    'Commands here',
     'Mark sensitive on this device',
     'Mark sensitive for everyone',
     'Enable text only',

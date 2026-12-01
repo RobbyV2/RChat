@@ -5,6 +5,7 @@ import {
   AtSign,
   Check,
   Clock,
+  Command,
   Copy,
   ExternalLink,
   Forward,
@@ -32,6 +33,7 @@ import { messageFlags } from '../place/rows'
 import { menuItems, openActionMenu } from '../actions/menu'
 import { locateOnce } from '../forward_locate'
 import { paletteCommands } from '../actions/palette'
+import { closePalette } from '../palette_store'
 import { allActions, runAction } from '../actions/registry'
 import type { Target } from '../actions/types'
 import type { InboxEntry } from '../inbox'
@@ -264,6 +266,7 @@ const row = (t: Target, label: string) => items(t).find(i => i.label === label)
 
 const COPIES = ['Copy Text', 'Copy Message Link', 'Copy Timestamp', 'Copy Message ID']
 const COPY_ALL = [...COPIES, 'Copy User ID']
+const MESSAGE_TOOLS = ['Message commands', ...COPY_ALL]
 const PERSON = ['Add friend', 'Block']
 
 type Call = unknown[]
@@ -298,6 +301,11 @@ const effects = async (rows: ContextMenuItem[]) => {
       const calls = recorder()
       leaf.action?.()
       await drain()
+      const { view } = client.palette.store.getState()
+      if (view.kind === 'here') {
+        calls.push(['openHereRequest', view.request.id])
+        closePalette()
+      }
       out.push([leaf.label, [...calls]])
     }
   return out
@@ -316,7 +324,7 @@ test('own message in #general', () => {
     'Pin Message',
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   state()
   expect(labels(at(own))).toEqual([
@@ -327,7 +335,7 @@ test('own message in #general', () => {
     'Direct Message',
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
 })
 
@@ -340,7 +348,7 @@ test("another member's message, as a plain member", () => {
     'Direct Message',
     ...PERSON,
     'Select Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
 })
 
@@ -359,7 +367,7 @@ test('as a moderator: moderation after DM, Assign Role as a submenu', () => {
     ...PERSON,
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   expect(row(at(bobs), 'Assign Role')?.submenu?.map(i => [i.label, !!i.danger])).toEqual([
     ['Assign r1', false],
@@ -406,7 +414,7 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     'Assign Role',
     ...PERSON,
     'Select Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   state({ owner: true })
   expect(labels(at(bobs)).slice(5, 11)).toEqual([
@@ -427,7 +435,7 @@ test('admin rows on a message: never on your own, Revoke Admin is danger', () =>
     'Assign Role',
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   expect(row(at(own), 'Assign Role')?.submenu?.map(i => i.label)).toEqual([
     'Remove r1',
@@ -445,7 +453,7 @@ test('an author who left: no Kick, Ban or Time Out', () => {
     'Direct Message',
     ...PERSON,
     'Select Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   state({ perms: MOD })
   expect(labels(at(zeds))).toEqual([
@@ -458,7 +466,7 @@ test('an author who left: no Kick, Ban or Time Out', () => {
     ...PERSON,
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   state({ owner: true })
   expect(labels(at(zeds)).slice(4, 8)).toEqual([
@@ -509,6 +517,7 @@ test('a webhook author: no person rows, its webhook id instead of a user id', ()
     'Forward',
     'Reply in thread',
     'Select Message',
+    'Message commands',
     ...COPIES,
     'Copy Webhook ID',
   ])
@@ -521,6 +530,7 @@ test('a webhook author: no person rows, its webhook id instead of a user id', ()
       'Pin Message',
       'Select Message',
       'Delete Message',
+      'Message commands',
       ...COPIES,
       'Copy Webhook ID',
     ])
@@ -606,6 +616,7 @@ test('polls: voters, close and reopen', () => {
     'View Votes',
     ...PERSON,
     'Select Message',
+    'Message commands',
     ...COPY_ALL.slice(1),
   ])
   state({ perms: Perm.DeleteMessages })
@@ -620,6 +631,7 @@ test('polls: voters, close and reopen', () => {
     ...PERSON,
     'Select Message',
     'Delete Message',
+    'Message commands',
     ...COPY_ALL.slice(1),
   ])
   expect(labels(at(anonPoll)).slice(4, 7)).toEqual(['Pin Message', 'Close Poll', 'Add friend'])
@@ -634,6 +646,7 @@ test('polls: voters, close and reopen', () => {
     'Reopen Poll',
     'Select Message',
     'Delete Message',
+    'Message commands',
     ...COPY_ALL.slice(1),
   ])
   expect(
@@ -658,6 +671,7 @@ test('pinned, empty and forwarded messages', () => {
     'Direct Message',
     ...PERSON,
     'Select Message',
+    'Message commands',
     ...COPY_ALL.slice(1),
   ])
   const fwd = by(20, 'alice', {
@@ -795,7 +809,7 @@ test('the hidden site admin: Ban site-wide on others, in channels and DMs, never
     'Ban site-wide',
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   expect(labels(at(own))).not.toContain('Ban site-wide')
   expect(labels(at(own))).not.toContain('Remove backup phrase')
@@ -810,7 +824,7 @@ test('the hidden site admin: Ban site-wide on others, in channels and DMs, never
     'Remove backup phrase',
     'Ban site-wide',
     'Select Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   state()
   expect(labels(at(carols))).not.toContain('Ban site-wide')
@@ -872,12 +886,12 @@ test('a channel that says what you hold decides each action', () => {
     'Pin Message',
     ...PERSON,
     'Select Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   expect(news(B.SendMessages + B.StartThreads)).toContain('Reply in thread')
   expect(news(B.SendMessages)).not.toContain('Reply in thread')
   expect(news(Perm.DeleteMessages)).toEqual([...rest, 'Delete Message', ...COPY_ALL])
-  expect(news(B.AddReactions)).toEqual([...rest, ...COPY_ALL])
+  expect(news(B.AddReactions)).toEqual([...rest, ...MESSAGE_TOOLS])
   state({ view: 'c2', news: seen + B.AddReactions })
   expect(messageFlags(useStore.getState(), readOnlyBob, 'c2').canReact).toBe(true)
   state({ view: 'c2', news: seen + B.SendMessages })
@@ -895,7 +909,7 @@ test('in a DM: threads and no moderation', () => {
     'Pin Message',
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   const dmBobRows = [
     'Reply',
@@ -905,7 +919,7 @@ test('in a DM: threads and no moderation', () => {
     'Pin Message',
     ...PERSON,
     'Select Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ]
   expect(labels(at(dmBob))).toEqual(dmBobRows)
   state({ view: 'd9', perms: MOD })
@@ -920,22 +934,23 @@ test('in a thread: no DM, moderation or pin; the root has no select or delete', 
     'Forward',
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
   expect(labels(inThread(bobReply))).toEqual([
     'Reply',
     'Forward',
     'Select Message',
     ...PERSON,
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
-  expect(labels(inThread(root))).toEqual(['Reply', 'Forward', ...PERSON, ...COPY_ALL])
+  expect(labels(inThread(root))).toEqual(['Reply', 'Forward', ...PERSON, ...MESSAGE_TOOLS])
   expect(labels(inThread(pollReply))).toEqual([
     'Reply',
     'Forward',
     'View Votes',
     'Select Message',
     ...PERSON,
+    'Message commands',
     ...COPY_ALL.slice(1),
   ])
   for (const o of [{ perms: MOD }, { siteAdmin: true }]) {
@@ -946,9 +961,9 @@ test('in a thread: no DM, moderation or pin; the root has no select or delete', 
       'Select Message',
       'Delete Message',
       ...PERSON,
-      ...COPY_ALL,
+      ...MESSAGE_TOOLS,
     ])
-    expect(labels(inThread(root))).toEqual(['Reply', 'Forward', ...PERSON, ...COPY_ALL])
+    expect(labels(inThread(root))).toEqual(['Reply', 'Forward', ...PERSON, ...MESSAGE_TOOLS])
   }
   state({ thread: root, perms: Perm.DeleteMessages })
   expect(labels(inThread(pollReply)).slice(2, 6)).toEqual([
@@ -967,7 +982,12 @@ test('in a thread: no DM, moderation or pin; the root has no select or delete', 
     ...COPY_ALL,
   ])
   state({ thread: ownRoot, perms: MOD })
-  expect(labels(inThread(ownRoot, 36))).toEqual(['Edit Message', 'Reply', 'Forward', ...COPY_ALL])
+  expect(labels(inThread(ownRoot, 36))).toEqual([
+    'Edit Message',
+    'Reply',
+    'Forward',
+    ...MESSAGE_TOOLS,
+  ])
   state({ thread: root, perms: MOD })
   expect(labels(at(root))).toEqual([
     'Reply',
@@ -982,7 +1002,7 @@ test('in a thread: no DM, moderation or pin; the root has no select or delete', 
     ...PERSON,
     'Select Message',
     'Delete Message',
-    ...COPY_ALL,
+    ...MESSAGE_TOOLS,
   ])
 })
 
@@ -1123,6 +1143,7 @@ test('icons of the message rows', () => {
     ['Pin Message', Pin, false],
     ['Select Message', SquareCheckBig, false],
     ['Delete Message', Trash2, true],
+    ['Message commands', Command, false],
     ['Copy Text', Copy, false],
     ['Copy Message Link', Link, false],
     ['Copy Timestamp', Clock, false],
@@ -1167,6 +1188,10 @@ test('each message row runs its action', async () => {
         ['deleteMessage', 11],
       ],
     ],
+    ['Reply to this message', [['openHereRequest', 'here_reply']]],
+    ['React to this message', [['openHereRequest', 'here_react']]],
+    ['Pin this message', [['openHereRequest', 'here_pin']]],
+    ['Start a thread', [['openHereRequest', 'here_thread']]],
     ['Copy Text', [['copy', 'm11']]],
     [
       'Copy Message Link',

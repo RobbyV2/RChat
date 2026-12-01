@@ -11,6 +11,7 @@ import { registerAppActions } from '../actions'
 import { testAccount } from './test_account'
 import { me, member, memoryStorage, msg, serverDetail, summary, textChannel } from './fixtures'
 import { Secret } from '../secret'
+import { closePalette, openPalette } from '../palette_store'
 
 const ctx: ResultCtx = {
   usage: {},
@@ -22,6 +23,55 @@ const ctx: ResultCtx = {
   recents: [],
   mask: t => t.replaceAll('Unmasked', 'Filtered'),
 }
+
+test('Here leads every search mode and keeps the chosen message and the search on return', () => {
+  const previous = client.shown()
+  const account = testAccount('iris')
+  const room = 'studio'
+  const channel = { ...textChannel(7), my_perms: (1n << 45n) - 1n }
+  const first = msg(18, { channel_id: channel.id, author: me('iris'), content: 'First message' })
+  try {
+    client.show(account, 'none')
+    account.store.setState(s => ({
+      home: false,
+      me: me('iris', { servers: [summary(room, { is_admin: true })] }),
+      servers: { [room]: serverDetail(room, { channels: [channel], everyone_perms: 0n }) },
+      messages: { c7: [first, { ...first, id: 19, content: 'Last message' }] },
+      view: { kind: 'channel', server: room, channelId: channel.id },
+      settings: { ...s.settings, edits: true },
+    }))
+    for (const prefix of ['', '>', '/', '?', '#', '@']) {
+      const sections = accountPaletteSections(account, prefix, ctx)
+      expect(sections[0].label).toBe('Here')
+      expect(sections[0].items.some(row => row.item.id === 'here_send')).toBe(true)
+      expect(sections.filter(section => section.group === 'here').length).toBe(1)
+    }
+    const query = '>edit this'
+    const row = accountPaletteSections(account, query, ctx, { id: '18', list: 'main' })[0].items[0]
+      .item
+    openPalette(query, account)
+    row.run()
+    const palette = client.palette.store.getState()
+    expect(palette.actor).toBe(account)
+    expect(palette.text).toBe(query)
+    expect(palette.view.kind === 'here' && palette.view.request.field?.initial).toBe(
+      'First message'
+    )
+    closePalette()
+    account.store.setState({ messages: { c7: [] } })
+    expect(row.available?.()).toBe(false)
+    row.run()
+    expect(client.palette.store.getState().open).toBe(false)
+    account.store.setState({ home: true })
+    expect(accountPaletteSections(account, '', ctx).some(section => section.group === 'here')).toBe(
+      false
+    )
+  } finally {
+    closePalette()
+    client.show(previous, 'none')
+  }
+})
+
 test('a palette keeps identical destinations under their owners, rechecks consent and membership, and runs commands as its actor', async () => {
   const previous = client.shown(),
     book = client.book.getState()

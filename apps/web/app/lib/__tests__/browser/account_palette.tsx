@@ -15,9 +15,12 @@ import { AccountSession } from '../../client/session'
 import { endpointsFrom, InstanceConnection } from '../../instances'
 import { historyKey, historyValue, type HistoryEntry } from '../../openapi'
 import { palettePrefsKey, paletteValue } from '../../palette'
+import { loadPermissionRules } from '../../perms_load'
 import { channelTarget } from '../../viewing'
 import type { Me } from '../../types'
 import { Secret } from '../../secret'
+
+await loadPermissionRules()
 
 const shown = client.shown()
 const owner = new AccountSession(new InstanceConnection(endpointsFrom('https://owner.test', null)))

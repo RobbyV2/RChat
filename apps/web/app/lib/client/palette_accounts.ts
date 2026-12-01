@@ -1,6 +1,12 @@
 import { Hash, KeyRound, Server } from 'lucide-react'
 import { parseQuery, rank, type PaletteItem } from '../palette'
-import { buildSections, messageItems, type ResultCtx, type Section } from '../palette_results'
+import {
+  buildSections,
+  messageItems,
+  noApi,
+  type ResultCtx,
+  type Section,
+} from '../palette_results'
 import { displayName } from '../p2p/contacts'
 import { p2pSourceId } from '../p2p/palette_source'
 import type { P2pApp } from '../p2p/app/runtime'
@@ -14,6 +20,9 @@ import { client } from './client'
 import type { AccountSession } from './session'
 import { readToken } from './credentials'
 import { sameSecret } from '../secret'
+import { hereRequests } from '../here_requests'
+import type { HereFocus } from '../here_request'
+import { openHereRequest } from '../palette_store'
 
 interface Target {
   account: AccountSession
@@ -169,8 +178,26 @@ function peerSections(peer: P2pApp, text: string, ctx: ResultCtx): Section[] {
 export function accountPaletteSections(
   actor: AccountSession,
   text: string,
-  actorCtx: ResultCtx
+  actorCtx: ResultCtx,
+  focused: HereFocus | null = null
 ): Section[] {
+  const { mode, q } = parseQuery(text)
+  const sections = searchSections(actor, text, actorCtx)
+  if (mode === 'api' && noApi(actor.store.getState())) return sections
+  const rows = hereRequests(actor, focused?.id, focused?.list).map((request): PaletteItem => ({
+    id: request.id,
+    title: request.title,
+    icon: request.icon,
+    group: 'here',
+    keepOpen: true,
+    available: () => !request.inspect(request.field?.initial ?? '').unavailable,
+    run: () => openHereRequest(actor, request),
+  }))
+  const items = rank(rows, q, actorCtx.usage, actorCtx.now)
+  return items.length ? [{ group: 'here', label: 'Here', items }, ...sections] : sections
+}
+
+function searchSections(actor: AccountSession, text: string, actorCtx: ResultCtx): Section[] {
   const mode = parseQuery(text).mode
   if (mode === 'commands' || mode === 'api' || mode === 'help')
     return buildSections(actor.store.getState(), text, actorCtx, actor)
@@ -394,6 +421,13 @@ export function createPaletteChanges(actor: AccountSession) {
             detach.push(
               peer.useP2p.subscribe((s, p) => {
                 if (
+                  (a === actor &&
+                    peer === actor.identities.viewed() &&
+                    (s.chat !== p.chat ||
+                      s.thread !== p.thread ||
+                      s.server !== p.server ||
+                      s.home !== p.home ||
+                      s.focus !== p.focus)) ||
                   s.rooms !== p.rooms ||
                   s.servers !== p.servers ||
                   s.contacts !== p.contacts ||

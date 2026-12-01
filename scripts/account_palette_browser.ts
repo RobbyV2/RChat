@@ -1,5 +1,6 @@
 // Run with bun scripts/account_palette_browser.ts and Playwright Chromium installed.
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
 const bundle = await Bun.build({
@@ -20,6 +21,11 @@ try {
     const path = new URL(route.request().url()).pathname
     if (path === '/bundle.js')
       return route.fulfill({ contentType: 'application/javascript', body: js })
+    if (/^\/wasm\/rust_next_wasm(?:_bg\.wasm|(?:_js)?\.js)$/.test(path))
+      return route.fulfill({
+        path: fileURLToPath(new URL('../apps/web/public' + path, import.meta.url)),
+        contentType: path.endsWith('.wasm') ? 'application/wasm' : 'application/javascript',
+      })
     if (path !== '/') return route.fulfill({ json: [] })
     return route.fulfill({
       contentType: 'text/html',
@@ -47,7 +53,7 @@ try {
   assert.equal(await owner.locator('[data-filter-note]').count(), 0)
   assert.equal(await shown.locator('[data-filter-note]').count(), 1)
   await owner.locator('[data-recent]').click({ button: 'right' })
-  await owner.getByText('Remove from Jump back in', { exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Remove from Jump back in', exact: true }).click()
   assert.equal(await owner.locator('[data-recent]').count(), 0)
   assert.equal(await shown.locator('[data-recent]').count(), 1)
 

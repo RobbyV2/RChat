@@ -13,6 +13,7 @@ import { railAccountActions } from './rail_account'
 import { globalActions, goActions } from './global'
 import { guestVoiceMenuActions } from './guest_voice'
 import { headerActions } from './header'
+import { hereActions } from './here'
 import { maskedActions } from './masked'
 import { memberActions } from './member'
 import { itemFor } from './menu'
@@ -60,6 +61,7 @@ export const registerAppActions = () => {
     voiceActions,
     guestVoiceMenuActions,
     headerActions,
+    hereActions,
     p2pContactActions,
     p2pServerActions,
     p2pChatActions,

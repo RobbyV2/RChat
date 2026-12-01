@@ -21,6 +21,7 @@ import {
   threadPingTotal,
   type Arrival,
   type DmRoom,
+  type P2pMessage,
 } from '../dm'
 import type { Attachment, Fwd } from '../content'
 import type { PageOpts } from '../jump'
@@ -303,14 +304,22 @@ export function createDmsPart(
     }
   }
 
-  const withDms = async <T>(fn: (d: Dms) => Promise<T>): Promise<T | null> => {
+  const withDms = async <T>(
+    fn: (d: Dms, current: () => boolean) => Promise<T>,
+    checked = false
+  ): Promise<T | null> => {
     const current = currentSession()
     const d = state.dms
-    if (!d) return null
+    if (!d) {
+      if (checked) throw new DmError(parts.calls.ELSEWHERE_TEXT)
+      return null
+    }
     try {
-      const result = await fn(d)
+      const result = await fn(d, current)
+      if (checked && !current()) throw new DmError('The session ended')
       return current() ? result : null
     } catch (e) {
+      if (checked) throw e
       if (current())
         p2pHost.toast(e instanceof DmError || e instanceof Error ? e.message : String(e))
       return null
@@ -361,13 +370,12 @@ export function createDmsPart(
     checked = false
   ): Promise<T | null> => {
     const t = targetOf(key)
-    if (checked && t.kind === 'dm') {
-      const d = state.dms
-      if (!d) return Promise.reject(new DmError(parts.calls.ELSEWHERE_TEXT))
-      return d.room(t.room).then(r => dm(d, r, t.thread))
-    }
     return t.kind === 'dm'
-      ? withDms(async d => dm(d, await d.room(t.room), t.thread))
+      ? withDms(async (d, current) => {
+          const room = await d.room(t.room)
+          if (!current()) throw new DmError('The session ended')
+          return dm(d, room, t.thread)
+        }, checked)
       : parts.servers.withServers(s => server(s, t.room, t.ch, t.thread), checked)
   }
 
@@ -397,6 +405,24 @@ export function createDmsPart(
     return (
       st.chat?.messages.find(m => m.id === id) ??
       (st.thread?.head?.id === id ? st.thread.head : st.thread?.messages.find(m => m.id === id))
+    )
+  }
+
+  const editMessage = (
+    key: string,
+    message: P2pMessage,
+    text: string,
+    alt?: { h: string; text: string },
+    checked = false
+  ) => {
+    const alts = editAltsFor(message.att, alt)
+    const emb = message.editedEmbeds
+    const body = sentBody(text, emb ?? message.emb ?? [])
+    return onTarget(
+      key,
+      (d, r) => d.edit(r, message.id, body, alts, emb),
+      (sv, r) => sv.edit(r, message.id, body, alts, emb),
+      checked
     )
   }
 
@@ -788,31 +814,16 @@ export function createDmsPart(
       const tooLong = e.alt ? altError(e.alt.text) : null
       if (tooLong) return p2pHost.toast(tooLong)
       const changed = !!e.alt && altText(e.alt.text) !== e.alt.was
-      const alts = m ? editAltsFor(m.att, e.alt) : undefined
       p2pDm.cancelEdit(refocus)
-      const emb = m?.editedEmbeds
       const was = m ? shownBody(m.body, m.emb ?? []) : ''
       if (!m || (!body && !m.emb?.length) || (body === was.trim() && !changed)) return
-      const text = sentBody(e.text, emb ?? m.emb ?? [])
-      await onTarget(
-        e.room,
-        (d, r) => d.edit(r, e.id, text, alts, emb),
-        (sv, r) => sv.edit(r, e.id, text, alts, emb)
-      )
+      await editMessage(e.room, m, e.text, e.alt)
     },
 
     async editText(key: string, id: string, text: string) {
       const m = findMessage(id)
       if (!m) throw new Error('This message is no longer here')
-      const alts = editAltsFor(m.att)
-      const emb = m.editedEmbeds
-      const body = sentBody(text, emb ?? m.emb ?? [])
-      await onTarget(
-        key,
-        (d, r) => d.edit(r, id, body, alts, emb),
-        (sv, r) => sv.edit(r, id, body, alts, emb),
-        true
-      )
+      await editMessage(key, m, text, undefined, true)
     },
 
     setPreviewsHidden(id: string, hidden: boolean) {

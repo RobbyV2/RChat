@@ -16,11 +16,13 @@ import type { PollTarget } from './polls_store'
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
 import type { DraftLinkTarget } from './insert_place'
+import type { HereRequest } from './here_request'
 import { accountBoundStore } from './client/react'
 
 // The palette's open state and its per-account prefs (usage counts, index mode).
 export type PaletteView =
   | { kind: 'list' }
+  | { kind: 'here'; request: HereRequest }
   | { kind: 'links'; draft: DraftLinkTarget }
   // A command waiting for its argument.
   | { kind: 'arg'; item: PaletteItem }
@@ -152,6 +154,16 @@ export const togglePalette = (acct = client.shown()) =>
 export const setPaletteText = (text: string) => client.palette.store.setState({ text })
 
 export const setPaletteView = (view: PaletteView) => client.palette.store.setState({ view })
+
+export function openHereRequest(actor: AccountSession, request: HereRequest) {
+  if (request.inspect(request.field?.initial ?? '').unavailable) return
+  client.palette.store.setState(current => ({
+    actor,
+    open: true,
+    text: current.open && current.actor === actor ? current.text : '',
+    view: { kind: 'here', request },
+  }))
+}
 
 export const openPollFromPalette = (target: PollTarget, acct = client.shown()) =>
   client.palette.openPoll(target, acct)

@@ -16,6 +16,7 @@ import {
 } from 'react'
 import { ArrowLeft, Command, CornerDownLeft, Search } from 'lucide-react'
 import { fuzzyParts } from '../lib/fuzzy'
+import type { HereFocus } from '../lib/here_request'
 import { useHome } from '../lib/home_store'
 import { loadSignInChoices } from '../lib/sso_actions'
 import { registerAppActions } from '../lib/actions'
@@ -34,7 +35,7 @@ import {
   type PaletteItem,
 } from '../lib/palette'
 import { accountPaletteSections, createPaletteChanges } from '../lib/client/palette_accounts'
-import { flatItems, noApi, type ResultCtx } from '../lib/palette_results'
+import { noApi, type ResultCtx } from '../lib/palette_results'
 import {
   closePalette,
   closePalettePoll,
@@ -59,6 +60,7 @@ import { Masked, MaskedText, Sheet } from './ui'
 
 const SHEET = '(max-width: 767px)'
 const PaletteLinks = dynamic(() => import('./palette_links').then(module => module.PaletteLinks))
+const PaletteHere = dynamic(() => import('./palette_here').then(module => module.PaletteHere))
 
 // Usage is not counted for one-off rows (messages, saved requests).
 const counted = (id: string) => !id.startsWith('message_') && !id.startsWith('apihistory_')
@@ -365,7 +367,7 @@ function ArgView({ item, onBack }: { item: PaletteItem; onBack: () => void }) {
   )
 }
 
-function useResults(text: string) {
+function useResults(text: string, focused: HereFocus | null) {
   const acct = useAccount()
   const viewing = acct.viewing.useViewing(s => s.revision)
   const s = useStore()
@@ -393,22 +395,50 @@ function useResults(text: string) {
     void indexTick
     void actions
     void owners
-    return accountPaletteSections(acct, text, ctx)
-  }, [acct, s, text, usage, mask, ops, history, recents, indexTick, actions, viewing, owners])
+    return accountPaletteSections(acct, text, ctx, focused)
+  }, [
+    acct,
+    s,
+    text,
+    focused,
+    usage,
+    mask,
+    ops,
+    history,
+    recents,
+    indexTick,
+    actions,
+    viewing,
+    owners,
+  ])
 }
 
-function ListView() {
+function ListView({ focused }: { focused: HereFocus | null }) {
   const acct = useAccount()
 
   const text = usePaletteUi(s => s.text)
   const indexMode = useIndexStatus(s => s.mode)
   const apiLoading = useApiDoc(s => s.loading)
   const apiError = useApiDoc(s => s.error)
-  const sections = useResults(text)
-  const items = useMemo(() => flatItems(sections), [sections])
+  const sections = useResults(text, focused)
+  const options = useMemo(
+    () =>
+      sections.flatMap(section =>
+        section.items.map(({ item }) => ({
+          item,
+          key: JSON.stringify([
+            section.owner?.account.renderKey,
+            section.owner?.local,
+            section.label,
+            item.id,
+          ]),
+        }))
+      ),
+    [sections]
+  )
   const mask = useMask()
   const say = useNameLabels()
-  const [active, setActive] = useState(0)
+  const [selection, select] = useState<{ text: string; key: string } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listId = useId()
   const { mode, q } = parseQuery(text)
@@ -420,12 +450,11 @@ function ListView() {
     if (apiMode) void acct.apiDoc.loadApiDoc()
   }, [acct, apiMode])
 
-  const [seenText, setSeenText] = useState(text)
-  if (seenText !== text) {
-    setSeenText(text)
-    setActive(0)
-  }
-  const current = Math.min(active, Math.max(0, items.length - 1))
+  const current = Math.max(
+    0,
+    selection?.text === text ? options.findIndex(o => o.key === selection.key) : 0
+  )
+  const setActive = (i: number) => select({ text, key: options[i].key })
 
   useEffect(() => inputRef.current?.focus(), [])
 
@@ -448,7 +477,7 @@ function ListView() {
   }
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const n = items.length
+    const n = options.length
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (n) setActive((current + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
@@ -457,12 +486,12 @@ function ListView() {
       if (n) setActive(Math.max(0, Math.min(n - 1, current + (e.key === 'PageDown' ? 8 : -8))))
     } else if (e.key === 'Enter' && e.altKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      const item = items[current]
+      const item = options[current]?.item
       if (item && item.available?.() !== false)
         revealMasked(document.getElementById(`${listId}-${current}`), ownerOf(item))
     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      pick(items[current])
+      pick(options[current]?.item)
     }
   }
 
@@ -486,7 +515,7 @@ function ListView() {
             role="combobox"
             aria-expanded="true"
             aria-controls={listId}
-            aria-activedescendant={items.length ? `${listId}-${current}` : undefined}
+            aria-activedescendant={options.length ? `${listId}-${current}` : undefined}
             aria-label="Search or run a command"
             placeholder="Search, or type > for commands"
             autoComplete="off"
@@ -587,7 +616,7 @@ function ListView() {
             </Row>
           </Surface>
         )}
-        {!items.length && !(apiMode && (apiLoading || apiError)) && (
+        {!options.length && !(apiMode && (apiLoading || apiError)) && (
           <Surface pad="xl" tone="plain" radius="none">
             <p className="text-center text-sm text-on-surface-variant">
               {q ? 'Nothing matches.' : 'Nothing here yet.'}
@@ -615,7 +644,7 @@ function ListView() {
             <span>↑↓ Move</span>
             <span>Enter Run</span>
             <span>Esc Close</span>
-            {hasMasked(items[current], mask) && <span>Alt+Enter Show masked text</span>}
+            {hasMasked(options[current]?.item, mask) && <span>Alt+Enter Show masked text</span>}
             <span className="ml-auto">? Help</span>
           </Row>
         </p>
@@ -640,6 +669,12 @@ const loadLists = (acct: AccountSession) => {
 
 function Palette() {
   const acct = useAccount()
+  const [focused] = useState<HereFocus | null>(() => {
+    if (typeof document === 'undefined' || acct !== client.shown()) return null
+    const row = document.activeElement?.closest<HTMLElement>('[data-row][data-mid]')
+    const id = row?.dataset.event || row?.dataset.mid
+    return id ? { id, list: row?.closest('[data-thread-panel]') ? 'thread' : 'main' } : null
+  })
   const stored = usePaletteUi(s => s.view)
   acct.viewing.useViewing(s => s.revision)
   useSyncExternalStore(subscribeActions, actionsVersion, actionsVersion)
@@ -705,12 +740,14 @@ function Palette() {
         initial={view.values}
         onBack={() => setPaletteView({ kind: 'list' })}
       />
+    ) : view.kind === 'here' ? (
+      <PaletteHere key={view.request.key} request={view.request} />
     ) : view.kind === 'links' ? (
       <PaletteLinks draft={view.draft} />
     ) : view.kind === 'arg' ? (
       <ArgView item={view.item} onBack={() => setPaletteView({ kind: 'list' })} />
     ) : (
-      <ListView />
+      <ListView focused={focused} />
     )
   return (
     <Sheet

@@ -509,12 +509,22 @@ const peer = (app: P2pApp, room: string): Invites => {
     create: async ({ ms, uses, label = '', channel = null, guestsOnly = false }) => {
       if (guestsOnly) return { error: 'Guest visits need a hosted server.' }
       const ttl = ms ?? inviteChoices('p2p').lifetimes.at(-1)?.secs ?? 0
-      const text = await p2pServer.issueCode(room, ms ?? ttl * 1000, label, {
-        ...(channel === null ? {} : { ch: channel }),
-        ...(uses === null ? {} : { max: uses }),
-      })
-      list.refresh()
-      return text ? { made: { kind: 'code', text } } : { error: "Couldn't make the invite." }
+      try {
+        const text = await p2pServer.issueCode(
+          room,
+          ms ?? ttl * 1000,
+          label,
+          {
+            ...(channel === null ? {} : { ch: channel }),
+            ...(uses === null ? {} : { max: uses }),
+          },
+          true
+        )
+        list.refresh()
+        return text ? { made: { kind: 'code', text } } : { error: "Couldn't make the invite." }
+      } catch (e) {
+        return { error: errorOf(e) }
+      }
     },
     // The room's dialog invites contacts itself (`add {to}`), so it lists none here.
     targets: () => [],

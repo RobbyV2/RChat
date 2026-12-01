@@ -60,6 +60,7 @@ export interface ArgSpec {
 }
 
 export type PaletteGroup =
+  | 'here'
   | 'selection'
   | 'recent'
   | 'navigation'
@@ -72,6 +73,7 @@ export type PaletteGroup =
   | 'help'
 
 export const GROUP_LABELS: Record<PaletteGroup, string> = {
+  here: 'Here',
   selection: 'Selected messages',
   recent: 'Recent',
   navigation: 'Go to',
