@@ -139,7 +139,8 @@ const PLANTED: [kind: string, file: string, sample: string][] = [
 // Domain words that read like a reference: the file, the exact phrase, and what it is.
 const ALLOWED: [file: string, phrase: string, why: string][] = [
   ['apps/server/src/api/polls.rs', 'round 1', 'a counting round of a ranked-choice poll'],
-  ['apps/server/src/api/polls.rs', 'round 2', 'a counting round of a ranked-choice poll'],
+  ['crates/content/src/polls/tests.rs', 'round 1', 'a counting round of a ranked-choice poll'],
+  ['crates/content/src/polls/tests.rs', 'round 2', 'a counting round of a ranked-choice poll'],
   ['apps/web/app/globals.css', 'round 0.75rem', 'the CSS inset() corner radius'],
   ['crates/app-sheet/tests/sheet.rs', "IronCalc 0.9.1's", "a library's version"],
   [
