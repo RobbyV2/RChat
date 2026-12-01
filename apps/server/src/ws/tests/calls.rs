@@ -2167,27 +2167,51 @@ async fn call_errors_never_carry_database_text() {
         .connect(&url)
         .await
         .expect("starved pool");
-    let held = starved.acquire().await.expect("the only connection");
-    let busy = state.clone().with_reader(starved.clone());
-    let start = ClientMsg::CallStart {
-        attempt_id: None,
-        dm_id: dm,
-        p2p: false,
-        video: false,
-        peer_id: None,
-        relays: Vec::new(),
-    };
-    let join = join_msg(cid);
-    for msg in [start, join] {
-        let refused = voice_msg(&busy, "alice", 1, msg).await.expect_err("busy");
+    assert!(crate::api::Settings::cached(&starved).await.calls);
+    let mut held = starved.acquire().await.expect("the only connection");
+    let mut busy = state.clone().with_reader(starved.clone());
+    let call_error = voice_msg(&busy, "alice", 1, rtc_call(dm, false))
+        .await
+        .expect_err("the DM lookup needs a reader");
+    voice_msg(&busy, "alice", 1, join_msg(cid))
+        .await
+        .expect("voice admission uses the available primary");
+    assert!(in_voice(&busy, "rchat", cid, "alice"));
+    busy.hub.voice_leave("alice").await;
+
+    busy.db = starved.clone();
+    let join_error = voice_msg(&busy, "alice", 1, join_msg(cid))
+        .await
+        .expect_err("voice admission needs a primary connection");
+    for refused in [call_error, join_error] {
         let (message, reason) = refused.into_parts();
         assert_eq!(message, crate::api::SERVER_BUSY);
         assert_eq!(
-            reason.map(|r| r.kind),
-            Some(crate::api::ReasonKind::Unavailable)
+            reason.map(|r| (r.kind, r.retry_after)),
+            Some((crate::api::ReasonKind::Unavailable, Some(1)))
         );
     }
+
+    // These views shadow the tables only on this connection. Both reads then return a real
+    // SQL error containing a table name that must stay out of the WebSocket response.
+    sqlx::query("CREATE TEMP VIEW dms AS SELECT * FROM missing_call_data")
+        .execute(&mut *held)
+        .await
+        .expect("DM error fixture");
+    sqlx::query("CREATE TEMP VIEW users AS SELECT * FROM missing_voice_data")
+        .execute(&mut *held)
+        .await
+        .expect("voice error fixture");
     drop(held);
+    for msg in [rtc_call(dm, false), join_msg(cid)] {
+        let refused = voice_msg(&busy, "alice", 1, msg)
+            .await
+            .expect_err("the database query failed");
+        let (message, reason) = refused.into_parts();
+        assert_eq!(message, crate::api::SERVER_ERROR);
+        assert!(reason.is_none());
+    }
+    assert!(!in_voice(&busy, "rchat", cid, "alice"));
     starved.close().await;
     crate::api::test_util::done(state, path).await;
 }
