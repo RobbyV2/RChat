@@ -10,7 +10,7 @@ build-wasm: deps
 
 # Build WASM module (dev, faster)
 build-wasm-dev: deps
-  cd {{ROOT}} && wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --dev && bun scripts/wasm_js.ts --dev
+  cd {{ROOT}} && bun scripts/wasm_dev.ts && bun scripts/wasm_js.ts --dev
 
 # Rebuild the committed proof-of-work solver (apps/web/public/pow) and its source hash
 pow-wasm:

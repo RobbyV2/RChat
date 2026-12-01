@@ -6,7 +6,7 @@ import { $ } from 'bun'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dir, '..')
 // The shared rules, loaded when the app starts, and the picture codec, loaded when a device
@@ -26,26 +26,48 @@ const bin = (tool: string) => join(root, 'node_modules', '.bin', tool)
 
 const hash = (content: string | Uint8Array) => createHash('sha256').update(content).digest('hex')
 
-const convert = async (source: string, tools: string) => {
+const verifiedContents = async (file: string, stamp: string) => {
+  const target = Bun.file(file)
+  if (!(await target.exists())) return
+  const contents = await target.text()
+  if (!contents.startsWith(stamp)) return
+  const line = contents.indexOf('\n')
+  if (contents.slice(stamp.length, line) === hash(contents.slice(line + 1))) return contents
+}
+
+export const writeWasmOutput = async (file: string, contents: string | Uint8Array) => {
+  const temporary = `${file}.${randomUUID()}.tmp`
+  try {
+    await Bun.write(temporary, contents)
+    renameSync(temporary, file)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+export const reuseFallback = async (file: string, cache: string | undefined, stamp: string) => {
+  if (await verifiedContents(file, stamp)) {
+    console.log(`up to date: ${file}`)
+    return true
+  }
+  if (!cache) return false
+  const contents = await verifiedContents(cache, stamp)
+  if (!contents) return false
+  await writeWasmOutput(file, contents)
+  console.log(`restored ${file}`)
+  return true
+}
+
+const convert = async (source: string, tools: string, cacheProfile: boolean) => {
   const name = basename(source, '.wasm')
-  const file = join(root, 'apps', 'web', 'public', 'wasm', `${name}_js.js`)
+  const output = `${name}_js.js`
+  const file = join(root, 'apps', 'web', 'public', 'wasm', output)
   const bytes = readFileSync(source)
   const stamp = `// RChat wasm-js ${hash(JSON.stringify([name, tools, hash(bytes)]))} `
-  const target = Bun.file(file)
-  if (await target.exists()) {
-    const contents = await target.text()
-    const line = contents.indexOf('\n')
-    if (
-      contents.startsWith(stamp) &&
-      contents.slice(stamp.length, line) === hash(contents.slice(line + 1))
-    ) {
-      console.log(`up to date: ${file}`)
-      return
-    }
-  }
+  // Each Cargo profile holds its latest converted module when the public copy changes.
+  const cache = cacheProfile ? join(dirname(source), output) : undefined
+  if (await reuseFallback(file, cache, stamp)) return
   const work = mkdtempSync(join(tmpdir(), 'wasm-js-'))
-  // Replace the complete output in one operation, even if another build is interrupted.
-  const temporary = `${file}.${randomUUID()}.tmp`
   try {
     const input = join(work, 'source.wasm')
     writeFileSync(input, bytes)
@@ -88,12 +110,11 @@ const convert = async (source: string, tools: string) => {
       /\.detached|byteLength === 0/.test(bundled)
     )
       throw new Error('the glue caches memory views in a form this script does not know')
-    const file = join(root, 'apps', 'web', 'public', 'wasm', `${name}_js.js`)
-    await Bun.write(temporary, `${stamp}${hash(bundled)}\n${bundled}`)
-    renameSync(temporary, file)
+    const contents = `${stamp}${hash(bundled)}\n${bundled}`
+    if (cache) await writeWasmOutput(cache, contents)
+    await writeWasmOutput(file, contents)
     console.log(`wrote ${file}`)
   } finally {
-    rmSync(temporary, { force: true })
     rmSync(work, { recursive: true, force: true })
   }
 }
@@ -109,5 +130,5 @@ if (import.meta.main) {
     (await $`wasm-bindgen --version`.text()).trim(),
     hash(readFileSync(join(root, 'node_modules', 'binaryen', 'package.json'))),
   ])
-  for (const source of sources) await convert(source, tools)
+  for (const source of sources) await convert(source, tools, given.length === 0)
 }
