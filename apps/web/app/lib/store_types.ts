@@ -710,7 +710,11 @@ export interface RChatState {
   reloadAnim: () => void
   noteTyping: (scope: string, active: boolean) => void
   // `showSource`: whether the copy names where the original is; omitted, the server decides.
-  sendForward: (key: string, showSource?: boolean) => void
+  sendForward: (
+    key: string,
+    showSource?: boolean,
+    options?: { exportFiles?: boolean; signal?: AbortSignal }
+  ) => void | Promise<boolean>
   openForward: (m: Message) => Promise<void>
   openMessage: (
     id: number,

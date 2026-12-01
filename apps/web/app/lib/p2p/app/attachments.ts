@@ -156,6 +156,54 @@ export function createAttachmentsPart(
     return blob && known && (await imageFits(blob)) ? blob : null
   }
 
+  // A bulk request schedules a transfer. Wait for its verified last block before reading.
+  async function readAvailable(
+    file: P2pFile,
+    read: () => Promise<Blob | null>,
+    outside?: AbortSignal
+  ): Promise<Blob | null> {
+    const current = parts.dms.currentSession()
+    const signal = outside ? AbortSignal.any([scope.resetSignal(), outside]) : scope.resetSignal()
+    const available = () => current() && !signal.aborted
+    if (!available()) return null
+    const blob = await read()
+    if (!available()) return null
+    if (blob) return blob
+    const d = state.dms
+    if (!d || p2pHost.textOnly()) return null
+    sizes.set(file.h, file.size)
+    await d.blobs.download(file)
+    if (!available()) return null
+    const ready = Promise.withResolvers<boolean>()
+    const stop = () => ready.resolve(false)
+    const idle = () => time().after(state.limits.bulk.stallMs, stop)
+    let cancel = idle()
+    let got = 0
+    const check = () => {
+      const view = useP2p.getState().files[file.h]
+      if (!available() || view?.state === 'failed' || view?.state === 'removed') return stop()
+      if (view?.state === 'done') return ready.resolve(true)
+      if (view && view.got > got) {
+        got = view.got
+        cancel()
+        cancel = idle()
+      }
+    }
+    const off = useP2p.subscribe(check)
+    signal.addEventListener('abort', stop, { once: true })
+    try {
+      await refreshFile(file.h)
+      check()
+      if (!(await ready.promise) || !available()) return null
+      const completed = await read()
+      return available() ? completed : null
+    } finally {
+      off()
+      cancel()
+      signal.removeEventListener('abort', stop)
+    }
+  }
+
   const p2pFiles = {
     // A tile is shown: keep its state current and ask who has it.
     watch(att: Pick<Attachment, 'h' | 'size'>) {
@@ -224,45 +272,23 @@ export function createAttachmentsPart(
       })
     },
 
-    // An explicit View, Copy or Save waits for verified bytes. Starting a bulk download only
-    // schedules the transfer; the completed record appears later, after its last block.
-    async readPicture(file: P2pFile): Promise<Blob | null> {
-      const current = parts.dms.currentSession()
-      const blob = await pictureBlob(file.h)
-      if (!current()) return null
-      if (blob) return blob
-      const d = state.dms
-      if (!d || p2pHost.textOnly()) return null
-      sizes.set(file.h, file.size)
-      await d.blobs.download(file)
-      if (!current()) return null
-      const signal = scope.resetSignal()
-      const ready = Promise.withResolvers<boolean>()
-      const stop = () => ready.resolve(false)
-      const idle = () => time().after(state.limits.bulk.stallMs, stop)
-      let cancel = idle()
-      let got = 0
-      const check = () => {
-        const view = useP2p.getState().files[file.h]
-        if (!current() || view?.state === 'failed' || view?.state === 'removed') return stop()
-        if (view?.state === 'done') return ready.resolve(true)
-        if (view && view.got > got) {
-          got = view.got
-          cancel()
-          cancel = idle()
-        }
-      }
-      const off = useP2p.subscribe(check)
-      signal.addEventListener('abort', stop, { once: true })
-      try {
-        await refreshFile(file.h)
-        check()
-        return (await ready.promise) && current() ? await pictureBlob(file.h) : null
-      } finally {
-        off()
-        cancel()
-        signal.removeEventListener('abort', stop)
-      }
+    readPicture: (file: P2pFile) => readAvailable(file, () => pictureBlob(file.h)),
+
+    readForExport(file: Attachment, signal: AbortSignal): Promise<Blob | null> {
+      return readAvailable(
+        file,
+        async () => {
+          const db = parts.dms.dbNow()?.db
+          if (!db) return null
+          const rec = await db.get('blobs', file.h)
+          if (!rec?.done) return null
+          if (rec.size !== file.size || (rec.file && rec.file.size !== file.size))
+            throw new Error('The original file size has changed.')
+          const blob = await assemble(db, file.h)
+          return blob?.size === file.size ? blob : null
+        },
+        signal
+      )
     },
 
     unusePicture: (h: string) => pictureUrls.unuse(h),

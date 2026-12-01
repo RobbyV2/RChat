@@ -399,7 +399,7 @@ test('the forward bar shows the file choice for attachments and explains an unsu
   )
   setBoth({ forwardClip: { ...clip, p2p: true, body: '', snippet: '' } })
   const cross = bar()
-  expect(cross).toContain('This message has no text to copy here.')
+  expect(cross).toContain('Choose Include attachments in Forward options to send this file.')
   expect(cross).toContain('aria-label="Forward options"')
 })
 

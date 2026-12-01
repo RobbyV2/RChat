@@ -11,6 +11,8 @@ A server holds text and voice channels, listed under categories. Channel names a
 
 In a text channel, messages support replies, mentions, reactions, edits, pins, forwarding, polls, link previews, file uploads with alt text, and spoilers written as `||text||`. A message can start a thread, where replies collect apart from the channel. Mentions reach a person by `@username`. `@everyone`, `@here` and role mentions take the Mention everyone permission, unless a role is mentionable.
 
+Choose **Forward** from a message’s menu, then open the destination conversation. **Forward options** lets you include or exclude attachments and, for a channel message, choose whether to show its source name. Select **Forward** to send the copy.
+
 Channel options, set by people who manage channels:
 
 | Option             | Effect                                                                                                    |

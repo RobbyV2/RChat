@@ -121,7 +121,7 @@ import { ServerInviteDialog, ServerNewDialog } from '../../components/p2p/p2p_in
 import { CallBanner } from '../../components/voice_grid'
 import { markAllReadItem, registerAppActions } from '../actions'
 
-import { me, memoryStorage, user } from './fixtures'
+import { me, memoryStorage, msg as hostedMessage, until as waitFor, user } from './fixtures'
 import { readText } from './masked_text'
 
 beforeAll(registerAppActions)
@@ -1116,8 +1116,20 @@ describe('forwarding', () => {
       list.acts.forward(list.rows[0].m)
     }
     const state = account.store.getState
-    const sent: string[] = []
-    account.store.setState({ sendThreadMessage: body => void sent.push(body) })
+    const sent: { site: string; root: number; body: string }[] = []
+    const destination = { kind: 'dm' as const, dmId: 17 }
+    const thread = {
+      kind: 'thread' as const,
+      root: hostedMessage(1, { channel_id: null, dm_id: 17 }),
+    }
+    for (const owner of [account, other]) {
+      owner.store.setState({ view: destination, panel: thread })
+      owner.api.sendThreadMessage = async (id, body, opts) => {
+        expect(opts).toEqual({})
+        sent.push({ site: owner.conn.host, root: id, body })
+        return hostedMessage(21, { channel_id: null, dm_id: 17, thread_root_id: id, content: body })
+      }
+    }
     copy(work, `${SRV}/${CH}#root`)
     expect(state().forwardClip).toBeNull()
     copy(main, `${SRV}/${CH}`)
@@ -1132,7 +1144,8 @@ describe('forwarding', () => {
     const bar = (owner: typeof account) => {
       Object.assign(owner.store.getInitialState(), {
         forwardClip: clip,
-        panel: { kind: 'thread', root: { id: 1, channel_id: null } },
+        view: destination,
+        panel: thread,
       })
       return render(
         <AccountProvider session={owner}>
@@ -1143,10 +1156,12 @@ describe('forwarding', () => {
     expect(bar(account)).not.toContain(message.body)
     expect(bar(other)).toContain(message.body)
     state().sendForward('t1')
+    await flush()
     expect(sent).toEqual([])
     account.viewing.markPersonally(target, false)
     state().sendForward('t1')
-    expect(sent).toEqual([message.body])
+    await waitFor(() => sent.length === 1)
+    expect(sent).toEqual([{ site: account.conn.host, root: thread.root.id, body: message.body }])
     copy(main, ROOM)
     expect(activeForward(state().forwardClip)?.source).toEqual({ kind: 'direct' })
     copy(work, ROOM)

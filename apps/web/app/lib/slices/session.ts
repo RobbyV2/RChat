@@ -56,7 +56,7 @@ import { NO_DM_EDGE, dmListPrefs, dmQuery, queryKey } from '../dm_list'
 import { EMPTY_PREFS } from '../emoji'
 import { brandOf } from '../brand'
 import { accountPrompt, createP2pGate, siteSettings } from '../features'
-import { forwardKey } from '../forward'
+import { forgetForwardReceipt, forwardKey } from '../forward'
 import { type FriendsDeps, friendsInitial, type friendsSlice } from '../friends_store'
 import { NO_GROUP_PINGS } from '../group_pings'
 import { iceSetting } from '../ice'
@@ -2183,6 +2183,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       ) {
         writeLocal(home.scoped(secretsKey(username)), null)
         writeLocal(home.scoped(forwardKey(username)), null)
+        forgetForwardReceipt(home, username)
         writeLocal(home.scoped(historyKey(username)), null)
       }
       if (get().guest) {

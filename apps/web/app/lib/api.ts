@@ -1299,10 +1299,10 @@ export const endpoints = (c: ApiClient) => ({
     }),
   postReadBatch: (scopes: string[]) =>
     c.call(ops.mark_read_batch, { body: { scopes }, headers: BACKGROUND }),
-  uploadMedia: (file: File, place: string | null = null) => {
+  uploadMedia: (file: File, place: string | null = null, signal?: AbortSignal) => {
     const form = new FormData()
     form.append('file', file, file.name)
-    return c.call(ops.upload_media, { query: { place }, body: form })
+    return c.call(ops.upload_media, { query: { place }, body: form, signal })
   },
   getSettings: (background = false) =>
     c.call(ops.get_settings, { headers: background ? BACKGROUND : {} }),

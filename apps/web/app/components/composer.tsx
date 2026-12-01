@@ -220,6 +220,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
     <ForwardBar
       key={key}
       submitRef={forwardButton}
+      destinationLabel={titleOf(to, say)}
       list={list}
       remaining={slowLeft}
       insert={insertLink}

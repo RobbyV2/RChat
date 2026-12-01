@@ -29,6 +29,8 @@ P2P DMs and P2P servers have voice and video calls and file attachments, all bet
 
 Hosted channels and DMs can carry P2P attachments too, when the instance allows them: the message goes through the instance, and the file stays in the sender's browser while it is open.
 
+When forwarding a P2P message to a hosted conversation, open **Forward options** to choose **Include attachments**. Files start off. If you turn them on, **Upload and forward** decrypts a copy on your device and uploads it to the selected conversation. People there can download the files. Choosing **Copy text** sends only the text.
+
 ## Storage
 
 Everything P2P is in this browser's storage, per instance and account. Settings → P2P shows your identity, devices, files and the storage they take on this device. The menu of the P2P contacts page removes P2P data from this browser.

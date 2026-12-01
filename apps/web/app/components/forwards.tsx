@@ -234,12 +234,14 @@ export function ForwardBar({
   list,
   remaining,
   submitRef,
+  destinationLabel,
   sent,
   insert,
 }: {
   list: ComposerList
   remaining: number
   submitRef?: Ref<HTMLButtonElement>
+  destinationLabel?: string
   sent?: () => void
   insert?: (href: string) => boolean
 }) {
@@ -250,8 +252,10 @@ export function ForwardBar({
   const to = useLive(compose.forwardTo)
   const draftKey = to?.key ?? ''
   const onInstance = to?.destination.kind === 'instance'
-  const filesCanTravel = !!to && !(onInstance && clip?.p2p)
-  const includeFiles = filesCanTravel && clip?.include_attachments !== false
+  const peerToHosted = onInstance && clip?.p2p === true
+  const [exportClip, setExportClip] = useState<ForwardClip | null>(null)
+  const exportFiles = peerToHosted && !!clip?.has_media && exportClip === clip
+  const includeFiles = peerToHosted ? exportFiles : !!to && clip?.include_attachments !== false
   const supportsExclusion = useStore(s => s.instance?.features?.forward_attachment_choice === true)
   const setAttachments = useStore(s => s.setForwardAttachments)
   const fileProblem =
@@ -259,8 +263,10 @@ export function ForwardBar({
       ? FORWARD_FILES_UNSUPPORTED
       : to?.destination.kind === 'p2p' && includeFiles && clip?.file_unavailable
         ? FORWARD_FILE_UNAVAILABLE
-        : onInstance && clip?.p2p && !(clip.body ?? clip.snippet).trim()
-          ? FORWARD_NO_TEXT
+        : peerToHosted && !exportFiles && !(clip.body ?? clip.snippet).trim()
+          ? clip.has_media && !to?.textOnly
+            ? 'Choose Include attachments in Forward options to send this file.'
+            : FORWARD_NO_TEXT
           : null
   const blocked =
     !!to?.textOnly &&
@@ -313,7 +319,7 @@ export function ForwardBar({
     submission.current = controller
     setSending(clip)
     void compose
-      .forward(showSource, controller.signal)
+      .forward(showSource, controller.signal, exportFiles)
       .then(
         account.lifetime.inSession(out => {
           if (out) sent?.()
@@ -325,17 +331,26 @@ export function ForwardBar({
       })
   }
   const insertLink = () => insert && insertCopiedPlace(account, clip, insert)
-  const send = () =>
-    onInstance && clip.p2p
-      ? store.getState().askConfirm({
-          title: 'Forward',
-          body: `This copies the message to ${instance}.`,
-          confirm: 'Copy',
-          action: () => {
-            if (store.getState().forwardClip === clip) go(null)
-          },
-        })
-      : go(show)
+  const send = () => {
+    if (!peerToHosted) return go(show)
+    const mark = account.lifetime.sessionMark()
+    const where = destinationLabel ? `${destinationLabel} on ${instance}` : instance
+    store.getState().askConfirm({
+      title: exportFiles ? 'Upload files from encrypted chat?' : 'Copy text to hosted chat?',
+      body: exportFiles
+        ? `RChat will decrypt the files on this device and upload them to ${where}. People who can read that conversation can download them.`
+        : `Copy the message text to ${where}?`,
+      confirm: exportFiles ? 'Upload and forward' : 'Copy text',
+      action: () => {
+        if (
+          account.lifetime.sessionMark() === mark &&
+          store.getState().forwardClip === clip &&
+          compose.forwardTo.get()?.key === draftKey
+        )
+          go(null)
+      },
+    })
+  }
   const hasOptions = show !== null || (!!to && clip.has_media) || !!insert
   const sourceLine =
     show === null ? null : waiting ? (
@@ -422,7 +437,7 @@ export function ForwardBar({
             <span className="truncate font-medium text-on-surface">
               <span className="sr-only">Message from </span>
               {clip.author ? (
-                <Name of={personName(asAccount(clip.author, 'forward'), own)} withUsername />
+                <Name of={personName(asAccount(clip.author, 'forward'), own)} titled />
               ) : (
                 DELETED_USER
               )}
@@ -485,8 +500,10 @@ export function ForwardBar({
               <SettingSwitch
                 label={INCLUDE_ATTACHMENTS}
                 value={includeFiles}
-                disabled={!filesCanTravel}
-                onChange={setAttachments}
+                hint={peerToHosted ? 'Upload a decrypted copy to this conversation.' : undefined}
+                onChange={on =>
+                  peerToHosted ? setExportClip(on ? clip : null) : setAttachments(on)
+                }
               />
             )}
             {insert && (
@@ -890,7 +907,7 @@ export function ForwardCard({
                     </span>
                     <Name
                       of={personName(asAccount(author, 'forward'))}
-                      withUsername
+                      withUsername={author.display_name !== author.username}
                       place="min-w-0"
                       look="truncate rounded-sm text-sm font-medium"
                     />

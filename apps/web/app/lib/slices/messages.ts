@@ -188,7 +188,11 @@ export interface MessagesDeps {
   persistGuestServers: (list: string[]) => void
   pinSelf: () => void
   readsHub: { more: () => boolean }
-  saveForward: (clip: ComposerClip | null, source?: RChatState['forwardShowSource']) => void
+  saveForward: (
+    clip: ComposerClip | null,
+    source?: RChatState['forwardShowSource'],
+    keepReceipt?: boolean
+  ) => void
   saveLayout: (next: Layout) => void
   selfDmId: () => number | undefined
   toast: (text: string, name?: string) => void
@@ -907,7 +911,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     p2pExpiresIn: number | null,
     reply: Replying | null = null,
     cards: RichEmbed[] = [],
-    tempId = nextTempId()
+    tempId = nextTempId(),
+    prepare?: () => Promise<SendOpts>
   ) => {
     home.ws.ensureConnected()
     const key = view.kind === 'thread' ? threadKey(view.root) : viewKey(view)
@@ -940,8 +945,13 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         webhook: null,
         rich_embeds: cards,
       },
-      send: opts => {
-        const extra = { ...opts, ...sendReply(reply), ...(cards.length ? { embeds: cards } : {}) }
+      send: async opts => {
+        const prepared = prepare ? await prepare() : opts
+        const extra = {
+          ...prepared,
+          ...sendReply(reply),
+          ...(cards.length ? { embeds: cards } : {}),
+        }
         if (view.kind === 'thread') return api.sendThreadMessage(view.root, content, extra)
         return view.kind === 'channel'
           ? api.sendChannelMessage(view.channelId, content, extra)
@@ -1977,7 +1987,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (clip?.has_media) {
         saveForward(
           { ...clip, include_attachments: include ? undefined : false },
-          forwardShowSource
+          forwardShowSource,
+          true
         )
       }
     },
@@ -2038,7 +2049,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         setPinned(id, null)
       }),
 
-    sendForward: (key, showSource) => {
+    sendForward: (key, showSource, options) => {
       const { me, guest, forwardClip } = get()
       const clip = activeForward(forwardClip)
       if (
@@ -2055,18 +2066,68 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         slowBlocked(key)
       )
         return
-      // From a P2P conversation: the instance has no original to point at, so this posts a copy
-      // of the text (the forward bar asked first).
       if (clip.p2p) {
+        const { view, panel } = get()
+        if (!view || options?.signal?.aborted) return
+        const root =
+          panel?.kind === 'thread' && threadKey(panel.root.id) === key ? panel.root : null
+        if (
+          root
+            ? view.kind === 'channel'
+              ? root.channel_id !== view.channelId
+              : root.dm_id !== view.dmId
+            : viewKey(view) !== key
+        )
+          return
+        const target = root
+          ? { kind: 'thread' as const, root: root.id, channelId: root.channel_id }
+          : view
+        if (clip.has_media && options?.exportFiles === true) {
+          const session = sessionMark()
+          const shown = client.shownVersion()
+          return import('../peer_forward_export')
+            .then(({ exportPeerFiles }) =>
+              exportPeerFiles(
+                acct,
+                clip,
+                view,
+                root?.id ?? null,
+                me.username,
+                session,
+                shown,
+                async (body, prepare) => {
+                  if (get().outbox[key]?.some(o => o.status === 'failed'))
+                    throw new Error('Retry the failed message in this conversation first.')
+                  const tempId = nextTempId()
+                  const delivered = sentAs(tempId, true)
+                  queueMessage(target, me, body, null, null, null, [], tempId, prepare)
+                  if (!(await delivered)) throw new Error('The message was not sent')
+                },
+                options.signal
+              )
+            )
+            .then(sent => {
+              if (sent && get().forwardClip === clip) saveForward(null)
+              return sent
+            })
+            .catch((error: unknown) => {
+              if (
+                !session.aborted &&
+                !options.signal?.aborted &&
+                get().forwardClip === clip &&
+                client.shownVersion() === shown &&
+                !(error instanceof DOMException && error.name === 'AbortError')
+              )
+                toast(error instanceof Error ? error.message : 'The files could not be sent.')
+              return false
+            })
+        }
         const body = clip.body ?? clip.snippet
         if (!body.trim()) {
           toast(FORWARD_NO_TEXT)
           return
         }
-        const view = get().view
-        if (key[0] === 't') get().sendThreadMessage(body)
-        else if (view && viewKey(view) === key) queueMessage(view, me, body, null, null, null)
-        else return
+        queueMessage(target, me, body, null, null)
         saveForward(null)
         return
       }

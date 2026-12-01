@@ -3,7 +3,7 @@ import { LIMITS, isEventId, type Attachment, type Fwd, type FwdSrc } from './p2p
 import { readableNow } from './public_reading'
 import type { RChatState } from './store_types'
 import type { Message, SiteSettings, UserRef } from './types'
-import { defineSetting } from './settings'
+import { defineSetting, sessionStore, type SettingPlace } from './settings'
 import { jsonObject, jsonOr } from './schema'
 import { parsePlaceLink, placeShareUrl } from './message_links'
 
@@ -64,6 +64,13 @@ export function clipPath(path: unknown) {
 export const BODY_MAX = 4000
 
 export const forwardKey = (username: string) => `rchat_forward:${username}`
+
+// Only this tab resumes an interrupted export. Its receipt is separate from the portable copy.
+export const forwardReceiptKey = (home: SettingPlace, username: string) =>
+  home.scoped(`rchat_forward_receipt:${username}`)
+
+export const forgetForwardReceipt = (home: SettingPlace, username: string) =>
+  sessionStore.removeItem(forwardReceiptKey(home, username))
 
 export const canForward = (m: Message) => (m.kind === 'user' || m.kind === 'poll') && m.id > 0
 

@@ -377,7 +377,11 @@ export interface Compose {
   forwarded: (title: Label) => void
   // Sends the message on the forward clipboard here. `showSource`: whether the copy names where
   // it is from (null: the place decides). True once the copy went out.
-  forward: (showSource: boolean | null, signal?: AbortSignal) => Promise<boolean>
+  forward: (
+    showSource: boolean | null,
+    signal?: AbortSignal,
+    exportFiles?: boolean
+  ) => Promise<boolean>
 }
 
 export interface Composer {
@@ -836,11 +840,13 @@ const hosted = (account: AccountSession): Composer => {
         subscribe: changed => store.subscribe(changed),
       },
       forwarded: () => {},
-      forward: async showSource => {
+      forward: async (showSource, signal, exportFiles) => {
         if (threadOff() !== null) return false
         const { key } = get()
-        if (key !== null) store.getState().sendForward(key, showSource ?? undefined)
-        return false
+        if (key === null) return false
+        return !!(await store
+          .getState()
+          .sendForward(key, showSource ?? undefined, { exportFiles, signal }))
       },
       state: { get, initial: state(true), subscribe: changed => store.subscribe(changed) },
       gate: {
