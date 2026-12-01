@@ -35,7 +35,7 @@ import {
   p2pForward,
   type ForwardDestination,
 } from '../forward'
-import { clipAllowed, clipSourceNames } from '../forward_viewing'
+import { clipAllowed, clipSourceNames, peerClipFiles } from '../forward_viewing'
 import { identityScopeKey } from '../p2p/app/host'
 import { defineFeature, unsupported, type Unsupported } from './feature'
 import { built, type Live } from './live'
@@ -1473,10 +1473,31 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const s = store.getState()
         const clip = activeForward(s.forwardClip)
         if (key === null || !clip || !clipAllowed(s, clip, place.account)) return false
+        let attachments
+        if (clip.p2p && clip.has_media) {
+          const found = await peerClipFiles(place.account, clip)
+          const now = store.getState()
+          if (
+            !app.isCurrent() ||
+            now.forwardClip !== clip ||
+            get().key !== key ||
+            !clipAllowed(now, clip, place.account)
+          )
+            return false
+          if (getFiles().add === null) {
+            app.p2pHost.toast("You can't send files here.")
+            return false
+          }
+          if (!found) {
+            app.p2pHost.toast('The original attachment is unavailable.')
+            return false
+          }
+          attachments = found
+        }
         const names = clipSourceNames(place.account, clip)
         const sent = await p2pDm.forward(
           key,
-          p2pForward(clip, fwdSource(clip.source, names, showSource ?? false))
+          p2pForward(clip, fwdSource(clip.source, names, showSource ?? false), attachments)
         )
         if (sent && store.getState().forwardClip === clip) store.getState().clearForward()
         return !!sent

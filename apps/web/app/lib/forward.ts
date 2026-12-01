@@ -1,5 +1,5 @@
 import { plainLine } from './replies'
-import { LIMITS, isEventId, type Fwd, type FwdSrc } from './p2p/content'
+import { LIMITS, isEventId, type Attachment, type Fwd, type FwdSrc } from './p2p/content'
 import { readableNow } from './public_reading'
 import type { RChatState } from './store_types'
 import type { Message, SiteSettings, UserRef } from './types'
@@ -312,10 +312,15 @@ export const fwdSource = (
 
 // A P2P copy of a clip: its author's name, time and text, the original's event id and where
 // it's from as `src` says.
-export const p2pForward = (clip: ForwardClip, src: FwdSrc | undefined): Fwd => ({
+export const p2pForward = (
+  clip: ForwardClip,
+  src: FwdSrc | undefined,
+  files?: Attachment[]
+): Fwd => ({
   name: clip.author?.display_name ?? 'Deleted user',
   ts: clip.sent_ts ?? clip.created_at * 1000,
   body: clip.body ?? clip.snippet,
+  ...(files?.length ? { att: files } : {}),
   ...(clip.ev ? { ev: clip.ev } : {}),
   ...(src ? { src } : {}),
 })

@@ -129,10 +129,22 @@ export function createInboxPart(
       return null
     }
   }
-  const messageAtLink = async (room: string, ch: string | null, event: string) => {
+  // A copied DM identifies its source by the signed event without naming the conversation.
+  const messageAtLink = async (sourceRoom: string | null, ch: string | null, event: string) => {
     const s = parts.dms.dbNow()
     const me = parts.dms.meNow()
     if (!s || !me) return
+    const rec = await s.event(event)
+    if (
+      !rec ||
+      rec.type !== 'msg' ||
+      rec.redacted ||
+      rec.purged ||
+      (rec.chan ?? null) !== ch ||
+      (sourceRoom === null ? ch !== null : rec.room !== sourceRoom)
+    )
+      return
+    const room = rec.room
     const readable = () => {
       const st = useP2p.getState()
       return (
@@ -141,8 +153,6 @@ export function createInboxPart(
       )
     }
     if (!readable()) return
-    const rec = await s.event(event)
-    if (!rec || rec.room !== room || (rec.chan ?? null) !== ch || rec.type !== 'msg') return
     const peer = useP2p.getState().rooms[room]?.peer
     const rows =
       ch === null

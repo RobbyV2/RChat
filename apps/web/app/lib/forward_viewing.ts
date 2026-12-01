@@ -124,6 +124,21 @@ export const clipAllowed = (s: RChatState, clip: ForwardClip, account: AccountSe
   sourceAccess(s, clip.source, undefined, account) === 'open' &&
   (!clip.quoted || sourceAccess(s, clip.quoted, undefined, account) === 'open')
 
+// Read the copied row with its source identity when Send is pressed. Device storage keeps only
+// the event reference. A re-forward carries the attachments of the copy the sender can read.
+export async function peerClipFiles(account: AccountSession, clip: ForwardClip) {
+  const { ev, source } = clip
+  if (!ev || !source || source.kind === 'channel') return null
+  const peer = account.identities.get(source.identity)
+  if (!peer?.isCurrent()) return null
+  const room = source.kind === 'p2p' ? source.room : null
+  const ch = source.kind === 'p2p' ? source.ch : null
+  const row = await peer.messageAtLink(room, ch, ev).catch(() => undefined)
+  if (!row || !peer.isCurrent() || account.identities.get(source.identity) !== peer) return null
+  const files = row.fwd?.att ?? row.att
+  return files.length ? files : null
+}
+
 export function clearHiddenForward(account: AccountSession, s = account.store.getState()) {
   const entry = s.forwardClip
   const clip = clipMessage(entry)
