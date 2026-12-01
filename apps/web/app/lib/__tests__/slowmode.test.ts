@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test'
+import { ApiError } from '../api'
+import { rate } from '../refusal'
 import {
   SLOWMODE_PRESETS,
   clock,
   customSeconds,
   isPreset,
+  slowInterval,
   slowLabel,
+  slowRefusalWait,
   slowTitle,
   slowWait,
 } from '../slowmode'
@@ -35,6 +39,9 @@ describe('slow mode', () => {
     expect(slowLabel(90)).toBe('1m 30s')
     expect(slowLabel(3725)).toBe('1h 2m 5s')
     expect(slowTitle(30)).toBe('Slow mode is on: 30s')
+    expect(slowInterval(30)).toBe('30 seconds')
+    expect(slowInterval(60)).toBe('1 minute')
+    expect(slowInterval(3661)).toBe('1 hour 1 minute 1 second')
   })
 
   test('custom seconds are whole numbers from 1 to 21600', () => {
@@ -47,6 +54,16 @@ describe('slow mode', () => {
   test('the server wait message', () => {
     expect(slowWait('Slow mode: wait 12s')).toBe(12)
     expect(slowWait('Too many requests')).toBeNull()
+  })
+
+  test('only a channel slow-mode refusal starts a bounded countdown', () => {
+    const error = (control: string, seconds: number) =>
+      new ApiError('Patientez', 429, rate(control, seconds, 'Patientez'))
+    expect(slowRefusalWait(error('slowmode', 12))).toBe(12)
+    expect(slowRefusalWait(error('slowmode', 21601))).toBeNull()
+    expect(slowRefusalWait(error('uploads', 12))).toBeNull()
+    expect(slowRefusalWait(new ApiError('Slow mode: wait 12s', 429))).toBe(12)
+    expect(slowRefusalWait(new ApiError('Too many attempts', 429, null, 12))).toBeNull()
   })
 
   test('countdown clock', () => {

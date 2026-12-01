@@ -405,7 +405,7 @@ export interface RChatState {
   stale: Record<string, boolean>
   focus: Record<string, Focus>
   outbox: Record<string, Outgoing[]>
-  slowUntil: Record<number, number>
+  slowPosts: import('./hosted_slowmode').SlowPosts
   reads: Record<string, ReadMark>
   // the first /api/unreads answer arrived (Home shows skeletons until then)
   readsReady: boolean
@@ -685,7 +685,7 @@ export interface RChatState {
   closePins: () => void
   openThreads: () => void
   closeThreads: () => void
-  pinMessage: (id: number) => Promise<void>
+  pinMessage: (id: number, checked?: boolean) => Promise<void>
   openPinned: (key: string, id: number) => Promise<void>
   unpinMessage: (id: number) => Promise<void>
   reloadForward: () => void
@@ -716,6 +716,7 @@ export interface RChatState {
     thread?: number | null | 'root'
   ) => Promise<void>
   resolveLinkCard: (id: number, place?: View) => void
+  editText: (message: Message, content: string) => Promise<void>
   startEdit: (key: string, m: Message) => void
   setEditText: (text: string) => void
   cancelEdit: (refocus?: boolean) => void
@@ -725,6 +726,12 @@ export interface RChatState {
   // Takes the rich embed at `index` off your message `m`.
   setPreviewsHidden: (id: number, hidden: boolean) => Promise<void>
   removeEmbed: (m: Message, index: number) => void
+  postText: (
+    view: View,
+    thread: number | null,
+    content: string,
+    reply: Message | null
+  ) => Promise<Message>
   sendMessage: (
     content: string,
     p2pExpiresIn?: number | null,
@@ -798,7 +805,8 @@ export interface RChatState {
     name: string,
     kind?: ChannelKind,
     category?: number | null,
-    textOnly?: boolean
+    textOnly?: boolean,
+    checked?: boolean
   ) => Promise<void>
   createCategory: (server: string, name: string) => Promise<void>
   renameCategory: (id: number, name: string, style?: CategoryStyle) => Promise<void>
@@ -819,7 +827,7 @@ export interface RChatState {
   renameChannel: (id: number, name: string) => Promise<void>
   setChannelTextOnly: (server: string, id: number, enabled: boolean) => Promise<void>
   setChannelSensitive: (server: string, id: number, sensitive: boolean) => Promise<void>
-  setSlowmode: (id: number, seconds: number) => Promise<void>
+  setSlowmode: (id: number, seconds: number, checked?: boolean) => Promise<void>
   setChannelTopic: (server: string, id: number, topic: string) => Promise<string | null>
   setChannelRestrict: (
     id: number,
@@ -939,7 +947,12 @@ export interface RChatState {
   setViewing: (server: string | null) => void
   applyWsEvent: (ev: WsEvent) => void
   closeContextMenu: () => void
-  toggleReaction: (m: Message, emoji: string, note?: boolean) => void
+  toggleReaction: (
+    m: Message,
+    emoji: string,
+    note?: boolean,
+    checked?: boolean
+  ) => void | Promise<void>
   loadReactors: (messageId: number, emoji: string) => Promise<UserRef[]>
   openReactPicker: (m: Message, anchor: HTMLElement | null) => void
   closeReactPicker: () => void

@@ -1,3 +1,5 @@
+import { postGuestMessage } from './guest_message'
+import { hostedPostRefusal, hostedSlowMode } from '../hosted_slowmode'
 import { activeForward } from '../forward'
 import type { RChatState } from '../store_types'
 import { draftSwitches, hostedSwitches, roomSwitches, offHere } from './features'
@@ -8,7 +10,7 @@ import { LIMITS as P2P_LIMITS } from '../p2p/content'
 import { bodyTooLong, fullNote } from '../p2p/dm'
 import { peerServer } from '../actions/p2p_server'
 import { canOf, p2pMask } from '../channel_perms'
-import { guestPostingStatus, postGuest } from '../guest_chat'
+import { guestPostingStatus } from '../guest_chat'
 import { outgoing } from '../link_safety'
 import {
   handleName,
@@ -22,7 +24,7 @@ import {
 } from '../names'
 import { displayName } from '../p2p/contacts'
 import { TRANSFERRED_TEXT } from '../p2p/flows'
-import { channelCan, messageServer } from '../selectors'
+import { channelCan, messageServer, userRefFor } from '../selectors'
 import type { RichEmbed, UserRef } from '../types'
 import { viewKey } from '../view'
 import { textOnlyDestination } from '../channel_content'
@@ -45,8 +47,12 @@ import { previewFor } from '../apps/preview'
 import { hasInviteCode, INVITE_POST_TEXT } from '../p2p/flows'
 import type { RelayChoice } from '../relays'
 import { charCount, messageFilterOn } from '../rules'
-import { parseSed } from '../sed'
-import { shownTypers } from '../server_profile'
+import { sedInDraft } from '../sed'
+import { eachShownTyper } from '../server_profile'
+import { shownUser, type ShownPerson } from '../people'
+import { p2pMembersHidden, viewMembersHidden } from '../member_list'
+import { loaded as rulesLoaded } from '../perms'
+import { samePic } from '../p2p/pictures'
 import { ownsP2pServer } from '../p2p/server/types'
 import type { OwnLoad } from '../own_loads'
 import type { PollTarget } from '../polls_store'
@@ -75,6 +81,8 @@ export interface ComposeState {
   focus: number
   // When slow mode lets the next message through (ms); 0 without a wait.
   slowUntil: number
+  slowSeconds: number
+  slowExempt: boolean
   // Where a poll made here is posted: null where the reader may not make one, and the reason
   // where the place has no polls.
   poll: PollTarget | Unsupported | null
@@ -135,6 +143,7 @@ export interface LaterState {
 // Who is typing in a list, as the line above its composer names them.
 export interface Typers {
   names: string[]
+  pictures: ShownPerson[]
   // The accounts whose look in `server` is not loaded yet.
   ask: string[]
   server: string | null
@@ -142,6 +151,21 @@ export interface Typers {
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
+
+const samePictures = (a: ShownPerson[], b: ShownPerson[]) =>
+  a.length === b.length &&
+  a.every((who, i) => {
+    const other = b[i]
+    return (
+      who === other ||
+      (who.username === other.username &&
+        who.avatar_kind === other.avatar_kind &&
+        who.avatar_color === other.avatar_color &&
+        who.avatar_image === other.avatar_image &&
+        (who.avatar_pic === undefined) === (other.avatar_pic === undefined) &&
+        samePic(who.avatar_pic, other.avatar_pic))
+    )
+  })
 
 // `read`, keeping the last value while it names the same people.
 const keptTypers = (read: () => Typers) => {
@@ -152,6 +176,7 @@ const keptTypers = (read: () => Typers) => {
       held === null ||
       held.server !== next.server ||
       !sameList(held.names, next.names) ||
+      !samePictures(held.pictures, next.pictures) ||
       !sameList(held.ask, next.ask)
     )
       held = next
@@ -419,6 +444,7 @@ const hosted = (account: AccountSession): Composer => {
         () => {
           const s = initial ? store.getInitialState() : store.getState()
           const key = keyOf(initial)
+          const slow = hostedSlowMode(s, key)
           return [
             key,
             key === null ? '' : (s.drafts[key] ?? ''),
@@ -427,7 +453,9 @@ const hosted = (account: AccountSession): Composer => {
             s.view?.kind === 'channel' ? s.view.server : null,
             s.me?.username,
             key !== null && s.composerFocus?.key === key ? s.composerFocus.n : 0,
-            channelOf(s) === null ? 0 : (s.slowUntil[channelOf(s) as number] ?? 0),
+            slow.slowUntil,
+            slow.slowSeconds,
+            slow.slowExempt,
             draftSwitches(s, key).part('polls') === null ||
             !(s.view?.kind !== 'channel' || channelCan(s, s.view.server, channelOf(s)).polls)
               ? null
@@ -454,6 +482,8 @@ const hosted = (account: AccountSession): Composer => {
           me,
           focus,
           slowUntil,
+          slowSeconds,
+          slowExempt,
           poll,
           pollKind,
           to,
@@ -469,6 +499,8 @@ const hosted = (account: AccountSession): Composer => {
           max,
           focus,
           slowUntil,
+          slowSeconds,
+          slowExempt,
           replying: reply
             ? {
                 to: { kind: 'account', user: reply.message.author, server },
@@ -665,7 +697,8 @@ const hosted = (account: AccountSession): Composer => {
     const post = (keep?: number | null, relay?: RelayChoice) => {
       const s = store.getState()
       const { key, text } = get()
-      if (key === null || threadOff() !== null) return
+      if (key === null || threadOff() !== null || hostedPostRefusal(s, key, account.time.now()))
+        return
       const sent = outgoing(s.linkPrefs, text)
       const cards = getEmbeds().can ? [...held.get(key)] : []
       if (list === 'thread') s.sendThreadMessage(sent, keep, relay, cards)
@@ -752,9 +785,16 @@ const hosted = (account: AccountSession): Composer => {
         const s = initial ? store.getInitialState() : store.getState()
         const key = keyOf(initial)
         const server = s.view?.kind === 'channel' ? s.view.server : null
-        const found =
-          key === null || !s.typingOn ? null : shownTypers(s, server, s.typing[key], s.blocked)
-        return { names: found?.names ?? [], ask: found?.ask ?? [], server }
+        const names: string[] = []
+        const pictures: ShownPerson[] = []
+        if (!key || !s.typingOn || !s.typing[key] || draftSwitches(s, key).part('typing') === null)
+          return { names, pictures, ask: [], server }
+        const visible = server === null || (rulesLoaded() && viewMembersHidden(s, true) === null)
+        const ask = eachShownTyper(s, server, s.typing[key], s.blocked, (who, name, look) => {
+          names.push(name)
+          if (visible) pictures.push(shownUser(userRefFor(s, who), look))
+        })
+        return { names, pictures, ask: visible ? ask : [], server }
       })
     return {
       typers: {
@@ -826,26 +866,14 @@ const hosted = (account: AccountSession): Composer => {
           list === 'thread' ? root?.channel_id : v?.kind === 'channel' ? v.channelId : null
         if (getGate().first?.kind !== 'guestWrite' || key === null || v?.kind !== 'channel') return
         if (channel === null || channel === undefined) return
-        const message = await account.lifetime.live(
-          postGuest(
-            account,
-            v.server,
-            { channel },
-            {
-              content: outgoing(s.linkPrefs, content),
-              reply_to: s.replying[key]?.message.id,
-              thread_root_id: root?.id,
-            }
-          )
+        await postGuestMessage(
+          account,
+          v.server,
+          channel,
+          content,
+          s.replying[key]?.message.id,
+          root?.id
         )
-        store.getState().applyWsEvent({
-          type: 'message',
-          server: v.server,
-          channel_id: channel,
-          dm_id: null,
-          dm_users: null,
-          message,
-        })
         store.getState().cancelReply(key)
       },
       send: askKeep => {
@@ -857,7 +885,7 @@ const hosted = (account: AccountSession): Composer => {
         const carded = cards.can && cards.held.length > 0
         if (key === null || (!text.trim() && !pending && !carded)) return
         if (charCount(text) > max || altError(pending?.alt ?? '')) return
-        const sed = pending || carded ? null : parseSed(text)
+        const sed = sedInDraft(text, !!pending, carded)
         if (sed) {
           void s.sedEdit(key, sed).then(
             account.lifetime.inSession(ok => {
@@ -1022,6 +1050,11 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         () => {
           const s = initial ? useP2p.getInitialState() : useP2p.getState()
           const key = keyOf(initial)
+          const ch = list === 'thread' ? s.thread?.ch : s.chat?.ch
+          const channel =
+            key && place.kind === 'p2pRoom'
+              ? s.servers[room]?.channels.find(c => c.id === ch)
+              : undefined
           return [
             key,
             key === null ? '' : (s.drafts[key] ?? ''),
@@ -1029,18 +1062,35 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             initial && shown.initial ? shown.initial() : shown.get(),
             key !== null && s.composerFocus?.key === key ? s.composerFocus.n : 0,
             // A thread's replies count in its channel's slow mode.
-            key === null ? 0 : (s.slowUntil[key.split('#')[0]] ?? 0),
+            key !== null && channel?.slow && !channel.exempt
+              ? (s.slowUntil[key.split('#')[0]] ?? 0)
+              : 0,
+            channel?.slow ?? 0,
+            !!channel?.slow && channel.exempt,
             to(),
             scopeOf(initial),
           ] as const
         },
-        ([key, text, id, rows, focus, slowUntil, to, listKey]): ComposeState => {
+        ([
+          key,
+          text,
+          id,
+          rows,
+          focus,
+          slowUntil,
+          slowSeconds,
+          slowExempt,
+          to,
+          listKey,
+        ]): ComposeState => {
           const answered = id === null ? undefined : rows.message(id)
           return {
             key,
             text,
             focus,
             slowUntil,
+            slowSeconds,
+            slowExempt,
             poll: NO_PEER_POLLS,
             to,
             listKey,
@@ -1329,28 +1379,43 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       keptTypers(() => {
         const s = initial ? useP2p.getInitialState() : useP2p.getState()
         const key = keyOf(initial)
-        if (key === null) return { names: [], ask: [], server: null }
-        if (place.kind === 'p2pRoom')
+        const site = initial ? app.owner.store.getInitialState() : app.owner.store.getState()
+        const view = place.kind === 'p2pRoom' ? s.servers[room] : null
+        const ch = (list === 'thread' ? s.thread?.ch : s.chat?.ch) ?? null
+        const empty = { names: [], pictures: [], ask: [], server: null }
+        if (!key || !site.typingOn || roomSwitches(view, site.settings, ch).part('typing') === null)
+          return empty
+        if (place.kind === 'p2pRoom') {
+          const keys = s.serverTyping[key]
+          if (!keys?.length) return empty
+          const blocked = new Set(s.contacts.filter(c => c.state === 'blocked').map(c => c.ik))
+          const visible = keys.filter(ik => !blocked.has(ik))
+          const pictures =
+            view?.memberList &&
+            s.me &&
+            rulesLoaded() &&
+            p2pMembersHidden(view, s.me, ch, site.settings.member_lists !== false) === null
           return {
-            names: (s.serverTyping[key] ?? []).map(ik => app.memberName(room, ik)),
-            ask: [],
-            server: null,
+            ...empty,
+            names: visible.map(ik => app.memberName(room, ik)),
+            pictures: pictures ? visible.map(ik => app.memberUser(room, ik)) : [],
           }
+        }
         const peerIk = s.chat?.room === room ? s.chat.peer : s.rooms[room]?.peer
         const contact = s.contacts.find(c => c.ik === peerIk)
-        return {
-          names: (s.typing[key] ?? [])
-            .filter(ik => ik === peerIk)
-            .map(() => (contact ? displayName(contact) : 'Contact')),
-          ask: [],
-          server: null,
-        }
+        if (!peerIk || contact?.state === 'blocked' || !s.typing[key]?.includes(peerIk))
+          return empty
+        const name = contact ? displayName(contact) : 'Contact'
+        return { ...empty, names: [name], pictures: [shownUser(app.p2pUser(peerIk, name), null)] }
       })
     return {
       typers: {
         get: typers(false),
         initial: typers(true),
-        subscribe: changed => useP2p.subscribe(changed),
+        subscribe: both(
+          changed => useP2p.subscribe(changed),
+          changed => app.owner.store.subscribe(changed)
+        ),
       },
       files: {
         get: getFiles,
@@ -1402,7 +1467,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       },
       forwarded: title => app.p2pHost.toast('Forwarded to', title),
       forward: async showSource => {
-        if (threadOff() !== null) return false
+        if (threadOff() !== null || get().slowUntil > app.owner.time.now()) return false
         const { key } = get()
         const { store } = place.account
         const s = store.getState()
@@ -1444,7 +1509,11 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const sent = cards.can ? cards.held : NO_EMBEDS
         if (key === null || stuck || (!text.trim() && !files.length && !sent.length)) return
         if (charCount(text) > max || bodyTooLong(text)) return
-        if (slowUntil > app.owner.time.now()) return
+        if (
+          slowUntil > app.owner.time.now() &&
+          !sedInDraft(text, files.length > 0, sent.length > 0)
+        )
+          return
         const linked = outgoing(place.account.store.getState().linkPrefs, text)
         void p2pDm.send(key, linked, sent).then(ok => {
           if (!ok) return

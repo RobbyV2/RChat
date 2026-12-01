@@ -1,6 +1,6 @@
 import { altError, altText, describableFile, editAltsFor } from '../../alt_text'
 import { resolve as resolveNotify } from '../../notify'
-import { applySed, parseSed } from '../../sed'
+import { applySed, sedInDraft } from '../../sed'
 import { roomSwitches, offHere } from '../../place/features'
 import type { RichEmbed, UserRef } from '../../types'
 import { embField, sentBody, shownBody } from '../../rich_embeds'
@@ -357,12 +357,18 @@ export function createDmsPart(
   const onTarget = <T>(
     key: string,
     dm: (d: Dms, room: DmRoom, thread: string | null) => Promise<T>,
-    server: (s: Servers, room: string, ch: string, thread: string | null) => Promise<T>
+    server: (s: Servers, room: string, ch: string, thread: string | null) => Promise<T>,
+    checked = false
   ): Promise<T | null> => {
     const t = targetOf(key)
+    if (checked && t.kind === 'dm') {
+      const d = state.dms
+      if (!d) return Promise.reject(new DmError(parts.calls.ELSEWHERE_TEXT))
+      return d.room(t.room).then(r => dm(d, r, t.thread))
+    }
     return t.kind === 'dm'
       ? withDms(async d => dm(d, await d.room(t.room), t.thread))
-      : parts.servers.withServers(s => server(s, t.room, t.ch, t.thread))
+      : parts.servers.withServers(s => server(s, t.room, t.ch, t.thread), checked)
   }
 
   // The message a draft key's place gets: `body`, a reply to `reply`, files `att`.
@@ -625,7 +631,7 @@ export function createDmsPart(
       const body = text.trim()
       const files = useP2p.getState().attaching[room]?.length ?? 0
       if (!body && !files && !emb.length) return false
-      const sed = files || emb.length ? null : parseSed(text)
+      const sed = sedInDraft(text, files > 0, emb.length > 0)
       if (sed) {
         const off = editOff(room)
         if (off) {
@@ -795,6 +801,20 @@ export function createDmsPart(
       )
     },
 
+    async editText(key: string, id: string, text: string) {
+      const m = findMessage(id)
+      if (!m) throw new Error('This message is no longer here')
+      const alts = editAltsFor(m.att)
+      const emb = m.editedEmbeds
+      const body = sentBody(text, emb ?? m.emb ?? [])
+      await onTarget(
+        key,
+        (d, r) => d.edit(r, id, body, alts, emb),
+        (sv, r) => sv.edit(r, id, body, alts, emb),
+        true
+      )
+    },
+
     setPreviewsHidden(id: string, hidden: boolean) {
       const key = openKey()
       return key
@@ -828,7 +848,7 @@ export function createDmsPart(
         : Promise.resolve(null)
     },
 
-    react(id: string, emoji: string, on?: boolean) {
+    react(id: string, emoji: string, on?: boolean, checked = false) {
       const key = openKey()
       const m = findMessage(id)
       if (!key || !m) return Promise.resolve(null)
@@ -836,17 +856,19 @@ export function createDmsPart(
       return onTarget(
         key,
         (d, r) => d.react(r, id, emoji, on ?? !mine),
-        (sv, r) => sv.react(r, id, emoji, on ?? !mine)
+        (sv, r) => sv.react(r, id, emoji, on ?? !mine),
+        checked
       )
     },
 
-    pin(id: string, on: boolean) {
+    pin(id: string, on: boolean, checked = false) {
       const key = openKey()
       return key
         ? onTarget(
             key,
             (d, r) => d.pin(r, id, on),
-            (sv, r) => sv.pin(r, id, on)
+            (sv, r) => sv.pin(r, id, on),
+            checked
           )
         : Promise.resolve(null)
     },

@@ -4,6 +4,7 @@ import { pollStop } from '../lib/polls_store'
 import type { ComposerList } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { useCompose } from '../lib/place/use_composer'
+import { clock } from '../lib/slowmode'
 import { Covered } from './covered'
 import { asAccount, pictured } from '../lib/people'
 import { labelWith, personName, serverCalled, notAName, unnamed } from '../lib/names'
@@ -215,10 +216,12 @@ export function LinkClipBar({
 // `sent` runs once a copy went out at once.
 export function ForwardBar({
   list,
+  remaining,
   sent,
   insert,
 }: {
   list: ComposerList
+  remaining: number
   sent?: () => void
   insert?: (href: string) => boolean
 }) {
@@ -317,9 +320,11 @@ export function ForwardBar({
                     ? notAName(pollBlocked)
                     : waiting
                       ? "Checking where it's from"
-                      : 'Forward here'
+                      : remaining > 0
+                        ? notAName(`Slow mode: ${clock(remaining)}`)
+                        : 'Forward here'
               }
-              disabled={busy || blocked || pollBlocked !== null || waiting}
+              disabled={busy || blocked || pollBlocked !== null || waiting || remaining > 0}
               onClick={send}
               place="shrink-0"
             >

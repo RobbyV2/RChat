@@ -561,7 +561,7 @@ export function AvatarStack<T>({
   keyOf: (person: T) => string
   picture: (person: T) => ReactNode
   label: Label
-  limit?: 3 | 4
+  limit?: 3 | 4 | 5
 }) {
   if (!people.length) return null
   return (

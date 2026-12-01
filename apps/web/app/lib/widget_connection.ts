@@ -19,6 +19,7 @@ import { arr, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
 import type { Cancel } from './clock'
 import { cleanServers } from './ice'
 import { refusalOf, statusOf } from './api_errors'
+import { slowModeRefusal, slowRefusalWait } from './slowmode'
 
 // The widget socket's own frames, besides the realtime events it passes on.
 const WIDGET_FRAME = tagged('type', {
@@ -55,6 +56,7 @@ export class WidgetConnection {
   private token: Secret | null
   private grant: Secret | null
   private draftChannel: number | null = null
+  private slow: { channel: number; until: number } | null = null
   private heldDraft: {
     channel: number
     account: string | null
@@ -505,6 +507,9 @@ export class WidgetConnection {
   get canPost() {
     return this.room?.kind === 'text' && this.room.participate && !this.hideSend
   }
+  get slowUntil() {
+    return this.slow && this.slow.channel === this.room?.channel_id ? this.slow.until : 0
+  }
   replyTarget(id: number) {
     return this.canPost
       ? this.room?.messages.find(m => m.id === id && m.kind === 'user')
@@ -513,6 +518,9 @@ export class WidgetConnection {
   async send(content: string, reply?: number) {
     const room = this.room
     if (!room || !this.canPost) throw Error('Posting is unavailable.')
+    const wait = slowModeRefusal(this.slowUntil, time().now())
+    if (wait) throw wait
+    const api = this.api
     const token = this.token
     const body = { content, reply_to: reply }
     try {
@@ -528,6 +536,9 @@ export class WidgetConnection {
           this.storageKey
         )
     } catch (error) {
+      const seconds = slowRefusalWait(error)
+      if (seconds !== null && this.api === api && this.room?.channel_id === room.channel_id)
+        this.slow = { channel: room.channel_id, until: time().now() + seconds * 1000 }
       this.expired(token, error)
       throw error
     } finally {
@@ -637,6 +648,7 @@ export class WidgetConnection {
     this.changed()
   }
   private useSession(token: Secret | null, account: string | null) {
+    this.slow = null
     this.token = token
     this.account = account
     // A queued guest send keeps the credentials it started with.

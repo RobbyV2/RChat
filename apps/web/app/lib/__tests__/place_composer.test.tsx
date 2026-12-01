@@ -16,7 +16,7 @@ import { ReplyBar } from '../../components/replies'
 import { useFileDrop } from '../../components/file_drop'
 import { ComposerGate } from '../../components/composer_gate'
 import { Composer } from '../../components/composer'
-import { TypingLine } from '../../components/typing_indicator'
+import { ComposerStatus } from '../../components/typing_indicator'
 import { AttachButton, ComposerFiles } from '../../components/composer_files'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 import { peerServerView } from './peer_fixture'
@@ -240,13 +240,21 @@ placeContract(composer, (kind, world) => {
       <AccountProvider session={ann.account}>
         <P2pProvider identity={ann.app}>
           <PlaceProvider place={ann.place}>
-            <TypingLine bg="bg-surface" />
+            <ComposerStatus />
           </PlaceProvider>
         </P2pProvider>
       </AccountProvider>
     )
     expect(html).toContain('data-typing')
     expect(html).toContain('is typing')
+    expect(html).toContain('aria-live="polite"')
+    expect(html).toContain('data-composer-status')
+    if (kind === 'hostedDm' || kind === 'p2pDm') {
+      expect(typers.pictures.map(p => p.username)).toEqual([hosted ? 'bob' : 'B'])
+      ann.account.store.setState({ typingOn: false })
+      expect(main.typers.get().pictures).toEqual([])
+      expect(main.typers.get().names).toEqual([])
+    }
   })
 
   test('a text fits by its count and, between identities, by its size', () => {
@@ -323,17 +331,57 @@ placeContract(composer, (kind, world) => {
       )
       await Promise.resolve()
       expect(here.embeds.get().held).toEqual([])
-      if (kind === 'hostedDm') continue
+      if (kind === 'hostedDm' || kind === 'p2pDm') {
+        expect(here.state.get().slowSeconds).toBe(0)
+        continue
+      }
       calls.length = 0
-      const until = Number.MAX_SAFE_INTEGER
-      if (hosted) ann.account.store.setState({ slowUntil: { 1: until } })
-      else ann.app?.useP2p.setState({ slowUntil: { [mainKey()]: until } })
-      expect(here.state.get().slowUntil).toBe(until)
+      const { room, server } = world()
+      const until = ann.account.time.now() + 30_000
+      if (hosted)
+        ann.account.store.setState(s => ({
+          slowPosts: { 1: { retry: until, sent: 0, interval: 30 } },
+          servers: {
+            [server]: {
+              ...s.servers[server],
+              channels: [{ ...textChannel(1), slowmode_seconds: 30 }],
+            },
+          },
+        }))
+      else
+        ann.app?.useP2p.setState({
+          servers: {
+            [room]: peerServerView(room, 'B', {
+              channels: [
+                {
+                  id: 'c1',
+                  name: 'general',
+                  kind: 'text',
+                  pos: 0,
+                  send: true,
+                  exempt: false,
+                  slow: 30,
+                  perms: ChannelPermBit.ViewChannels,
+                  over: {},
+                  everyoneSees: true,
+                  cat: null,
+                  sync: false,
+                },
+              ],
+            }),
+          },
+          slowUntil: { [mainKey()]: until },
+        })
+      expect(here.state.get()).toMatchObject({
+        slowUntil: until,
+        slowSeconds: 30,
+        slowExempt: false,
+      })
       here.send(() => {})
       await Promise.resolve()
       expect(calls).toEqual([])
-      if (hosted) ann.account.store.setState({ slowUntil: {} })
-      else ann.app?.useP2p.setState({ slowUntil: {} })
+      if (hosted) ann.account.store.setState({ slowPosts: {} })
+      else ann.app?.useP2p.setState({ slowUntil: {}, servers: {} })
     }
   })
 

@@ -1,7 +1,16 @@
 import type { Channel } from './types'
 import type { RChatState } from './store_types'
+import { findById } from './window'
 
 type Places = Pick<RChatState, 'servers' | 'panel' | 'view'>
+
+export function loadedMessage(s: Pick<RChatState, 'messages' | 'panel'>, id: number) {
+  for (const rows of Object.values(s.messages)) {
+    const message = findById(rows, id)
+    if (message) return message
+  }
+  return s.panel?.kind === 'thread' && s.panel.root.id === id ? s.panel.root : undefined
+}
 
 // The hosted channel a draft key writes to: the channel itself, or the open thread's channel.
 export function destinationChannel(

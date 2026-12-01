@@ -222,7 +222,8 @@ export function createServersPart(
       // Slow mode changed, or leaves us out now: the countdown follows.
       const was = st.servers[room]?.channels.find(c => c.id === ch)
       const is = v?.channels.find(c => c.id === ch)
-      if (slowChanged(was, is)) await readSlow(room, ch)
+      if (slowChanged(was, is) || (is?.slow && !is.exempt && v?.seq !== st.servers[room]?.seq))
+        await readSlow(room, ch)
     }
     if (now.thread?.room === room) await loadThread(true)
     if (now.pins?.room === room) await parts.dms.loadPinList(room)
@@ -591,10 +592,17 @@ export function createServersPart(
   }
 
   // How long until we may post in a slow-mode channel again.
+  const slowReads = new Map<string, symbol>()
   const readSlow = async (room: string, ch: string) => {
-    const left = await state.servers?.slowLeft(room, ch).catch(() => 0)
-    if (left === undefined) return
+    const sv = state.servers
+    if (!sv) return
     const key = chatKey({ room, ch })
+    const read = Symbol()
+    slowReads.set(key, read)
+    const left = await sv.slowLeft(room, ch).catch(() => null)
+    if (slowReads.get(key) !== read) return
+    slowReads.delete(key)
+    if (left === null || state.servers !== sv) return
     const until = left > 0 ? time().now() + left : 0
     if ((useP2p.getState().slowUntil[key] ?? 0) === until) return
     useP2p.setState(st => ({ slowUntil: { ...st.slowUntil, [key]: until } }))
@@ -703,15 +711,16 @@ export function createServersPart(
     }
   }
 
-  const withServers = async <T>(fn: (s: Servers) => Promise<T>): Promise<T | null> => {
-    const sv = state.servers
-    if (!sv) {
-      p2pHost.toast(parts.calls.ELSEWHERE_TEXT)
-      return null
-    }
+  const withServers = async <T>(
+    fn: (s: Servers) => Promise<T>,
+    checked = false
+  ): Promise<T | null> => {
     try {
+      const sv = state.servers
+      if (!sv) throw new ServerError(parts.calls.ELSEWHERE_TEXT)
       return await fn(sv)
     } catch (e) {
+      if (checked) throw e
       if (e instanceof ServerError && e.who) p2pHost.toast(e.message, e.who)
       else p2pHost.toast(e instanceof Error ? e.message : String(e))
       return null
@@ -945,10 +954,10 @@ export function createServersPart(
     },
     setSystem: (room: string, sys: { ch: string | null; join: boolean; leave: boolean }) =>
       withServers(s => s.setSystem(room, sys)),
-    addChannel: (room: string, name: string, kind: 'text' | 'voice' = 'text') =>
-      withServers(s => s.addChannel(room, name, { kind })),
-    editChannel: (room: string, id: string, patch: ChannelPatch) =>
-      withServers(s => s.editChannel(room, id, patch)),
+    addChannel: (room: string, name: string, kind: 'text' | 'voice' = 'text', checked = false) =>
+      withServers(s => s.addChannel(room, name, { kind }), checked),
+    editChannel: (room: string, id: string, patch: ChannelPatch, checked = false) =>
+      withServers(s => s.editChannel(room, id, patch), checked),
     setOverwrite: (room: string, ch: string, subj: string, o: { allow: number; deny: number }) =>
       withServers(s => s.setOverwrite(room, ch, subj, o.allow, o.deny)),
     // Categories: a category's overwrites reach the channels that copy them.

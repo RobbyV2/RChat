@@ -1,4 +1,4 @@
-import { flush } from './helpers/test_clock'
+import { flush, testClock } from './helpers/test_clock'
 import { expect, test } from 'bun:test'
 import { WidgetConnection } from '../widget_connection'
 import { logoutAnswer, me, msg, user } from './fixtures'
@@ -275,6 +275,48 @@ test('an embedded guest renews an expired credential in the same widget session'
       for (const text of ['In spring', 'After summer', 'In autumn']) await client.send(text)
       expect(attempts).toEqual([null, 'older', null, 'renewed'])
       expect(saved).toEqual(['In spring', 'After summer', 'In autumn'])
+    }
+  )
+})
+
+test('a widget holds a guest post for the slow-mode wait reported by its channel', async () => {
+  const clock = testClock()
+  const room = {
+    server: 'garden',
+    channel_id: 23,
+    kind: 'text',
+    name: 'Garden',
+    participate: true,
+    messages: [],
+    users: [],
+  }
+  let posts = 0
+  await withWidget(
+    async url => {
+      if (url.endsWith('/session')) return Response.json({ mode: 'public_chat', ticket: 'ticket' })
+      if (!url.endsWith('/messages')) return Response.json(room)
+      if (++posts === 1)
+        return Response.json(
+          {
+            error: 'Please wait before posting again',
+            reason: { kind: 'rate', control: 'slowmode', retry_after: 4 },
+          },
+          { status: 429 }
+        )
+      return new Response(writeJson({ session: 'guest', message: msg(18) }))
+    },
+    async client => {
+      await client.start()
+      expect(await client.send('first').catch(e => e.message)).toBe(
+        'Please wait before posting again'
+      )
+      expect(client.slowUntil).toBe(clock.now() + 4000)
+      clock.advance(3999)
+      expect(await client.send('try again').catch(e => e.message)).toContain('Slow mode')
+      expect(posts).toBe(1)
+      clock.advance(1)
+      await client.send('after the wait')
+      expect(posts).toBe(2)
     }
   )
 })

@@ -1,3 +1,5 @@
+import { refusalOf } from './api_errors'
+import { rate, Refused } from './refusal'
 import { SLOWMODE_MAX } from './rules'
 import { fmtDuration } from './voice_layout'
 
@@ -18,6 +20,18 @@ export const slowLabel = (seconds: number): string => {
 
 export const slowTitle = (seconds: number) => `Slow mode is on: ${slowLabel(seconds)}`
 
+export function slowInterval(seconds: number) {
+  const units = [
+    [Math.floor(seconds / 3600), 'hour'],
+    [Math.floor((seconds % 3600) / 60), 'minute'],
+    [seconds % 60, 'second'],
+  ] as const
+  return units
+    .filter(([value]) => value > 0)
+    .map(([value, unit]) => `${value} ${unit}${value === 1 ? '' : 's'}`)
+    .join(' ')
+}
+
 export const isPreset = (seconds: number) =>
   (SLOWMODE_PRESETS as readonly number[]).includes(seconds)
 
@@ -34,3 +48,22 @@ export const slowWait = (message: string): number | null => {
 }
 
 export const clock = (ms: number): string => fmtDuration(Math.max(0, Math.ceil(ms / 1000)))
+
+export const slowModeRefusal = (until: number, now: number) => {
+  const left = until - now
+  return left > 0
+    ? new Refused(rate('slowmode', Math.ceil(left / 1000), 'Slow mode: ' + clock(left)))
+    : null
+}
+
+export function slowRefusalWait(e: unknown) {
+  const why = refusalOf(e)
+  if (why.kind !== 'rate') return null
+  const wait =
+    why.control === 'slowmode'
+      ? why.retryAfter
+      : why.status === 429 && why.control === null
+        ? slowWait(why.message)
+        : null
+  return wait !== null && wait > 0 && wait <= SLOWMODE_MAX ? wait : null
+}

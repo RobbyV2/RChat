@@ -16,12 +16,11 @@ import { PeerCodeButton } from './p2p/peer_code_button'
 import { useActorSuffix, usePlaceActor } from './view_actor'
 import { useEffect, useRef, useState } from 'react'
 import { bindDraftLinks, insertPlace } from '../lib/insert_place'
-import { ChartColumn, Clock, ShieldAlert } from 'lucide-react'
+import { ChartColumn, ShieldAlert } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useAccount } from '../lib/client/react'
 import { useLive, usePlace } from '../lib/place/react'
 import { isHosted } from '../lib/place/place'
-import { clock } from '../lib/slowmode'
 import { useCountdown } from '../lib/countdown'
 import { Dialog, fieldCls } from './ui'
 import { SITE_FILTER_NOTE } from '../lib/home'
@@ -38,7 +37,7 @@ import { CreatePollDialog } from './poll_dialog'
 import { RelayPicker } from './relay_settings'
 import type { RelayChoice } from '../lib/relays'
 import { useInstanceLabel } from './instance_badge'
-import { Dock, Row, Stack, Surface, Inset } from './layout'
+import { Dock, Row, Stack, Surface } from './layout'
 import { ScheduledChip, SendLaterDialog } from './scheduled'
 
 const PRESETS: { label: string; seconds: number | null }[] = [
@@ -186,7 +185,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const [expiryOpen, setExpiryOpen] = useState(false)
   const [pollOpen, setPollOpen] = useState(false)
   const [laterOpen, setLaterOpen] = useState(false)
-  const slowLeft = useCountdown(slowUntil)
+  const slowLeft = useCountdown(shut ? 0 : slowUntil)
 
   useEffect(() => {
     if (shut || key === null || !field.current) return
@@ -217,7 +216,12 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   ) : replying ? (
     <ReplyBar list={list} />
   ) : forwarding ? (
-    <ForwardBar list={list} insert={insertLink} sent={() => compose.forwarded(titleOf(to, say))} />
+    <ForwardBar
+      list={list}
+      remaining={slowLeft}
+      insert={insertLink}
+      sent={() => compose.forwarded(titleOf(to, say))}
+    />
   ) : null
 
   return (
@@ -247,24 +251,6 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
         />
       )}
       <ComposerFiles compose={compose} />
-      {slowLeft > 0 && (
-        <Inset
-          role="status"
-          data-slow-left
-          as="p"
-          row
-          pad="md"
-          inset="sides"
-          gap="2xs"
-          justify="end"
-          text="xs"
-          ink="muted"
-          look="tabular-nums"
-        >
-          <Clock size={12} className="shrink-0" />
-          Slow mode: {clock(slowLeft)}
-        </Inset>
-      )}
       {later.notice !== null && (
         <OwnLoadNotice
           what={later.notice}

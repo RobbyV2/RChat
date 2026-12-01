@@ -122,7 +122,20 @@ export type TypingPart = { text: string; name: boolean }
 // "Several people are typing…" (4 or more). Names are marked for streamer mode.
 export const typingParts = (names: string[]): TypingPart[] => {
   if (!names.length) return []
-  if (names.length > 3) return [{ text: 'Several people are typing…', name: false }]
+  if (names.length > 3) {
+    const count = names.length
+    const text =
+      count === 4
+        ? 'Several people are typing…'
+        : count < 10
+          ? 'A handful of keyboard warriors are assembling…'
+          : count < 15
+            ? 'A symphony of clacking keys is underway…'
+            : count < 20
+              ? "It's a full-blown typing fiesta in here"
+              : "Whoa, it's a typing apocalypse"
+    return [{ text, name: false }]
+  }
   const parts: TypingPart[] = []
   names.forEach((n, i) => {
     if (i > 0) parts.push({ text: i === names.length - 1 ? ' and ' : ', ', name: false })
@@ -149,5 +162,5 @@ export function typingTitle(names: readonly string[], streamer: boolean): string
       : names.length > 3
         ? 'Several people are typing'
         : `${names.length} people are typing`
-  return typingText([...names]).replace(/…$/, '')
+  return names.length > 3 ? 'Several people are typing' : typingText([...names]).replace(/…$/, '')
 }

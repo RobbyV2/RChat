@@ -20,6 +20,7 @@ import type { Compose } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { charCount, counterFrom } from '../lib/rules'
 import { clock } from '../lib/slowmode'
+import { sedInDraft } from '../lib/sed'
 import { useMedia } from './context_menu'
 import { IconButton } from './controls'
 import { SendButton, useSendLater } from './scheduled'
@@ -92,6 +93,7 @@ export function ComposerField({
 }) {
   const { key, text, max, replying } = useLive(compose.state)
   const cards = useLive(compose.embeds)
+  const files = useLive(compose.files)
   const [builder, setBuilder] = useState<number | 'new' | null>(null)
   const asked = useLive(embedAsks)
   const seenAsk = useRef(asked)
@@ -168,6 +170,8 @@ export function ComposerField({
 
   const count = charCount(text)
   const tooLong = !fits(compose, text, max)
+  const waiting =
+    slowLeft > 0 && !sedInDraft(text, files.held.length > 0, cards.can && cards.held.length > 0)
   const limit = `Messages can be up to ${max} characters`
   return (
     <>
@@ -293,13 +297,9 @@ export function ComposerField({
           <SendButton
             buttonRef={sendLater.button}
             title={
-              tooLong
-                ? 'Message is too long'
-                : slowLeft > 0
-                  ? `Slow mode: ${clock(slowLeft)}`
-                  : 'Send'
+              tooLong ? 'Message is too long' : waiting ? `Slow mode: ${clock(slowLeft)}` : 'Send'
             }
-            disabled={tooLong || slowLeft > 0 || blocked}
+            disabled={tooLong || waiting || blocked}
             onSend={onSend}
             draft={sendLater.draft}
           />

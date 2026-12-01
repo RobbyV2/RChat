@@ -81,7 +81,7 @@ const setup = (mineAt: number) =>
     },
     outbox: {},
     pending: {},
-    slowUntil: {},
+    slowPosts: {},
     panel: null,
   })
 

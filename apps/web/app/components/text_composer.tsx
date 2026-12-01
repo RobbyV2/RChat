@@ -1,5 +1,5 @@
 'use client'
-import type { NameValue } from '../lib/names'
+import { notAName, type NameValue } from '../lib/names'
 import { Name } from './name'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { errorText } from '../lib/store'
@@ -12,6 +12,9 @@ import type { LinkClip } from '../lib/forward'
 import { Inset } from './layout'
 import { useTextAssist } from './text_assist'
 import { composerTextLook } from '../lib/controls'
+import { useCountdown } from '../lib/countdown'
+import { clock, slowRefusalWait } from '../lib/slowmode'
+import { SlowNotice } from './slow_notice'
 
 function GuestDraftField({
   draftKey,
@@ -70,6 +73,8 @@ export function TextComposer({
   onTextChange,
   reply,
   cancelReply,
+  slowUntil = 0,
+  showSlowWait = false,
 }: {
   send: (content: string) => Promise<void>
   label?: string
@@ -80,11 +85,14 @@ export function TextComposer({
   onTextChange?: (value: string) => void
   reply?: NameValue
   cancelReply?: () => void
+  slowUntil?: number
+  showSlowWait?: boolean
 }) {
   const ownRef = useRef<HTMLTextAreaElement>(null)
   const field = inputRef ?? ownRef
   const [text, setText] = useState(initialText)
   const account = useAccount()
+  const remaining = useCountdown(slowUntil)
   const change = useCallback(
     (value: string) => {
       setText(value)
@@ -100,7 +108,7 @@ export function TextComposer({
       return bindDraftLinks(account, field.current, null, change, () => !pending.current)
   }, [account, change, draftKey, field])
   const submit = async () => {
-    if (pending.current || !text.trim()) return
+    if (pending.current || !text.trim() || remaining > 0) return
     pending.current = true
     setBusy(true)
     setError('')
@@ -108,7 +116,7 @@ export function TextComposer({
       await send(text)
       change('')
     } catch (e) {
-      setError(errorText(e))
+      if (slowRefusalWait(e) === null) setError(errorText(e))
     } finally {
       pending.current = false
       setBusy(false)
@@ -131,6 +139,11 @@ export function TextComposer({
         void submit()
       }}
     >
+      {showSlowWait && remaining > 0 && (
+        <Inset pad="sm" inset="sides" row text="xs" ink="muted">
+          <SlowNotice seconds={0} exempt={false} left={remaining} />
+        </Inset>
+      )}
       <ComposerFrame>
         {linkClip && (
           <LinkClipBar clip={linkClip} insert={href => insertPlace(field.current, href, change)} />
@@ -168,7 +181,13 @@ export function TextComposer({
               className={composerTextLook}
             />
           )}
-          <Button type="submit" variant="filled" size="md" disabled={busy || !text.trim()}>
+          <Button
+            type="submit"
+            variant="filled"
+            size="md"
+            disabled={busy || !text.trim() || remaining > 0}
+            title={remaining ? notAName(`Slow mode: ${clock(remaining)}`) : undefined}
+          >
             Send
           </Button>
         </Inset>

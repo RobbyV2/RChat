@@ -1136,7 +1136,7 @@ describe('forwarding', () => {
       })
       return render(
         <AccountProvider session={owner}>
-          <ForwardBar list="thread" />
+          <ForwardBar list="thread" remaining={0} />
         </AccountProvider>
       )
     }

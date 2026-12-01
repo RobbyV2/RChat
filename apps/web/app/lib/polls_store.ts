@@ -1,3 +1,4 @@
+import { sendChannelPost } from './hosted_slowmode'
 import type { AccountSession } from './client/session'
 // The store's poll actions and the `poll_updated` event, kept apart from store.ts.
 
@@ -75,9 +76,13 @@ export const pollsSlice = (d: PollsDeps) => {
       if (stopped) return stopped
       try {
         const opts = { poll: req }
-        if (target.kind === 'channel') await api.sendChannelMessage(target.id, '', opts)
-        else if (target.kind === 'dm') await api.sendDmMessage(target.id, '', opts)
-        else await api.sendThreadMessage(target.id, '', opts)
+        if (target.kind === 'dm') await api.sendDmMessage(target.id, '', opts)
+        else
+          await sendChannelPost(acct, (target.kind === 'channel' ? 'c' : 't') + target.id, () =>
+            target.kind === 'channel'
+              ? api.sendChannelMessage(target.id, '', opts)
+              : api.sendThreadMessage(target.id, '', opts)
+          )
         return null
       } catch (e) {
         return d.errorText(e)

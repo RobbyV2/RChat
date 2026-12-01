@@ -459,7 +459,7 @@ export function createChatStore(acct: AccountSession) {
       stale: {},
       focus: {},
       outbox: {},
-      slowUntil: {},
+      slowPosts: {},
       reads: {},
       readsReady: false,
       unreadsCut: false,

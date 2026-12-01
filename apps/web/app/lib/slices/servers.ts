@@ -86,7 +86,7 @@ import { came, recorded, refused } from '../tried'
 export interface ServersDeps {
   refreshTypingFeatures: () => void
   acct: AccountSession
-  act: (fn: () => Promise<void>) => Promise<void>
+  act: (fn: () => Promise<void>, checked?: boolean) => Promise<void>
   noteMemberTimeouts: (
     server: string,
     members: { username: string; timeout?: TimeoutWire | null }[]
@@ -1111,8 +1111,18 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     renameServer: async (name, newName) =>
       void (await live(api.updateServer(name, { name: newName }))),
     deleteServer: name => act(async () => void (await api.deleteServer(name))),
-    createChannel: (server, name, kind = 'text', category = null, textOnly = false) =>
-      act(async () => void (await api.createChannel(server, name, kind, category, textOnly))),
+    createChannel: (
+      server,
+      name,
+      kind = 'text',
+      category = null,
+      textOnly = false,
+      checked = false
+    ) =>
+      act(
+        async () => void (await live(api.createChannel(server, name, kind, category, textOnly))),
+        checked
+      ),
     createCategory: (server, name) =>
       act(async () => void (await api.createCategory(server, name))),
     renameCategory: (id, name, style) =>
@@ -1137,8 +1147,11 @@ export const serversSlice = (set: SetState, get: GetState, deps: ServersDeps) =>
     setCategoriesCollapsed: (server, ids, collapsed) =>
       saveLayout(setCollapsed(get().layout, server, ids, collapsed)),
     renameChannel: (id, name) => act(async () => void (await api.updateChannel(id, { name }))),
-    setSlowmode: (id, seconds) =>
-      act(async () => void (await api.updateChannel(id, { slowmode_seconds: seconds }))),
+    setSlowmode: (id, seconds, checked = false) =>
+      act(
+        async () => void (await live(api.updateChannel(id, { slowmode_seconds: seconds }))),
+        checked
+      ),
     setChannelRestrict: (id, patch) => act(async () => void (await api.updateChannel(id, patch))),
     setChannelTextOnly: (server, id, text_only) =>
       act(async () => {

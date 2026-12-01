@@ -5,7 +5,7 @@ import type { AccountSession } from '../client/session'
 // edits, pins, link cards, the outbox, embeds, P2P availability and the DM list.
 
 import { draftSwitches, hostedSwitches, hostedViewSwitches, offHere } from '../place/features'
-import { destinationChannel, textOnlyDestination } from '../channel_content'
+import { destinationChannel, loadedMessage, textOnlyDestination } from '../channel_content'
 
 import { type PageOpts, type SearchParams, type SendOpts } from '../api'
 import {
@@ -97,7 +97,12 @@ import { clockSample } from '../send_clock'
 import { type Sed, applySed, lastEditable } from '../sed'
 import { channelCan, scopeRule } from '../selectors'
 import { hashBlob } from '../sha256'
-import { slowWait } from '../slowmode'
+import {
+  beginChannelPost,
+  hostedPostRefusal,
+  readSlowMessages,
+  slowChannelId,
+} from '../hosted_slowmode'
 import { EMPTY_LEFT, cardsOf, withoutCard } from '../rich_embeds'
 import type { Focus, Outgoing, OutgoingStatus, RChatState } from '../store_types'
 import { isSystem, systemText } from '../system_messages'
@@ -146,11 +151,11 @@ import {
   shownView,
 } from './ctx'
 import { sleep, type Cancel } from '../clock'
-import { refusalOf, statusOf } from '../api_errors'
+import { statusOf } from '../api_errors'
 
 export interface MessagesDeps {
   acct: AccountSession
-  act: (fn: () => Promise<void>) => Promise<void>
+  act: (fn: () => Promise<void>, checked?: boolean) => Promise<void>
   alertUser: (alert: AlertInput) => void
   banCheck: (e: unknown, server: string | null | undefined) => unknown
   clearAnchor: (key: string) => void
@@ -537,14 +542,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     set(s => patchMessages(s, id, fn))
   }
 
-  const findMessage = (id: number) => {
-    const { messages, panel } = get()
-    for (const list of Object.values(messages)) {
-      const m = findById(list, id)
-      if (m) return m
-    }
-    return panel?.kind === 'thread' && panel.root.id === id ? panel.root : undefined
-  }
+  const findMessage = (id: number) => loadedMessage(get(), id)
 
   const patchReactions = (id: number, fn: (m: Message) => Message) => {
     patchMessage(id, fn)
@@ -758,15 +756,20 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
   // Resolves with the sent message once the outgoing `tempId` is delivered, or `null` when it
   // fails or is cancelled.
-  const sentWaiters = new Map<number, ((m: Message | null) => void)[]>()
-  const settleSent = (tempId: number, m: Message | null) => {
+  const waitingForms = new Set<number>()
+  const sentWaiters = new Map<number, ((m: Message | null, error?: unknown) => void)[]>()
+  const settleSent = (tempId: number, m: Message | null, error?: unknown) => {
+    waitingForms.delete(tempId)
     const waiting = sentWaiters.get(tempId)
     sentWaiters.delete(tempId)
-    for (const w of waiting ?? []) w(m)
+    for (const w of waiting ?? []) w(m, error)
   }
-  const sentAs = (tempId: number) =>
-    new Promise<Message | null>(resolve => {
-      sentWaiters.set(tempId, [...(sentWaiters.get(tempId) ?? []), resolve])
+  const sentAs = (tempId: number, withError = false) =>
+    new Promise<Message | null>((resolve, reject) => {
+      if (withError) waitingForms.add(tempId)
+      const settled = (message: Message | null, error?: unknown) =>
+        withError && error !== undefined ? reject(error) : resolve(message)
+      sentWaiters.set(tempId, [...(sentWaiters.get(tempId) ?? []), settled])
     })
 
   const editOff = (key: string | null) => offHere(draftSwitches(get(), key), 'edits')
@@ -788,7 +791,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return true
     }
     try {
-      applyUpdated(await live(api.editMessage(m.id, next)))
+      await get().editText(m, next)
       return true
     } catch (e) {
       fail(e)
@@ -896,34 +899,35 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   }
 
   const queueMessage = (
-    view: View,
+    view: View | { kind: 'thread'; root: number; channelId: number | null },
     me: Me,
     content: string,
     pending: PendingUpload | null,
     p2pExpiresIn: number | null,
     reply: Replying | null = null,
-    cards: RichEmbed[] = []
+    cards: RichEmbed[] = [],
+    tempId = nextTempId()
   ) => {
     home.ws.ensureConnected()
-    const tempId = nextTempId()
+    const key = view.kind === 'thread' ? threadKey(view.root) : viewKey(view)
     enqueue({
       tempId,
-      key: viewKey(view),
+      key,
       status: 'queued',
       pending,
       p2pExpiresIn,
       msg: {
         id: tempId,
-        channel_id: view.kind === 'channel' ? view.channelId : null,
+        channel_id: view.kind === 'dm' ? null : view.channelId,
         dm_id: view.kind === 'dm' ? view.dmId : null,
-        thread_root_id: null,
+        thread_root_id: view.kind === 'thread' ? view.root : null,
         author: me,
         content,
         created_at: serverSeconds(),
         reply_count: 0,
         media: null,
         embeds: [],
-        no_previews: textOnlyDestination(get(), viewKey(view)),
+        no_previews: textOnlyDestination(get(), key),
         kind: 'user',
         call: null,
         reply_to: reply ? quoteOf(reply, me.username) : null,
@@ -937,6 +941,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       },
       send: opts => {
         const extra = { ...opts, ...sendReply(reply), ...(cards.length ? { embeds: cards } : {}) }
+        if (view.kind === 'thread') return api.sendThreadMessage(view.root, content, extra)
         return view.kind === 'channel'
           ? api.sendChannelMessage(view.channelId, content, extra)
           : api.sendDmMessage(view.dmId, content, extra)
@@ -1037,6 +1042,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         case 'c': {
           const rows = await live(api.channelMessages(id, page))
           if (!visible()) throw new Ended()
+          readSlowMessages(acct, rows, offsetOf(clock))
           return rows
         }
         case 'd':
@@ -1044,6 +1050,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         default: {
           const rows = await live(api.threadMessages(id, page))
           if (!visible()) throw new Ended()
+          readSlowMessages(acct, rows, offsetOf(clock))
           return rows
         }
       }
@@ -1500,7 +1507,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         stampOutgoing(key, head.tempId)
         let real: Message
         let sentAt = 0
+        let post: ReturnType<typeof beginChannelPost> | undefined
         try {
+          post = beginChannelPost(
+            acct,
+            head.msg.channel_id === null ? key : 'c' + head.msg.channel_id
+          )
           if (head.pending && textOnlyDestination(get(), head.pending.scope))
             throw new Error('This channel only accepts text')
           const built = await buildSendOpts(head.pending, head.p2pExpiresIn)
@@ -1539,12 +1551,25 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           if (p2pId !== null) p2p.posted(p2pId, real.id)
         } catch (e) {
           if (mine !== draining) return
-          patchOutgoing(key, head.tempId, 'failed')
+          const form = waitingForms.has(head.tempId)
+          if (form) set(s => ({ outbox: dropOutgoing(s.outbox, key, head.tempId) }))
+          else {
+            patchOutgoing(key, head.tempId, 'failed')
+            for (const blocked of get().outbox[key] ?? []) {
+              if (!waitingForms.has(blocked.tempId)) continue
+              set(s => ({ outbox: dropOutgoing(s.outbox, key, blocked.tempId) }))
+              settleSent(
+                blocked.tempId,
+                null,
+                new Error('Retry the failed message in this conversation first.')
+              )
+            }
+          }
           const held = heldBack(key)
           if (held.length) set(appendLive(key, held) ?? holdLive(key, held))
-          settleSent(head.tempId, null)
-          const wait = statusOf(e) === 429 ? slowWait(refusalOf(e).message) : null
-          if (wait !== null) noteSlow(head.msg.channel_id, wait)
+          settleSent(head.tempId, null, e)
+          post?.failed(e)
+          if (form) continue
           fail(e)
           break
         }
@@ -1556,7 +1581,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         const next = holding(key) ? {} : (appendLive(key, shown, true) ?? holdLive(key, shown))
         set(s => ({ outbox: dropOutgoing(s.outbox, key, head.tempId), ...next }))
         settleSent(head.tempId, real)
-        noteSlow(real.channel_id, null)
+        post?.sent()
         if (key[0] !== 't') readSent(key, real.id)
       }
     } finally {
@@ -1575,15 +1600,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     )
   }
 
-  const noteSlow = (channelId: number | null, wait: number | null) => {
-    if (channelId === null) return
-    const s = get()
-    const detail = Object.values(s.servers).find(d => d.channels.some(c => c.id === channelId))
-    const seconds = detail?.channels.find(c => c.id === channelId)?.slowmode_seconds ?? 0
-    const exempt = detail && channelCan(s, detail.name, channelId).bypassSlowmode
-    if (wait === null && (!detail || seconds <= 0 || exempt)) return
-    const until = acct.time.now() + (wait ?? seconds) * 1000
-    set(st => ({ slowUntil: { ...st.slowUntil, [channelId]: until } }))
+  const slowBlocked = (key: string) => {
+    const waiting = hostedPostRefusal(get(), key, acct.time.now())
+    if (waiting) toast(waiting.message)
+    return waiting !== null
   }
 
   const enqueue = (o: Outgoing) => {
@@ -1683,6 +1703,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     | 'ensureDms'
     | 'closeDm'
     | 'sendMessage'
+    | 'postText'
+    | 'editText'
     | 'startReply'
     | 'cancelReply'
     | 'copyForward'
@@ -1819,10 +1841,41 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         }
       }),
 
+    postText: async (view, root, content, target) => {
+      const s = get()
+      if (!s.me || s.guest) throw new Error("You can't send messages here")
+      const key = root === null ? viewKey(view) : threadKey(root)
+      const refusal = hostedPostRefusal(s, viewKey(view), acct.time.now())
+      if (refusal) throw refusal
+      if (s.outbox[key]?.some(o => o.status === 'failed'))
+        throw new Error('Retry the failed message in this conversation first.')
+      const reply = target
+        ? { message: target, mention: replyMentionSetting.read(home, s.me.username) }
+        : null
+      const id = nextTempId()
+      const delivered = sentAs(id, true)
+      queueMessage(
+        root === null
+          ? view
+          : { kind: 'thread', root, channelId: view.kind === 'channel' ? view.channelId : null },
+        s.me,
+        content,
+        null,
+        null,
+        reply,
+        [],
+        id
+      )
+      const sent = await delivered
+      if (!sent) throw new Error('The message was not sent')
+      return sent
+    },
+
     sendMessage: (content, p2pExpiresIn, p2pRelay, cards = []) => {
       const { view, me } = get()
       if (!view || !me) return
       const key = viewKey(view)
+      if (slowBlocked(key)) return
       const held = textOnlyDestination(get(), key) ? null : (get().pending[key] ?? null)
       const pending = held && p2pRelay !== undefined ? { ...held, relay: p2pRelay } : held
       if (!content.trim() && !pending && !cards.length) return
@@ -1943,7 +1996,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
 
     closeThreads: () => set(s => (s.threads ? { threads: null } : {})),
 
-    pinMessage: id =>
+    pinMessage: (id, checked = false) =>
       act(async () => {
         const m = findMessage(id)
         if (m && draftSwitches(get(), messageKey(m.channel_id, m.dm_id)).part('pins') === null)
@@ -1952,7 +2005,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         patchReactions(id, m =>
           m.pinned_at ? m : withPinnedAt(m, Math.floor(acct.time.now() / 1000))
         )
-      }),
+      }, checked),
 
     openPinned: (key, id) =>
       act(async () => {
@@ -1983,7 +2036,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         !draftSwitches(get(), key).part('forwarding') ||
         (textOnlyDestination(get(), key) && !clip.p2p && (clip.has_media || clip.has_poll)) ||
         (!clip.p2p && clip.has_poll && draftSwitches(get(), key).part('polls') === null) ||
-        forwardPending(get().outbox[key], clip.id)
+        forwardPending(get().outbox[key], clip.id) ||
+        slowBlocked(key)
       )
         return
       // From a P2P conversation: the instance has no original to point at, so this posts a copy
@@ -2032,7 +2086,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         p2pExpiresIn: null,
         msg: {
           id: tempId,
-          channel_id: kind === 'c' ? id : null,
+          channel_id: slowChannelId(get(), key),
           dm_id: kind === 'd' ? id : null,
           thread_root_id: kind === 't' ? id : null,
           author: me,
@@ -2098,6 +2152,12 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       linkLoads.add(id)
       linkQueue.set(id, place)
       queueLinkCards()
+    },
+
+    editText: async (message, content) => {
+      const off = editOff(messageKey(message.channel_id, message.dm_id))
+      if (off) throw new Error(off)
+      applyUpdated(await live(api.editMessage(message.id, content)))
     },
 
     startEdit: (key, m) => {
@@ -2247,6 +2307,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       set(s => (s.atBottom[key] === v ? {} : { atBottom: { ...s.atBottom, [key]: v } })),
 
     retryOutgoing: (key, tempId) => {
+      const message = get().outbox[key]?.find(o => o.tempId === tempId)?.msg
+      if (slowBlocked(message?.channel_id == null ? key : 'c' + message.channel_id)) return
       patchOutgoing(key, tempId, 'queued')
       void drain(key)
     },
@@ -2407,49 +2469,22 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (panel?.kind !== 'thread' || !me) return
       const rootId = panel.root.id
       const key = threadKey(rootId)
+      if (slowBlocked(key)) return
       const held = textOnlyDestination(get(), key) ? null : (get().pending[key] ?? null)
       const pending = held && p2pRelay !== undefined ? { ...held, relay: p2pRelay } : held
       if (!content.trim() && !pending && !cards.length) return
-      const tempId = nextTempId()
       const reply = get().replying[key] ?? null
       set(s => ({ pending: keyed(s.pending, key, null), replying: keyed(s.replying, key, null) }))
       if (detached(key)) void get().jumpToPresent(key)
-      enqueue({
-        tempId,
-        key,
-        status: 'queued',
+      queueMessage(
+        { kind: 'thread', root: rootId, channelId: panel.root.channel_id },
+        me,
+        content,
         pending,
-        p2pExpiresIn: p2pExpiresIn ?? null,
-        msg: {
-          id: tempId,
-          channel_id: null,
-          dm_id: null,
-          thread_root_id: rootId,
-          author: me,
-          content,
-          created_at: serverSeconds(),
-          reply_count: 0,
-          media: null,
-          embeds: [],
-          no_previews: textOnlyDestination(get(), key),
-          kind: 'user',
-          call: null,
-          reply_to: reply ? quoteOf(reply, me.username) : null,
-          edited_at: null,
-          forward: null,
-          pin_message_id: null,
-          pinned_at: null,
-          poll: null,
-          webhook: null,
-          rich_embeds: cards,
-        },
-        send: opts =>
-          api.sendThreadMessage(rootId, content, {
-            ...opts,
-            ...sendReply(reply),
-            ...(cards.length ? { embeds: cards } : {}),
-          }),
-      })
+        p2pExpiresIn ?? null,
+        reply,
+        cards
+      )
     },
 
     searchRun: (args, reset) =>
@@ -2561,7 +2596,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         patchMessage(messageId, m => ({ ...m, embeds: withoutEmbed(m.embeds, ord, banner) }))
       }),
 
-    toggleReaction: (m, emoji, note = true) => {
+    toggleReaction: (m, emoji, note = true, checked = false) => {
       const { me, guest } = get()
       if (!me || guest) return
       const cur = findMessage(m.id) ?? m
@@ -2583,6 +2618,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (adding && note) get().noteEmoji(emojiBase(get().emoji, emoji), emoji)
       const queue = reactionQueue
       const prev = queue.get(key) ?? Promise.resolve()
+      let failure: unknown
       const next = prev.then(async () => {
         if (queue !== reactionQueue) return
         try {
@@ -2591,12 +2627,14 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         } catch (e) {
           if (queue !== reactionQueue) return
           apply(!adding)
-          fail(e)
+          if (checked) failure = e
+          else fail(e)
         }
       })
       queue.set(key, next)
-      void next.then(() => {
+      return next.then(() => {
         if (queue.get(key) === next) queue.delete(key)
+        if (failure !== undefined) throw failure
       })
     },
 
@@ -2620,6 +2658,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   const handlers = {
     message: ev => {
       const m = withQuote(ev.message)
+      readSlowMessages(acct, [m], offsetOf(clock))
       const rootId = m.thread_root_id
       if (rootId !== null) {
         const tkey = threadKey(rootId)

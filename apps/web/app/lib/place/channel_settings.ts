@@ -58,10 +58,10 @@ export interface ChannelSettings {
   setTopic: (key: string, topic: string) => Promise<string | null>
   setSensitive: (key: string, on: boolean) => void
   setTextOnly: (key: string, on: boolean) => void
-  setSlowmode: (key: string, seconds: number) => void
+  setSlowmode: (key: string, seconds: number, checked?: boolean) => Promise<void>
   // Asks, then deletes.
   remove: (key: string) => void
-  create: (name: string, kind: 'text' | 'voice') => void
+  create: (name: string, kind: 'text' | 'voice', checked?: boolean) => Promise<void>
   createCategory: (name: string) => void
 }
 
@@ -138,7 +138,8 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
       void store.getState().setChannelSensitive(server, Number(key), on).then(done),
     setTextOnly: (key, on) =>
       void store.getState().setChannelTextOnly(server, Number(key), on).then(done),
-    setSlowmode: (key, seconds) => void store.getState().setSlowmode(Number(key), seconds),
+    setSlowmode: (key, seconds, checked) =>
+      store.getState().setSlowmode(Number(key), seconds, checked),
     remove: key => {
       const c = channel(key)
       if (!c) return
@@ -149,7 +150,8 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
         action: () => void store.getState().deleteChannel(c.id),
       })
     },
-    create: (name, kind) => void store.getState().createChannel(server, name, kind),
+    create: (name, kind, checked) =>
+      store.getState().createChannel(server, name, kind, null, false, checked),
     createCategory: name => void store.getState().createCategory(server, name),
   }
 }
@@ -176,7 +178,7 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
           own: ownsP2pServer(v, me),
           nameMax,
           topicMax,
-          slowmode: false,
+          slowmode: true,
           categories: edit
             ? v.categories.map(c => ({
                 key: c.id,
@@ -220,12 +222,13 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
     setTopic: (key, topic) => {
       const c = channel(key)
       return c
-        ? failed(p2pServer.editChannel(room, key, { name: c.name, topic }))
+        ? failed(p2pServer.editChannel(room, key, { name: c.name, topic }, true))
         : Promise.resolve(null)
     },
     setSensitive: () => {},
     setTextOnly: (key, on) => void p2pServer.editChannel(room, key, { text_only: on }),
-    setSlowmode: () => {},
+    setSlowmode: async (key, seconds, checked) =>
+      void (await p2pServer.editChannel(room, key, { slow: seconds }, checked)),
     remove: key => {
       const c = channel(key)
       if (!c) return
@@ -239,7 +242,8 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
         action: () => void p2pServer.removeChannel(room, key),
       })
     },
-    create: (name, kind) => void p2pServer.addChannel(room, name, kind),
+    create: async (name, kind, checked) =>
+      void (await p2pServer.addChannel(room, name, kind, checked)),
     createCategory: name => void p2pServer.createCategory(room, name),
   }
 }

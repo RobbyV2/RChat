@@ -36,6 +36,9 @@ export function parseSed(text: string): Sed | null {
   return { find, replace, global: flags === 'g' }
 }
 
+export const sedInDraft = (text: string, hasAttachments: boolean, hasEmbeds: boolean) =>
+  hasAttachments || hasEmbeds ? null : parseSed(text)
+
 // The text with the first (or with `g` every) literal occurrence replaced; `null` without one.
 export function applySed(content: string, { find, replace, global }: Sed): string | null {
   const at = content.indexOf(find)

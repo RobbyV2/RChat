@@ -90,6 +90,18 @@ describe('incoming', () => {
     ).toEqual(['Alice', 'Bob'])
     expect(typingParts(['A', 'B', 'C', 'D']).some(p => p.name)).toBe(false)
   })
+
+  test('busy conversations change their typing text at each group size', () => {
+    const line = (count: number) => typingText(Array.from({ length: count }, (_, i) => String(i)))
+    expect(line(4)).toBe('Several people are typing…')
+    expect(line(5)).toBe('A handful of keyboard warriors are assembling…')
+    expect(line(9)).toBe(line(5))
+    expect(line(10)).toBe('A symphony of clacking keys is underway…')
+    expect(line(14)).toBe(line(10))
+    expect(line(15)).toBe("It's a full-blown typing fiesta in here")
+    expect(line(19)).toBe(line(15))
+    expect(line(20)).toBe("Whoa, it's a typing apocalypse")
+  })
 })
 
 describe("the label of a row's typing dots", () => {

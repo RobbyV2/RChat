@@ -1,18 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 import { time } from './platform/time'
 
-// Milliseconds left until `until`, ticking four times a second while it runs (slow mode).
+const finished = () => 0
+
+// Remaining time rounded up to the displayed second. Arm a timer only for its next change.
 export const useCountdown = (until: number): number => {
-  const [now, setNow] = useState(() => time().now())
-  useEffect(() => {
-    setNow(time().now())
-    if (until <= time().now()) return
-    const timer = time().every(250, () => {
-      const t = time().now()
-      setNow(t)
-      if (t >= until) timer()
-    })
-    return () => timer()
-  }, [until])
-  return Math.max(0, until - now)
+  const remaining = useCallback(
+    () => Math.max(0, Math.ceil((until - time().now()) / 1000)) * 1000,
+    [until]
+  )
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      let stop: (() => void) | undefined
+      let active = true
+      const next = () => {
+        const left = until - time().now()
+        if (active && left > 0)
+          stop = time().after(left % 1000 || 1000, () => {
+            changed()
+            next()
+          })
+      }
+      next()
+      return () => {
+        active = false
+        stop?.()
+      }
+    },
+    [until]
+  )
+  return useSyncExternalStore(subscribe, remaining, finished)
 }

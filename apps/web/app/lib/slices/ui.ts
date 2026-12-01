@@ -189,11 +189,12 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     })
   }
 
-  const act = async (fn: () => Promise<void>) => {
+  const act = async (fn: () => Promise<void>, checked = false) => {
     const at = sessionMark()
     try {
       await fn()
     } catch (e) {
+      if (checked) throw e
       if (at === sessionMark()) fail(e)
     }
   }

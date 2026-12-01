@@ -609,6 +609,59 @@ const SCENES: Record<string, Scene> = {
       await api('DELETE', `/messages/${msg.id}`, undefined, friend)
     }
   },
+  'composer-status': async (page, s, f) => {
+    const friend = await friendInClub(s)
+    const ctx = await context(browser, f)
+    const ch = await api(
+      'POST',
+      `/servers/${s.club}/channels`,
+      { name: 'slow-chat', kind: 'text' },
+      s.token
+    )
+    const url = `${BASE}/s/${s.club}/${ch.id}/`
+    try {
+      await api('PATCH', `/channels/${ch.id}`, { slowmode_seconds: 30 }, s.token)
+      const other = await signIn(ctx, 'audit-friend')
+      await Promise.all([page.goto(url), other.goto(url)])
+      const status = page.locator('[data-composer-status]:visible').first()
+      const member = other.locator('[data-composer-status]:visible').first()
+      await status.getByText("Slow mode is on (you're exempt)", { exact: true }).waitFor()
+      await member.getByText('Slow mode is on', { exact: true }).waitFor()
+      const height = await status.evaluate(el => el.getBoundingClientRect().height)
+      const editor = other.locator('textarea[data-composer]:visible').first()
+      await editor.fill('A message to the group')
+      await status.locator('[data-typing]').filter({ hasText: 'audit-friend' }).waitFor()
+      if ((await status.evaluate(el => el.getBoundingClientRect().height)) !== height)
+        throw new Error('Typing changed the height of the composer status row')
+      await editor.press('Enter')
+      await member.locator('[data-slow-left]').waitFor()
+      await other.reload()
+      await member.locator('[data-slow-left]').waitFor()
+      await editor.fill('Saved for later')
+      await editor.press('Enter')
+      if ((await editor.inputValue()) !== 'Saved for later')
+        throw new Error('Cooldown discarded the draft')
+      if (
+        (await other
+          .locator('[data-send-button]:visible')
+          .first()
+          .getAttribute('aria-disabled')) !== 'true'
+      )
+        throw new Error('The cooldown left Send available')
+      const messages = await api('GET', `/channels/${ch.id}/messages`, undefined, s.token)
+      if (
+        messages.filter(
+          (m: { author: { username: string } }) => m.author.username === 'audit-friend'
+        ).length !== 1
+      )
+        throw new Error('A second message was sent during slow mode')
+    } finally {
+      await ctx.close()
+      await api('DELETE', `/channels/${ch.id}`, undefined, s.token)
+      await friend.leaveIfNew()
+      await channel(page, s, f)
+    }
+  },
   'channel-typing': async (page, s, f) => {
     const friend = await friendInClub(s)
     const ctx = await context(browser, f)

@@ -361,6 +361,8 @@ function WidgetChat({ client, rows }: { client: WidgetConnection; rows: Message[
       ) : client.canPost ? (
         <TextComposer
           initialText={draft.text}
+          slowUntil={client.slowUntil}
+          showSlowWait
           onTextChange={value => {
             draft.text = value
           }}

@@ -72,7 +72,7 @@ const setup = () =>
     messages: { c77: [sent(9)] },
     outbox: {},
     pending: {},
-    slowUntil: {},
+    slowPosts: {},
     panel: null,
   })
 

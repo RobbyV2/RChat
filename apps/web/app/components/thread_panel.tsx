@@ -19,7 +19,7 @@ import { useStore } from '../lib/store'
 import type { Message } from '../lib/types'
 import { newSince } from '../lib/lists'
 import { Composer } from './composer'
-import { TypingLine } from './typing_indicator'
+import { ComposerStatus } from './typing_indicator'
 import { OutboxRows } from './message_pane'
 import { useMedia } from './context_menu'
 import {
@@ -214,7 +214,7 @@ export function ThreadPanelView({
         </Inset>
       </div>
       <div className="relative shrink-0">
-        <TypingLine list="thread" bg="bg-surface-container-low" />
+        <ComposerStatus list="thread" />
         {composer ?? <Composer list="thread" />}
       </div>
     </div>

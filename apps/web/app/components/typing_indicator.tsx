@@ -8,6 +8,8 @@ import { look, plays } from '../lib/motion/play'
 import { useStore } from '../lib/store'
 import { rowTypers } from '../lib/typing_rows'
 import { typingParts, typingTitle } from '../lib/typing'
+import { useCountdown } from '../lib/countdown'
+import { SlowNotice } from './slow_notice'
 import { useLoaded, useServerLooks } from '../lib/place/use_looks'
 import { PingBadge } from './ping_badge'
 import type { ComposerList } from '../lib/place/composer'
@@ -132,44 +134,68 @@ export function useHostedTypers(scopes: readonly string[], server: string | null
   return names
 }
 
-// Who is typing in `list` of the place around, in one thin line over the bottom edge of the
-// message list, so it never moves the list. A typer whose look in the place's server is not
-// loaded shows under the account name and is looked up once.
-export function TypingLine({
-  list = 'main',
-  bg,
-}: {
-  list?: ComposerList
-  bg: 'bg-surface' | 'bg-surface-container-low'
-}) {
-  const on = useStore(s => s.typingOn)
-  const { names, ask, server } = useLive(useCompose(list).typers)
+// The status row keeps its height as people begin typing and a channel's cooldown expires.
+export function ComposerStatus({ list = 'main' }: { list?: ComposerList }) {
+  const compose = useCompose(list)
+  const { names, pictures, ask, server } = useLive(compose.typers)
+  const { peer, slowSeconds, slowExempt, slowUntil } = useLive(compose.state)
+  const remaining = useCountdown(slowExempt ? 0 : slowUntil)
   useLoaded(useServerLooks(server), ask)
-  const parts = on ? typingParts(names) : []
-  if (!parts.length) return null
+  const say = useNameLabels()
+  const title = typingTitle(
+    names.map(n => say(peer ? p2pName(n) : personCalled(n))),
+    say.hiding
+  )
+  const parts = typingParts(names)
   return (
     <Inset
-      ref={plays('typing')}
-      data-typing
+      data-composer-status=""
       row
       pad="lg"
       inset="sides"
-      gap="xs"
+      gap="sm"
       text="xs"
       ink="muted"
-      look={`h-4 leading-4 ${bg}`}
-      place="pointer-events-none absolute inset-x-0 bottom-full"
+      look="h-6 leading-4"
     >
-      <Dots />
-      <span aria-live="polite" className="min-w-0 truncate">
-        {parts.map((p, i) =>
-          p.name ? (
-            <Name key={i} of={personCalled(p.text)} look="font-semibold text-on-surface" />
-          ) : (
-            <span key={i}>{p.text}</span>
-          )
+      <Row as="span" gap="xs" place="min-w-0 flex-1" data-typing={parts.length ? '' : undefined}>
+        {parts.length > 0 && (
+          <span aria-hidden ref={plays('typing')}>
+            <Dots />
+          </span>
         )}
-      </span>
+        {pictures.length > 0 && !say.hiding && (
+          <span aria-hidden className="shrink-0">
+            <AvatarStack
+              people={pictures}
+              keyOf={person => person.username}
+              label={title}
+              limit={5}
+              picture={person =>
+                peer ? (
+                  <KeyAvatar person={person} size={16} />
+                ) : (
+                  <UserAvatar person={person} size={16} />
+                )
+              }
+            />
+          </span>
+        )}
+        <span aria-live="polite" aria-atomic="true" className="min-w-0 truncate">
+          {parts.map((p, i) =>
+            p.name ? (
+              <Name
+                key={i}
+                of={peer ? p2pName(p.text) : personCalled(p.text)}
+                look="font-semibold text-on-surface"
+              />
+            ) : (
+              <span key={i}>{p.text}</span>
+            )
+          )}
+        </span>
+      </Row>
+      <SlowNotice seconds={slowSeconds} exempt={slowExempt} left={remaining} />
     </Inset>
   )
 }

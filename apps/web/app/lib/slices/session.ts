@@ -1,3 +1,4 @@
+import { restoreSlowPosts } from '../hosted_slowmode'
 import { readyIdentities, runDeletion } from '../account_deletion'
 import { parsePlaceLink } from '../message_links'
 import { openPeerPlace } from '../p2p/place_link'
@@ -767,6 +768,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       ...(same
         ? {}
         : {
+            slowPosts: restoreSlowPosts(acct, fresh.username),
             layout: readLayout(fresh.username),
             emoji: readEmoji(fresh.username),
             callRoute: readCallRoute(fresh.username),
@@ -2029,6 +2031,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         persistGrants(readGrants(LS.guestGrants))
         set({
           guest: true,
+          slowPosts: restoreSlowPosts(acct, null),
           guestServers,
           guestNames: readJson<Record<string, string>>(LS.guestNames, {}),
         })
@@ -2282,7 +2285,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         stale: {},
         focus: {},
         outbox: {},
-        slowUntil: {},
+        slowPosts: {},
         reads: {},
         readsReady: false,
         unreadsCut: false,
@@ -2351,7 +2354,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         writeLocal(LS.guestServers, JSON.stringify(['rchat']))
         persistGrants({})
         persistGuestNames({})
-        set({ guest: true, guestServers: ['rchat'] })
+        set({ guest: true, slowPosts: restoreSlowPosts(acct, null), guestServers: ['rchat'] })
         loadGuestLayout()
         armIce(null, false)
         startWs()

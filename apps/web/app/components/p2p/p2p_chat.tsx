@@ -32,7 +32,7 @@ import { useFileDrop } from '../file_drop'
 import { useRowFlags } from '../row_flags'
 import { rowsAt } from '../../lib/place/use_rows'
 import { ThreadsWindow } from '../threads'
-import { TypingLine } from '../typing_indicator'
+import { ComposerStatus } from '../typing_indicator'
 import { useChatScroll, useFocusMessage } from '../viewport_height'
 import { groupPlaces, p2pCue } from '../../lib/message_groups'
 import { dayStarts } from '../../lib/date_dividers'
@@ -256,7 +256,7 @@ function IdentityChatBody(props: ChatBodyProps) {
           ))}
         </MessageList>
         <div className="relative shrink-0">
-          <TypingLine bg="bg-surface" />
+          <ComposerStatus />
           {!shut && (storageFull || props.peerFull) && (
             <GateNote data-p2p-full role="status">
               <CircleAlert size={16} className="shrink-0 text-error" aria-hidden />

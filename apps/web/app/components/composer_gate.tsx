@@ -127,7 +127,7 @@ function JoinBar({ name, compose }: { name: string; compose: Compose }) {
 
 // A guest's own field: plain text, sent as the guest.
 function GuestField({ compose, list }: { compose: Compose; list: ComposerList }) {
-  const { key, replying } = useLive(compose.state)
+  const { key, replying, slowUntil } = useLive(compose.state)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const clip = useStore(s => (s.forwardClip?.kind === 'link' ? s.forwardClip : undefined))
   useFocusAsks(compose, inputRef)
@@ -140,6 +140,7 @@ function GuestField({ compose, list }: { compose: Compose; list: ComposerList })
         inputRef={inputRef}
         linkClip={clip}
         label={list === 'thread' ? 'Reply in thread' : 'Message as a guest'}
+        slowUntil={slowUntil}
         reply={answered ?? undefined}
         cancelReply={compose.cancelReply}
         send={compose.sendAsGuest}
