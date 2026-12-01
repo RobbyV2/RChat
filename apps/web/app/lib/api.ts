@@ -94,15 +94,18 @@ export class ApiError extends Error {
 
 const WAITS = new Set([429, 503])
 
-async function failed(response: Response): Promise<never> {
-  const error = await bodyOf<{ error?: string } | null>(response).catch(() => ({
-    error: response.statusText,
-  }))
-  const message = error?.error || response.statusText || `HTTP ${response.status}`
+export function responseError(response: Response, data: unknown): ApiError {
+  const line = typeof data === 'object' && data !== null && 'error' in data ? data.error : null
+  const message = String(line || response.statusText || `HTTP ${response.status}`)
   const wait = WAITS.has(response.status)
-    ? retrySeconds(response.headers.get('Retry-After'), String(message))
+    ? retrySeconds(response.headers.get('Retry-After'), message)
     : null
-  throw new ApiError(message, response.status, error, wait)
+  return new ApiError(message, response.status, data, wait)
+}
+
+async function failed(response: Response): Promise<never> {
+  const data = await bodyOf<unknown>(response).catch(() => ({ error: response.statusText }))
+  throw responseError(response, data)
 }
 
 // How the client waits between attempts. Tests pass their own.

@@ -4,9 +4,16 @@ import { instanceName } from '../lib/names'
 import { Name } from './name'
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { ArrowLeft, Check, Copy, Plus, Send, TriangleAlert, X } from 'lucide-react'
 import { useAccount } from '../lib/client/react'
 import { useApiDoc, type ApiResponse } from '../lib/api_console'
+import { consoleMessagePlace, consoleMessageTarget } from '../lib/console_message'
+import { useCountdown } from '../lib/countdown'
+import { clock } from '../lib/slowmode'
+import { hostedSlowMode } from '../lib/hosted_slowmode'
+import { isHosted } from '../lib/place/place'
+import { usePlaceOnScreen } from '../lib/place/react'
 import {
   buildRequest,
   emptyValue,
@@ -375,6 +382,45 @@ function CurlButton({ op, values }: { op: Operation; values: Values }) {
   )
 }
 
+function MessageNotes({
+  target,
+  id,
+}: {
+  target: NonNullable<ReturnType<typeof consoleMessageTarget>>
+  id: FormValue | undefined
+}) {
+  const place = usePlaceOnScreen()
+  const [until, stored] = useStore(
+    useShallow(s => {
+      const to = consoleMessagePlace(s, target, id)
+      return [
+        to?.channel != null ? hostedSlowMode(s, `c${to.channel}`).slowUntil : 0,
+        to?.stored === true,
+      ] as const
+    })
+  )
+  const left = useCountdown(until)
+  return (
+    <>
+      {left > 0 && (
+        <p className="text-sm text-on-surface-variant" data-console-slow="">
+          Slow mode: {clock(left)} left. The server will refuse this.
+        </p>
+      )}
+      {stored && (
+        <p className="text-sm text-on-surface-variant" data-console-storage="">
+          This request sends message text to the site. The site encrypts it for storage.
+        </p>
+      )}
+      {place && !isHosted(place) && (
+        <p className="text-sm text-on-surface-variant">
+          The API sends to hosted conversations. Use “Send a message here” to send to your peers.
+        </p>
+      )}
+    </>
+  )
+}
+
 export function ApiConsole({
   op,
   initial,
@@ -398,6 +444,7 @@ export function ApiConsole({
   const [res, setRes] = useState<ApiResponse | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const blocked = op.multipart
+  const target = consoleMessageTarget(op)
   const groups: [string, typeof op.params][] = [
     ['Path', op.params.filter(p => p.in === 'path')],
     ['Query', op.params.filter(p => p.in === 'query')],
@@ -514,6 +561,7 @@ export function ApiConsole({
               Fix the highlighted fields first.
             </p>
           )}
+          {target && <MessageNotes target={target} id={values.params.id} />}
           {pending ? (
             <div
               role="alertdialog"

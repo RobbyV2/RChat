@@ -1,5 +1,8 @@
 import { create } from 'zustand'
-import { readStart } from './api'
+import { readStart, responseError } from './api'
+import { consolePostChannel } from './console_message'
+import { beginChannelPost } from './hosted_slowmode'
+import { jsonObject, jsonOr } from './schema'
 import { refusal, Refused } from './refusal'
 import { apiBaseOf, apiDescription, sendWritten } from './asks'
 import { Ended } from './slices/ctx'
@@ -135,6 +138,8 @@ export function createApiDoc(acct: AccountSession) {
     const mark = sessionMark()
     const path = requestPath(r)
     if (path === null) throw new Refused(refusal('Only API paths can be called'))
+    const channel = consolePostChannel(acct.store.getState(), r)
+    const post = channel === null ? null : beginChannelPost(acct, 'c' + channel, 'console')
     const started = acct.time.elapsed()
     const res = await acct.lifetime.live(
       sendWritten(acct, { method: r.method, path, body: r.body, headers: r.headers })
@@ -151,6 +156,9 @@ export function createApiDoc(acct: AccountSession) {
       cut = read.cut
       size = read.bytes.length
     }
+    if (post && res.ok) post.sent()
+    if (post && res.status === 429 && !cut)
+      post.failed(responseError(res, jsonOr(raw, jsonObject, null)))
     const shown = prettyBody(raw, type)
     return {
       status: res.status,
