@@ -25,10 +25,12 @@ install_archive() (
     curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
       --header 'Cache-Control: no-cache' --connect-timeout 20 --max-time 180 -o "$work/tools.tgz" "$@"
   }
-  if ! download "https://github.com/wasm-bindgen/$project/releases/download/$tag/$archive.tar.gz"; then
+  # Release redirects point to short-lived signed URLs. Request a fresh redirect for this install.
+  request_id="$(date +%s)-${work##*.}"
+  if ! download "https://github.com/wasm-bindgen/$project/releases/download/$tag/$archive.tar.gz?request=$request_id"; then
     echo "Could not download $archive. Trying its GitHub release asset." >&2
     download --header 'Accept: application/octet-stream' \
-      "https://api.github.com/repos/wasm-bindgen/$project/releases/assets/$asset"
+      "https://api.github.com/repos/wasm-bindgen/$project/releases/assets/$asset?request=$request_id"
   fi
   if command -v sha256sum >/dev/null 2>&1; then
     (cd "$work" && echo "$digest  tools.tgz" | sha256sum -c -)

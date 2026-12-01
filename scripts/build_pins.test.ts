@@ -96,12 +96,23 @@ while [ "$1" != -o ]; do shift; done
 printf damaged > "$2"`
       )
       expect(run().status).not.toBe(0)
-      expect(readFileSync(join(dir, 'requests'), 'utf8').trim().split('\n')).toEqual([
+      const requests = readFileSync(join(dir, 'requests'), 'utf8')
+        .trim()
+        .split('\n')
+        .map(url => new URL(url))
+      expect(requests.map(url => url.origin + url.pathname)).toEqual([
         `https://github.com/wasm-bindgen/wasm-pack/releases/download/v${pack}/wasm-pack-v${pack}-x86_64-unknown-linux-musl.tar.gz`,
         expect.stringMatching(
           /^https:\/\/api\.github\.com\/repos\/wasm-bindgen\/wasm-pack\/releases\/assets\/\d+$/
         ),
       ])
+      const firstRequest = requests[0].searchParams.get('request')
+      expect(firstRequest).toMatch(/^\d+-[A-Za-z0-9]+$/)
+      expect(requests[1].searchParams.get('request')).toBe(firstRequest)
+      expect(run().status).not.toBe(0)
+      const retried = new URL(readFileSync(join(dir, 'requests'), 'utf8').trim().split('\n')[2])
+      expect(retried.searchParams.get('request')).not.toBe(firstRequest)
+
       tool('curl', 'while [ "$1" != -o ]; do shift; done\nprintf damaged > "$2"')
       expect(run().status).not.toBe(0)
       expect(readFileSync(join(dir, 'installs'), 'utf8').trim().split('\n')).toEqual(installs)
