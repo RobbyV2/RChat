@@ -28,6 +28,7 @@ import {
   Forward,
   Hash,
   Image as ImageIcon,
+  Link as LinkIcon,
   Paperclip,
   Lock,
   MapPin,
@@ -361,8 +362,14 @@ export function ForwardBar({
             </Chip>
           )}
           {insert && (
-            <Button variant="text" onClick={() => void insertLink()}>
-              Insert link
+            <Button
+              variant="text"
+              label="Insert link"
+              title="Insert link"
+              onClick={() => void insertLink()}
+            >
+              <LinkIcon size={16} aria-hidden className="@sm:hidden" />
+              <span className="@max-sm:hidden">Insert link</span>
             </Button>
           )}
           {to && (
