@@ -36,7 +36,9 @@ describe('file card', () => {
     expect(classOf(html, /<span data-file-ext="" class="([^"]*)">\.zip<\/span>/)).toContain(
       'shrink-0'
     )
-    expect(classOf(html, /<span data-tip-text="" class="([^"]*)">Mandy Save<\/span>/)).toContain('truncate')
+    expect(classOf(html, /<span data-tip-text="" class="([^"]*)">Mandy Save<\/span>/)).toContain(
+      'truncate'
+    )
     expect(html).toContain('data-tooltip="Mandy Save.zip"')
     expect(html).toContain('844 KB')
     expect(html).toContain('lucide-file-archive')
