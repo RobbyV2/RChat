@@ -47,7 +47,17 @@ jobs:
       # The emoji dataset test reads node_modules.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
-      - run: cargo test --workspace --exclude rchat-desktop --exclude tauri-plugin-rchat-share
+      - name: Run Rust tests
+        shell: bash
+        run: |
+          # Test programs create many short-lived SQLite databases. Cargo keeps its build files on disk.
+          if [[ -w /dev/shm && $(df -Pk /dev/shm | awk 'NR == 2 {print $4}') -ge 1048576 ]] &&
+            test_tmp=$(mktemp -d /dev/shm/rchat-tests.XXXXXX); then
+            trap 'rm -rf -- "$test_tmp"' EXIT
+            export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="env TMPDIR=$test_tmp"
+            echo "Using $test_tmp for Rust test files"
+          fi
+          cargo test --workspace --exclude rchat-desktop --exclude tauri-plugin-rchat-share
 
   # The committed solver module, rebuilt with its pinned toolchain and compared byte for byte.
   pow-wasm:
