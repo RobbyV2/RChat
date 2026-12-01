@@ -5393,6 +5393,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rchat-content"
+version = "0.3.0"
+dependencies = [
+ "form_urlencoded",
+ "regex-syntax",
+ "serde",
+ "serde_json",
+ "url",
+ "utoipa",
+]
+
+[[package]]
 name = "rchat-desktop"
 version = "0.3.0"
 dependencies = [
@@ -5865,6 +5877,7 @@ dependencies = [
  "rand 0.10.3",
  "rand_chacha 0.10.0",
  "rchat-avatar",
+ "rchat-content",
  "rchat-notify",
  "rchat-perms",
  "rchat-place",
@@ -5912,6 +5925,7 @@ name = "rust-next-wasm"
 version = "0.3.0"
 dependencies = [
  "console_error_panic_hook",
+ "rchat-content",
  "rchat-notify",
  "rchat-perms",
  "rchat-place",
@@ -5921,6 +5935,7 @@ dependencies = [
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-test",
+ "web-sys",
 ]
 
 [[package]]

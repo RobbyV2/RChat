@@ -1,0 +1,443 @@
+{
+  "expiry": [
+    {
+      "cap_days": 0,
+      "choice": {
+        "mode": "default",
+        "seconds": null
+      },
+      "deadline": 87634,
+      "extended": false,
+      "lifetime": 86400,
+      "stored": null,
+      "ttl": null,
+      "uploaded_at": 1234
+    },
+    {
+      "cap_days": 3,
+      "choice": {
+        "mode": "default",
+        "seconds": null
+      },
+      "deadline": 87634,
+      "extended": false,
+      "lifetime": 86400,
+      "stored": null,
+      "ttl": null,
+      "uploaded_at": 1234
+    },
+    {
+      "cap_days": 0,
+      "choice": {
+        "mode": "never",
+        "seconds": null
+      },
+      "deadline": null,
+      "extended": true,
+      "lifetime": null,
+      "stored": 0,
+      "ttl": 0,
+      "uploaded_at": 1234
+    },
+    {
+      "cap_days": 2,
+      "choice": {
+        "mode": "never",
+        "seconds": null
+      },
+      "deadline": 174034,
+      "extended": true,
+      "lifetime": 172800,
+      "stored": 0,
+      "ttl": 172800,
+      "uploaded_at": 1234
+    },
+    {
+      "cap_days": 0,
+      "choice": {
+        "mode": "custom",
+        "seconds": 3600
+      },
+      "deadline": 4834,
+      "extended": false,
+      "lifetime": 3600,
+      "stored": 3600,
+      "ttl": 3600,
+      "uploaded_at": 1234
+    },
+    {
+      "cap_days": 3,
+      "choice": {
+        "mode": "custom",
+        "seconds": 86400
+      },
+      "deadline": 87634,
+      "extended": false,
+      "lifetime": 86400,
+      "stored": 86400,
+      "ttl": 86400,
+      "uploaded_at": 1234
+    },
+    {
+      "cap_days": 2,
+      "choice": {
+        "mode": "custom",
+        "seconds": 31536000
+      },
+      "deadline": 174034,
+      "extended": true,
+      "lifetime": 172800,
+      "stored": 31536000,
+      "ttl": 172800,
+      "uploaded_at": 1234
+    }
+  ],
+  "links": [
+    {
+      "hidden": [],
+      "shown": [],
+      "text": "plain"
+    },
+    {
+      "hidden": [],
+      "shown": ["https://a.example/road", "https://b.example/p?q=two+words"],
+      "text": "https://A.example/road, <https://b.example/p?q=two+words#fragment>"
+    },
+    {
+      "hidden": [],
+      "shown": ["https://site.example/a?id=3"],
+      "text": "https://u:p@site.example/a?Token=x&id=3&X-AmZ-Date=1#top"
+    },
+    {
+      "hidden": ["https://private.example/p"],
+      "shown": ["https://visible.example/top"],
+      "text": "||https://private.example/p|| https://visible.example/top"
+    },
+    {
+      "hidden": [],
+      "shown": ["https://same.example/"],
+      "text": "||https://same.example|| https://same.example"
+    },
+    {
+      "hidden": [],
+      "shown": ["https://site.example/keep"],
+      "text": "https://x.example/i/test/ http://y.example/invite/test/ https://site.example/keep"
+    },
+    {
+      "hidden": [],
+      "shown": ["https://a.test/", "https://b.test/", "https://c.test/"],
+      "text": "https://a.test https://a.test https://b.test https://c.test https://d.test"
+    },
+    {
+      "hidden": [],
+      "shown": ["https://xn--caf-dma.example/tea?room=entr%C3%A9e"],
+      "text": "https://café.example/tea?room=entrée"
+    },
+    {
+      "hidden": [],
+      "shown": ["https://ok.test/t"],
+      "text": "https://bad.example:invalid/a https://ok.test/t!"
+    }
+  ],
+  "mentions": [
+    {
+      "candidates": [],
+      "masked": "email sam@example.com",
+      "text": "email sam@example.com"
+    },
+    {
+      "candidates": ["robin", "róbin"],
+      "masked": "@Robin\n@Róbin\n@Robin",
+      "text": "@Robin\n@Róbin\n@Robin"
+    },
+    {
+      "candidates": ["zoë", "zoë.", "李雷"],
+      "masked": "At @Zoë.\n@李雷",
+      "text": "At @Zoë.\n@李雷"
+    },
+    {
+      "candidates": ["some", "some one", "some one and", "some.one"],
+      "masked": "@Some One and @some.one",
+      "text": "@Some One and @some.one"
+    },
+    {
+      "candidates": ["loud"],
+      "masked": "         and @loud",
+      "text": "`@quiet` and @loud"
+    },
+    {
+      "candidates": ["shown"],
+      "masked": "     \n       \n   \n@shown",
+      "text": "~~~rs\n@hidden\n~~~\n@shown"
+    },
+    {
+      "candidates": ["everyone", "here", "patrol"],
+      "masked": "@everyone\n@here\n@Patrol",
+      "text": "@everyone\n@here\n@Patrol"
+    },
+    {
+      "candidates": ["áb"],
+      "masked": "x́@No @áb",
+      "text": "x́@No @áb"
+    },
+    {
+      "candidates": ["'some", "'some'", "'some')"],
+      "masked": "p@badge\n(@'Some')",
+      "text": "p@badge\n(@'Some')"
+    }
+  ],
+  "polls": [
+    {
+      "ballots": [],
+      "options": [1, 2, 3],
+      "rounds": [
+        {
+          "counts": [
+            {
+              "count": 0,
+              "option_id": 1
+            },
+            {
+              "count": 0,
+              "option_id": 2
+            },
+            {
+              "count": 0,
+              "option_id": 3
+            }
+          ],
+          "eliminated": null,
+          "exhausted": 0
+        }
+      ],
+      "winner": null
+    },
+    {
+      "ballots": [[92, 41], [92, 7], [41]],
+      "options": [41, 7, 92],
+      "rounds": [
+        {
+          "counts": [
+            {
+              "count": 1,
+              "option_id": 41
+            },
+            {
+              "count": 0,
+              "option_id": 7
+            },
+            {
+              "count": 2,
+              "option_id": 92
+            }
+          ],
+          "eliminated": null,
+          "exhausted": 0
+        }
+      ],
+      "winner": 92
+    },
+    {
+      "ballots": [[3], [1], [2], [4]],
+      "options": [3, 1, 2, 4],
+      "rounds": [
+        {
+          "counts": [
+            {
+              "count": 1,
+              "option_id": 3
+            },
+            {
+              "count": 1,
+              "option_id": 1
+            },
+            {
+              "count": 1,
+              "option_id": 2
+            },
+            {
+              "count": 1,
+              "option_id": 4
+            }
+          ],
+          "eliminated": 4,
+          "exhausted": 0
+        },
+        {
+          "counts": [
+            {
+              "count": 1,
+              "option_id": 3
+            },
+            {
+              "count": 1,
+              "option_id": 1
+            },
+            {
+              "count": 1,
+              "option_id": 2
+            }
+          ],
+          "eliminated": 2,
+          "exhausted": 1
+        },
+        {
+          "counts": [
+            {
+              "count": 1,
+              "option_id": 3
+            },
+            {
+              "count": 1,
+              "option_id": 1
+            }
+          ],
+          "eliminated": 1,
+          "exhausted": 2
+        },
+        {
+          "counts": [
+            {
+              "count": 1,
+              "option_id": 3
+            }
+          ],
+          "eliminated": null,
+          "exhausted": 3
+        }
+      ],
+      "winner": 3
+    },
+    {
+      "ballots": [[9, 7], [9], [42], [42, 9], [7, 42]],
+      "options": [9, 42, 7],
+      "rounds": [
+        {
+          "counts": [
+            {
+              "count": 2,
+              "option_id": 9
+            },
+            {
+              "count": 2,
+              "option_id": 42
+            },
+            {
+              "count": 1,
+              "option_id": 7
+            }
+          ],
+          "eliminated": 7,
+          "exhausted": 0
+        },
+        {
+          "counts": [
+            {
+              "count": 2,
+              "option_id": 9
+            },
+            {
+              "count": 3,
+              "option_id": 42
+            }
+          ],
+          "eliminated": null,
+          "exhausted": 0
+        }
+      ],
+      "winner": 42
+    },
+    {
+      "ballots": [[1], [2], [3, 4], [4, 3], [4, 3], [1]],
+      "options": [1, 2, 3, 4],
+      "rounds": [
+        {
+          "counts": [
+            {
+              "count": 2,
+              "option_id": 1
+            },
+            {
+              "count": 1,
+              "option_id": 2
+            },
+            {
+              "count": 1,
+              "option_id": 3
+            },
+            {
+              "count": 2,
+              "option_id": 4
+            }
+          ],
+          "eliminated": 3,
+          "exhausted": 0
+        },
+        {
+          "counts": [
+            {
+              "count": 2,
+              "option_id": 1
+            },
+            {
+              "count": 1,
+              "option_id": 2
+            },
+            {
+              "count": 3,
+              "option_id": 4
+            }
+          ],
+          "eliminated": 2,
+          "exhausted": 0
+        },
+        {
+          "counts": [
+            {
+              "count": 2,
+              "option_id": 1
+            },
+            {
+              "count": 3,
+              "option_id": 4
+            }
+          ],
+          "eliminated": null,
+          "exhausted": 1
+        }
+      ],
+      "winner": 4
+    },
+    {
+      "ballots": [[8], [], [1], [2, 1]],
+      "options": [2, 1],
+      "rounds": [
+        {
+          "counts": [
+            {
+              "count": 1,
+              "option_id": 2
+            },
+            {
+              "count": 1,
+              "option_id": 1
+            }
+          ],
+          "eliminated": 1,
+          "exhausted": 2
+        },
+        {
+          "counts": [
+            {
+              "count": 1,
+              "option_id": 2
+            }
+          ],
+          "eliminated": null,
+          "exhausted": 3
+        }
+      ],
+      "winner": 2
+    }
+  ]
+}

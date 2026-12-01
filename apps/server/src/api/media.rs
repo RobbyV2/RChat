@@ -28,7 +28,7 @@ use rchat_settings::features::AssetUploads;
 pub(crate) mod s3_stub;
 pub(crate) mod sealed;
 
-pub(crate) const MEDIA_TTL_SECS: i64 = 86400;
+pub(crate) use rchat_content::expiry::MEDIA_TTL_SECS;
 /// Longest stored file name, in bytes.
 pub(crate) const FILENAME_MAX: usize = 255;
 /// Longest stored content type, in bytes.

@@ -20,13 +20,14 @@ const SECRET_PARAMS = new Set([
   'code',
 ])
 
-export const scrubUrl = (raw: string): string | null => {
+const cleanUrl = (raw: string, preview: boolean): string | null => {
   let url: URL
   try {
     url = new URL(raw)
   } catch {
     return null
   }
+  if (preview && /^\/(?:invite|i)\/[^/]+\/?$/.test(url.pathname)) return null
   url.username = ''
   url.password = ''
   url.hash = ''
@@ -37,6 +38,8 @@ export const scrubUrl = (raw: string): string | null => {
   url.search = kept.length ? new URLSearchParams(kept).toString() : ''
   return url.toString()
 }
+
+export const scrubUrl = (raw: string): string | null => cleanUrl(raw, false)
 
 const TRAIL = /[.,;:!?)\]"']+$/
 const WORD = /[^\s<>]+/g
@@ -63,6 +66,9 @@ export const postedLinks = (content: string) => postedLinkSpots(content).map(p =
 export const postedUrl = (content: string, embedUrl: string) =>
   postedLinks(content).find(link => scrubUrl(link) === embedUrl) ?? embedUrl
 
+// The viewer presents invite links locally, using its own access.
+const previewUrl = (raw: string) => cleanUrl(raw, true)
+
 const unique = (urls: (string | null)[]) =>
   urls.filter((u, i): u is string => u !== null && urls.indexOf(u) === i)
 
@@ -71,7 +77,7 @@ export const previewUrls = (content: string, max = 3) =>
   unique(
     postedLinkSpots(content)
       .filter(p => !p.spoiler)
-      .map(p => scrubUrl(p.url))
+      .map(p => previewUrl(p.url))
   ).slice(0, max)
 
 // Scrubbed links that only appear inside spoilers: they get a "Spoiler" card instead of a
@@ -79,7 +85,7 @@ export const previewUrls = (content: string, max = 3) =>
 export const spoileredUrls = (content: string) => {
   const parts = spoilerParts(content)
   const links = (spoiler: boolean) =>
-    parts.filter(p => p.spoiler === spoiler).flatMap(p => postedLinks(p.text).map(scrubUrl))
+    parts.filter(p => p.spoiler === spoiler).flatMap(p => postedLinks(p.text).map(previewUrl))
   const shown = new Set(links(false))
   return unique(links(true)).filter(u => !shown.has(u))
 }

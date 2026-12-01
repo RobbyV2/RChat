@@ -25,7 +25,7 @@ use rchat_settings::features::{AssetPreviews, Gifs};
 
 const MAX_BODY: usize = 1024 * 1024;
 const CACHE_TTL: i64 = 86400;
-const MAX_URLS: usize = 3;
+use rchat_content::links;
 
 pub(crate) fn ip_ok(ip: IpAddr) -> bool {
     !crate::net_guard::blocked(ip)
@@ -189,40 +189,7 @@ impl Meta {
     }
 }
 
-/// A CSS color as `#rrggbb` (lowercase): `#rgb`, `#rrggbb` or `rgb(r, g, b)` with whole numbers
-/// from 0 to 255. Anything else (names, alpha, percentages) is no color.
-pub(crate) fn parse_color(raw: &str) -> Option<String> {
-    let t = raw.trim().to_ascii_lowercase();
-    if let Some(hex) = t.strip_prefix('#') {
-        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        return match hex.len() {
-            3 => Some(hex.chars().flat_map(|c| [c, c]).collect::<String>()),
-            6 => Some(hex.to_string()),
-            _ => None,
-        }
-        .map(|h| format!("#{h}"));
-    }
-    let inner = t.strip_prefix("rgb(")?.strip_suffix(')')?;
-    let parts: Vec<&str> = match inner.contains(',') {
-        true => inner.split(',').map(str::trim).collect(),
-        false => inner.split_ascii_whitespace().collect(),
-    };
-    let [r, g, b] = parts.as_slice() else {
-        return None;
-    };
-    let channel = |p: &str| match p.bytes().all(|b| b.is_ascii_digit()) && p.len() <= 3 {
-        true => p.parse::<u8>().ok(),
-        false => None,
-    };
-    Some(format!(
-        "#{:02x}{:02x}{:02x}",
-        channel(r)?,
-        channel(g)?,
-        channel(b)?
-    ))
-}
+pub(crate) use rchat_content::links::parse_color;
 
 fn parse_meta(html: &str, base: &Url) -> Meta {
     let mut meta = Meta::default();
@@ -311,33 +278,6 @@ fn parse_meta(html: &str, base: &Url) -> Meta {
     meta
 }
 
-const SECRET_PARAMS: &[&str] = &[
-    "password",
-    "passwd",
-    "pass",
-    "pwd",
-    "token",
-    "access_token",
-    "refresh_token",
-    "id_token",
-    "auth",
-    "secret",
-    "api_key",
-    "apikey",
-    "key",
-    "sig",
-    "signature",
-    "code",
-];
-
-fn is_invite(url: &Url) -> bool {
-    let mut parts = url.path().split('/').skip(1);
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some("invite" | "i"), Some(name), None | Some(""), None) if !name.is_empty()
-    )
-}
-
 /// Whether `url` is on one of this instance's own addresses (`PUBLIC_URL`, `ALLOWED_HOSTS`,
 /// `PUBLIC_API_URL`, `PUBLIC_WS_URL`): the server never fetches its own pages for a preview; the
 /// viewer's client builds those with its own access.
@@ -354,128 +294,16 @@ fn own_origin(instance: &Instance, url: &str) -> bool {
     })
 }
 
-/// Whether the link's path looks like a credential: a long opaque token segment, or a
-/// one-time action (password reset, sign-in, verify, unsubscribe) or a webhook URL. Fetching it
-/// could use it up, so it gets no preview.
-fn secret_path(url: &str) -> bool {
-    let Ok(url) = Url::parse(url) else {
-        return true;
-    };
-    let path = url.path().to_ascii_lowercase();
-    let opaque = |run: &str| {
-        run.len() >= 16
-            && run.bytes().filter(u8::is_ascii_digit).count() >= 2
-            && run.bytes().filter(u8::is_ascii_alphabetic).count() >= 2
-    };
-    let token = |seg: &str| {
-        seg.len() >= 32
-            && seg
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            && seg.split(['-', '_']).any(opaque)
-    };
-    url.path().split('/').any(token)
-        || [
-            "/webhooks/",
-            "/webhook/",
-            "/hooks/",
-            "/reset",
-            "/verify",
-            "/magic",
-            "/unsubscribe",
-            "/login/",
-            "/confirm",
-            "/activate",
-        ]
-        .iter()
-        .any(|p| path.contains(p))
+fn secret_path(raw: &str) -> bool {
+    Url::parse(raw).map_or(true, |url| links::sensitive_path(url.path()))
 }
 
-fn scrub(mut url: Url) -> Url {
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
-    url.set_fragment(None);
-    let kept: Vec<(String, String)> = url
-        .query_pairs()
-        .filter(|(k, _)| {
-            let k = k.to_ascii_lowercase();
-            !SECRET_PARAMS.contains(&k.as_str()) && !k.starts_with("x-amz-")
-        })
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    match kept.is_empty() {
-        true => url.set_query(None),
-        false => {
-            url.query_pairs_mut().clear().extend_pairs(kept);
-        }
-    }
-    url
-}
-
-/// Every link of `content` in text order, scrubbed, with whether it is inside or touching a
-/// `||spoiler||` (`crate::spoilers`, read like the client). A spoilered word is read both whole
-/// and split at its markers, so `||https://x.example||` yields `https://x.example/`.
-fn scan_urls(content: &str) -> Vec<(String, bool)> {
-    let spoilers = crate::spoilers::spans(content, false);
-    let mut out = Vec::new();
-    let mut words: Vec<(usize, &str)> = Vec::new();
-    let mut from = 0;
-    for (i, c) in content.char_indices() {
-        if c.is_whitespace() || c == '<' || c == '>' {
-            words.push((from, &content[from..i]));
-            from = i + c.len_utf8();
-        }
-    }
-    words.push((from, &content[from..]));
-    for (at, word) in words {
-        let spoilered = crate::spoilers::overlaps(&spoilers, at, at + word.len());
-        let pieces = match spoilered {
-            true => std::iter::once(word).chain(word.split("||")).collect(),
-            false => vec![word],
-        };
-        for piece in pieces {
-            let trimmed =
-                piece.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '"', '\'']);
-            if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-                continue;
-            }
-            match Url::parse(trimmed) {
-                Ok(url) if url.host().is_some() && !is_invite(&url) => {
-                    out.push((scrub(url).to_string(), spoilered))
-                }
-                _ => continue,
-            }
-        }
-    }
-    out
-}
-
-/// The links of `content` that get previews, scrubbed, at most `MAX_URLS`. Links inside or
-/// touching a `||spoiler||` are never fetched.
 pub(crate) fn extract_urls(content: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for (url, spoilered) in scan_urls(content) {
-        if !spoilered && !out.contains(&url) {
-            out.push(url);
-            if out.len() == MAX_URLS {
-                break;
-            }
-        }
-    }
-    out
+    links::preview_links(content, links::MAX_URLS, links::normalize).shown
 }
 
-/// The scrubbed links of `content` that appear only inside spoilers: their previews must never
-/// be shown, whatever stored them. Links also written in the open are left out.
 pub(crate) fn spoilered_urls(content: &str) -> Vec<String> {
-    let scanned = scan_urls(content);
-    let mut out: Vec<String> = Vec::new();
-    for (url, spoilered) in &scanned {
-        if *spoilered && !out.contains(url) && !scanned.iter().any(|(u, s)| !s && u == url) {
-            out.push(url.clone());
-        }
-    }
-    out
+    links::preview_links(content, links::MAX_URLS, links::normalize).hidden
 }
 
 /// Link preview jobs waiting (`EMBED_QUEUE`) and pages fetched at once (`EMBED_FETCHES`) by

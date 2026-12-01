@@ -1,0 +1,10 @@
+//! Rules for content in rooms and direct messages.
+pub mod expiry;
+pub mod hooks;
+pub mod links;
+pub mod mentions;
+pub mod polls;
+pub mod spoilers;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;

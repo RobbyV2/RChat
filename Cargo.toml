@@ -9,6 +9,7 @@ members = [
   "crates/app-sheet",
   "crates/automation",
   "crates/avatar",
+  "crates/content",
   "crates/fed",
   "crates/identity",
   "crates/notify",

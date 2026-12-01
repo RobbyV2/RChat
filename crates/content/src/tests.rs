@@ -1,0 +1,103 @@
+use super::{expiry, hooks, links, mentions, polls};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Cases {
+    polls: Vec<Poll>,
+    mentions: Vec<Mention>,
+    links: Vec<Link>,
+    expiry: Vec<Expiry>,
+}
+
+#[derive(Deserialize)]
+struct Poll {
+    options: Vec<i64>,
+    ballots: Vec<Vec<i64>>,
+    rounds: Vec<polls::RunoffRound>,
+    winner: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct Mention {
+    text: String,
+    masked: String,
+    candidates: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Link {
+    text: String,
+    shown: Vec<String>,
+    hidden: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Expiry {
+    stored: Option<i64>,
+    cap_days: i64,
+    uploaded_at: i64,
+    choice: expiry::UploadExpiry,
+    ttl: Option<i64>,
+    lifetime: Option<i64>,
+    deadline: Option<i64>,
+    extended: bool,
+}
+
+fn cases() -> Cases {
+    serde_json::from_str(include_str!("../../../assets/content_cases.json")).expect("content cases")
+}
+
+#[test]
+fn ranked_choices_match_the_hosted_rounds() {
+    for poll in cases().polls {
+        let result = polls::instant_runoff(&poll.options, &poll.ballots);
+        assert_eq!(result, (poll.rounds, poll.winner));
+    }
+}
+
+#[test]
+fn mentions_match_hosted_word_and_code_boundaries() {
+    for case in cases().mentions {
+        assert_eq!(
+            mentions::mask_code(&case.text),
+            case.masked,
+            "{}",
+            case.text
+        );
+        assert_eq!(
+            mentions::candidates(&case.text),
+            case.candidates,
+            "{}",
+            case.text
+        );
+    }
+}
+
+#[test]
+fn previews_match_hosted_urls_and_spoilers() {
+    for case in cases().links {
+        let urls = links::preview_links(&case.text, links::MAX_URLS, links::normalize);
+        assert_eq!(urls.shown, case.shown, "{}", case.text);
+        assert_eq!(urls.hidden, case.hidden, "{}", case.text);
+    }
+}
+
+#[test]
+fn file_deadlines_match_the_hosted_policy() {
+    for case in cases().expiry {
+        let choice = expiry::UploadExpiry::from_stored(case.stored);
+        assert_eq!(choice, case.choice);
+        assert_eq!(choice.stored(), case.stored);
+        assert_eq!(choice.ttl(case.cap_days), case.ttl);
+        assert_eq!(choice.lifetime(case.cap_days), case.lifetime);
+        assert_eq!(expiry::deadline(case.uploaded_at, case.ttl), case.deadline);
+        assert_eq!(expiry::extends(case.ttl), case.extended);
+    }
+}
+
+#[test]
+fn webhook_keys_distinguish_users_from_hooks() {
+    assert_eq!(hooks::hook_of(&hooks::author_key(123)), Some(123));
+    assert_eq!(hooks::hook_of("123"), None);
+    assert_eq!(hooks::hook_of("@webhook:apple"), None);
+}

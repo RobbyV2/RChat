@@ -99,33 +99,11 @@ const EXECUTE_FORM_MAX: usize = EXECUTE_JSON_MAX + 64 * 1024;
 pub const USER_AGENT: &str = "rchat-webhooks/1.0";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const AUTHOR_PREFIX: &str = "@webhook:";
 const UNKNOWN: &str = "Unknown webhook";
 const UNKNOWN_MESSAGE: &str = "Unknown message";
 const MANAGE_BITS: i64 = Perm::ManageWebhooks as i64 | Perm::ManageChannels as i64;
 
-/// The events an outgoing webhook can subscribe to.
-pub const EVENTS: [&str; 8] = [
-    "message.created",
-    "message.updated",
-    "message.deleted",
-    "member.joined",
-    "member.left",
-    "reaction.added",
-    "reaction.removed",
-    "poll.ended",
-];
-
-/// The message author key of an incoming webhook. It starts with `@`, which usernames cannot
-/// contain, so it never names an account.
-pub fn author_key(id: i64) -> String {
-    format!("{AUTHOR_PREFIX}{id}")
-}
-
-/// The webhook id of an author key.
-pub fn hook_of(author: &str) -> Option<i64> {
-    author.strip_prefix(AUTHOR_PREFIX)?.parse().ok()
-}
+pub use rchat_content::hooks::{EVENTS, author_key, hook_of};
 
 fn avatar_parts(avatar: Option<&str>) -> (AvatarKind, Option<String>) {
     match avatar {

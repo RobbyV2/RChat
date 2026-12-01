@@ -2423,7 +2423,7 @@ pub(crate) fn header_grants(headers: &HeaderMap) -> Vec<String> {
     parse_grants(headers.get("x-guest-grant").and_then(|v| v.to_str().ok()))
 }
 
-pub const NAME_MAX: usize = 100;
+pub use rchat_content::mentions::NAME_MAX;
 pub const SLOWMODE_MAX: i64 = 21600;
 pub const TOPIC_MAX: usize = 1024;
 
