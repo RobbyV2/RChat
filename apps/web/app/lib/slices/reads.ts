@@ -1,3 +1,4 @@
+import { allowsAlert } from '../notify'
 import type { AccountSession } from '../client/session'
 // Reads and pings: the read marks and their queue, ping badges, group pings and the unread list.
 
@@ -268,7 +269,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       },
       target ? scopeRule(s, target) : undefined
     )
-    if (!alert.toast) return true
+    if (!alert.toast || !allowsAlert(s.notifyPrefs, 'mentions', acct.time.now())) return true
     const host = s.servers[server]
     const roles = host?.roles ?? []
     const role =
@@ -427,20 +428,23 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
       if (!me || me.username !== ev.username) return
       const { ping } = ev
       if (ping.scope === FRIENDS_SCOPE) {
-        friendsHub.onPing(ping, (go, action, actor) =>
-          alertUser({
-            key: FRIENDS_SCOPE,
-            actor,
-            action,
-            body: '',
-            server: null,
-            channel: null,
-            dm: false,
-            message: false,
-            name: actor.display_name,
-            generic: 'New notification',
-            go,
-          })
+        friendsHub.onPing(
+          ping,
+          (go, action, actor) =>
+            allowsAlert(get().notifyPrefs, 'friend_requests', acct.time.now()) &&
+            alertUser({
+              key: FRIENDS_SCOPE,
+              actor,
+              action,
+              body: '',
+              server: null,
+              channel: null,
+              dm: false,
+              message: false,
+              name: actor.display_name,
+              generic: 'New notification',
+              go,
+            })
         )
         return
       }
@@ -463,7 +467,11 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
         const lastRead = key[0] === 't' ? 0 : (get().reads[key]?.lastRead ?? 0)
         if (get().token) sendMark(key, lastRead, ping.id)
       }
-      if (!alert.toast) return
+      if (
+        !alert.toast ||
+        !allowsAlert(s.notifyPrefs, ping.kind === 'reply' ? 'replies' : 'mentions', acct.time.now())
+      )
+        return
       const host = ping.server !== null ? s.servers[ping.server] : undefined
       const channel = host?.channels.find(c => `c${c.id}` === ping.scope)?.name ?? null
       const actor = shownActor(get, ping.scope[0] === 'd' ? null : ping.server, ping.actor)

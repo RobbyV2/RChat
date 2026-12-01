@@ -301,6 +301,9 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         .with_limits(Arc::new(config.limits.clone()))
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?))
         .with_crypt(ring);
+    if let Some(key) = &config.push_vapid_key {
+        state.push = Arc::new(crate::api::push::Runtime::with_key(key.clone())?);
+    }
     if let Some(path) = &config.session_geoip_file {
         state.session_locations = Some(Arc::new(
             maxminddb::Reader::open_readfile(path)
@@ -352,6 +355,9 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
     crate::api::embeds::configure(&config.limits);
     crate::api::gifs::configure(config.gifs.clone());
     held.hold(crate::api::webhooks::spawn(&state, roles.jobs));
+    if roles.jobs {
+        held.spawn(crate::api::push::work(state.clone()));
+    }
     held.hold(crate::ws::spawn_aftermath(&state));
     held.hold([crate::api::Settings::follow(&state)]);
     if let Some(bus) = &state.bus {

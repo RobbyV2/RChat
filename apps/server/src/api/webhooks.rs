@@ -1431,6 +1431,7 @@ async fn post(
         &users,
     )
     .await;
+    super::push::message(state, &message).await;
     Ok(message)
 }
 

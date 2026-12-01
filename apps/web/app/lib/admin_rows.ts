@@ -42,6 +42,7 @@ export type AdminRow =
       // Shown under the choices.
       note?: string
     })
+  | (Base & { kind: 'text'; min: number; max: number; lines: boolean; placeholder?: string })
   | (Base & { kind: 'number'; min: number; max: number; unit: string })
   | (Base & { kind: 'targets' })
   // A list of usernames and server:role entries.

@@ -783,6 +783,13 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_MESSAGE_SEARCH, "Messages and files")
     };
+    Push PUSH = FeatureSwitch {
+        label: "Push notifications",
+        subject: Subject::Many("Push notifications"),
+        line: "Lets people enable notifications on their devices.",
+        off_line: Some("Your site turned push notifications off."),
+        ..site(&st::FEATURE_PUSH, "Messages and files")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

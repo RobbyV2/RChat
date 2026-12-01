@@ -246,6 +246,17 @@ settings! {
     PREVIEW_CACHE_MIB: Number<i64> = number(128, 1, 1_048_576);
     PREVIEW_CACHE_ROWS: Number<i64> = number(20_000, 1, 10_000_000);
     PREVIEW_CACHE_DAYS: Number<i64> = number(7, 1, 3650);
+    FEATURE_PUSH: Switch = switch(true).live("push");
+    PUSH_ALLOW_PREVIEWS: Switch = switch(true).live("push_allow_previews").private();
+    PUSH_SERVICES: Text = text(0, 2000, false, "").live("push_services").private();
+    PUSH_VAPID_KEY: Secret = secret();
+    PUSH_VAPID_SUBJECT: Text = text(0, 256, false, "").live("push_vapid_subject").private();
+    PUSH_ALERT_TTL: Number<i64> = number(86400, 0, 604800).live("push_alert_ttl").private();
+    PUSH_DELIVERY_POLICIES: Text = text(0, 2000, false, "").live("push_delivery_policies").private();
+    PUSH_RING_TTL: Number<i64> = number(0, 0, 300).live("push_ring_ttl").private();
+    PUSH_PAYLOAD_BYTES: Number<usize> = number(2816, 256, 4096).live("push_payload_bytes").private();
+    PUSH_PER_ACCOUNT_MINUTE: Number<u32> = number(30, 1, 1000).live("push_per_account_minute").private();
+    PUSH_DEVICES_PER_ACCOUNT: Number<i64> = number(16, 1, 128).live("push_devices_per_account").private();
     OUTGOING_WEBHOOKS: Switch = switch(false).live("outgoing_webhooks");
     FEATURE_INCOMING_WEBHOOKS: Switch = switch(true).live("incoming_webhooks");
     WEBHOOK_HOOK_BURST: Number<u32> = number(5, 1, 10_000);

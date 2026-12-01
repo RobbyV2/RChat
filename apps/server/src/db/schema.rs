@@ -10,6 +10,14 @@ CREATE TABLE IF NOT EXISTS users(
   avatar_kind TEXT NOT NULL CHECK(avatar_kind IN ('identicon','color')), avatar_color TEXT, avatar_image TEXT, banner_color TEXT, bio TEXT,
   is_site_admin INTEGER NOT NULL DEFAULT 0, appear_offline INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, presence_seq INTEGER NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at INTEGER, suspended_at INTEGER, username_key TEXT, username_key_alt TEXT, bio_sealed BLOB);
 CREATE TABLE IF NOT EXISTS tokens(token TEXT PRIMARY KEY, username TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0, sso_provider TEXT, sso_sid TEXT, session_id TEXT, client_label TEXT, sign_in_method TEXT, first_address TEXT, first_network TEXT, last_address TEXT, last_network TEXT, address_at INTEGER, notice_id TEXT, notice_client TEXT, notice_at INTEGER);
+CREATE TABLE IF NOT EXISTS push_subscriptions(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE, session_key TEXT NOT NULL REFERENCES tokens(token) ON DELETE CASCADE, device TEXT NOT NULL, endpoint_hash TEXT NOT NULL, service TEXT NOT NULL, attachment BLOB NOT NULL, label TEXT NOT NULL, previews INTEGER NOT NULL DEFAULT 0, sound INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_ok INTEGER, expires_at INTEGER, UNIQUE(username, device), UNIQUE(username, endpoint_hash));
+CREATE TABLE IF NOT EXISTS push_pace(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, minute INTEGER NOT NULL, used INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS push_rules(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, revision INTEGER NOT NULL, document TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, subscription INTEGER NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE, event_key TEXT NOT NULL, kind TEXT NOT NULL, reference TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, available_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, UNIQUE(subscription, event_key));
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_session ON push_subscriptions(session_key);
+CREATE INDEX IF NOT EXISTS idx_push_jobs_due ON push_jobs(available_at, id);
+CREATE INDEX IF NOT EXISTS idx_push_jobs_expiry ON push_jobs(expires_at);
+CREATE INDEX IF NOT EXISTS idx_push_subscription_expiry ON push_subscriptions(expires_at) WHERE expires_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS login_attempts(username TEXT PRIMARY KEY, day TEXT NOT NULL, count INTEGER NOT NULL, last_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS change_attempts(session TEXT PRIMARY KEY, day TEXT NOT NULL, failures INTEGER NOT NULL, last_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS recovery_challenges(nonce TEXT PRIMARY KEY, username TEXT NOT NULL, expires_at INTEGER NOT NULL);
@@ -208,6 +216,14 @@ CREATE TABLE IF NOT EXISTS users(
   avatar_kind TEXT NOT NULL CHECK(avatar_kind IN ('identicon','color')), avatar_color TEXT, avatar_image TEXT, banner_color TEXT, bio TEXT,
   is_site_admin BIGINT NOT NULL DEFAULT 0, appear_offline BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, presence_seq BIGINT NOT NULL DEFAULT 0, recovery_pub TEXT, recovery_set_at BIGINT, suspended_at BIGINT, username_key TEXT, username_key_alt TEXT, bio_sealed BYTEA);
 CREATE TABLE IF NOT EXISTS tokens(token TEXT PRIMARY KEY, username TEXT NOT NULL, created_at BIGINT NOT NULL, last_used_at BIGINT NOT NULL DEFAULT 0, sso_provider TEXT, sso_sid TEXT, session_id TEXT, client_label TEXT, sign_in_method TEXT, first_address TEXT, first_network TEXT, last_address TEXT, last_network TEXT, address_at BIGINT, notice_id TEXT, notice_client TEXT, notice_at BIGINT);
+CREATE TABLE IF NOT EXISTS push_subscriptions(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE, session_key TEXT NOT NULL REFERENCES tokens(token) ON DELETE CASCADE, device TEXT NOT NULL, endpoint_hash TEXT NOT NULL, service TEXT NOT NULL, attachment BYTEA NOT NULL, label TEXT NOT NULL, previews BIGINT NOT NULL DEFAULT 0, sound BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL, last_ok BIGINT, expires_at BIGINT, UNIQUE(username, device), UNIQUE(username, endpoint_hash));
+CREATE TABLE IF NOT EXISTS push_pace(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, minute BIGINT NOT NULL, used BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_rules(username TEXT PRIMARY KEY REFERENCES users(username) ON DELETE CASCADE, revision BIGINT NOT NULL, document TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_jobs(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, subscription BIGINT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE, event_key TEXT NOT NULL, kind TEXT NOT NULL, reference TEXT NOT NULL, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, available_at BIGINT NOT NULL, attempts BIGINT NOT NULL DEFAULT 0, UNIQUE(subscription, event_key));
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_session ON push_subscriptions(session_key);
+CREATE INDEX IF NOT EXISTS idx_push_jobs_due ON push_jobs(available_at, id);
+CREATE INDEX IF NOT EXISTS idx_push_jobs_expiry ON push_jobs(expires_at);
+CREATE INDEX IF NOT EXISTS idx_push_subscription_expiry ON push_subscriptions(expires_at) WHERE expires_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS login_attempts(username TEXT PRIMARY KEY, day TEXT NOT NULL, count BIGINT NOT NULL, last_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS change_attempts(session TEXT PRIMARY KEY, day TEXT NOT NULL, failures BIGINT NOT NULL, last_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS recovery_challenges(nonce TEXT PRIMARY KEY, username TEXT NOT NULL, expires_at BIGINT NOT NULL);

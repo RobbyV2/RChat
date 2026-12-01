@@ -1,3 +1,4 @@
+import { allowsAlert } from '../../notify'
 import { roomSwitches } from '../../place/features'
 import type { ShownPerson } from '../../people'
 import { followsThread, messageAlert, pingToast, resolve as resolveNotify } from '../../notify'
@@ -677,7 +678,11 @@ export function createServersPart(
           true
         )
       : undefined
-    if (!(a.ping ? pingToast(rule) : messageAlert(rule, false, follows))) return
+    if (
+      !(a.ping ? pingToast(rule) : messageAlert(rule, false, follows)) ||
+      !allowsAlert(prefs, a.ping === 'reply' ? 'replies' : a.ping ? 'mentions' : null, time().now())
+    )
+      return
     const v = st.servers[a.room]
     const c = a.rec.wire.c as { body?: string; key?: string } | null
     p2pHost.alert({

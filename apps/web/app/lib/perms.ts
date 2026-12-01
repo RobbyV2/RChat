@@ -168,6 +168,7 @@ export interface PermsModule {
     now: number
   ): number
   notify_allows_group(kind: string, suppressEveryone: boolean, suppressRoles: boolean): boolean
+  notify_quiet_minute(start: number, end: number, minute: number): boolean
   notify_mute_active(end: number, now: number): boolean
   notify_ping_badge(level: number): boolean
   notify_alert(

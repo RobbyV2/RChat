@@ -100,3 +100,8 @@ pub fn notify_alert(
         thread,
     )
 }
+
+#[wasm_bindgen]
+pub fn notify_quiet_minute(start: u16, end: u16, minute: u16) -> bool {
+    rchat_notify::quiet_minute(start, end, minute)
+}

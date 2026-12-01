@@ -15,7 +15,16 @@ pub const PEPPER: &str = "password_pepper";
 pub const RELAY_SECRET: &str = "relay_secret";
 pub const P2P_SECRET: &str = "p2p_secret";
 /// The `settings` rows that hold a secret. Each is stored sealed under `<key>.sealed`.
-pub const SETTINGS: [&str; 4] = [SIGNING_KEY, PEPPER, RELAY_SECRET, P2P_SECRET];
+pub const SETTINGS: [&str; 6] = [
+    SIGNING_KEY,
+    PEPPER,
+    RELAY_SECRET,
+    P2P_SECRET,
+    PUSH_VAPID,
+    PUSH_DEVICES,
+];
+pub const PUSH_VAPID: &str = "push_vapid_key";
+pub const PUSH_DEVICES: &str = "push_devices_key";
 const SETTINGS_TABLE: &str = "settings";
 const SETTINGS_COLUMN: &str = "value";
 /// The table and column of the outgoing webhook secrets, sealed into `secret_sealed`.
@@ -59,11 +68,12 @@ pub struct Supplied {
     pub signing_key: bool,
 }
 
-fn fresh(key: &str) -> String {
-    match key {
+fn fresh(key: &str) -> anyhow::Result<String> {
+    Ok(match key {
+        PUSH_VAPID => crate::api::push::new_vapid_key()?,
         SIGNING_KEY => crate::identity::new_seed(),
         _ => crate::api::auth::new_token(),
-    }
+    })
 }
 
 fn opened(
@@ -423,12 +433,14 @@ pub async fn settle(
 ) -> anyhow::Result<()> {
     let Some(ring) = ring else {
         for key in SETTINGS {
-            if stored(conn, &sealed_name(key)).await?.is_none() {
+            if stored(conn, &sealed_name(key)).await?.is_none()
+                && stored(conn, key).await?.is_none()
+            {
                 sqlx::query(
                     "INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO NOTHING",
                 )
                 .bind(key)
-                .bind(fresh(key))
+                .bind(fresh(key)?)
                 .execute(&mut *conn)
                 .await?;
             }
@@ -474,7 +486,7 @@ pub async fn settle(
                         tracing::error!(
                             "the stored {key} is encrypted and cannot be opened: {e}. Made a new one"
                         );
-                        store_sealed(conn, key, dek, &fresh(key)).await?;
+                        store_sealed(conn, key, dek, &fresh(key)?).await?;
                         reset.push(key.to_owned());
                     }
                     (true, None) | (false, _) => anyhow::bail!(
@@ -484,8 +496,8 @@ pub async fn settle(
             },
             (None, _, Some(plain), Some(dek)) => store_sealed(conn, key, dek, &plain).await?,
             (None, _, Some(_), None) => {}
-            (None, _, None, Some(dek)) => store_sealed(conn, key, dek, &fresh(key)).await?,
-            (None, _, None, None) => store(conn, key, &fresh(key)).await?,
+            (None, _, None, Some(dek)) => store_sealed(conn, key, dek, &fresh(key)?).await?,
+            (None, _, None, None) => store(conn, key, &fresh(key)?).await?,
         }
     }
     if !reset.is_empty() {

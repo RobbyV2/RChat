@@ -1,3 +1,4 @@
+import { allowsAlert } from '../notify'
 import { FORWARD_FILES_UNSUPPORTED, FORWARD_NO_TEXT } from '../forward'
 import { client } from '../client/client'
 import { altError, altText, altToSend, describable } from '../alt_text'
@@ -2831,7 +2832,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         rootId !== null
           ? followsThread(get().notifyPrefs, threadKey(rootId), m.dm_id !== null)
           : undefined
-      if (!messageAlert(scopeRule(get(), target), watched, follows)) return
+      if (
+        !messageAlert(scopeRule(get(), target), watched, follows) ||
+        !allowsAlert(get().notifyPrefs, m.dm_id !== null ? 'dms' : null, acct.time.now())
+      )
+        return
       const { dm_id, channel_id } = ev
       const host = ev.server !== null ? get().servers[ev.server] : undefined
       const channel =

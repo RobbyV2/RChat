@@ -49,6 +49,8 @@ rchat-place = { path = "../../crates/place", features = ["schema"] }
 rchat-settings = { path = "../../crates/settings" }
 sha2 = "0.11.1"
 subtle = "2"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
 time = { version = "0.3", features = ["formatting"] }
 hmac = "0.13"
 hex = "0.4.3"

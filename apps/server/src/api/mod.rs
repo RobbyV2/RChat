@@ -54,6 +54,7 @@ pub mod policy;
 pub mod polls;
 pub mod preview_images;
 pub mod profiles;
+pub mod push;
 pub mod rare;
 pub mod reactions;
 pub mod reauth;
@@ -1678,6 +1679,9 @@ pub struct Settings {
     /// is queued or sent and outgoing webhooks cannot be created.
     #[serde(default)]
     pub outgoing_webhooks: bool,
+    /// Whether signed-in people may opt into background notifications on their own devices.
+    #[serde(default)]
+    pub push: bool,
     /// Reports to a server's moderators.
     #[serde(default = "yes")]
     pub server_reports: bool,
@@ -2003,6 +2007,7 @@ impl Settings {
         p2p_attachments: false,
         guests_enabled: false,
         outgoing_webhooks: false,
+        push: false,
         server_reports: false,
         instance_reports: false,
         widgets: false,
@@ -2107,6 +2112,7 @@ impl Settings {
             p2p_attachments: on("p2p_attachments"),
             guests_enabled: on("guests_enabled"),
             outgoing_webhooks: on("outgoing_webhooks"),
+            push: feature(Feature::Push),
             server_reports: feature(Feature::ServerReports),
             instance_reports: feature(Feature::InstanceReports),
             widgets: feature(Feature::Widgets),
@@ -2223,6 +2229,7 @@ impl Settings {
             p2p_attachments,
             guests_enabled,
             outgoing_webhooks,
+            push,
             server_reports,
             instance_reports,
             widgets,
@@ -2289,6 +2296,7 @@ impl Settings {
             "p2p_attachments" => p2p_attachments,
             "guests_enabled" => guests_enabled,
             "outgoing_webhooks" => outgoing_webhooks,
+            "push" => push,
             "server_reports" => server_reports,
             "instance_reports" => instance_reports,
             "widgets" => widgets,
@@ -2914,6 +2922,13 @@ fn api_routes(
         .route("/me", get(auth::me).patch(auth::patch_me))
         .route("/avatars/{id}/{size}", get(avatars::get_avatar))
         .route("/avatars/{id}/{size}/animated", get(avatars::get_animated))
+        .route("/push/config", get(push::config))
+        .route("/me/push/rules", get(push::get_rules).put(push::put_rules))
+        .route(
+            "/me/push/subscriptions",
+            get(push::list_devices).post(push::register_device),
+        )
+        .route("/me/push/subscriptions/{id}", delete(push::remove_device))
         .route("/me/sessions", get(sessions::account_sessions))
         .route("/me/sessions/{id}", delete(sessions::revoke_session))
         .route(

@@ -15,6 +15,10 @@ import { time } from '../lib/platform/time'
 import { bannerLook } from '../lib/controls'
 import { Row } from './layout'
 import { LinkButton } from './controls'
+import dynamic from 'next/dynamic'
+import { pushSupported } from '../lib/platform/web_notifications'
+
+const PushBanner = dynamic(() => import('./push_device').then(m => m.PushBanner), { ssr: false })
 
 // Shown while the account signed in with a temporary password it has not replaced, in the
 // place of the error and the toast, which take it while they show. A dialog hides it.
@@ -50,9 +54,12 @@ function TemporaryPassword() {
 function AccountBanners() {
   const toast = useStore(s => s.toast)
   const error = useStore(s => s.error)
+  const push = useStore(s => !!s.me && !s.guest && !!s.instance?.features?.web_push)
+  const modal = useStore(s => s.activeDialog !== null)
   return (
     <>
       <SessionNoticeBanner covered={!!error || !!toast} />
+      {push && pushSupported() && <PushBanner covered={!!error || !!toast || modal} />}
       {!error && !toast && <TemporaryPassword />}
       {!error && !toast && <DeletionBanner className={bannerLook} />}
       {error && (

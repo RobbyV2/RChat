@@ -92,6 +92,7 @@ import { bootDms, emptyLayout, knownDms, layoutServers, pruneLayout } from '../n
 import { EMPTY_NOTIFY, keepScopes } from '../notify'
 import { historyKey } from '../openapi'
 import { secretsKey } from '../passwords'
+import { releasePushRegistration } from '../push_device_settings'
 import { loaded } from '../perms'
 import { loadPermissionRules } from '../perms_load'
 import { NO_PINGS } from '../pings'
@@ -152,7 +153,7 @@ import { cause, logError } from '../log'
 import { sleep, type Cancel } from '../clock'
 import { came, recorded, refused } from '../tried'
 import { anything, jsonOr } from '../schema'
-import { refusalOf, reworded, statusOf } from '../api_errors'
+import { background as backgroundFailure, refusalOf, reworded, statusOf } from '../api_errors'
 
 // Waits before opening the URL again after a boot left nothing open because of 429s. Exported
 // so tests can shorten them.
@@ -2181,6 +2182,12 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         (!readToken(accountStorage(home).token(username)) ||
           sameSecret(readToken(accountStorage(home).token(username)), localToken))
       ) {
+        const pushId = releasePushRegistration(home.origin, username)
+        if (pushId && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          void import('../push_device')
+            .then(({ stopBrowserPush }) => stopBrowserPush(pushId))
+            .catch(backgroundFailure('removing signed-out browser notifications failed'))
+        }
         writeLocal(home.scoped(secretsKey(username)), null)
         writeLocal(home.scoped(forwardKey(username)), null)
         forgetForwardReceipt(home, username)

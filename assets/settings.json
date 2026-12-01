@@ -1106,6 +1106,25 @@
         "one": "Message search"
       },
       "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Messages and files",
+      "key": "push",
+      "keywords": [],
+      "label": "Push notifications",
+      "line": "Lets people enable notifications on their devices.",
+      "off": "Your site turned push notifications off.",
+      "p2p": "no",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_PUSH",
+      "subject": {
+        "many": "Push notifications"
+      },
+      "text_only": false
     }
   ],
   "file": [
@@ -1857,6 +1876,105 @@
         "name": "FEATURE_MESSAGE_SEARCH",
         "set": false,
         "value": "on"
+      },
+      {
+        "note": "# Admin page: allow accounts to opt in to browser notifications, on or off."
+      },
+      {
+        "env": "FEATURE_PUSH",
+        "name": "FEATURE_PUSH",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Optional base64url P-256 PKCS8 private key. An unset key is generated and saved on first start."
+      },
+      {
+        "env": "PUSH_VAPID_KEY",
+        "name": "PUSH_VAPID_KEY",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: optional mailto or HTTPS operator contact to provide to push services, up to 256 characters."
+      },
+      {
+        "env": "PUSH_VAPID_SUBJECT",
+        "name": "PUSH_VAPID_SUBJECT",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: allow devices to opt into plaintext previews, on or off."
+      },
+      {
+        "env": "PUSH_ALLOW_PREVIEWS",
+        "name": "PUSH_ALLOW_PREVIEWS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: comma-separated HTTPS browser relay origins, up to 2000 characters. Leave empty to permit public browser push services."
+      },
+      {
+        "env": "PUSH_SERVICES",
+        "name": "PUSH_SERVICES",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: how long the relay can keep a notification for an offline device, 0 to 604800 seconds."
+      },
+      {
+        "env": "PUSH_ALERT_TTL",
+        "name": "PUSH_ALERT_TTL",
+        "set": false,
+        "value": "86400"
+      },
+      {
+        "note": "# Admin page: incoming call relay lifetime, 0 to 300 seconds. Zero rings only devices reachable now."
+      },
+      {
+        "env": "PUSH_RING_TTL",
+        "name": "PUSH_RING_TTL",
+        "set": false,
+        "value": "0"
+      },
+      {
+        "note": "# Admin page: optional per-kind JSON, up to 2000 characters, with ttl in seconds and urgency of very-low, low, normal or high."
+      },
+      {
+        "env": "PUSH_DELIVERY_POLICIES",
+        "name": "PUSH_DELIVERY_POLICIES",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: total padded Web Push record length, 256 to 4096 bytes."
+      },
+      {
+        "env": "PUSH_PAYLOAD_BYTES",
+        "name": "PUSH_PAYLOAD_BYTES",
+        "set": false,
+        "value": "2816"
+      },
+      {
+        "note": "# Admin page: delivery attempts per account per minute, 1 to 1000."
+      },
+      {
+        "env": "PUSH_PER_ACCOUNT_MINUTE",
+        "name": "PUSH_PER_ACCOUNT_MINUTE",
+        "set": false,
+        "value": "30"
+      },
+      {
+        "note": "# Admin page: number of notification devices per account, 1 to 128."
+      },
+      {
+        "env": "PUSH_DEVICES_PER_ACCOUNT",
+        "name": "PUSH_DEVICES_PER_ACCOUNT",
+        "set": false,
+        "value": "16"
       },
       {
         "note": "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none."
@@ -5829,6 +5947,110 @@
       "max": 3650,
       "min": 1,
       "scope": "start"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_PUSH",
+      "key": "push",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "PUSH_ALLOW_PREVIEWS",
+      "key": "push_allow_previews",
+      "kind": "switch",
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "",
+      "env": "PUSH_SERVICES",
+      "key": "push_services",
+      "kind": "text",
+      "lines": false,
+      "max": 2000,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "env": "PUSH_VAPID_KEY",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "default": "",
+      "env": "PUSH_VAPID_SUBJECT",
+      "key": "push_vapid_subject",
+      "kind": "text",
+      "lines": false,
+      "max": 256,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 86400,
+      "env": "PUSH_ALERT_TTL",
+      "key": "push_alert_ttl",
+      "kind": "number",
+      "max": 604800,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "",
+      "env": "PUSH_DELIVERY_POLICIES",
+      "key": "push_delivery_policies",
+      "kind": "text",
+      "lines": false,
+      "max": 2000,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 0,
+      "env": "PUSH_RING_TTL",
+      "key": "push_ring_ttl",
+      "kind": "number",
+      "max": 300,
+      "min": 0,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 2816,
+      "env": "PUSH_PAYLOAD_BYTES",
+      "key": "push_payload_bytes",
+      "kind": "number",
+      "max": 4096,
+      "min": 256,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 30,
+      "env": "PUSH_PER_ACCOUNT_MINUTE",
+      "key": "push_per_account_minute",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": 16,
+      "env": "PUSH_DEVICES_PER_ACCOUNT",
+      "key": "push_devices_per_account",
+      "kind": "number",
+      "max": 128,
+      "min": 1,
+      "public": false,
+      "scope": "live"
     },
     {
       "default": "off",

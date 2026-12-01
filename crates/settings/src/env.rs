@@ -317,6 +317,40 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FEATURE_SCREEN_SHARE.setting, "on"),
         n("# Admin page: searching messages, on or off."),
         shown(&FEATURE_MESSAGE_SEARCH.setting, "on"),
+        n("# Admin page: allow accounts to opt in to browser notifications, on or off."),
+        shown(&FEATURE_PUSH.setting, "on"),
+        n(
+            "# Optional base64url P-256 PKCS8 private key. An unset key is generated and saved on first start.",
+        ),
+        shown(&PUSH_VAPID_KEY.setting, ""),
+        n(
+            "# Admin page: optional mailto or HTTPS operator contact to provide to push services, up to 256 characters.",
+        ),
+        shown(&PUSH_VAPID_SUBJECT.setting, ""),
+        n("# Admin page: allow devices to opt into plaintext previews, on or off."),
+        shown(&PUSH_ALLOW_PREVIEWS.setting, "on"),
+        n(
+            "# Admin page: comma-separated HTTPS browser relay origins, up to 2000 characters. Leave empty to permit public browser push services.",
+        ),
+        shown(&PUSH_SERVICES.setting, ""),
+        n(
+            "# Admin page: how long the relay can keep a notification for an offline device, 0 to 604800 seconds.",
+        ),
+        shown(&PUSH_ALERT_TTL.setting, "86400"),
+        n(
+            "# Admin page: incoming call relay lifetime, 0 to 300 seconds. Zero rings only devices reachable now.",
+        ),
+        shown(&PUSH_RING_TTL.setting, "0"),
+        n(
+            "# Admin page: optional per-kind JSON, up to 2000 characters, with ttl in seconds and urgency of very-low, low, normal or high.",
+        ),
+        shown(&PUSH_DELIVERY_POLICIES.setting, ""),
+        n("# Admin page: total padded Web Push record length, 256 to 4096 bytes."),
+        shown(&PUSH_PAYLOAD_BYTES.setting, "2816"),
+        n("# Admin page: delivery attempts per account per minute, 1 to 1000."),
+        shown(&PUSH_PER_ACCOUNT_MINUTE.setting, "30"),
+        n("# Admin page: number of notification devices per account, 1 to 128."),
+        shown(&PUSH_DEVICES_PER_ACCOUNT.setting, "16"),
         n(
             "# Scheduled messages one account can have waiting, 0 to 10000. 0 means no limit. Lowering it removes none.",
         ),

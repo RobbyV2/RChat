@@ -700,6 +700,8 @@ export interface RChatState {
   resetNotify: (scope: NotifyScope) => void
   resetAllNotify: () => void
   setDesktopNotify: (on: boolean) => void
+  setNotifyKind: (kind: import('./notify').PushKind, on: boolean) => void
+  setQuietHours: (quiet: import('./notify').QuietHours | null) => void
   reloadNotify: () => void
   pruneNotify: () => void
   setTypingOn: (on: boolean) => void

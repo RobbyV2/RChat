@@ -504,6 +504,9 @@ async fn ping(
     .bind(PINGS_KEPT)
     .execute(&state.db)
     .await?;
+    if kind == PingKind::FriendRequest {
+        super::push::friend(state, recipient, id).await;
+    }
     state.hub.broadcast(WsEvent::Ping {
         username: recipient.to_string(),
         ping: Ping {

@@ -502,7 +502,7 @@ export default tseslint.config(
   { files: STORE_SINKS, rules: sinkRule(['TO_STORE']) },
   { files: SCREEN_SINKS, ignores: TEST_FILES, rules: sinkRule(['TO_SCREEN']) },
   {
-    files: ['apps/web/public/sw.js'],
+    files: ['apps/web/public/sw.js', 'apps/web/public/push-sw.js'],
     languageOptions: {
       globals: {
         self: 'readonly',
@@ -510,6 +510,7 @@ export default tseslint.config(
         fetch: 'readonly',
         Response: 'readonly',
         URL: 'readonly',
+        URLSearchParams: 'readonly',
         Promise: 'readonly',
       },
     },

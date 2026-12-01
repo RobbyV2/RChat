@@ -1,6 +1,6 @@
 import { callMediaChoices } from '../../features/switches'
 import { roomSwitches, offHere } from '../../place/features'
-import { pingToast, resolve as resolveNotify } from '../../notify'
+import { allowsAlert, pingToast, resolve as resolveNotify } from '../../notify'
 import { P2pStore } from '../db'
 import type { MissedCall } from '../dm'
 import { JoinAborted, RtcManager } from '../../rtc'
@@ -66,7 +66,7 @@ export function createCallsPart(
   // is in the background.
   const ringing = (v: CallView) => {
     const rule = resolveNotify(p2pHost.prefs(), { kind: 'p2p', room: v.room }, time().now())
-    const quiet = !pingToast(rule)
+    const quiet = !pingToast(rule) || !allowsAlert(p2pHost.prefs(), 'calls', time().now())
     useP2p.setState({ callQuiet: quiet })
     if (quiet || typeof document === 'undefined' || document.visibilityState === 'visible') return
     p2pHost.alert({

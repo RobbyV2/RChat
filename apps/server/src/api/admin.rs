@@ -290,6 +290,26 @@ pub struct SettingsPatch {
     /// and outgoing webhooks cannot be created.
     #[serde(default)]
     outgoing_webhooks: Option<bool>,
+    /// Allow each person to enable background notifications on their devices.
+    push: Option<bool>,
+    /// Whether devices may opt into a message preview.
+    push_allow_previews: Option<bool>,
+    /// Allowed public HTTPS browser relay origins, separated by commas. Empty allows any public relay.
+    push_services: Option<String>,
+    /// Optional mailto or HTTPS operator contact for a Web Push relay.
+    push_vapid_subject: Option<String>,
+    /// Per-kind JSON delivery overrides. Each value has ttl in seconds and urgency.
+    push_delivery_policies: Option<String>,
+    /// Default lifetime of an alert, in seconds.
+    push_alert_ttl: Option<i64>,
+    /// Lifetime of an incoming call notification, in seconds.
+    push_ring_ttl: Option<i64>,
+    /// Total padded Web Push record size, in bytes.
+    push_payload_bytes: Option<i64>,
+    /// Maximum notifications an account can send to its devices in one minute.
+    push_per_account_minute: Option<i64>,
+    /// Maximum device registrations per account.
+    push_devices_per_account: Option<i64>,
     /// Reports to a server's moderators.
     server_reports: Option<bool>,
     /// Reports to the instance.
@@ -545,6 +565,16 @@ pub(crate) async fn patch_settings(
         p2p_attachments,
         guests_enabled,
         outgoing_webhooks,
+        push,
+        push_allow_previews,
+        push_services,
+        push_vapid_subject,
+        push_delivery_policies,
+        push_alert_ttl,
+        push_ring_ttl,
+        push_payload_bytes,
+        push_per_account_minute,
+        push_devices_per_account,
         server_reports,
         instance_reports,
         widgets,
@@ -766,6 +796,7 @@ pub(crate) async fn patch_settings(
         Feature::Video => video,
         Feature::ScreenShare => screen_share,
         Feature::MessageSearch => message_search,
+        Feature::Push => push,
     };
     let switches = [
         ("profanity_filter", profanity_filter),
@@ -789,7 +820,40 @@ pub(crate) async fn patch_settings(
     )
     .chain(Feature::ALL.into_iter().map(|f| (f.key(), feature(f))))
     .filter_map(|(key, on)| on.map(|on| (key, u8::from(on).to_string())));
+    let mut push_controls = Vec::new();
+    for (key, value) in [
+        (
+            "push_allow_previews",
+            push_allow_previews.map(|n| n.to_string()),
+        ),
+        ("push_services", push_services),
+        ("push_vapid_subject", push_vapid_subject),
+        ("push_delivery_policies", push_delivery_policies),
+        ("push_alert_ttl", push_alert_ttl.map(|n| n.to_string())),
+        ("push_ring_ttl", push_ring_ttl.map(|n| n.to_string())),
+        (
+            "push_payload_bytes",
+            push_payload_bytes.map(|n| n.to_string()),
+        ),
+        (
+            "push_per_account_minute",
+            push_per_account_minute.map(|n| n.to_string()),
+        ),
+        (
+            "push_devices_per_account",
+            push_devices_per_account.map(|n| n.to_string()),
+        ),
+    ] {
+        if let Some(value) = value {
+            let parsed = Control::find(key)
+                .ok_or_else(not_found)?
+                .parse(&value)
+                .map_err(|why| ApiError::invalid(why, key))?;
+            push_controls.push((key, parsed));
+        }
+    }
     let pairs: Vec<(&str, String)> = switches
+        .chain(push_controls)
         .chain(registration.map(|r| (Registration::KEY, r.as_str().to_string())))
         .chain(upload_expiry_max_days.map(|d| (upload_expiry::CAP_KEY, d.to_string())))
         .chain(server_creation.map(|c| (ServerCreation::KEY, c.as_str().to_string())))
@@ -936,6 +1000,9 @@ pub struct LimitRow {
 #[derive(Serialize, utoipa::ToSchema)]
 #[schema(as = AdminConfig)]
 pub struct ConfigView {
+    /// Origins of public browser relay services used by this site's current devices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub push_services_used: Vec<String>,
     /// The database this process uses.
     database: crate::db::status::DatabaseStatus,
     /// Every control.
@@ -988,7 +1055,12 @@ pub(crate) async fn get_config(
                 .map_or(String::new(), |(lo, hi)| format!("{lo}-{hi}")),
         })
         .collect();
+    let now = state.clock.unix();
+    let (born, used) = state.limits.session_cutoffs(now);
+    let push_services_used=sqlx::query_scalar("SELECT DISTINCT s.service FROM push_subscriptions s JOIN tokens t ON t.token=s.session_key WHERE (s.expires_at IS NULL OR s.expires_at>$1) AND t.created_at>=$2 AND (t.created_at>=$3 OR t.last_used_at>=$3) ORDER BY s.service")
+        .bind(now).bind(born).bind(used).fetch_all(&state.db).await?;
     Ok(Json(ConfigView {
+        push_services_used,
         controls,
         limits,
         database: crate::db::status::database_status(&state).await?,

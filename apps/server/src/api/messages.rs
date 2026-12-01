@@ -2320,6 +2320,7 @@ async fn deliver(
     if message.forward.is_none() {
         ping_message(state, scope, &message, user, replied(&quote)).await;
     }
+    super::push::message(state, &message).await;
     Ok(message)
 }
 

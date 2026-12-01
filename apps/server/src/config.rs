@@ -162,6 +162,7 @@ pub struct AppConfig {
     pub public_ws_url: Option<String>,
     pub public_peerjs_url: Option<String>,
     pub session_geoip_file: Option<String>,
+    pub push_vapid_key: Option<crate::secret::Secret>,
     pub instance_signing_key: Option<Secret>,
     pub allowed_hosts: Option<String>,
     pub other_instance_ports: Option<String>,
@@ -351,6 +352,9 @@ impl AppConfig {
             public_ws_url: e.value(&st::PUBLIC_WS_URL),
             public_peerjs_url: e.value(&st::PUBLIC_PEERJS_URL),
             session_geoip_file: e.value(&st::SESSION_GEOIP_FILE),
+            push_vapid_key: e
+                .secret(&st::PUSH_VAPID_KEY)?
+                .map(crate::secret::Secret::new),
             instance_signing_key: given(&st::INSTANCE_SIGNING_KEY).map(Secret::new),
             allowed_hosts: e.value(&st::ALLOWED_HOSTS),
             other_instance_ports: e.value(&st::OTHER_INSTANCE_PORTS),

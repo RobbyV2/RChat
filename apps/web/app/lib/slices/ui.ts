@@ -49,6 +49,7 @@ import {
   resetAll as resetAllNotify,
   resetScope,
   setDesktop,
+  setKind,
   setLevel,
   setMute,
   setThreadFollow,
@@ -508,6 +509,8 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     | 'setThreadFollow'
     | 'setNotifyLevel'
     | 'setNotifySuppress'
+    | 'setNotifyKind'
+    | 'setQuietHours'
     | 'muteScope'
     | 'muteServers'
     | 'resetNotify'
@@ -662,6 +665,8 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     resetNotify: scope => saveNotify(resetScope(get().notifyPrefs, scope)),
     resetAllNotify: () => saveNotify(resetAllNotify(get().notifyPrefs)),
     setDesktopNotify: on => saveNotify(setDesktop(get().notifyPrefs, on)),
+    setNotifyKind: (kind, on) => saveNotify(setKind(get().notifyPrefs, kind, on)),
+    setQuietHours: quiet => saveNotify({ ...get().notifyPrefs, quietHours: quiet ?? undefined }),
     reloadNotify: () => {
       const owner = notifyOwner()
       if (owner !== undefined) useNotify(readNotify(owner))

@@ -1,3 +1,4 @@
+import { allowsAlert } from '../../notify'
 import { altError, altText, describableFile, editAltsFor } from '../../alt_text'
 import { followsThread, resolve as resolveNotify } from '../../notify'
 import { applySed, sedInDraft } from '../../sed'
@@ -283,6 +284,14 @@ export function createDmsPart(
         )
       : undefined
     const current = currentSession()
+    if (
+      !allowsAlert(
+        prefs,
+        a.ping === 'reply' ? 'replies' : a.ping ? 'mentions' : 'dms',
+        time().now()
+      )
+    )
+      return
     const alert = p2pAlert(
       a,
       rule,

@@ -360,6 +360,9 @@ pub async fn create_pings(
     let stored = insert_pings(&state.db, spec, &recipients).await?;
     let mut out = Vec::with_capacity(stored.len());
     for (username, ping) in stored {
+        if ping.kind == PingKind::Reaction {
+            super::push::reaction(state, &username, ping.id).await;
+        }
         state.hub.broadcast(WsEvent::Ping {
             username,
             ping: ping.clone(),

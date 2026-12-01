@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { home, api } from './home_instance'
 import { secretsKey } from '../passwords'
 import { forwardKey } from '../forward'
+import { devicePush, newPushDevice } from '../push_device_settings'
 import { loadApiHistory, useApiDoc } from '../api_console'
 import { historyKey } from '../openapi'
 import { useStore, resetSessionCaches } from '../store'
@@ -106,6 +107,10 @@ describe('session', () => {
       },
     })
     const grants = home.scoped('rchat_guest_grants')
+    const signedOutPush = { ...newPushDevice(), enabled: true, previews: true }
+    const otherPush = { ...newPushDevice(), enabled: true }
+    devicePush.write(signedOutPush, home.origin, 'bob')
+    devicePush.write(otherPush, home.origin, 'carol')
     const clip = home.scoped(forwardKey('bob'))
     const other = home.scoped(forwardKey('carol'))
     storage.set(grants, '{"vault":"g"}')
@@ -113,6 +118,10 @@ describe('session', () => {
     storage.set(other, '{"v":1}')
     useStore.setState({ token: null, me: me('bob'), authExpired: true })
     st().logout()
+    const released = devicePush.read(home.origin, 'bob')
+    expect(released?.id).not.toBe(signedOutPush.id)
+    expect(released).toMatchObject({ enabled: false, dismissed: true, previews: false })
+    expect(devicePush.read(home.origin, 'carol')).toEqual(otherPush)
     expect(storage.has(grants)).toBe(false)
     expect(storage.has(clip)).toBe(false)
     expect(storage.has(other)).toBe(true)

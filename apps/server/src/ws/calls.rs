@@ -354,6 +354,9 @@ pub(super) async fn voice_msg(
                 .await
             {
                 Ok(()) => {
+                    if let Some(recipient) = dm_users.iter().find(|name| name.as_str() != user) {
+                        crate::api::push::call(state, recipient, log_id).await;
+                    }
                     broadcast_call_log(state, dm_id, dm_users, log_id).await;
                     still_on(state, kind).await
                 }

@@ -16,6 +16,16 @@ import { Button } from './controls'
 import { Row, Stack, Surface } from './layout'
 import { Masked, sectionCls } from './ui'
 import { time } from '../lib/platform/time'
+import { pushSupported } from '../lib/platform/web_notifications'
+import dynamic from 'next/dynamic'
+
+const DevicePushSettings = dynamic(() => import('./push_device').then(m => m.DevicePushSettings), {
+  ssr: false,
+})
+const PushAccountSettings = dynamic(
+  () => import('./push_account_settings').then(m => m.PushAccountSettings),
+  { ssr: false }
+)
 
 interface Override {
   key: string
@@ -221,6 +231,7 @@ const useOverrides = () => {
 
 export function NotificationsSection() {
   const resetAll = useStore(s => s.resetAllNotify)
+  const push = useStore(s => !!s.me && !s.guest && !!s.instance?.features?.web_push)
   const { serverList, channelList, dmList, p2pList } = useOverrides()
   const any = serverList.length + channelList.length + dmList.length + p2pList.length > 0
   const now = time().now()
@@ -230,6 +241,8 @@ export function NotificationsSection() {
         <p className={sectionCls}>Desktop</p>
         <DesktopSwitch />
       </section>
+      {push && pushSupported() && <DevicePushSettings />}
+      {push && <PushAccountSettings />}
       <section>
         <Row gap="sm" justify="between">
           <p className={sectionCls}>Custom settings</p>

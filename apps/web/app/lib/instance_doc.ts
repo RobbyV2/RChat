@@ -6,7 +6,7 @@ export type InstanceFeatures = Pick<
   Features,
   'guests' | 'uploads' | 'previews' | 'identity_assertions'
 > &
-  Partial<Pick<Features, 'p2p_attachments' | 'sessions' | 'forward_attachment_choice'>>
+  Partial<Pick<Features, 'p2p_attachments' | 'sessions' | 'forward_attachment_choice' | 'web_push'>>
 
 export interface InstanceLimits {
   message_chars: number

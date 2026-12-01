@@ -1,5 +1,6 @@
 'use client'
 import { tooltipText } from '../lib/controls'
+import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
 import { Covered } from './covered'
 import { p2pName, roomName, serverName, labelWith } from '../lib/names'
 import { asAccount, shownUser } from '../lib/people'
@@ -1306,13 +1307,19 @@ function CallBannerBody() {
   const dms = useStore(s => s.dms)
   const ringing = call !== null && call.state === 'ringing' && me !== null
   const incoming = ringing && call.from !== me.username
+  const canRing = useStore(
+    s =>
+      !call ||
+      (allowsAlert(s.notifyPrefs, 'calls', account.time.now()) &&
+        pingToast(resolveNotify(s.notifyPrefs, { kind: 'dm', id: call.dmId }, account.time.now())))
+  )
   const shown = account === client.shown()
   const watching = shown && view?.kind === 'dm' && view.dmId === call?.dmId
   const other = useStore(s =>
     call && me ? userRefFor(s, call.dmUsers.find(u => u !== me.username) ?? me.username) : null
   )
   if (!call) return <ContactCallBanners />
-  if (!ringing || !other || (!incoming && watching)) return null
+  if (!ringing || !other || (incoming && !canRing) || (!incoming && watching)) return null
   const go = () => {
     if (account !== client.shown()) client.show(account, 'none')
     void openDm(call.dmId)

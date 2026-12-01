@@ -194,7 +194,30 @@ export default function AppShell() {
       }
       start(account)
     }
-    return watchPagePolicy(select)
+    let active = true
+    const stop = watchPagePolicy(() => {
+      const hash = window.location.hash
+      if (!hash.startsWith('#push-device=')) return select()
+      void import('../lib/client/push').then(({ resolvePushLaunch }) => {
+        if (!active || hash !== window.location.hash) return
+        const launch = resolvePushLaunch(hash)
+        if (!launch) {
+          window.history.replaceState(window.history.state, '', '/')
+          setRoute('missing')
+          return
+        }
+        window.history.replaceState(
+          accountHistoryState(launch.owner, window.history.state),
+          '',
+          launch.path
+        )
+        select()
+      })
+    })
+    return () => {
+      active = false
+      stop()
+    }
   }, [router, start])
 
   useEffect(() => {

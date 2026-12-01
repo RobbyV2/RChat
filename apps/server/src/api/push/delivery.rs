@@ -1,0 +1,739 @@
+use super::policy::DeliveryKind;
+use super::{
+    crypto::{self, Keys},
+    device_key,
+    policy::{self, Options, PushDocument},
+    subscriptions::{self, Attachment},
+    vapid,
+};
+use crate::{
+    api::{self, ApiError, Message, access, blocks, pings},
+    db::{self, Db},
+    outbound::Value,
+    state::AppState,
+};
+use axum::http::StatusCode;
+use rchat_notify::{Arrival, GroupKind, Thread};
+use serde::Serialize;
+use sqlx::Row;
+use std::time::Duration;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Message,
+    Reaction,
+    Friend,
+    Call,
+}
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Message => "message",
+            Self::Reaction => "reaction",
+            Self::Friend => "friend",
+            Self::Call => "call",
+        }
+    }
+    fn read(raw: &str) -> Option<Self> {
+        Some(match raw {
+            "message" => Self::Message,
+            "reaction" => Self::Reaction,
+            "friend" => Self::Friend,
+            "call" => Self::Call,
+            _ => return None,
+        })
+    }
+}
+
+/// Save a reference for every registered recipient. No message text enters the delivery queue.
+/// The worker resolves the recipient's current access and read state immediately before sending.
+async fn enqueue(
+    state: &AppState,
+    kind: Kind,
+    reference: i64,
+    where_sql: &'static str,
+    owner: &str,
+    place: i64,
+) -> Result<(), ApiError> {
+    let any: Option<i64> = sqlx::query_scalar("SELECT id FROM push_subscriptions LIMIT 1")
+        .fetch_optional(&state.db)
+        .await?;
+    if any.is_none() || !api::Settings::cached(&state.db).await.push {
+        return Ok(());
+    }
+    let now = state.clock.unix();
+    let key = format!("{}:{reference}", kind.name());
+    // The configured relay TTL is applied at dispatch. The call window is also bounded locally.
+    let expires = now + if kind == Kind::Call { 30 } else { 604800 };
+    let sql = format!(
+        "INSERT INTO push_jobs(subscription, event_key, kind, reference, created_at, expires_at, available_at)
+         SELECT s.id, $1, $2, $3, $4, $5, $4
+         FROM push_subscriptions s
+         WHERE (s.expires_at IS NULL OR s.expires_at>$4)
+         AND ({where_sql})
+         AND (SELECT COUNT(*)
+         FROM (SELECT 1
+         FROM push_jobs j
+         WHERE j.subscription=s.id AND j.expires_at>$4
+         LIMIT 128) waiting)<128
+         ON CONFLICT(subscription, event_key) DO NOTHING"
+    );
+    let queued = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(key)
+        .bind(kind.name())
+        .bind(reference.to_string())
+        .bind(now)
+        .bind(expires)
+        .bind(owner)
+        .bind(place)
+        .execute(&state.db)
+        .await?;
+    if queued.rows_affected() > 0 {
+        state.push.wake.notify_one();
+    }
+    Ok(())
+}
+
+pub(crate) async fn message(state: &AppState, m: &Message) {
+    if !matches!(m.kind.as_str(), "user" | "poll") {
+        return;
+    }
+    let (predicate, place) = match (m.channel_id, m.dm_id) {
+        (Some(c), None) => (
+            "s.username<>$6 AND s.username IN (SELECT m.username FROM channels c JOIN members m ON m.server=c.server WHERE c.id=$7)",
+            c,
+        ),
+        (None, Some(d)) => (
+            "s.username<>$6 AND s.username IN (SELECT user_a FROM dms WHERE id=$7 UNION ALL SELECT user_b FROM dms WHERE id=$7)",
+            d,
+        ),
+        _ => return,
+    };
+    if enqueue(
+        state,
+        Kind::Message,
+        m.id,
+        predicate,
+        &m.author.username,
+        place,
+    )
+    .await
+    .is_err()
+    {
+        tracing::warn!("Could not queue a message notification");
+    }
+}
+async fn personal(state: &AppState, owner: &str, id: i64, kind: Kind) {
+    if enqueue(
+        state,
+        kind,
+        id,
+        "s.username=$6 AND CAST($7 AS BIGINT)>0",
+        owner,
+        id,
+    )
+    .await
+    .is_err()
+    {
+        tracing::warn!("Could not queue an account notification");
+    }
+}
+pub(crate) async fn friend(state: &AppState, owner: &str, id: i64) {
+    personal(state, owner, id, Kind::Friend).await
+}
+pub(crate) async fn call(state: &AppState, owner: &str, id: i64) {
+    personal(state, owner, id, Kind::Call).await
+}
+pub(crate) async fn reaction(state: &AppState, owner: &str, id: i64) {
+    personal(state, owner, id, Kind::Reaction).await
+}
+
+#[derive(Serialize)]
+struct Payload {
+    #[serde(skip)]
+    class: DeliveryKind,
+    v: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    read_through: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fallback: Option<String>,
+    title: &'static str,
+    body: String,
+    tag: String,
+    path: String,
+    silent: bool,
+}
+fn notice(class: DeliveryKind, body: impl Into<String>, tag: String, path: String) -> Payload {
+    Payload {
+        class,
+        v: 1,
+        read_through: None,
+        fallback: None,
+        title: "RChat",
+        body: body.into(),
+        tag,
+        path,
+        silent: false,
+    }
+}
+
+struct Job {
+    id: i64,
+    sub: i64,
+    kind: Kind,
+    reference: i64,
+    born: i64,
+    expires: i64,
+    attempts: i64,
+}
+async fn claim(db: &Db, now: i64) -> Result<Option<Job>, ApiError> {
+    let row = sqlx::query(
+        "UPDATE push_jobs SET available_at=$1, attempts=attempts+1
+         WHERE id=(SELECT id
+         FROM push_jobs
+         WHERE available_at<=$2 AND expires_at>$2
+         ORDER BY available_at, id
+         LIMIT 1) AND available_at<=$2
+         RETURNING id, subscription, kind, reference, created_at, expires_at, attempts",
+    )
+    .bind(now + 120)
+    .bind(now)
+    .fetch_optional(db)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let bad = || ApiError::unavailable("The push queue contains an invalid event", None);
+    Ok(Some(Job {
+        id: row.try_get("id")?,
+        sub: row.try_get("subscription")?,
+        kind: Kind::read(&row.try_get::<String, _>("kind")?).ok_or_else(bad)?,
+        reference: row
+            .try_get::<String, _>("reference")?
+            .parse()
+            .map_err(|_| bad())?,
+        born: row.try_get("created_at")?,
+        expires: row.try_get("expires_at")?,
+        attempts: row.try_get("attempts")?,
+    }))
+}
+
+async fn for_message(
+    state: &AppState,
+    user: &db::User,
+    id: i64,
+    personal: Option<Kind>,
+    document: &PushDocument,
+    preview: bool,
+) -> Result<Option<Payload>, ApiError> {
+    let db = &state.db;
+    let access = match access::resolve_message(db, id, Some(user), &access::Proof::none()).await {
+        Ok(access) => access,
+        Err(e) if e.status().is_client_error() => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let m = access.scope();
+    let dm = m.dm_id();
+    if (personal != Some(Kind::Reaction) && m.author() == user.username)
+        || blocks::is_blocked(db, &user.username, m.author()).await?
+    {
+        return Ok(None);
+    }
+    // A previous member may still see a public channel. Push continues only for a current member.
+    if let Some(server) = m.server() {
+        let member: Option<i64> =
+            sqlx::query_scalar("SELECT joined_at FROM members WHERE server=$1 AND username=$2")
+                .bind(server)
+                .bind(&user.username)
+                .fetch_optional(db)
+                .await?;
+        if member.is_none() {
+            return Ok(None);
+        }
+    }
+    let (scope, base) = match (dm, access.channel()) {
+        (Some(dm), _) => (format!("d{dm}"), format!("/dm/{dm}/")),
+        (_, Some(channel)) => {
+            let name = percent_encoding::utf8_percent_encode(
+                channel.server().name(),
+                percent_encoding::NON_ALPHANUMERIC,
+            );
+            (
+                format!("c{}", channel.id()),
+                format!("/s/{name}/{}/", channel.id()),
+            )
+        }
+        _ => return Ok(None),
+    };
+    let rule = document.place(&scope, m.server(), state.clock.unix());
+    if personal == Some(Kind::Call) {
+        if !document.kinds.calls || !rule.alerts(Arrival::Ping, false, Thread::Main) {
+            return Ok(None);
+        }
+        let ringing:Option<i64>=sqlx::query_scalar("SELECT id FROM messages WHERE id=$1 AND kind='call' AND call_answered_at IS NULL AND call_ended_at IS NULL").bind(id).fetch_optional(db).await?;
+        return Ok(ringing.map(|_| {
+            notice(
+                DeliveryKind::Call,
+                "Incoming call",
+                format!("call-{id}"),
+                base,
+            )
+        }));
+    }
+    if !matches!(m.kind(), "user" | "poll") {
+        return Ok(None);
+    }
+    let root = m.thread_root_id();
+    let thread_scope = root.map(|n| format!("t{n}"));
+    let mut read_through = None;
+    if personal != Some(Kind::Reaction) {
+        let last_read: Option<i64> =
+            sqlx::query_scalar("SELECT last_read FROM read_state WHERE username=$1 AND scope=$2")
+                .bind(&user.username)
+                .bind(thread_scope.as_deref().unwrap_or(&scope))
+                .fetch_optional(db)
+                .await?;
+        read_through = last_read.filter(|last| *last > 0);
+        if last_read.is_some_and(|last| last >= id) {
+            return Ok(None);
+        }
+    }
+    let thread = match &thread_scope {
+        None => Thread::Main,
+        Some(key) if document.threads.get(key).copied().unwrap_or(dm.is_some()) => Thread::Followed,
+        Some(_) => Thread::Unfollowed,
+    };
+    let ping:Option<(String,i64)>=sqlx::query_as("SELECT kind,seen FROM pings WHERE username=$1 AND message_id=$2 AND kind IN ('mention','reply') ORDER BY id LIMIT 1").bind(&user.username).bind(id).fetch_optional(db).await?;
+    let mut class = if dm.is_some() {
+        DeliveryKind::Dm
+    } else {
+        DeliveryKind::Channel
+    };
+    let addressed = if personal == Some(Kind::Reaction) {
+        class = DeliveryKind::Reaction;
+        true
+    } else if let Some((kind, seen)) = ping {
+        class = if kind == "reply" {
+            DeliveryKind::Reply
+        } else {
+            DeliveryKind::Mention
+        };
+        if seen != 0
+            || !(if kind == "reply" {
+                document.kinds.replies
+            } else {
+                document.kinds.mentions
+            })
+        {
+            return Ok(None);
+        }
+        true
+    } else if let Some(server) = m.server() {
+        let sql = format!(
+            "SELECT kind FROM ({}) addressed WHERE message_id=$2",
+            pings::group_unseen_sql(&[])
+        );
+        let kinds: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(&user.username)
+            .bind(id)
+            .fetch_all(db)
+            .await?;
+        let group = document.servers.get(server).copied().unwrap_or_default();
+        let allowed = kinds
+            .iter()
+            .filter_map(|k| GroupKind::parse(k))
+            .any(|k| group.allows_group(k));
+        if allowed {
+            class = DeliveryKind::Mention;
+        }
+        if allowed && !document.kinds.mentions {
+            return Ok(None);
+        }
+        allowed
+    } else {
+        false
+    };
+    if dm.is_some() && !addressed && !document.kinds.dms {
+        return Ok(None);
+    }
+    if !rule.alerts(
+        if addressed {
+            Arrival::Ping
+        } else {
+            Arrival::Message
+        },
+        false,
+        thread,
+    ) {
+        return Ok(None);
+    }
+    let path = thread_scope.map_or_else(
+        || format!("{base}{id}/"),
+        |_| format!("{base}t/{}/{id}/", root.unwrap_or_default()),
+    );
+    let generic = if personal == Some(Kind::Reaction) {
+        "New reaction".to_owned()
+    } else if let Some(channel) = access.channel() {
+        format!(
+            "New message in #{}, {}",
+            channel.name(),
+            channel.server().name()
+        )
+    } else {
+        "New direct message".to_owned()
+    };
+    let mut body = generic;
+    let mut fallback = None;
+    if preview
+        && personal != Some(Kind::Reaction)
+        && !access.channel().is_some_and(|c| c.sensitive())
+    {
+        // The destination and the forwarded source must both be visible and eligible for
+        // previews. Read the snapshot delivered here so a later source edit cannot change it.
+        if let Some((raw, origin)) = plain_preview(db, id).await? {
+            let source_allowed = match origin {
+                None => true,
+                Some(source) => {
+                    match access::resolve_message(db, source, Some(user), &access::Proof::none())
+                        .await
+                    {
+                        Ok(source_access)
+                            if !source_access.channel().is_some_and(|c| c.sensitive()) =>
+                        {
+                            plain_preview(db, source).await?.is_some()
+                        }
+                        Ok(_) => false,
+                        Err(e) if e.status().is_client_error() => false,
+                        Err(e) => return Err(e),
+                    }
+                }
+            };
+            if source_allowed {
+                fallback = Some(std::mem::replace(
+                    &mut body,
+                    raw.chars().take(180).collect(),
+                ));
+            }
+        }
+    }
+    let mut alert = notice(class, body, format!("message-{id}"), path);
+    alert.read_through = read_through;
+    alert.fallback = fallback;
+    Ok(Some(alert))
+}
+
+async fn plain_preview(db: &Db, id: i64) -> Result<Option<(String, Option<i64>)>, ApiError> {
+    let sql = format!(
+        "SELECT m.content, m.fwd_source_id
+         FROM messages m
+         LEFT
+         JOIN channels c ON c.id=m.channel_id
+         LEFT
+         JOIN servers s ON s.name=c.server
+         LEFT
+         JOIN dms d ON d.id=m.dm_id
+         WHERE m.id=$1 AND m.body IS NULL AND m.media_spoiler=0
+         AND (m.fwd_origin IS NULL OR m.fwd_source_id IS NOT NULL) AND COALESCE(s.seal,0)=0 AND
+         COALESCE(s.seal_forced,0)=0 AND COALESCE(d.seal,0)=0 AND {}=0",
+        api::seal::SITE_SQL
+    );
+    let row: Option<(String, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    Ok(row.filter(|(text, _)| {
+        !text.trim().is_empty() && crate::spoilers::spans(text, true).is_empty()
+    }))
+}
+
+async fn payload(
+    state: &AppState,
+    user: &db::User,
+    job: &Job,
+    document: &PushDocument,
+    preview: bool,
+) -> Result<Option<Payload>, ApiError> {
+    if document
+        .quiet_hours
+        .as_ref()
+        .is_some_and(|q| q.active(state.clock.unix()))
+    {
+        return Ok(None);
+    }
+    match job.kind {
+        Kind::Message => for_message(state, user, job.reference, None, document, preview).await,
+        Kind::Call => {
+            for_message(
+                state,
+                user,
+                job.reference,
+                Some(Kind::Call),
+                document,
+                false,
+            )
+            .await
+        }
+        Kind::Reaction => {
+            let row:Option<(i64,String)>=sqlx::query_as("SELECT message_id,actor FROM pings WHERE id=$1 AND username=$2 AND kind='reaction' AND seen=0").bind(job.reference).bind(&user.username).fetch_optional(&state.db).await?;
+            let Some((id, actor)) = row else {
+                return Ok(None);
+            };
+            if !document.kinds.mentions
+                || blocks::is_blocked(&state.db, &user.username, &actor).await?
+            {
+                return Ok(None);
+            }
+            for_message(state, user, id, Some(Kind::Reaction), document, false).await
+        }
+        Kind::Friend => {
+            if !document.kinds.friend_requests {
+                return Ok(None);
+            }
+            let actor: Option<String> = sqlx::query_scalar(
+                "SELECT p.actor
+         FROM friend_pings p
+         JOIN friend_requests f ON f.sender=p.actor AND f.recipient=p.username
+         WHERE p.id=$1 AND p.username=$2 AND p.seen=0 AND p.kind='friend_request'",
+            )
+            .bind(job.reference)
+            .bind(&user.username)
+            .fetch_optional(&state.db)
+            .await?;
+            let Some(actor) = actor else { return Ok(None) };
+            if blocks::is_blocked(&state.db, &user.username, &actor).await? {
+                return Ok(None);
+            }
+            Ok(Some(notice(
+                DeliveryKind::Friend,
+                "New friend request",
+                format!("friend-{}", job.reference),
+                "/".to_owned(),
+            )))
+        }
+    }
+}
+
+enum Outcome {
+    Done,
+    Retry(i64),
+    Deferred(i64),
+}
+async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome, ApiError> {
+    let now = state.clock.unix();
+    let (born, used) = state.limits.session_cutoffs(now);
+    let sub = sqlx::query(
+        "SELECT s.username, device, endpoint_hash, attachment, previews, sound
+         FROM push_subscriptions s
+         JOIN tokens t ON t.token=s.session_key AND t.username=s.username
+         WHERE s.id=$1
+         AND (expires_at IS NULL OR expires_at>$2) AND t.created_at>=$3
+         AND (t.created_at>=$4 OR t.last_used_at>=$4)",
+    )
+    .bind(job.sub)
+    .bind(now)
+    .bind(born)
+    .bind(used)
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(sub) = sub else {
+        return Ok(Outcome::Done);
+    };
+    if !options.enabled {
+        return Ok(Outcome::Done);
+    }
+    let owner: String = sub.try_get("username")?;
+    let device: String = sub.try_get("device")?;
+    let hash: String = sub.try_get("endpoint_hash")?;
+    let Some(user) = db::get_user(&state.db, &owner).await? else {
+        return Ok(Outcome::Done);
+    };
+    let prefs = policy::rules(&state.db, &owner).await?;
+    let previews = options.previews && sub.try_get::<i64, _>("previews")? != 0;
+    let Some(mut alert) = payload(state, &user, job, &prefs.rules, previews).await? else {
+        return Ok(Outcome::Done);
+    };
+    let policy = options.delivery(alert.class);
+    let ttl = policy.ttl;
+    if job.kind != Kind::Call && now > job.born + ttl {
+        return Ok(Outcome::Done);
+    }
+    let key = device_key(&state.db).await?;
+    let Some(details) = Attachment::open(
+        &key,
+        &owner,
+        &device,
+        &sub.try_get::<Vec<u8>, _>("attachment")?,
+    ) else {
+        return Ok(Outcome::Done);
+    };
+    let Some(keys) = Keys::parse(&details.p256dh, &details.auth) else {
+        return Ok(Outcome::Done);
+    };
+    let (endpoint, address) = match subscriptions::checked(state, options, &details.endpoint).await
+    {
+        Ok(valid) => valid,
+        Err(e) if e.status().is_server_error() => {
+            return Ok(Outcome::Retry(now + 10 * job.attempts));
+        }
+        Err(_) => return Ok(Outcome::Done),
+    };
+    alert.silent = sub.try_get::<i64, _>("sound")? == 0;
+    let raw = serde_json::to_vec(&alert).expect("push notification");
+    let record = crypto::encrypt(&keys, &raw, options.bytes).or_else(|| {
+        let generic = notice(
+            alert.class,
+            "New notification",
+            alert.tag.clone(),
+            "/".to_owned(),
+        );
+        crypto::encrypt(
+            &keys,
+            &serde_json::to_vec(&Payload {
+                silent: alert.silent,
+                ..generic
+            })
+            .ok()?,
+            options.bytes,
+        )
+    });
+    let Some(record) = record else {
+        return Ok(Outcome::Done);
+    };
+    let minute = now.div_euclid(60);
+    let spent = sqlx::query(
+        "INSERT INTO push_pace(username, minute, used) VALUES($1, $2,1)
+         ON CONFLICT(username) DO UPDATE SET minute=excluded.minute, used=CASE WHEN
+         push_pace.minute=excluded.minute THEN push_pace.used+1 ELSE 1 END
+         WHERE push_pace.minute<>excluded.minute OR push_pace.used<$3",
+    )
+    .bind(&owner)
+    .bind(minute)
+    .bind(i64::from(options.per_minute))
+    .execute(&state.db)
+    .await?;
+    if spent.rows_affected() == 0 {
+        return Ok(Outcome::Deferred((minute + 1) * 60));
+    }
+    let key = vapid(state).await?;
+    let subject = options
+        .subject
+        .as_deref()
+        .or_else(|| state.instance.public_url.as_ref().map(url::Url::as_str));
+    let auth = key
+        .authorization(&endpoint, subject, now)
+        .ok_or_else(|| ApiError::unavailable("The push signing key could not sign", None))?;
+    let client = address
+        .client(Duration::from_secs(8), Duration::from_secs(3))
+        .map_err(|_| ApiError::unavailable("The push relay is unavailable", None))?;
+    let ttl = if job.kind == Kind::Call {
+        ttl
+    } else {
+        (job.born + ttl - now).max(0)
+    };
+    let sent = client
+        .post(endpoint)
+        .header("Authorization", Value::Secret(&auth))
+        .header("Content-Type", Value::Fixed("application/octet-stream"))
+        .header("Content-Encoding", Value::Fixed("aes128gcm"))
+        .header("TTL", Value::Number(ttl))
+        .header("Urgency", Value::Fixed(policy.urgency.header()))
+        .body(record)
+        .send()
+        .await;
+    let status = match sent {
+        Ok(res) => res.status(),
+        Err(_) => return Ok(Outcome::Retry(now + 10 * job.attempts)),
+    };
+    if status.is_success() {
+        sqlx::query("UPDATE push_subscriptions SET last_ok=$1 WHERE id=$2 AND endpoint_hash=$3")
+            .bind(now)
+            .bind(job.sub)
+            .bind(hash)
+            .execute(&state.db)
+            .await?;
+    } else if status == StatusCode::NOT_FOUND || status == StatusCode::GONE {
+        sqlx::query("DELETE FROM push_subscriptions WHERE id=$1 AND endpoint_hash=$2")
+            .bind(job.sub)
+            .bind(hash)
+            .execute(&state.db)
+            .await?;
+    } else if status.is_server_error() {
+        return Ok(Outcome::Retry(now + 10 * job.attempts));
+    }
+    Ok(Outcome::Done)
+}
+pub(super) async fn drain(state: &AppState) -> Result<(), ApiError> {
+    let now = state.clock.unix();
+    let due: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM push_jobs WHERE available_at<=$1 AND expires_at>$1 LIMIT 1",
+    )
+    .bind(now)
+    .fetch_optional(&state.db)
+    .await?;
+    if due.is_none() {
+        return Ok(());
+    }
+    let Some(mut job) = claim(&state.db, now).await? else {
+        return Ok(());
+    };
+    let options = Options::load(&state.db).await?;
+    loop {
+        let (retry, attempts) = match send(state, &job, &options).await {
+            Ok(Outcome::Done) => (None, job.attempts),
+            Ok(Outcome::Retry(at)) => (Some(at), job.attempts),
+            Ok(Outcome::Deferred(at)) => (Some(at), job.attempts - 1),
+            Err(_) => (Some(state.clock.unix() + 15), job.attempts),
+        };
+        if let Some(at) = retry.filter(|at| *at < job.expires && attempts < 4) {
+            sqlx::query(
+                "UPDATE push_jobs SET available_at=$1,attempts=$2 WHERE id=$3 AND attempts=$4",
+            )
+            .bind(at)
+            .bind(attempts)
+            .bind(job.id)
+            .bind(job.attempts)
+            .execute(&state.db)
+            .await?;
+        } else {
+            sqlx::query("DELETE FROM push_jobs WHERE id=$1 AND attempts=$2")
+                .bind(job.id)
+                .bind(job.attempts)
+                .execute(&state.db)
+                .await?;
+        }
+        let Some(next) = claim(&state.db, state.clock.unix()).await? else {
+            break;
+        };
+        job = next;
+    }
+    Ok(())
+}
+pub(crate) async fn work(state: AppState) {
+    let mut poll = tokio::time::interval(Duration::from_secs(10));
+    let mut cleanup = tokio::time::interval(Duration::from_secs(300));
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            _=state.push.wake.notified()=>{},
+            _=poll.tick()=>{},
+            _=cleanup.tick()=>{
+                if expire(&state.db,state.clock.unix()).await.is_err(){tracing::warn!("Background notifications could not remove expired entries");}
+                continue;
+            },
+        }
+        if drain(&state).await.is_err() {
+            tracing::warn!("Background notifications could not read the delivery queue");
+        }
+    }
+}
+
+async fn expire(db: &Db, now: i64) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM push_jobs WHERE expires_at<=$1")
+        .bind(now)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM push_subscriptions WHERE expires_at<=$1")
+        .bind(now)
+        .execute(db)
+        .await?;
+    Ok(())
+}

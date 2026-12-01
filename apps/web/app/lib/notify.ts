@@ -1,4 +1,4 @@
-// Per-account notification settings, kept only in this browser (`rchat_notify:{username|guest}`).
+// Notification settings are cached per account. Signed-in accounts sync their hosted rules.
 // Rules sit on servers (by name), channels and DMs (by id), and P2P conversations (by room id). A
 // channel without its own level uses its server's; a muted server mutes its channels. Expired
 // mutes are ignored and pruned.
@@ -20,6 +20,56 @@ export interface Rule {
   suppressRoles?: boolean
 }
 
+export const PUSH_KINDS = [
+  'dms',
+  'mentions',
+  'replies',
+  'calls',
+  'friend_requests',
+  'p2p_wakes',
+] as const
+export type PushKind = (typeof PUSH_KINDS)[number]
+export interface QuietHours {
+  start: number
+  end: number
+  zone: string
+}
+
+export const readQuiet = (value: unknown): QuietHours | null => {
+  if (!value || typeof value !== 'object') return null
+  const { start, end, zone } = value as Partial<QuietHours>
+  if (
+    typeof start !== 'number' ||
+    typeof end !== 'number' ||
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < 0 ||
+    start >= 1440 ||
+    end >= 1440 ||
+    start === end ||
+    typeof zone !== 'string' ||
+    !zone ||
+    zone.length > 100
+  )
+    return null
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+  } catch {
+    return null
+  }
+  return { start, end, zone }
+}
+
+const disabledKinds = (value: unknown): Partial<Record<PushKind, false>> | undefined => {
+  if (!value || typeof value !== 'object') return
+  const pairs = PUSH_KINDS.filter(k => (value as Record<string, unknown>)[k] === false).map(k => [
+    k,
+    false,
+  ])
+  return pairs.length ? Object.fromEntries(pairs) : undefined
+}
+
 export interface NotifyPrefs {
   v: 1
   servers: Record<string, Rule>
@@ -27,6 +77,8 @@ export interface NotifyPrefs {
   dms: Record<string, Rule>
   p2p: Record<string, Rule>
   desktop: boolean
+  kinds?: Partial<Record<PushKind, false>>
+  quietHours?: QuietHours
   // Only explicit thread choices. Hosted thread keys are t{id}; peer keys include the local identity.
   threads?: Record<string, boolean>
 }
@@ -187,9 +239,14 @@ export const parseNotify = (raw: string | null, now = time().now()): NotifyPrefs
     return EMPTY_NOTIFY
   }
   if (typeof data !== 'object' || data === null) return EMPTY_NOTIFY
-  const { v, servers, channels, dms, p2p, desktop, threads } = data as Record<string, unknown>
+  const { v, servers, channels, dms, p2p, desktop, threads, kinds, quietHours } = data as Record<
+    string,
+    unknown
+  >
   if (v !== 1) return EMPTY_NOTIFY
   const follows = readThreads(threads)
+  const disabled = disabledKinds(kinds)
+  const quiet = readQuiet(quietHours)
   return {
     v: 1,
     servers: rulesOf(servers, now, isServerName),
@@ -198,6 +255,44 @@ export const parseNotify = (raw: string | null, now = time().now()): NotifyPrefs
     p2p: rulesOf(p2p, now, isRoomKey),
     desktop: desktop === true,
     ...(follows && { threads: follows }),
+    ...(disabled && { kinds: disabled }),
+    ...(quiet && { quietHours: quiet }),
+  }
+}
+
+export function setKind(p: NotifyPrefs, kind: PushKind, on: boolean): NotifyPrefs {
+  const kinds = disabledKinds({ ...p.kinds, [kind]: on })
+  return { ...p, kinds }
+}
+
+let localClock: { zone: string; format: Intl.DateTimeFormat } | undefined
+
+/** An absent kind is an ordinary server message. Quiet hours apply to every audible arrival. */
+export function allowsAlert(p: NotifyPrefs, kind: PushKind | null, now: number): boolean {
+  if (kind && p.kinds?.[kind] === false) return false
+  const quiet = p.quietHours
+  if (!quiet) return true
+  if (!loaded()) return false
+  try {
+    if (localClock?.zone !== quiet.zone)
+      localClock = {
+        zone: quiet.zone,
+        format: new Intl.DateTimeFormat('en-GB', {
+          timeZone: quiet.zone,
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+        }),
+      }
+    const parts = localClock.format.formatToParts(now)
+    const minute =
+      Number(parts.find(p => p.type === 'hour')?.value) * 60 +
+      Number(parts.find(p => p.type === 'minute')?.value)
+    return (
+      Number.isFinite(minute) && !sharedRules().notify_quiet_minute(quiet.start, quiet.end, minute)
+    )
+  } catch {
+    return false
   }
 }
 
@@ -341,7 +436,12 @@ export const extendMute = (
 
 export const resetScope = (p: NotifyPrefs, scope: NotifyScope): NotifyPrefs => putRule(p, scope, {})
 
-export const resetAll = (p: NotifyPrefs): NotifyPrefs => ({ ...EMPTY_NOTIFY, desktop: p.desktop })
+export const resetAll = (p: NotifyPrefs): NotifyPrefs => ({
+  ...EMPTY_NOTIFY,
+  desktop: p.desktop,
+  ...(p.kinds && { kinds: p.kinds }),
+  ...(p.quietHours && { quietHours: p.quietHours }),
+})
 
 export const setDesktop = (p: NotifyPrefs, on: boolean): NotifyPrefs =>
   p.desktop === on ? p : { ...p, desktop: on }

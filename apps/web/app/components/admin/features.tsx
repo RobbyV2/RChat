@@ -128,7 +128,8 @@ function ChoiceControl({ row }: { row: ChoiceRow }) {
 }
 
 function NumberControl({ row }: { row: NumberRow }) {
-  const stored = useStore(s => Number(settingOf(s.settings, row.key) ?? 0))
+  const privateControl = useControl(row.key)
+  const stored = useStore(s => Number(settingOf(s.settings, row.key) ?? privateControl?.value ?? 0))
   const updateSettings = useStore(s => s.updateSettings)
   const askConfirm = useStore(s => s.askConfirm)
   const [text, setText] = useState(String(stored))
@@ -237,7 +238,8 @@ function SwitchControl({ row }: { row: SwitchRow }) {
   const settings = useStore(s => s.settings)
   const updateSettings = useStore(s => s.updateSettings)
   const pinned = usePinned(row.key)
-  const on = settingOf(settings, row.key) === true
+  const privateControl = useControl(row.key)
+  const on = (settingOf(settings, row.key) ?? privateControl?.value === 'on') === true
   const textOnly =
     row.key === 'p2p_attachments' && !settings.asset_uploads && !settings.p2p_attachments
   return (
@@ -422,6 +424,43 @@ function P2pAll() {
   )
 }
 
+function SiteTextControl({ row }: { row: Extract<AdminRow, { kind: 'text' }> }) {
+  const control = useControl(row.key)
+  const save = useStore(s => s.updateSettings)
+  const [draft, setDraft] = useState<string | null>(null)
+  const id = useId()
+  const off = !control || control.pinned
+  return (
+    <Surface
+      as="form"
+      tone="plain"
+      pad="sm"
+      gap="xs"
+      onSubmit={e => {
+        e.preventDefault()
+        if (draft !== null) void save(patchOf(row.key, draft)).then(() => setDraft(null))
+      }}
+    >
+      <label htmlFor={id}>
+        <RowText row={row} />
+      </label>
+      <input
+        id={id}
+        className={fieldCls}
+        value={draft ?? control?.value ?? ''}
+        placeholder={row.placeholder}
+        minLength={row.min}
+        maxLength={row.max}
+        onChange={e => setDraft(e.target.value)}
+        disabled={off}
+      />
+      <Button type="submit" disabled={off || draft === null}>
+        Save
+      </Button>
+    </Surface>
+  )
+}
+
 function RowControl({ row }: { row: AdminRow }) {
   switch (row.kind) {
     case 'switch':
@@ -430,6 +469,8 @@ function RowControl({ row }: { row: AdminRow }) {
       return <ChoiceControl row={row} />
     case 'number':
       return <NumberControl row={row} />
+    case 'text':
+      return <SiteTextControl row={row} />
     case 'targets':
       return <TargetChecks row={row} />
     case 'names':

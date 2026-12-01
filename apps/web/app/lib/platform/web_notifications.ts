@@ -1,7 +1,16 @@
 import { badgedIcon } from '../favicon_badge'
+import { shellInfo } from './desktop'
 import { permissionOf, type Notifier, type Permission } from './notifications'
 
 const api = () => (typeof Notification === 'undefined' ? null : Notification)
+
+export const pushSupported = () =>
+  typeof window !== 'undefined' &&
+  window.isSecureContext &&
+  !shellInfo() &&
+  'Notification' in window &&
+  'serviceWorker' in navigator &&
+  'PushManager' in window
 
 const current = (): Permission => {
   const N = api()

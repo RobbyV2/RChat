@@ -92,3 +92,13 @@ fn group_rule_filters_each_addressed_kind_and_leaves_personal_pings_alone() {
         }
     }
 }
+
+#[test]
+fn quiet_intervals_have_inclusive_starts_and_exclusive_ends() {
+    for (start, end) in [(70, 180), (1300, 400)] {
+        assert!(super::quiet_minute(start, end, start));
+        assert!(!super::quiet_minute(start, end, end));
+    }
+    assert!(!super::quiet_minute(120, 120, 120));
+    assert!(!super::quiet_minute(1400, 800, 1440));
+}

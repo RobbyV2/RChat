@@ -21,3 +21,11 @@ The first account of an instance is its site admin. That account opens Site admi
 Each row of Features names its setting, for example `FEATURE_DOCS` for Documentation under This site's app. The [settings reference](/docs/reference/settings/) marks every setting the page can change with "Also on the admin page". A value set in `.env.local` applies at the next start, and an unchanged one leaves the page's choice. Settings listed in `SETTINGS_PINNED` follow the file at every start and are read-only on the page.
 
 Changes reach open apps at once through the `settings_changed` event.
+
+## Background notifications
+
+Under **Features > Messages and files**, **Push notifications** lets people enroll their browsers. The site switch starts on. Each account chooses its devices and whether previews may appear there. Turn off **Message previews** to keep notifications content-free across the site.
+
+**Browser push services** restricts delivery to the HTTPS relay origins you list. Leave it empty to accept public browser relays. **Config** shows the relay origins that registered devices currently use. Set **Push service contact** to an operator email such as `mailto:admin@chat.example` or to a public HTTPS contact page. When it is empty, the server uses its configured `PUBLIC_URL` as the contact if one is available.
+
+The server creates and retains a VAPID signing key at first start. Operators can also supply `PUSH_VAPID_KEY` in the environment. Back up the signing key with the site. The site can set relay lifetimes, urgency, payload size and delivery limits independently of the alert choices people make for their own accounts.

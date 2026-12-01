@@ -5,8 +5,11 @@ mod kinds;
 pub use kinds::{GroupKind, PingKind};
 use serde::{Deserialize, Serialize};
 
+/// Which arrivals can alert in a place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", schema(as = NotifyLevel))]
 pub enum Level {
     All,
     Mentions,
@@ -21,6 +24,32 @@ pub enum MuteUntil {
     At(f64),
 }
 
+#[cfg(feature = "schema")]
+impl utoipa::PartialSchema for MuteUntil {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::{ObjectBuilder, OneOfBuilder, Type};
+
+        OneOfBuilder::new()
+            .description(Some(
+                "A Unix timestamp in milliseconds, or forever for an indefinite mute.",
+            ))
+            .item(
+                ObjectBuilder::new()
+                    .schema_type(Type::String)
+                    .enum_values(Some(["forever"])),
+            )
+            .item(ObjectBuilder::new().schema_type(Type::Number))
+            .into()
+    }
+}
+
+#[cfg(feature = "schema")]
+impl utoipa::ToSchema for MuteUntil {
+    fn name() -> std::borrow::Cow<'static, str> {
+        "NotifyMuteUntil".into()
+    }
+}
+
 impl MuteUntil {
     pub fn active(self, now_ms: f64) -> bool {
         match self {
@@ -32,14 +61,20 @@ impl MuteUntil {
 
 /// One account's override for a place. Field names match the version 1 client setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema))]
 #[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "schema", schema(as = NotifyRule))]
 pub struct Rule {
+    /// Local alert level. Omit to inherit the containing place or its default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<Level>,
+    /// Time at which alerts and the unread dot resume, or forever.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mute_until: Option<MuteUntil>,
+    /// Silence group mentions addressed to everyone or currently present members.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub suppress_everyone: bool,
+    /// Silence mentions addressed through a role.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub suppress_roles: bool,
 }
@@ -117,6 +152,19 @@ impl Resolved {
             Arrival::Ping => self.ping_badge(),
             Arrival::Message => self.level == Level::All && thread != Thread::Unfollowed,
         }
+    }
+}
+
+/// Whether the recipient's local minute is inside a daily quiet period. Both native and
+/// browser callers convert an instant to the user's chosen time zone before calling.
+pub fn quiet_minute(start: u16, end: u16, minute: u16) -> bool {
+    if start == end || start >= 1440 || end >= 1440 || minute >= 1440 {
+        return false;
+    }
+    if start < end {
+        (start..end).contains(&minute)
+    } else {
+        minute >= start || minute < end
     }
 }
 

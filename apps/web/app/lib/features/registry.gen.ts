@@ -57,6 +57,7 @@ export const FEATURE_KEYS = [
   "video",
   "screen_share",
   "message_search",
+  "push",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -116,6 +117,7 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   video: true,
   screen_share: true,
   message_search: true,
+  push: false,
 }
 
 export const PLACE_GROUPS = [
@@ -1133,5 +1135,24 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     keywords: ["search", "find", "history"],
     p2p: "own_app",
     p2pSite: true,
+  },
+  {
+    key: "push",
+    label: "Push notifications",
+    subject: "Push notifications",
+    many: true,
+    line: "Lets people enable notifications on their devices.",
+    off: "Your site turned push notifications off.",
+    site: "FEATURE_PUSH",
+    server: null,
+    channel: null,
+    parent: null,
+    dms: false,
+    textOnly: false,
+    group: "Messages and files",
+    place: null,
+    keywords: [],
+    p2p: "no",
+    p2pSite: false,
   },
 ]

@@ -106,6 +106,7 @@ export function ConfigSection() {
 }
 
 function ConfigBody({ config }: { config: AdminConfig }) {
+  const push = useStore(s => s.instance?.features.web_push)
   const apply = useApplyConfig()
   const [filter, setFilter] = useState<ConfigFilter>('all')
   const all = differing(config)
@@ -136,6 +137,23 @@ function ConfigBody({ config }: { config: AdminConfig }) {
         </Row>
       </Stack>
       <div>
+        {push && filter === 'all' && (
+          <PageGroup label="Browser push services">
+            {config.push_services_used?.length ? (
+              <ul className="text-sm">
+                {config.push_services_used.map(origin => (
+                  <li key={origin} className="break-all">
+                    {origin}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-on-surface-variant">
+                No devices registered a browser push service.
+              </p>
+            )}
+          </PageGroup>
+        )}
         <PageGroup label="Settings">
           {shown.length === 0 && <p className="text-sm text-on-surface-variant">None.</p>}
           {shown.map(c => (

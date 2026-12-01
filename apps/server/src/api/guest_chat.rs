@@ -263,6 +263,7 @@ pub(crate) async fn post(
         dm_users: None,
         message: Box::new(partial_quote(message.clone())),
     });
+    super::push::message(&state, &message).await;
     Ok(Json(Posted { message, session }))
 }
 

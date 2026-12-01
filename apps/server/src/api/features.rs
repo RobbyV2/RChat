@@ -48,10 +48,11 @@ pub enum Feature {
     Video,
     ScreenShare,
     MessageSearch,
+    Push,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 42] = [
+    pub const ALL: [Feature; 43] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -94,6 +95,7 @@ impl Feature {
         Feature::Video,
         Feature::ScreenShare,
         Feature::MessageSearch,
+        Feature::Push,
     ];
 
     /// Its feature switch in the registry.
@@ -140,6 +142,7 @@ impl Feature {
             Feature::Typing => &fs::TYPING,
             Feature::Video => &fs::VIDEO,
             Feature::ScreenShare => &fs::SCREEN_SHARE,
+            Feature::Push => &fs::PUSH,
             Feature::MessageSearch => &fs::MESSAGE_SEARCH,
         }
     }

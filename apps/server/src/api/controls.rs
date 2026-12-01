@@ -180,7 +180,17 @@ impl Control {
                 _ => parse_servers(raw)
                     .ok_or_else(|| format!("expected none or up to {SERVERS_MAX} server names")),
             },
-            Kind::Text { min, max, lines } => brand::clean_text(raw, min, max, lines),
+            Kind::Text { min, max, lines } => {
+                let text = brand::clean_text(raw, min, max, lines)?;
+                if matches!(
+                    self.key,
+                    "push_services" | "push_vapid_subject" | "push_delivery_policies"
+                ) {
+                    super::push::policy::control_text(self.key, &text)
+                } else {
+                    Ok(text)
+                }
+            }
             Kind::Links => brand::parse_links(raw),
             Kind::Suggestions => brand::parse_suggestions(raw),
         }

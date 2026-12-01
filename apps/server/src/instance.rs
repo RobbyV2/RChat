@@ -459,6 +459,9 @@ pub struct Features {
     /// The account can list its sessions, view sign-in notices and sign out other clients.
     #[serde(default)]
     pub sessions: bool,
+    /// Supports account-owned Web Push registrations and notification rules.
+    #[serde(default)]
+    pub web_push: bool,
     /// Guest access (reading servers without an account) is on.
     pub guests: bool,
     /// File uploads through `POST /api/v1/media` are on.

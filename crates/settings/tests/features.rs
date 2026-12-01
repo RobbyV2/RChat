@@ -93,7 +93,11 @@ fn every_item_keeps_the_rules_of_the_registry() {
 }
 
 /// The live on/off settings that are not features people use.
-const NOT_FEATURES: &[&str] = &["profanity_filter", "profanity_strict_file_names"];
+const NOT_FEATURES: &[&str] = &[
+    "profanity_filter",
+    "profanity_strict_file_names",
+    "push_allow_previews",
+];
 
 #[test]
 fn every_live_switch_is_a_feature() {
@@ -188,6 +192,7 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("video", "FEATURE_VIDEO", true),
             ("screen_share", "FEATURE_SCREEN_SHARE", true),
             ("message_search", "FEATURE_MESSAGE_SEARCH", true),
+            ("push", "FEATURE_PUSH", true),
         ]
     );
 }

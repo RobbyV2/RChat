@@ -408,7 +408,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 90: reversible suppression of a message's link previews.
 /// 91: the optional occupancy limit of a voice channel and the Move members permission.
 /// 92: opaque session handles, sign-in details and account sign-in notices.
-pub const SCHEMA_VERSION: i64 = 92;
+/// 93: account-owned browser push subscriptions, notification rules and pending deliveries.
+pub const SCHEMA_VERSION: i64 = 93;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

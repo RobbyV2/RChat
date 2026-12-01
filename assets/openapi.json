@@ -14044,6 +14044,372 @@
         ]
       }
     },
+    "/api/v1/me/push/rules": {
+      "get": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Read hosted notification rules",
+        "description": "Returns this account's settings with the revision needed to save changes.",
+        "operationId": "push_rules",
+        "responses": {
+          "200": {
+            "description": "Rules of this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Save hosted notification rules",
+        "description": "Replaces the account's rules if its saved revision still matches the caller's revision.",
+        "operationId": "update_push_rules",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid rules; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A newer revision is available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/push/subscriptions": {
+      "get": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "List registered push devices",
+        "description": "Returns the account's unexpired device registrations with their public relay origins.",
+        "operationId": "push_subscriptions",
+        "responses": {
+          "200": {
+            "description": "Devices registered by this account, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PushDevice"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Register a push device",
+        "description": "Binds a browser subscription to this sign-in. Re-register the same device to refresh its subscription or choices.",
+        "operationId": "register_push_subscription",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "New or refreshed device registration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDevice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid device, subscription, or relay; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Disabled by the site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Device limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/push/subscriptions/{id}": {
+      "delete": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Remove a push device",
+        "description": "Stops notifications for this device and removes any deliveries still pending for it.",
+        "operationId": "delete_push_subscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account-local device handle",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such device on this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/recovery": {
       "get": {
         "tags": [
@@ -19578,6 +19944,38 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/v1/push/config": {
+      "get": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Read site push configuration",
+        "description": "Returns the site policy and the application server public key used to subscribe a browser.",
+        "operationId": "push_config",
+        "responses": {
+          "200": {
+            "description": "Site choices and browser application server key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushConfig"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Signing key unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/read": {
@@ -35817,6 +36215,13 @@
               "$ref": "#/components/schemas/ConfigLimit"
             },
             "description": "Every limit."
+          },
+          "push_services_used": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Origins of public browser relay services used by this site's current devices."
           }
         }
       },
@@ -39404,6 +39809,10 @@
           "uploads": {
             "type": "boolean",
             "description": "File uploads through `POST /api/v1/media` are on."
+          },
+          "web_push": {
+            "type": "boolean",
+            "description": "Supports account-owned Web Push registrations and notification rules."
           }
         }
       },
@@ -42852,6 +43261,69 @@
           }
         }
       },
+      "NotifyLevel": {
+        "type": "string",
+        "description": "Which arrivals can alert in a place.",
+        "enum": [
+          "all",
+          "mentions",
+          "nothing"
+        ]
+      },
+      "NotifyMuteUntil": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "forever"
+            ]
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "description": "A Unix timestamp in milliseconds, or forever for an indefinite mute."
+      },
+      "NotifyRule": {
+        "type": "object",
+        "description": "One account's override for a place. Field names match the version 1 client setting.",
+        "properties": {
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotifyLevel",
+                "description": "Local alert level. Omit to inherit the containing place or its default."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "muteUntil": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotifyMuteUntil",
+                "description": "Time at which alerts and the unread dot resume, or forever."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "suppressEveryone": {
+            "type": "boolean",
+            "description": "Silence group mentions addressed to everyone or currently present members.",
+            "default": false
+          },
+          "suppressRoles": {
+            "type": "boolean",
+            "description": "Silence mentions addressed through a role.",
+            "default": false
+          }
+        }
+      },
       "OkResp": {
         "type": "object",
         "description": "Generic success response.",
@@ -44561,6 +45033,205 @@
         ],
         "description": "The public settings as `GET /api/v1/settings` and the `settings_changed` WebSocket event\nsend them: every switch of `Settings`, plus the lists that are public."
       },
+      "PushConfig": {
+        "type": "object",
+        "description": "Public Web Push settings for a site.",
+        "required": [
+          "enabled",
+          "previews_allowed"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Site background notification switch."
+          },
+          "previews_allowed": {
+            "type": "boolean",
+            "description": "Whether this site permits a device to opt into text previews."
+          },
+          "public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Base64url uncompressed P-256 public key to pass as applicationServerKey when subscribing."
+          }
+        }
+      },
+      "PushDevice": {
+        "type": "object",
+        "description": "Public details of one of the account's registered devices.",
+        "required": [
+          "id",
+          "label",
+          "service",
+          "previews",
+          "sound",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix time in seconds when the device first registered."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Optional Unix time in seconds when the browser subscription expires."
+          },
+          "id": {
+            "type": "string",
+            "description": "Account-local public handle. DELETE this handle to stop this device."
+          },
+          "label": {
+            "type": "string",
+            "description": "Device name shown to the signed-in account."
+          },
+          "last_ok": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix time in seconds of the last delivery accepted by this relay."
+          },
+          "previews": {
+            "type": "boolean",
+            "description": "Allow visible message previews on this device when site policy permits them."
+          },
+          "service": {
+            "type": "string",
+            "description": "Relay origin. The private endpoint path and keys are never returned."
+          },
+          "sound": {
+            "type": "boolean",
+            "description": "Allow audible notifications on this device."
+          }
+        }
+      },
+      "PushDocument": {
+        "type": "object",
+        "description": "Only hosted scopes belong in this account document. Peer identities, rooms, and device\nchoices stay on the person's devices.",
+        "properties": {
+          "channels": {
+            "type": "object",
+            "description": "Per-channel overrides keyed by decimal hosted channel ID.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NotifyRule"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "dms": {
+            "type": "object",
+            "description": "Per-conversation overrides keyed by decimal direct message channel ID.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NotifyRule"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "kinds": {
+            "$ref": "#/components/schemas/PushKinds",
+            "description": "Account choices for each kind of alert.",
+            "default": {
+              "calls": true,
+              "dms": true,
+              "friend_requests": true,
+              "mentions": true,
+              "p2p_wakes": true,
+              "replies": true
+            }
+          },
+          "quiet_hours": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours",
+                "description": "Optional quiet interval in the account owner's chosen time zone."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "servers": {
+            "type": "object",
+            "description": "Per-server overrides keyed by hosted server name.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NotifyRule"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "threads": {
+            "type": "object",
+            "description": "Explicit thread follows keyed by t followed by the hosted thread root ID.",
+            "default": {},
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "v": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Document format version. Current clients use 1.",
+            "default": 0,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "PushKinds": {
+        "type": "object",
+        "description": "The account can turn each kind of alert on or off independently.",
+        "properties": {
+          "calls": {
+            "type": "boolean",
+            "description": "Alert for incoming calls.",
+            "default": true
+          },
+          "dms": {
+            "type": "boolean",
+            "description": "Alert for new direct messages.",
+            "default": true
+          },
+          "friend_requests": {
+            "type": "boolean",
+            "description": "Alert for new friend requests.",
+            "default": true
+          },
+          "mentions": {
+            "type": "boolean",
+            "description": "Alert for mentions addressed to this account.",
+            "default": true
+          },
+          "p2p_wakes": {
+            "type": "boolean",
+            "description": "Allow content-free reminders of new peer messages.",
+            "default": true
+          },
+          "replies": {
+            "type": "boolean",
+            "description": "Alert for replies to this account.",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
       "PutListing": {
         "type": "object",
         "description": "A P2P room listed in server search by one of its members, signed by their identity.",
@@ -44610,6 +45281,34 @@
             "description": "When it was signed, Unix seconds, within a day of now."
           }
         }
+      },
+      "QuietHours": {
+        "type": "object",
+        "description": "A daily interval during which this account receives no alerts. An interval may cross midnight.",
+        "required": [
+          "start",
+          "end",
+          "zone"
+        ],
+        "properties": {
+          "end": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Local minute after midnight at which alerts resume.",
+            "minimum": 0
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Local minutes after midnight. The start is inclusive and the end exclusive.",
+            "minimum": 0
+          },
+          "zone": {
+            "type": "string",
+            "description": "IANA time zone, including daylight-saving transitions."
+          }
+        },
+        "additionalProperties": false
       },
       "ReAuthBody": {
         "type": "object",
@@ -45013,6 +45712,56 @@
             }
           }
         ]
+      },
+      "RegisterDevice": {
+        "type": "object",
+        "description": "Browser subscription and local choices for a device owned by the signed-in account.",
+        "required": [
+          "device",
+          "label",
+          "endpoint",
+          "p256dh",
+          "auth"
+        ],
+        "properties": {
+          "auth": {
+            "type": "string",
+            "description": "Base64url authentication secret from the browser subscription."
+          },
+          "device": {
+            "type": "string",
+            "description": "Random device handle stored by the browser for this account and site (8 to 80 ASCII letters, digits, dashes or underscores)."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "HTTPS browser push service capability URL."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Browser subscription expiration in Unix seconds, if supplied by the browser."
+          },
+          "label": {
+            "type": "string",
+            "description": "Device name shown to the signed-in account."
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "Browser subscription keys as unpadded base64url."
+          },
+          "previews": {
+            "type": "boolean",
+            "description": "Allow visible message previews on this device when site policy permits them."
+          },
+          "sound": {
+            "type": "boolean",
+            "description": "Allow audible notifications on this device."
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterReq": {
         "type": "object",
@@ -46361,6 +47110,25 @@
           "waiting": {
             "type": "boolean",
             "description": "The pass ended and the last one waits until every process can have dropped the old keys."
+          }
+        }
+      },
+      "RulesResponse": {
+        "type": "object",
+        "description": "Saved hosted notification rules and their revision.",
+        "required": [
+          "revision",
+          "rules"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonically increasing revision. Zero describes the initial defaults."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PushDocument",
+            "description": "Hosted rules for this account."
           }
         }
       },
@@ -48575,6 +49343,10 @@
             "type": "boolean",
             "description": "Whether servers can be read by people who aren't members: a server is readable by its\nname when its own `public_read` is `true`, or `null` while the server has no password\nand `server_joining` is `everyone`. Off: no server is, whatever its option says, and\n`PATCH /api/v1/servers/{name}` refuses `public_read: true` with reason `off_site`."
           },
+          "push": {
+            "type": "boolean",
+            "description": "Whether signed-in people may opt into background notifications on their own devices."
+          },
           "reactions": {
             "type": "boolean",
             "description": "Add emoji reactions to messages."
@@ -49050,6 +49822,81 @@
               "null"
             ],
             "description": "Whether servers can be read by people who aren't members: a server is readable by its name\nwhen its own `public_read` is `true`, or `null` while the server has no password and\n`server_joining` is `everyone`. Off: no server is, whatever its option says, and `PATCH\n/api/v1/servers/{name}` refuses `public_read: true` with reason `off_site`."
+          },
+          "push": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Allow each person to enable background notifications on their devices."
+          },
+          "push_alert_ttl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Default lifetime of an alert, in seconds."
+          },
+          "push_allow_previews": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether devices may opt into a message preview."
+          },
+          "push_delivery_policies": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Per-kind JSON delivery overrides. Each value has ttl in seconds and urgency."
+          },
+          "push_devices_per_account": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Maximum device registrations per account."
+          },
+          "push_payload_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Total padded Web Push record size, in bytes."
+          },
+          "push_per_account_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Maximum notifications an account can send to its devices in one minute."
+          },
+          "push_ring_ttl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Lifetime of an incoming call notification, in seconds."
+          },
+          "push_services": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Allowed public HTTPS browser relay origins, separated by commas. Empty allows any public relay."
+          },
+          "push_vapid_subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional mailto or HTTPS operator contact for a Web Push relay."
           },
           "reactions": {
             "type": [
@@ -50089,6 +50936,26 @@
             "description": "`true` when more than 500 scopes were unread and the list was cut; always `false` with\n`all=true`."
           }
         }
+      },
+      "UpdateRules": {
+        "type": "object",
+        "description": "A full replacement for the current hosted notification rules.",
+        "required": [
+          "revision",
+          "rules"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Send back the revision returned by GET. A concurrent update returns 409."
+          },
+          "rules": {
+            "$ref": "#/components/schemas/PushDocument",
+            "description": "Hosted rules for this account."
+          }
+        },
+        "additionalProperties": false
       },
       "Updated": {
         "oneOf": [
@@ -53309,6 +54176,10 @@
     {
       "name": "Auth",
       "description": "Create accounts, sign in and out, recover with a backup phrase, and look up word-password hints."
+    },
+    {
+      "name": "Push",
+      "description": "Background notifications for devices that signed-in people opt in. The site publishes its application server key. Account routes manage the person's own rules and encrypted device registrations."
     },
     {
       "name": "Account",

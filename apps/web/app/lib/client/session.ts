@@ -18,6 +18,7 @@ import { createInviteCache } from '../remote_invite'
 import { createRtc } from '../rtc'
 import { createViewing } from '../viewing'
 import { createChatStore } from '../store'
+import { accountPushRules } from '../push_rules'
 import { sessionLifetime } from '../slices/ctx'
 import { lookup, shareOrigin, type InstanceConnection } from '../instances'
 import { client } from './client'
@@ -57,6 +58,7 @@ export class AccountSession {
   readonly store: ReturnType<typeof createChatStore>
   readonly home: ReturnType<typeof createHomeStore>
   readonly palettePrefs: ReturnType<typeof createPalettePrefs>
+  private readonly stopPushRules: () => void
   readonly indexer: ReturnType<typeof createPaletteIndexer>
   readonly inbox: ReturnType<typeof createInboxSources>
   readonly apiDoc: ReturnType<typeof createApiDoc>
@@ -104,6 +106,7 @@ export class AccountSession {
     this.media = createMediaSrc(this)
     this.invites = createInviteCache(this)
     this.store = createChatStore(this)
+    this.stopPushRules = accountPushRules(this)
     this.home = createHomeStore(this)
     this.palettePrefs = createPalettePrefs(this)
     this.indexer = createPaletteIndexer(this)
@@ -118,6 +121,7 @@ export class AccountSession {
   }
 
   disposeSideStores() {
+    this.stopPushRules()
     this.deliveryLock.stop()
     this.tabLock.stop()
     this.identities.dispose()
