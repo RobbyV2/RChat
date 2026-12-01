@@ -483,48 +483,50 @@ export function ForwardBar({
           label="Forward options"
           onClose={() => setOptionsOpen(false)}
         >
-          <Surface pad="md" gap="xs" tone="plain">
-            {show !== null && (
-              <>
-                <SettingSwitch
-                  label={SHOW_SOURCE}
-                  value={show}
-                  onChange={on => setShowSource(draftKey, on)}
-                />
-                {show && (
-                  <Surface as="p" pad="sm" inset="sides" text="xs" ink="muted" look="break-words">
-                    <span>{sourceLine}</span>
-                  </Surface>
-                )}
-              </>
-            )}
-            {clip.has_media && to && (
-              <SettingSwitch
-                label={INCLUDE_ATTACHMENTS}
-                value={includeFiles}
-                hint={peerToHosted ? 'Upload a decrypted copy to this conversation.' : undefined}
-                onChange={on =>
-                  peerToHosted ? setExportClip(on ? clip : null) : setAttachments(on)
-                }
-              />
-            )}
-            <Row gap="sm" justify={insert ? 'between' : 'end'} wrap>
-              {insert && (
-                <Button
-                  icon={LinkIcon}
-                  onClick={() => {
-                    setOptionsOpen(false)
-                    void insertLink()
-                  }}
-                >
-                  Insert link
-                </Button>
+          {sheet => (
+            <Surface pad="md" inset={sheet ? 'sides' : 'even'} gap="xs" tone="plain">
+              {show !== null && (
+                <>
+                  <SettingSwitch
+                    label={SHOW_SOURCE}
+                    value={show}
+                    onChange={on => setShowSource(draftKey, on)}
+                  />
+                  {show && (
+                    <Surface as="p" pad="sm" inset="sides" text="xs" ink="muted" look="break-words">
+                      <span>{sourceLine}</span>
+                    </Surface>
+                  )}
+                </>
               )}
-              <Button variant="tonal" onClick={() => setOptionsOpen(false)}>
-                Done
-              </Button>
-            </Row>
-          </Surface>
+              {clip.has_media && to && (
+                <SettingSwitch
+                  label={INCLUDE_ATTACHMENTS}
+                  value={includeFiles}
+                  hint={peerToHosted ? 'Upload a decrypted copy to this conversation.' : undefined}
+                  onChange={on =>
+                    peerToHosted ? setExportClip(on ? clip : null) : setAttachments(on)
+                  }
+                />
+              )}
+              <Row gap="sm" justify={insert ? 'between' : 'end'} wrap>
+                {insert && (
+                  <Button
+                    icon={LinkIcon}
+                    onClick={() => {
+                      setOptionsOpen(false)
+                      void insertLink()
+                    }}
+                  >
+                    Insert link
+                  </Button>
+                )}
+                <Button variant="tonal" onClick={() => setOptionsOpen(false)}>
+                  Done
+                </Button>
+              </Row>
+            </Surface>
+          )}
         </Anchored>
       )}
     </>
