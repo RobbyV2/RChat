@@ -269,10 +269,7 @@ async fn a_start_without_the_key_of_the_pepper_is_refused_even_when_lost_keys_ar
     let db = start(&path, ring(Some(&keys), false))
         .await
         .expect("the key is back");
-    assert_eq!(
-        secrets(&db).await,
-        [first[0].clone(), first[1].clone(), relay, p2p]
-    );
+    assert!(secrets(&db).await == expected, "both generations open");
     close(&db).await;
     wipe(&path);
 }
