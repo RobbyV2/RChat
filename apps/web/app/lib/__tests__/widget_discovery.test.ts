@@ -418,7 +418,7 @@ test('a reloaded frame restores the wait for its widget, embedding origin, accou
   }
 })
 
-test('a frame whose browser blocks storage still holds a reported wait in memory', async () => {
+test('a frame holds a reported wait in memory when its browser blocks storage', async () => {
   const clock = testClock()
   const blocked = {
     ...memoryStorage(),
