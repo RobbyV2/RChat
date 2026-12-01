@@ -45,6 +45,7 @@ function GuestDraftField({
       {assist.popups}
       <textarea
         ref={field}
+        data-composer="text"
         aria-label={label}
         rows={1}
         disabled={busy}

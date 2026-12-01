@@ -1268,7 +1268,7 @@ try {
     await bar.waitFor()
     for (const keyboard of [false, true]) {
       if (enabled && keyboard) {
-        await bar.getByRole('textbox').focus()
+        await bar.getByRole('combobox', { name: 'Message as a guest' }).focus()
         assert.equal(await phoneNav.isVisible(), false)
       }
       await screen.evaluate(open => {
@@ -1298,7 +1298,7 @@ try {
       }
     }
     if (enabled) {
-      const field = bar.getByRole('textbox')
+      const field = bar.getByRole('combobox', { name: 'Message as a guest' })
       await field.fill('Guest main screen on a phone')
       await field.press('Enter')
       await b.f.getByText('Guest main screen on a phone').waitFor()
