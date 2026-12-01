@@ -4,6 +4,7 @@ import { readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from '@typescript/typescript6'
 import {
   IceCache,
   RETRY_MS,
@@ -21,6 +22,16 @@ import {
 import type { IceServers, InstanceIce } from '../types'
 
 type Source = { f: string; src: string }
+
+const usesRtcConstructor = ({ f, src }: Source) => {
+  const constructor = /\bRTCPeerConnection\b/
+  if (!constructor.test(src)) return false
+  const { outputText } = ts.transpileModule(src, {
+    fileName: f,
+    compilerOptions: { removeComments: true, jsx: ts.JsxEmit.Preserve },
+  })
+  return constructor.test(outputText)
+}
 
 const readSources = async () => {
   const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -66,11 +77,24 @@ describe('ICE config', () => {
     expect(hard.map(h => h.f)).toEqual([])
   })
 
+  test('the connection check distinguishes a type annotation from a captured constructor', () => {
+    const f = 'media.ts'
+    expect(
+      usesRtcConstructor({ f, src: 'export const close = (pc: RTCPeerConnection) => pc.close()' })
+    ).toBe(false)
+    expect(
+      usesRtcConstructor({
+        f,
+        src: 'const C = window.RTCPeerConnection; export const open = () => new C()',
+      })
+    ).toBe(true)
+  })
+
   test('every peer connection uses the instance ICE config', () => {
     expect(files.length > 20).toBe(true)
     const rel = (f: string) => f.slice(f.lastIndexOf('/') + 1)
     const outside = files.filter(
-      ({ f, src }) => /\bRTCPeerConnection\b/.test(src) && !/\/(rtc|ice)\.ts$/.test(f)
+      file => !/\/(rtc|ice)\.ts$/.test(file.f) && usesRtcConstructor(file)
     )
     expect(outside.map(o => rel(o.f))).toEqual([])
     const peerjs = files.filter(({ src }) => /from\s+['"]peerjs['"]/.test(src))
