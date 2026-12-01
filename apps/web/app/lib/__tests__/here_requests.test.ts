@@ -88,7 +88,7 @@ test('the same root displayed in both lists uses the list where the message was 
   expect(main.inspect('hi').problem).toBeNull()
 })
 
-test('losing membership closes admin forms even while the channel detail still grants invite rights', () => {
+test('losing membership closes admin forms when cached channel details grant invite rights', () => {
   const account = place()
   const old = hereRequests(account)
   account.store.setState({ me: me('ann') })
