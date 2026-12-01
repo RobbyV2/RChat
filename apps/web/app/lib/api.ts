@@ -515,19 +515,37 @@ export class ApiClient {
     }
   }
 
-  async mediaBlob(id: string, server?: string, signal?: AbortSignal) {
-    return this.authedBlob(this.mediaUrl(id), server, signal)
+  async mediaBlob(id: string, server?: string, signal?: AbortSignal, maxBytes?: number) {
+    return this.authedBlob(this.mediaUrl(id), server, signal, maxBytes)
   }
 
   // A file of this instance, fetched with the account's token or the guest's grant for `server`
   // in a header. An address outside the API is refused and a redirect is never followed, so
   // neither is ever sent anywhere else.
-  async authedBlob(url: string, server?: string, signal?: AbortSignal) {
+  async authedBlob(url: string, server?: string, signal?: AbortSignal, maxBytes?: number) {
     const at = this.below(url)
     if (!at) throw new ApiError('Could not load the file', 0)
     const res = await this.file(`/${at.path}${at.search}`, server, signal, 'root')
     if (!res.ok) throw new ApiError('Could not load the file', res.status)
-    return res.blob()
+    if (maxBytes === undefined) return res.blob()
+    const tooLarge = () => new ApiError('The file exceeds the available copy size.', 413)
+    if (Number(res.headers.get('content-length')) > maxBytes) {
+      void res.body?.cancel().catch(() => {})
+      throw tooLarge()
+    }
+    if (!res.body) return res.blob()
+    let received = 0
+    const bounded = res.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          received += chunk.byteLength
+          if (received > maxBytes) throw tooLarge()
+          controller.enqueue(chunk)
+        },
+      })
+    )
+    const blob = await new Response(bounded).blob()
+    return blob.slice(0, blob.size, res.headers.get('Content-Type') ?? '')
   }
 
   private async file(

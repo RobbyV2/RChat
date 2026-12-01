@@ -251,6 +251,42 @@ describe('credentials', () => {
     expect(sent[0].init.referrerPolicy).toBe('no-referrer')
   })
 
+  test('bounded file copies check the advertised length and count the actual streamed bytes', async () => {
+    const c = client()
+    for (const size of ['5', '2', null]) {
+      // A short or missing Content-Length still has to fit the destination.
+      let cancelled = false
+      let chunks = 0
+      globalThis.fetch = (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>(
+            {
+              pull(controller) {
+                controller.enqueue(Uint8Array.of(1, 2))
+                if (++chunks === 16) controller.close()
+              },
+              cancel() {
+                cancelled = true
+              },
+            },
+            { highWaterMark: 0 }
+          ),
+          { headers: size === null ? {} : { 'content-length': size } }
+        )) as typeof fetch
+      expect((await fails(c.mediaBlob('m', undefined, undefined, 4))).status).toBe(413)
+      expect(cancelled).toBe(true)
+      expect(chunks).toBeLessThan(16)
+    }
+    serve(
+      new Response(new TextEncoder().encode('okay'), {
+        headers: { 'content-type': 'application/zip' },
+      })
+    )
+    const kept = await c.mediaBlob('m', undefined, undefined, 4)
+    expect(kept.type).toBe('application/zip')
+    expect(await kept.text()).toBe('okay')
+  })
+
   test('a guest file carries only the grant for its server', async () => {
     const c = client()
     c.setGrants({ club: Secret.of('g1'), den: Secret.of('g2') })

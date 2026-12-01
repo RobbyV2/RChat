@@ -1790,12 +1790,18 @@ export class Blobs {
     void this.store.updateBlob(h, cur => (cur ? { ...cur, lastUsed: now } : null)).catch(() => {})
   }
 
+  // Bytes available for a new shared file after the device's storage reserve.
+  async shareRoom() {
+    const free = (await this.deps.room?.()) ?? null
+    return free === null ? null : free - this.limits.margin
+  }
+
   // Keeps a file we are about to send to `room`, whole, as it was hashed. Blocks of an unfinished
   // download of the same file go: the whole file replaces them. A file sealed rooms refer to is
   // kept as sealed blocks instead (sealed_files.ts), also when it was kept plain before.
   // `picture`: it is kept for a picture made here, not for a message.
   async putOwn(file: Blob, hashed: Hashed, room?: string, picture = false) {
-    const free = (await this.deps.room?.()) ?? null
+    const space = await this.shareRoom()
     const sealed = await sealsFile(this.db, hashed.h, room)
     const rec0 = await this.db.get('blobs', hashed.h)
     if (rec0?.picOnly && !picture)
@@ -1808,7 +1814,7 @@ export class Blobs {
       if (sealed) await this.sealStored(hashed.h)
       return
     }
-    if (free !== null && hashed.size + this.limits.margin > free) throw new Error(SHARE_ROOM_TEXT)
+    if (space !== null && hashed.size > space) throw new Error(SHARE_ROOM_TEXT)
     const head = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer())
     const now = this.clock.now()
     const dl = this.downloads.get(hashed.h)

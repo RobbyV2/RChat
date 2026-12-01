@@ -7,7 +7,15 @@ import type { Hashed } from '../hashing'
 import type { P2pFile } from '../pictures'
 import type { PictureScope } from '../picture_gate'
 import { ANIMATION_TYPE, AVATAR_IMAGES } from '../../avatar_images'
-import { checkedThumb, hashFile, imageFits, previewOf, saveName, UrlCache } from '../files'
+import {
+  checkedThumb,
+  hashFile,
+  imageFits,
+  previewOf,
+  saveName,
+  UrlCache,
+  type Preview,
+} from '../files'
 import { kindOf, NEUTRAL_TYPE } from '../../sniff'
 import { sharing } from '../../platform'
 import type { FileView, PendingFile } from './store'
@@ -115,6 +123,31 @@ export function createAttachmentsPart(
   }
 
   const cleanMime = (t: string) => (/^[\x21-\x7e]{1,127}$/.test(t) ? t : 'application/octet-stream')
+
+  function descriptor(
+    file: File,
+    hashed: Hashed,
+    pv: Preview,
+    spoiler: boolean,
+    description?: string
+  ) {
+    const a: Attachment = {
+      h: hashed.h,
+      size: hashed.size,
+      blocks: hashed.blocks.length,
+      name: clipText(file.name.trim() || 'file', EV.attName, EV.attNameBytes) || 'file',
+      mime: cleanMime(file.type),
+    }
+    if (spoiler) a.spoiler = true
+    if (pv.w) a.w = pv.w
+    if (pv.h_px) a.h_px = pv.h_px
+    if (pv.dur !== undefined) a.dur = pv.dur
+    if (pv.thumb) a.thumb = pv.thumb
+    if (pv.th) a.th = pv.th
+    const alt = altToSend(description)
+    if (alt) a.alt = alt
+    return a
+  }
 
   const pictureBlob = async (h: string) => {
     const s = parts.dms.dbNow()
@@ -311,6 +344,34 @@ export function createAttachmentsPart(
 
     clear: (room: string) => setPending(room, () => []),
 
+    shareRoom: () => state.dms?.blobs.shareRoom() ?? Promise.resolve(null),
+
+    // Prepare a single authorized file independently of any ordinary draft attachments.
+    async keepForwarded(
+      room: string,
+      source: {
+        file: File
+        spoiler: boolean
+        alt?: string
+        available: () => Promise<boolean>
+      },
+      current: () => boolean
+    ): Promise<Attachment | null> {
+      const d = state.dms
+      if (!d || !current() || p2pHost.textOnly() || channelTextOnly(room)) return null
+      const { file, spoiler, alt } = source
+      const err = altError(alt ?? '')
+      if (err) throw new Error(err)
+      const [hashed, preview] = await Promise.all([
+        hashFile(file),
+        previewOf(file, state.limits.files),
+      ])
+      if (!current() || !(await source.available()) || !current()) return null
+      const att = descriptor(file, hashed, preview, spoiler, alt)
+      await d.blobs.putOwn(file, hashed, room.split('#')[0].split('/')[0])
+      return current() ? att : null
+    },
+
     // Keeps the files here and returns them as message attachments; null (with a toast) when they
     // can't go yet.
     async stage(room: string, body: string): Promise<Attachment[] | null> {
@@ -344,23 +405,7 @@ export function createAttachmentsPart(
         const hashed = p.hashed as Hashed
         if (seen.has(hashed.h)) continue
         seen.add(hashed.h)
-        const a: Attachment = {
-          h: hashed.h,
-          size: hashed.size,
-          blocks: hashed.blocks.length,
-          name: clipText(p.file.name.trim() || 'file', EV.attName, EV.attNameBytes) || 'file',
-          mime: cleanMime(p.file.type),
-        }
-        if (p.spoiler) a.spoiler = true
-        const pv = p.preview ?? {}
-        if (pv.w) a.w = pv.w
-        if (pv.h_px) a.h_px = pv.h_px
-        if (pv.dur !== undefined) a.dur = pv.dur
-        if (pv.thumb) a.thumb = pv.thumb
-        if (pv.th) a.th = pv.th
-        const alt = altToSend(p.alt)
-        if (alt) a.alt = alt
-        att.push(a)
+        att.push(descriptor(p.file, hashed, p.preview ?? {}, p.spoiler, p.alt))
       }
       const fitted = fitAttachments(body, att)
       if (!fitted) {

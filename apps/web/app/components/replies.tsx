@@ -198,6 +198,7 @@ export function ComposerBar<const L extends string>({
   onClose: () => void
   closeLabel: Said<L>
 }) {
+  const dismiss = <IconButton icon={X} label={closeLabel} size="sm" onClick={onClose} />
   return (
     <Surface
       data-composer-bar
@@ -214,13 +215,24 @@ export function ComposerBar<const L extends string>({
       <Row gap="sm" justify="end" wrap={wrapActions} place="w-full">
         <div
           className={
-            wrapActions ? 'min-w-0 flex-1 truncate @max-sm:basis-full' : 'min-w-0 flex-1 truncate'
+            wrapActions
+              ? 'min-w-0 grow basis-56 truncate @max-sm:basis-full'
+              : 'min-w-0 flex-1 truncate'
           }
         >
           {children}
         </div>
-        {actions}
-        <IconButton icon={X} label={closeLabel} size="sm" onClick={onClose} />
+        {wrapActions ? (
+          <Row gap="sm" justify="end" wrap place="max-w-full">
+            {actions}
+            {dismiss}
+          </Row>
+        ) : (
+          <>
+            {actions}
+            {dismiss}
+          </>
+        )}
       </Row>
     </Surface>
   )

@@ -25,6 +25,8 @@ export interface ForwardClip {
   has_media: boolean
   // An explicit choice for this copy, retained when reopening the composer.
   include_attachments?: false
+  // A hosted device share or an unavailable-file notice has no site-hosted bytes to copy.
+  file_unavailable?: true
   has_poll?: true
   created_at: number
   // The whole text, for forwards into P2P conversations (which copy it).
@@ -76,6 +78,9 @@ export const clipOf = (m: Message, server?: string): ForwardClip => ({
   snippet: plainLine(m.content),
   ...(m.poll || m.kind === 'poll' ? { has_poll: true as const } : {}),
   has_media: (m.media !== null && !m.media.removed) || !!m.forward?.dropped,
+  ...(m.media?.kind === 'p2p' || (!m.media && m.forward?.dropped)
+    ? { file_unavailable: true as const }
+    : {}),
   created_at: m.forward?.created_at ?? m.created_at,
   body: [...m.content].slice(0, BODY_MAX).join(''),
 })
@@ -160,6 +165,9 @@ function readForward(clip: unknown): ForwardClip | null {
           },
     snippet: [...snippet].slice(0, 200).join(''),
     has_media,
+    ...((clip as Record<string, unknown>).file_unavailable === true
+      ? { file_unavailable: true as const }
+      : {}),
     ...(files === false ? { include_attachments: false as const } : {}),
     ...((clip as Record<string, unknown>).has_poll === true ? { has_poll: true as const } : {}),
     created_at,
@@ -215,6 +223,8 @@ export const forwardValue = (clip: ComposerClip | null) =>
     : null
 
 export const FORWARD_FILES_UNSUPPORTED = 'This site needs an update to forward without attachments.'
+export const FORWARD_FILE_UNAVAILABLE =
+  "This attachment can't be copied here. Turn off Include attachments to forward the message."
 export const FORWARD_NO_TEXT = 'This message has no text to copy here.'
 
 export const forwardSetting = defineSetting<ComposerClip | null, [string]>({

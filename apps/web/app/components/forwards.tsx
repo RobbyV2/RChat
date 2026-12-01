@@ -22,7 +22,7 @@ import type { AccountSession } from '../lib/client/session'
 
 import { useAccount, useStoreApi } from '../lib/client/react'
 import { useP2p, useP2pApp } from '../lib/client/p2p_react'
-import { useEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ChevronRight,
   Forward,
@@ -40,6 +40,7 @@ import { useForwardAccess, useLocated } from '../lib/forward_access'
 import { locateFailed, locateOnce, locatedNow } from '../lib/forward_locate'
 import {
   FORWARD_FILES_UNSUPPORTED,
+  FORWARD_FILE_UNAVAILABLE,
   FORWARD_NO_TEXT,
   forwardPending,
   forwardSourceDefault,
@@ -240,16 +241,18 @@ export function ForwardBar({
   const to = useLive(compose.forwardTo)
   const draftKey = to?.key ?? ''
   const onInstance = to?.destination.kind === 'instance'
-  const sameTransport = !!to && (to.destination.kind === 'p2p') === (clip?.p2p === true)
-  const includeFiles = sameTransport && clip?.include_attachments !== false
+  const filesCanTravel = !!to && !(onInstance && clip?.p2p)
+  const includeFiles = filesCanTravel && clip?.include_attachments !== false
   const supportsExclusion = useStore(s => s.instance?.features?.forward_attachment_choice === true)
   const setAttachments = useStore(s => s.setForwardAttachments)
   const fileProblem =
     clip?.include_attachments === false && onInstance && !clip.p2p && !supportsExclusion
       ? FORWARD_FILES_UNSUPPORTED
-      : onInstance && clip?.p2p && !(clip.body ?? clip.snippet).trim()
-        ? FORWARD_NO_TEXT
-        : null
+      : to?.destination.kind === 'p2p' && includeFiles && clip?.file_unavailable
+        ? FORWARD_FILE_UNAVAILABLE
+        : onInstance && clip?.p2p && !(clip.body ?? clip.snippet).trim()
+          ? FORWARD_NO_TEXT
+          : null
   const blocked =
     !!to?.textOnly &&
     ((clip?.has_media && includeFiles) || (clip?.has_poll && !(onInstance && clip.p2p)))
@@ -257,6 +260,15 @@ export function ForwardBar({
     to && onInstance && !clip?.p2p && clip?.has_poll ? pollStop(draftSwitches(s, draftKey)) : null
   )
   const busy = useStore(s => (clip ? forwardPending(s.outbox[draftKey], clip.id) : false))
+  const [sending, setSending] = useState<ForwardClip | null>(null)
+  const submission = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => {
+      submission.current?.abort()
+      submission.current = null
+    },
+    [account, clip, draftKey]
+  )
   const clearForward = useStore(s => s.clearForward)
   const setShowSource = useStore(s => s.setForwardShowSource)
   const me = useStore(s => s.me?.username ?? null)
@@ -284,12 +296,23 @@ export function ForwardBar({
   const shown = show === null ? null : shownSource(clipSourceNames(account, clip), show)
   const retry = () => void locateOnce(account, clip.id).then(retried)
   // A P2P message stored only on two devices: copying it to the instance needs a yes first.
-  const go = (showSource: boolean | null) =>
-    void compose.forward(showSource).then(
-      account.lifetime.inSession(out => {
-        if (out) sent?.()
+  const go = (showSource: boolean | null) => {
+    if (submission.current) return
+    const controller = new AbortController()
+    submission.current = controller
+    setSending(clip)
+    void compose
+      .forward(showSource, controller.signal)
+      .then(
+        account.lifetime.inSession(out => {
+          if (out) sent?.()
+        })
+      )
+      .finally(() => {
+        if (submission.current === controller) submission.current = null
+        setSending(before => (before === clip ? null : before))
       })
-    )
+  }
   const insertLink = () => insert && insertCopiedPlace(account, clip, insert)
   const send = () =>
     onInstance && clip.p2p
@@ -329,11 +352,12 @@ export function ForwardBar({
               as="switch"
               on={includeFiles}
               icon={Paperclip}
-              disabled={!sameTransport}
+              disabled={!filesCanTravel}
               onClick={() => setAttachments(!includeFiles)}
               place="shrink-0"
             >
               <span className="@max-sm:hidden">{INCLUDE_ATTACHMENTS}</span>
+              <span className="@sm:hidden">Files</span>
             </Chip>
           )}
           {insert && (
@@ -359,12 +383,18 @@ export function ForwardBar({
                           : 'Forward here'
               }
               disabled={
-                busy || !!fileProblem || blocked || pollBlocked !== null || waiting || remaining > 0
+                busy ||
+                sending === clip ||
+                !!fileProblem ||
+                blocked ||
+                pollBlocked !== null ||
+                waiting ||
+                remaining > 0
               }
               onClick={send}
               place="shrink-0"
             >
-              Send
+              {sending === clip ? 'Sending' : 'Send'}
             </Button>
           )}
         </>
@@ -402,7 +432,7 @@ export function ForwardBar({
         <span role="status" className="block text-xs">
           {fileProblem}
         </span>
-      ) : clip.has_media && to && !sameTransport ? (
+      ) : clip.has_media && to && !filesCanTravel ? (
         <span className="block text-xs">Files stay in the original conversation.</span>
       ) : null}
       {show !== null && (

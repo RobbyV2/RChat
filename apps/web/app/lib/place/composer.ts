@@ -34,6 +34,8 @@ import {
   p2pDestination,
   p2pForward,
   type ForwardDestination,
+  type ForwardClip,
+  FORWARD_FILE_UNAVAILABLE,
 } from '../forward'
 import { clipAllowed, clipSourceNames, peerClipFiles } from '../forward_viewing'
 import { identityScopeKey } from '../p2p/app/host'
@@ -375,7 +377,7 @@ export interface Compose {
   forwarded: (title: Label) => void
   // Sends the message on the forward clipboard here. `showSource`: whether the copy names where
   // it is from (null: the place decides). True once the copy went out.
-  forward: (showSource: boolean | null) => Promise<boolean>
+  forward: (showSource: boolean | null, signal?: AbortSignal) => Promise<boolean>
 }
 
 export interface Composer {
@@ -989,6 +991,7 @@ const hosted = (account: AccountSession): Composer => {
   })
 }
 
+const sendingForwards = new WeakSet<ForwardClip>()
 const peerHeld = new WeakMap<object, HeldEmbeds>()
 
 const peer = (place: P2pRoom | P2pDm): Composer =>
@@ -1327,6 +1330,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             ? null
             : { key: scope, destination: p2pDestination(key), textOnly }
       )
+    const currentDestination = forwardTo(false)
     const deviceOps: ScheduledOps = {
       side: 'device',
       max: P2P_LIMITS.body,
@@ -1466,41 +1470,80 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         ),
       },
       forwarded: title => app.p2pHost.toast('Forwarded to', title),
-      forward: async showSource => {
-        if (threadOff() !== null || get().slowUntil > app.owner.time.now()) return false
+      forward: async (showSource, signal) => {
         const { key } = get()
-        const { store } = place.account
-        const s = store.getState()
-        const clip = activeForward(s.forwardClip)
-        if (key === null || !clip || !clipAllowed(s, clip, place.account)) return false
-        let attachments
-        if (clip.p2p && clip.has_media && clip.include_attachments !== false) {
-          const found = await peerClipFiles(place.account, clip)
+        const { account } = place
+        const { store } = account
+        const clip = activeForward(store.getState().forwardClip)
+        if (key === null || !clip || sendingForwards.has(clip)) return false
+        const current = () => {
           const now = store.getState()
-          if (
-            !app.isCurrent() ||
-            now.forwardClip !== clip ||
-            get().key !== key ||
-            !clipAllowed(now, clip, place.account)
+          return (
+            !signal?.aborted &&
+            app.isCurrent() &&
+            now.forwardClip === clip &&
+            currentDestination() !== null &&
+            get().key === key &&
+            threadOff() === null &&
+            get().slowUntil <= account.time.now() &&
+            clipAllowed(now, clip, account)
           )
-            return false
-          if (getFiles().add === null) {
-            app.p2pHost.toast("You can't send files here.")
-            return false
-          }
-          if (!found) {
-            app.p2pHost.toast('The original attachment is unavailable.')
-            return false
-          }
-          attachments = found
         }
-        const names = clipSourceNames(place.account, clip)
-        const sent = await p2pDm.forward(
-          key,
-          p2pForward(clip, fwdSource(clip.source, names, showSource ?? false), attachments)
-        )
-        if (sent && store.getState().forwardClip === clip) store.getState().clearForward()
-        return !!sent
+        if (!current()) return false
+        sendingForwards.add(clip)
+        try {
+          let attachments
+          if (clip.has_media && clip.include_attachments !== false) {
+            if (getFiles().add === null) {
+              app.p2pHost.toast("You can't send files here.")
+              return false
+            }
+            if (clip.p2p) {
+              attachments = await peerClipFiles(account, clip)
+            } else if (!clip.file_unavailable) {
+              const { hostedForwardFile } = await import('../hosted_forward_file')
+              const file = await hostedForwardFile(
+                account,
+                clip,
+                current,
+                app.p2pFiles.shareRoom,
+                signal
+              )
+              if (file && current()) {
+                const att = await app.p2pFiles.keepForwarded(
+                  key,
+                  file,
+                  () => current() && getFiles().add !== null
+                )
+                if (att) attachments = [att]
+              }
+            }
+            if (!current()) return false
+            if (!attachments) {
+              app.p2pHost.toast(
+                clip.p2p ? 'The original attachment is unavailable.' : FORWARD_FILE_UNAVAILABLE
+              )
+              return false
+            }
+            if (getFiles().add === null) {
+              app.p2pHost.toast("You can't send files here.")
+              return false
+            }
+          }
+          const names = clipSourceNames(account, clip)
+          const sent = await p2pDm.forward(
+            key,
+            p2pForward(clip, fwdSource(clip.source, names, showSource ?? false), attachments)
+          )
+          if (sent && store.getState().forwardClip === clip) store.getState().clearForward()
+          return !!sent
+        } catch (error) {
+          if (current())
+            app.p2pHost.toast(error instanceof Error ? error.message : FORWARD_FILE_UNAVAILABLE)
+          return false
+        } finally {
+          sendingForwards.delete(clip)
+        }
       },
       state: { get, initial: state(true), subscribe: changed => useP2p.subscribe(changed) },
       gate: {
