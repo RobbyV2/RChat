@@ -33,6 +33,9 @@ async function run({ actors, origins, fillCredentials, signIn }) {
     await p.waitForFunction(id => globalThis.history.state?.acct === id, user + '@' + host[label])
   }
   const server = 'garden'
+  const alphaHeader = { name: 'Alpha (' + host.Alpha + ')', exact: true }
+  const alphaAccounts = shelf =>
+    shelf.locator('[data-account-section]').getByRole('button', { name: / on Alpha$/ })
   const create = async () => {
     await rail.getByRole('button', { name: 'Add a server', exact: true }).click()
     const d = p.getByRole('dialog', { name: 'Add a server' })
@@ -60,8 +63,9 @@ async function run({ actors, origins, fillCredentials, signIn }) {
     await fillCredentials(page, 'Alpha', 'alice2')
     await page.locator('form button[type=submit]').click()
     await page.waitForFunction(id => globalThis.history.state?.acct === id, 'alice2@' + host.Alpha)
-    assert.equal(await localRail.locator('[data-account-section]>button[aria-expanded]').count(), 2)
-    assert.equal(await localRail.locator('button[title$="(' + host.Alpha + ')"]').count(), 0)
+    await alphaAccounts(localRail).nth(1).waitFor()
+    assert.equal(await alphaAccounts(localRail).count(), 2)
+    assert.equal(await localRail.getByRole('button', alphaHeader).count(), 0)
   } finally {
     await sibling.page.context().close()
   }
@@ -70,9 +74,9 @@ async function run({ actors, origins, fillCredentials, signIn }) {
   )
   await add('Beta', 'alice')
   await create()
-  const tiles = rail.locator('[data-rail=servers] button[title^="garden"]')
+  const tiles = rail.locator('[data-rail=servers]').getByRole('button', { name: /^garden\b/ })
   assert.equal(await tiles.count(), 2)
-  const instance = rail.locator('button[title$="(' + host.Alpha + ')"]')
+  const instance = rail.getByRole('button', alphaHeader)
   await instance.click()
   assert.equal(await tiles.count(), 1)
   await instance.click()
@@ -112,7 +116,7 @@ async function run({ actors, origins, fillCredentials, signIn }) {
     1
   )
   globalThis.console.log('PASS same-named server badge updates on just its mentioned account')
-  const headers = rail.locator('[data-account-section]>button[aria-expanded]')
+  const headers = alphaAccounts(rail)
   assert.equal(await headers.count(), 2)
   await headers.first().click({ button: 'right' })
   await p

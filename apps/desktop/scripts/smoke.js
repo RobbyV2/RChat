@@ -21,6 +21,7 @@
     [...document.querySelectorAll(sel)].find(e => e.textContent.includes(text))
   const exact = (sel, text) =>
     [...document.querySelectorAll(sel)].find(e => e.textContent.trim() === text)
+  const settingsButton = () => document.querySelector('button[aria-label="Settings"]')
   const invoke = (cmd, args, options) => window.__TAURI_INTERNALS__.invoke(cmd, args, options)
   const bytes = text => new TextEncoder().encode(text)
   const chunk = (id, text) => invoke('save_chunk', bytes(text), { headers: { 'x-save': `${id}` } })
@@ -107,10 +108,7 @@
       // A full navigation starts the next smoke phase in the new document.
       sessionStorage.setItem(PHASE, 'guest')
       guest.click()
-      await wait(
-        'guest chat',
-        () => !dialog.isConnected && document.querySelector('button[title="Settings"]')
-      )
+      await wait('guest chat', () => !dialog.isConnected && settingsButton())
       // In-page navigation also needs to exercise disposal of the unfinished save.
       location.reload()
       return
@@ -128,9 +126,7 @@
     if (info.os !== 'macos')
       await wait('window buttons', () => titleBar.querySelector('button[aria-label="Close"]'))
 
-    const settings = await wait('chat settings button', () =>
-      document.querySelector('button[title="Settings"]')
-    )
+    const settings = await wait('chat settings button', settingsButton)
 
     const prefs = await invoke('desktop_settings')
     if (typeof prefs.minimize_to_tray !== 'boolean' || typeof prefs.server?.port !== 'number')
