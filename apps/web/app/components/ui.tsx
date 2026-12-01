@@ -848,12 +848,14 @@ export function PanelHeader<const L extends string>({
   title,
   closeTitle,
   actor,
+  actions,
   onClose,
 }: {
   icon: LucideIcon
   title: string
   closeTitle: Said<L>
   actor?: ReactNode
+  actions?: ReactNode
   onClose: () => void
 }) {
   return (
@@ -861,7 +863,10 @@ export function PanelHeader<const L extends string>({
       <Icon size={18} className="shrink-0 text-on-surface-variant" />
       <span className="min-w-0 truncate font-medium">{title}</span>
       {actor}
-      <IconButton icon={X} label={closeTitle} onClick={onClose} place="ml-auto" />
+      <div className="ml-auto flex items-center gap-1">
+        {actions}
+        <IconButton icon={X} label={closeTitle} onClick={onClose} />
+      </div>
     </header>
   )
 }

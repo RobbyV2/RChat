@@ -20,7 +20,7 @@ import {
   userRefFor,
 } from '../selectors'
 import { eachShownTyper, lookKnown, lookOf } from '../server_profile'
-import { levelOf, mutedOf, type NotifyScope } from '../notify'
+import { badgeOf, mutedOf, type NotifyScope } from '../notify'
 import { channelScope, serverScope } from '../p2p/app'
 import { scopePings } from '../pings'
 import { listedMentions, listedStore } from '../p2p/inbox_source'
@@ -643,10 +643,10 @@ const peer = (app: P2pApp, room: string): Channels => {
             scope,
             muted,
             bold: unread && !muted,
-            pings: counts && levelOf(prefs, scope) !== 'nothing' ? counts.pings : 0,
+            pings: counts && badgeOf(prefs, scope) ? counts.pings : 0,
             mentioned:
               !!counts?.pings &&
-              levelOf(prefs, scope) !== 'nothing' &&
+              badgeOf(prefs, scope) &&
               listedMentions(app, s).has(`${room}/${c.id}`),
             unread,
             typers,

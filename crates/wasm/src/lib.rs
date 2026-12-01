@@ -1,6 +1,7 @@
 use wasm_bindgen::prelude::*;
 
 pub mod features;
+pub mod notify;
 pub mod perms;
 pub mod reports;
 

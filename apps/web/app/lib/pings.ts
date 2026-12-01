@@ -186,7 +186,7 @@ export const pingAlert = (
     (ping.thread_root_id !== null
       ? w.thread === ping.thread_root_id && w.following(`t${ping.thread_root_id}`)
       : w.view === ping.scope && w.following(ping.scope))
-  return { toast: !seen && (rule === undefined || pingToast(rule)), badge: !seen }
+  return { toast: pingToast(rule ?? { level: 'mentions', muted: false }, seen), badge: !seen }
 }
 
 const ACTION: Record<Ping['kind'], string> = {

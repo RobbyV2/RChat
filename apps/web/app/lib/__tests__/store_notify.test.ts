@@ -683,6 +683,24 @@ describe('levels', () => {
     expect(toasts()).toEqual(['2 new messages from Alice|Direct message|hi @bob'])
   })
 
+  test('an account can follow a channel thread and unfollow a direct thread', () => {
+    st().setNotifyLevel(chan, 'all')
+    st().setThreadFollow('t5', true, false)
+    st().setThreadFollow('t6', false, true)
+    const reply = inChannel(11, 'followed thread')
+    if (reply.type === 'message') reply.message.thread_root_id = 5
+    dispatch(reply)
+    const dmReply = inDm(12, 'unfollowed thread')
+    if (dmReply.type === 'message') dmReply.message.thread_root_id = 6
+    dispatch(dmReply)
+    expect(toasts()).toEqual(['Alice|s · #general|followed thread'])
+    st().muteScope(chan, 'forever')
+    const muted = inChannel(13, 'muted')
+    if (muted.type === 'message') muted.message.thread_root_id = 5
+    dispatch(muted)
+    expect(toasts()).toEqual(['Alice|s · #general|followed thread'])
+  })
+
   test('thread replies toast in DMs, not under a server channel set to All messages', () => {
     st().setNotifyLevel(chan, 'all')
     const reply = inChannel(11, 'in thread')

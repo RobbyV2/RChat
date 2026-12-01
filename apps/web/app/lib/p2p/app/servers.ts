@@ -1,6 +1,6 @@
 import { roomSwitches } from '../../place/features'
 import type { ShownPerson } from '../../people'
-import { resolve as resolveNotify } from '../../notify'
+import { followsThread, messageAlert, pingToast, resolve as resolveNotify } from '../../notify'
 import type { RoomExtras } from '../../profile_fields'
 import type { LockSecs, LockState, ResetField } from '../../profile_reset'
 import { lookOf, roomLookOf, shownUser } from '../../server_profile'
@@ -44,6 +44,7 @@ import type { LetIn } from '../server'
 import type { P2pThread } from './store'
 import { sealEarlier } from '../seal_earlier'
 import { replaceDeviceKey, replacing } from '../device_rekey'
+import { identityScopeKey } from './host'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import type { Cancel } from '../../clock'
@@ -667,9 +668,16 @@ export function createServersPart(
       else void state.servers?.markRead(a.room, a.ch)
       return
     }
-    const rule = resolveNotify(p2pHost.prefs(), channelScope(a.room, a.ch), time().now())
-    if (rule.muted || rule.level === 'nothing') return
-    if (!a.ping && rule.level !== 'all') return
+    const prefs = p2pHost.prefs()
+    const rule = resolveNotify(prefs, channelScope(a.room, a.ch), time().now())
+    const follows = a.thread
+      ? followsThread(
+          prefs,
+          identityScopeKey(scope.localId, threadScope({ room: a.room, ch: a.ch, root: a.thread })),
+          true
+        )
+      : undefined
+    if (!(a.ping ? pingToast(rule) : messageAlert(rule, false, follows))) return
     const v = st.servers[a.room]
     const c = a.rec.wire.c as { body?: string; key?: string } | null
     p2pHost.alert({

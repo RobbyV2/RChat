@@ -13,6 +13,8 @@ import { accountStorage } from './keys'
 import type { AccountSession } from './session'
 import { readToken } from './credentials'
 import { time } from '../platform/time'
+import { loaded, onRulesReady } from '../perms'
+import { loadPermissionRules } from '../perms_load'
 import { anything, int, jsonOr, obj, opt, record, union, type Schema } from '../schema'
 
 interface Counts {
@@ -99,9 +101,18 @@ export function createAccountCounts(account: AccountSession) {
     const generation = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
     writeLocal(key, JSON.stringify({ ...counts, generation }))
   }
+  const show = (next: Counts) => {
+    if (equal(displayed, next)) return
+    displayed = next
+    for (const fn of listeners) fn()
+  }
   const refresh = () => {
     const owner = username(account)
     track(owner)
+    if (!loaded()) {
+      show(saved ?? emptyCounts)
+      return
+    }
     const state = account.store.getState()
     const leader = !!owner && account.deliveryLock.holds(account.conn.origin, owner)
     let instance = allPings(state)
@@ -126,14 +137,15 @@ export function createAccountCounts(account: AccountSession) {
     if (!follows && leader && state.me && state.readsReady) {
       persist(local)
     }
-    const next = follows ? (saved ?? local) : local
-    if (!equal(displayed, next)) {
-      displayed = next
-      for (const fn of listeners) fn()
-    }
+    show(follows ? (saved ?? local) : local)
   }
   const start = () => {
     const page = window
+    const offRules = loaded()
+      ? undefined
+      : onRulesReady(() => {
+          account.store.setState(s => ({ notifyPrefs: { ...s.notifyPrefs } }))
+        })
     const onStorage = (event: StorageEvent) => {
       track(username(account))
       if (key && (event.key === key || event.key === null)) {
@@ -163,6 +175,7 @@ export function createAccountCounts(account: AccountSession) {
     refresh()
     return () => {
       page.removeEventListener('storage', onStorage)
+      offRules?.()
       offStore()
       offInbox()
       offLock()
@@ -221,6 +234,7 @@ export function createAccountCounts(account: AccountSession) {
           }
         ),
       ])
+      if (!loaded()) await loadPermissionRules()
       unreads.came()
       await account.deliveryLock.ifIdle(origin, owner, () => {
         if (

@@ -1,5 +1,5 @@
 import { altError, altText, describableFile, editAltsFor } from '../../alt_text'
-import { resolve as resolveNotify } from '../../notify'
+import { followsThread, resolve as resolveNotify } from '../../notify'
 import { applySed, sedInDraft } from '../../sed'
 import { roomSwitches, offHere } from '../../place/features'
 import type { RichEmbed, UserRef } from '../../types'
@@ -31,6 +31,7 @@ import { ServerError } from '../server/types'
 import { channelReadSkips, threadsSig } from './servers'
 import { typingResendMs } from '../sync'
 import type { RoomSummary, P2pChat } from './store'
+import { identityScopeKey } from './host'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import type { Cancel } from '../../clock'
@@ -272,15 +273,29 @@ export function createDmsPart(
       else void state.dms?.markRead(a.room)
       return
     }
-    const rule = resolveNotify(p2pHost.prefs(), { kind: 'p2p', room: a.room }, time().now())
+    const prefs = p2pHost.prefs()
+    const rule = resolveNotify(prefs, { kind: 'p2p', room: a.room }, time().now())
+    const follows = a.thread
+      ? followsThread(
+          prefs,
+          identityScopeKey(scope.localId, threadScope({ room: a.room, ch: null, root: a.thread })),
+          true
+        )
+      : undefined
     const current = currentSession()
-    const alert = p2pAlert(a, rule, p2pUser(a.peer), () => {
-      if (!current()) return
-      parts.account.p2p.openHome()
-      void p2pDm.openDm(a.peer).then(() => {
-        if (current() && a.thread) void p2pDm.jumpTo(a.rec.id)
-      })
-    })
+    const alert = p2pAlert(
+      a,
+      rule,
+      p2pUser(a.peer),
+      () => {
+        if (!current()) return
+        parts.account.p2p.openHome()
+        void p2pDm.openDm(a.peer).then(() => {
+          if (current() && a.thread) void p2pDm.jumpTo(a.rec.id)
+        })
+      },
+      follows
+    )
     if (alert) p2pHost.alert(alert)
   }
 

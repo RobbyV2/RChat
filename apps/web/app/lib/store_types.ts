@@ -689,6 +689,7 @@ export interface RChatState {
   openPinned: (key: string, id: number) => Promise<void>
   unpinMessage: (id: number) => Promise<void>
   reloadForward: () => void
+  setThreadFollow: (key: string, follow: boolean, byDefault: boolean) => void
   setNotifyLevel: (scope: NotifyScope, level: Level | null) => void
   // "Suppress @everyone and @here" / "Suppress role mentions" for a server
   setNotifySuppress: (server: string, which: Suppress, on: boolean) => void

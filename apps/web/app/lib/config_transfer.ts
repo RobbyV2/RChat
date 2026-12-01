@@ -22,7 +22,7 @@ import {
   type RailEntry,
   type SelfPin,
 } from './nav_layout'
-import { parseNotify, type NotifyPrefs } from './notify'
+import { hostedThreadFollows, parseNotify, type NotifyPrefs } from './notify'
 import {
   ANIM_DEFAULT,
   cleanChoices,
@@ -274,8 +274,15 @@ export const linkDoc = (doc: ConfigDoc): ConfigDoc => {
     out.layout = layout
   }
   // Notification rules of P2P conversations and servers are keyed by their room ids.
-  if (out.notify && Object.keys(out.notify.p2p).length)
-    out.notify = { ...out.notify, p2p: Object.create(null) as NotifyPrefs['p2p'] }
+  if (out.notify) {
+    const { threads, ...notify } = out.notify
+    const hosted = hostedThreadFollows(threads)
+    out.notify = {
+      ...notify,
+      p2p: Object.create(null) as NotifyPrefs['p2p'],
+      ...(hosted && { threads: hosted }),
+    }
+  }
   return out
 }
 
@@ -583,7 +590,10 @@ const layoutText = (l: ConfigLayout) => {
 }
 
 const ruleCount = (p: NotifyPrefs) =>
-  Object.keys(p.servers).length + Object.keys(p.channels).length + Object.keys(p.dms).length
+  Object.keys(p.servers).length +
+  Object.keys(p.channels).length +
+  Object.keys(p.dms).length +
+  Object.keys(p.threads ?? {}).length
 
 const notifyText = (p: NotifyPrefs) =>
   `${plural(ruleCount(p), 'custom setting')}${p.desktop ? ', desktop alerts on' : ''}`

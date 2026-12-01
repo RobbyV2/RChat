@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { InboxAdapter, InboxEntry, InboxView } from '../inbox'
-import { levelOf, type NotifyPrefs } from '../notify'
+import { badgeOf, type NotifyPrefs } from '../notify'
 import type { AccountSession } from '../client/session'
 import type { P2pState } from './app'
 import { type P2pApp } from './app/runtime'
@@ -32,10 +32,10 @@ export const worldOf = (st: P2pState, readSeq: ReadonlyMap<string, number>): Pin
 
 // Whether a ping badges: its conversation or channel isn't set to "Nothing".
 export const pingNotifies = (prefs: NotifyPrefs, p: Pick<PingRec, 'room' | 'ch'>) =>
-  levelOf(
+  badgeOf(
     prefs,
     p.ch === null ? { kind: 'p2p', room: p.room } : { kind: 'p2pc', room: p.room, ch: p.ch }
-  ) !== 'nothing'
+  )
 
 // The pings a view lists (before those whose message is gone drop out).
 export const listedIn =

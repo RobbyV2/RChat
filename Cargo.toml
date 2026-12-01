@@ -11,6 +11,7 @@ members = [
   "crates/avatar",
   "crates/fed",
   "crates/identity",
+  "crates/notify",
   "crates/perms",
   "crates/picture-wasm",
   "crates/place",

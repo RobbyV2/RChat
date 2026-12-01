@@ -51,6 +51,7 @@ import {
   setDesktop,
   setLevel,
   setMute,
+  setThreadFollow,
   setSuppress,
   notifySetting,
 } from '../notify'
@@ -499,6 +500,7 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
     | 'setSkinTone'
     | 'reloadEmoji'
     | 'reloadForward'
+    | 'setThreadFollow'
     | 'setNotifyLevel'
     | 'setNotifySuppress'
     | 'muteScope'
@@ -637,6 +639,8 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
       )
     },
 
+    setThreadFollow: (key, follow, byDefault) =>
+      saveNotify(setThreadFollow(get().notifyPrefs, key, follow, byDefault)),
     setNotifyLevel: (scope, level) => saveNotify(setLevel(get().notifyPrefs, scope, level)),
     setNotifySuppress: (server, which, on) =>
       saveNotify(setSuppress(get().notifyPrefs, server, which, on)),

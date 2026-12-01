@@ -715,13 +715,10 @@ async fn group_items(
     {
         let (mid, kind, role): (i64, String, Option<String>) =
             (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?);
-        let entry = kinds.entry(mid).or_default();
-        let kind = match kind.as_str() {
-            "everyone" => GroupKind::Everyone,
-            "here" => GroupKind::Here,
-            "role" => GroupKind::Role,
-            _ => continue,
+        let Some(kind) = GroupKind::parse(&kind) else {
+            continue;
         };
+        let entry = kinds.entry(mid).or_default();
         if !entry.0.contains(&kind) {
             entry.0.push(kind);
         }

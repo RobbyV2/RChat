@@ -1,5 +1,5 @@
 'use client'
-import { Button } from './controls'
+import { Button, IconButton } from './controls'
 import { PeerActorTag, ViewActorTag } from './view_actor'
 import { useAccount } from '../lib/client/react'
 
@@ -10,13 +10,14 @@ import { useLoadedPeople } from '../lib/place/use_looks'
 import { useRowFlags } from './row_flags'
 import { useRowHandlers } from './row_handlers'
 import { useThread } from '../lib/place/use_thread'
-import { MessageSquareText } from 'lucide-react'
+import { Bell, BellOff, MessageSquareText } from 'lucide-react'
 import { useLive, usePlace } from '../lib/place/react'
 import { isHosted } from '../lib/place/place'
 import { ListedRow } from './listed_row'
 import { ListReactPicker } from './list_picker'
 import { useStore } from '../lib/store'
 import type { Message } from '../lib/types'
+import { followsThread } from '../lib/notify'
 import { newSince } from '../lib/lists'
 import { Composer } from './composer'
 import { ComposerStatus } from './typing_indicator'
@@ -116,6 +117,22 @@ export function useThreadScroll(
   }
 }
 
+function ThreadFollow({ scope }: { scope: string }) {
+  const { store } = useAccount()
+  const place = usePlace()
+  const byDefault = place?.kind !== 'hostedServer'
+  const following = useStore(s => (s.me ? followsThread(s.notifyPrefs, scope, byDefault) : null))
+  if (!place || following === null) return null
+  return (
+    <IconButton
+      icon={following ? Bell : BellOff}
+      label={following ? 'Unfollow thread' : 'Follow thread'}
+      pressed={following}
+      onClick={() => store.getState().setThreadFollow(scope, !following, byDefault)}
+    />
+  )
+}
+
 // The thread panel of a conversation, whichever place it is in: the header, bars above the list,
 // the list (the way to older replies, the root, the reply count, the replies), who is typing and
 // the composer (or what a caller puts in its place). The rows are the caller's.
@@ -158,6 +175,9 @@ export function ThreadPanelView({
     >
       <PanelHeader
         actor={peer ? <PeerActorTag header /> : <ViewActorTag header />}
+        actions={
+          state.scope && state.root === 'shown' ? <ThreadFollow scope={state.scope} /> : undefined
+        }
         icon={MessageSquareText}
         title="Thread"
         closeTitle="Close thread"

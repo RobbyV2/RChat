@@ -4,6 +4,7 @@
 // mutes are ignored and pruned.
 
 import type { GroupKind } from './types'
+import { loaded, sharedRules } from './perms'
 import { time } from './platform/time'
 import { defineSetting } from './settings'
 import { jsonObject, jsonOr } from './schema'
@@ -26,6 +27,8 @@ export interface NotifyPrefs {
   dms: Record<string, Rule>
   p2p: Record<string, Rule>
   desktop: boolean
+  // Only explicit thread choices. Hosted thread keys are t{id}; peer keys include the local identity.
+  threads?: Record<string, boolean>
 }
 
 export type NotifyScope =
@@ -60,7 +63,9 @@ export const EMPTY_NOTIFY: NotifyPrefs = {
   desktop: false,
 }
 
-const DEFAULT_LEVEL = { server: 'mentions', dm: 'all' } as const satisfies Record<string, Level>
+const LEVEL_CODE: Record<Level, number> = { all: 1, mentions: 2, nothing: 3 }
+const WIRE_LEVELS: readonly Level[] = ['nothing', 'all', 'mentions', 'nothing']
+const muteCode = (until?: MuteUntil) => (until === 'forever' ? -1 : (until ?? 0))
 
 export const LEVELS: { level: Level; label: string }[] = [
   { level: 'all', label: 'All messages' },
@@ -91,8 +96,10 @@ const isLevel = (x: unknown): x is Level => x === 'all' || x === 'mentions' || x
 const isUntil = (x: unknown): x is MuteUntil =>
   x === 'forever' || (typeof x === 'number' && Number.isFinite(x) && x > 0)
 
-const muteActive = (until: MuteUntil | undefined, now: number) =>
-  until === 'forever' || (typeof until === 'number' && until > now)
+// Storage can be decoded by the settings importer before the application has loaded its rules.
+const keepMute = (until: MuteUntil, now: number) => until === 'forever' || until > now
+const muteActive = (until: MuteUntil, now: number) =>
+  loaded() ? sharedRules().notify_mute_active(muteCode(until), now) : keepMute(until, now)
 
 const ruleOfJson = (x: unknown, now: number): Rule | null => {
   if (typeof x !== 'object' || x === null || Array.isArray(x)) return null
@@ -126,6 +133,52 @@ const isIdKey = (k: string) => /^[1-9]\d{0,15}$/.test(k)
 // A P2P room ("{room}") or a P2P server channel ("{room}/{channel}").
 const isRoomKey = (k: string) => /^[A-Za-z0-9_-]{43}(\/[A-Za-z0-9_-]{11})?$/.test(k)
 
+const hostedThread = /^t[1-9]\d{0,15}$/
+const peerThread =
+  /^(?:identity\/[A-Za-z0-9_-]{1,64}\/)?p2p:[A-Za-z0-9_-]{43}(?:\/[A-Za-z0-9_-]{11})?#[A-Za-z0-9_-]{43}$/
+
+const readThreads = (raw: unknown): Record<string, boolean> | undefined => {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return
+  const entries = Object.entries(raw)
+    .slice(0, MAX_RULES)
+    .filter(
+      ([key, value]) =>
+        (hostedThread.test(key) || peerThread.test(key)) && typeof value === 'boolean'
+    )
+  return entries.length ? Object.fromEntries(entries) : undefined
+}
+
+// Hosted channel threads start with only addressed pings. Direct conversations and existing
+// peer conversations also alert for ordinary thread messages under their place's "All" level.
+export const followsThread = (p: NotifyPrefs, key: string, byDefault: boolean): boolean =>
+  p.threads && Object.hasOwn(p.threads, key) ? p.threads[key] : byDefault
+
+export const setThreadFollow = (
+  p: NotifyPrefs,
+  key: string,
+  follow: boolean,
+  byDefault: boolean
+): NotifyPrefs => {
+  if (
+    (!hostedThread.test(key) && !peerThread.test(key)) ||
+    followsThread(p, key, byDefault) === follow
+  )
+    return p
+  const threads = { ...p.threads }
+  if (follow !== byDefault) threads[key] = follow
+  else delete threads[key]
+  if (Object.keys(threads).length) return { ...p, threads }
+  const { threads: _threads, ...rest } = p
+  return rest
+}
+
+export const hostedThreadFollows = (
+  threads: NotifyPrefs['threads']
+): Record<string, boolean> | undefined =>
+  readThreads(
+    Object.fromEntries(Object.entries(threads ?? {}).filter(([key]) => hostedThread.test(key)))
+  )
+
 export const parseNotify = (raw: string | null, now = time().now()): NotifyPrefs => {
   let data: unknown
   try {
@@ -134,8 +187,9 @@ export const parseNotify = (raw: string | null, now = time().now()): NotifyPrefs
     return EMPTY_NOTIFY
   }
   if (typeof data !== 'object' || data === null) return EMPTY_NOTIFY
-  const { v, servers, channels, dms, p2p, desktop } = data as Record<string, unknown>
+  const { v, servers, channels, dms, p2p, desktop, threads } = data as Record<string, unknown>
   if (v !== 1) return EMPTY_NOTIFY
+  const follows = readThreads(threads)
   return {
     v: 1,
     servers: rulesOf(servers, now, isServerName),
@@ -143,6 +197,7 @@ export const parseNotify = (raw: string | null, now = time().now()): NotifyPrefs
     dms: rulesOf(dms, now, isIdKey),
     p2p: rulesOf(p2p, now, isRoomKey),
     desktop: desktop === true,
+    ...(follows && { threads: follows }),
   }
 }
 
@@ -193,24 +248,39 @@ const serverRule = (p: NotifyPrefs, scope: NotifyScope) =>
       ? ruleIn(p.p2p, scope.room)
       : undefined
 
-// The level that applies when the scope has none of its own.
+const ruleCode = (
+  scope: NotifyScope,
+  own: Rule | undefined,
+  parent: Rule | undefined,
+  now: number
+) =>
+  sharedRules().notify_resolve(
+    scope.kind === 'dm' || scope.kind === 'p2p',
+    own?.level ? LEVEL_CODE[own.level] : 0,
+    parent?.level ? LEVEL_CODE[parent.level] : 0,
+    muteCode(own?.muteUntil),
+    muteCode(parent?.muteUntil),
+    now
+  )
+
+// A row may paint before either build of the rules is ready. Keep its notifications quiet
+// until the account refreshes its counters on readiness.
+const resolvedCode = (p: NotifyPrefs, scope: NotifyScope, now: number) =>
+  loaded() ? ruleCode(scope, ownRule(p, scope), serverRule(p, scope), now) : LEVEL_CODE.nothing | 4
+
 export const inheritedLevel = (p: NotifyPrefs, scope: NotifyScope): Level =>
-  scope.kind === 'dm' || scope.kind === 'p2p'
-    ? DEFAULT_LEVEL.dm
-    : scope.kind === 'channel' || scope.kind === 'p2pc'
-      ? (serverRule(p, scope)?.level ?? DEFAULT_LEVEL.server)
-      : DEFAULT_LEVEL.server
+  loaded() ? WIRE_LEVELS[ruleCode(scope, undefined, serverRule(p, scope), 0) & 3] : 'nothing'
 
 export const levelOf = (p: NotifyPrefs, scope: NotifyScope): Level =>
-  ownRule(p, scope)?.level ?? inheritedLevel(p, scope)
+  WIRE_LEVELS[resolvedCode(p, scope, 0) & 3]
 
 export const mutedOf = (p: NotifyPrefs, scope: NotifyScope, now: number): boolean =>
-  muteActive(ownRule(p, scope)?.muteUntil, now) || muteActive(serverRule(p, scope)?.muteUntil, now)
+  (resolvedCode(p, scope, now) & 4) !== 0
 
-export const resolve = (p: NotifyPrefs, scope: NotifyScope, now: number): Resolved => ({
-  level: levelOf(p, scope),
-  muted: mutedOf(p, scope, now),
-})
+export const resolve = (p: NotifyPrefs, scope: NotifyScope, now: number): Resolved => {
+  const code = resolvedCode(p, scope, now)
+  return { level: WIRE_LEVELS[code & 3], muted: (code & 4) !== 0 }
+}
 
 // When the scope's own mute ends, or null when it has none (a muted server is not included).
 export const muteEnd = (p: NotifyPrefs, scope: NotifyScope, now: number): MuteUntil | null => {
@@ -247,8 +317,10 @@ export const setLevel = (p: NotifyPrefs, scope: NotifyScope, level: Level | null
   const cur = ownRule(p, scope) ?? {}
   const plain =
     level === null ||
-    ((scope.kind === 'server' || scope.kind === 'p2ps') && level === DEFAULT_LEVEL.server) ||
-    ((scope.kind === 'dm' || scope.kind === 'p2p') && level === DEFAULT_LEVEL.dm)
+    (loaded() &&
+      parentScope(scope) === null &&
+      scope.kind !== 'channel' &&
+      level === inheritedLevel(p, scope))
   return putRule(p, scope, { ...cur, level: plain ? undefined : level })
 }
 
@@ -406,10 +478,11 @@ export const groupKindsShown = (
   server: string | null,
   kinds: readonly GroupKind[]
 ): GroupKind[] => {
-  if (server === null) return [...kinds]
-  const everyone = suppressedOf(p, server, 'everyone')
-  const roles = suppressedOf(p, server, 'roles')
-  return kinds.filter(k => (k === 'role' ? !roles : !everyone))
+  if (!loaded()) return []
+  const rule = server === null ? undefined : ruleIn(p.servers, server)
+  return kinds.filter(kind =>
+    sharedRules().notify_allows_group(kind, !!rule?.suppressEveryone, !!rule?.suppressRoles)
+  )
 }
 
 // The rule for a channel/DM key ("c12", "d5", "p2p:{room}") with the server it belongs to.
@@ -423,22 +496,27 @@ export const scopeOfKey = (key: string, server: string | null): NotifyScope | nu
   return null
 }
 
+export const badgeOf = (p: NotifyPrefs, scope: NotifyScope) =>
+  loaded() && sharedRules().notify_ping_badge(resolvedCode(p, scope, 0) & 3)
+
 // Whether a ping counts toward badges: everything except scopes set to "Nothing".
 export const pingShown = (p: NotifyPrefs, scope: string, server: string | null) => {
   const s = scopeOfKey(scope, server)
-  return s === null || levelOf(p, s) !== 'nothing'
+  return loaded() && (s === null || badgeOf(p, s))
 }
 
 // Whether an unread scope shows its dot: hidden while muted.
 export const unreadShown = (p: NotifyPrefs, scope: string, server: string | null, now: number) => {
   const s = scopeOfKey(scope, server)
-  return s === null || !mutedOf(p, s, now)
+  return loaded() && (s === null || !mutedOf(p, s, now))
 }
 
 // Whether a plain message (not a ping for you) toasts: only under "All messages", unmuted, and
 // not while you are reading that scope at the bottom.
-export const messageAlert = (rule: Resolved, watched: boolean) =>
-  rule.level === 'all' && !rule.muted && !watched
+export const messageAlert = (rule: Resolved, watched: boolean, followsThread?: boolean) =>
+  loaded() &&
+  sharedRules().notify_alert(LEVEL_CODE[rule.level], rule.muted, false, watched, followsThread)
 
 // Whether a ping toasts. Muted scopes and "Nothing" never do; the badge rule is `pingShown`.
-export const pingToast = (rule: Resolved) => !rule.muted && rule.level !== 'nothing'
+export const pingToast = (rule: Resolved, watched = false) =>
+  loaded() && sharedRules().notify_alert(LEVEL_CODE[rule.level], rule.muted, true, watched)

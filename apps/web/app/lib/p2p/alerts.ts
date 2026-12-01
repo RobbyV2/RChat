@@ -1,6 +1,6 @@
 import type { AlertInput } from '../notices'
 import {
-  levelOf,
+  badgeOf,
   messageAlert,
   mutedOf,
   pingToast,
@@ -54,7 +54,8 @@ export const p2pAlert = (
   a: Arrival,
   rule: Resolved,
   actor: UserRef,
-  go: () => void
+  go: () => void,
+  followsThread?: boolean
 ): AlertInput | null => {
   const c = a.rec.wire.c
   const base = {
@@ -78,7 +79,7 @@ export const p2pAlert = (
       generic: 'New notification',
     }
   }
-  if (!a.unread || !messageAlert(rule, false)) return null
+  if (!a.unread || !messageAlert(rule, false, followsThread)) return null
   const m = c as MsgContent | null
   return {
     ...base,
@@ -113,7 +114,7 @@ export const badgePings = (
   listed: ReadonlySet<string>
 ) =>
   listedRooms(rooms, listed).reduce(
-    (n, r) => n + (levelOf(prefs, { kind: 'p2p', room: r.id }) === 'nothing' ? 0 : r.pings),
+    (n, r) => n + (badgeOf(prefs, { kind: 'p2p', room: r.id }) ? r.pings : 0),
     0
   )
 
@@ -133,8 +134,7 @@ const liveChans = (v: Chans) =>
 // Pings in a server's channels that badge: channels set to "Nothing" don't.
 export const serverPings = (v: Chans, prefs: NotifyPrefs) =>
   liveChans(v).reduce(
-    (n, [ch, c]) =>
-      n + (levelOf(prefs, { kind: 'p2pc', room: v.id, ch }) === 'nothing' ? 0 : c.pings),
+    (n, [ch, c]) => n + (badgeOf(prefs, { kind: 'p2pc', room: v.id, ch }) ? c.pings : 0),
     0
   )
 
@@ -162,7 +162,7 @@ export const serverMentioned = (
     return (
       c.pings > 0 &&
       mentions.has(v.id + '/' + ch) &&
-      levelOf(prefs, scope) !== 'nothing' &&
+      badgeOf(prefs, scope) &&
       !mutedOf(prefs, scope, now)
     )
   })
@@ -176,12 +176,7 @@ export const dmMentioned = (
 ) =>
   listedRooms(rooms, listed).some(r => {
     const scope = { kind: 'p2p' as const, room: r.id }
-    return (
-      r.pings > 0 &&
-      mentions.has(r.id) &&
-      levelOf(prefs, scope) !== 'nothing' &&
-      !mutedOf(prefs, scope, now)
-    )
+    return r.pings > 0 && mentions.has(r.id) && badgeOf(prefs, scope) && !mutedOf(prefs, scope, now)
   })
 
 // Whether listed conversations have unread messages that show it (not muted).

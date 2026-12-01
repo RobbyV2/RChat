@@ -3,6 +3,8 @@ import {
   EMPTY_NOTIFY,
   MUTE_CHOICES,
   extendMute,
+  followsThread,
+  setThreadFollow,
   keepScopes,
   messageAlert,
   muteEnd,
@@ -304,5 +306,24 @@ describe('membership', () => {
     expect(resolve(r, { kind: 'server', name: 't' }, NOW).muted).toBe(true)
     expect(resolve(r, server, NOW).muted).toBe(false)
     expect(renameServerRule(p, 'none', 't')).toBe(p)
+  })
+})
+
+describe('account thread preferences', () => {
+  test('keeps explicit choices per identity and forgets a choice set back to its default', () => {
+    const room = 'a'.repeat(43)
+    const key = 'p2p:' + room + '#' + 'b'.repeat(43)
+    const other = 'identity/second/' + key
+    let prefs = setThreadFollow(EMPTY_NOTIFY, key, false, true)
+    prefs = setThreadFollow(prefs, 't12', true, false)
+    const restored = parseNotify(notifyValue(prefs), NOW)
+    expect(followsThread(restored, key, true)).toBe(false)
+    expect(followsThread(restored, other, true)).toBe(true)
+    expect(followsThread(EMPTY_NOTIFY, 't12', false)).toBe(false)
+    expect(followsThread(restored, 't12', false)).toBe(true)
+    expect(setThreadFollow(restored, '__proto__', true, false)).toBe(restored)
+    expect(
+      setThreadFollow(setThreadFollow(restored, 't12', false, false), key, true, true)
+    ).toEqual(EMPTY_NOTIFY)
   })
 })

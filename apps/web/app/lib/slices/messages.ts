@@ -63,7 +63,7 @@ import {
 import { mentionsUser } from '../mentions'
 import { type Layout, noteSelfPin, unpinDm as unpinIn } from '../nav_layout'
 import type { AlertInput } from '../notices'
-import { messageAlert, scopeOfKey } from '../notify'
+import { followsThread, messageAlert, scopeOfKey } from '../notify'
 import { newP2pId } from '../p2p'
 import { unlinkPin, withPinnedAt, withoutPin } from '../pins'
 import { mergePoll } from '../polls'
@@ -2722,7 +2722,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (rootId === null && ev.server !== null && groupAlert(m, ev.server)) return
       const me = get().me
       const view = shownView(acct, get().view)
-      if (!me || m.author.username === me.username || (rootId !== null && m.dm_id === null)) return
+      if (!me || m.author.username === me.username) return
       if (get().blocked[m.author.username]) return
       const scope = messageKey(m.channel_id, m.dm_id)
       const target = scope ? scopeOfKey(scope, ev.server ?? null) : null
@@ -2738,7 +2738,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           : view !== null && viewKey(view) === scope
       const watched =
         open && get().atBottom[shownIn] === true && !detached(shownIn) && pageVisible()
-      if (!messageAlert(scopeRule(get(), target), watched)) return
+      const follows =
+        rootId !== null
+          ? followsThread(get().notifyPrefs, threadKey(rootId), m.dm_id !== null)
+          : undefined
+      if (!messageAlert(scopeRule(get(), target), watched, follows)) return
       const { dm_id, channel_id } = ev
       const host = ev.server !== null ? get().servers[ev.server] : undefined
       const channel =

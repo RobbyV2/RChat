@@ -1,7 +1,7 @@
 import { openActionMenu } from '../actions/menu'
 import { peerContact } from '../actions/p2p_contact'
 import { client } from '../client/client'
-import { levelOf, mutedOf, type NotifyScope } from '../notify'
+import { badgeOf, mutedOf, type NotifyScope } from '../notify'
 import { p2pName, personName, type NameValue } from '../names'
 import { displayName, shieldOf, type Contact, type Shield } from '../p2p/contacts'
 import { dmRoomId } from '../p2p/dm'
@@ -189,9 +189,8 @@ const peer = (place: P2pDm): Conversation => {
           scope: mutual ? scope : null,
           muted,
           unread: mutual && !!summary && summary.unread > 0 && !muted,
-          pings: mutual && summary && levelOf(prefs, scope) !== 'nothing' ? summary.pings : 0,
-          mentioned:
-            mutual && !!summary?.pings && levelOf(prefs, scope) !== 'nothing' && mentions.has(room),
+          pings: mutual && summary && badgeOf(prefs, scope) ? summary.pings : 0,
+          mentioned: mutual && !!summary?.pings && badgeOf(prefs, scope) && mentions.has(room),
           typers: mutual && typingOn && (typing ?? []).includes(c.ik) ? [displayName(c)] : NONE,
           self: false,
           contact: {

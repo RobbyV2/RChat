@@ -14,6 +14,7 @@ use crate::db::{Db, User, now};
 use crate::limits::bucket::{Keyed, Policy};
 use crate::state::AppState;
 use crate::ws::WsEvent;
+pub use rchat_notify::{GroupKind, PingKind};
 use rchat_settings::features::MentionEveryone;
 
 pub const PINGS_MAX: i64 = 1000;
@@ -22,36 +23,6 @@ pub const PINGS_MAX: i64 = 1000;
 pub const RETRACTED: i64 = 2;
 const CANDIDATES_MAX: usize = 400;
 const EXCERPT_MAX: usize = 200;
-
-/// Why someone was pinged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum PingKind {
-    /// `@username` in a message.
-    Mention,
-    /// A reply to the recipient's message.
-    Reply,
-    /// A reaction to the recipient's message.
-    Reaction,
-    /// A friend request from `actor` (scope `friends`, no message).
-    #[serde(rename = "friend_request")]
-    FriendRequest,
-    /// `actor` accepted the recipient's friend request (scope `friends`, no message).
-    #[serde(rename = "friend_accept")]
-    FriendAccept,
-}
-
-impl PingKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PingKind::Mention => "mention",
-            PingKind::Reply => "reply",
-            PingKind::Reaction => "reaction",
-            PingKind::FriendRequest => "friend_request",
-            PingKind::FriendAccept => "friend_accept",
-        }
-    }
-}
 
 /// A notification for one user, delivered live as the `ping` WebSocket event. Unseen pings are
 /// counted per scope in `GET /api/v1/unreads` and marked seen by `POST /api/v1/read`.
@@ -574,39 +545,6 @@ pub async fn ping_message_for(
 
 /// Most group-mentioned messages counted per user (like `PINGS_MAX`).
 pub const GROUP_PINGS_MAX: i64 = PINGS_MAX;
-
-/// Who a group mention addresses.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum GroupKind {
-    /// `@everyone`: every member who can view the channel.
-    Everyone,
-    /// `@here`: the members who were online and could view the channel when it was sent.
-    Here,
-    /// `@role name`: the members with the role who can view the channel.
-    Role,
-}
-
-impl GroupKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            GroupKind::Everyone => "everyone",
-            GroupKind::Here => "here",
-            GroupKind::Role => "role",
-        }
-    }
-
-    fn parse(s: &str) -> Option<GroupKind> {
-        match s {
-            "everyone" => Some(GroupKind::Everyone),
-            "here" => Some(GroupKind::Here),
-            "role" => Some(GroupKind::Role),
-            _ => None,
-        }
-    }
-}
 
 /// An `@everyone`, `@here` or role mention that pinged.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

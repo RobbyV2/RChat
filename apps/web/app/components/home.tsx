@@ -96,7 +96,7 @@ import { p2pUnread, type P2pUnreadRow } from '../lib/p2p/alerts'
 import { displayName } from '../lib/p2p/contacts'
 import { ownsP2pServer } from '../lib/p2p/server/types'
 import { placesOf } from '../lib/p2p/palette_source'
-import { mutedOf, levelOf } from '../lib/notify'
+import { mutedOf, badgeOf } from '../lib/notify'
 import { ServerIcon } from './server_about'
 import { P2pServerGlyph } from './p2p/p2p_server_glyph'
 import { hex } from '../lib/p2p/roles'
@@ -674,7 +674,7 @@ function P2pRecentRow({ recent }: { recent: Extract<Recent, { kind: 'p2p' }> }) 
   const own = useP2p(s => ch !== null && ownsP2pServer(s.servers[room], s.me))
   const scope =
     ch === null ? ({ kind: 'p2p', room } as const) : ({ kind: 'p2pc', room, ch } as const)
-  const pings = counts && levelOf(prefs, scope) !== 'nothing' ? counts.pings : 0
+  const pings = counts && badgeOf(prefs, scope) ? counts.pings : 0
   const unread = !!counts?.unread && !mutedOf(prefs, scope, acct.time.now())
   const label =
     ch === null

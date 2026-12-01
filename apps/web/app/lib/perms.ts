@@ -153,6 +153,24 @@ export interface PermsModule {
   place_invite_paused(at: number | undefined, until: number | undefined, now: number): boolean
   place_invite_custom_code(raw: string): string
   place_invite_landing(channel: string | undefined, viewable: boolean): string | undefined
+  notify_resolve(
+    direct: boolean,
+    own: number,
+    parent: number,
+    ownEnd: number,
+    parentEnd: number,
+    now: number
+  ): number
+  notify_allows_group(kind: string, suppressEveryone: boolean, suppressRoles: boolean): boolean
+  notify_mute_active(end: number, now: number): boolean
+  notify_ping_badge(level: number): boolean
+  notify_alert(
+    level: number,
+    muted: boolean,
+    ping: boolean,
+    watched: boolean,
+    followsThread?: boolean
+  ): boolean
   reports_default_forms(): string
   reports_validate(forms: string, form: string, answers: string, nameMax: number): string
   reports_allowed(
@@ -180,12 +198,24 @@ export const HOSTED = 0
 
 let mod: PermsModule | null = null
 let loading: Promise<void> | null = null
+const waiters = new Set<() => void>()
+
+export const onRulesReady = (fn: () => void) => {
+  if (mod) fn()
+  else waiters.add(fn)
+  return () => {
+    waiters.delete(fn)
+  }
+}
 
 // Resolves once the rules are loaded. A failed load rejects, and a later call tries again.
 export const ready = (load: () => Promise<PermsModule>): Promise<void> =>
   (loading ??= load().then(
     loadedModule => {
       mod = loadedModule
+      const waiting = [...waiters]
+      waiters.clear()
+      for (const fn of waiting) fn()
     },
     (e: unknown) => {
       loading = null
