@@ -15,11 +15,13 @@ import { micGate } from './mic_gate'
 import type { PressAction } from './voice_input'
 import { readJson } from './api/masks'
 import { decode, ops } from './api/gen'
-import { arr, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
+import { arr, int, obj, opt, str, tagged, type Infer, type Parsed } from './schema'
 import type { Cancel } from './clock'
 import { cleanServers } from './ice'
 import { refusalOf, statusOf } from './api_errors'
 import { slowModeRefusal, slowRefusalWait } from './slowmode'
+import { SLOWMODE_MAX } from './rules'
+import { versioned } from './settings'
 
 // The widget socket's own frames, besides the realtime events it passes on.
 const WIDGET_FRAME = tagged('type', {
@@ -45,6 +47,15 @@ const roomRevision = (room: WidgetRoomMetadata) => ({
 
 const roomChanged = (error: unknown) => statusOf(error) === 412
 
+const waitRecord = versioned(
+  1,
+  obj({ until: int({ min: 1 }) }).map(r => r.until),
+  until => ({ until }),
+  0
+)
+const activeWait = (until: number, now: number) =>
+  until > now && until <= now + SLOWMODE_MAX * 1000 ? until : 0
+
 const OPEN = 1
 
 export class WidgetConnection {
@@ -56,7 +67,7 @@ export class WidgetConnection {
   private token: Secret | null
   private grant: Secret | null
   private draftChannel: number | null = null
-  private slow: { channel: number; until: number } | null = null
+  private slow = new Map<string, number>()
   private heldDraft: {
     channel: number
     account: string | null
@@ -194,6 +205,7 @@ export class WidgetConnection {
       if (this.heldDraft && this.heldDraft.channel !== room.channel_id) this.heldDraft = null
       if (this.room?.channel_id !== room.channel_id) this.linkCards = new Map()
       this.room = room
+      this.restoreWait(room.channel_id)
       this.rtc.setMediaChoices({
         cameraAllowed: room.video_off !== true,
         screenAllowed: room.screen_share_off !== true,
@@ -507,8 +519,24 @@ export class WidgetConnection {
   get canPost() {
     return this.room?.kind === 'text' && this.room.participate && !this.hideSend
   }
+  private waitKey(channel: number) {
+    return this.storageKey + ':slow:' + JSON.stringify([this.account, channel])
+  }
+  private restoreWait(channel: number) {
+    const now = time().now()
+    for (const [key, until] of this.slow) if (!activeWait(until, now)) this.slow.delete(key)
+    if (!this.storage) return
+    const key = this.waitKey(channel)
+    const saved = readLocal(key)
+    if (saved === null) return
+    const until = activeWait(waitRecord.decode(saved), now)
+    if (until) this.slow.set(key, Math.max(until, this.slow.get(key) ?? 0))
+    else writeLocal(key, null)
+  }
   get slowUntil() {
-    return this.slow && this.slow.channel === this.room?.channel_id ? this.slow.until : 0
+    return this.room
+      ? activeWait(this.slow.get(this.waitKey(this.room.channel_id)) ?? 0, time().now())
+      : 0
   }
   replyTarget(id: number) {
     return this.canPost
@@ -537,8 +565,17 @@ export class WidgetConnection {
         )
     } catch (error) {
       const seconds = slowRefusalWait(error)
-      if (seconds !== null && this.api === api && this.room?.channel_id === room.channel_id)
-        this.slow = { channel: room.channel_id, until: time().now() + seconds * 1000 }
+      if (
+        seconds !== null &&
+        !this.stopped &&
+        this.api === api &&
+        this.room?.channel_id === room.channel_id
+      ) {
+        const key = this.waitKey(room.channel_id)
+        const until = Math.max(this.slowUntil, time().now() + seconds * 1000)
+        this.slow.set(key, until)
+        if (this.storage) writeLocal(key, waitRecord.encode(until))
+      }
       this.expired(token, error)
       throw error
     } finally {
@@ -648,7 +685,6 @@ export class WidgetConnection {
     this.changed()
   }
   private useSession(token: Secret | null, account: string | null) {
-    this.slow = null
     this.token = token
     this.account = account
     // A queued guest send keeps the credentials it started with.

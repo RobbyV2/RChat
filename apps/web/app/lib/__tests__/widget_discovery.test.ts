@@ -1,6 +1,8 @@
 import { flush, testClock } from './helpers/test_clock'
 import { expect, test } from 'bun:test'
 import { WidgetConnection } from '../widget_connection'
+import { SLOWMODE_MAX } from '../rules'
+import type { StorageLike } from '../settings'
 import { logoutAnswer, me, msg, user } from './fixtures'
 
 // Where a message is, as the widget's location lookup answers it.
@@ -42,7 +44,8 @@ async function withWidget(
   ) => Promise<void>,
   canView: (room: WidgetRoomMetadata) => boolean = () => true,
   id = 'a'.repeat(32),
-  storage = memoryStorage()
+  storage: StorageLike = memoryStorage(),
+  parent?: string
 ) {
   const sockets: string[] = []
   const closed: string[] = []
@@ -58,7 +61,8 @@ async function withWidget(
     )
   )
   const localWindow = { location: new URL('https://instance.example/widget/') }
-  Object.assign(localWindow, { parent: localWindow })
+  Object.assign(localWindow, { parent: parent ? {} : localWindow })
+  if (parent) Object.assign(localWindow.location, { ancestorOrigins: [parent] })
   const replace = (key: string, value: unknown) =>
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
   let client: WidgetConnection | undefined
@@ -318,6 +322,142 @@ test('a widget holds a guest post for the slow-mode wait reported by its channel
       await client.send('after the wait')
       expect(posts).toBe(2)
     }
+  )
+})
+
+test('a reloaded frame restores the wait for its widget, embedding origin, account and channel', async () => {
+  const clock = testClock()
+  const storage = memoryStorage()
+  const id = '7'.repeat(32)
+  const parent = 'https://garden.example'
+  let channel = 29
+  let posts = 0
+  const fetch = async (url: string, init: RequestInit) => {
+    if (url.endsWith('/session')) return Response.json({ mode: 'public_chat', ticket: 'ticket' })
+    const name = new Headers(init.headers).get('Authorization')?.slice('Bearer '.length)
+    if (url.endsWith('/login')) {
+      const { username } = JSON.parse(String(init.body))
+      return Response.json({ token: username, user: me(username) })
+    }
+    if (url.endsWith('/me')) return Response.json(me(name!))
+    if (url.endsWith('/logout')) return Response.json(logoutAnswer)
+    if (url.endsWith('/messages')) {
+      posts++
+      return Response.json(
+        {
+          error: 'Wait for this channel',
+          reason: { kind: 'rate', control: 'slowmode', retry_after: name ? 9 : 4 },
+        },
+        { status: 429 }
+      )
+    }
+    return Response.json({
+      server: 'garden',
+      channel_id: channel,
+      kind: 'text',
+      name: 'Garden',
+      participate: true,
+      messages: [],
+      users: [],
+    })
+  }
+  const open = (run: (client: WidgetConnection) => Promise<void>, widget = id, origin = parent) =>
+    withWidget(fetch, run, undefined, widget, storage, origin)
+
+  await open(async client => {
+    await client.start()
+    expect(await client.send('guest').catch(e => e.message)).toBe('Wait for this channel')
+  })
+  await open(async client => {
+    await client.start()
+    expect(client.slowUntil).toBe(clock.now() + 4000)
+    expect(await client.send('still early').catch(e => e.message)).toBe('Slow mode: 0:04')
+    expect(posts).toBe(1)
+    await client.login('flutist', 'pw')
+    expect(client.slowUntil).toBe(0)
+    expect(await client.send('signed in').catch(e => e.message)).toBe('Wait for this channel')
+  })
+  await open(async client => {
+    await client.start()
+    expect(client.account).toBe('flutist')
+    expect(client.slowUntil).toBe(clock.now() + 9000)
+    channel++
+    await client.refresh()
+    expect(client.slowUntil).toBe(0)
+    channel--
+    await client.refresh()
+    expect(client.slowUntil).toBe(clock.now() + 9000)
+    await client.login('oboist', 'pw')
+    expect(client.slowUntil).toBe(0)
+    client.logout()
+    await client.refresh()
+    expect(client.slowUntil).toBe(clock.now() + 4000)
+  })
+  const fresh = async (client: WidgetConnection) => {
+    await client.start()
+    expect(client.slowUntil).toBe(0)
+  }
+  await open(fresh, '8'.repeat(32))
+  await open(fresh, id, 'https://second.example')
+  clock.advance(4000)
+  await open(fresh)
+  expect(posts).toBe(2)
+
+  const key = [...storage.data.keys()].find(k => k.includes(':slow:'))!
+  for (const bad of [
+    'bad data',
+    JSON.stringify({ v: 1, until: clock.now() + SLOWMODE_MAX * 1000 + 1 }),
+  ]) {
+    storage.setItem(key, bad)
+    await open(async client => {
+      await client.start()
+      await client.login('flutist', 'pw')
+      expect(client.slowUntil).toBe(0)
+    })
+    expect(storage.getItem(key)).toBeNull()
+  }
+})
+
+test('a frame whose browser blocks storage still holds a reported wait in memory', async () => {
+  const clock = testClock()
+  const blocked = {
+    ...memoryStorage(),
+    getItem: () => {
+      throw new DOMException('No storage', 'SecurityError')
+    },
+    setItem: () => {},
+  }
+  let posts = 0
+  await withWidget(
+    async url => {
+      if (url.endsWith('/session')) return Response.json({ mode: 'public_chat', ticket: 'ticket' })
+      if (url.endsWith('/messages')) {
+        posts++
+        return Response.json({ error: 'Slow mode: wait 3s' }, { status: 429 })
+      }
+      return Response.json({
+        server: 'denied',
+        channel_id: 30,
+        kind: 'text',
+        name: 'General',
+        participate: true,
+        messages: [],
+        users: [],
+      })
+    },
+    async client => {
+      await client.start()
+      expect(client.storage).toBe(false)
+      expect(await client.send('first').catch(e => e.message)).toBe('Slow mode: wait 3s')
+      await client.refresh()
+      expect(await client.send('too early').catch(e => e.message)).toBe('Slow mode: 0:03')
+      expect(posts).toBe(1)
+      clock.advance(3000)
+      expect(client.slowUntil).toBe(0)
+    },
+    undefined,
+    '9'.repeat(32),
+    blocked
   )
 })
 
