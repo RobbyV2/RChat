@@ -329,7 +329,7 @@ const answering = async (id: number, place: Record<string, unknown> | Response) 
   }
 }
 
-test('the forward bar offers "Show where it\'s from" and says what the server will name', async () => {
+test('the collapsed forward bar keeps its source summary and offers the options panel', async () => {
   signedIn()
   setBoth({
     view: { kind: 'channel', server: 'club', channelId: 1 },
@@ -338,10 +338,9 @@ test('the forward bar offers "Show where it\'s from" and says what the server wi
   })
   const bar = () => renderToStaticMarkup(<ForwardBar list="main" remaining={0} />)
   const unknown = bar()
-  expect(unknown).toContain('role="switch" aria-checked="true"')
-  expect(unknown).toContain(
-    'title="Show where it&#x27;s from" aria-label="Show where it&#x27;s from"'
-  )
+  expect(unknown).toContain('aria-label="Forward options"')
+  expect(unknown).toContain('aria-expanded="false"')
+  expect(unknown).not.toContain('role="switch"')
   expect(unknown).toContain('Checking where it&#x27;s from')
   expect(/title="Checking where it&#x27;s from" disabled=""/.test(unknown)).toBe(true)
   await answering(40, new Response('oops', { status: 500 }))
@@ -352,16 +351,15 @@ test('the forward bar offers "Show where it\'s from" and says what the server wi
   const place = { server: 'club', channel_id: 1, dm_id: null, thread_root_id: null }
   await answering(40, { ...place, shown: { server: 'Book Club', channel: 'general' } })
   expect(
-    /From <span class="streamer[^"]*">Book Club<\/span> &gt; #<span class="streamer[^"]*">general</.test(
+    /From <span class="streamer[^"]*">Book Club<\/span> › #<span class="streamer[^"]*">general</.test(
       bar()
     )
   ).toBe(true)
   setBoth({ forwardShowSource: { key: 'c1', on: false } })
   const off = bar()
-  expect(off).toContain('aria-checked="false"')
-  expect(off).toContain('Where it&#x27;s from stays hidden')
+  expect(off).toContain('Source name hidden')
   setBoth({ forwardShowSource: { key: 'c2', on: false } })
-  expect(bar()).toContain('aria-checked="true"')
+  expect(bar()).toContain('Book Club')
   setBoth({
     forwardShowSource: null,
     forwardClip: clipOf(msg(42, { channel_id: 1, content: TEXT }), 'club'),
@@ -369,10 +367,10 @@ test('the forward bar offers "Show where it\'s from" and says what the server wi
   await answering(42, { ...place, shown: { server: 'Book Club' } })
   const restricted = bar()
   expect(restricted).toContain('Book Club')
-  expect(restricted).not.toContain('&gt; #')
+  expect(restricted).not.toContain('› #')
   setBoth({ forwardClip: clipOf(msg(43, { channel_id: 1, content: TEXT }), 'club') })
   await answering(43, { ...place, shown: null })
-  expect(bar()).toContain('Where it&#x27;s from stays hidden')
+  expect(bar()).toContain('Source name hidden')
   setBoth({ forwardClip: clipOf(msg(41, { channel_id: null, dm_id: 3, content: TEXT })) })
   const fromDm = bar()
   expect(fromDm).toContain('data-forward-bar')
@@ -390,18 +388,19 @@ test('the forward bar shows the file choice for attachments and explains an unsu
   })
   const bar = () => renderToStaticMarkup(<ForwardBar list="main" remaining={0} />)
   const included = bar()
-  expect(included).toContain('aria-label="Include attachments"')
-  expect(included).toContain('aria-checked="true"')
+  expect(included).toContain('aria-label="Forward options"')
+  expect(included).toContain('Files included')
+  expect(included).not.toContain('role="switch"')
   setBoth({ forwardClip: { ...clip, include_attachments: false } })
   const excluded = bar()
-  expect(excluded).toContain('aria-checked="false"')
+  expect(excluded).toContain('aria-label="Forward options"')
   expect(excluded).toContain(
     'title="This site needs an update to forward without attachments." disabled=""'
   )
   setBoth({ forwardClip: { ...clip, p2p: true, body: '', snippet: '' } })
   const cross = bar()
   expect(cross).toContain('This message has no text to copy here.')
-  expect(cross).toContain('aria-checked="false"')
+  expect(cross).toContain('aria-label="Forward options"')
 })
 
 test('a forward into P2P names its original and, when shown, what the sender may name', async () => {

@@ -180,6 +180,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const forwardTo = useLive(compose.forwardTo)
   const linkClip = useStore(s => (s.forwardClip?.kind === 'link' ? s.forwardClip : null))
   const field = useRef<HTMLTextAreaElement>(null)
+  const forwardButton = useRef<HTMLButtonElement>(null)
   const say = useNameLabels()
   const suffix = useActorSuffix(usePlaceActor())
   const [expiryOpen, setExpiryOpen] = useState(false)
@@ -217,6 +218,8 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
     <ReplyBar list={list} />
   ) : forwarding ? (
     <ForwardBar
+      key={key}
+      submitRef={forwardButton}
       list={list}
       remaining={slowLeft}
       insert={insertLink}
@@ -270,6 +273,7 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
         slowLeft={slowLeft}
         blocked={stuck}
         bar={bar}
+        forwardButton={forwarding && !replying && forwardTo ? forwardButton : undefined}
         inputProps={{ 'data-composer': peer ? 'p2p' : 'hosted' }}
         later={() => compose.laterDraft({ pick: () => setLaterOpen(true), busy: pollOpen })}
         onSend={() => compose.send(() => setExpiryOpen(true))}

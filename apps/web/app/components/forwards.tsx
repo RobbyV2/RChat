@@ -22,17 +22,22 @@ import type { AccountSession } from '../lib/client/session'
 
 import { useAccount, useStoreApi } from '../lib/client/react'
 import { useP2p, useP2pApp } from '../lib/client/p2p_react'
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Ref,
+} from 'react'
 import {
   ChevronRight,
   Forward,
   Hash,
-  Image as ImageIcon,
   Link as LinkIcon,
-  Paperclip,
   Lock,
-  MapPin,
-  SendHorizontal,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { useMask, useStore } from '../lib/store'
 import { insertCopiedPlace } from '../lib/insert_place'
@@ -75,8 +80,9 @@ import { BlockedQuote } from './blocking'
 import { MessageTime } from './timestamp'
 import { PollCard } from './poll_card'
 import { fullTimeOf, plainStamps } from '../lib/timestamps'
-import { Button, LinkButton, Chip } from './controls'
-import { Masked, useOwnServer } from './ui'
+import { Button, IconButton, LinkButton } from './controls'
+import { SettingSwitch } from './settings_fields'
+import { Anchored, Masked, useOwnServer } from './ui'
 import { WebhookBadge } from './webhooks'
 import { isWebhookAuthor } from '../lib/webhooks'
 import { useInstanceLabel } from './instance_badge'
@@ -227,11 +233,13 @@ export function LinkClipBar({
 export function ForwardBar({
   list,
   remaining,
+  submitRef,
   sent,
   insert,
 }: {
   list: ComposerList
   remaining: number
+  submitRef?: Ref<HTMLButtonElement>
   sent?: () => void
   insert?: (href: string) => boolean
 }) {
@@ -261,6 +269,8 @@ export function ForwardBar({
     to && onInstance && !clip?.p2p && clip?.has_poll ? pollStop(draftSwitches(s, draftKey)) : null
   )
   const busy = useStore(s => (clip ? forwardPending(s.outbox[draftKey], clip.id) : false))
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const optionsButton = useRef<HTMLButtonElement>(null)
   const [sending, setSending] = useState<ForwardClip | null>(null)
   const submission = useRef<AbortController | null>(null)
   useEffect(
@@ -326,155 +336,178 @@ export function ForwardBar({
           },
         })
       : go(show)
-  return (
-    <ComposerBar
-      wrapActions
-      onClose={clearForward}
-      closeLabel="Discard forward"
-      actions={
+  const hasOptions = show !== null || (!!to && clip.has_media) || !!insert
+  const sourceLine =
+    show === null ? null : waiting ? (
+      failed ? (
         <>
-          {show !== null && (
-            <Chip
-              title={SHOW_SOURCE}
-              onClick={() => setShowSource(draftKey, !show)}
-              place="shrink-0"
-              as="switch"
-              on={show}
-              icon={MapPin}
-              label={SHOW_SOURCE}
-            >
-              <span className="@max-sm:hidden">{SHOW_SOURCE}</span>
-            </Chip>
-          )}
-          {clip.has_media && to && (
-            <Chip
-              title={INCLUDE_ATTACHMENTS}
-              label={INCLUDE_ATTACHMENTS}
-              as="switch"
-              on={includeFiles}
-              icon={Paperclip}
-              disabled={!filesCanTravel}
-              onClick={() => setAttachments(!includeFiles)}
-              place="shrink-0"
-            >
-              <span className="@max-sm:hidden">{INCLUDE_ATTACHMENTS}</span>
-              <span className="@sm:hidden">Files</span>
-            </Chip>
-          )}
-          {insert && (
-            <Button
-              variant="text"
-              label="Insert link"
-              title="Insert link"
-              onClick={() => void insertLink()}
-            >
-              <LinkIcon size={16} aria-hidden className="@sm:hidden" />
-              <span className="@max-sm:hidden">Insert link</span>
-            </Button>
-          )}
-          {to && (
-            <Button
-              variant="filled"
-              icon={SendHorizontal}
-              title={
-                fileProblem
-                  ? notAName(fileProblem)
-                  : blocked
-                    ? 'This channel only accepts text'
-                    : pollBlocked
-                      ? notAName(pollBlocked)
-                      : waiting
-                        ? "Checking where it's from"
-                        : remaining > 0
-                          ? notAName(`Slow mode: ${clock(remaining)}`)
-                          : 'Forward here'
-              }
-              disabled={
-                busy ||
-                sending === clip ||
-                !!fileProblem ||
-                blocked ||
-                pollBlocked !== null ||
-                waiting ||
-                remaining > 0
-              }
-              onClick={send}
-              place="shrink-0"
-            >
-              {sending === clip ? 'Sending' : 'Send'}
-            </Button>
-          )}
+          Couldn&apos;t check where it&apos;s from. <LinkButton onClick={retry}>Retry</LinkButton>
         </>
-      }
-    >
-      <Row as="span" gap="sm" data-forward-bar>
-        <Forward size={14} className="shrink-0 text-primary" />
-        <span className="shrink-0">
-          Forward{' '}
-          {clip.author ? (
-            <Name
-              of={personName(asAccount(clip.author, 'forward'), own)}
-              withUsername
-              look="font-semibold text-on-surface"
-            />
-          ) : (
-            <span className="font-semibold text-on-surface">{DELETED_USER}</span>
-          )}
-          &apos;s message
-        </span>
-        <Row as="span" gap="2xs">
-          <span className="truncate text-xs">
-            <SpoilerLine
-              key={JSON.stringify([me, clip.source, clip.id])}
-              parts={snippetParts(plainStamps(clip.snippet))}
-              own={own}
-            />
-          </span>
-          {clip.has_media && includeFiles && (
-            <ImageIcon size={12} className="shrink-0" aria-label="Attachment" />
-          )}
-        </Row>
-      </Row>
-      {fileProblem ? (
-        <span role="status" className="block text-xs">
-          {fileProblem}
-        </span>
-      ) : clip.has_media && to && !filesCanTravel ? (
-        <span className="block text-xs">Files stay in the original conversation.</span>
-      ) : null}
-      {show !== null && (
-        <span data-forward-source className="block truncate text-xs">
-          {waiting ? (
-            failed ? (
-              <>
-                Couldn&apos;t check where it&apos;s from.{' '}
-                <LinkButton onClick={retry}>Retry</LinkButton>
-              </>
-            ) : (
-              "Checking where it's from"
-            )
-          ) : shown ? (
-            <>
-              From{' '}
-              <Name
-                of={serverCalled(shown.server, ownSource)}
-                look="font-semibold text-on-surface"
+      ) : (
+        "Checking where it's from"
+      )
+    ) : shown ? (
+      <>
+        From{' '}
+        <Name of={serverCalled(shown.server, ownSource)} look="font-semibold text-on-surface" />
+        {shown.channel !== null && (
+          <>
+            {' › #'}
+            <Covered what="channel" look="font-semibold text-on-surface">
+              <Masked text={shown.channel} own={ownSource} />
+            </Covered>
+          </>
+        )}
+      </>
+    ) : (
+      'Source name hidden'
+    )
+  return (
+    <>
+      <ComposerBar
+        inset="chip"
+        onClose={clearForward}
+        closeLabel="Discard forward"
+        actions={
+          <>
+            {hasOptions && (
+              <IconButton
+                ref={optionsButton}
+                icon={SlidersHorizontal}
+                label="Forward options"
+                size="sm"
+                aria-haspopup="dialog"
+                aria-expanded={optionsOpen}
+                onClick={() => setOptionsOpen(open => !open)}
               />
-              {shown.channel !== null && (
-                <>
-                  {' > #'}
-                  <Covered what="channel" look="font-semibold text-on-surface">
-                    <Masked text={shown.channel} own={ownSource} />
-                  </Covered>
-                </>
+            )}
+            {to && (
+              <Button
+                variant="filled"
+                ref={submitRef}
+                title={
+                  fileProblem
+                    ? notAName(fileProblem)
+                    : blocked
+                      ? 'This channel only accepts text'
+                      : pollBlocked
+                        ? notAName(pollBlocked)
+                        : waiting
+                          ? "Checking where it's from"
+                          : remaining > 0
+                            ? notAName(`Slow mode: ${clock(remaining)}`)
+                            : 'Forward here'
+                }
+                disabled={
+                  busy ||
+                  sending === clip ||
+                  !!fileProblem ||
+                  blocked ||
+                  pollBlocked !== null ||
+                  waiting ||
+                  remaining > 0
+                }
+                onClick={send}
+                place="shrink-0"
+              >
+                {sending === clip ? 'Forwarding' : 'Forward'}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div data-forward-bar role="group" aria-label="Forward preview" className="min-w-0">
+          <Row gap="xs">
+            <Forward size={15} aria-hidden className="shrink-0 text-primary" />
+            <span className="truncate font-medium text-on-surface">
+              <span className="sr-only">Message from </span>
+              {clip.author ? (
+                <Name of={personName(asAccount(clip.author, 'forward'), own)} withUsername />
+              ) : (
+                DELETED_USER
               )}
-            </>
+            </span>
+          </Row>
+          {fileProblem ? (
+            <span role="status" className="block text-xs whitespace-normal">
+              {fileProblem}
+            </span>
           ) : (
-            "Where it's from stays hidden"
+            <Row gap="xs" text="xs" place="min-w-0">
+              {clip.has_media && (
+                <span data-forward-files className="shrink-0">
+                  {includeFiles ? 'Files included' : 'Files excluded'}
+                </span>
+              )}
+              {clip.has_media && (clip.snippet || show !== null) && <span aria-hidden>·</span>}
+              {clip.snippet && (
+                <span className="min-w-0 truncate">
+                  <SpoilerLine
+                    key={JSON.stringify([me, clip.source, clip.id])}
+                    parts={snippetParts(plainStamps(clip.snippet))}
+                    own={own}
+                  />
+                </span>
+              )}
+              {clip.snippet && show !== null && <span aria-hidden>·</span>}
+              {sourceLine && (
+                <span data-forward-source className="min-w-0 truncate">
+                  {sourceLine}
+                </span>
+              )}
+            </Row>
           )}
-        </span>
+        </div>
+      </ComposerBar>
+      {hasOptions && optionsOpen && (
+        <Anchored
+          anchor={{ el: optionsButton, side: 'top', align: 'end' }}
+          size="list"
+          label="Forward options"
+          onClose={() => setOptionsOpen(false)}
+        >
+          <Surface pad="md" gap="xs" tone="plain">
+            {show !== null && (
+              <>
+                <SettingSwitch
+                  label={SHOW_SOURCE}
+                  value={show}
+                  onChange={on => setShowSource(draftKey, on)}
+                />
+                {show && (
+                  <Surface as="p" pad="sm" inset="sides" text="xs" ink="muted" look="break-words">
+                    {sourceLine}
+                  </Surface>
+                )}
+              </>
+            )}
+            {clip.has_media && to && (
+              <SettingSwitch
+                label={INCLUDE_ATTACHMENTS}
+                value={includeFiles}
+                disabled={!filesCanTravel}
+                onChange={setAttachments}
+              />
+            )}
+            {insert && (
+              <Button
+                align="start"
+                icon={LinkIcon}
+                onClick={() => {
+                  setOptionsOpen(false)
+                  void insertLink()
+                }}
+              >
+                Insert link
+              </Button>
+            )}
+            <Button variant="tonal" place="self-end" onClick={() => setOptionsOpen(false)}>
+              Done
+            </Button>
+          </Surface>
+        </Anchored>
       )}
-    </ComposerBar>
+    </>
   )
 }
 

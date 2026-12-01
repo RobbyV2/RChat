@@ -189,12 +189,14 @@ export function ComposerBar<const L extends string>({
   children,
   actions,
   wrapActions = false,
+  inset = 'line',
   onClose,
   closeLabel,
 }: {
   children: ReactNode
   actions?: ReactNode
   wrapActions?: boolean
+  inset?: 'line' | 'chip'
   onClose: () => void
   closeLabel: Said<L>
 }) {
@@ -204,7 +206,7 @@ export function ComposerBar<const L extends string>({
       data-composer-bar
       row
       pad="lg"
-      inset="line"
+      inset={inset}
       gap="sm"
       tone="base"
       radius="hero"

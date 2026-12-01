@@ -62,6 +62,7 @@ export function ComposerField({
   slowLeft,
   blocked = false,
   bar,
+  forwardButton,
   tools,
   inputRef: givenRef,
   inputProps,
@@ -80,6 +81,7 @@ export function ComposerField({
   blocked?: boolean
   // What sits on top of the field (the reply or forward being written).
   bar: ReactNode
+  forwardButton?: RefObject<HTMLButtonElement | null>
   tools?: ReactNode
   inputRef?: Ref<HTMLTextAreaElement>
   inputProps?: Record<`data-${string}`, string>
@@ -168,6 +170,8 @@ export function ComposerField({
     })
   }
 
+  const forwardOnly =
+    !!forwardButton && !text.trim() && !files.held.length && !(cards.can && cards.held.length)
   const count = charCount(text)
   const tooLong = !fits(compose, text, max)
   const waiting =
@@ -256,7 +260,8 @@ export function ComposerField({
               if (sendLater.key(e)) return
               if (sendKey(e)) {
                 e.preventDefault()
-                onSend()
+                if (forwardOnly) forwardButton.current?.click()
+                else onSend()
               }
             }}
             onPaste={e => {
@@ -294,15 +299,17 @@ export function ComposerField({
             onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
             onClick={openPicker}
           />
-          <SendButton
-            buttonRef={sendLater.button}
-            title={
-              tooLong ? 'Message is too long' : waiting ? `Slow mode: ${clock(slowLeft)}` : 'Send'
-            }
-            disabled={tooLong || waiting || blocked}
-            onSend={onSend}
-            draft={sendLater.draft}
-          />
+          {!forwardOnly && (
+            <SendButton
+              buttonRef={sendLater.button}
+              title={
+                tooLong ? 'Message is too long' : waiting ? `Slow mode: ${clock(slowLeft)}` : 'Send'
+              }
+              disabled={tooLong || waiting || blocked}
+              onSend={onSend}
+              draft={sendLater.draft}
+            />
+          )}
         </Inset>
       </ComposerFrame>
     </>
