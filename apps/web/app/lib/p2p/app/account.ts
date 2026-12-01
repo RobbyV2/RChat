@@ -30,7 +30,6 @@ import { PeerTransport } from '../transport'
 import { hidesIp } from '../../relays'
 import { Calls, type PendingCall } from '../calls'
 import { RELAY_DENIED_TEXT } from '../voice'
-import { Servers } from '../server'
 import type { Outgoing } from '../server/types'
 import { runtimeLimits } from '../user_limits'
 import { LOCAL, type Local } from '../limits'
@@ -465,7 +464,12 @@ export function createAccountPart(
     )
 
   // The rest of the account's P2P runtime on its store and node.
-  const startParts = (deps: StartDeps, s: P2pStore, n: P2pNode) => {
+  const startParts = (
+    deps: StartDeps,
+    s: P2pStore,
+    n: P2pNode,
+    Servers: typeof import('../server').Servers
+  ) => {
     const d = new Dms({ ...deps.dms, node: n, store: s })
     const { account } = deps
     const sv = new Servers({
@@ -562,6 +566,8 @@ export function createAccountPart(
   ) => {
     useP2p.setState({ loading: true, elsewhere: false })
     try {
+      const { Servers } = await import('../server')
+      if (!live()) return
       // Only while P2P is on for the account here: a deletion turns it off before it starts.
       if (!readOn(username)) intent.create = null
       const { create } = intent
@@ -629,7 +635,7 @@ export function createAccountPart(
         calls: c,
         badges: bs,
         keeper: k,
-      } = startParts(deps, s, n)
+      } = startParts(deps, s, n, Servers)
       put.dms(d)
       put.servers(sv)
       sv.voice.media = parts.calls.callRtc

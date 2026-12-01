@@ -24,14 +24,14 @@ import type { ReportStatus } from '../../reports'
 import {
   parseCode,
   parseLink,
-  Servers,
   ServerError,
   type ChannelPatch,
   type SearchHit,
   type SearchQuery,
   type ServerArrival,
   type ServerView,
-} from '../server'
+} from '../server/types'
+import type { Servers } from '../server'
 import { unsentText } from '../flows'
 import { membershipOf, roomColor, type HistoryVis } from '../state'
 import { p2pAbout, type AboutChange } from '../../server_about'

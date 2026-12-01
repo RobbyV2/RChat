@@ -1,4 +1,4 @@
-export { codeTtls, NEEDS_INVITER, ServerError } from '../server'
+export { codeTtls, NEEDS_INVITER, ServerError } from '../server/types'
 export {
   emptySearch,
   chatKey,

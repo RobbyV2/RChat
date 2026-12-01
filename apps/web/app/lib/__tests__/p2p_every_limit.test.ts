@@ -19,6 +19,7 @@ import type { Clock, Session } from '../p2p/session'
 import { typingResendMs, type Link } from '../p2p/sync'
 import type { TransportLimits } from '../p2p/transport'
 import type { NodeDeps, P2pNode } from '../p2p/node'
+import { Servers } from '../p2p/server'
 import { passProblem } from '../p2p/transfer'
 import { instanceLocal, runtimeLimits } from '../p2p/user_limits'
 import { voiceNotice } from '../p2p/voice'
@@ -111,7 +112,7 @@ describe('the account limits', () => {
       const n = (await openNode(d, store, { name: 'Ann' })) as P2pNode
       const { transport } = (n as unknown as { deps: NodeDeps }).deps
       expect((transport as unknown as { limits: TransportLimits }).limits.dialMs).toBe(20_000)
-      const p = startParts(d, store, n)
+      const p = startParts(d, store, n, Servers)
       expect(p.calls.limits.ringMs).toBe(45_000)
       expect(p.badges.limits.tickMs).toBe(20 * MIN)
       expect(p.keeper.limits.tickMs).toBe(20 * MIN)
