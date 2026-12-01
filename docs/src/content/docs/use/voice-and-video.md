@@ -11,6 +11,8 @@ Joining a voice channel connects you to everyone in it. A channel with a partici
 
 A call in a DM rings the other person, with or without video. Voice channels and calls support video and screen share, and each person mutes their mic or deafens their sound. Server staff can mute guests in voice or take them out of it, and a timed-out member stays muted until the timeout ends.
 
+Use the speaker button on someone's tile to adjust how loud they sound or choose **Mute for me**. Their screen share has its own volume control. Your account remembers both settings on this device.
+
 A voice room or call with one person left ends after `VOICE_IDLE_SECS` (60 by default). The site admin can turn calls through the instance off (`FEATURE_CALLS`), which also ends running calls. P2P calls follow the P2P switch (`FEATURE_P2P`).
 
 The site, server or voice channel can turn cameras and screen sharing off separately. When either is turned off during a call, the app stops sharing and showing that media. In direct calls, the site makes those choices.

@@ -190,12 +190,16 @@ const hostedCall = ({ account, dmId }: HostedDm): Call => {
       subscribe: changed => store.subscribe(changed),
     },
     streams: () => {
-      const call = store.getState().call
+      const { call, me, dms } = store.getState()
       if (call?.kind !== 'p2p') return rtc.remoteStreams()
+      const peer =
+        dms.find(dm => dm.id === dmId)?.other.username ??
+        (me && call.dmUsers.find(user => user !== me.username)) ??
+        `@dm-${dmId}`
       return [
-        ...(p2p.remote ? [['remote', p2p.remote] as [string, MediaStream]] : []),
+        ...(p2p.remote ? [[peer, p2p.remote] as [string, MediaStream]] : []),
         ...(p2p.remoteScreen && p2p.remoteScreenOn
-          ? [['remote:screen', p2p.remoteScreen] as [string, MediaStream]]
+          ? [[`${peer}:screen`, p2p.remoteScreen] as [string, MediaStream]]
           : []),
       ]
     },

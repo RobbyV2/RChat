@@ -1,6 +1,9 @@
 'use client'
 import { tooltipText } from '../lib/controls'
 import { allowsAlert, pingToast, resolve as resolveNotify } from '../lib/notify'
+import { CallPlayback } from './voice_playback'
+import dynamic from 'next/dynamic'
+import type { Anchor } from './ui'
 import { Covered } from './covered'
 import { p2pName, roomName, serverName, labelWith } from '../lib/names'
 import { asAccount, shownUser } from '../lib/people'
@@ -17,7 +20,6 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { create } from 'zustand'
 import {
   HeadphoneOff,
   Headphones,
@@ -39,7 +41,7 @@ import {
   Volume2,
   VolumeOff,
 } from 'lucide-react'
-import { claimApp, type CallPlace } from '../lib/client/calls'
+import { claimApp, type CallClaim, type CallPlace } from '../lib/client/calls'
 import { call as callFeature, type Call, type CallState } from '../lib/place/call'
 import { stage as stageFeature, type Stage as StageOf } from '../lib/place/stage'
 import { featureAt, isUnsupported } from '../lib/place/feature'
@@ -52,7 +54,7 @@ import { displayName } from '../lib/p2p/contacts'
 import { AccountLabel } from './instance_badge'
 import { KeyAvatar, P2pBadge } from './p2p/p2p_badge'
 import { userRefFor, useStore } from '../lib/store'
-import { STAFF_MUTED, audibleStreams, isGuestName } from '../lib/guest_voice'
+import { STAFF_MUTED, isGuestName } from '../lib/guest_voice'
 import { useGuestMenu, useGuestMenuOpen } from './guest_voice_menu'
 import { bannerColor, cachedProfile, profileKey } from '../lib/profile'
 import {
@@ -94,16 +96,10 @@ import { Button, CallButton, CardButton, Hotspot, IconButton, LinkButton } from 
 import { FUNCTIONAL } from '../lib/motion/functional'
 import { plays, playsOnly } from '../lib/motion/play'
 
-const useAudioGate = create<{ blocked: boolean }>(() => ({ blocked: false }))
+const VolumeOptions = dynamic(() => import('./voice_volume').then(module => module.VolumeOptions), {
+  ssr: false,
+})
 const seenShares = new WeakMap<object, ReadonlySet<string>>()
-
-const unblockAudio = () => {
-  const els = [...document.querySelectorAll<HTMLAudioElement>('audio[data-remote-audio]')]
-  void Promise.all(els.map(el => el.play())).then(
-    () => useAudioGate.setState({ blocked: false }),
-    () => {}
-  )
-}
 
 export const contactNameOf = (s: P2pState, ik: string) => {
   const c = s.contacts.find(x => x.ik === ik)
@@ -114,13 +110,13 @@ const IDLE_CALL = { get: () => null, subscribe: () => () => {} }
 
 // The call or voice channel of the account around the component, as its place has it; null while
 // it holds none.
-function useCall(): { call: Call; state: CallState } | null {
+function useCall(): { call: Call; state: CallState; claim: CallClaim } | null {
   const account = useAccount()
   const claim = useCallClaim()
   const here = claim?.account === account ? featureAt(callFeature, claim.place) : null
   const call = here && !isUnsupported(here) ? here : null
   const state = useLive(call?.state ?? IDLE_CALL)
-  return call && state ? { call, state } : null
+  return claim && call && state ? { call, state, claim } : null
 }
 
 function useCallMedia() {
@@ -196,66 +192,21 @@ function VideoView({
   )
 }
 
-function RemoteAudio({ stream, muted }: { stream: MediaStream; muted: boolean }) {
-  const ref = useRef<HTMLAudioElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.srcObject = stream
-    el.play().catch((e: unknown) => {
-      if (e instanceof DOMException && e.name === 'NotAllowedError')
-        useAudioGate.setState({ blocked: true })
-    })
-    return () => {
-      el.pause()
-      el.srcObject = null
-    }
-  }, [stream])
-  return <audio ref={ref} data-remote-audio autoPlay muted={muted} />
-}
-
-function AudioUnblock() {
-  const blocked = useAudioGate(s => s.blocked)
-  useEffect(() => {
-    if (!blocked) return
-    window.addEventListener('pointerdown', unblockAudio)
-    window.addEventListener('keydown', unblockAudio)
-    return () => {
-      window.removeEventListener('pointerdown', unblockAudio)
-      window.removeEventListener('keydown', unblockAudio)
-    }
-  }, [blocked])
-  if (!blocked) return null
-  return (
-    <div className="fixed top-below-bar left-1/2 z-top -translate-x-1/2">
-      <Button onClick={unblockAudio} variant="inverse" size="md" raised icon={Volume2}>
-        Click to enable audio
-      </Button>
-    </div>
-  )
-}
-
 function VoiceAudio() {
   const here = useCall()
-  const connected = here?.state.connected ?? false
   const timeouts = here?.state.timeouts ?? NO_TIMEOUTS
   const now = useNow(timeouts.some(t => t.until > time().now()))
-  useEffect(() => {
-    if (!connected) useAudioGate.setState({ blocked: false })
-  }, [connected])
-  if (!here || !connected) return null
-  const { state, call } = here
+  if (!here?.state.connected) return null
+  const { state, call, claim } = here
   const running = timeouts.filter(t => t.until > now).map(t => t.who)
-  const silenced = [...state.silenced, ...running, ...state.hushedOthers]
   return (
-    <>
-      <div hidden>
-        {audibleStreams(call.streams(), silenced, state.deafened).map(a => (
-          <RemoteAudio key={a.key} stream={a.stream} muted={a.muted} />
-        ))}
-      </div>
-      <AudioUnblock />
-    </>
+    <CallPlayback
+      key={JSON.stringify([claim.place.id, claimApp(claim)?.localId])}
+      place={claim.place}
+      streams={call.streams()}
+      silenced={[...state.silenced, ...running, ...state.hushedOthers]}
+      deafened={state.deafened}
+    />
   )
 }
 
@@ -322,8 +273,10 @@ export function Tile({
   width,
   height,
   onToggle,
+  playbackPlace,
 }: {
   tile: TileData
+  playbackPlace?: CallPlace
   server: string | null
   focused: boolean
   compact: boolean
@@ -347,10 +300,17 @@ export function Tile({
   const label = screen ? labelWith`${name}'s screen` : name
   const menu = useGuestMenu(tile.local || screen || pending ? null : server, user.username)
   const menuOpen = useGuestMenuOpen(user.username)
+  const [volumeAnchor, setVolumeAnchor] = useState<Anchor | null>(null)
+  const volumeButton = useRef<HTMLButtonElement>(null)
+  const volumeLabel = screen ? 'Stream volume' : 'User volume'
+  const showAt = playbackPlace
+    ? (x: number, y: number) => setVolumeAnchor({ point: { x, y }, from: volumeButton.current })
+    : null
+  const contextAction = menu ?? showAt
   return (
     <div
       ref={plays('call.tile')}
-      {...(menu ? longPress(menu) : {})}
+      {...(contextAction ? longPress(contextAction) : {})}
       style={{
         width,
         height,
@@ -464,20 +424,48 @@ export function Tile({
           chip
         )
       })()}
-      {menu && (
-        <IconButton
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={e => {
-            const r = e.currentTarget.getBoundingClientRect()
-            menu(r.right, r.bottom + 4)
-          }}
-          place="absolute top-1.5 right-1.5"
-          icon={MoreVertical}
-          label={labelWith`More for ${name}`}
-          tooltip="More"
-          tone="overlay"
-          size={compact ? 'xs' : 'sm'}
+      {(playbackPlace || menu) && (
+        <Row gap="2xs" place="absolute top-1.5 right-1.5">
+          {playbackPlace && (
+            <IconButton
+              ref={volumeButton}
+              icon={Volume2}
+              label={
+                screen ? labelWith`Stream volume for ${name}` : labelWith`User volume for ${name}`
+              }
+              tooltip={volumeLabel}
+              aria-haspopup="dialog"
+              aria-expanded={volumeAnchor !== null}
+              size={compact ? 'xs' : 'sm'}
+              tone="overlay"
+              place="opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 pointer-coarse:opacity-100"
+              onClick={() => setVolumeAnchor({ el: volumeButton, side: 'bottom', align: 'end' })}
+            />
+          )}
+          {menu && (
+            <IconButton
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={e => {
+                const r = e.currentTarget.getBoundingClientRect()
+                menu(r.right, r.bottom + 4)
+              }}
+              icon={MoreVertical}
+              label={labelWith`More for ${name}`}
+              tooltip="More"
+              tone="overlay"
+              size={compact ? 'xs' : 'sm'}
+            />
+          )}
+        </Row>
+      )}
+      {playbackPlace && volumeAnchor && (
+        <VolumeOptions
+          place={playbackPlace}
+          person={user.username}
+          kind={screen ? 'screen' : 'voice'}
+          anchor={volumeAnchor}
+          onClose={() => setVolumeAnchor(null)}
         />
       )}
     </div>
@@ -985,11 +973,19 @@ export function VoiceGrid({
 }) {
   const here = featureAt(stageFeature, place)
   return isUnsupported(here) ? null : (
-    <Stage stage={here.at(channel)} topicInHeader={topicInHeader} />
+    <Stage stage={here.at(channel)} place={place} topicInHeader={topicInHeader} />
   )
 }
 
-function Stage({ stage, topicInHeader }: { stage: StageOf; topicInHeader: boolean }) {
+function Stage({
+  stage,
+  place,
+  topicInHeader,
+}: {
+  stage: StageOf
+  place: CallPlace
+  topicInHeader: boolean
+}) {
   const { store, lifetime } = useAccount()
   const me = useStore(s => s.me)
   const coarse = useMedia(COARSE_QUERY)
@@ -1119,6 +1115,7 @@ function Stage({ stage, topicInHeader }: { stage: StageOf; topicInHeader: boolea
     <Tile
       key={t.key}
       tile={t}
+      playbackPlace={joined && t.user.username !== self && !t.pending ? place : undefined}
       server={server}
       focused={mode === 'focus'}
       compact={mode === 'strip'}

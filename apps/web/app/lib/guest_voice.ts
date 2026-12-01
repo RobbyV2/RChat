@@ -43,7 +43,7 @@ export const guestVoiceActions = (
 }
 
 // Who a remote audio stream is from: `bob` or `bob:screen` (the audio of their screen share).
-const streamOwner = (key: string) =>
+export const streamOwner = (key: string) =>
   isGuestName(key) ? key.split(':').slice(0, 2).join(':') : key.split(':')[0]
 
 // The remote streams to play: none of a silenced peer's, mic or screen audio, whatever it sends;
