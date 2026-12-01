@@ -13,6 +13,7 @@ import {
 import { Smile } from 'lucide-react'
 import { spliceText } from '../lib/autocomplete'
 import { background } from '../lib/api_errors'
+import { useDisplay } from '../lib/display_store'
 import { loadEmojiData } from '../lib/emoji'
 import { composing, sendKey } from '../lib/keys'
 import type { ComposerDraft } from '../lib/scheduled'
@@ -24,7 +25,7 @@ import { sedInDraft } from '../lib/sed'
 import { useMedia } from './context_menu'
 import { Button, IconButton } from './controls'
 import { SendButton, useSendLater } from './scheduled'
-import { EmojiPicker, SHEET_QUERY } from './emoji_picker'
+import { EmojiPicker, SHEET_QUERY, type PickerTab } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
 import { useTextAssist } from './text_assist'
 import { Inset } from './layout'
@@ -104,6 +105,9 @@ export function ComposerField({
 }) {
   const { key, text, max, replying } = useLive(compose.state)
   const cards = useLive(compose.embeds)
+  const emojiButton = useDisplay(s => s.display.emojiButton)
+  const gifButton = useDisplay(s => s.display.gifButton) && cards.gifs
+  const sendButton = useDisplay(s => s.display.sendButton)
   const files = useLive(compose.files)
   const [converted, setConverted] = useState<ConvertedText | null>(null)
   const heldText =
@@ -121,12 +125,17 @@ export function ComposerField({
   }, [asked, embedsAsked, cards])
   const sheet = useMedia(SHEET_QUERY)
   const [focused, setFocused] = useState(false)
-  const [pickerFor, setPickerFor] = useState<string | null>(null)
+  const [picker, setPicker] = useState<{ key: string; tab: PickerTab; anchor: HTMLElement } | null>(
+    null
+  )
   const ownRef = useRef<HTMLTextAreaElement>(null)
-  const emojiRef = useRef<HTMLButtonElement>(null)
   const sel = useRef({ start: 0, end: 0 })
   const sendLater = useSendLater(later)
-  const pickerOpen = pickerFor !== null && pickerFor === key
+  const pickerOpen =
+    picker !== null && picker.key === key && (picker.tab === 'emoji' ? emojiButton : gifButton)
+  useEffect(() => {
+    if (picker && !pickerOpen) setPicker(null)
+  }, [picker, pickerOpen])
   const setInput = (el: HTMLTextAreaElement | null) => {
     ownRef.current = el
     if (typeof givenRef === 'function') givenRef(el)
@@ -159,10 +168,11 @@ export function ComposerField({
     setText: compose.setText,
   })
 
-  const openPicker = () => {
+  const openPicker = (tab: PickerTab, anchor: HTMLElement) => {
+    if (key === null) return
     const el = ownRef.current
     if (el) sel.current = { start: el.selectionStart, end: el.selectionEnd }
-    setPickerFor(pickerOpen ? null : key)
+    setPicker(pickerOpen && picker.tab === tab ? null : { key, tab, anchor })
   }
   const insertEmoji = (picked: string) => {
     const cur = compose.getText()
@@ -173,7 +183,7 @@ export function ComposerField({
     compose.setText(spliceText(cur, start, end, picked))
   }
   const closePicker = () => {
-    setPickerFor(null)
+    setPicker(null)
     if (sheet) return
     time().frame(() => {
       const el = ownRef.current
@@ -253,7 +263,9 @@ export function ComposerField({
     <>
       {pickerOpen && (
         <EmojiPicker
-          anchor={emojiRef.current}
+          key={picker.tab}
+          anchor={picker.anchor}
+          initialTab={picker.tab}
           onPick={insertEmoji}
           onClose={closePicker}
           onGif={
@@ -351,17 +363,28 @@ export function ComposerField({
               onClick={() => setBuilder('new')}
             />
           )}
-          <IconButton
-            ref={emojiRef}
-            icon={Smile}
-            label="Emoji"
-            tight
-            aria-haspopup="dialog"
-            aria-expanded={pickerOpen}
-            onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
-            onClick={openPicker}
-          />
-          {!forwardOnly && (
+          {gifButton && (
+            <IconButton
+              glyph={<span className="text-xs font-semibold">GIF</span>}
+              label="GIFs"
+              tight
+              aria-haspopup="dialog"
+              aria-expanded={pickerOpen && picker.tab === 'gifs'}
+              onClick={e => openPicker('gifs', e.currentTarget)}
+            />
+          )}
+          {emojiButton && (
+            <IconButton
+              icon={Smile}
+              label="Emoji"
+              tight
+              aria-haspopup="dialog"
+              aria-expanded={pickerOpen && picker.tab === 'emoji'}
+              onPointerEnter={() => void loadEmojiData().catch(background('loading emoji failed'))}
+              onClick={e => openPicker('emoji', e.currentTarget)}
+            />
+          )}
+          {sendButton && !forwardOnly && (
             <SendButton
               buttonRef={sendLater.button}
               title={

@@ -19,7 +19,7 @@ import { Button, Slider, SwitchRow } from './controls'
 import { COMPACT_TIME, compactTimeCls, groupPadCls } from './grouped_row'
 import { Row, Stack, Surface } from './layout'
 import { Name } from './name'
-import { PageRow } from './settings_page'
+import { PageGroup, PageRow } from './settings_page'
 import { Choice } from './friends'
 import { useMotionAllowed } from '../lib/motion/use_motion'
 
@@ -225,6 +225,26 @@ export function DisplaySection() {
           checked={d.underline}
           onClick={() => change({ underline: !d.underline })}
         />
+      </PageRow>
+      <PageRow id="user_display_composer">
+        <PageGroup label="Message box buttons">
+          <SwitchRow
+            label="Show GIF button"
+            checked={d.gifButton}
+            onClick={() => change({ gifButton: !d.gifButton })}
+          />
+          <SwitchRow
+            label="Show emoji button"
+            checked={d.emojiButton}
+            onClick={() => change({ emojiButton: !d.emojiButton })}
+          />
+          <SwitchRow
+            label="Show Send button"
+            hint="Press Enter to send when the button is hidden."
+            checked={d.sendButton}
+            onClick={() => change({ sendButton: !d.sendButton })}
+          />
+        </PageGroup>
       </PageRow>
       <PageRow id="user_display_channel_typing">
         <Choice

@@ -112,6 +112,8 @@ interface PickOptions {
   keepOpen: boolean
 }
 
+export type PickerTab = 'emoji' | 'gifs'
+
 interface EmojiPickerProps {
   anchor: HTMLElement | null
   onPick: (emoji: string, opts: PickOptions) => void
@@ -119,6 +121,7 @@ interface EmojiPickerProps {
   side?: Side
   align?: Align
   label?: string
+  initialTab?: PickerTab
   // Takes the link of a GIF picked on its tab; without it there is no GIF tab.
   onGif?: (url: string) => void
 }
@@ -138,10 +141,11 @@ export function EmojiPicker({
   side = 'top',
   align = 'end',
   label = 'Emoji picker',
+  initialTab = 'emoji',
   onGif,
 }: EmojiPickerProps) {
   const gifsOn = useStore(s => s.settings.gifs)
-  const [tab, setTab] = useState<'emoji' | 'gifs'>('emoji')
+  const [tab, setTab] = useState<PickerTab>(initialTab)
   const gifs = onGif && gifsOn ? onGif : null
   const closeRef = useRef(onClose)
   const pickRef = useRef(onPick)
@@ -163,7 +167,7 @@ export function EmojiPicker({
       height="half"
       dragToClose
       isolated
-      label={label}
+      label={gifs && tab === 'gifs' ? 'GIF picker' : label}
       onClose={onClose}
     >
       {sheet => (

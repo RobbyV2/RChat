@@ -56,6 +56,9 @@ export interface Display {
   compact: boolean
   compactAvatars: boolean
   underline: boolean
+  gifButton: boolean
+  emojiButton: boolean
+  sendButton: boolean
   mutedUnread: boolean
   channelTyping: ChannelTyping
   saturation: number
@@ -69,6 +72,9 @@ export const DISPLAY_DEFAULT: Display = {
   compact: false,
   compactAvatars: false,
   underline: true,
+  gifButton: false,
+  emojiButton: true,
+  sendButton: true,
   mutedUnread: true,
   channelTyping: 'dots',
   saturation: SATURATION.initial,
@@ -103,6 +109,9 @@ export const parseDisplay = (raw: string | null): Display => {
     compact: flag(data.compact, DISPLAY_DEFAULT.compact),
     compactAvatars: flag(data.compactAvatars, DISPLAY_DEFAULT.compactAvatars),
     underline: flag(data.underline, DISPLAY_DEFAULT.underline),
+    gifButton: flag(data.gifButton, DISPLAY_DEFAULT.gifButton),
+    emojiButton: flag(data.emojiButton, DISPLAY_DEFAULT.emojiButton),
+    sendButton: flag(data.sendButton, DISPLAY_DEFAULT.sendButton),
     mutedUnread: flag(data.mutedUnread, DISPLAY_DEFAULT.mutedUnread),
     channelTyping:
       CHANNEL_TYPING.find(choice => choice.value === data.channelTyping)?.value ??

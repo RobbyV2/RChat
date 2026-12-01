@@ -272,6 +272,11 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['links', 'accessibility'],
     },
     {
+      id: 'user_display_composer',
+      label: 'Message box buttons',
+      keywords: ['composer', 'GIF button', 'emoji button', 'send button'],
+    },
+    {
       id: 'user_display_channel_typing',
       label: 'Typing in the channel list',
       keywords: ['typing indicators', 'avatars', 'dots', 'accessibility'],

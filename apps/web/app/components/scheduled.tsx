@@ -96,7 +96,7 @@ export const useSendLater = (read: () => ComposerDraft | null) => {
       key: (e: KeyboardEvent<HTMLTextAreaElement>) => {
         if (!laterKey(e)) return false
         e.preventDefault()
-        openLaterMenu(button.current, draft, acct)
+        openLaterMenu(button.current ?? e.currentTarget, draft, acct)
         return true
       },
     }),
