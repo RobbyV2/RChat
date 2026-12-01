@@ -15,11 +15,13 @@ import {
 import type { PollTarget } from './polls_store'
 import { client } from './client/client'
 import type { AccountSession } from './client/session'
+import type { DraftLinkTarget } from './insert_place'
 import { accountBoundStore } from './client/react'
 
 // The palette's open state and its per-account prefs (usage counts, index mode).
 export type PaletteView =
   | { kind: 'list' }
+  | { kind: 'links'; draft: DraftLinkTarget }
   // A command waiting for its argument.
   | { kind: 'arg'; item: PaletteItem }
   // An API operation in the console, by operation id, with saved values to start from.

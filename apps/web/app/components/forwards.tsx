@@ -31,7 +31,8 @@ import {
   MapPin,
   SendHorizontal,
 } from 'lucide-react'
-import { errorText, useMask, useStore } from '../lib/store'
+import { useMask, useStore } from '../lib/store'
+import { insertCopiedPlace } from '../lib/insert_place'
 import { clipAllowed, clipSourceNames, sourceAccess } from '../lib/forward_viewing'
 import { useForwardAccess, useLocated } from '../lib/forward_access'
 import { locateFailed, locateOnce, locatedNow } from '../lib/forward_locate'
@@ -268,23 +269,7 @@ export function ForwardBar({
         if (out) sent?.()
       })
     )
-  const insertLink = async () => {
-    if (!insert) return
-    try {
-      const path = await store.getState().forwardLinkPath(clip)
-      if (store.getState().forwardClip !== clip) return
-      if (!path) {
-        store.getState().showToast("Can't open this message")
-        return
-      }
-      if (insert(account.shareOrigin + path)) {
-        const identity = clip.source && 'identity' in clip.source ? clip.source.identity : undefined
-        store.getState().copyPlaceClip(path, clip, identity)
-      }
-    } catch (error) {
-      if (store.getState().forwardClip === clip) store.getState().setError(errorText(error))
-    }
-  }
+  const insertLink = () => insert && insertCopiedPlace(account, clip, insert)
   const send = () =>
     onInstance && clip.p2p
       ? store.getState().askConfirm({

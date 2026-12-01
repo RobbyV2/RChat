@@ -15,11 +15,12 @@ import { Button, IconButton } from './controls'
 import { PeerCodeButton } from './p2p/peer_code_button'
 import { useActorSuffix, usePlaceActor } from './view_actor'
 import { useEffect, useRef, useState } from 'react'
-import { insertPlace } from '../lib/insert_place'
+import { bindDraftLinks, insertPlace } from '../lib/insert_place'
 import { ChartColumn, Clock, ShieldAlert } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useAccount } from '../lib/client/react'
-import { useLive } from '../lib/place/react'
+import { useLive, usePlace } from '../lib/place/react'
+import { isHosted } from '../lib/place/place'
 import { clock } from '../lib/slowmode'
 import { useCountdown } from '../lib/countdown'
 import { Dialog, fieldCls } from './ui'
@@ -167,6 +168,8 @@ const placeholderOf = (to: WriteTo, say: NameLabeller): Label =>
 // open thread.
 export function Composer({ list = 'main' }: { list?: ComposerList }) {
   usePermissionRules()
+  const account = useAccount()
+  const place = usePlace()
   const compose = useCompose(list)
   const { key, text, replying, slowUntil, poll, to, listKey, filtered, peer } = useLive(
     compose.state
@@ -184,6 +187,17 @@ export function Composer({ list = 'main' }: { list?: ComposerList }) {
   const [pollOpen, setPollOpen] = useState(false)
   const [laterOpen, setLaterOpen] = useState(false)
   const slowLeft = useCountdown(slowUntil)
+
+  useEffect(() => {
+    if (shut || key === null || !field.current) return
+    return bindDraftLinks(
+      account,
+      field.current,
+      place && !isHosted(place) ? place.app : null,
+      compose.setText,
+      () => compose.state.get().key === key && (!place || isHosted(place) || place.app.isCurrent())
+    )
+  }, [account, compose, key, place, shut])
 
   useEffect(() => {
     if (key !== null && later.fetched) compose.fetchLater()

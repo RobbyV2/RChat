@@ -59,6 +59,7 @@ export function useTextAssist({
   paused,
   maxHeight,
   below = false,
+  channelsOnly = false,
 }: {
   listKey: string | null
   text: string
@@ -68,6 +69,7 @@ export function useTextAssist({
   paused: boolean
   maxHeight: number
   below?: boolean
+  channelsOnly?: boolean
 }) {
   const prefs = useStore(s => s.emoji)
   const noteEmoji = useStore(s => s.noteEmoji)
@@ -91,13 +93,11 @@ export function useTextAssist({
     }
   }, [text, listKey, inputRef, maxHeight])
 
-  const stampTrigger = caret !== null && !paused ? findStampTrigger(text, caret) : null
-  const trigger =
-    caret !== null && !paused && !stampTrigger ? findTrigger(text, caret, ':', 2) : null
+  const rich = !channelsOnly && caret !== null && !paused
+  const stampTrigger = rich ? findStampTrigger(text, caret) : null
+  const trigger = rich && !stampTrigger ? findTrigger(text, caret, ':', 2) : null
   const atTrigger =
-    caret !== null && !paused && !trigger && !stampTrigger
-      ? findTrigger(text, caret, '@', 0, MENTION_QUERY)
-      : null
+    rich && !trigger && !stampTrigger ? findTrigger(text, caret, '@', 0, MENTION_QUERY) : null
   const hash =
     caret !== null && !paused ? findTrigger(text, caret, '#', 0, /[\p{L}\p{N}_.+-]/u) : null
   const chat = useChat()
@@ -140,9 +140,10 @@ export function useTextAssist({
   const peopleTrouble = useLive(mentions.trouble)
   const asked = atTrigger?.query ?? null
   useEffect(() => {
+    if (channelsOnly) return
     mentions.ask(asked)
     return () => mentions.ask(null)
-  }, [mentions, asked])
+  }, [channelsOnly, mentions, asked])
   const searchPeople = useCallback(
     (q: string): Suggestion[] => {
       const groups = findGroups(q).map(g => ({ kind: 'group' as const, ...g }))

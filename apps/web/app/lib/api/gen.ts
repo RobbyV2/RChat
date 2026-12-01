@@ -632,6 +632,16 @@ export type Direction = 'seal' | 'unseal'
 
 export type DmCreation = 'everyone' | 'friends' | 'nobody'
 
+export interface DmLink {
+  display_name: string
+  dm_id: number
+  username: string
+}
+
+export interface DmLinkQuery {
+  query: string
+}
+
 export type DmPolicy = 'everyone' | 'friends'
 
 export interface DmSummary {
@@ -3419,6 +3429,8 @@ export interface Decoded {
   Delivery: Delivery
   Direction: Direction
   DmCreation: DmCreation
+  DmLink: DmLink
+  DmLinkQuery: DmLinkQuery
   DmPolicy: DmPolicy
   DmSummary: DmSummary
   EditReq: EditReq
@@ -3839,6 +3851,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Delivery: ref((): Schema<Delivery> => obj({ attempts: int(), created_at: int(), event: str(), finished_at: orNull(int()), id: int(), last_code: orNull(int()), last_error: orNull(str()), last_ms: orNull(int()), next_at: orNull(int()), status: str() }) as Schema<Delivery>),
   Direction: ref((): Schema<Direction> => choice('seal', 'unseal') as Schema<Direction>),
   DmCreation: ref((): Schema<DmCreation> => choice('everyone', 'friends', 'nobody') as Schema<DmCreation>),
+  DmLink: ref((): Schema<DmLink> => obj({ display_name: str(), dm_id: int(), username: str() }) as Schema<DmLink>),
+  DmLinkQuery: ref((): Schema<DmLinkQuery> => obj({ query: str() }) as Schema<DmLinkQuery>),
   DmPolicy: ref((): Schema<DmPolicy> => choice('everyone', 'friends') as Schema<DmPolicy>),
   DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: ref(() => decode.UserRef), seal: ref(() => decode.SealView) }) as Schema<DmSummary>),
   EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
@@ -4515,6 +4529,7 @@ export const ops = {
   start: op<{ provider: string }, { return: string; origin?: string | null; ticket?: string | null; confirm?: string | null; challenge: string }, never, never, false>({ method: 'GET', path: '/auth/oidc/{provider}/start', ok: null, paged: false }),
   start_job: op<never, never, NewSealJob, SealJob, false>({ method: 'POST', path: '/seal_jobs', ok: ref(() => decode.SealJob), paged: false }),
   suggest_channel_links: op<never, never, ChannelLinkQuery, ChannelLink[], false>({ method: 'POST', path: '/places/channels', ok: arr(ref(() => decode.ChannelLink)), paged: false }),
+  suggest_dm_links: op<never, never, DmLinkQuery, DmLink[], false>({ method: 'POST', path: '/places/dms', ok: arr(ref(() => decode.DmLink)), paged: false }),
   summary: op<never, never, never, FriendSummary, false>({ method: 'GET', path: '/friends/summary', ok: ref(() => decode.FriendSummary), paged: false }),
   sync_channel_perms: op<{ id: number }, never, PermSyncReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/perms/sync', ok: ref(() => decode.OkResp), paged: false }),
   test_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),

@@ -52,11 +52,13 @@ import { useMask, useStore } from '../lib/store'
 import { ApiConsoleFor } from './api_console'
 import { useMedia } from './context_menu'
 import { CreatePollDialog } from './poll_dialog'
+import dynamic from 'next/dynamic'
 import { Button, Chip, IconButton } from './controls'
 import { Inset, Row, Surface } from './layout'
 import { Masked, MaskedText, Sheet } from './ui'
 
 const SHEET = '(max-width: 767px)'
+const PaletteLinks = dynamic(() => import('./palette_links').then(module => module.PaletteLinks))
 
 // Usage is not counted for one-off rows (messages, saved requests).
 const counted = (id: string) => !id.startsWith('message_') && !id.startsWith('apihistory_')
@@ -703,6 +705,8 @@ function Palette() {
         initial={view.values}
         onBack={() => setPaletteView({ kind: 'list' })}
       />
+    ) : view.kind === 'links' ? (
+      <PaletteLinks draft={view.draft} />
     ) : view.kind === 'arg' ? (
       <ArgView item={view.item} onBack={() => setPaletteView({ kind: 'list' })} />
     ) : (

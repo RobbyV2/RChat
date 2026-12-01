@@ -46,6 +46,10 @@ export function addressOf(place: Hosted, showSensitive: boolean): PlaceAddress {
 export function revealsPlace(owner: AccountSession, place: Hosted) {
   const room = place.kind === 'message' || place.kind === 'thread' ? place.place : null
   if (room?.kind !== 'channel') return false
+  return revealsChannel(owner, room)
+}
+
+export function revealsChannel(owner: AccountSession, room: Extract<View, { kind: 'channel' }>) {
   const state = owner.store.getState()
   const target = channelTarget(
     state.me?.username ?? null,

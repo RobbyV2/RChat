@@ -136,6 +136,7 @@ function GuestField({ compose, list }: { compose: Compose; list: ComposerList })
     <Dock data-guest-editor gap="sm">
       <TextComposer
         key={key}
+        draftKey={key}
         inputRef={inputRef}
         linkClip={clip}
         label={list === 'thread' ? 'Reply in thread' : 'Message as a guest'}

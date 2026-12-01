@@ -3174,6 +3174,7 @@ fn api_routes(
             "/places/channels",
             post(place_locations::suggest_channel_links),
         )
+        .route("/places/dms", post(place_locations::suggest_dm_links))
         .route(
             "/channels/{id}/location",
             get(place_locations::channel_location),

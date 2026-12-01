@@ -1,6 +1,9 @@
 import { Link } from 'lucide-react'
 import { ask, sendTo } from '../asks'
 import { copyText } from '../clipboard'
+import { clipAllowed } from '../forward_viewing'
+import { draftLinkTarget, insertCopiedPlace } from '../insert_place'
+import { setPaletteView } from '../palette_store'
 import { messageLinkUrl, parsePlaceLink, placeShareUrl, type PlaceTarget } from '../message_links'
 import { peerChat } from './p2p_chat'
 import { isEventId } from '../p2p/content'
@@ -183,6 +186,36 @@ function copying(
 }
 
 export const placeLinkActions: Action[] = [
+  {
+    id: 'insert_place_link',
+    title: 'Insert link',
+    scope: 'global',
+    icon: Link,
+    keepOpen: true,
+    keywords: ['place', 'channel', 'thread', 'direct message'],
+    available: ({ acct, via }) => via === 'palette' && draftLinkTarget(acct) !== null,
+    run: ({ acct }) => {
+      const draft = draftLinkTarget(acct)
+      if (draft) setPaletteView({ kind: 'links', draft })
+    },
+  },
+  {
+    id: 'insert_copied_link',
+    title: 'Insert copied link',
+    scope: 'global',
+    icon: Link,
+    keywords: ['paste', 'clipboard', 'place'],
+    available: ({ acct, s, via }) =>
+      via === 'palette' &&
+      draftLinkTarget(acct) !== null &&
+      !!s.forwardClip &&
+      (s.forwardClip.kind === 'link' || clipAllowed(s, s.forwardClip, acct)),
+    run: ({ acct }) => {
+      const draft = draftLinkTarget(acct)
+      const clip = acct.store.getState().forwardClip
+      if (draft && clip) return insertCopiedPlace(acct, clip, draft.insert)
+    },
+  },
   copying(
     'server_copy_link',
     'Copy Server Link',

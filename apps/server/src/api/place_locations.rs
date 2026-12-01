@@ -11,7 +11,7 @@ use super::access::{
 };
 use super::messages::{MessageLocation, charge_location_batch, location_of};
 use super::server_about::IconKind;
-use super::{ApiError, ApiErrorBody, MaybeAuthed, require_guest_ok};
+use super::{ApiError, ApiErrorBody, Authed, MaybeAuthed, require_guest_ok};
 use crate::db::{Db, User};
 use crate::state::AppState;
 
@@ -299,9 +299,9 @@ pub(crate) async fn place_locations(
     headers: HeaderMap,
     Json(targets): Json<Vec<PlaceAddress>>,
 ) -> Result<Json<Vec<Option<PlaceLocation>>>, ApiError> {
-    let db = state.read();
+    let db = &state.db;
     let viewer = viewer.as_ref().map(User::plain);
-    require_guest_ok(&db, viewer.as_ref()).await?;
+    require_guest_ok(db, viewer.as_ref()).await?;
     if targets.len() > 10 {
         return Err(ApiError::invalid("Too many places", "places"));
     }
@@ -309,7 +309,7 @@ pub(crate) async fn place_locations(
     let proof = Proof::headers(&headers, &state.limits);
     let mut places = Vec::with_capacity(targets.len());
     for target in targets {
-        match lookup(&db, viewer.as_ref(), &proof, target).await {
+        match lookup(db, viewer.as_ref(), &proof, target).await {
             Ok(found) => places.push(Some(found)),
             Err(e) if e.status().is_client_error() => places.push(None),
             Err(e) => return Err(e),
@@ -360,11 +360,61 @@ pub(crate) async fn suggest_channel_links(
     headers: HeaderMap,
     Json(query): Json<ChannelLinkQuery>,
 ) -> Result<Json<Vec<ChannelLink>>, ApiError> {
-    let db = state.read();
-    require_guest_ok(&db, viewer.as_ref()).await?;
+    let db = &state.db;
+    require_guest_ok(db, viewer.as_ref()).await?;
     let proof = Proof::headers(&headers, &state.limits);
     Ok(Json(
-        super::messages::channel_links(&db, viewer.as_ref(), &proof, query).await?,
+        super::messages::channel_links(db, viewer.as_ref(), &proof, query).await?,
+    ))
+}
+
+/// A direct conversation to find by its partner's name.
+#[derive(Deserialize, ToSchema)]
+pub struct DmLinkQuery {
+    /// Part of the partner's username or display name, up to 100 characters.
+    pub query: String,
+}
+
+/// An open direct conversation matching a name typed in the place picker.
+#[derive(Serialize, ToSchema)]
+pub struct DmLink {
+    /// Id of the direct conversation in this site.
+    pub dm_id: i64,
+    /// Account name of the other participant, or your account for a conversation with yourself.
+    pub username: String,
+    /// Display name of that participant.
+    pub display_name: String,
+}
+
+/// Suggest direct message links
+///
+/// Finds up to ten open direct conversations of the signed-in account, including ones beyond
+/// the first page of its DM list. Blocked partners and accounts being deleted are omitted.
+#[utoipa::path(post, path = "/api/v1/places/dms", tag = "Direct messages", operation_id = "suggest_dm_links", request_body = DmLinkQuery, responses((status = 200, description = "Matching direct conversations", body = Vec<DmLink>), (status = 400, description = "Invalid query", body = ApiErrorBody), (status = 401, description = "Sign in required", body = ApiErrorBody), (status = 429, description = "Too many requests", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn suggest_dm_links(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Json(query): Json<DmLinkQuery>,
+) -> Result<Json<Vec<DmLink>>, ApiError> {
+    super::check_len(&query.query, 100, "Query")?;
+    if query.query.contains('\0') {
+        return Err(ApiError::invalid(
+            "Search text must not contain NUL",
+            "query",
+        ));
+    }
+    let db = &state.db;
+    let pattern = super::admin::like_pattern(query.query.trim(), false);
+    let matches = crate::db::dms::link_matches(db, &user.username, &pattern).await?;
+    Ok(Json(
+        matches
+            .into_iter()
+            .map(|(dm_id, username, display_name)| DmLink {
+                dm_id,
+                username,
+                display_name,
+            })
+            .collect(),
     ))
 }
 
@@ -379,11 +429,11 @@ pub(crate) async fn channel_location(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<LocatedRoom>, ApiError> {
-    let db = state.read();
+    let db = &state.db;
     let viewer = viewer.as_ref().map(User::plain);
-    require_guest_ok(&db, viewer.as_ref()).await?;
+    require_guest_ok(db, viewer.as_ref()).await?;
     let ch = resolve_channel(
-        &db,
+        db,
         id,
         viewer.as_ref(),
         &Proof::headers(&headers, &state.limits),
@@ -404,11 +454,11 @@ pub(crate) async fn server_location(
     headers: HeaderMap,
     Path(name): Path<String>,
 ) -> Result<Json<LocatedRoom>, ApiError> {
-    let db = state.read();
+    let db = &state.db;
     let viewer = viewer.as_ref().map(User::plain);
-    require_guest_ok(&db, viewer.as_ref()).await?;
+    require_guest_ok(db, viewer.as_ref()).await?;
     let access = resolve_server(
-        &db,
+        db,
         &name,
         viewer.as_ref(),
         &Proof::headers(&headers, &state.limits),
@@ -425,6 +475,93 @@ mod tests {
     use super::*;
     use crate::api::test_util::{add_member, each_db_keyed, mem_user};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn direct_link_matches_only_open_conversations_of_the_reader() {
+        for (state, temp) in crate::api::test_util::each_db("dm_link_choices").await {
+            let db = &state.db;
+            for name in ["ann", "bob", "cy", "dee"] {
+                crate::db::NewUser::plain(name).add(db).await;
+            }
+            sqlx::query("UPDATE users SET display_name='Alpine Voice' WHERE username='bob'")
+                .execute(db)
+                .await
+                .expect("display name");
+            sqlx::query(
+                "INSERT INTO dms(user_a,user_b) VALUES('ann','bob'),('ann','cy'),('bob','dee')",
+            )
+            .execute(db)
+            .await
+            .expect("conversations");
+            let find = async |who: &str, text: &str| {
+                let Json(matches) = suggest_dm_links(
+                    State(state.clone()),
+                    Authed(mem_user(who, false)),
+                    Json(DmLinkQuery {
+                        query: text.to_string(),
+                    }),
+                )
+                .await
+                .expect("matching DMs");
+                matches.into_iter().map(|m| m.username).collect::<Vec<_>>()
+            };
+            assert_eq!(find("ann", "LPINE").await, ["bob"]);
+            assert!(find("cy", "bob").await.is_empty());
+            assert!(find("ann", "%").await.is_empty());
+            sqlx::query("UPDATE dms SET closed_a=1 WHERE user_a='ann' AND user_b='bob'")
+                .execute(db)
+                .await
+                .expect("closed for Ann");
+            assert!(find("ann", "bob").await.is_empty());
+            assert_eq!(find("bob", "ann").await, ["ann"]);
+            sqlx::query("INSERT INTO blocks(blocker,blocked,created_at) VALUES('bob','ann',1)")
+                .execute(db)
+                .await
+                .expect("blocked partner");
+            assert!(find("bob", "ann").await.is_empty());
+            temp.done(state).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn link_choices_and_previews_follow_current_membership_when_the_reader_lags() {
+        use crate::api::test_util::{done, temp_state};
+        let (primary, one) = temp_state("link_primary").await;
+        let (reader, two) = temp_state("link_reader").await;
+        for state in [&primary, &reader] {
+            for name in ["ann", "bob"] {
+                crate::db::NewUser::plain(name).add(&state.db).await;
+            }
+        }
+        let dm: i64 =
+            sqlx::query_scalar("INSERT INTO dms(user_a,user_b) VALUES('ann','bob') RETURNING id")
+                .fetch_one(&reader.db)
+                .await
+                .expect("reader conversation");
+        let state = primary.with_reader(reader.db.clone());
+        let ann = mem_user("ann", false);
+        let Json(found) = suggest_dm_links(
+            State(state.clone()),
+            Authed(ann.clone()),
+            Json(DmLinkQuery {
+                query: "bob".into(),
+            }),
+        )
+        .await
+        .expect("direct suggestions");
+        assert!(found.is_empty());
+        let Json(rows) = place_locations(
+            State(state.clone()),
+            MaybeAuthed(Some(ann)),
+            HeaderMap::new(),
+            Json(vec![PlaceAddress::Dm { dm_id: dm }]),
+        )
+        .await
+        .expect("link preview");
+        assert!(matches!(rows.as_slice(), [None]));
+        done(state, one).await;
+        done(reader, two).await;
+    }
 
     fn addresses(server: &str, channel: i64, dm: i64, message: i64) -> Vec<PlaceAddress> {
         serde_json::from_value(json!([

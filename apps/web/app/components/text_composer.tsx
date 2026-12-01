@@ -1,20 +1,69 @@
 'use client'
 import type { NameValue } from '../lib/names'
 import { Name } from './name'
-import { useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { errorText } from '../lib/store'
 import { Button, LinkButton } from './controls'
 import { ComposerFrame } from './composer_frame'
 import { LinkClipBar } from './forwards'
-import { insertPlace } from '../lib/insert_place'
+import { bindDraftLinks, insertPlace } from '../lib/insert_place'
+import { useAccount } from '../lib/client/react'
 import type { LinkClip } from '../lib/forward'
 import { Inset } from './layout'
+import { useTextAssist } from './text_assist'
 import { composerTextLook } from '../lib/controls'
+
+function GuestDraftField({
+  draftKey,
+  text,
+  field,
+  change,
+  label,
+  busy,
+  onKeyDown,
+}: {
+  draftKey: string
+  text: string
+  field: RefObject<HTMLTextAreaElement | null>
+  change(value: string): void
+  label: string
+  busy: boolean
+  onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): void
+}) {
+  const assist = useTextAssist({
+    listKey: draftKey,
+    text,
+    getText: () => field.current?.value ?? text,
+    setText: change,
+    inputRef: field,
+    paused: busy,
+    maxHeight: 160,
+    channelsOnly: true,
+  })
+  return (
+    <>
+      {assist.popups}
+      <textarea
+        ref={field}
+        aria-label={label}
+        rows={1}
+        disabled={busy}
+        {...assist.textarea}
+        placeholder={label}
+        className={composerTextLook}
+        onKeyDown={e => {
+          if (!assist.popupKey(e)) onKeyDown(e)
+        }}
+      />
+    </>
+  )
+}
 
 export function TextComposer({
   send,
   label = 'Message',
   inputRef,
+  draftKey,
   linkClip,
   initialText = '',
   onTextChange,
@@ -24,6 +73,7 @@ export function TextComposer({
   send: (content: string) => Promise<void>
   label?: string
   inputRef?: RefObject<HTMLTextAreaElement | null>
+  draftKey?: string | null
   linkClip?: LinkClip
   initialText?: string
   onTextChange?: (value: string) => void
@@ -33,13 +83,21 @@ export function TextComposer({
   const ownRef = useRef<HTMLTextAreaElement>(null)
   const field = inputRef ?? ownRef
   const [text, setText] = useState(initialText)
-  const change = (value: string) => {
-    setText(value)
-    onTextChange?.(value)
-  }
+  const account = useAccount()
+  const change = useCallback(
+    (value: string) => {
+      setText(value)
+      onTextChange?.(value)
+    },
+    [onTextChange]
+  )
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
+  useEffect(() => {
+    if (draftKey && field.current)
+      return bindDraftLinks(account, field.current, null, change, () => !pending.current)
+  }, [account, change, draftKey, field])
   const submit = async () => {
     if (pending.current || !text.trim()) return
     pending.current = true
@@ -53,6 +111,12 @@ export function TextComposer({
     } finally {
       pending.current = false
       setBusy(false)
+    }
+  }
+  const sendKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      void submit()
     }
   }
   return (
@@ -78,24 +142,31 @@ export function TextComposer({
             <LinkButton onClick={cancelReply}>Cancel reply</LinkButton>
           </Inset>
         )}
-        <Inset row pad="md" inset="bar" gap="sm" align="end">
-          <textarea
-            ref={field}
-            data-composer="text"
-            aria-label={label}
-            placeholder={label}
-            rows={1}
-            value={text}
-            disabled={busy}
-            onChange={e => change(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                void submit()
-              }
-            }}
-            className={composerTextLook}
-          />
+        <Inset row pad="md" inset="bar" gap="sm" align="end" place="relative">
+          {draftKey ? (
+            <GuestDraftField
+              draftKey={draftKey}
+              text={text}
+              field={field}
+              change={change}
+              label={label}
+              busy={busy}
+              onKeyDown={sendKey}
+            />
+          ) : (
+            <textarea
+              ref={field}
+              data-composer="text"
+              aria-label={label}
+              placeholder={label}
+              rows={1}
+              value={text}
+              disabled={busy}
+              onChange={e => change(e.target.value)}
+              onKeyDown={sendKey}
+              className={composerTextLook}
+            />
+          )}
           <Button type="submit" variant="filled" size="md" disabled={busy || !text.trim()}>
             Send
           </Button>

@@ -413,14 +413,29 @@ export function createServersPart(
 
     // Every thread of the open channel or conversation that shows here, for its Threads list:
     // its root, the sort key of its newest reply, and whether it has unread pings.
-    async list(): Promise<{ root: P2pMessage; last: string; pinged: boolean }[]> {
-      const chat = useP2p.getState().chat
+    async list(at?: {
+      room: string
+      ch: string | null
+    }): Promise<{ root: P2pMessage; last: string; pinged: boolean }[]> {
+      const snapshot = useP2p.getState()
+      const chat = at ? { ...at, peer: snapshot.rooms[at.room]?.peer } : snapshot.chat
       const s = parts.dms.dbNow()
       const me = parts.dms.meNow()
       if (!chat || !s || !me) return []
+      if (
+        at &&
+        (at.ch
+          ? snapshot.servers[at.room]?.me !== 'join' ||
+            snapshot.servers[at.room]?.awaitingAcl ||
+            !parts.viewing.peerVisible(snapshot, at.room, at.ch)
+          : !snapshot.rooms[at.room])
+      )
+        return []
       const all = chat.ch
         ? ((await state.servers?.listThreads(chat.room, chat.ch)) ?? [])
-        : await loadDmThreads(s.db, chat.room, me, chat.peer, state.limits)
+        : chat.peer
+          ? await loadDmThreads(s.db, chat.room, me, chat.peer, state.limits)
+          : []
       const pings = state.pingLog
         ? await state.pingLog.threadPings(chat.room, chat.ch ?? null).catch(() => [])
         : []

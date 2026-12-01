@@ -13611,6 +13611,97 @@
         ]
       }
     },
+    "/api/v1/places/dms": {
+      "post": {
+        "tags": [
+          "Direct messages"
+        ],
+        "summary": "Suggest direct message links",
+        "description": "Finds up to ten open direct conversations of the signed-in account, including ones beyond\nthe first page of its DM list. Blocked partners and accounts being deleted are omitted.",
+        "operationId": "suggest_dm_links",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DmLinkQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Matching direct conversations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DmLink"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/places/locations": {
       "post": {
         "tags": [
@@ -32476,6 +32567,43 @@
           "friends",
           "nobody"
         ]
+      },
+      "DmLink": {
+        "type": "object",
+        "description": "An open direct conversation matching a name typed in the place picker.",
+        "required": [
+          "dm_id",
+          "username",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Display name of that participant."
+          },
+          "dm_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Id of the direct conversation in this site."
+          },
+          "username": {
+            "type": "string",
+            "description": "Account name of the other participant, or your account for a conversation with yourself."
+          }
+        }
+      },
+      "DmLinkQuery": {
+        "type": "object",
+        "description": "A direct conversation to find by its partner's name.",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the partner's username or display name, up to 100 characters."
+          }
+        }
       },
       "DmPolicy": {
         "type": "string",

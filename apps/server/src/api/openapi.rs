@@ -387,6 +387,7 @@ impl Modify for Bearer {
         super::messages::message_locations,
         super::place_locations::place_locations,
         super::place_locations::suggest_channel_links,
+        super::place_locations::suggest_dm_links,
         super::place_locations::channel_location,
         super::place_locations::server_location,
         super::messages::search,
