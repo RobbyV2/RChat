@@ -28,6 +28,7 @@ pub mod guest_chat;
 pub mod guest_switch;
 pub mod guest_voice;
 pub mod health;
+mod hooks;
 pub mod inbox;
 pub mod instance;
 pub mod instance_audit;

@@ -1,7 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex, RwLock};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -16,7 +16,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sqlx::Row;
-use tokio::sync::{Notify, Semaphore, mpsc};
+use tokio::sync::mpsc;
 use url::Url;
 use utoipa::{IntoParams, ToSchema};
 
@@ -28,6 +28,7 @@ use crate::api::access::{
 };
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
 use crate::api::budget::slow_down;
+use crate::api::hooks::queue::{OUTGOING, Pool};
 use crate::api::messages::{
     Place, Quoted, Quotes, SendReq, attach_embeds, cannot_reply, insert_message, load_broadcast,
     load_message, partial_quote, replied,
@@ -98,7 +99,6 @@ const EXECUTE_FORM_MAX: usize = EXECUTE_JSON_MAX + 64 * 1024;
 pub const USER_AGENT: &str = "rchat-webhooks/1.0";
 const TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const CLAIM_SECS: i64 = 60;
 const AUTHOR_PREFIX: &str = "@webhook:";
 const UNKNOWN: &str = "Unknown webhook";
 const UNKNOWN_MESSAGE: &str = "Unknown message";
@@ -2627,12 +2627,11 @@ pub(crate) async fn test_outgoing(
         },
     )
     .await?;
-    WAKE.notify_one();
+    OUTGOING.wake();
     Ok(ok())
 }
 
 static ARMED: AtomicBool = AtomicBool::new(false);
-static WAKE: LazyLock<Notify> = LazyLock::new(Notify::new);
 
 /// Whether the hub should hand `ev` to the outgoing webhook queue.
 pub fn wanted(ev: &WsEvent) -> bool {
@@ -2689,7 +2688,7 @@ pub fn spawn(state: &AppState, deliver: bool) -> Vec<tokio::task::JoinHandle<()>
         let pool = Pool::new(state.limits.webhook_workers);
         tasks.push(tokio::spawn(async move {
             loop {
-                let _ = tokio::time::timeout(Duration::from_secs(2), WAKE.notified()).await;
+                OUTGOING.wait().await;
                 let policy = outbound_policy();
                 if let Err(e) = dispatch(&worker, &policy, worker.clock.unix(), &pool).await {
                     tracing::warn!("outgoing webhook deliveries failed: {e}");
@@ -3230,7 +3229,7 @@ async fn enqueue(state: &AppState, ev: WsEvent) -> Result<(), ApiError> {
         }
     }
     if queued {
-        WAKE.notify_one();
+        OUTGOING.wake();
     }
     Ok(())
 }
@@ -3377,113 +3376,18 @@ pub fn envelope(
     .to_string()
 }
 
-/// The worker's slots: a global limit, and the hooks with a request in flight (one each).
-pub struct Pool {
-    permits: Arc<Semaphore>,
-    busy: Arc<Mutex<HashSet<i64>>>,
-    turn: AtomicUsize,
-}
-
-impl Pool {
-    pub fn new(size: usize) -> Pool {
-        Pool {
-            permits: Arc::new(Semaphore::new(size)),
-            busy: Arc::new(Mutex::new(HashSet::new())),
-            turn: AtomicUsize::new(0),
-        }
-    }
-}
-
-/// Orders candidates `(hook, delivery, server)` fairly: one hook of each server in turn,
-/// starting at server `start` (rotating between rounds), so no server waits behind another.
-fn fair(mut rows: Vec<(i64, i64, String)>, start: usize) -> Vec<(i64, i64)> {
-    rows.sort_by(|a, b| a.2.cmp(&b.2).then(a.1.cmp(&b.1)));
-    let mut servers: Vec<Vec<(i64, i64)>> = Vec::new();
-    let mut last: Option<String> = None;
-    for (hook, delivery, server) in rows {
-        if last.as_deref() != Some(server.as_str()) {
-            servers.push(Vec::new());
-            last = Some(server);
-        }
-        if let Some(group) = servers.last_mut() {
-            group.push((hook, delivery));
-        }
-    }
-    if servers.is_empty() {
-        return Vec::new();
-    }
-    let shift = start % servers.len();
-    servers.rotate_left(shift);
-    let deepest = servers.iter().map(Vec::len).max().unwrap_or(0);
-    (0..deepest)
-        .flat_map(|i| servers.iter().filter_map(move |g| g.get(i).copied()))
-        .collect()
-}
-
-/// Starts due deliveries: the oldest due one of each hook that has none in flight, servers
-/// taken in turn, while slots are free. Each is claimed first, so processes sharing the
-/// database never send one twice, nor two of one hook at once. Returns the started tasks,
-/// each yielding whether it sent a request.
 async fn dispatch(
     state: &AppState,
     policy: &Policy,
     at: i64,
     pool: &Pool,
 ) -> Result<Vec<tokio::task::JoinHandle<bool>>, ApiError> {
-    let db = &state.db;
-    if pool.permits.available_permits() == 0 {
-        return Ok(Vec::new());
-    }
-    let rows = sqlx::query("SELECT d.hook_id, MIN(d.id), h.server FROM webhook_deliveries d JOIN outgoing_webhooks h ON h.id = d.hook_id WHERE d.status = 'pending' AND d.next_at <= $1 AND NOT EXISTS (SELECT 1 FROM webhook_deliveries c WHERE c.hook_id = d.hook_id AND c.status = 'pending' AND c.claimed_at >= $2) GROUP BY d.hook_id, h.server")
-        .bind(at)
-        .bind(at - CLAIM_SECS)
-        .fetch_all(db)
-        .await?;
-    let rows = rows
-        .iter()
-        .map(|r| Ok((r.try_get(0)?, r.try_get(1)?, r.try_get(2)?)))
-        .collect::<Result<Vec<(i64, i64, String)>, sqlx::Error>>()?;
-    let start = pool.turn.fetch_add(1, Ordering::Relaxed);
-    let mut started = Vec::new();
-    for (hook, id) in fair(rows, start) {
-        if pool.busy.lock().is_ok_and(|b| b.contains(&hook)) {
-            continue;
-        }
-        let Ok(permit) = pool.permits.clone().try_acquire_owned() else {
-            break;
-        };
-        let claimed = sqlx::query("UPDATE webhook_deliveries SET claimed_at = $1 WHERE id = $2 AND status = 'pending' AND claimed_at < $3 AND NOT EXISTS (SELECT 1 FROM webhook_deliveries c WHERE c.hook_id = $4 AND c.status = 'pending' AND c.claimed_at >= $3)")
-            .bind(at)
-            .bind(id)
-            .bind(at - CLAIM_SECS)
-            .bind(hook)
-            .execute(db)
-            .await?
-            .rows_affected();
-        if claimed == 0 {
-            continue;
-        }
-        if let Ok(mut busy) = pool.busy.lock() {
-            busy.insert(hook);
-        }
-        let (state, policy, busy) = (state.clone(), policy.clone(), pool.busy.clone());
-        started.push(tokio::spawn(async move {
-            let sent = match deliver(&state, &policy, id, at).await {
-                Ok(sent) => sent,
-                Err(e) => {
-                    tracing::warn!("outgoing webhook delivery {id} failed: {e}");
-                    false
-                }
-            };
-            if let Ok(mut busy) = busy.lock() {
-                busy.remove(&hook);
-            }
-            drop(permit);
-            WAKE.notify_one();
-            sent
-        }));
-    }
-    Ok(started)
+    OUTGOING
+        .dispatch(&state.db, at, pool, |id| {
+            let (state, policy) = (state.clone(), policy.clone());
+            async move { deliver(&state, &policy, id, at).await }
+        })
+        .await
 }
 
 /// Sends every delivery due at `at` and waits for them, at most `WEBHOOK_WORKERS` at once and
@@ -3743,7 +3647,9 @@ mod tests {
     use crate::db::now;
     use axum::body::Body;
     use serde_json::{Value, json};
+    use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::sync::Semaphore;
 
     use super::*;
     use crate::api::test_util::{add_member, done, mem_user, temp_state};
@@ -6519,26 +6425,6 @@ mod tests {
             "one hidden channel does not turn the hook off"
         );
         done(state, path).await;
-    }
-
-    #[test]
-    fn servers_take_turns() {
-        let rows = vec![
-            (1, 10, "a".to_string()),
-            (2, 11, "a".to_string()),
-            (3, 12, "a".to_string()),
-            (4, 13, "b".to_string()),
-            (5, 14, "c".to_string()),
-        ];
-        assert_eq!(
-            fair(rows.clone(), 0),
-            vec![(1, 10), (4, 13), (5, 14), (2, 11), (3, 12)]
-        );
-        assert_eq!(
-            fair(rows, 1),
-            vec![(4, 13), (5, 14), (1, 10), (2, 11), (3, 12)]
-        );
-        assert!(fair(Vec::new(), 3).is_empty());
     }
 
     #[tokio::test]
