@@ -82,14 +82,14 @@ fn before_of(cursor: Option<String>) -> Result<i64, ApiError> {
 /// The page query of a thread list over `col` (`channel_id` or `dm_id`): `$1` the channel or DM,
 /// `$2` and `$3` the read-history floor, `$4` the cursor, `$5` the page size and, with `search`,
 /// `$6` the `LIKE` pattern. A root stored encrypted is kept whatever its text, which is matched once it is
-/// opened; the last column says whether the root's author or webhook name matched. The replies
+/// opened, and an end-to-end encrypted root matches only by name; the last column says whether the root's author or webhook name matched. The replies
 /// are grouped through `idx_messages_channel_threads` or `idx_messages_dm_threads`.
 pub(crate) fn list_sql(col: &str, search: bool) -> String {
     const NAMED: &str = "lower(COALESCE(m.webhook_name, '')) LIKE lower($6) ESCAPE '\\' OR EXISTS(SELECT 1 FROM users tu WHERE tu.username = m.author AND (lower(tu.username) LIKE lower($6) ESCAPE '\\' OR lower(tu.display_name) LIKE lower($6) ESCAPE '\\'))";
     let (matching, named) = match search {
         true => (
             format!(
-                " AND (m.body IS NOT NULL OR lower(m.content) LIKE lower($6) ESCAPE '\\' OR {NAMED})"
+                " AND (m.body IS NOT NULL OR (m.e2ee = 0 AND lower(m.content) LIKE lower($6) ESCAPE '\\') OR {NAMED})"
             ),
             format!("CAST(CASE WHEN {NAMED} THEN 1 ELSE 0 END AS BIGINT)"),
         ),

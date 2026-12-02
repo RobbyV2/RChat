@@ -406,6 +406,8 @@ pub(crate) async fn label_origins<'a>(
 
 /// Where `COLS` has `m.body`.
 pub(crate) const BODY_COL: usize = 42;
+/// Where `COLS` has `m.e2ee`.
+const E2EE_COL: usize = 44;
 
 fn row_message(
     r: &AnyRow,
@@ -560,6 +562,9 @@ fn row_message(
             embeds: Cards::stored(cards.as_deref()).list().to_vec(),
         }),
         rich_embeds: Cards::stored(cards.as_deref()).list().to_vec(),
+        e2ee: None,
+        annotations: Vec::new(),
+        annotations_more: false,
     })
 }
 
@@ -619,6 +624,11 @@ pub(crate) async fn rows_messages(
         .iter()
         .map(|r| row_message(r, &refs, &opener))
         .collect::<Result<Vec<_>, _>>()?;
+    let encrypted = rows
+        .iter()
+        .map(|r| Ok(r.try_get::<i64, _>(E2EE_COL)? != 0))
+        .collect::<Result<Vec<_>, ApiError>>()?;
+    crate::e2ee::content::attach(db, &mut msgs, &encrypted).await?;
     crate::api::polls::attach(db, &mut msgs).await?;
     super::follows::attach(db, &mut msgs).await?;
     label_origins(db, msgs.iter_mut().filter_map(|m| m.forward.as_mut())).await?;
@@ -1834,6 +1844,9 @@ pub(in crate::api) async fn insert_message(
             embeds: cards.list().to_vec(),
         }),
         rich_embeds: cards.list().to_vec(),
+        e2ee: None,
+        annotations: Vec::new(),
+        annotations_more: false,
     }];
     attach_quotes(db, &mut msgs, &HistoryFloor::NONE).await?;
     attach_placeholders(db, &mut msgs).await?;
@@ -1962,6 +1975,7 @@ async fn forwarded(
 ) -> Result<Forwarded, ApiError> {
     let source = allowed(resolve_message(db, id, Some(user), &Proof::none()).await)?
         .ok_or_else(cannot_forward)?;
+    source.plain()?;
     source.switches(settings).on::<fs::Forwarding>()?;
     let origin = match (source.channel(), source.scope().dm_id()) {
         (Some(channel), _) => {
@@ -2292,6 +2306,9 @@ async fn insert_forward(
         poll: None,
         webhook: None,
         rich_embeds: Vec::new(),
+        e2ee: None,
+        annotations: Vec::new(),
+        annotations_more: false,
     }];
     attach_embeds(db, &mut msgs).await?;
     crate::api::polls::attach(db, &mut msgs).await?;
@@ -2575,7 +2592,7 @@ pub(crate) async fn send_to(
         }
         SendTo::Thread(id) => {
             root = resolve_message(db, id, Some(user), &Proof::none()).await?;
-            match root.thread_home()? {
+            match root.reply_home()? {
                 ThreadHome::Channel(channel) => {
                     switches = channel.switches(&settings);
                     Dest::Thread(root.thread_right(db, id, &switches).await?)
@@ -5101,6 +5118,7 @@ fn search_sql(
             let mut conds = vec![
                 "m.channel_id = c.id".to_string(),
                 "m.kind IN ('user', 'poll')".to_string(),
+                "m.e2ee = 0".to_string(),
                 LIVE_AUTHOR.to_string(),
                 "(m.thread_root_id IS NULL OR m.search_root_at IS NOT NULL)".to_string(),
                 "LEAST(m.created_at,m.search_root_at) >= c.since".to_string(),
@@ -5111,7 +5129,7 @@ fn search_sql(
             conds
         }
         false => {
-            let mut conds = vec![place.clone(), scope.row()];
+            let mut conds = vec![place.clone(), scope.row(), "m.e2ee = 0".to_string()];
             if let Some(list) = &scope.channels {
                 conds.push(format!("m.channel_id IN ({list})"));
             }

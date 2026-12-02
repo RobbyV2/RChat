@@ -2695,6 +2695,7 @@ pub struct MsgScope {
     media_kind: MediaKind,
     server: Option<String>,
     dm_users: Option<Vec<String>>,
+    e2ee: bool,
 }
 
 impl MsgScope {
@@ -2736,6 +2737,11 @@ impl MsgScope {
 
     pub fn dm_users(&self) -> Option<&[String]> {
         self.dm_users.as_deref()
+    }
+
+    /// The message is end-to-end encrypted.
+    pub fn e2ee(&self) -> bool {
+        self.e2ee
     }
 }
 
@@ -2993,7 +2999,7 @@ impl DmWrite {
 
 async fn message_row(db: &Db, id: i64) -> Result<(MsgScope, i64), ApiError> {
     let sql = format!(
-        "SELECT m.channel_id, m.dm_id, m.thread_root_id, m.author, m.media_id, m.media_kind, m.created_at, m.kind FROM messages m WHERE m.id = $1 AND {LIVE_AUTHOR}"
+        "SELECT m.channel_id, m.dm_id, m.thread_root_id, m.author, m.media_id, m.media_kind, m.created_at, m.kind, m.e2ee FROM messages m WHERE m.id = $1 AND {LIVE_AUTHOR}"
     );
     let r = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
@@ -3012,6 +3018,7 @@ async fn message_row(db: &Db, id: i64) -> Result<(MsgScope, i64), ApiError> {
             media_kind: MediaKind::parse(&r.try_get::<String, _>(5)?)?,
             server: None,
             dm_users: None,
+            e2ee: r.try_get::<i64, _>(8)? != 0,
         },
         r.try_get(6)?,
     ))
@@ -3169,6 +3176,19 @@ impl ResolvedMessage {
         }
     }
 
+    /// A plain message: plain replies, reactions, votes, edits and forwards need one.
+    pub fn plain(&self) -> Result<&ResolvedMessage, ApiError> {
+        match self.scope.e2ee {
+            true => Err(crate::e2ee::content::update_to_post()),
+            false => Ok(self),
+        }
+    }
+
+    /// Where a plain reply in the thread of this message goes: `thread_home` of a plain root.
+    pub fn reply_home(&self) -> Result<ThreadHome<'_>, ApiError> {
+        self.plain()?.thread_home()
+    }
+
     /// Replying in the thread of this message (`id`) in a channel: its channel's send decision,
     /// and for the first reply the channel's Start threads permission.
     pub async fn thread_right<'a>(
@@ -3177,7 +3197,7 @@ impl ResolvedMessage {
         id: i64,
         switches: &'a switches::Switches,
     ) -> Result<ThreadRight<'a>, ApiError> {
-        let channel = self.thread_channel()?;
+        let channel = self.plain()?.thread_channel()?;
         channel.send_gate(db).await?;
         self.thread_start_gate(db, id).await?;
         Ok(ThreadRight {
@@ -3214,7 +3234,7 @@ impl ResolvedMessage {
         db: &Db,
         switches: &'a switches::Switches,
     ) -> Result<ReactRight<'a>, ApiError> {
-        let dm = self.react_gate(db).await?;
+        let dm = self.plain()?.react_gate(db).await?;
         Ok(ReactRight {
             _on: switches.on()?,
             message: self,
@@ -3228,7 +3248,7 @@ impl ResolvedMessage {
         db: &Db,
         switches: &'a switches::Switches,
     ) -> Result<VoteRight<'a>, ApiError> {
-        self.vote_gate(db).await?;
+        self.plain()?.vote_gate(db).await?;
         Ok(VoteRight {
             _on: switches.on()?,
             message: self,
@@ -3265,7 +3285,7 @@ impl ResolvedMessage {
 
     /// Editing this message now.
     pub async fn edit_right(&self, db: &Db) -> Result<EditRight<'_>, ApiError> {
-        self.edit_gate(db).await?;
+        self.plain()?.edit_gate(db).await?;
         Ok(EditRight { message: self })
     }
 

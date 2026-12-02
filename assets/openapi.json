@@ -40637,6 +40637,69 @@
           }
         }
       },
+      "Annotation": {
+        "type": "object",
+        "description": "An encrypted edit, reaction, vote or poll close of an encrypted message.",
+        "required": [
+          "id",
+          "kind",
+          "author",
+          "device",
+          "group",
+          "epoch",
+          "sender_leaf",
+          "env",
+          "frank",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "Username of the account that wrote it."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it was written."
+          },
+          "device": {
+            "type": "string",
+            "description": "The writing device, 32 lowercase hex characters."
+          },
+          "env": {
+            "type": "string",
+            "description": "The envelope, base64url without padding."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The group epoch it was sealed under."
+          },
+          "frank": {
+            "type": "string",
+            "description": "The franking tag, base64url without padding."
+          },
+          "group": {
+            "type": "string",
+            "description": "The encryption group it was sealed in."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Annotation id, increasing over time."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`edit`, `react`, `vote` or `poll_close`.",
+            "example": "react"
+          },
+          "sender_leaf": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The writer's leaf in the group at that epoch."
+          }
+        }
+      },
       "Announcement": {
         "type": "object",
         "description": "A scheduled instance banner and its display interval.",
@@ -47481,6 +47544,17 @@
           "kind"
         ],
         "properties": {
+          "annotations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Annotation"
+            },
+            "description": "The encrypted edits, reactions and votes of an encrypted message: the newest edit and\nup to 200 others, oldest first. Left out when there are none."
+          },
+          "annotations_more": {
+            "type": "boolean",
+            "description": "There are more `annotations` than listed. Left out otherwise."
+          },
           "author": {
             "$ref": "#/components/schemas/UserRef",
             "description": "Who sent it."
@@ -47520,6 +47594,10 @@
             ],
             "format": "int64",
             "description": "The direct-message conversation it was sent in; `null` for channel messages."
+          },
+          "e2ee": {
+            "$ref": "#/components/schemas/MessageE2ee",
+            "description": "For an end-to-end encrypted message, what apps that open it need. `content` then holds\na line for apps that can't, and `media` is `null`: the encrypted file is `e2ee.media`.\nLeft out for other messages."
           },
           "edited_at": {
             "type": [
@@ -47675,6 +47753,72 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "MessageE2ee": {
+        "type": "object",
+        "description": "What an end-to-end encrypted message carries for apps that open it.",
+        "required": [
+          "group",
+          "epoch",
+          "sender_leaf",
+          "device",
+          "timer",
+          "env",
+          "frank"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The sending device, 32 lowercase hex characters."
+          },
+          "env": {
+            "type": "string",
+            "description": "The envelope, base64url without padding."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The group epoch it was sealed under."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when the server deletes it; `null` without a timer."
+          },
+          "frank": {
+            "type": "string",
+            "description": "The franking tag, base64url without padding."
+          },
+          "group": {
+            "type": "string",
+            "description": "The encryption group it was sent in, 32 lowercase hex characters.",
+            "example": "6f1c0e3a9b2d4f5a8c7e1d0b3a2f4e5d"
+          },
+          "media": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MediaRef",
+                "description": "The encrypted file, whose key and name are inside the envelope; `null` without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sender_leaf": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The sender's leaf in the group at that epoch."
+          },
+          "timer": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until it disappears, from the timer set; 0 when it does not."
           }
         }
       },

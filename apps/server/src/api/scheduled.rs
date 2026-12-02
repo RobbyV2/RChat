@@ -406,7 +406,7 @@ async fn gate(
         }
         SendTo::Thread(id) => {
             let root = resolve_message(db, id, Some(user), &Proof::none()).await?;
-            match root.thread_home()? {
+            match root.reply_home()? {
                 ThreadHome::Channel(channel) => {
                     let rights = channel.schedule_gate(db, cards).await?;
                     let switches = channel.switches(settings);

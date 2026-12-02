@@ -1299,6 +1299,21 @@ pub struct Message {
     /// is damaged. `content` is empty then. Left out otherwise.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unreadable: bool,
+    /// For an end-to-end encrypted message, what apps that open it need. `content` then holds
+    /// a line for apps that can't, and `media` is `null`: the encrypted file is `e2ee.media`.
+    /// Left out for other messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = crate::e2ee::content::MessageE2ee, required = false)]
+    pub e2ee: Option<crate::e2ee::content::MessageE2ee>,
+    /// The encrypted edits, reactions and votes of an encrypted message: the newest edit and
+    /// up to 200 others, oldest first. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub annotations: Vec<crate::e2ee::content::Annotation>,
+    /// There are more `annotations` than listed. Left out otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    pub annotations_more: bool,
 }
 
 /// The original of a forwarded message. The copy never changes when the original is edited or

@@ -165,7 +165,7 @@ pub(crate) async fn post(
     let switches = channel.switches(&settings);
     if let Some(root) = thread_root_id {
         let root = resolve_message(db, root, None, &proof).await?;
-        if root.thread_channel()?.id() != id {
+        if root.plain()?.thread_channel()?.id() != id {
             return Err(not_found());
         }
         switches.on::<rchat_settings::features::Threads>()?;

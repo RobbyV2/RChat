@@ -78,6 +78,9 @@ fn message() -> Message {
         poll: None,
         webhook: None,
         rich_embeds: Vec::new(),
+        e2ee: None,
+        annotations: Vec::new(),
+        annotations_more: false,
     }
 }
 
