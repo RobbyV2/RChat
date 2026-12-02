@@ -69,11 +69,13 @@ const HOSTED_TEXT: Record<string, { label?: string; hint?: string }> = {
   TimeoutMembers: { hint: 'Stop members from chatting for a while' },
   ManageWebhooks: { hint: 'Create and change webhooks that post into channels' },
   ManageReports: { hint: 'See and act on reports in this server' },
+  ManageAutomations: { hint: 'Set up onboarding and automations' },
   CreateInvites: { hint: 'Make invite links of their own' },
   ManageProfiles: { hint: "Clear and lock other members' server profiles" },
   ChangeProfile: { hint: 'Set their own name, avatar, banner and description for this server' },
 }
 const P2P_TEXT: Record<string, { label?: string; hint?: string }> = {
+  ManageAutomations: HOSTED_TEXT.ManageAutomations,
   DeleteMessages: { hint: "Delete and pin others' messages" },
   ManageServer: { hint: 'Rename the server and change its settings' },
   ManageRoles: { hint: 'Make, change and give roles below their own' },

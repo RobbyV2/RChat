@@ -48,10 +48,13 @@ fn masks_have_their_values() {
     assert_eq!(masks::SEND_GROUP, 32768000);
     assert_eq!(masks::MANAGER_PASS, 35701784576);
     assert_eq!(masks::TIMED_OUT_KEEP, 34360393792);
-    assert_eq!(masks::ALL, 62277023743);
+    assert_eq!(masks::ALL, 62277025791);
     assert_eq!(ALL_HOSTED, masks::BASE | masks::MGMT);
     assert_eq!(masks::BASE & masks::MGMT, 0);
-    assert_eq!(masks::MGMT, 127999 | 1 << 10 | 1 << 29 | 1 << 30 | 1 << 33);
+    assert_eq!(
+        masks::MGMT,
+        127999 | 1 << 10 | 1 << 11 | 1 << 29 | 1 << 30 | 1 << 33
+    );
 }
 
 #[test]
@@ -69,8 +72,8 @@ fn rulesets_follow_the_rules_version() {
     assert_eq!((P2P_V2.text_only, P2P_V4.text_only), (false, true));
     assert_eq!(P2P_V2.known, P2P_V4.known);
     assert_eq!(HOSTED.known, masks::ALL);
-    assert_eq!(p2p_known(2), 1023 | 1 << 28 | 1 << 29);
-    assert_eq!(p2p_known(4), 1023 | 1 << 28 | 1 << 29);
+    assert_eq!(p2p_known(2), 1023 | 1 << 28 | 1 << 29 | 1 << 30);
+    assert_eq!(p2p_known(4), 1023 | 1 << 28 | 1 << 29 | 1 << 30);
 }
 
 #[test]

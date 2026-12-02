@@ -428,7 +428,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 97: the files that delivered copies carry (`follow_copies.media_id`).
 /// 98: accepted signed peer wake routes, replay protection and per-identity delivery limits.
 /// 99: attach a mobile notification token to the issuing account session.
-pub const SCHEMA_VERSION: i64 = 99;
+/// 100: the Manage automations permission, given to everyone who holds Manage server settings
+/// (admin masks, roles and stored @everyone permissions).
+pub const SCHEMA_VERSION: i64 = 100;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -465,6 +467,9 @@ pub(super) const PICTURE_LINKS_VERSION: i64 = 76;
 /// The schema version that adds image placeholders.
 #[cfg(test)]
 pub(super) const PLACEHOLDERS_VERSION: i64 = 77;
+/// The schema version whose init gives Manage automations to every holder of Manage server
+/// settings.
+pub(super) const MANAGE_AUTOMATIONS_VERSION: i64 = 100;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.
@@ -947,6 +952,9 @@ pub(super) async fn init_schema(
     if version < 91 {
         grant_move_members(conn).await?;
     }
+    if version < MANAGE_AUTOMATIONS_VERSION {
+        grant_manage_automations(conn).await?;
+    }
     if stored_setting(conn, BUILTIN_STATE).await?.is_none() {
         let t = now();
         sqlx::query("INSERT INTO servers(name, display_name, creator, created_at, roles_order_confirmed) VALUES('rchat', 'RChat', NULL, $1, 1) ON CONFLICT(name) DO NOTHING")
@@ -1079,6 +1087,13 @@ async fn grant_change_profile(conn: &mut AnyConnection) -> anyhow::Result<()> {
 /// holds it already.
 async fn grant_ban_members(conn: &mut AnyConnection) -> anyhow::Result<()> {
     grant_with(conn, Perm::BanMembers, Perm::Kick).await
+}
+
+/// Gives Manage automations to every admin permission set, role and stored @everyone permission
+/// set that holds Manage server settings. An admin with every permission (`perms` 0) holds it
+/// already.
+async fn grant_manage_automations(conn: &mut AnyConnection) -> anyhow::Result<()> {
+    grant_with(conn, Perm::ManageAutomations, Perm::ManageServer).await
 }
 
 /// Gives Create invites to every admin permission set, role and stored @everyone permission set

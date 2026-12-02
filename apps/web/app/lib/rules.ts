@@ -66,6 +66,11 @@ export const PERM_ITEMS: { label: string; bit: bigint; hint?: string }[] = [
     hint: 'Create and change webhooks that post into channels',
   },
   {
+    label: 'Manage automations',
+    bit: Perm.ManageAutomations,
+    hint: 'Set up onboarding and automations',
+  },
+  {
     label: 'Manage reports',
     bit: Perm.ManageReports,
     hint: 'See and act on reports in this server',

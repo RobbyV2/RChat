@@ -107,6 +107,11 @@ const wireOf = (...names: string[]) =>
 export const followManagerBits = () => SERVER | wireOf('ManageWebhooks')
 export const managesFollows = (facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>, who: string) =>
   facts.owners.has(who) || (permsQ(facts, who) & followManagerBits()) !== 0
+// Who sets up a room's onboarding and automations: an owner, a holder of Manage server or a
+// holder of Manage automations.
+export const automationManagerBits = () => SERVER | wireOf('ManageAutomations')
+export const managesAutomations = (facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>, who: string) =>
+  facts.owners.has(who) || (permsQ(facts, who) & automationManagerBits()) !== 0
 const sendGroup = () => wireOf('AddReactions', 'AttachFiles', 'EmbedLinks', 'StartThreads')
 const viewGroup = () => wireOf('Connect', 'Speak', 'Video')
 

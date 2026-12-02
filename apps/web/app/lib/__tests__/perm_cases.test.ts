@@ -515,8 +515,13 @@ for (const [name, build] of builds)
           name,
           { value, state: 'live', since: since(name) },
         ])
+      // The display bits: Manage reports, Manage webhooks and Manage automations.
+      const display = REPORTS | (1 << 29) | (1 << 30)
+      expect(
+        ['ManageReports', 'ManageWebhooks', 'ManageAutomations'].map(name => wire.get(name)?.value)
+      ).toEqual([REPORTS, 1 << 29, 1 << 30])
       expect(toWire(known(4), 4)).toBe(
-        Object.entries(P).reduce((m, [name, b]) => (since(name) <= 4 ? m | b : m), REPORTS)
+        Object.entries(P).reduce((m, [name, b]) => (since(name) <= 4 ? m | b : m), display)
       )
       expect(toWire(0n, 4, 1 << 20)).toBe(1 << 20)
     })

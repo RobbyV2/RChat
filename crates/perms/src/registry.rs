@@ -168,8 +168,8 @@ pub const BITS: &[Bit] = &[
         1 << 11,
         Server,
         false,
-        Reserved,
-        None,
+        Live,
+        wire(1 << 30, Live, 2),
     ),
     bit(
         "ManageServer",

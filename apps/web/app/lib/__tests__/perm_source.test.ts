@@ -62,6 +62,12 @@ describe('the permissions each side offers', () => {
     expect(by('Kick')).toMatchObject({ label: 'Kick', group: 'Moderation' })
     expect(by('BanMembers')).toMatchObject({ label: 'Ban', group: 'Moderation' })
     expect(by('ManageRoles')).toMatchObject({ group: 'Management', channel: false })
+    expect(by('ManageAutomations')).toMatchObject({
+      label: 'Manage automations',
+      group: 'Management',
+      bit: Perm.ManageAutomations,
+      channel: false,
+    })
     expect(by('Connect').group).toBe('Voice')
   })
 
@@ -72,7 +78,9 @@ describe('the permissions each side offers', () => {
       ['DeleteMessages', BigInt(P.ManageMessages)],
       ['Kick', BigInt(P.Kick)],
       ['MentionEveryone', BigInt(P.MentionEveryone)],
+      ['ManageWebhooks', 1n << 29n],
       ['ManageReports', BigInt(REPORTS)],
+      ['ManageAutomations', 1n << 30n],
       ['ManageServer', BigInt(P.ManageServer)],
       ['ManageRoles', BigInt(P.ManageRoles)],
       ['ViewChannels', BigInt(P.ViewChannel)],

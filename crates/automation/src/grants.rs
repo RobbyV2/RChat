@@ -24,7 +24,7 @@ pub const BAN_MEMBERS: Mask = value("BanMembers");
 pub const VIEW_CHANNELS: Mask = value("ViewChannels");
 pub const SEND_MESSAGES: Mask = value("SendMessages");
 /// Every management permission: what ranks a member and what an automation may need.
-pub const ALL_PERMS: Mask = rchat_perms::masks::MGMT | MANAGE_AUTOMATIONS;
+pub const ALL_PERMS: Mask = rchat_perms::masks::MGMT;
 
 /// The bits a role may carry and still be handed out by a self-service path.
 pub const SELF_SERVICE_OK: Mask = MENTION_EVERYONE;

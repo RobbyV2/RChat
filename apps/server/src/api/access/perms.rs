@@ -22,6 +22,7 @@ pub enum Perm {
     ManageWebhooks = 256,
     ManageReports = 512,
     MoveMembers = 1 << 10,
+    ManageAutomations = 2048,
     ManageServer = 4096,
     ManageInvites = 8192,
     ManageRoles = 16384,
@@ -48,6 +49,7 @@ impl Perm {
             Perm::ManageWebhooks => "ManageWebhooks",
             Perm::ManageReports => "ManageReports",
             Perm::MoveMembers => "MoveMembers",
+            Perm::ManageAutomations => "ManageAutomations",
             Perm::ManageServer => "ManageServer",
             Perm::ManageInvites => "ManageInvites",
             Perm::ManageRoles => "ManageRoles",
@@ -548,6 +550,7 @@ mod tests {
             Perm::ManageWebhooks,
             Perm::ManageReports,
             Perm::MoveMembers,
+            Perm::ManageAutomations,
             Perm::ManageServer,
             Perm::ManageInvites,
             Perm::ManageRoles,
@@ -576,20 +579,21 @@ mod tests {
         let move_members = Perm::MoveMembers as i64;
         assert_eq!(
             ALL_PERMS | create,
-            PRE_SPLIT_PERMS | split | ban | create | move_members
+            PRE_SPLIT_PERMS | split | ban | create | move_members | Perm::ManageAutomations as i64
         );
         assert_eq!(perm_bits(true, 0, 5), ALL_PERMS);
         assert_eq!(
             perm_bits(true, 4 | move_members | 1 << 17, 1),
             4 | move_members
         );
-        assert_eq!(perm_bits(false, 4, 1 | 2048 | 1 << 29), 1 | 1 << 29);
+        assert_eq!(perm_bits(false, 4, 1 | 1 << 17 | 1 << 29), 1 | 1 << 29);
         assert_eq!(perm_bits(false, 0, -1), ALL_PERMS);
         assert_eq!(update_bits(1 | 4 | 4096, 4096 | 8192 | 2, 8192), 12295);
         assert_eq!(update_bits(0, -1, 0), PRE_DELEGATION_PERMS);
         assert_eq!(update_bits(-1, 0, 0), ALL_PERMS);
         assert_eq!(update_bits(-1, 0, -1), 0);
-        assert!(can_grant(4, false, 4 | 2048) && !can_grant(4, false, 5));
+        assert!(can_grant(4, false, 4 | 1 << 17) && !can_grant(4, false, 5));
+        assert!(!can_grant(4, false, 4 | 2048) && can_grant(4 | 2048, false, 2048));
         assert!(!can_grant(4, false, 4 | move_members));
         assert!(can_grant(0, true, ALL_PERMS));
     }

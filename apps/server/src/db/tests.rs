@@ -30,6 +30,8 @@ const SPLIT_RIGHTS: i64 = Perm::PinMessages as i64 | Perm::BypassSlowmode as i64
 const BAN_RIGHTS: i64 = Perm::BanMembers as i64;
 /// What every holder of Manage invites gets on upgrade: Create invites.
 const CREATE_RIGHTS: i64 = Perm::CreateInvites as i64;
+/// What every holder of Manage server settings gets on upgrade: Manage automations.
+const AUTOMATION_RIGHTS: i64 = Perm::ManageAutomations as i64;
 
 /// A server start with nothing set in the env, which is what these tests mean by opening a
 /// database. `super::open` is the tool's way in.
@@ -1959,7 +1961,7 @@ async fn group_mentions_are_added_to_an_old_database() {
         assert_eq!(
             count(
                 &db,
-                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS)
+                &format!("SELECT COUNT(*) FROM roles WHERE name = 'old' AND perms = {} AND mentionable = 0", 543 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS | AUTOMATION_RIGHTS)
             )
             .await,
             1
@@ -2127,7 +2129,12 @@ async fn audit_log_is_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            575 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS
+            575 | DELEGATED_RIGHTS
+                | RESET_PROFILES
+                | SPLIT_RIGHTS
+                | BAN_RIGHTS
+                | CREATE_RIGHTS
+                | AUTOMATION_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_audit_log_%'").await,
@@ -2225,7 +2232,12 @@ async fn timeouts_are_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            639 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS
+            639 | DELEGATED_RIGHTS
+                | RESET_PROFILES
+                | SPLIT_RIGHTS
+                | BAN_RIGHTS
+                | CREATE_RIGHTS
+                | AUTOMATION_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_member_timeouts_until'").await,
@@ -2316,7 +2328,12 @@ async fn webhooks_are_added_to_an_old_database() {
         }
         assert_eq!(
             count(&db, "SELECT perms FROM roles WHERE name = 'old'").await,
-            767 | DELEGATED_RIGHTS | RESET_PROFILES | SPLIT_RIGHTS | BAN_RIGHTS | CREATE_RIGHTS
+            767 | DELEGATED_RIGHTS
+                | RESET_PROFILES
+                | SPLIT_RIGHTS
+                | BAN_RIGHTS
+                | CREATE_RIGHTS
+                | AUTOMATION_RIGHTS
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%webhook%'").await,
@@ -3743,7 +3760,10 @@ async fn upgraded_report_perms(db: &Db, mod_perms: i64) {
         ("mod", mod_perms),
         ("chanrole", 1 | Perm::BypassSlowmode as i64),
         ("full", ALL_PERMS | CREATE_RIGHTS),
-        ("settingsrole", 8 | 4096 | 8192 | CREATE_RIGHTS),
+        (
+            "settingsrole",
+            8 | 4096 | 8192 | CREATE_RIGHTS | AUTOMATION_RIGHTS,
+        ),
         ("rolesadmin", 16 | 16384 | 32768),
     ] {
         assert_eq!(
@@ -10112,7 +10132,7 @@ async fn ban_is_given_to_every_holder_of_kick() {
             let db = open_started(Some(&url)).await.expect("upgrade");
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
             let bob = match round {
-                0 => kick | server | ban,
+                0 => kick | server | ban | AUTOMATION_RIGHTS,
                 _ => kick | server,
             };
             assert_eq!(
@@ -10127,7 +10147,7 @@ async fn ban_is_given_to_every_holder_of_kick() {
             );
             assert_eq!(
                 count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'carol'").await,
-                server,
+                server | AUTOMATION_RIGHTS,
                 "{round}: an admin without Kick gets nothing"
             );
             assert_eq!(
@@ -10142,13 +10162,104 @@ async fn ban_is_given_to_every_holder_of_kick() {
             );
             assert_eq!(
                 count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'hosts'").await,
-                server,
+                server | AUTOMATION_RIGHTS,
                 "{round}"
             );
             assert_eq!(
                 count(&db, "SELECT everyone_perms FROM servers WHERE name = 'open'").await,
                 kick | 131072 | ban | CREATE_RIGHTS,
                 "{round}: @everyone with Kick gets Ban"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND everyone_perms IS NULL").await,
+                1,
+                "{round}"
+            );
+            if round == 0 {
+                let sql = format!("UPDATE members SET perms = {} WHERE username = 'bob'", kick | server);
+                sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                    .execute(&db)
+                    .await
+                    .expect(&sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn manage_automations_is_given_to_every_holder_of_manage_server() {
+    use crate::api::access::perms::Perm;
+    on_each_database("manage_automations_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        let (server, automations) = (
+            Perm::ManageServer as i64,
+            Perm::ManageAutomations as i64,
+        );
+        let kick = Perm::Kick as i64;
+        for sql in [
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)".to_string(),
+            format!("INSERT INTO servers(name, display_name, creator, created_at, everyone_perms) VALUES('open', 'Open', 'alice', 8, {})", server | 131072),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'alice', 1, 0, 5)".to_string(),
+            format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'bob', 1, {}, 5)", kick | server),
+            format!("INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'carol', 1, {kick}, 5)"),
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'dave', 0, 0, 6)".to_string(),
+            format!("INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'mods', '#ffffff', {kick}, 2)"),
+            format!("INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'hosts', '#ffffff', {server}, 1)"),
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql.clone()))
+                .execute(&db)
+                .await
+                .expect(&sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::MANAGE_AUTOMATIONS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            let bob = match round {
+                0 => kick | server | automations,
+                _ => kick | server,
+            };
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'bob'").await,
+                bob,
+                "{round}: an admin with Manage server settings gets Manage automations once"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'alice'").await,
+                0,
+                "{round}: an admin with every permission keeps the empty mask"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'carol'").await,
+                kick,
+                "{round}: an admin without Manage server settings gets nothing"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'dave'").await,
+                0,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'hosts'").await,
+                server | automations,
+                "{round}: a role with Manage server settings gets Manage automations"
+            );
+            assert_eq!(
+                count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'mods'").await,
+                kick,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT everyone_perms FROM servers WHERE name = 'open'").await,
+                server | 131072 | automations,
+                "{round}: a stored @everyone set with Manage server settings gets it"
             );
             assert_eq!(
                 count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND everyone_perms IS NULL").await,
@@ -10200,7 +10311,7 @@ async fn create_invites_is_given_to_every_holder_of_manage_invites() {
             let db = open_started(Some(&url)).await.expect("upgrade");
             assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
             let bob = match round {
-                0 => kick | server | ban,
+                0 => kick | server | ban | AUTOMATION_RIGHTS,
                 _ => kick | server,
             };
             assert_eq!(
@@ -10215,7 +10326,7 @@ async fn create_invites_is_given_to_every_holder_of_manage_invites() {
             );
             assert_eq!(
                 count(&db, "SELECT perms FROM members WHERE server = 'club' AND username = 'carol'").await,
-                server,
+                server | AUTOMATION_RIGHTS,
                 "{round}: an admin without Manage invites gets nothing"
             );
             assert_eq!(
@@ -10230,7 +10341,7 @@ async fn create_invites_is_given_to_every_holder_of_manage_invites() {
             );
             assert_eq!(
                 count(&db, "SELECT perms FROM roles WHERE server = 'club' AND name = 'hosts'").await,
-                server,
+                server | AUTOMATION_RIGHTS,
                 "{round}"
             );
             assert_eq!(
@@ -10565,6 +10676,8 @@ async fn move_members_upgrades_only_full_v90_administration_masks() {
                     "SELECT m.perms, r.perms FROM members m JOIN roles r ON r.server = m.server AND r.name = m.username WHERE m.server = 'rchat' AND m.username = $1",
                 ).bind(name).fetch_one(&db).await.expect("stored permissions");
                 let grant = if held_all && (name != "explicit" || round == 0) { move_members } else { 0 };
+                let server = bits & Perm::ManageServer as i64 != 0;
+                let grant = grant | if server && (name != "explicit" || round == 0) { AUTOMATION_RIGHTS } else { 0 };
                 let member = if admin == 1 { bits | grant } else { bits };
                 assert_eq!(stored, (member, bits | grant), "{name}, start {round}");
             }

@@ -132,10 +132,14 @@
   },
   {
     "everyone": false,
-    "hosted": "reserved",
+    "hosted": "live",
     "label": "Manage automations",
     "name": "ManageAutomations",
-    "p2p": null,
+    "p2p": {
+      "since": 2,
+      "state": "live",
+      "value": 1073741824
+    },
     "scope": "server",
     "value": 2048
   },
