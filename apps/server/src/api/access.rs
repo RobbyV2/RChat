@@ -5420,7 +5420,8 @@ mod tests {
                     .replace("{ord}", "0")
                     .replace("{index}", "0")
                     .replace("{subject}", "u:alice")
-                    .replace("{guest}", "@guest:00000000000000aa");
+                    .replace("{guest}", "@guest:00000000000000aa")
+                    .replace("{follow_id}", "1");
                 assert!(!filled.contains('{'), "{route}: an unfilled part");
                 // The mention lookup checks its search text before it asks the gate.
                 let filled = match filled.ends_with("/mentions") {
