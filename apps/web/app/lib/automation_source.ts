@@ -1,7 +1,7 @@
 // Where a server's onboarding is kept: on the instance for a hosted server, in signed `onb` docs
 // for a P2P one. Screens read and save it through `OnboardingSource` and never ask which.
 import { refusalOf } from './api_errors'
-import { decode, type OnboardingConfig, type ServerOnboarding } from './api/gen'
+import { decode, type MyOnboarding, type OnboardingConfig, type ServerOnboarding } from './api/gen'
 import {
   assembleOnboarding,
   ONB_PARTS,
@@ -150,6 +150,84 @@ export const p2pOnboarding = (host: P2pDocHost, room: string): OnboardingSource 
       if (!ch) throw new Error(NO_DOC_CHANNEL)
       for (const doc of docs) await host.postDoc(room, 'onb', ch, doc)
       return { ok: await load() }
+    },
+  }
+}
+
+// A member's own way in: where they stand, agreeing to the rules and answering the questions.
+// Hosted servers keep it on the instance; on a P2P server the device keeps it and the members who
+// let people in act on it.
+export interface MyJoining {
+  state: 'in' | 'pending' | 'held' | 'rules'
+  missing: Record<string, unknown>[]
+  rulesVersion: number | null
+  answers: Record<string, string[]>
+}
+
+export interface JoinSteps {
+  mine(): Promise<MyJoining>
+  agree(version: number): Promise<MyJoining>
+  answer(answers: Record<string, string[]>): Promise<MyJoining>
+  check(): Promise<MyJoining>
+}
+
+export interface HostedJoinApi {
+  serverOnboarding(name: string): Promise<ServerOnboarding>
+  agreeServerRules(name: string, version: number): Promise<MyOnboarding>
+  answerServerOnboarding(name: string, answers: Record<string, string[]>): Promise<MyOnboarding>
+  checkServerOnboarding(name: string): Promise<MyOnboarding>
+}
+
+const hostedJoining = (o: MyOnboarding): MyJoining => ({
+  state: o.state,
+  missing: o.missing,
+  rulesVersion: o.rules_version,
+  answers: o.answers,
+})
+
+const IN: MyJoining = { state: 'in', missing: [], rulesVersion: null, answers: {} }
+
+export const hostedJoinSteps = (api: HostedJoinApi, server: string): JoinSteps => ({
+  mine: async () => {
+    const me = (await api.serverOnboarding(server)).me
+    return me ? hostedJoining(me) : IN
+  },
+  agree: async version => hostedJoining(await api.agreeServerRules(server, version)),
+  answer: async answers => hostedJoining(await api.answerServerOnboarding(server, answers)),
+  check: async () => hostedJoining(await api.checkServerOnboarding(server)),
+})
+
+// What the P2P adapter needs of a device's P2P servers.
+export interface P2pJoinHost {
+  myAdmission(room: string): Promise<{
+    state: 'in' | 'pending'
+    missing: Record<string, unknown>[]
+    rulesVersion: number | null
+    answers: Record<string, string[]>
+  }>
+  answerOnboarding(
+    room: string,
+    v: number | null,
+    answers: Record<string, string[]> | null
+  ): Promise<boolean>
+}
+
+export const p2pJoinSteps = (host: P2pJoinHost, room: string): JoinSteps => {
+  const mine = () => host.myAdmission(room)
+  return {
+    mine,
+    agree: async version => {
+      await host.answerOnboarding(room, version, null)
+      return mine()
+    },
+    answer: async answers => {
+      await host.answerOnboarding(room, null, answers)
+      return mine()
+    },
+    check: async () => {
+      const now = await mine()
+      if (now.state === 'pending') await host.answerOnboarding(room, now.rulesVersion, null)
+      return mine()
     },
   }
 }

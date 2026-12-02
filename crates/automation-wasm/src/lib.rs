@@ -445,3 +445,28 @@ pub fn automation_onboarding_rules_changed(before: &str, after: &str) -> bool {
         (_, _) => true,
     }
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum AnswersRead {
+    Ok(onboarding::Answers),
+    Problems(Vec<validate::Problem>),
+}
+
+/// A member's picks as the config takes them, or what is wrong with them.
+#[wasm_bindgen]
+pub fn automation_onboarding_answers(config: &str, answers: &str) -> String {
+    let (Some(config), Some(answers)) = (
+        read::<Onboarding>(config),
+        read::<onboarding::Answers>(answers),
+    ) else {
+        return write(&AnswersRead::Problems(vec![validate::Problem {
+            path: String::new(),
+            reason: validate::Reason::Missing,
+        }]));
+    };
+    write(&match onboarding::check_answers(&config, &answers) {
+        Ok(kept) => AnswersRead::Ok(kept),
+        Err(problems) => AnswersRead::Problems(problems),
+    })
+}

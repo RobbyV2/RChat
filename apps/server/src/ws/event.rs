@@ -668,6 +668,14 @@ pub enum WsEvent {
         username: String,
         channel_id: i64,
     },
+    /// Where `username` stands in `server` with its onboarding changed (`state`: `in`,
+    /// `pending`, `held` or `rules`) and the kinds of what is left; to their own connections only.
+    MemberGate {
+        server: String,
+        username: String,
+        state: crate::api::onboarding::members::GateState,
+        missing: Vec<String>,
+    },
     /// Progress of a job over stored messages `username` started; to their own connections
     /// only.
     SealJobProgress {

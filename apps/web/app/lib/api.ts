@@ -995,6 +995,11 @@ export const endpoints = (c: ApiClient) => ({
   serverOnboarding: (name: string) => c.call(ops.get_onboarding, { path: { name } }),
   saveServerOnboarding: (name: string, config: OnboardingConfig) =>
     c.call(ops.put_onboarding, { path: { name }, body: config }),
+  agreeServerRules: (name: string, version: number) =>
+    c.call(ops.agree_rules, { path: { name }, body: { version } }),
+  answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
+    c.call(ops.put_answers, { path: { name }, body: { answers } }),
+  checkServerOnboarding: (name: string) => c.call(ops.check_onboarding, { path: { name } }),
   revokeLinksOf: (name: string, createdBy: string) =>
     c.call(ops.revoke_links_of, { path: { name }, body: { created_by: createdBy } }),
   systemMessages: (name: string) => c.call(ops.get_system_messages, { path: { name } }),

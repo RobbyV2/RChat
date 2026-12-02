@@ -84,6 +84,10 @@ pub struct Onboarding {
     pub welcome: Welcome,
     /// Roles a choice may give although they carry permissions beyond Mention everyone.
     pub may_give: Vec<Id>,
+    /// On a P2P server, the role that lets a member in: members without it wait. A hosted
+    /// server keeps waiting members by their gate and names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member_role: Option<Id>,
 }
 
 /// What a member must meet before they are let in. 0 and false are off.
@@ -377,6 +381,7 @@ pub fn normalized(c: &Onboarding) -> Onboarding {
                 .collect(),
         },
         may_give: unique(&c.may_give),
+        member_role: c.member_role.clone(),
     }
 }
 
@@ -613,6 +618,13 @@ fn check(config: &Onboarding, server: Option<&Server>, site: Site) -> Vec<Proble
     for (i, role) in c.may_give.iter().enumerate() {
         refs.role(&mut check, &format!("may_give.{i}"), role);
     }
+    match (&c.member_role, site) {
+        (Some(_), Site::Hosted) => check.add("member_role", Reason::NotAllowed),
+        (Some(role), Site::P2p) => {
+            refs.role(&mut check, "member_role", role);
+        }
+        (None, _) => {}
+    }
     check.done()
 }
 
@@ -686,6 +698,8 @@ struct Admission {
     pow_work: u64,
     approval: bool,
     application: Vec<Prompt>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    member_role: Option<Id>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -726,6 +740,7 @@ pub fn part_body(c: &Onboarding, part: Part) -> serde_json::Value {
             pow_work: c.requirements.pow_work,
             approval: c.requirements.approval,
             application: c.application,
+            member_role: c.member_role,
         }),
         Part::Rules => body(c.rules),
         Part::Questions => body(Asked {
@@ -778,6 +793,7 @@ pub fn read_part(part: Part, body: &serde_json::Value) -> Result<Onboarding, Vec
                 approval: a.approval,
             };
             c.application = a.application;
+            c.member_role = a.member_role;
         }
         Part::Rules => c.rules = parsed(body)?,
         Part::Questions => {
@@ -817,6 +833,7 @@ pub fn assemble<'a>(parts: impl IntoIterator<Item = (Part, &'a Onboarding)>) -> 
                 c.waiting_talk = from.waiting_talk;
                 c.requirements = from.requirements;
                 c.application = from.application;
+                c.member_role = from.member_role;
             }
             Part::Rules => c.rules = from.rules,
             Part::Questions => {
@@ -867,6 +884,7 @@ pub fn may_lock(is_admin: bool, rank_bits: Mask) -> bool {
     !is_admin && rank_bits & (MANAGE_ADMINS | KICK | DELETE_SERVER) == 0
 }
 
+/// Who put a member on hold.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HoldKind {
@@ -914,6 +932,7 @@ pub struct Facts {
     pub hold: Option<Hold>,
 }
 
+/// One thing a member still has to do before they are let in.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Missing {
@@ -1079,6 +1098,115 @@ pub fn effective_gate(stored: Gate, switch_on: bool) -> Gate {
         (false, Gate::Held) => Gate::Held,
         (false, _) => Gate::In,
     }
+}
+
+/// A member's picks: the choice ids per question id.
+pub type Answers = BTreeMap<String, Vec<String>>;
+
+/// A member's application: the text per prompt id.
+pub type Application = BTreeMap<String, String>;
+
+/// `answers` as `c` takes them: each question and choice exists, a question with one choice has
+/// at most one pick, and picks keep the order of the choices without repeats. A question with no
+/// pick is left out.
+pub fn check_answers(c: &Onboarding, answers: &Answers) -> Result<Answers, Vec<Problem>> {
+    let mut check = Check::default();
+    let mut out = Answers::new();
+    for (id, picks) in answers {
+        let Some(q) = c.questions.iter().find(|q| &q.id == id) else {
+            check.add(&format!("answers.{id}"), Reason::BadId);
+            continue;
+        };
+        for pick in picks
+            .iter()
+            .filter(|p| !q.options.iter().any(|o| &&o.id == p))
+        {
+            check.add(&format!("answers.{id}.{pick}"), Reason::BadId);
+        }
+        let kept: Vec<String> = q
+            .options
+            .iter()
+            .filter(|o| picks.contains(&o.id))
+            .map(|o| o.id.clone())
+            .collect();
+        if q.kind == Pick::Single && kept.len() > 1 {
+            check.add(&format!("answers.{id}"), Reason::TooMany);
+        }
+        if !kept.is_empty() {
+            out.insert(id.clone(), kept);
+        }
+    }
+    match check.done() {
+        problems if problems.is_empty() => Ok(out),
+        problems => Err(problems),
+    }
+}
+
+/// `application` as `c` takes it: each prompt exists and each answer, trimmed, fits the prompt.
+/// An empty answer is left out.
+pub fn check_application(
+    c: &Onboarding,
+    application: &Application,
+) -> Result<Application, Vec<Problem>> {
+    let mut check = Check::default();
+    let mut out = Application::new();
+    for (id, text) in application {
+        let Some(p) = c.application.iter().find(|p| &p.id == id) else {
+            check.add(&format!("application.{id}"), Reason::BadId);
+            continue;
+        };
+        let text = trimmed(text);
+        check.text(&format!("application.{id}"), &text, 0, usize::from(p.max));
+        if !text.is_empty() {
+            out.insert(id.clone(), text);
+        }
+    }
+    match check.done() {
+        problems if problems.is_empty() => Ok(out),
+        problems => Err(problems),
+    }
+}
+
+/// The questions `answers` answers, for `Facts::answered`.
+pub fn answered(answers: &Answers) -> Vec<String> {
+    answers.keys().cloned().collect()
+}
+
+/// The roles the picks give, in the order of the config, each once.
+pub fn answer_roles(c: &Onboarding, answers: &Answers) -> Vec<Id> {
+    let mut out: Vec<Id> = Vec::new();
+    for q in &c.questions {
+        let Some(picks) = answers.get(&q.id) else {
+            continue;
+        };
+        for o in q.options.iter().filter(|o| picks.contains(&o.id)) {
+            for role in &o.roles {
+                if !out.contains(role) {
+                    out.push(role.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// How the roles onboarding gave change with new answers: the roles to give (a pick gives them
+/// now and onboarding did not give them before) and the roles to take back (onboarding gave
+/// them and no pick gives them now). `before` holds only what onboarding gave, so a role given
+/// any other way is never taken back.
+pub fn role_change(c: &Onboarding, answers: &Answers, before: &[Id]) -> (Vec<Id>, Vec<Id>) {
+    let now = answer_roles(c, answers);
+    let give = now
+        .iter()
+        .filter(|r| !before.contains(r))
+        .cloned()
+        .collect();
+    let take = before
+        .iter()
+        .filter(|r| !now.contains(r))
+        .cloned()
+        .collect();
+    (give, take)
 }
 
 /// The earliest time a sweep could admit, when only timers are left.
@@ -1694,6 +1822,7 @@ mod tests {
                 ],
             },
             may_give: vec![],
+            member_role: None,
         }
     }
 
@@ -2321,5 +2450,125 @@ mod tests {
             ]
         );
         assert_eq!(texts(&c)[0].1, "Be kind");
+    }
+
+    fn picks(list: &[(&str, &[&str])]) -> Answers {
+        list.iter()
+            .map(|(q, p)| (q.to_string(), p.iter().map(|c| c.to_string()).collect()))
+            .collect()
+    }
+
+    fn two_questions() -> Onboarding {
+        let mut one = question("q1", true, When::Before);
+        one.options.push(Choice {
+            id: "c2".into(),
+            label: "Art".into(),
+            roles: vec![Id::Num(11)],
+            ..Choice::default()
+        });
+        one.options[0].roles = vec![Id::Num(10), Id::Num(11)];
+        let mut many = question("q2", false, When::After);
+        many.kind = Pick::Multiple;
+        many.options.push(Choice {
+            id: "c2".into(),
+            label: "More".into(),
+            roles: vec![Id::Num(12)],
+            ..Choice::default()
+        });
+        Onboarding {
+            questions: vec![one, many],
+            application: vec![prompt("a1", true)],
+            ..Onboarding::default()
+        }
+    }
+
+    #[test]
+    fn answers_keep_known_picks_in_choice_order() {
+        let c = two_questions();
+        let given = picks(&[("q2", &["c2", "c1", "c2"]), ("q1", &[])]);
+        assert_eq!(
+            check_answers(&c, &given),
+            Ok(picks(&[("q2", &["c1", "c2"])]))
+        );
+        let paths = |a: &Answers| {
+            check_answers(&c, a)
+                .err()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| (p.path, p.reason))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            paths(&picks(&[
+                ("q1", &["c1", "c2"]),
+                ("zz", &["c1"]),
+                ("q2", &["no"])
+            ])),
+            [
+                ("answers.q1".to_string(), Reason::TooMany),
+                ("answers.q2.no".to_string(), Reason::BadId),
+                ("answers.zz".to_string(), Reason::BadId),
+            ]
+        );
+        assert_eq!(answered(&picks(&[("q1", &["c1"])])), ["q1"]);
+    }
+
+    #[test]
+    fn an_application_is_trimmed_and_fits_its_prompts() {
+        let c = two_questions();
+        let app = |list: &[(&str, String)]| -> Application {
+            list.iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect()
+        };
+        assert_eq!(
+            check_application(&c, &app(&[("a1", "  hi ".into())])),
+            Ok(app(&[("a1", "hi".into())]))
+        );
+        assert_eq!(
+            check_application(&c, &app(&[("a1", " ".into())])),
+            Ok(app(&[]))
+        );
+        let wrong = |a: Application| check_application(&c, &a).err().map(|p| p[0].reason);
+        assert_eq!(
+            wrong(app(&[("a1", "x".repeat(501))])),
+            Some(Reason::TooLong)
+        );
+        assert_eq!(wrong(app(&[("b", "x".into())])), Some(Reason::BadId));
+    }
+
+    #[test]
+    fn changed_answers_give_and_take_back_only_what_onboarding_gave() {
+        let c = two_questions();
+        let first = picks(&[("q1", &["c1"])]);
+        assert_eq!(answer_roles(&c, &first), [Id::Num(10), Id::Num(11)]);
+        let (give, take) = role_change(&c, &first, &[]);
+        assert_eq!((give, take), (vec![Id::Num(10), Id::Num(11)], vec![]));
+        let next = picks(&[("q1", &["c2"]), ("q2", &["c2"])]);
+        let (give, take) = role_change(&c, &next, &[Id::Num(10), Id::Num(11)]);
+        assert_eq!((give, take), (vec![Id::Num(12)], vec![Id::Num(10)]));
+        let (give, take) = role_change(&c, &Answers::new(), &[Id::Num(11)]);
+        assert_eq!((give, take), (vec![], vec![Id::Num(11)]));
+    }
+
+    #[test]
+    fn only_a_p2p_server_names_a_member_role() {
+        let mut c = full();
+        c.member_role = Some(Id::Num(10));
+        assert!(problems(&c).contains(&"member_role".to_string()));
+        let mut p2p = Onboarding {
+            member_role: Some(Id::Str("member".into())),
+            ..Onboarding::default()
+        };
+        let body = part_body(&p2p, Part::Requirements);
+        assert_eq!(body["member_role"], "member");
+        let read = read_part(Part::Requirements, &body).expect("the part");
+        assert_eq!(read.member_role, p2p.member_role);
+        p2p.member_role = None;
+        assert!(
+            part_body(&p2p, Part::Requirements)
+                .get("member_role")
+                .is_none()
+        );
     }
 }

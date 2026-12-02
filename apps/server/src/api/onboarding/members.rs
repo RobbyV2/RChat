@@ -1,0 +1,917 @@
+//! A member's way into a server with onboarding: what they agree to and answer when they join and
+//! later, what is still missing, and their admission.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use rchat_automation::model::Id;
+use rchat_automation::onboarding::{
+    self as onb, Answers, Application, Facts, Gate, Hold, HoldKind, Missing, Onboarding,
+};
+use rchat_settings::features::ServerOnboarding as Switch;
+use serde::{Deserialize, Serialize};
+use sqlx::{AnyConnection, Row};
+use utoipa::ToSchema;
+
+use super::problem;
+use crate::api::access::switches::On;
+use crate::api::access::{Proof, ServerAccess, plain_member_perms_in, resolve_server};
+use crate::api::features::Feature;
+use crate::api::servers::announce_join;
+use crate::api::system_messages::{SystemKind, post_system};
+use crate::api::{ApiError, ApiErrorBody, Authed, Settings};
+use crate::crypt::copies;
+use crate::db::{Db, lock_server};
+use crate::state::AppState;
+use crate::ws::WsEvent;
+
+/// What a joiner sends for a server with onboarding when they join.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct JoinOnboarding {
+    /// The version of the rules the joiner agreed to; an older one counts as not agreed.
+    pub rules_version: Option<u32>,
+    /// The ids of the picked choices, by question id.
+    #[schema(value_type = HashMap<String, Vec<String>>)]
+    pub answers: Answers,
+    /// The answers to the application, by prompt id.
+    #[schema(value_type = HashMap<String, String>)]
+    pub application: Application,
+}
+
+/// How a membership starts: asked for what the server's onboarding needs, with what the joiner
+/// sent, or made for them (staff and single sign-on groups), which asks for nothing.
+#[derive(Clone, Copy)]
+pub(crate) enum Joining<'a> {
+    Asked(Option<&'a JoinOnboarding>),
+    Managed,
+}
+
+/// Where a member stands: `in`, `pending` (not let in yet), `held` (a moderator has to let them
+/// in) or `rules` (they have to agree to the updated rules).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GateState {
+    In,
+    Pending,
+    Held,
+    Rules,
+}
+
+impl From<Gate> for GateState {
+    fn from(gate: Gate) -> GateState {
+        match gate {
+            Gate::In => GateState::In,
+            Gate::Pending => GateState::Pending,
+            Gate::Held => GateState::Held,
+            Gate::RulesLock => GateState::Rules,
+        }
+    }
+}
+
+/// A member who isn't let in yet: where they stand and what is left.
+#[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]
+pub struct MemberGate {
+    /// Where the member stands.
+    pub state: GateState,
+    /// What is left, in the order it is shown: objects with a `kind` (`held` with `hold`, `by`
+    /// and `at`; `account_age` and `member_time` with `ready_at`; `backup_phrase`; `sso`; `pow`
+    /// with `work`; `rules` with `version`; `questions` and `application` with `ids`;
+    /// `approval`).
+    #[schema(value_type = Vec<Object>)]
+    pub missing: Vec<Missing>,
+}
+
+/// The caller's own onboarding in a server.
+#[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]
+pub struct MyOnboarding {
+    /// Where the caller stands.
+    pub state: GateState,
+    /// What is left, in the order it is shown (see `MemberGate.missing`); empty once they are in.
+    #[schema(value_type = Vec<Object>)]
+    pub missing: Vec<Missing>,
+    /// The version of the rules they agreed to.
+    pub rules_version: Option<u32>,
+    /// Their picks, by question id.
+    #[schema(value_type = HashMap<String, Vec<String>>)]
+    pub answers: Answers,
+    /// Their application, by prompt id.
+    #[schema(value_type = HashMap<String, String>)]
+    pub application: Application,
+    /// Roles their answers gave in this call.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub roles_added: Vec<i64>,
+    /// Roles onboarding took back in this call because the answers no longer give them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub roles_removed: Vec<i64>,
+}
+
+/// What a server keeps of a member's onboarding.
+#[derive(Clone, Debug, Default)]
+struct Kept {
+    rules_version: Option<u32>,
+    answers: Answers,
+    granted: Vec<i64>,
+    application: Application,
+    approved: bool,
+    approval_required: bool,
+    hold: Option<Hold>,
+    grandfathered: bool,
+}
+
+fn hold_kind(word: &str) -> HoldKind {
+    match word {
+        "automation" => HoldKind::Automation,
+        "approval_window" => HoldKind::ApprovalWindow,
+        _ => HoldKind::Moderator,
+    }
+}
+
+fn parsed<T: serde::de::DeserializeOwned>(text: Option<String>) -> Option<T> {
+    text.and_then(|t| serde_json::from_str(&t).ok())
+}
+
+/// What a member wrote, as kept in `member_onboarding.sealed` while the server seals.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Written {
+    answers: Answers,
+    application: Application,
+}
+
+async fn kept(
+    db: &Db,
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+) -> Result<Option<Kept>, ApiError> {
+    let Some(r) = sqlx::query("SELECT rules_version, answers, granted, application, approved_at, approval_required, hold_kind, held_by, held_at, grandfathered, sealed FROM member_onboarding WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(username)
+        .fetch_optional(&mut *conn)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let hold = r
+        .try_get::<Option<String>, _>(6)?
+        .map(|kind| -> sqlx::Result<Hold> {
+            Ok(Hold {
+                kind: hold_kind(&kind),
+                by: r.try_get(7)?,
+                at: r.try_get::<Option<i64>, _>(8)?.unwrap_or(0),
+            })
+        })
+        .transpose()?;
+    let record: Option<Vec<u8>> = r.try_get(10)?;
+    let written = match &record {
+        Some(record) => {
+            let opener = copies::Opener::on(db, conn, Some(record.as_slice())).await?;
+            opener
+                .text(
+                    copies::ONBOARDING,
+                    &copies::server_bio_binding(server, username),
+                    record,
+                )
+                .and_then(|t| serde_json::from_str::<Written>(&t).ok())
+                .unwrap_or_default()
+        }
+        None => Written {
+            answers: parsed(r.try_get(1)?).unwrap_or_default(),
+            application: parsed(r.try_get(3)?).unwrap_or_default(),
+        },
+    };
+    Ok(Some(Kept {
+        rules_version: r
+            .try_get::<Option<i64>, _>(0)?
+            .and_then(|v| u32::try_from(v).ok()),
+        answers: written.answers,
+        granted: parsed(r.try_get(2)?).unwrap_or_default(),
+        application: written.application,
+        approved: r.try_get::<Option<i64>, _>(4)?.is_some(),
+        approval_required: r.try_get::<i64, _>(5)? != 0,
+        hold,
+        grandfathered: r.try_get::<i64, _>(9)? != 0,
+    }))
+}
+
+/// The server's onboarding while it is on, with its owner.
+async fn config_of(
+    conn: &mut AnyConnection,
+    server: &str,
+) -> sqlx::Result<Option<(Onboarding, Option<String>)>> {
+    let Some(r) = sqlx::query(
+        "SELECT config, owner FROM server_onboarding WHERE server = $1 AND enabled <> 0",
+    )
+    .bind(server)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(
+        serde_json::from_str::<Onboarding>(&r.try_get::<String, _>(0)?)
+            .ok()
+            .map(|c| (c, r.try_get(1).ok().flatten())),
+    )
+}
+
+async fn stored_gate(conn: &mut AnyConnection, server: &str, username: &str) -> sqlx::Result<Gate> {
+    let stored: Option<i64> =
+        sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+            .bind(server)
+            .bind(username)
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|r| r.try_get(0))
+            .transpose()?;
+    Ok(stored
+        .and_then(|g| u8::try_from(g).ok())
+        .and_then(|g| Gate::try_from(g).ok())
+        .unwrap_or(Gate::Held))
+}
+
+/// What the instance knows about `username` in `server` for `missing`.
+async fn facts(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    gate: Gate,
+    kept: Option<&Kept>,
+    now: i64,
+) -> sqlx::Result<Facts> {
+    let r = sqlx::query("SELECT u.created_at, CASE WHEN u.recovery_pub IS NULL THEN 0 ELSE 1 END, CASE WHEN EXISTS(SELECT 1 FROM sso_links l WHERE l.username = u.username) THEN 1 ELSE 0 END, m.joined_at FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE u.username = $2")
+        .bind(server)
+        .bind(username)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let (created, phrase, sso, joined) = match r {
+        Some(r) => (
+            r.try_get::<i64, _>(0)?,
+            r.try_get::<i64, _>(1)? != 0,
+            r.try_get::<i64, _>(2)? != 0,
+            r.try_get::<i64, _>(3)?,
+        ),
+        None => (now, false, false, now),
+    };
+    let blank = Kept {
+        grandfathered: true,
+        ..Kept::default()
+    };
+    let kept = kept.unwrap_or(&blank);
+    Ok(Facts {
+        now,
+        gate,
+        account_created_at: created,
+        joined_at: joined,
+        has_phrase: phrase,
+        has_sso: sso,
+        pow_at: None,
+        pow_enabled: false,
+        pow_exempt: false,
+        pow_work_max: u64::MAX,
+        rules_version: kept.rules_version,
+        answered: onb::answered(&kept.answers),
+        application_filled: kept.application.keys().cloned().collect(),
+        approved: kept.approved,
+        approval_required: kept.approval_required,
+        managed: false,
+        grandfathered: kept.grandfathered,
+        hold: kept.hold.clone(),
+    })
+}
+
+fn bad_answers(problems: Vec<rchat_automation::validate::Problem>) -> ApiError {
+    ApiError::problems(
+        "Fix the answers",
+        "answers",
+        problems
+            .into_iter()
+            .map(|p| problem(&p.path, p.reason))
+            .collect(),
+    )
+}
+
+/// What a joiner sent, as the config takes it.
+fn checked(c: &Onboarding, sent: &JoinOnboarding) -> Result<(Answers, Application), ApiError> {
+    let answers = onb::check_answers(c, &sent.answers).map_err(bad_answers)?;
+    let application = onb::check_application(c, &sent.application).map_err(bad_answers)?;
+    Ok((answers, application))
+}
+
+/// Gives and takes back the roles the answers give, as far as the config's owner may give them
+/// now. Answers the roles given and taken and what onboarding holds given afterwards.
+async fn apply_roles(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    c: &Onboarding,
+    owner: Option<&str>,
+    answers: &Answers,
+    before: &[i64],
+) -> sqlx::Result<(Vec<i64>, Vec<i64>, Vec<i64>)> {
+    let before_ids: Vec<Id> = before.iter().map(|id| Id::Num(*id)).collect();
+    let (give, take) = onb::role_change(c, answers, &before_ids);
+    let owner_bits = match owner {
+        Some(owner) => plain_member_perms_in(&mut *conn, server, owner).await?,
+        None => 0,
+    } as rchat_perms::Mask;
+    let mut granted: Vec<i64> = before.to_vec();
+    let mut added = Vec::new();
+    for role in give {
+        let Id::Num(id) = role else {
+            continue;
+        };
+        let bits: Option<i64> =
+            sqlx::query("SELECT perms FROM roles WHERE id = $1 AND server = $2")
+                .bind(id)
+                .bind(server)
+                .fetch_optional(&mut *conn)
+                .await?
+                .map(|r| r.try_get(0))
+                .transpose()?;
+        let Some(bits) = bits else {
+            continue;
+        };
+        if onb::grantable(c, &Id::Num(id), bits as rchat_perms::Mask, owner_bits).is_some() {
+            continue;
+        }
+        let inserted = sqlx::query("INSERT INTO user_roles(server, username, role_id) VALUES($1, $2, $3) ON CONFLICT DO NOTHING")
+            .bind(server)
+            .bind(username)
+            .bind(id)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected();
+        if inserted > 0 {
+            granted.push(id);
+            added.push(id);
+        }
+    }
+    let mut removed = Vec::new();
+    for role in take {
+        let Id::Num(id) = role else {
+            continue;
+        };
+        sqlx::query("DELETE FROM user_roles WHERE server = $1 AND username = $2 AND role_id = $3")
+            .bind(server)
+            .bind(username)
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+        granted.retain(|g| *g != id);
+        removed.push(id);
+    }
+    Ok((added, removed, granted))
+}
+
+fn json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Writes what `username` agreed to and answered in `server`. The answers and application follow
+/// what seals the server at this write: a record in `sealed` with the plain columns empty, or the
+/// plain columns.
+async fn write_kept(
+    db: &Db,
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    kept: &Kept,
+    now: i64,
+) -> Result<(), ApiError> {
+    let sealer =
+        crate::api::seal::copy_sealer_of(db, conn, crate::api::seal::Source::Server(server))
+            .await?;
+    let written = Written {
+        answers: kept.answers.clone(),
+        application: kept.application.clone(),
+    };
+    let (answers, application, record) = match &sealer {
+        Some(sealer) => (
+            "{}".to_string(),
+            "{}".to_string(),
+            Some(sealer.seal(
+                copies::ONBOARDING,
+                &copies::server_bio_binding(server, username),
+                json(&written).as_bytes(),
+            )),
+        ),
+        None => (json(&written.answers), json(&written.application), None),
+    };
+    sqlx::query("INSERT INTO member_onboarding(server, username, rules_version, rules_at, answers, granted, application, sealed, created_at) VALUES($1, $2, $3, CASE WHEN $3 IS NULL THEN NULL ELSE $7 END, $4, $5, $6, $8, $7) ON CONFLICT(server, username) DO UPDATE SET rules_version = excluded.rules_version, rules_at = CASE WHEN excluded.rules_version = member_onboarding.rules_version THEN member_onboarding.rules_at ELSE excluded.rules_at END, answers = excluded.answers, granted = excluded.granted, application = excluded.application, sealed = excluded.sealed, left_at = NULL")
+        .bind(server)
+        .bind(username)
+        .bind(kept.rules_version.map(i64::from))
+        .bind(answers)
+        .bind(json(&kept.granted))
+        .bind(application)
+        .bind(now)
+        .bind(record)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+async fn set_gate(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    gate: Gate,
+    now: i64,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE members SET gate = $3 WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(username)
+        .bind(i64::from(u8::from(gate)))
+        .execute(&mut *conn)
+        .await?;
+    if gate == Gate::In {
+        sqlx::query("UPDATE member_onboarding SET admitted_at = $3 WHERE server = $1 AND username = $2 AND admitted_at IS NULL")
+            .bind(server)
+            .bind(username)
+            .bind(now)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// How a new membership starts, on the join's transaction right after the member row went in:
+/// a kept hold applies again, a server with onboarding on asks for what it needs, and anything
+/// else lets the member in. Stores the gate; the join posts its notice only when it is `In`.
+pub(crate) async fn enter(
+    db: &Db,
+    conn: &mut AnyConnection,
+    settings: &Settings,
+    server: &str,
+    username: &str,
+    joining: Joining<'_>,
+    now: i64,
+) -> Result<Gate, ApiError> {
+    let before = kept(db, &mut *conn, server, username).await?;
+    sqlx::query("UPDATE member_onboarding SET left_at = NULL WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(username)
+        .execute(&mut *conn)
+        .await?;
+    if before.as_ref().is_some_and(|k| k.hold.is_some()) {
+        set_gate(&mut *conn, server, username, Gate::Held, now).await?;
+        return Ok(Gate::Held);
+    }
+    let config = match (settings.on(Feature::ServerOnboarding), joining) {
+        (true, Joining::Asked(sent)) => config_of(&mut *conn, server)
+            .await?
+            .map(|config| (config, sent)),
+        (false, _) | (true, Joining::Managed) => None,
+    };
+    let Some(((c, owner), sent)) = config else {
+        return Ok(Gate::In);
+    };
+    let mut kept = before.unwrap_or_default();
+    kept.grandfathered = false;
+    if let Some(sent) = sent {
+        let (answers, application) = checked(&c, sent)?;
+        if sent.rules_version == Some(c.rules.version) {
+            kept.rules_version = sent.rules_version;
+        }
+        if !answers.is_empty() {
+            kept.answers = answers;
+        }
+        if !application.is_empty() {
+            kept.application = application;
+        }
+    }
+    let (_, _, granted) = apply_roles(
+        &mut *conn,
+        server,
+        username,
+        &c,
+        owner.as_deref(),
+        &kept.answers,
+        &kept.granted,
+    )
+    .await?;
+    kept.granted = granted;
+    write_kept(db, &mut *conn, server, username, &kept, now).await?;
+    sqlx::query(
+        "UPDATE member_onboarding SET grandfathered = 0 WHERE server = $1 AND username = $2",
+    )
+    .bind(server)
+    .bind(username)
+    .execute(&mut *conn)
+    .await?;
+    let facts = facts(
+        &mut *conn,
+        server,
+        username,
+        Gate::Pending,
+        Some(&kept),
+        now,
+    )
+    .await?;
+    let gate = match onb::missing(&c, &facts).is_empty() {
+        true => Gate::In,
+        false => Gate::Pending,
+    };
+    set_gate(&mut *conn, server, username, gate, now).await?;
+    Ok(gate)
+}
+
+/// What `username` still has to do in `server` with the gate they hold now; nothing for a
+/// member the gate lets act.
+pub(crate) async fn gate_of(
+    db: &Db,
+    access: &ServerAccess,
+    username: &str,
+    now: i64,
+) -> Result<Option<MemberGate>, ApiError> {
+    let gate = access.joined().gate();
+    if gate == Gate::In {
+        return Ok(None);
+    }
+    let mut conn = db.acquire().await?;
+    let server = access.name();
+    let kept = kept(db, &mut conn, server, username).await?;
+    let config = config_of(&mut conn, server).await?.map(|(c, _)| c);
+    let facts = facts(&mut conn, server, username, gate, kept.as_ref(), now).await?;
+    Ok(Some(MemberGate {
+        state: gate.into(),
+        missing: onb::missing(&config.unwrap_or_default(), &facts),
+    }))
+}
+
+/// Tells the member's sockets where they stand in `server` now.
+pub(crate) fn announce_gate(state: &AppState, server: &str, username: &str, gate: &MemberGate) {
+    state.hub.broadcast(WsEvent::MemberGate {
+        server: server.to_string(),
+        username: username.to_string(),
+        state: gate.state,
+        missing: gate
+            .missing
+            .iter()
+            .map(|m| {
+                serde_json::to_value(m)
+                    .ok()
+                    .and_then(|v| v.get("kind").and_then(|k| k.as_str()).map(str::to_string))
+                    .unwrap_or_default()
+            })
+            .collect(),
+    });
+}
+
+/// What changed for a member, once the change is stored.
+struct Moved {
+    from: Gate,
+    to: Gate,
+    notice: Option<i64>,
+    state: MyOnboarding,
+}
+
+/// Recomputes `username`'s gate in `server` on `conn` after `change` wrote what they did, and
+/// stores the result: a member who meets everything is let in (with the join notice when they
+/// were pending) and a rules lock ends once they agree. A hold never ends here.
+async fn recompute(
+    db: &Db,
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+    c: &Onboarding,
+    now: i64,
+) -> Result<Moved, ApiError> {
+    let from = stored_gate(&mut *conn, server, username).await?;
+    let kept = kept(db, &mut *conn, server, username).await?;
+    let facts = facts(&mut *conn, server, username, from, kept.as_ref(), now).await?;
+    let to = onb::recompute(c, &facts);
+    let notice = match (from, to) {
+        (Gate::Pending, Gate::In) => {
+            set_gate(&mut *conn, server, username, to, now).await?;
+            post_system(&mut *conn, server, username, SystemKind::Join).await?
+        }
+        (Gate::RulesLock, Gate::In) => {
+            set_gate(&mut *conn, server, username, to, now).await?;
+            None
+        }
+        (_, _) => None,
+    };
+    let after = Facts { gate: to, ..facts };
+    let kept = kept.unwrap_or_default();
+    Ok(Moved {
+        from,
+        to,
+        notice,
+        state: MyOnboarding {
+            state: to.into(),
+            missing: onb::missing(c, &after),
+            rules_version: kept.rules_version,
+            answers: kept.answers,
+            application: kept.application,
+            roles_added: Vec::new(),
+            roles_removed: Vec::new(),
+        },
+    })
+}
+
+/// Announces a stored change: the join of a member let in, and their new state to them.
+async fn announce(
+    state: &AppState,
+    access: &ServerAccess,
+    username: &str,
+    moved: &Moved,
+) -> Result<(), ApiError> {
+    let server = access.name();
+    if moved.from == Gate::Pending && moved.to == Gate::In {
+        announce_join(
+            state,
+            server,
+            access.lite().creator.as_deref(),
+            username,
+            moved.notice,
+        )
+        .await?;
+    }
+    announce_gate(
+        state,
+        server,
+        username,
+        &MemberGate {
+            state: moved.state.state,
+            missing: moved.state.missing.clone(),
+        },
+    );
+    Ok(())
+}
+
+/// The caller as a member of a server whose onboarding is on, with the config.
+async fn member_in(
+    state: &AppState,
+    user: &crate::db::User,
+    name: &str,
+) -> Result<(ServerAccess, Onboarding), ApiError> {
+    let db = &state.db;
+    let access = resolve_server(db, name, Some(user), &Proof::none()).await?;
+    access.require_member()?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let _on: On<'_, Switch> = switches.on::<Switch>()?;
+    let mut conn = db.acquire().await?;
+    let config = config_of(&mut conn, access.name())
+        .await?
+        .map(|(c, _)| c)
+        .unwrap_or_default();
+    Ok((access, config))
+}
+
+/// Body of `POST /servers/{name}/onboarding/rules`.
+#[derive(Deserialize, ToSchema)]
+pub struct AgreeReq {
+    /// The version of the rules the member read.
+    pub version: u32,
+}
+
+/// Agree to a server's rules
+///
+/// Records that the caller agreed to the server's rules at `version`, the current version, and
+/// lets them in when nothing else is left (or ends their rules lock). Answers `409 The rules
+/// changed` for any other version; read the onboarding again. Members only. Answers 404 while the
+/// site has server onboarding off. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/onboarding/rules", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = AgreeReq,
+    responses((status = 200, description = "Where the caller stands now", body = MyOnboarding),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Not a member", body = ApiErrorBody),
+              (status = 404, description = "No access to the server", body = ApiErrorBody),
+              (status = 409, description = "`The rules changed`", body = ApiErrorBody),
+              (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn agree_rules(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(req): Json<AgreeReq>,
+) -> Result<Json<MyOnboarding>, ApiError> {
+    let db = &state.db;
+    let (access, c) = member_in(&state, &user, &name).await?;
+    if req.version != c.rules.version {
+        return Err(ApiError::conflict(
+            axum::http::StatusCode::CONFLICT,
+            "The rules changed",
+        ));
+    }
+    let server = access.name();
+    let now = state.clock.unix();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let mut kept = kept(db, &mut tx, server, &user.username)
+        .await?
+        .unwrap_or_default();
+    kept.rules_version = Some(req.version);
+    write_kept(db, &mut tx, server, &user.username, &kept, now).await?;
+    let moved = recompute(db, &mut tx, server, &user.username, &c, now).await?;
+    tx.commit().await?;
+    announce(&state, &access, &user.username, &moved).await?;
+    Ok(Json(moved.state))
+}
+
+/// Body of `PUT /servers/{name}/onboarding/answers`.
+#[derive(Deserialize, ToSchema)]
+pub struct AnswersReq {
+    /// The ids of the picked choices, by question id. Replaces the earlier picks.
+    #[schema(value_type = HashMap<String, Vec<String>>)]
+    pub answers: Answers,
+    /// The answers to the application, by prompt id; left as they were when absent.
+    #[serde(default)]
+    #[schema(value_type = Option<HashMap<String, String>>)]
+    pub application: Option<Application>,
+}
+
+/// Answer a server's questions
+///
+/// Replaces the caller's picks (and the application when given), gives the roles the new picks
+/// give and takes back the roles onboarding gave for picks no longer made (never a role given
+/// another way). A role that has since gained permissions beyond Mention everyone, and isn't
+/// marked as one onboarding may give, is not given. Lets the caller in when nothing else is
+/// left. Unknown questions or choices, or two picks for a one-choice question, come back in
+/// `reason.problems`. Members only. Answers 404 while the site has server onboarding off.
+/// General rate-limit bucket.
+#[utoipa::path(put, path = "/api/v1/servers/{name}/onboarding/answers", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = AnswersReq,
+    responses((status = 200, description = "Where the caller stands now, with the roles given and taken", body = MyOnboarding),
+              (status = 400, description = "Problems with the answers, listed in `reason.problems`", body = ApiErrorBody),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Not a member", body = ApiErrorBody),
+              (status = 404, description = "No access to the server", body = ApiErrorBody),
+              (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn put_answers(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(req): Json<AnswersReq>,
+) -> Result<Json<MyOnboarding>, ApiError> {
+    let db = &state.db;
+    let (access, c) = member_in(&state, &user, &name).await?;
+    let answers = onb::check_answers(&c, &req.answers).map_err(bad_answers)?;
+    let application = req
+        .application
+        .as_ref()
+        .map(|a| onb::check_application(&c, a).map_err(bad_answers))
+        .transpose()?;
+    let server = access.name();
+    let now = state.clock.unix();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let owner: Option<String> =
+        sqlx::query("SELECT owner FROM server_onboarding WHERE server = $1")
+            .bind(server)
+            .fetch_optional(&mut *tx)
+            .await?
+            .and_then(|r| r.try_get(0).ok().flatten());
+    let mut kept = kept(db, &mut tx, server, &user.username)
+        .await?
+        .unwrap_or_default();
+    let (added, removed, granted) = apply_roles(
+        &mut tx,
+        server,
+        &user.username,
+        &c,
+        owner.as_deref(),
+        &answers,
+        &kept.granted,
+    )
+    .await?;
+    kept.answers = answers;
+    kept.granted = granted;
+    if let Some(application) = application {
+        kept.application = application;
+    }
+    write_kept(db, &mut tx, server, &user.username, &kept, now).await?;
+    let mut moved = recompute(db, &mut tx, server, &user.username, &c, now).await?;
+    tx.commit().await?;
+    if !added.is_empty() || !removed.is_empty() {
+        crate::api::servers::announce_member_roles(&state, server, &user.username).await;
+    }
+    announce(&state, &access, &user.username, &moved).await?;
+    moved.state.roles_added = added;
+    moved.state.roles_removed = removed;
+    Ok(Json(moved.state))
+}
+
+/// Check again whether you can join
+///
+/// Recomputes what the caller still has to do in the server, for example after setting a backup
+/// phrase or once a waiting time has passed, and lets them in when nothing is left. A hold stays
+/// until a moderator lets them in. Members only. Answers 404 while the site has server
+/// onboarding off. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/onboarding/check", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    responses((status = 200, description = "Where the caller stands now", body = MyOnboarding),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Not a member", body = ApiErrorBody),
+              (status = 404, description = "No access to the server", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn check_onboarding(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+) -> Result<Json<MyOnboarding>, ApiError> {
+    let db = &state.db;
+    let (access, c) = member_in(&state, &user, &name).await?;
+    let server = access.name();
+    let now = state.clock.unix();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let moved = recompute(db, &mut tx, server, &user.username, &c, now).await?;
+    tx.commit().await?;
+    if moved.from != moved.to {
+        announce(&state, &access, &user.username, &moved).await?;
+    }
+    Ok(Json(moved.state))
+}
+
+/// The caller's own onboarding in a server they are a member of.
+pub(crate) async fn mine(
+    db: &Db,
+    access: &ServerAccess,
+    c: &Onboarding,
+    username: &str,
+    now: i64,
+) -> Result<MyOnboarding, ApiError> {
+    let mut conn = db.acquire().await?;
+    let gate = access.joined().gate();
+    let kept = kept(db, &mut conn, access.name(), username).await?;
+    let facts = facts(&mut conn, access.name(), username, gate, kept.as_ref(), now).await?;
+    let kept = kept.unwrap_or_default();
+    Ok(MyOnboarding {
+        state: gate.into(),
+        missing: onb::missing(c, &facts),
+        rules_version: kept.rules_version,
+        answers: kept.answers,
+        application: kept.application,
+        roles_added: Vec::new(),
+        roles_removed: Vec::new(),
+    })
+}
+
+/// Lets in the pending members whose remaining requirements were only waiting times that have
+/// passed, at most `PER_SWEEP` a call. Answers how many it let in.
+pub async fn admit_due(state: &AppState) -> sqlx::Result<usize> {
+    const PER_SWEEP: i64 = 500;
+    if !Settings::cached(&state.db)
+        .await
+        .on(Feature::ServerOnboarding)
+    {
+        return Ok(0);
+    }
+    let rows = sqlx::query("SELECT m.server, m.username FROM members m JOIN server_onboarding so ON so.server = m.server WHERE m.gate = 1 AND so.enabled <> 0 ORDER BY m.joined_at LIMIT $1")
+        .bind(PER_SWEEP)
+        .fetch_all(&state.db)
+        .await?;
+    let mut admitted = 0;
+    for r in &rows {
+        let (server, username): (String, String) = (r.try_get(0)?, r.try_get(1)?);
+        match admit_if_due(state, &server, &username).await {
+            Ok(true) => admitted += 1,
+            Ok(false) => {}
+            Err(e) => tracing::warn!("onboarding sweep for {server}: {e:?}"),
+        }
+    }
+    Ok(admitted)
+}
+
+async fn admit_if_due(state: &AppState, server: &str, username: &str) -> Result<bool, ApiError> {
+    let db = &state.db;
+    let now = state.clock.unix();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let Some((c, _)) = config_of(&mut tx, server).await? else {
+        return Ok(false);
+    };
+    let moved = recompute(db, &mut tx, server, username, &c, now).await?;
+    tx.commit().await?;
+    if moved.from == moved.to {
+        return Ok(false);
+    }
+    let creator: Option<String> = sqlx::query("SELECT creator FROM servers WHERE name = $1")
+        .bind(server)
+        .fetch_optional(&state.db)
+        .await?
+        .and_then(|r| r.try_get(0).ok().flatten());
+    announce_join(state, server, creator.as_deref(), username, moved.notice).await?;
+    announce_gate(
+        state,
+        server,
+        username,
+        &MemberGate {
+            state: moved.state.state,
+            missing: moved.state.missing,
+        },
+    );
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests;

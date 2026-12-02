@@ -2,7 +2,7 @@
 // module (`crates/automation-wasm`) that a device loads when it first needs them.
 import { builtModule, rulesBase } from './perms_load'
 import type { Rank } from './perms'
-import { arr, bool, choice, type Infer, jsonObject, jsonOr, obj, opt, str } from './schema'
+import { arr, bool, choice, type Infer, jsonObject, jsonOr, obj, opt, record, str } from './schema'
 
 export const AUTOMATION_MODULE = 'rchat_automation_wasm'
 export const NO_AUTOMATIONS = 'Automations unavailable on this device'
@@ -38,6 +38,7 @@ export interface AutomationModule {
   automation_onboarding_split(config: string): string | undefined
   automation_onboarding_validate_p2p(config: string, server: string): string
   automation_onboarding_rules_changed(before: string, after: string): boolean
+  automation_onboarding_answers(config: string, answers: string): string
   OpCap: new () => OpCapHandle
 }
 
@@ -270,6 +271,24 @@ export const missing = (config: unknown, facts: unknown): Record<string, unknown
     arr(jsonObject),
     null
   )
+
+export type OnbAnswers = Record<string, string[]>
+
+const answersRead = obj({ ok: opt(record(arr(str()))), problems: opt(arr(problem)) })
+
+// A member's picks as the config takes them (known choices only, in the config's order), or what
+// is wrong with them.
+export const checkAnswers = (
+  config: unknown,
+  answers: OnbAnswers
+): { ok: OnbAnswers } | { problems: Problem[] } => {
+  const out = jsonOr(
+    rules().automation_onboarding_answers(JSON.stringify(config), JSON.stringify(answers)),
+    answersRead,
+    null
+  )
+  return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }
+}
 
 // What a press on a panel's button (`role`) or a pick in its menu (`values`) changes.
 export const pressChange = (input: {

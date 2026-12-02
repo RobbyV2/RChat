@@ -45,6 +45,10 @@ pub struct ServerOnboarding {
     /// Why it is paused; for callers with Manage automations.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status_detail: Option<String>,
+    /// For a member: where they stand, what is left, and what they agreed to and answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = members::MyOnboarding, required = false)]
+    pub me: Option<members::MyOnboarding>,
 }
 
 /// What a server keeps of its onboarding.
@@ -144,6 +148,12 @@ pub(crate) async fn get_onboarding(
         status,
         status_detail,
     } = stored(db, &on, access.name()).await?;
+    let me = match (&viewer, access.is_member()) {
+        (Some(user), true) => {
+            Some(members::mine(db, &access, &config, &user.username, state.clock.unix()).await?)
+        }
+        (_, _) => None,
+    };
     let (owner, status, status_detail) = match manage {
         Some(_) => (
             owner,
@@ -163,6 +173,7 @@ pub(crate) async fn get_onboarding(
         owner,
         status,
         status_detail,
+        me,
     }))
 }
 
@@ -404,8 +415,10 @@ async fn save(
         status: Some("ok".to_string()),
         status_detail: None,
         config,
+        me: None,
     })
 }
 
+pub mod members;
 #[cfg(test)]
 mod tests;

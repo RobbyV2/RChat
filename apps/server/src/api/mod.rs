@@ -45,7 +45,7 @@ pub mod messages;
 pub mod names;
 pub mod network_caps;
 pub mod oidc;
-mod onboarding;
+pub(crate) mod onboarding;
 pub mod openapi;
 pub mod p2p_backup;
 pub mod p2p_identity;
@@ -949,6 +949,11 @@ pub struct ServerDetail {
     /// longer time only holds for a file that fits the kept space; else the file stays for
     /// `limits.media_retention_secs`.
     pub upload_ttl: Option<i64>,
+    /// For a member who isn't let in yet: where they stand and what is left. Absent once they
+    /// are in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = onboarding::members::MemberGate, required = false)]
+    pub gate: Option<onboarding::members::MemberGate>,
 }
 
 /// A direct-message conversation of the signed-in user.
@@ -3309,6 +3314,18 @@ fn api_routes(
         .route(
             "/servers/{name}/onboarding",
             get(onboarding::get_onboarding),
+        )
+        .route(
+            "/servers/{name}/onboarding/rules",
+            post(onboarding::members::agree_rules),
+        )
+        .route(
+            "/servers/{name}/onboarding/answers",
+            put(onboarding::members::put_answers),
+        )
+        .route(
+            "/servers/{name}/onboarding/check",
+            post(onboarding::members::check_onboarding),
         )
         .route(
             "/servers/{name}/passwords/revoke",

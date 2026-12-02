@@ -174,6 +174,7 @@ async fn reconcile_after_lookup(
     // Resolve access without occupying a transaction connection. Recheck the source snapshot
     // under the account lock before using these results (also works with a one-connection pool).
     let join = GroupJoin(());
+    let settings = crate::api::Settings::cached(db).await;
     let (mut tx, targets, accesses, servers) = loop {
         let groups = effective_groups(db, username).await?;
         let mut targets = BTreeMap::<String, Vec<(&str, Option<&str>)>>::new();
@@ -274,10 +275,13 @@ async fn reconcile_after_lookup(
             desired = desired_grants(&mut tx, &server, &targets[&server]).await?;
             if let Some(&group) = desired.get(&0) {
                 let member = match servers::insert_member_locked(
+                    db,
                     &mut tx,
                     &state.limits,
+                    &settings,
                     access.managed_pass(&join),
                     username,
+                    None,
                 )
                 .await
                 {
@@ -301,7 +305,9 @@ async fn reconcile_after_lookup(
                     )
                     .await?;
                     result.joined.push(server.clone());
-                    joins.push((server.clone(), access.lite().creator.clone(), member.notice));
+                    if member.gate == rchat_automation::onboarding::Gate::In {
+                        joins.push((server.clone(), access.lite().creator.clone(), member.notice));
+                    }
                 }
                 for (&id, &group) in desired.range(1..) {
                     if servers::grant_role(&mut tx, &server, username, id).await? > 0 {

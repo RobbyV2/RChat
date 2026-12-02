@@ -259,6 +259,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::ScheduledRemoved { .. } => Audience::Routed,
         WsEvent::StaffViewOpened { .. } => Audience::Routed,
         WsEvent::SealJobProgress { .. } => Audience::Routed,
+        WsEvent::MemberGate { .. } => Audience::Routed,
         WsEvent::FriendRequestAdded { .. } => Audience::Routed,
         WsEvent::FriendRequestRemoved { .. } => Audience::Routed,
         WsEvent::FriendAdded { .. } => Audience::Routed,

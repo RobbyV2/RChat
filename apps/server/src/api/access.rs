@@ -552,11 +552,18 @@ fn real_hash(hash: Option<&str>) -> Option<&str> {
 /// insert takes one.
 pub struct JoinPass<'a> {
     access: &'a ServerAccess,
+    managed: bool,
 }
 
 impl<'a> JoinPass<'a> {
     pub fn access(&self) -> &'a ServerAccess {
         self.access
+    }
+
+    /// Whether the membership is made for the account (by staff or a single sign-on group), so
+    /// the server's onboarding asks nothing of it.
+    pub fn managed(&self) -> bool {
+        self.managed
     }
 }
 
@@ -589,7 +596,10 @@ impl ServerAccess {
                 None => ApiError::perm("This invite lets people visit as guests", "member"),
             });
         }
-        Ok(JoinPass { access: self })
+        Ok(JoinPass {
+            access: self,
+            managed: false,
+        })
     }
 
     async fn pause_locked(
@@ -608,12 +618,18 @@ impl ServerAccess {
 
     /// A site admin adds someone, whatever the server's pause says.
     pub fn staff_pass(&self, _: &crate::db::Staff<'_>) -> JoinPass<'_> {
-        JoinPass { access: self }
+        JoinPass {
+            access: self,
+            managed: true,
+        }
     }
 
     /// An SSO group join, whatever the server's pause says.
     pub(crate) fn managed_pass(&self, _: &crate::sso::groups::GroupJoin) -> JoinPass<'_> {
-        JoinPass { access: self }
+        JoinPass {
+            access: self,
+            managed: true,
+        }
     }
 
     /// A new guest grant: refused while invites are paused.
@@ -2313,6 +2329,17 @@ async fn configured_channel(
         text_only: r.try_get::<i64, _>(25)? != 0,
         rights,
     })
+}
+
+/// `plain_member_perms` on a connection already in use.
+pub(crate) async fn plain_member_perms_in(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+) -> sqlx::Result<i64> {
+    Ok(rules::member_perms_in(conn, server, username)
+        .await?
+        .unwrap_or(0))
 }
 
 /// The server permissions membership gives `username` (admin mask or roles), ignoring site

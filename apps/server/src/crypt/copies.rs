@@ -59,6 +59,12 @@ pub const SERVER_BIOS: Column = Column {
     table: "member_profiles",
     column: "bio_sealed",
 };
+/// `member_onboarding.sealed`: a member's answers and application in a server, by
+/// `<server>/<username>`.
+pub const ONBOARDING: Column = Column {
+    table: "member_onboarding",
+    column: "sealed",
+};
 /// `p2p_backups.data_sealed`: a backup version, by `<username>/<ik>/<version>`.
 pub const BACKUPS: Column = Column {
     table: "p2p_backups",

@@ -163,6 +163,10 @@ pub struct JoinReq {
     /// already a member of. Omitted or blank asks the API whether a password is needed: the
     /// answer is `401 Password required` for every name that is not a public server.
     password: Option<String>,
+    /// For a server with onboarding: the rules version agreed to and the answers given before
+    /// joining. Without it the joiner starts with those steps left.
+    #[serde(default)]
+    onboarding: Option<crate::api::onboarding::members::JoinOnboarding>,
 }
 
 /// What happens to the other members when a server password is set, changed or cleared:
@@ -1463,6 +1467,12 @@ async fn server_detail(
         my_profile: crate::api::profiles::mine(db, access).await?,
         upload_expiry: choice,
         upload_ttl: choice.lifetime(settings.upload_expiry_max_days),
+        gate: match access.viewer() {
+            Some(user) if access.is_member() => {
+                crate::api::onboarding::members::gate_of(db, access, &user.username, now()).await?
+            }
+            Some(_) | None => None,
+        },
     })
 }
 
@@ -3314,6 +3324,8 @@ async fn room_in_server(
 /// A membership `insert_member` created, with its join message when one was posted.
 pub(crate) struct NewMember {
     pub(crate) notice: Option<i64>,
+    /// Where onboarding put the member; anything but `In` announces nothing yet.
+    pub(crate) gate: rchat_automation::onboarding::Gate,
 }
 
 async fn insert_member(
@@ -3321,8 +3333,10 @@ async fn insert_member(
     access: &ServerAccess,
     username: &str,
     staff: Option<crate::db::Staff<'_>>,
+    sent: Option<&crate::api::onboarding::members::JoinOnboarding>,
 ) -> Result<Option<NewMember>, ApiError> {
     let server = access.name();
+    let settings = crate::api::Settings::cached(&state.db).await;
     let mut tx = state.db.begin().await?;
     lock_account(&mut tx, username).await?;
     lock_server(&mut tx, server).await?;
@@ -3334,17 +3348,34 @@ async fn insert_member(
                 .await?
         }
     };
-    let result = insert_member_locked(&mut tx, &state.limits, pass, username).await?;
+    let result = insert_member_locked(
+        &state.db,
+        &mut tx,
+        &state.limits,
+        &settings,
+        pass,
+        username,
+        sent,
+    )
+    .await?;
     tx.commit().await?;
     Ok(result)
 }
 
 pub(crate) async fn insert_member_locked(
+    db: &crate::db::Db,
     tx: &mut AnyConnection,
     limits: &Limits,
+    settings: &crate::api::Settings,
     pass: JoinPass<'_>,
     username: &str,
+    sent: Option<&crate::api::onboarding::members::JoinOnboarding>,
 ) -> Result<Option<NewMember>, ApiError> {
+    use crate::api::onboarding::members::{Joining, enter};
+    let joining = match pass.managed() {
+        true => Joining::Managed,
+        false => Joining::Asked(sent),
+    };
     let access = pass.access();
     let server = access.name();
     if access.member_in(&mut *tx, username).await? {
@@ -3386,8 +3417,14 @@ pub(crate) async fn insert_member_locked(
             )
             .await?;
         }
-        let notice = post_system(tx, server, username, SystemKind::Join).await?;
-        return Ok(Some(NewMember { notice }));
+        let gate = enter(db, tx, settings, server, username, joining, now()).await?;
+        let notice = match gate {
+            rchat_automation::onboarding::Gate::In => {
+                post_system(tx, server, username, SystemKind::Join).await?
+            }
+            _ => None,
+        };
+        return Ok(Some(NewMember { notice, gate }));
     }
     let member = access.member_in(&mut *tx, username).await?;
     match member {
@@ -3414,8 +3451,8 @@ pub(crate) async fn add_for(
     for id in roles {
         require_role(&state.db, &key, *id).await?;
     }
-    let inserted = insert_member(state, &access, username, Some(staff)).await?;
-    if let Some(NewMember { notice }) = inserted {
+    let inserted = insert_member(state, &access, username, Some(staff), None).await?;
+    if let Some(NewMember { notice, gate: _ }) = inserted {
         let member = build_member(
             &state.db,
             &state.hub,
@@ -3494,18 +3531,31 @@ pub(crate) async fn join_server(
         .server_joining();
     let access = resolve_join(&state.db, &name, Some(&user), given, joining).await?;
     let key = access.name().to_string();
-    let inserted = insert_member(&state, &access, &user.username, None).await?;
+    let sent = body.as_ref().and_then(|Json(j)| j.onboarding.as_ref());
+    let inserted = insert_member(&state, &access, &user.username, None, sent).await?;
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
     let detail = server_detail(&state.db, &state.hub, &access).await?;
-    if let Some(NewMember { notice }) = inserted {
-        announce_join(
-            &state,
-            &key,
-            access.lite().creator.as_deref(),
-            &user.username,
-            notice,
-        )
-        .await?;
+    match (inserted, &detail.gate) {
+        (
+            Some(NewMember {
+                notice,
+                gate: rchat_automation::onboarding::Gate::In,
+            }),
+            _,
+        ) => {
+            announce_join(
+                &state,
+                &key,
+                access.lite().creator.as_deref(),
+                &user.username,
+                notice,
+            )
+            .await?;
+        }
+        (Some(_), Some(gate)) => {
+            crate::api::onboarding::members::announce_gate(&state, &key, &user.username, gate);
+        }
+        (Some(_), None) | (None, _) => {}
     }
     Ok(Json(detail))
 }
@@ -3550,6 +3600,15 @@ pub(crate) async fn end_membership(
     server: &str,
     username: &str,
 ) -> sqlx::Result<Option<Ended>> {
+    let announced: bool =
+        sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+            .bind(server)
+            .bind(username)
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|r| r.try_get::<i64, _>(0))
+            .transpose()?
+            .is_none_or(|gate| gate != 1 && gate != 2);
     let removed = sqlx::query("DELETE FROM members WHERE server = $1 AND username = $2")
         .bind(server)
         .bind(username)
@@ -3572,8 +3631,17 @@ pub(crate) async fn end_membership(
         return Ok(None);
     }
     end_links_of(conn, server, username, now()).await?;
+    sqlx::query("UPDATE member_onboarding SET left_at = $3, granted = '[]' WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(username)
+        .bind(now())
+        .execute(&mut *conn)
+        .await?;
     shift_member_count(conn, server, -(removed as i64)).await?;
-    let notice = post_system(conn, server, username, SystemKind::Leave).await?;
+    let notice = match announced {
+        true => post_system(conn, server, username, SystemKind::Leave).await?,
+        false => None,
+    };
     Ok(Some(Ended { notice }))
 }
 
@@ -9948,6 +10016,7 @@ mod tests {
                 Path("club".to_string()),
                 Some(Json(JoinReq {
                     password: Some(code),
+                    onboarding: None,
                 })),
             )
         };
@@ -10164,6 +10233,7 @@ mod tests {
             Path("club".to_string()),
             Some(Json(JoinReq {
                 password: Some(first.link.expect("a link").code),
+                onboarding: None,
             })),
         )
         .await
@@ -10932,6 +11002,7 @@ mod tests {
             Path("club".into()),
             Some(Json(JoinReq {
                 password: Some(code.clone()),
+                onboarding: None,
             })),
         )
         .await
@@ -11053,6 +11124,7 @@ mod tests {
                 at(),
                 Some(Json(JoinReq {
                     password: Some(password.to_string()),
+                    onboarding: None,
                 })),
             )
         };
@@ -11070,7 +11142,7 @@ mod tests {
         );
         let _ = pause("alice", None).await.expect("until resumed");
         assert!(
-            matches!(insert_member(&state, &stale, "carol", None).await, Err(e) if e.reason().is_some_and(|r| r.control.as_deref()==Some("paused")))
+            matches!(insert_member(&state, &stale, "carol", None, None).await, Err(e) if e.reason().is_some_and(|r| r.control.as_deref()==Some("paused")))
         );
         assert_eq!(
             status(join(&state, "carol", "club").await),
@@ -11153,7 +11225,7 @@ mod tests {
         let club = resolve_server(db, "club", Some(&mem_user("alice", false)), &Proof::none())
             .await
             .expect("club");
-        match insert_member(&state, &club, "bob", None).await {
+        match insert_member(&state, &club, "bob", None, None).await {
             Err(ApiError(StatusCode::FORBIDDEN, msg, _)) => {
                 assert_eq!(msg, "You are banned from this server")
             }
@@ -11168,19 +11240,19 @@ mod tests {
             0
         );
         assert!(
-            insert_member(&state, &club, "alice", None)
+            insert_member(&state, &club, "alice", None, None)
                 .await
                 .expect("already a member")
                 .is_none()
         );
         assert!(
-            insert_member(&state, &club, "carol", None)
+            insert_member(&state, &club, "carol", None, None)
                 .await
                 .expect("new member")
                 .is_some()
         );
         assert!(
-            insert_member(&state, &club, "carol", None)
+            insert_member(&state, &club, "carol", None, None)
                 .await
                 .expect("repeat join")
                 .is_none()
@@ -11874,6 +11946,7 @@ mod tests {
             Path(server.to_string()),
             Some(Json(JoinReq {
                 password: Some(password.to_string()),
+                onboarding: None,
             })),
         )
         .await

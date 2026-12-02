@@ -468,6 +468,12 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             channel_id: _,
         }
         | WsEvent::SealJobProgress { username, job: _ }
+        | WsEvent::MemberGate {
+            server: _,
+            username,
+            state: _,
+            missing: _,
+        }
         | WsEvent::FriendRequestAdded {
             username,
             request: _,

@@ -81,6 +81,7 @@ import * as messages from './messages'
 import * as transfer from './transfer'
 import * as codes from './codes'
 import * as reports from './reports'
+import * as admission from './admission'
 import type { ReportStatus } from '../../reports'
 import type { RoomPause } from '../../invite_rules'
 import * as devices from './devices'
@@ -352,6 +353,8 @@ export class Servers {
         s.on('greported', m => this.onRedeemed(m, s))
         s.on('wbkey', m => frames.onFrameKeys(ctx(this), m, s))
         s.on('wbkeyed', m => this.onRedeemed(m, s))
+        s.on('onb_answer', m => void admission.onAnswer(ctx(this), m, s))
+        s.on('onb_answered', m => this.onRedeemed(m, s))
       },
       ready: s => {
         this.gossip.ready(s)
@@ -359,6 +362,7 @@ export class Servers {
         this.offerInvites(s)
         this.farewell(s)
         void reports.retryReports(ctx(this), s).catch(() => {})
+        void admission.retryAnswers(ctx(this), s).catch(() => {})
       },
       targets: () => this.gossip.targets(),
       urgent: () => this.voice.targets(),
@@ -2038,6 +2042,17 @@ export class Servers {
   private reportsChanged(room: string) {
     this.reportsRevs += 1
     this.changed(room)
+  }
+
+  // Where this identity stands in `room` by the server's onboarding.
+  myAdmission(room: string) {
+    return admission.myAdmission(ctx(this), room)
+  }
+
+  // Agrees to the rules at `v` and answers the questions in `room` (null keeps what was given);
+  // whether a member who lets people in took it now.
+  answerOnboarding(room: string, v: number | null, answers: Record<string, string[]> | null) {
+    return admission.answer(ctx(this), room, v, answers)
   }
 
   // Reports something in `room`; how many members who handle reports took it now (0: it is kept

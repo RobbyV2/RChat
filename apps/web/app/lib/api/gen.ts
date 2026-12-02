@@ -146,6 +146,10 @@ export type AdminServerReq = ServerOptions & {
   password?: string | null
 }
 
+export interface AgreeReq {
+  version: number
+}
+
 export interface AllowedMentions {
   parse?: MentionKind[]
   replied_user?: boolean
@@ -176,6 +180,11 @@ export interface Announcement {
 export interface Answer {
   id: string
   value: unknown
+}
+
+export interface AnswersReq {
+  answers: Record<string, string[]>
+  application?: Record<string, string> | null
 }
 
 export interface ApiErrorBody {
@@ -1137,6 +1146,8 @@ export interface Friendship {
   status: Relation
 }
 
+export type GateState = 'in' | 'pending' | 'held' | 'rules'
+
 export interface Gif {
   height: number
   id: string
@@ -1410,11 +1421,18 @@ export type JobStatus = 'running' | 'done' | 'cancelled' | 'failed'
 
 export type JoinMode = 'name' | 'invite' | 'password' | 'closed'
 
+export interface JoinOnboarding {
+  answers?: Record<string, string[]>
+  application?: Record<string, string>
+  rules_version?: number | null
+}
+
 export interface JoinPause {
   until: number | null
 }
 
 export interface JoinReq {
+  onboarding?: JoinOnboarding | null
   password?: string | null
 }
 
@@ -1649,6 +1667,11 @@ export interface MemberFacts {
   timeout: MemberTimeout | null
 }
 
+export interface MemberGate {
+  missing: Record<string, unknown>[]
+  state: GateState
+}
+
 export type MemberHit = Member & {
   created_at: number | null
   joined_at: number
@@ -1769,6 +1792,16 @@ export interface MutedReporter {
   user: UserRef
 }
 
+export interface MyOnboarding {
+  answers: Record<string, string[]>
+  application: Record<string, string>
+  missing: Record<string, unknown>[]
+  roles_added?: number[]
+  roles_removed?: number[]
+  rules_version: number | null
+  state: GateState
+}
+
 export interface NewAccountReq {
   display_name?: string | null
   servers?: ServerEntry[]
@@ -1872,6 +1905,7 @@ export interface OnboardingConfig {
   enabled?: boolean
   land_channel?: PlaceId | null
   may_give?: PlaceId[]
+  member_role?: PlaceId | null
   pending_view?: OnboardingPendingView
   questions?: OnboardingQuestion[]
   requirements?: OnboardingRequirements
@@ -3107,6 +3141,7 @@ export interface ServerDetail {
   display_name: string
   everyone_perms: bigint
   features?: FeatureChoice[]
+  gate?: MemberGate
   guest_chat?: boolean
   guest_voice: boolean
   has_password: boolean
@@ -3157,6 +3192,7 @@ export interface ServerMatch {
 export interface ServerOnboarding {
   config: OnboardingConfig
   enabled: boolean
+  me?: MyOnboarding
   owner: string | null
   rules_version: number
   status: string | null
@@ -4207,6 +4243,12 @@ export type WsEvent = {
   type: 'staff_view_opened'
   username: string
 } | {
+  missing: string[]
+  server: string
+  state: GateState
+  type: 'member_gate'
+  username: string
+} | {
   job: SealJob
   type: 'seal_job_progress'
   username: string
@@ -4328,10 +4370,12 @@ export interface Decoded {
   AdminOverview: AdminOverview
   AdminPublication: AdminPublication
   AdminServerReq: AdminServerReq
+  AgreeReq: AgreeReq
   AllowedMentions: AllowedMentions
   Annotation: Annotation
   Announcement: Announcement
   Answer: Answer
+  AnswersReq: AnswersReq
   ApiErrorBody: ApiErrorBody
   Assertion: Assertion
   AssertionRequest: AssertionRequest
@@ -4466,6 +4510,7 @@ export interface Decoded {
   FriendRequest: FriendRequest
   FriendSummary: FriendSummary
   Friendship: Friendship
+  GateState: GateState
   Gif: Gif
   GifPage: GifPage
   GroupBy: GroupBy
@@ -4511,6 +4556,7 @@ export interface Decoded {
   JobState: JobState
   JobStatus: JobStatus
   JoinMode: JoinMode
+  JoinOnboarding: JoinOnboarding
   JoinPause: JoinPause
   JoinReq: JoinReq
   JoinedVia: JoinedVia
@@ -4542,6 +4588,7 @@ export interface Decoded {
   MediaRef: MediaRef
   Member: Member
   MemberFacts: MemberFacts
+  MemberGate: MemberGate
   MemberHit: MemberHit
   MemberLook: MemberLook
   MemberSort: MemberSort
@@ -4558,6 +4605,7 @@ export interface Decoded {
   ModAction: ModAction
   Mode: Mode
   MutedReporter: MutedReporter
+  MyOnboarding: MyOnboarding
   NewAccountReq: NewAccountReq
   NewConfigShare: NewConfigShare
   NewFollow: NewFollow
@@ -4857,10 +4905,12 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AdminOverview: ref((): Schema<AdminOverview> => obj({ relay: ref(() => decode.RelayStatus), server_count: int(), temporary_count: int(), user_count: int() }) as Schema<AdminOverview>),
   AdminPublication: ref((): Schema<AdminPublication> => obj({ chat: bool, created_at: int(), id: str(), name: str(), read: bool, updated_at: int(), voice: bool }) as Schema<AdminPublication>),
   AdminServerReq: ref((): Schema<AdminServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), owner: str(), password: opt(nullable(str())) })) as Schema<AdminServerReq>),
+  AgreeReq: ref((): Schema<AgreeReq> => obj({ version: int() }) as Schema<AgreeReq>),
   AllowedMentions: ref((): Schema<AllowedMentions> => obj({ parse: opt(arr(ref(() => decode.MentionKind))), replied_user: opt(bool), roles: opt(arr(int())), users: opt(arr(str())) }) as Schema<AllowedMentions>),
   Annotation: ref((): Schema<Annotation> => obj({ author: str(), created_at: int(), device: str(), env: str(), epoch: int(), frank: str(), group: str(), id: int(), kind: str(), sender_leaf: int() }) as Schema<Annotation>),
   Announcement: ref((): Schema<Announcement> => obj({ ends_at: int(), id: str(), message: str(), starts_at: int() }) as Schema<Announcement>),
   Answer: ref((): Schema<Answer> => obj({ id: str(), value: anything }) as Schema<Answer>),
+  AnswersReq: ref((): Schema<AnswersReq> => obj({ answers: record(arr(str())), application: opt(nullable(record(str()))) }) as Schema<AnswersReq>),
   ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)) }) as Schema<ApiErrorBody>),
   Assertion: ref((): Schema<Assertion> => obj({ expires_at: int(), iss: str(), sub: str(), token: str() }) as Schema<Assertion>),
   AssertionRequest: ref((): Schema<AssertionRequest> => obj({ aud: str(), nonce: opt(nullable(str())) }) as Schema<AssertionRequest>),
@@ -5013,6 +5063,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   FriendRequest: ref((): Schema<FriendRequest> => obj({ created_at: int(), incoming: bool, user: ref(() => decode.UserRef) }) as Schema<FriendRequest>),
   FriendSummary: ref((): Schema<FriendSummary> => obj({ incoming: int(), outgoing: int(), pings: int(), pings_until: int() }) as Schema<FriendSummary>),
   Friendship: ref((): Schema<Friendship> => obj({ status: ref(() => decode.Relation) }) as Schema<Friendship>),
+  GateState: ref((): Schema<GateState> => choice('in', 'pending', 'held', 'rules') as Schema<GateState>),
   Gif: ref((): Schema<Gif> => obj({ height: int(), id: str(), preview: str(), title: str(), url: str(), width: int() }) as Schema<Gif>),
   GifPage: ref((): Schema<GifPage> => obj({ items: arr(ref(() => decode.Gif)), next: orNull(str()) }) as Schema<GifPage>),
   GroupBy: ref((): Schema<GroupBy> => choice('server', 'member', 'reporter', 'role', 'channel', 'reason', 'status', 'assignee', 'day', 'form') as Schema<GroupBy>),
@@ -5058,8 +5109,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   JobState: ref((): Schema<JobState> => choice('running', 'done', 'failed') as Schema<JobState>),
   JobStatus: ref((): Schema<JobStatus> => choice('running', 'done', 'cancelled', 'failed') as Schema<JobStatus>),
   JoinMode: ref((): Schema<JoinMode> => choice('name', 'invite', 'password', 'closed') as Schema<JoinMode>),
+  JoinOnboarding: ref((): Schema<JoinOnboarding> => obj({ answers: opt(record(arr(str()))), application: opt(record(str())), rules_version: opt(nullable(int())) }) as Schema<JoinOnboarding>),
   JoinPause: ref((): Schema<JoinPause> => obj({ until: nullable(int()) }) as Schema<JoinPause>),
-  JoinReq: ref((): Schema<JoinReq> => obj({ password: opt(nullable(str())) }) as Schema<JoinReq>),
+  JoinReq: ref((): Schema<JoinReq> => obj({ onboarding: opt(nullable(ref(() => decode.JoinOnboarding))), password: opt(nullable(str())) }) as Schema<JoinReq>),
   JoinedVia: ref((): Schema<JoinedVia> => obj({ id: int(), label: orNull(str()) }) as Schema<JoinedVia>),
   KeptSpace: ref((): Schema<KeptSpace> => obj({ bytes: int(), full: bool, limit: int() }) as Schema<KeptSpace>),
   KeyPackageCount: ref((): Schema<KeyPackageCount> => obj({ count: int() }) as Schema<KeyPackageCount>),
@@ -5089,6 +5141,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MediaRef: ref((): Schema<MediaRef> => obj({ alt: orNull(str()), expires_at: orNull(int()), filename: str(), hoster: orNull(str()), id: str(), kind: ref(() => decode.MediaKind), mime: orNull(str()), placeholder: orNull(ref(() => decode.FilePlaceholder)), removed: bool, removed_by_author: bool, sha256: orNull(str()), size: orNull(int()), spoiler: bool }) as Schema<MediaRef>),
   Member: ref((): Schema<Member> => merged(ref(() => decode.UserRef), obj({ invited_by: orNull(str()), is_admin: bool, is_creator: bool, joined_via: orNull(ref(() => decode.JoinedVia)), online: bool, perms: mask, profile: orNull(ref(() => decode.MemberLook)), role_ids: arr(int()), timeout: orNull(ref(() => decode.MemberTimeout)) })) as Schema<Member>),
   MemberFacts: ref((): Schema<MemberFacts> => obj({ is_admin: bool, is_creator: bool, joined_at: int(), online: bool, perms: mask, profile: orNull(ref(() => decode.MemberLook)), profile_locked_until: orNull(int()), role_ids: arr(int()), roles: arr(ref(() => decode.Role)), timeout: orNull(ref(() => decode.MemberTimeout)) }) as Schema<MemberFacts>),
+  MemberGate: ref((): Schema<MemberGate> => obj({ missing: arr(jsonObject), state: ref(() => decode.GateState) }) as Schema<MemberGate>),
   MemberHit: ref((): Schema<MemberHit> => merged(ref(() => decode.Member), obj({ created_at: orNull(int()), joined_at: int() })) as Schema<MemberHit>),
   MemberLook: ref((): Schema<MemberLook> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: orNull(ref(() => decode.AvatarKind)), name: orNull(str()) }) as Schema<MemberLook>),
   MemberSort: ref((): Schema<MemberSort> => choice('name', 'joined_desc', 'joined_asc', 'created_desc', 'created_asc') as Schema<MemberSort>),
@@ -5105,6 +5158,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ModAction: ref((): Schema<ModAction> => choice('delete', 'timeout', 'kick', 'ban', 'delete_server', 'ban_owner') as Schema<ModAction>),
   Mode: ref((): Schema<Mode> => choice('public_read', 'public_chat', 'members', 'read_link', 'voice') as Schema<Mode>),
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
+  MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_version: orNull(int()), state: ref(() => decode.GateState) }) as Schema<MyOnboarding>),
   NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
   NewFollow: ref((): Schema<NewFollow> => obj({ channel_id: int() }) as Schema<NewFollow>),
@@ -5122,7 +5176,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NotifyRule: ref((): Schema<NotifyRule> => obj({ level: opt(nullable(ref(() => decode.NotifyLevel))), muteUntil: opt(nullable(ref(() => decode.NotifyMuteUntil))), suppressEveryone: opt(bool), suppressRoles: opt(bool) }) as Schema<NotifyRule>),
   OkResp: ref((): Schema<OkResp> => obj({ ok: bool }) as Schema<OkResp>),
   OnboardingChoice: ref((): Schema<OnboardingChoice> => obj({ channels: opt(arr(ref(() => decode.PlaceId))), description: opt(str()), emoji: opt(nullable(str())), id: opt(str()), label: opt(str()), roles: opt(arr(ref(() => decode.PlaceId))) }) as Schema<OnboardingChoice>),
-  OnboardingConfig: ref((): Schema<OnboardingConfig> => obj({ application: opt(arr(ref(() => decode.OnboardingPrompt))), default_channels: opt(arr(ref(() => decode.PlaceId))), enabled: opt(bool), land_channel: opt(nullable(ref(() => decode.PlaceId))), may_give: opt(arr(ref(() => decode.PlaceId))), pending_view: opt(ref(() => decode.OnboardingPendingView)), questions: opt(arr(ref(() => decode.OnboardingQuestion))), requirements: opt(ref(() => decode.OnboardingRequirements)), rules: opt(ref(() => decode.OnboardingRules)), waiting_room: opt(arr(ref(() => decode.PlaceId))), waiting_talk: opt(bool), welcome: opt(ref(() => decode.OnboardingWelcome)) }) as Schema<OnboardingConfig>),
+  OnboardingConfig: ref((): Schema<OnboardingConfig> => obj({ application: opt(arr(ref(() => decode.OnboardingPrompt))), default_channels: opt(arr(ref(() => decode.PlaceId))), enabled: opt(bool), land_channel: opt(nullable(ref(() => decode.PlaceId))), may_give: opt(arr(ref(() => decode.PlaceId))), member_role: opt(nullable(ref(() => decode.PlaceId))), pending_view: opt(ref(() => decode.OnboardingPendingView)), questions: opt(arr(ref(() => decode.OnboardingQuestion))), requirements: opt(ref(() => decode.OnboardingRequirements)), rules: opt(ref(() => decode.OnboardingRules)), waiting_room: opt(arr(ref(() => decode.PlaceId))), waiting_talk: opt(bool), welcome: opt(ref(() => decode.OnboardingWelcome)) }) as Schema<OnboardingConfig>),
   OnboardingPendingView: ref((): Schema<OnboardingPendingView> => choice('read_only', 'waiting_room') as Schema<OnboardingPendingView>),
   OnboardingPick: ref((): Schema<OnboardingPick> => choice('single', 'multiple') as Schema<OnboardingPick>),
   OnboardingPrompt: ref((): Schema<OnboardingPrompt> => obj({ id: opt(str()), max: opt(int()), required: opt(bool), text: opt(str()) }) as Schema<OnboardingPrompt>),
@@ -5311,11 +5365,11 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ServerAvailable: ref((): Schema<ServerAvailable> => obj({ available: bool }) as Schema<ServerAvailable>),
   ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
-  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
+  ServerDetail: ref((): Schema<ServerDetail> => obj({ banner_color: orNull(str()), categories: arr(ref(() => decode.Category)), channels: arr(ref(() => decode.Channel)), creator: orNull(str()), description: orNull(str()), display_name: str(), everyone_perms: mask, features: opt(arr(ref(() => decode.FeatureChoice))), gate: opt(ref(() => decode.MemberGate)), guest_chat: opt(bool), guest_voice: bool, has_password: bool, hide_members: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), join_mode: ref(() => decode.JoinMode), joins_paused: opt(ref(() => decode.JoinPause)), layout_version: int(), listed: bool, member_count: int(), members_visible: bool, my_perms: mask, my_profile: orNull(ref(() => decode.ServerProfile)), name: str(), name_color: orNull(str()), online_count: int(), profiles_mode: ref(() => decode.ProfilesMode), public_read: orNull(bool), read_only: arr(int()), role_limits: ref(() => decode.RoleLimits), roles: arr(ref(() => decode.Role)), roles_order_confirmed: bool, roles_version: int(), seal: ref(() => decode.SealView), separators: arr(ref(() => decode.Separator)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<ServerDetail>),
   ServerEntry: ref((): Schema<ServerEntry> => obj({ roles: opt(arr(int())), server: str() }) as Schema<ServerEntry>),
   ServerJoining: ref((): Schema<ServerJoining> => choice('everyone', 'invites', 'nobody') as Schema<ServerJoining>),
   ServerMatch: ref((): Schema<ServerMatch> => obj({ banner_color: orNull(str()), description: orNull(str()), display_name: str(), has_password: bool, icon_image: orNull(str()), icon_kind: ref(() => decode.IconKind), name: str() }) as Schema<ServerMatch>),
-  ServerOnboarding: ref((): Schema<ServerOnboarding> => obj({ config: ref(() => decode.OnboardingConfig), enabled: bool, owner: orNull(str()), rules_version: int(), status: orNull(str()), status_detail: orNull(str()), version: int() }) as Schema<ServerOnboarding>),
+  ServerOnboarding: ref((): Schema<ServerOnboarding> => obj({ config: ref(() => decode.OnboardingConfig), enabled: bool, me: opt(ref(() => decode.MyOnboarding)), owner: orNull(str()), rules_version: int(), status: orNull(str()), status_detail: orNull(str()), version: int() }) as Schema<ServerOnboarding>),
   ServerOptions: ref((): Schema<ServerOptions> => obj({ channels: opt(nullable(ref(() => decode.StartChannels))), join: opt(nullable(ref(() => decode.JoinMode))), listed: opt(nullable(bool)), notices: opt(nullable(bool)), public_read: opt(nullable(bool)), standing_link: opt(nullable(bool)), upload_expiry: opt(nullable(ref(() => decode.UploadExpiry))) }) as Schema<ServerOptions>),
   ServerPassword: ref((): Schema<ServerPassword> => obj({ channel_id: orNull(int()), created_at: int(), created_by: orNull(str()), expires_at: orNull(int()), guests_only: opt(bool), id: int(), kind: ref(() => decode.PasswordKind), label: orNull(str()), link: orNull(ref(() => decode.InviteLinkInfo)), max_uses: orNull(int()), status: ref(() => decode.PasswordStatus), stopped: orNull(ref(() => decode.LinkStop)), tail: orNull(str()), uses: int() }) as Schema<ServerPassword>),
   ServerPasswords: ref((): Schema<ServerPasswords> => obj({ closed: bool, next: orNull(int()), passwords: arr(ref(() => decode.ServerPassword)), permanent: bool, protected: bool }) as Schema<ServerPasswords>),
@@ -5463,6 +5517,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     scheduled_updated: obj({ scheduled: ref(() => decode.ScheduledMessage), type: choice('scheduled_updated'), username: str() }),
     scheduled_removed: obj({ id: int(), sent_message_id: orNull(int()), type: choice('scheduled_removed'), username: str() }),
     staff_view_opened: obj({ channel_id: int(), type: choice('staff_view_opened'), username: str() }),
+    member_gate: obj({ missing: arr(str()), server: str(), state: ref(() => decode.GateState), type: choice('member_gate'), username: str() }),
     seal_job_progress: obj({ job: ref(() => decode.SealJob), type: choice('seal_job_progress'), username: str() }),
     friend_request_added: obj({ request: ref(() => decode.FriendRequest), type: choice('friend_request_added'), username: str() }),
     friend_request_removed: obj({ other: str(), type: choice('friend_request_removed'), username: str() }),
@@ -5541,6 +5596,7 @@ export const ops = {
   admin_temp_password: op<{ username: string }, never, never, IssuedPassword, false>({ method: 'POST', path: '/admin/users/{username}/temp_password', ok: ref(() => decode.IssuedPassword), paged: false }),
   admin_unmute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   admin_user_servers: op<{ username: string }, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/users/{username}/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
+  agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: ref(() => decode.MyOnboarding), paged: false }),
   assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: ref(() => decode.Assertion), paged: false }),
   assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: ref(() => decode.OkResp), paged: false }),
   backchannel_logout: op<{ provider: string }, never, URLSearchParams, never, false>({ method: 'POST', path: '/auth/oidc/{provider}/backchannel_logout', ok: null, paged: false }),
@@ -5563,6 +5619,7 @@ export const ops = {
   channel_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/channels/{id}/messages', ok: arr(ref(() => decode.Message)), paged: false }),
   channel_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/channels/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
   channel_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/channels/{id}/threads', ok: arr(ref(() => decode.ThreadItem)), paged: true }),
+  check_onboarding: op<{ name: string }, never, never, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/check', ok: ref(() => decode.MyOnboarding), paged: false }),
   clear_category_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}/perms/{subject}', ok: ref(() => decode.OkResp), paged: false }),
   clear_channel_perm: op<{ id: number; subject: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}/perms/{subject}', ok: ref(() => decode.OkResp), paged: false }),
   client_consent: op<never, never, ConsentRequest, ConsentResult, false>({ method: 'POST', path: '/auth/oidc/client-consent', ok: ref(() => decode.ConsentResult), paged: false }),
@@ -5752,6 +5809,7 @@ export const ops = {
   push_out_events: op<{ id: number }, never, P2pOutEvents, P2pOutQueued, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/events', ok: ref(() => decode.P2pOutQueued), paged: false }),
   push_rules: op<never, never, never, RulesResponse, false>({ method: 'GET', path: '/me/push/rules', ok: ref(() => decode.RulesResponse), paged: false }),
   push_subscriptions: op<never, never, never, PushDevice[], false>({ method: 'GET', path: '/me/push/subscriptions', ok: arr(ref(() => decode.PushDevice)), paged: false }),
+  put_answers: op<{ name: string }, never, AnswersReq, MyOnboarding, false>({ method: 'PUT', path: '/servers/{name}/onboarding/answers', ok: ref(() => decode.MyOnboarding), paged: false }),
   put_backup: op<{ ik: string }, { version: number }, Blob, BackupEntry, false>({ method: 'PUT', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.BackupEntry), paged: false }),
   put_dm_seal: op<{ id: number }, never, SealReq, OkResp, false>({ method: 'PUT', path: '/dms/{id}/seal', ok: ref(() => decode.OkResp), paged: false }),
   put_identity: op<{ ik: string }, never, IdentityPut, IdentityRecord, false>({ method: 'PUT', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.IdentityRecord), paged: false }),

@@ -500,6 +500,20 @@ fn spawn_jobs(state: &AppState, held: &mut Held) {
             }
         }
     });
+    let joins = state.clone();
+    held.spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            interval.tick().await;
+            if holds(&joins, "onboarding-sweep", Duration::from_secs(55)).await {
+                match crate::api::onboarding::members::admit_due(&joins).await {
+                    Ok(0) => {}
+                    Ok(n) => info!("let in {n} members whose waiting time passed"),
+                    Err(e) => tracing::warn!("onboarding sweep failed: {e}"),
+                }
+            }
+        }
+    });
     let sessions = state.clone();
     held.spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));

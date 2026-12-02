@@ -333,6 +333,16 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
         WsEvent::RolesChanged { server } | WsEvent::OnboardingChanged { server, version: _ } => {
             forget_server(access, server)
         }
+        WsEvent::MemberGate {
+            server,
+            username,
+            state: _,
+            missing: _,
+        } => {
+            if Some(username.as_str()) == me {
+                forget_server(access, server);
+            }
+        }
         WsEvent::ChannelPermsChanged {
             server: _,
             channel_id,
@@ -844,6 +854,12 @@ pub(super) fn wants(
             channel_id: _,
         }
         | WsEvent::SealJobProgress { username, job: _ }
+        | WsEvent::MemberGate {
+            server: _,
+            username,
+            state: _,
+            missing: _,
+        }
         | WsEvent::FriendRequestAdded {
             username,
             request: _,

@@ -32488,6 +32488,377 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/onboarding/answers": {
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Answer a server's questions",
+        "description": "Replaces the caller's picks (and the application when given), gives the roles the new picks\ngive and takes back the roles onboarding gave for picks no longer made (never a role given\nanother way). A role that has since gained permissions beyond Mention everyone, and isn't\nmarked as one onboarding may give, is not given. Lets the caller in when nothing else is\nleft. Unknown questions or choices, or two picks for a one-choice question, come back in\n`reason.problems`. Members only. Answers 404 while the site has server onboarding off.\nGeneral rate-limit bucket.",
+        "operationId": "put_answers",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswersReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Where the caller stands now, with the roles given and taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problems with the answers, listed in `reason.problems`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/onboarding/check": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Check again whether you can join",
+        "description": "Recomputes what the caller still has to do in the server, for example after setting a backup\nphrase or once a waiting time has passed, and lets them in when nothing is left. A hold stays\nuntil a moderator lets them in. Members only. Answers 404 while the site has server\nonboarding off. General rate-limit bucket.",
+        "operationId": "check_onboarding",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the caller stands now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/onboarding/rules": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Agree to a server's rules",
+        "description": "Records that the caller agreed to the server's rules at `version`, the current version, and\nlets them in when nothing else is left (or ends their rules lock). Answers `409 The rules\nchanged` for any other version; read the onboarding again. Members only. Answers 404 while the\nsite has server onboarding off. General rate-limit bucket.",
+        "operationId": "agree_rules",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreeReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Where the caller stands now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`The rules changed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/outgoing_webhooks": {
       "get": {
         "tags": [
@@ -42445,6 +42816,21 @@
         ],
         "description": "Request body of `POST /api/v1/admin/servers`."
       },
+      "AgreeReq": {
+        "type": "object",
+        "description": "Body of `POST /servers/{name}/onboarding/rules`.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of the rules the member read.",
+            "minimum": 0
+          }
+        }
+      },
       "AllowedMentions": {
         "type": "object",
         "description": "Which mentions in a webhook message may ping. Omitted: `@username` mentions and the replied\nauthor ping; `@everyone`, `@here` and roles never do.",
@@ -42584,6 +42970,41 @@
           },
           "value": {
             "description": "A string for text fields and a single choice, a list of option ids for a multiple\nchoice, `true` or `false` for a checkbox, `{\"username\": ...}`, `{\"server\": ...}` or\n`{\"message_id\": ...}` for a reference."
+          }
+        }
+      },
+      "AnswersReq": {
+        "type": "object",
+        "description": "Body of `PUT /servers/{name}/onboarding/answers`.",
+        "required": [
+          "answers"
+        ],
+        "properties": {
+          "answers": {
+            "type": "object",
+            "description": "The ids of the picked choices, by question id. Replaces the earlier picks.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "application": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The answers to the application, by prompt id; left as they were when absent.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -47334,6 +47755,16 @@
           }
         }
       },
+      "GateState": {
+        "type": "string",
+        "description": "Where a member stands: `in`, `pending` (not let in yet), `held` (a moderator has to let them\nin) or `rules` (they have to agree to the updated rules).",
+        "enum": [
+          "in",
+          "pending",
+          "held",
+          "rules"
+        ]
+      },
       "Gif": {
         "type": "object",
         "description": "One GIF of a search.",
@@ -48646,6 +49077,47 @@
           "closed"
         ]
       },
+      "JoinOnboarding": {
+        "type": "object",
+        "description": "What a joiner sends for a server with onboarding when they join.",
+        "properties": {
+          "answers": {
+            "type": "object",
+            "description": "The ids of the picked choices, by question id.",
+            "default": {},
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "application": {
+            "type": "object",
+            "description": "The answers to the application, by prompt id.",
+            "default": {},
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "rules_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The version of the rules the joiner agreed to; an older one counts as not agreed.",
+            "default": null,
+            "minimum": 0
+          }
+        }
+      },
       "JoinPause": {
         "type": "object",
         "description": "A pause of a server's invites.",
@@ -48667,6 +49139,17 @@
         "type": "object",
         "description": "Optional request body for joining a server.",
         "properties": {
+          "onboarding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JoinOnboarding",
+                "description": "For a server with onboarding: the rules version agreed to and the answers given before\njoining. Without it the joiner starts with those steps left."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "password": {
             "type": [
               "string",
@@ -49961,6 +50444,27 @@
           }
         }
       },
+      "MemberGate": {
+        "type": "object",
+        "description": "A member who isn't let in yet: where they stand and what is left.",
+        "required": [
+          "state",
+          "missing"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What is left, in the order it is shown: objects with a `kind` (`held` with `hold`, `by`\nand `at`; `account_age` and `member_time` with `ready_at`; `backup_phrase`; `sso`; `pow`\nwith `work`; `rules` with `version`; `questions` and `application` with `ids`;\n`approval`)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/GateState",
+            "description": "Where the member stands."
+          }
+        }
+      },
       "MemberHit": {
         "allOf": [
           {
@@ -50639,6 +51143,77 @@
           }
         }
       },
+      "MyOnboarding": {
+        "type": "object",
+        "description": "The caller's own onboarding in a server.",
+        "required": [
+          "state",
+          "missing",
+          "answers",
+          "application"
+        ],
+        "properties": {
+          "answers": {
+            "type": "object",
+            "description": "Their picks, by question id.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "application": {
+            "type": "object",
+            "description": "Their application, by prompt id.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What is left, in the order it is shown (see `MemberGate.missing`); empty once they are in."
+          },
+          "roles_added": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Roles their answers gave in this call."
+          },
+          "roles_removed": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Roles onboarding took back in this call because the answers no longer give them."
+          },
+          "rules_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The version of the rules they agreed to.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/GateState",
+            "description": "Where the caller stands."
+          }
+        }
+      },
       "NewAccountReq": {
         "type": "object",
         "description": "Request body of `POST /api/v1/admin/users`.",
@@ -51130,6 +51705,18 @@
             },
             "description": "Roles a choice may give although they carry permissions beyond Mention everyone.",
             "default": []
+          },
+          "member_role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceId",
+                "description": "On a P2P server, the role that lets a member in: members without it wait. A hosted\nserver keeps waiting members by their gate and names none."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "pending_view": {
             "$ref": "#/components/schemas/OnboardingPendingView",
@@ -57282,6 +57869,10 @@
             },
             "description": "The server's explicit feature choices (see `ServerSummaryLite`)."
           },
+          "gate": {
+            "$ref": "#/components/schemas/MemberGate",
+            "description": "For a member who isn't let in yet: where they stand and what is left. Absent once they\nare in."
+          },
           "guest_chat": {
             "type": "boolean",
             "description": "Server opt-in for guest text messages."
@@ -57530,6 +58121,10 @@
           "enabled": {
             "type": "boolean",
             "description": "Whether onboarding is on."
+          },
+          "me": {
+            "$ref": "#/components/schemas/MyOnboarding",
+            "description": "For a member: where they stand, what is left, and what they agreed to and answered."
           },
           "owner": {
             "type": [
@@ -63385,6 +63980,40 @@
                 "type": "string",
                 "enum": [
                   "staff_view_opened"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Where `username` stands in `server` with its onboarding changed (`state`: `in`,\n`pending`, `held` or `rules`) and the kinds of what is left; to their own connections only.",
+            "required": [
+              "server",
+              "username",
+              "state",
+              "missing",
+              "type"
+            ],
+            "properties": {
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "server": {
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/components/schemas/GateState"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "member_gate"
                 ]
               },
               "username": {
