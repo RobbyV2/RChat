@@ -36,9 +36,9 @@ describe('wasm builds', () => {
     }
   })
 
-  test('both WebAssembly packages ship the project license', () => {
+  test('every WebAssembly package ships the project license', () => {
     const license = read('LICENSE')
-    for (const crate of ['wasm', 'picture-wasm'])
+    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm'])
       expect(read(`crates/${crate}/LICENSE`)).toBe(license)
   })
 

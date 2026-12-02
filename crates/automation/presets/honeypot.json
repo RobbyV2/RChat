@@ -3,7 +3,7 @@
   "name": "Honeypot channel",
   "summary": "Ban anyone who posts in a trap channel",
   "offer_locked": true,
-  "needs": ["Manage messages", "Kick"],
+  "needs": ["Manage messages", "Ban"],
   "automations": [
     {
       "name": "Honeypot",

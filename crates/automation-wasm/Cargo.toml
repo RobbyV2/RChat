@@ -1,0 +1,21 @@
+[package]
+name = "rchat-automation-wasm"
+version = "0.3.0"
+edition.workspace = true
+license = "MIT"
+repository = "https://github.com/RobbyV2/RChat"
+description = "The onboarding and automation rules as their own wasm module, loaded when a device first needs them"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+rchat-automation = { path = "../automation", default-features = false }
+rchat-perms = { path = "../perms" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

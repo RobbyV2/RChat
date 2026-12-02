@@ -230,6 +230,7 @@ pub fn time_set(set: &GuardSet, reference: &Reference, budget: f64) -> Timed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Id;
     use crate::validate::{Caps, GuardSet, Source};
 
     fn many(v: f64) -> Vec<f64> {
@@ -292,7 +293,7 @@ mod tests {
 
     fn source(keywords: &[&str], patterns: &[&str]) -> Source {
         Source {
-            automation: 1,
+            automation: Id::Num(1),
             condition: 0,
             keywords: keywords.iter().map(|s| s.to_string()).collect(),
             allow: vec![],

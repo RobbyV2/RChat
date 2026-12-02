@@ -10,11 +10,17 @@ import {
   parseAuto,
   parseOnb,
   parsePress,
-  resolveDocs,
+  resolveDocs as resolveUnder,
   topoOrder,
 } from '../p2p/automation_docs'
 import { LIMITS } from '../p2p/content'
 import { importsOf } from './import_graph'
+import { loadAutomation } from './helpers/automation'
+
+await loadAutomation()
+
+const resolveDocs = (events: DocEvent[], manages: (author: string) => boolean) =>
+  resolveUnder(events, manages, 5)
 
 const vectors = (name: string) =>
   JSON.parse(
@@ -299,9 +305,9 @@ describe('doc resolution', () => {
     const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`)
     const kept = (conditions: unknown[]) =>
       resolveDocs([ev('e1', [], 'dave', guard(conditions))], staff('dave')).autos.length === 1
-    expect(kept([{ type: 'keywords', list: words(250), allow: words(250) }])).toBe(true)
+    expect(kept([{ type: 'keywords', list: words(250), allow: words(100) }])).toBe(true)
     expect(kept([{ type: 'keywords', list: words(251) }])).toBe(false)
-    expect(kept([{ type: 'keywords', list: [], allow: words(251) }])).toBe(false)
+    expect(kept([{ type: 'keywords', list: ['w'], allow: words(101) }])).toBe(false)
     expect(kept([{ type: 'regex', patterns: words(5) }])).toBe(true)
     expect(kept([{ type: 'regex', patterns: words(6) }])).toBe(false)
     expect(
@@ -342,7 +348,7 @@ describe('doc resolution', () => {
         conditions: [
           { type: 'not', of: { type: 'is_staff' } },
           { type: 'keywords', list: ['x'], allow: [], profanity_preset: true },
-          { type: 'any', of: [{ type: 'keywords', list: [], profanity_preset: true }] },
+          { type: 'any', of: [{ type: 'keywords', list: ['y'], profanity_preset: true }] },
         ],
         actions: [{ aid: 'a1', type: 'kick' }],
       },
@@ -350,9 +356,18 @@ describe('doc resolution', () => {
     const [got] = resolveDocs([ev('e1', [], 'dave', doc)], staff('dave')).autos
     expect(got.doc.body.conditions).toEqual([
       { type: 'not', of: { type: 'is_staff' } },
-      { type: 'keywords', list: ['x'], allow: [] },
-      { type: 'any', of: [{ type: 'keywords', list: [] }] },
+      { type: 'keywords', list: ['x'], allow: [], profanity_preset: false },
+      { type: 'any', of: [{ type: 'keywords', list: ['y'], allow: [], profanity_preset: false }] },
     ])
+    const preset = auto('p', {
+      body: {
+        name: 'Preset',
+        trigger: { type: 'message_sent', guard: true },
+        conditions: [{ type: 'keywords', list: [], profanity_preset: true }],
+        actions: [{ aid: 'a1', type: 'kick' }],
+      },
+    })
+    expect(resolveDocs([ev('e2', [], 'dave', preset)], staff('dave')).autos).toEqual([])
     expect(JSON.stringify(doc)).toContain('profanity_preset')
   })
 })
@@ -428,10 +443,15 @@ describe('size and layering', () => {
     expect(docFits(loop)).toBe(false)
   })
 
-  test('the module is pure: it loads only the canonical codec, the schema and byte helpers', () => {
+  test('the module loads only the shared rules, the canonical codec, the schema and byte helpers', () => {
     expect([...importsOf('apps/web/app/lib/p2p/automation_docs.ts')].sort()).toEqual([
+      'apps/web/app/lib/automation.ts',
+      'apps/web/app/lib/basePath.ts',
       'apps/web/app/lib/bytes.ts',
+      'apps/web/app/lib/capabilities.ts',
       'apps/web/app/lib/p2p/canonical.ts',
+      'apps/web/app/lib/perms.ts',
+      'apps/web/app/lib/perms_load.ts',
       'apps/web/app/lib/schema.ts',
     ])
   })

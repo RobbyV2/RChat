@@ -1,6 +1,6 @@
 //! The pure rules of server onboarding and automations. Nothing here touches a database, a
-//! clock or the network: ids are `i64` and strings, limits come in as `validate::Caps`, and
-//! permissions are bit sets whose values are the server's.
+//! clock or the network: ids are numbers on a hosted server and text in a P2P one, limits come
+//! in as `validate::Caps`, and permissions are the masks of `rchat-perms`.
 
 pub mod access;
 pub mod budget;
@@ -18,6 +18,7 @@ pub mod onboarding;
 pub mod panel;
 pub mod presets;
 pub mod regex;
+pub mod runner;
 pub mod safety;
 pub mod schedule;
 pub mod template;

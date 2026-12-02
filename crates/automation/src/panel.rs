@@ -1,6 +1,7 @@
 //! The role panel reducer, the self-service check per press, and P2P press handling.
 
 use crate::grants::{self, self_service};
+use rchat_perms::Mask;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -28,17 +29,28 @@ pub enum Refusal {
 }
 
 /// What a press does to the presser's roles. `record` marks a binding panel's first pick.
-#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub struct Change {
-    pub add: Vec<i64>,
-    pub remove: Vec<i64>,
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Change<R = i64> {
+    pub add: Vec<R>,
+    pub remove: Vec<R>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<Refusal>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record: bool,
 }
 
-fn change(add: Vec<i64>, remove: Vec<i64>) -> Change {
+impl<R> Default for Change<R> {
+    fn default() -> Change<R> {
+        Change {
+            add: vec![],
+            remove: vec![],
+            refused: None,
+            record: false,
+        }
+    }
+}
+
+fn change<R>(add: Vec<R>, remove: Vec<R>) -> Change<R> {
     Change {
         add,
         remove,
@@ -46,7 +58,7 @@ fn change(add: Vec<i64>, remove: Vec<i64>) -> Change {
     }
 }
 
-fn refuse(why: Refusal) -> Change {
+fn refuse<R>(why: Refusal) -> Change<R> {
     Change {
         refused: Some(why),
         ..Change::default()
@@ -55,12 +67,18 @@ fn refuse(why: Refusal) -> Change {
 
 /// A button press. `held` is every role the member holds, `panel` the panel's roles, `picked`
 /// whether a binding panel already recorded a pick for them.
-pub fn press(mode: &Mode, held: &[i64], panel: &[i64], role: i64, picked: bool) -> Change {
+pub fn press<R: Clone + PartialEq>(
+    mode: &Mode,
+    held: &[R],
+    panel: &[R],
+    role: R,
+    picked: bool,
+) -> Change<R> {
     if !panel.contains(&role) {
         return refuse(Refusal::NotInPanel);
     }
     let has = held.contains(&role);
-    let mine = || -> Vec<i64> { held.iter().copied().filter(|r| panel.contains(r)).collect() };
+    let mine = || -> Vec<R> { held.iter().filter(|r| panel.contains(r)).cloned().collect() };
     match (*mode, has) {
         (Mode::Toggle | Mode::Reversed | Mode::Unique | Mode::Drop, true) => {
             change(vec![], vec![role])
@@ -87,21 +105,27 @@ pub fn press(mode: &Mode, held: &[i64], panel: &[i64], role: i64, picked: bool) 
 }
 
 /// A select menu, which submits the full set of picked panel roles.
-pub fn select(mode: &Mode, held: &[i64], panel: &[i64], values: &[i64], picked: bool) -> Change {
-    let mut want: Vec<i64> = Vec::new();
+pub fn select<R: Clone + PartialEq>(
+    mode: &Mode,
+    held: &[R],
+    panel: &[R],
+    values: &[R],
+    picked: bool,
+) -> Change<R> {
+    let mut want: Vec<R> = Vec::new();
     for v in values {
         if !want.contains(v) {
-            want.push(*v);
+            want.push(v.clone());
         }
     }
     if want.iter().any(|v| !panel.contains(v)) {
         return refuse(Refusal::NotInPanel);
     }
-    let add: Vec<i64> = want.iter().copied().filter(|v| !held.contains(v)).collect();
-    let drop: Vec<i64> = held
+    let add: Vec<R> = want.iter().filter(|v| !held.contains(v)).cloned().collect();
+    let drop: Vec<R> = held
         .iter()
-        .copied()
         .filter(|r| panel.contains(r) && !want.contains(r))
+        .cloned()
         .collect();
     match *mode {
         Mode::Toggle | Mode::Reversed => change(add, drop),
@@ -125,19 +149,19 @@ pub fn select(mode: &Mode, held: &[i64], panel: &[i64], values: &[i64], picked: 
 
 /// The self-service rule at press time: every role a change would add must pass with its
 /// current bits. Removing a role is always allowed.
-pub fn checked(
-    c: Change,
-    bits: impl Fn(i64) -> u32,
-    may_give: impl Fn(i64) -> bool,
-    owner_bits: u32,
-) -> Change {
+pub fn checked<R>(
+    c: Change<R>,
+    bits: impl Fn(&R) -> Mask,
+    may_give: impl Fn(&R) -> bool,
+    owner_bits: Mask,
+) -> Change<R> {
     if c.refused.is_some() {
         return c;
     }
     match c
         .add
         .iter()
-        .find_map(|&r| self_service(bits(r), may_give(r), owner_bits))
+        .find_map(|r| self_service(bits(r), may_give(r), owner_bits))
     {
         Some(why) => refuse(Refusal::Grant(why)),
         None => c,
@@ -145,36 +169,42 @@ pub fn checked(
 }
 
 /// Whether a button shows as pressed for the viewer. Reversed panels show the opted-out state.
-pub fn shown_pressed(mode: &Mode, held: &[i64], role: i64) -> bool {
-    held.contains(&role) != matches!(mode, Mode::Reversed)
+pub fn shown_pressed<R: PartialEq>(mode: &Mode, held: &[R], role: &R) -> bool {
+    held.contains(role) != matches!(mode, Mode::Reversed)
 }
 
 /// The desired state a P2P press carries: on or off for a button, the full set for a menu.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Want {
+pub enum Want<R = i64> {
     On,
     Off,
     #[serde(untagged)]
-    Set(Vec<i64>),
+    Set(Vec<R>),
 }
 
 /// The change that brings `held` to `want`, within what the panel's buttons and menus can do in
 /// its mode: a unique panel holds one role, a limited one at most `n`, verify only gives, drop
 /// only takes, and a binding pick is never changed (a member holding a panel role has picked).
 /// Applying the same want twice changes nothing the second time.
-pub fn apply_want(mode: &Mode, want: &Want, held: &[i64], panel: &[i64], role: i64) -> Change {
-    let mine: Vec<i64> = held.iter().copied().filter(|r| panel.contains(r)).collect();
+pub fn apply_want<R: Clone + PartialEq>(
+    mode: &Mode,
+    want: &Want<R>,
+    held: &[R],
+    panel: &[R],
+    role: R,
+) -> Change<R> {
+    let mine: Vec<R> = held.iter().filter(|r| panel.contains(r)).cloned().collect();
     let on = match want {
         Want::Set(set) => {
-            let mut want: Vec<i64> = Vec::new();
-            for r in set.iter().copied().filter(|r| panel.contains(r)) {
-                if !want.contains(&r) {
-                    want.push(r);
+            let mut want: Vec<R> = Vec::new();
+            for r in set.iter().filter(|r| panel.contains(r)) {
+                if !want.contains(r) {
+                    want.push(r.clone());
                 }
             }
-            let add: Vec<i64> = want.iter().copied().filter(|r| !held.contains(r)).collect();
-            let remove: Vec<i64> = mine.iter().copied().filter(|r| !want.contains(r)).collect();
+            let add: Vec<R> = want.iter().filter(|r| !held.contains(r)).cloned().collect();
+            let remove: Vec<R> = mine.iter().filter(|r| !want.contains(r)).cloned().collect();
             return match *mode {
                 Mode::Unique if want.len() > 1 => refuse(Refusal::TooMany),
                 Mode::Limit { n } if want.len() > n as usize => refuse(Refusal::Limit),
@@ -260,27 +290,33 @@ pub fn topo_order(events: &[Event]) -> Vec<String> {
 /// One identity's press on one panel role. `at` is when this runner received it, in
 /// milliseconds, and counts only for the stability rule.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Press {
+pub struct Press<R = i64> {
     pub id: String,
     pub deps: Vec<String>,
-    pub want: Want,
+    pub want: Want<R>,
     #[serde(default)]
     pub at: i64,
 }
 
-fn press_order(presses: &[Press]) -> Vec<String> {
+fn press_order<R>(presses: &[Press<R>]) -> Vec<String> {
     order(presses.iter().map(|p| (p.id.as_str(), p.deps.as_slice())))
 }
 
 /// The identity's latest press in causal order, never by a device's sequence number.
-pub fn latest_press(presses: &[Press]) -> Option<&Press> {
+pub fn latest_press<R>(presses: &[Press<R>]) -> Option<&Press<R>> {
     let last = press_order(presses).pop()?;
     presses.iter().find(|p| p.id == last)
 }
 
 /// What a runner does for one identity and one panel role: bring the role to the latest want,
 /// within the panel's mode.
-pub fn reconcile(mode: &Mode, presses: &[Press], held: &[i64], panel: &[i64], role: i64) -> Change {
+pub fn reconcile<R: Clone + PartialEq>(
+    mode: &Mode,
+    presses: &[Press<R>],
+    held: &[R],
+    panel: &[R],
+    role: R,
+) -> Change<R> {
     match latest_press(presses) {
         Some(p) => apply_want(mode, &p.want, held, panel, role),
         None => Change::default(),
@@ -289,7 +325,7 @@ pub fn reconcile(mode: &Mode, presses: &[Press], held: &[i64], panel: &[i64], ro
 
 /// Whether a role op caused by press `cause` makes this runner reconcile: only when it knows
 /// that press and a later one.
-pub fn counters(presses: &[Press], cause: &str) -> bool {
+pub fn counters<R>(presses: &[Press<R>], cause: &str) -> bool {
     let order = press_order(presses);
     order
         .iter()
@@ -300,7 +336,7 @@ pub fn counters(presses: &[Press], cause: &str) -> bool {
 pub const STABLE_MS: i64 = 3_000;
 
 /// Whether the latest want has been the latest for 3 seconds.
-pub fn stable(presses: &[Press], now: i64) -> bool {
+pub fn stable<R>(presses: &[Press<R>], now: i64) -> bool {
     latest_press(presses).is_some_and(|p| now - p.at >= STABLE_MS)
 }
 
@@ -383,9 +419,9 @@ mod tests {
     fn reversed_acts_like_toggle_and_shows_the_opted_out_state() {
         assert_eq!(p(Mode::Reversed, &[1], 1, false), change(&[], &[1]));
         assert_eq!(p(Mode::Reversed, &[], 1, false), change(&[1], &[]));
-        assert!(!shown_pressed(&Mode::Reversed, &[1], 1));
-        assert!(shown_pressed(&Mode::Reversed, &[], 1));
-        assert!(shown_pressed(&Mode::Toggle, &[1], 1));
+        assert!(!shown_pressed(&Mode::Reversed, &[1], &1));
+        assert!(shown_pressed(&Mode::Reversed, &[], &1i64));
+        assert!(shown_pressed(&Mode::Toggle, &[1], &1));
     }
 
     #[test]
@@ -525,7 +561,7 @@ mod tests {
 
     #[test]
     fn a_role_that_gained_kick_is_refused_when_added_and_can_be_removed() {
-        let bits = |r: i64| if r == 2 { KICK } else { 0 };
+        let bits = |r: &i64| if *r == 2 { KICK } else { 0 };
         assert_eq!(
             checked(p(Mode::Toggle, &[], 2, false), bits, |_| false, 4095),
             refused(Refusal::Grant(Grant::GivesPermissions))
@@ -535,11 +571,11 @@ mod tests {
             change(&[], &[2])
         );
         assert_eq!(
-            checked(p(Mode::Toggle, &[], 2, false), bits, |r| r == 2, 4095),
+            checked(p(Mode::Toggle, &[], 2, false), bits, |r| *r == 2, 4095),
             change(&[2], &[])
         );
         assert_eq!(
-            checked(p(Mode::Toggle, &[], 2, false), bits, |r| r == 2, 0),
+            checked(p(Mode::Toggle, &[], 2, false), bits, |r| *r == 2, 0),
             refused(Refusal::Grant(Grant::OwnerCantGrant))
         );
         assert_eq!(
@@ -762,7 +798,7 @@ mod tests {
                 change(&[], &[1])
             );
         }
-        assert_eq!(latest_press(&[]), None);
+        assert_eq!(latest_press::<i64>(&[]), None);
         assert_eq!(
             reconcile(&Mode::Toggle, &[], &[1], &PANEL, 1),
             change(&[], &[])
@@ -784,7 +820,7 @@ mod tests {
         let p = [pr("x", &[], Want::On, 1_000)];
         assert!(!stable(&p, 3_999));
         assert!(stable(&p, 4_000));
-        assert!(!stable(&[], 4_000));
+        assert!(!stable::<i64>(&[], 4_000));
     }
 
     #[test]

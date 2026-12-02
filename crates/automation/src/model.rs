@@ -5,7 +5,50 @@ pub use crate::validate::validate;
 use crate::access::Fired;
 use crate::panel::Mode;
 use crate::schedule::Schedule;
+use rchat_perms::Mask;
 use serde::{Deserialize, Serialize};
+
+/// The id of a channel, a category, a role, a message or a webhook: a number on a hosted server,
+/// text in a P2P one.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Id {
+    Num(i64),
+    Str(String),
+}
+
+impl Default for Id {
+    fn default() -> Id {
+        Id::Num(0)
+    }
+}
+
+impl From<i64> for Id {
+    fn from(id: i64) -> Id {
+        Id::Num(id)
+    }
+}
+
+impl From<&str> for Id {
+    fn from(id: &str) -> Id {
+        Id::Str(id.to_string())
+    }
+}
+
+impl PartialEq<i64> for Id {
+    fn eq(&self, other: &i64) -> bool {
+        matches!(self, Id::Num(n) if n == other)
+    }
+}
+
+impl std::fmt::Display for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Id::Num(n) => n.fmt(f),
+            Id::Str(s) => s.fmt(f),
+        }
+    }
+}
 
 fn utc() -> String {
     "UTC".to_string()
@@ -34,7 +77,37 @@ fn enabled() -> bool {
     true
 }
 
+fn without_preset(c: Condition) -> Condition {
+    match c {
+        Condition::Keywords {
+            list,
+            allow,
+            profanity_preset: _,
+        } => Condition::Keywords {
+            list,
+            allow,
+            profanity_preset: false,
+        },
+        Condition::Any { of } => Condition::Any {
+            of: of.into_iter().map(without_preset).collect(),
+        },
+        Condition::Not { of } => Condition::Not {
+            of: Box::new(without_preset(*of)),
+        },
+        other => other,
+    }
+}
+
 impl Automation {
+    /// The automation as a P2P server reads it: the instance's profanity preset never runs on
+    /// P2P content, so a doc that names it is read without it.
+    pub fn without_preset(self) -> Automation {
+        Automation {
+            conditions: self.conditions.into_iter().map(without_preset).collect(),
+            ..self
+        }
+    }
+
     /// Whether the member picks the role this action gives them or takes off them, the `picked`
     /// of `access::may_run`: with no condition deciding the run, the role comes from their own
     /// `choice` argument of the command, or it is a fixed role that a press or a reaction on the
@@ -63,11 +136,11 @@ pub struct Options {
 }
 
 /// A channel or a category. A category covers its channels, including ones added later.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ref {
-    Channel(i64),
-    Category(i64),
+    Channel(Id),
+    Category(Id),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -88,10 +161,10 @@ impl Scope {
     }
 
     /// Whether a channel, with the category it is in, is in scope.
-    pub fn covers(&self, channel: i64, category: Option<i64>) -> bool {
+    pub fn covers(&self, channel: &Id, category: Option<&Id>) -> bool {
         let named = self.refs().iter().any(|r| match r {
-            Ref::Channel(id) => *id == channel,
-            Ref::Category(id) => Some(*id) == category,
+            Ref::Channel(id) => id == channel,
+            Ref::Category(id) => Some(id) == category,
         });
         match self {
             Scope::All => true,
@@ -123,7 +196,7 @@ pub enum Trigger {
     },
     ReactionAdded {
         #[serde(default)]
-        message: Option<i64>,
+        message: Option<Id>,
         #[serde(default)]
         emojis: Vec<String>,
         #[serde(default)]
@@ -131,7 +204,7 @@ pub enum Trigger {
     },
     ReactionRemoved {
         #[serde(default)]
-        message: Option<i64>,
+        message: Option<Id>,
         #[serde(default)]
         emojis: Vec<String>,
         #[serde(default)]
@@ -152,11 +225,11 @@ pub enum Trigger {
     ProfileUpdated,
     RoleAdded {
         #[serde(default)]
-        roles: Vec<i64>,
+        roles: Vec<Id>,
     },
     RoleRemoved {
         #[serde(default)]
-        roles: Vec<i64>,
+        roles: Vec<Id>,
     },
     /// A member joins a voice channel. A guest in voice is no member and fires nothing.
     VoiceJoined {
@@ -412,7 +485,7 @@ pub enum ArgKind {
 pub struct ArgOption {
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub role: Option<i64>,
+    pub role: Option<Id>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -454,13 +527,13 @@ pub enum Condition {
         scope: Scope,
     },
     HasRole {
-        roles: Vec<i64>,
+        roles: Vec<Id>,
     },
     LacksRole {
-        roles: Vec<i64>,
+        roles: Vec<Id>,
     },
     HasPerm {
-        perm: u32,
+        perm: Mask,
     },
     IsStaff,
     AccountAge {
@@ -654,23 +727,29 @@ pub enum Target {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum RoleRef {
-    Id(i64),
+    Id(Id),
     Arg { arg: String },
 }
 
 impl From<i64> for RoleRef {
     fn from(id: i64) -> RoleRef {
+        RoleRef::Id(Id::Num(id))
+    }
+}
+
+impl From<Id> for RoleRef {
+    fn from(id: Id) -> RoleRef {
         RoleRef::Id(id)
     }
 }
 
 /// Where a post goes: the event's channel or a named one.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     #[default]
     Here,
-    Channel(i64),
+    Channel(Id),
 }
 
 /// The webhook `RichEmbed` shape. The text fields are templates; `url` is a web address as
@@ -714,7 +793,7 @@ pub enum ButtonStyle {
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Press {
     Role {
-        role: i64,
+        role: Id,
     },
     Run,
     /// Opens a web address, as typed: `url` is never rendered, and a `{name}` placeholder in it
@@ -723,7 +802,7 @@ pub enum Press {
         url: String,
     },
     Jump {
-        channel: i64,
+        channel: Id,
     },
 }
 
@@ -736,7 +815,7 @@ pub struct SelectOption {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub role: Option<i64>,
+    pub role: Option<Id>,
 }
 
 /// One interactive part of an automation message. `cid` names it in a press.
@@ -874,12 +953,12 @@ pub enum ActionKind {
     },
     Pin,
     Log {
-        channel: i64,
+        channel: Id,
         #[serde(default)]
         content: LogContent,
     },
     Alert {
-        channel: i64,
+        channel: Id,
         #[serde(default)]
         text: String,
     },
@@ -907,15 +986,15 @@ pub enum ActionKind {
         minutes: u32,
     },
     RenameChannel {
-        channel: i64,
+        channel: Id,
         text: String,
     },
     DeleteOlder {
-        channel: i64,
+        channel: Id,
         age_seconds: u32,
     },
     WebhookOut {
-        hook: i64,
+        hook: Id,
     },
     Report {
         #[serde(default)]
@@ -924,7 +1003,7 @@ pub enum ActionKind {
         note: String,
     },
     PostPanel {
-        channel: i64,
+        channel: Id,
         #[serde(default)]
         text: String,
     },
@@ -1049,7 +1128,7 @@ pub enum PanelStyle {
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct PanelRole {
-    pub role: i64,
+    pub role: Id,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,
@@ -1069,9 +1148,9 @@ pub enum Kit {
         style: PanelStyle,
     },
     Tickets {
-        category: i64,
+        category: Id,
         #[serde(default)]
-        staff_roles: Vec<i64>,
+        staff_roles: Vec<Id>,
         name: String,
         max_open_per_member: u32,
         #[serde(default)]
@@ -1081,19 +1160,19 @@ pub enum Kit {
     Starboard {
         emoji: String,
         threshold: u32,
-        channel: i64,
+        channel: Id,
         #[serde(default)]
         self_star: bool,
     },
     Sticky {
-        channel: i64,
+        channel: Id,
         text: String,
         every: u32,
         min_seconds: u32,
     },
     Rooms {
-        hub_channel: i64,
-        category: i64,
+        hub_channel: Id,
+        category: Id,
         name: String,
         #[serde(default)]
         limit: u32,
@@ -1106,6 +1185,6 @@ pub enum Kit {
         ends_at: i64,
         #[serde(default)]
         requirements: Vec<Condition>,
-        channel: i64,
+        channel: Id,
     },
 }

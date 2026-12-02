@@ -1,3 +1,4 @@
+import { type CausalEvent, topoOrder, validateP2p } from '../automation'
 import { isRecord } from '../bytes'
 import { bytesOf, canonical, utf8 } from './canonical'
 
@@ -20,69 +21,11 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/
 const CID_MAX = 32
 const WANT_MAX = 25
 
-export interface Ev {
-  id: string
-  deps: string[]
-}
+export type Ev = CausalEvent
 
 const smaller = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
-// A deterministic topological order of the events held: Kahn's algorithm, taking the smallest id
-// among the ready events at each step. Dependencies on events not held are ignored.
-export const topoOrder = (events: Ev[]): string[] => {
-  const held = new Map<string, Ev>()
-  for (const e of events) if (!held.has(e.id)) held.set(e.id, e)
-  const waits = new Map<string, number>()
-  const after = new Map<string, string[]>()
-  for (const e of held.values()) {
-    const deps = [...new Set(e.deps)].filter(d => d !== e.id && held.has(d))
-    waits.set(e.id, deps.length)
-    for (const d of deps) {
-      const list = after.get(d)
-      if (list) list.push(e.id)
-      else after.set(d, [e.id])
-    }
-  }
-  // A binary heap of the ready ids.
-  const ready: string[] = []
-  const push = (id: string) => {
-    let i = ready.push(id) - 1
-    while (i > 0) {
-      const up = (i - 1) >> 1
-      if (ready[up] <= ready[i]) break
-      ;[ready[up], ready[i]] = [ready[i], ready[up]]
-      i = up
-    }
-  }
-  const pop = () => {
-    const top = ready[0]
-    const last = ready.pop() as string
-    if (!ready.length) return top
-    ready[0] = last
-    for (let i = 0; ;) {
-      const l = 2 * i + 1
-      const r = l + 1
-      let least = i
-      if (l < ready.length && ready[l] < ready[least]) least = l
-      if (r < ready.length && ready[r] < ready[least]) least = r
-      if (least === i) return top
-      ;[ready[least], ready[i]] = [ready[i], ready[least]]
-      i = least
-    }
-  }
-  for (const [id, n] of waits) if (n === 0) push(id)
-  const out: string[] = []
-  while (ready.length) {
-    const id = pop()
-    out.push(id)
-    for (const next of after.get(id) ?? []) {
-      const n = (waits.get(next) ?? 0) - 1
-      waits.set(next, n)
-      if (n === 0) push(next)
-    }
-  }
-  return out
-}
+export { topoOrder }
 
 export type OnbPart = 'requirements' | 'rules' | 'questions' | 'welcome'
 const PARTS: readonly OnbPart[] = ['requirements', 'rules', 'questions', 'welcome']
@@ -160,27 +103,7 @@ export const docFits = (c: unknown) => {
   }
 }
 
-// Every condition of a body, the nested ones too.
-const conditionsOf = (x: unknown): Record<string, unknown>[] => {
-  if (Array.isArray(x)) return x.flatMap(conditionsOf)
-  if (!isRecord(x)) return []
-  return [x, ...conditionsOf(x.of)]
-}
-
 const listed = (x: unknown, max: number) => x === undefined || (Array.isArray(x) && x.length <= max)
-
-const autoWithin = (body: Record<string, unknown>) => {
-  const all = conditionsOf(body.conditions)
-  const keywords = all.filter(c => c.type === 'keywords')
-  const names = all.filter(c => c.type === 'name')
-  const regexes = all.filter(c => c.type === 'regex')
-  return (
-    keywords.every(c => listed(c.list, CAPS.keywords) && listed(c.allow, CAPS.keywords)) &&
-    names.every(c => listed(c.list, CAPS.keywords)) &&
-    regexes.every(c => Array.isArray(c.patterns)) &&
-    regexes.reduce((n, c) => n + (c.patterns as unknown[]).length, 0) <= CAPS.regexes
-  )
-}
 
 const onbWithin = ({ part, body }: OnbDoc) => {
   const items = body.items
@@ -196,15 +119,6 @@ const onbWithin = ({ part, body }: OnbDoc) => {
     case 'welcome':
       return true
   }
-}
-
-// The instance's profanity preset never runs on P2P content: a doc that names it is read
-// without it.
-const withoutPreset = (x: unknown): unknown => {
-  if (Array.isArray(x)) return x.map(withoutPreset)
-  if (!isRecord(x)) return x
-  const { profanity_preset: _, of, ...rest } = x
-  return of === undefined ? rest : { ...rest, of: withoutPreset(of) }
 }
 
 export interface DocEvent extends Ev {
@@ -230,10 +144,13 @@ export interface Docs {
 
 // The docs that apply: per automation id and per onboarding part, the newest valid doc in the
 // reader's causal order whose author holds Manage server in the final ACL state. A doc whose
-// author lost it, or that can't be read, is passed over and the one before applies.
+// author lost it, or that the shared rules refuse under the server's `rules`, is passed over and
+// the one before applies. An automation is read without the instance's profanity preset, which
+// never runs on P2P content.
 export const resolveDocs = (
   events: DocEvent[],
-  managesServer: (author: string) => boolean
+  managesServer: (author: string) => boolean,
+  rules: number
 ): Docs => {
   const byId = new Map(events.map(e => [e.id, e]))
   const autos = new Map<string, Held<AutoDoc>>()
@@ -252,9 +169,13 @@ export const resolveDocs = (
     const held = { event: e.id, author: e.author, ...(e.channel ? { channel: e.channel } : {}) }
     if (e.kind === 'auto') {
       const doc = parseAuto(e.content)
-      if (!doc || !autoWithin(doc.body)) continue
-      const body = { ...doc.body, conditions: withoutPreset(doc.body.conditions ?? []) }
-      autos.set(doc.id, { ...held, doc: doc.gone ? doc : { ...doc, body } })
+      if (!doc) continue
+      if (doc.gone) {
+        autos.set(doc.id, { ...held, doc })
+        continue
+      }
+      const read = validateP2p(doc.body, rules)
+      if ('ok' in read) autos.set(doc.id, { ...held, doc: { ...doc, body: read.ok } })
     } else {
       const doc = parseOnb(e.content)
       if (doc && onbWithin(doc)) onboarding.set(doc.part, { ...held, doc })

@@ -5374,6 +5374,7 @@ dependencies = [
  "aho-corasick",
  "jiff",
  "rand_chacha 0.10.0",
+ "rchat-content",
  "rchat-perms",
  "regex",
  "serde",
@@ -5381,6 +5382,18 @@ dependencies = [
  "unicode-normalization",
  "unicode-security",
  "url",
+]
+
+[[package]]
+name = "rchat-automation-wasm"
+version = "0.3.0"
+dependencies = [
+ "console_error_panic_hook",
+ "rchat-automation",
+ "rchat-perms",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

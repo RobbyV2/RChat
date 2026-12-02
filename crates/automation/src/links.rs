@@ -3,6 +3,7 @@
 
 use crate::entities::NAMED;
 use crate::model::LinkMode;
+use rchat_content::links::invite_path;
 use regex::Regex;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -332,15 +333,6 @@ fn read(address: &str, shown: &str) -> Option<Link> {
                 .replace('\\', "/"),
         ),
     })
-}
-
-/// `/invite/<server>` or `/invite/<server>/`, on any instance.
-fn invite_path(path: &str) -> bool {
-    let mut parts = path.split('/').skip(1);
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some("invite"), Some(name), None | Some(""), None) if !name.is_empty()
-    )
 }
 
 /// A parsed host without its trailing dot; none when a label is empty.

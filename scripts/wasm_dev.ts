@@ -1,4 +1,4 @@
-// Stage the web bindings together so both crates keep their usual package metadata.
+// Stage the web bindings together so every crate keeps its usual package metadata.
 import { $ } from 'bun'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,7 @@ export async function buildDevBindings(root: string, output: string) {
       copyFileSync(join(output, file), join(work, file))
     }
     if (existsSync(join(output, 'snippets'))) mkdirSync(join(work, 'snippets'))
-    for (const crate of ['crates/wasm', 'crates/picture-wasm']) {
+    for (const crate of ['crates/wasm', 'crates/picture-wasm', 'crates/automation-wasm']) {
       await $`wasm-pack build ${crate} --mode no-install --target web --out-dir ${work} --dev`.cwd(
         root
       )

@@ -1,0 +1,321 @@
+//! The onboarding and automation rules for the web client (`rchat-automation`), as the server
+//! links them natively. Compound values cross as JSON. Input that can't be read gets the answer
+//! that does nothing: `false`, no value, or an empty list.
+
+use rchat_automation::access::{self, Rank, Reach, Run, Standing, Tie, Tier};
+use rchat_automation::model::Automation;
+use rchat_automation::onboarding::{self, Facts, Onboarding};
+use rchat_automation::panel::{self, Change, Event, Mode, Press, Want};
+use rchat_automation::runner::{self, Post};
+use rchat_automation::template::{self, Vars};
+use rchat_automation::validate;
+use rchat_automation::{grants, keywords, links, regex};
+use rchat_perms::Mask;
+use rchat_perms::rules::from_wire;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(start)]
+pub fn init_panic_hook() {
+    console_error_panic_hook::set_once();
+}
+
+fn read<'a, T: Deserialize<'a>>(json: &'a str) -> Option<T> {
+    serde_json::from_str(json).ok()
+}
+
+fn write<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "null".to_string())
+}
+
+/// A rank as the client's permission rules name it.
+#[derive(Deserialize)]
+struct StoredRank {
+    tier: String,
+    #[serde(default)]
+    pos: Option<i64>,
+    #[serde(default)]
+    tie: Option<String>,
+}
+
+impl StoredRank {
+    fn rank(&self) -> Rank<'_> {
+        let tier = match self.tier.as_str() {
+            "plain" => Tier::Plain,
+            "role" => Tier::Role,
+            "admin" => Tier::Admin,
+            "owner" => Tier::Owner,
+            "staff" => Tier::Staff,
+            _ => Tier::Outside,
+        };
+        match (tier, self.pos) {
+            (Tier::Role, Some(pos)) => Rank {
+                tier,
+                pos,
+                tie: Tie::Str(self.tie.as_deref().unwrap_or("")),
+                admin_mask: 0,
+            },
+            (tier, _) => Rank::of(tier),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct StoredStanding {
+    #[serde(default)]
+    bits: u32,
+    rank: StoredRank,
+}
+
+impl StoredStanding {
+    fn standing(&self, rules: i64) -> Standing<'_> {
+        Standing {
+            bits: from_wire(self.bits, rules),
+            rank: self.rank.rank(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct StoredRun {
+    rules: i64,
+    needs: u32,
+    author: StoredStanding,
+    runner: StoredStanding,
+    target: StoredStanding,
+    #[serde(default)]
+    role: Option<StoredRank>,
+}
+
+/// Whether a member's device carries out a P2P doc's action on a member: the doc's author and
+/// the runner each hold the needed bits and outrank the target and, for a role change, the role.
+/// Bits are wire bits of `rules`.
+#[wasm_bindgen]
+pub fn automation_may_run(run: &str) -> bool {
+    let Some(run) = read::<StoredRun>(run) else {
+        return false;
+    };
+    access::may_run(&Run {
+        reach: match run.role {
+            Some(_) => Reach::Grant,
+            None => Reach::Member,
+        },
+        needs: from_wire(run.needs, run.rules),
+        owner: run.author.standing(run.rules),
+        actor: None,
+        target: Some(((), run.target.standing(run.rules))),
+        picked: false,
+        runner: Some(run.runner.standing(run.rules)),
+        role: run.role.as_ref().map(StoredRank::rank),
+        guard: false,
+    })
+}
+
+fn refusal(r: grants::Refusal) -> &'static str {
+    match r {
+        grants::Refusal::GivesPermissions => "gives_permissions",
+        grants::Refusal::OwnerCantGrant => "owner_cant_grant",
+    }
+}
+
+/// Why a role can't be given by a press, an answer or an auto-role, if it can't. Bits are wire
+/// bits of `rules`.
+#[wasm_bindgen]
+pub fn automation_self_service(
+    role_bits: u32,
+    may_give: bool,
+    giver_bits: u32,
+    rules: f64,
+) -> Option<String> {
+    let bits = |wire: u32| -> Mask { from_wire(wire, rules as i64) };
+    grants::self_service(bits(role_bits), may_give, bits(giver_bits)).map(|r| refusal(r).into())
+}
+
+/// The deterministic topological order of the events held, as a JSON list of ids.
+#[wasm_bindgen]
+pub fn automation_topo_order(events: &str) -> String {
+    write(&read::<Vec<Event>>(events).map_or_else(Vec::new, |events| panel::topo_order(&events)))
+}
+
+#[derive(Deserialize)]
+struct StoredWant {
+    mode: Mode,
+    want: Want<String>,
+    held: Vec<String>,
+    panel: Vec<String>,
+    role: String,
+}
+
+/// The change that brings what a member holds to what a press wants.
+#[wasm_bindgen]
+pub fn automation_apply_want(input: &str) -> String {
+    write(
+        &read::<StoredWant>(input).map_or_else(Change::default, |w| {
+            panel::apply_want(&w.mode, &w.want, &w.held, &w.panel, w.role)
+        }),
+    )
+}
+
+/// The id of the latest press in the deterministic causal order.
+#[wasm_bindgen]
+pub fn automation_latest_press(presses: &str) -> Option<String> {
+    let presses = read::<Vec<Press<String>>>(presses)?;
+    panel::latest_press(&presses).map(|p| p.id.clone())
+}
+
+/// Whether a role op caused by press `cause` makes a runner reconcile.
+#[wasm_bindgen]
+pub fn automation_counters(presses: &str, cause: &str) -> bool {
+    read::<Vec<Press<String>>>(presses).is_some_and(|presses| panel::counters(&presses, cause))
+}
+
+/// Whether the latest press has been the latest for long enough to act on.
+#[wasm_bindgen]
+pub fn automation_stable(presses: &str, now: f64) -> bool {
+    read::<Vec<Press<String>>>(presses).is_some_and(|presses| panel::stable(&presses, now as i64))
+}
+
+/// The role ops a runner made for each member and panel in the last hour.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct OpCap {
+    cap: panel::OpCap,
+}
+
+#[wasm_bindgen]
+impl OpCap {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> OpCap {
+        OpCap::default()
+    }
+
+    /// Takes one op if the member has room on the panel.
+    pub fn take(&mut self, member: &str, panel: &str, now: f64) -> bool {
+        self.cap.take(member, panel, now as i64)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Checked {
+    Ok(Box<Automation>),
+    Problems(Vec<validate::Problem>),
+}
+
+/// A P2P automation doc's body as a server under `rules` reads it: without the instance's
+/// profanity preset, or what is wrong with it.
+#[wasm_bindgen]
+pub fn automation_validate_p2p(body: &str, rules: f64) -> String {
+    let Ok(a) = serde_json::from_str::<Automation>(body) else {
+        return write(&Checked::Problems(vec![validate::Problem {
+            path: String::new(),
+            reason: validate::Reason::Missing,
+        }]));
+    };
+    let a = a.without_preset();
+    write(&match validate::validate_p2p(&a, rules as i64) {
+        Ok(_) => Checked::Ok(Box::new(a)),
+        Err(problems) => Checked::Problems(problems),
+    })
+}
+
+#[derive(Deserialize)]
+struct StoredPost {
+    #[serde(flatten)]
+    post: Post,
+    #[serde(default)]
+    valid: bool,
+}
+
+/// The posts shown after slot collapse, and those labelled as an automation's. Each post says
+/// whether its author is a valid runner where it was posted.
+#[wasm_bindgen]
+pub fn automation_collapse(posts: &str) -> String {
+    let stored = read::<Vec<StoredPost>>(posts).unwrap_or_default();
+    let valid: std::collections::HashSet<&str> = stored
+        .iter()
+        .filter(|p| p.valid)
+        .map(|p| p.post.id.as_str())
+        .collect();
+    let posts: Vec<Post> = stored.iter().map(|p| p.post.clone()).collect();
+    write(&runner::collapse(&posts, |p| valid.contains(p.id.as_str())))
+}
+
+/// The index of the first entry of `list` that matches `text` outside the allow list.
+#[wasm_bindgen]
+pub fn automation_keywords_find(text: &str, list: &str, allow: &str) -> Option<u32> {
+    let list = read::<Vec<String>>(list)?;
+    let allow = read::<Vec<String>>(allow)?;
+    keywords::find(text, &list, &allow).map(|hit| hit.entry as u32)
+}
+
+/// Why a regex pattern is refused, if it is.
+#[wasm_bindgen]
+pub fn automation_regex_check(pattern: &str) -> Option<String> {
+    regex::check(pattern).err().map(|bad| {
+        match bad {
+            regex::Bad::Empty => "empty",
+            regex::Bad::TooLong => "too_long",
+            regex::Bad::Invalid => "invalid",
+            regex::Bad::TooBig => "too_big",
+        }
+        .to_string()
+    })
+}
+
+#[derive(Serialize)]
+struct StoredLink {
+    url: String,
+    host: String,
+    invite: bool,
+}
+
+/// The links of a text, as a link guard reads them.
+#[wasm_bindgen]
+pub fn automation_links(text: &str) -> String {
+    let found: Vec<StoredLink> = links::find(text)
+        .into_iter()
+        .map(|links::Link { url, host, invite }| StoredLink { url, host, invite })
+        .collect();
+    write(&found)
+}
+
+/// A template with its values put in as inert text.
+#[wasm_bindgen]
+pub fn automation_render(text: &str, vars: &str) -> String {
+    template::render(text, &read::<Vars>(vars).unwrap_or_default())
+}
+
+/// What a member still has to do before they are let in, as a JSON list. No value when the
+/// config or the facts can't be read.
+#[wasm_bindgen]
+pub fn automation_missing(config: &str, facts: &str) -> Option<String> {
+    let config = read::<Onboarding>(config)?;
+    let facts = read::<Facts>(facts)?;
+    Some(write(&onboarding::missing(&config, &facts)))
+}
+
+#[derive(Deserialize)]
+struct StoredPress {
+    mode: Mode,
+    held: Vec<String>,
+    panel: Vec<String>,
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    values: Option<Vec<String>>,
+    #[serde(default)]
+    picked: bool,
+}
+
+/// What a press on a panel's button (`role`) or a pick in its menu (`values`) changes.
+#[wasm_bindgen]
+pub fn automation_press(input: &str) -> String {
+    write(
+        &read::<StoredPress>(input).map_or_else(Change::default, |p| match (p.role, p.values) {
+            (Some(role), _) => panel::press(&p.mode, &p.held, &p.panel, role, p.picked),
+            (None, Some(values)) => panel::select(&p.mode, &p.held, &p.panel, &values, p.picked),
+            (None, None) => Change::default(),
+        }),
+    )
+}

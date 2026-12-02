@@ -3,20 +3,21 @@
 use crate::access::{Fired, Reach};
 use crate::budget::{self, Kind};
 use crate::grants::{
-    self, ALL_PERMS, ASSIGN_ROLES, DELETE_MESSAGES, KICK, MANAGE_AUTOMATIONS, MANAGE_CHANNELS,
-    MANAGE_WEBHOOKS, MENTION_EVERYONE, TIMEOUT_MEMBERS, self_service,
+    self, ALL_PERMS, ASSIGN_ROLES, BAN_MEMBERS, DELETE_MESSAGES, KICK, MANAGE_AUTOMATIONS,
+    MANAGE_CHANNELS, MANAGE_WEBHOOKS, MENTION_EVERYONE, TIMEOUT_MEMBERS, self_service,
 };
 use crate::keywords::{self, KeywordSet};
 use crate::links::{self, BadRule};
 use crate::model::{
     Action, ActionKind, Amount, Arg, ArgKind, Automation, COMPONENT_ROWS, Component, Components,
-    Condition, Embed, Kit, LogContent, Place, Press, ROW_BUTTONS, Ref, RoleRef, SELECT_OPTIONS,
+    Condition, Embed, Id, Kit, LogContent, Place, Press, ROW_BUTTONS, Ref, RoleRef, SELECT_OPTIONS,
     Scope, Target, Trigger,
 };
 use crate::panel::Mode;
 use crate::regex::{self as patterns, Bad, PATTERN_BYTES, Patterns};
 use crate::schedule;
 use crate::template;
+use rchat_perms::Mask;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -240,12 +241,13 @@ impl Check {
 /// The permissions an automation's owner must hold. The bits are the server's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Needs(pub u32);
+pub struct Needs(pub Mask);
 
-const NAMES: [(u32, &str); 16] = [
+const NAMES: [(Mask, &str); 17] = [
     (grants::MANAGE_CHANNELS, "Manage channels"),
     (grants::DELETE_MESSAGES, "Manage messages"),
     (grants::KICK, "Kick"),
+    (grants::BAN_MEMBERS, "Ban"),
     (grants::DELETE_SERVER, "Delete server"),
     (grants::MANAGE_ADMINS, "Manage admins"),
     (grants::MENTION_EVERYONE, "Mention everyone and roles"),
@@ -262,7 +264,7 @@ const NAMES: [(u32, &str); 16] = [
 ];
 
 impl Needs {
-    pub fn bits(self) -> u32 {
+    pub fn bits(self) -> Mask {
         self.0
     }
 
@@ -270,12 +272,12 @@ impl Needs {
         Needs(self.0 | other.0)
     }
 
-    pub fn met_by(self, owner_bits: u32) -> bool {
+    pub fn met_by(self, owner_bits: Mask) -> bool {
         self.0 & !owner_bits == 0
     }
 
     /// The needs the owner's bits don't cover.
-    pub fn lacking(self, owner_bits: u32) -> Needs {
+    pub fn lacking(self, owner_bits: Mask) -> Needs {
         Needs(self.0 & !owner_bits)
     }
 
@@ -290,7 +292,7 @@ impl Needs {
 }
 
 /// The bit for `@everyone` or `@here` in the template's own text, when the post may ping.
-fn everyone(text: &str, ping: bool) -> u32 {
+fn everyone(text: &str, ping: bool) -> Mask {
     let named = template::pings(text)
         .iter()
         .any(|name| name == "everyone" || name == "here");
@@ -302,16 +304,18 @@ fn everyone(text: &str, ping: bool) -> u32 {
 
 /// The roles the buttons and menus of a message give: a press on them is a role change made
 /// as the automation's owner.
-fn component_roles(rows: &Components) -> Vec<i64> {
+fn component_roles(rows: &Components) -> Vec<Id> {
     rows.iter()
         .flatten()
         .flat_map(|c| match c {
             Component::Button {
                 press: Press::Role { role },
                 ..
-            } => vec![*role],
+            } => vec![role.clone()],
             Component::Button { .. } => vec![],
-            Component::Select { options, .. } => options.iter().filter_map(|o| o.role).collect(),
+            Component::Select { options, .. } => {
+                options.iter().filter_map(|o| o.role.clone()).collect()
+            }
         })
         .collect()
 }
@@ -325,10 +329,10 @@ pub fn needs_of(kind: &ActionKind) -> Needs {
     Needs(match kind {
         ActionKind::Block { .. } | ActionKind::DeleteMessage | ActionKind::Pin => DELETE_MESSAGES,
         ActionKind::Timeout { .. } => TIMEOUT_MEMBERS,
-        ActionKind::Kick
-        | ActionKind::Ban { .. }
-        | ActionKind::PauseJoins { .. }
-        | ActionKind::RequireApproval { .. } => KICK,
+        ActionKind::Ban { .. } => BAN_MEMBERS,
+        ActionKind::Kick | ActionKind::PauseJoins { .. } | ActionKind::RequireApproval { .. } => {
+            KICK
+        }
         ActionKind::Hold { .. } | ActionKind::Quarantine { .. } => KICK | ASSIGN_ROLES,
         ActionKind::StripRoles
         | ActionKind::AddRole { .. }
@@ -487,11 +491,11 @@ pub struct Compiled {
     /// Where it posts or pins: the owner must be able to send there.
     pub sends: Vec<Place>,
     /// The roles it gives or takes: the owner must be able to grant them.
-    pub roles: Vec<i64>,
+    pub roles: Vec<Id>,
     /// The roles members give themselves, not marked "May give permissions": the roles
     /// `check_refs` holds to the self-service rule at save. A run checks every role it gives,
     /// these and any other, with its bits as they are then (`access::grant_of`).
-    pub self_served: Vec<i64>,
+    pub self_served: Vec<Id>,
     kind: Kind,
     matchers: BTreeMap<usize, Matcher>,
     keyword_entries: usize,
@@ -968,7 +972,7 @@ fn place_of(kind: &ActionKind) -> Option<Place> {
         ActionKind::SendMessage { channel, .. }
         | ActionKind::LockChannel { channel, .. }
         | ActionKind::UnlockChannel { channel }
-        | ActionKind::Slowmode { channel, .. } => Some(*channel),
+        | ActionKind::Slowmode { channel, .. } => Some(channel.clone()),
         _ => None,
     }
 }
@@ -1190,7 +1194,7 @@ fn kit(check: &mut Check, kit: &Kit, caps: &Caps) {
             check.count("kit.roles", roles.len(), 1, SELECT_OPTIONS);
             let mut seen = BTreeSet::new();
             for (i, r) in roles.iter().enumerate() {
-                if !seen.insert(r.role) {
+                if !seen.insert(r.role.clone()) {
                     check.add(&format!("kit.roles.{i}.role"), Reason::Duplicate);
                 }
                 check.text(&format!("kit.roles.{i}.label"), r.label.trim(), 1, 80);
@@ -1272,9 +1276,9 @@ fn color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn roles_of(a: &Automation) -> Vec<i64> {
+fn roles_of(a: &Automation) -> Vec<Id> {
     let mut out = Vec::new();
-    let mut add = |role: i64| {
+    let mut add = |role: Id| {
         if !out.contains(&role) {
             out.push(role);
         }
@@ -1282,7 +1286,10 @@ fn roles_of(a: &Automation) -> Vec<i64> {
     if let Trigger::Command { args, .. } = &a.trigger {
         for arg in args {
             if let ArgKind::Choice { options } = &arg.kind {
-                options.iter().filter_map(|o| o.role).for_each(&mut add);
+                options
+                    .iter()
+                    .filter_map(|o| o.role.clone())
+                    .for_each(&mut add);
             }
         }
     }
@@ -1292,7 +1299,7 @@ fn roles_of(a: &Automation) -> Vec<i64> {
             | ActionKind::RemoveRole { role }
             | ActionKind::ToggleRole { role } => {
                 if let RoleRef::Id(role) = role {
-                    add(*role);
+                    add(role.clone());
                 }
             }
             ActionKind::SendMessage { components, .. } => {
@@ -1302,7 +1309,7 @@ fn roles_of(a: &Automation) -> Vec<i64> {
         }
     }
     if let Some(Kit::RolePanel { roles, .. }) = &a.kit {
-        roles.iter().for_each(|r| add(r.role));
+        roles.iter().for_each(|r| add(r.role.clone()));
     }
     out
 }
@@ -1312,9 +1319,9 @@ fn self_service_trigger(t: &Trigger) -> bool {
     t.fired() != Fired::Owner
 }
 
-fn self_served_of(a: &Automation) -> Vec<i64> {
+fn self_served_of(a: &Automation) -> Vec<Id> {
     let mut out = Vec::new();
-    let mut add = |role: i64| {
+    let mut add = |role: Id| {
         if !out.contains(&role) {
             out.push(role);
         }
@@ -1322,7 +1329,10 @@ fn self_served_of(a: &Automation) -> Vec<i64> {
     if let Trigger::Command { args, .. } = &a.trigger {
         for arg in args {
             if let ArgKind::Choice { options } = &arg.kind {
-                options.iter().filter_map(|o| o.role).for_each(&mut add);
+                options
+                    .iter()
+                    .filter_map(|o| o.role.clone())
+                    .for_each(&mut add);
             }
         }
     }
@@ -1334,7 +1344,7 @@ fn self_served_of(a: &Automation) -> Vec<i64> {
             }
             | ActionKind::ToggleRole {
                 role: RoleRef::Id(role),
-            } if self_service_trigger(&a.trigger) => add(*role),
+            } if self_service_trigger(&a.trigger) => add(role.clone()),
             ActionKind::SendMessage { components, .. } => {
                 component_roles(components).into_iter().for_each(&mut add);
             }
@@ -1345,7 +1355,7 @@ fn self_served_of(a: &Automation) -> Vec<i64> {
         roles
             .iter()
             .filter(|r| !r.may_give)
-            .for_each(|r| add(r.role));
+            .for_each(|r| add(r.role.clone()));
     }
     out
 }
@@ -1354,7 +1364,7 @@ fn sends_of(a: &Automation) -> Vec<Place> {
     let mut out = Vec::new();
     for action in &a.actions {
         let place = match (&action.kind, &a.kit) {
-            (ActionKind::SendMessage { channel, .. }, _) => Some(*channel),
+            (ActionKind::SendMessage { channel, .. }, _) => Some(channel.clone()),
             (
                 ActionKind::Reply { .. }
                 | ActionKind::React { .. }
@@ -1371,7 +1381,7 @@ fn sends_of(a: &Automation) -> Vec<Place> {
             | (ActionKind::Sticky, Some(Kit::Sticky { channel, .. }))
             | (ActionKind::Repost, Some(Kit::Starboard { channel, .. }))
             | (ActionKind::PostGiveaway, Some(Kit::Giveaway { channel, .. })) => {
-                Some(Place::Channel(*channel))
+                Some(Place::Channel(channel.clone()))
             }
             _ => None,
         };
@@ -1399,7 +1409,7 @@ fn views_of(a: &Automation) -> Vec<Place> {
             | ActionKind::Alert { channel, .. }
             | ActionKind::PostPanel { channel, .. }
             | ActionKind::RenameChannel { channel, .. }
-            | ActionKind::DeleteOlder { channel, .. } => add(Place::Channel(*channel)),
+            | ActionKind::DeleteOlder { channel, .. } => add(Place::Channel(channel.clone())),
             kind => {
                 if let Some(place) = place_of(kind) {
                     add(place);
@@ -1416,16 +1426,90 @@ fn views_of(a: &Automation) -> Vec<Place> {
                 hub_channel: channel,
                 ..
             },
-        ) => add(Place::Channel(*channel)),
+        ) => add(Place::Channel(channel.clone())),
         Some(Kit::RolePanel { .. } | Kit::Tickets { .. }) | None => {}
     }
     out
 }
 
+/// Where an automation is saved: a hosted server, or a P2P one under its rules version.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Site {
+    Hosted,
+    P2p { rules: i64 },
+}
+
+/// The size of one P2P doc, as JSON.
+pub const P2P_DOC_BYTES: usize = 16 * 1024;
+/// The first P2P rules version with timeouts.
+const P2P_TIMEOUTS: i64 = 5;
+
+impl Caps {
+    /// The limits of a P2P server: its members' devices carry every doc and run every guard.
+    pub fn p2p() -> Caps {
+        Caps {
+            automations_per_server: 50,
+            keywords_max: 250,
+            regex_max: 5,
+            ..Caps::default()
+        }
+    }
+}
+
+/// What a P2P server refuses besides the limits: the instance's profanity preset, which never
+/// runs on P2P content (`Automation::without_preset` reads a doc without it), more regex
+/// patterns in one doc than one condition may hold, timeouts under rules that have none, and a
+/// doc over the size of one event.
+fn p2p(check: &mut Check, a: &Automation, rules: i64) {
+    for (i, c) in flatten(&a.conditions).into_iter().enumerate() {
+        if let Condition::Keywords {
+            profanity_preset: true,
+            ..
+        } = c
+        {
+            check.add(
+                &format!("conditions.{i}.profanity_preset"),
+                Reason::NotAllowed,
+            );
+        }
+    }
+    let patterns: usize = flatten(&a.conditions)
+        .into_iter()
+        .map(|c| match c {
+            Condition::Regex { patterns } => patterns.len(),
+            _ => 0,
+        })
+        .sum();
+    if patterns > Caps::p2p().regex_max {
+        check.add("conditions", Reason::TooMany);
+    }
+    for (i, x) in a.actions.iter().enumerate() {
+        if matches!(x.kind, ActionKind::Timeout { .. }) && rules < P2P_TIMEOUTS {
+            check.add(&format!("actions.{i}"), Reason::NotAllowed);
+        }
+    }
+    if serde_json::to_vec(a).map_or(usize::MAX, |json| json.len()) > P2P_DOC_BYTES {
+        check.add("", Reason::TooBig);
+    }
+}
+
 /// Checks an automation against the limits and compiles its matchers. References to channels
 /// and roles are the server's to check: see `check_refs`.
 pub fn validate(a: &Automation, caps: &Caps) -> Result<Compiled, Vec<Problem>> {
+    validate_at(a, caps, Site::Hosted)
+}
+
+/// `validate` for a P2P server under `rules`, with the P2P limits.
+pub fn validate_p2p(a: &Automation, rules: i64) -> Result<Compiled, Vec<Problem>> {
+    validate_at(a, &Caps::p2p(), Site::P2p { rules })
+}
+
+fn validate_at(a: &Automation, caps: &Caps, site: Site) -> Result<Compiled, Vec<Problem>> {
     let mut check = Check::default();
+    match site {
+        Site::Hosted => {}
+        Site::P2p { rules } => p2p(&mut check, a, rules),
+    }
     check.text("name", a.name.trim(), 1, 50);
     if a.avatar.as_deref().is_some_and(|c| !color(c)) {
         check.add("avatar", Reason::OutOfRange);
@@ -1496,23 +1580,23 @@ pub fn validate(a: &Automation, caps: &Caps) -> Result<Compiled, Vec<Problem>> {
 /// saving it.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Refs {
-    pub text_channels: BTreeSet<i64>,
-    pub voice_channels: BTreeSet<i64>,
-    pub categories: BTreeSet<i64>,
-    pub roles: BTreeMap<i64, u32>,
-    pub owner_bits: u32,
+    pub text_channels: BTreeSet<Id>,
+    pub voice_channels: BTreeSet<Id>,
+    pub categories: BTreeSet<Id>,
+    pub roles: BTreeMap<Id, Mask>,
+    pub owner_bits: Mask,
     /// The text and voice channels the member saving it can view. A channel they can't view is
     /// refused like one the server doesn't have.
-    pub views: BTreeSet<i64>,
+    pub views: BTreeSet<Id>,
 }
 
 impl Refs {
-    fn channel(&self, id: i64) -> bool {
-        self.text_channels.contains(&id) || self.voice_channels.contains(&id)
+    fn channel(&self, id: &Id) -> bool {
+        self.text_channels.contains(id) || self.voice_channels.contains(id)
     }
 
-    fn sees(&self, id: i64) -> bool {
-        self.views.contains(&id)
+    fn sees(&self, id: &Id) -> bool {
+        self.views.contains(id)
     }
 
     /// The channels of a scope. Those it runs in must be ones the saver can view; channels it
@@ -1521,7 +1605,7 @@ impl Refs {
         let only = matches!(scope, Scope::Only(_));
         for (i, r) in scope.refs().iter().enumerate() {
             let known = match r {
-                Ref::Channel(id) => self.channel(*id) && (!only || self.sees(*id)),
+                Ref::Channel(id) => self.channel(id) && (!only || self.sees(id)),
                 Ref::Category(id) => self.categories.contains(id),
             };
             if !known {
@@ -1530,19 +1614,19 @@ impl Refs {
         }
     }
 
-    fn text(&self, check: &mut Check, path: &str, id: i64) {
-        if !self.text_channels.contains(&id) || !self.sees(id) {
+    fn text(&self, check: &mut Check, path: &str, id: &Id) {
+        if !self.text_channels.contains(id) || !self.sees(id) {
             check.add(path, Reason::UnknownChannel);
         }
     }
 
-    fn place(&self, check: &mut Check, path: &str, place: Place) {
+    fn place(&self, check: &mut Check, path: &str, place: &Place) {
         if let Place::Channel(id) = place {
             self.text(check, path, id);
         }
     }
 
-    fn known_roles(&self, check: &mut Check, path: &str, roles: &[i64]) {
+    fn known_roles(&self, check: &mut Check, path: &str, roles: &[Id]) {
         for (i, role) in roles.iter().enumerate() {
             if !self.roles.contains_key(role) {
                 check.add(&format!("{path}.{i}"), Reason::UnknownRole);
@@ -1551,8 +1635,8 @@ impl Refs {
     }
 
     /// A role the automation gives as its owner: the owner must be able to grant it.
-    fn granted(&self, check: &mut Check, path: &str, role: i64) {
-        match self.roles.get(&role) {
+    fn granted(&self, check: &mut Check, path: &str, role: &Id) {
+        match self.roles.get(role) {
             None => check.add(path, Reason::UnknownRole),
             Some(bits) if bits & !self.owner_bits != 0 => check.add(path, Reason::OwnerCantGrant),
             Some(_) => {}
@@ -1560,8 +1644,8 @@ impl Refs {
     }
 
     /// A role members give themselves: it must pass the self-service rule.
-    fn self_served(&self, check: &mut Check, path: &str, role: i64, may_give: bool) {
-        match self.roles.get(&role) {
+    fn self_served(&self, check: &mut Check, path: &str, role: &Id, may_give: bool) {
+        match self.roles.get(role) {
             None => check.add(path, Reason::UnknownRole),
             Some(&bits) => match self_service(bits, may_give, self.owner_bits) {
                 Some(grants::Refusal::GivesPermissions) => {
@@ -1610,10 +1694,10 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
                     for (j, role) in options
                         .iter()
                         .enumerate()
-                        .filter_map(|(j, o)| Some((j, o.role?)))
+                        .filter_map(|(j, o)| Some((j, o.role.clone()?)))
                     {
                         let path = format!("trigger.args.{i}.options.{j}.role");
-                        refs.self_served(&mut check, &path, role, false);
+                        refs.self_served(&mut check, &path, &role, false);
                     }
                 }
             }
@@ -1633,13 +1717,13 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
             | ActionKind::ToggleRole {
                 role: RoleRef::Id(role),
             } if self_service_trigger(&a.trigger) => {
-                refs.self_served(&mut check, &field("role"), *role, false);
+                refs.self_served(&mut check, &field("role"), role, false);
             }
             ActionKind::AddRole { role, .. }
             | ActionKind::RemoveRole { role }
             | ActionKind::ToggleRole { role } => {
                 if let RoleRef::Id(role) = role {
-                    refs.granted(&mut check, &field("role"), *role);
+                    refs.granted(&mut check, &field("role"), role);
                 }
             }
             ActionKind::SendMessage {
@@ -1647,7 +1731,7 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
                 components: rows,
                 ..
             } => {
-                refs.place(&mut check, &field("channel"), *channel);
+                refs.place(&mut check, &field("channel"), channel);
                 for (r, row) in rows.iter().enumerate() {
                     for (n, c) in row.iter().enumerate() {
                         let at = format!("actions.{i}.components.{r}.{n}");
@@ -1655,19 +1739,19 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
                             Component::Button {
                                 press: Press::Jump { channel },
                                 ..
-                            } => refs.text(&mut check, &format!("{at}.channel"), *channel),
+                            } => refs.text(&mut check, &format!("{at}.channel"), channel),
                             Component::Button {
                                 press: Press::Role { role },
                                 ..
-                            } => refs.self_served(&mut check, &format!("{at}.role"), *role, false),
+                            } => refs.self_served(&mut check, &format!("{at}.role"), role, false),
                             Component::Select { options, .. } => {
                                 for (j, role) in options
                                     .iter()
                                     .enumerate()
-                                    .filter_map(|(j, o)| Some((j, o.role?)))
+                                    .filter_map(|(j, o)| Some((j, o.role.clone()?)))
                                 {
                                     let path = format!("{at}.options.{j}.role");
-                                    refs.self_served(&mut check, &path, role, false);
+                                    refs.self_served(&mut check, &path, &role, false);
                                 }
                             }
                             Component::Button { .. } => {}
@@ -1681,17 +1765,17 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
             | ActionKind::DeleteOlder { channel, .. }
             | ActionKind::PostPanel { channel, .. } => {
                 let known = match &x.kind {
-                    ActionKind::RenameChannel { .. } => refs.channel(*channel),
+                    ActionKind::RenameChannel { .. } => refs.channel(channel),
                     _ => refs.text_channels.contains(channel),
                 };
-                if !known || !refs.sees(*channel) {
+                if !known || !refs.sees(channel) {
                     check.add(&field("channel"), Reason::UnknownChannel);
                 }
             }
             ActionKind::LockChannel { channel, .. }
             | ActionKind::UnlockChannel { channel }
             | ActionKind::Slowmode { channel, .. } => {
-                refs.place(&mut check, &field("channel"), *channel);
+                refs.place(&mut check, &field("channel"), channel);
             }
             _ => {}
         }
@@ -1700,7 +1784,7 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
         Some(Kit::RolePanel { roles, .. }) => {
             for (i, r) in roles.iter().enumerate() {
                 let path = format!("kit.roles.{i}.role");
-                refs.self_served(&mut check, &path, r.role, r.may_give);
+                refs.self_served(&mut check, &path, &r.role, r.may_give);
             }
         }
         Some(Kit::Tickets {
@@ -1718,20 +1802,20 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
             requirements,
             ..
         }) => {
-            refs.text(&mut check, "kit.channel", *channel);
+            refs.text(&mut check, "kit.channel", channel);
             for (i, c) in requirements.iter().enumerate() {
                 refs.condition(&mut check, &format!("kit.requirements.{i}"), c);
             }
         }
         Some(Kit::Starboard { channel, .. }) | Some(Kit::Sticky { channel, .. }) => {
-            refs.text(&mut check, "kit.channel", *channel)
+            refs.text(&mut check, "kit.channel", channel)
         }
         Some(Kit::Rooms {
             hub_channel,
             category,
             ..
         }) => {
-            if !refs.voice_channels.contains(hub_channel) || !refs.sees(*hub_channel) {
+            if !refs.voice_channels.contains(hub_channel) || !refs.sees(hub_channel) {
                 check.add("kit.hub_channel", Reason::UnknownChannel);
             }
             if !refs.categories.contains(category) {
@@ -1746,7 +1830,7 @@ pub fn check_refs(a: &Automation, refs: &Refs) -> Vec<Problem> {
 /// The content matchers of one guard condition, as the server-wide set takes them.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Source {
-    pub automation: i64,
+    pub automation: Id,
     /// The condition's number, as `flatten` gives it.
     pub condition: usize,
     pub keywords: Vec<String>,
@@ -1756,9 +1840,9 @@ pub struct Source {
 
 /// A match of the server-wide set: which automation and condition, and which entry or pattern
 /// of that condition.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct SourceHit {
-    pub automation: i64,
+    pub automation: Id,
     pub condition: usize,
     pub entry: usize,
 }
@@ -1775,7 +1859,7 @@ pub struct Hits {
 /// every pattern, so a message is normalized and scanned once.
 #[derive(Debug)]
 pub struct GuardSet {
-    sources: Vec<(i64, usize)>,
+    sources: Vec<(Id, usize)>,
     keywords: KeywordSet,
     patterns: Patterns,
     pattern_sources: Vec<(usize, usize)>,
@@ -1789,8 +1873,8 @@ impl GuardSet {
     pub fn build(sources: Vec<Source>, caps: &Caps) -> Result<GuardSet, Vec<Problem>> {
         let guards = sources
             .iter()
-            .map(|s| s.automation)
-            .collect::<BTreeSet<i64>>()
+            .map(|s| s.automation.clone())
+            .collect::<BTreeSet<Id>>()
             .len();
         GuardSet::compile(sources, guards, caps)
     }
@@ -1827,7 +1911,7 @@ impl GuardSet {
         Ok(GuardSet {
             sources: sources
                 .iter()
-                .map(|s| (s.automation, s.condition))
+                .map(|s| (s.automation.clone(), s.condition))
                 .collect(),
             keywords: KeywordSet::grouped(&groups),
             patterns,
@@ -1838,12 +1922,12 @@ impl GuardSet {
 
     /// The set of a server's automations: the `keywords` and `regex` conditions of its guards,
     /// within the cap on guard automations, which counts every guard, content conditions or not.
-    pub fn of(automations: &[(i64, &Automation)], caps: &Caps) -> Result<GuardSet, Vec<Problem>> {
+    pub fn of(automations: &[(Id, &Automation)], caps: &Caps) -> Result<GuardSet, Vec<Problem>> {
         let guards = automations
             .iter()
             .filter(|(_, a)| a.trigger.is_guard())
-            .map(|(id, _)| *id)
-            .collect::<BTreeSet<i64>>()
+            .map(|(id, _)| id.clone())
+            .collect::<BTreeSet<Id>>()
             .len();
         let mut sources = Vec::new();
         for (id, a) in automations.iter().filter(|(_, a)| a.trigger.is_guard()) {
@@ -1861,7 +1945,7 @@ impl GuardSet {
                     _ => continue,
                 };
                 sources.push(Source {
-                    automation: *id,
+                    automation: id.clone(),
                     condition,
                     ..source
                 });
@@ -1890,7 +1974,7 @@ impl GuardSet {
     /// Scans text that `keywords::normalize` already normalized.
     pub fn scan_normalized(&self, t: &str) -> Hits {
         let hit = |source: usize, entry: usize| SourceHit {
-            automation: self.sources[source].0,
+            automation: self.sources[source].0.clone(),
             condition: self.sources[source].1,
             entry,
         };
@@ -1915,7 +1999,20 @@ impl GuardSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::access::{Actor, Fired, Poster, Reach, actor, author, grant_of, may_run, revoke_of};
+    use crate::access::{Fired, Poster, Reach, Run, actor, author, by_bits, grant_of, revoke_of};
+    type Actor = crate::access::Actor<'static, i64>;
+
+    fn may_run(
+        reach: Reach,
+        needs: Mask,
+        owner: Mask,
+        actor: Option<Actor>,
+        target: Option<(i64, Mask)>,
+        picked: bool,
+    ) -> bool {
+        crate::access::may_run(&Run::guarded(reach, needs, owner, actor, target, picked))
+    }
+
     use crate::budget::Kind;
     use crate::grants::*;
     use crate::model::{
@@ -2098,7 +2195,7 @@ mod tests {
 
     #[test]
     fn every_action_has_its_needs() {
-        let cases: Vec<(ActionKind, u32)> = vec![
+        let cases: Vec<(ActionKind, Mask)> = vec![
             (
                 ActionKind::Block {
                     message: "No".into(),
@@ -2114,7 +2211,7 @@ mod tests {
                     purge_hours: 24,
                     then_unban: false,
                 },
-                KICK,
+                BAN_MEMBERS,
             ),
             (
                 ActionKind::Hold {
@@ -2164,7 +2261,7 @@ mod tests {
             ),
             (
                 ActionKind::SendMessage {
-                    channel: Place::Channel(3),
+                    channel: Place::Channel(Id::Num(3)),
                     text: "Hi".into(),
                     embed: None,
                     components: vec![],
@@ -2187,14 +2284,14 @@ mod tests {
             (ActionKind::Pin, DELETE_MESSAGES),
             (
                 ActionKind::Log {
-                    channel: 3,
+                    channel: Id::Num(3),
                     content: Default::default(),
                 },
                 0,
             ),
             (
                 ActionKind::Alert {
-                    channel: 3,
+                    channel: Id::Num(3),
                     text: String::new(),
                 },
                 0,
@@ -2224,19 +2321,19 @@ mod tests {
             (ActionKind::RequireApproval { minutes: 60 }, KICK),
             (
                 ActionKind::RenameChannel {
-                    channel: 3,
+                    channel: Id::Num(3),
                     text: "Members: {count}".into(),
                 },
                 MANAGE_CHANNELS,
             ),
             (
                 ActionKind::DeleteOlder {
-                    channel: 3,
+                    channel: Id::Num(3),
                     age_seconds: 604_800,
                 },
                 MANAGE_CHANNELS | DELETE_MESSAGES,
             ),
-            (ActionKind::WebhookOut { hook: 1 }, MANAGE_WEBHOOKS),
+            (ActionKind::WebhookOut { hook: Id::Num(1) }, MANAGE_WEBHOOKS),
             (
                 ActionKind::Report {
                     reason: String::new(),
@@ -2246,7 +2343,7 @@ mod tests {
             ),
             (
                 ActionKind::PostPanel {
-                    channel: 3,
+                    channel: Id::Num(3),
                     text: String::new(),
                 },
                 ASSIGN_ROLES,
@@ -2272,7 +2369,7 @@ mod tests {
                 ActionKind::Kick,
                 ActionKind::Timeout { seconds: 60 },
                 ActionKind::SendMessage {
-                    channel: Place::Channel(3),
+                    channel: Place::Channel(Id::Num(3)),
                     text: "@everyone look".into(),
                     embed: None,
                     components: vec![],
@@ -2286,7 +2383,7 @@ mod tests {
             c.action_needs,
             [Needs(KICK), Needs(TIMEOUT_MEMBERS), Needs(MENTION_EVERYONE)]
         );
-        assert_eq!(c.sends, [Place::Channel(3)]);
+        assert_eq!(c.sends, [Place::Channel(Id::Num(3))]);
         assert!(c.needs.met_by(ALL_PERMS));
         assert!(!c.needs.met_by(KICK));
         assert_eq!(
@@ -2311,14 +2408,14 @@ mod tests {
         let star = Trigger::ReactionAdded {
             message: None,
             emojis: vec!["⭐".into()],
-            channels: Scope::Only(vec![Ref::Channel(2)]),
+            channels: Scope::Only(vec![Ref::Channel(Id::Num(2))]),
         };
         let cases = [
             with_kit(
                 sent(),
                 ActionKind::Sticky,
                 Kit::Sticky {
-                    channel: 7,
+                    channel: Id::Num(7),
                     text: "Read the rules".into(),
                     every: 5,
                     min_seconds: 30,
@@ -2330,7 +2427,7 @@ mod tests {
                 Kit::Starboard {
                     emoji: "⭐".into(),
                     threshold: 3,
-                    channel: 7,
+                    channel: Id::Num(7),
                     self_star: false,
                 },
             ),
@@ -2344,12 +2441,12 @@ mod tests {
                     winners: 1,
                     ends_at: 0,
                     requirements: vec![],
-                    channel: 7,
+                    channel: Id::Num(7),
                 },
             ),
         ];
         for sends in cases {
-            assert_eq!(sends, [Place::Channel(7)]);
+            assert_eq!(sends, [Place::Channel(Id::Num(7))]);
         }
         let sends = |kinds: Vec<ActionKind>| {
             validate(&auto(sent(), vec![], kinds), &caps())
@@ -2365,26 +2462,30 @@ mod tests {
                     ping: false,
                 },
                 ActionKind::Log {
-                    channel: 7,
+                    channel: Id::Num(7),
                     content: Default::default(),
                 },
                 ActionKind::Alert {
-                    channel: 7,
+                    channel: Id::Num(7),
                     text: String::new(),
                 },
                 ActionKind::SendMessage {
-                    channel: Place::Channel(8),
+                    channel: Place::Channel(Id::Num(8)),
                     text: "Hi".into(),
                     embed: None,
                     components: vec![],
                     ping: false,
                 },
             ]),
-            [Place::Here, Place::Channel(7), Place::Channel(8)]
+            [
+                Place::Here,
+                Place::Channel(Id::Num(7)),
+                Place::Channel(Id::Num(8))
+            ]
         );
         assert!(sends(vec![ActionKind::Kick, notify(), ActionKind::DeleteMessage]).is_empty());
         let c = validate(&panel(Mode::Toggle, vec![panel_role(5, false)]), &caps());
-        assert_eq!(c.expect("valid").sends, [Place::Channel(3)]);
+        assert_eq!(c.expect("valid").sends, [Place::Channel(Id::Num(3))]);
     }
 
     #[test]
@@ -2437,7 +2538,9 @@ mod tests {
             label: "Rules".into(),
             emoji: None,
             style: Default::default(),
-            press: Press::Jump { channel: 3 },
+            press: Press::Jump {
+                channel: Id::Num(3),
+            },
         };
         let plain = send(vec![vec![run.clone(), jump.clone()]], "Hi");
         assert_eq!(plain.needs, Needs(0));
@@ -2496,11 +2599,11 @@ mod tests {
             },
             notify(),
             ActionKind::Alert {
-                channel: 3,
+                channel: Id::Num(3),
                 text: String::new(),
             },
             ActionKind::Log {
-                channel: 3,
+                channel: Id::Num(3),
                 content: Default::default(),
             },
             ActionKind::Report {
@@ -2570,7 +2673,7 @@ mod tests {
                 vec![
                     notify(),
                     ActionKind::Log {
-                        channel: 7,
+                        channel: Id::Num(7),
                         content,
                     },
                 ],
@@ -2583,13 +2686,13 @@ mod tests {
                 channels: Scope::All,
             },
             Trigger::MessageEdited {
-                channels: Scope::Except(vec![Ref::Channel(8)]),
+                channels: Scope::Except(vec![Ref::Channel(Id::Num(8))]),
             },
             Trigger::MessageDeleted {
-                channels: listed(vec![Ref::Category(9)]),
+                channels: listed(vec![Ref::Category(Id::Num(9))]),
             },
             Trigger::MessageEdited {
-                channels: listed(vec![Ref::Channel(8), Ref::Category(9)]),
+                channels: listed(vec![Ref::Channel(Id::Num(8)), Ref::Category(Id::Num(9))]),
             },
             Trigger::MessageDeleted {
                 channels: listed(vec![]),
@@ -2603,13 +2706,13 @@ mod tests {
             Trigger::ReactionAdded {
                 message: None,
                 emojis: vec![],
-                channels: listed(vec![Ref::Channel(8)]),
+                channels: listed(vec![Ref::Channel(Id::Num(8))]),
             },
             Trigger::Command {
                 name: "log".into(),
                 description: String::new(),
                 args: vec![],
-                channels: listed(vec![Ref::Channel(8)]),
+                channels: listed(vec![Ref::Channel(Id::Num(8))]),
             },
         ];
         for trigger in refused {
@@ -2622,18 +2725,18 @@ mod tests {
         }
         let allowed = [
             Trigger::MessageDeleted {
-                channels: listed(vec![Ref::Channel(8)]),
+                channels: listed(vec![Ref::Channel(Id::Num(8))]),
             },
             Trigger::MessageEdited {
-                channels: listed(vec![Ref::Channel(8), Ref::Channel(2)]),
+                channels: listed(vec![Ref::Channel(Id::Num(8)), Ref::Channel(Id::Num(2))]),
             },
             Trigger::MessageSent {
-                channels: listed(vec![Ref::Channel(8)]),
+                channels: listed(vec![Ref::Channel(Id::Num(8))]),
                 edits: true,
                 guard: false,
             },
             Trigger::MessageSent {
-                channels: listed(vec![Ref::Channel(8)]),
+                channels: listed(vec![Ref::Channel(Id::Num(8))]),
                 edits: true,
                 guard: true,
             },
@@ -2919,7 +3022,7 @@ mod tests {
         );
         assert_eq!(
             with(Condition::HasRole {
-                roles: (0..21).collect()
+                roles: (0..21).map(Id::Num).collect()
             }),
             ["conditions.0.roles"]
         );
@@ -2929,7 +3032,7 @@ mod tests {
             ["conditions.0.perm"]
         );
         assert_eq!(
-            with(Condition::HasPerm { perm: 65536 }),
+            with(Condition::HasPerm { perm: 1 << 20 }),
             ["conditions.0.perm"]
         );
         assert_eq!(
@@ -2984,7 +3087,7 @@ mod tests {
         );
         assert_eq!(
             with(Condition::Channel {
-                scope: Scope::Only((0..51).map(Ref::Channel).collect())
+                scope: Scope::Only((0..51).map(|id| Ref::Channel(Id::Num(id))).collect())
             }),
             ["conditions.0.scope"]
         );
@@ -3035,7 +3138,7 @@ mod tests {
                         ArgKind::Choice {
                             options: vec![ArgOption {
                                 label: "Chess".into(),
-                                role: Some(5)
+                                role: Some(Id::Num(5))
                             }]
                         }
                     ),
@@ -3100,7 +3203,7 @@ mod tests {
         );
         assert_eq!(
             with(Trigger::MessageSent {
-                channels: Scope::Except((0..51).map(Ref::Category).collect()),
+                channels: Scope::Except((0..51).map(|id| Ref::Category(Id::Num(id))).collect()),
                 edits: false,
                 guard: false
             }),
@@ -3215,7 +3318,7 @@ mod tests {
             label: "Minecraft".into(),
             emoji: None,
             style: Default::default(),
-            press: Press::Role { role: 5 },
+            press: Press::Role { role: Id::Num(5) },
         }
     }
 
@@ -3231,7 +3334,7 @@ mod tests {
                     label: format!("Option {i}"),
                     emoji: None,
                     description: String::new(),
-                    role: Some(5),
+                    role: Some(Id::Num(5)),
                 })
                 .collect(),
         }
@@ -3314,7 +3417,7 @@ mod tests {
             },
             vec![],
             vec![ActionKind::PostPanel {
-                channel: 3,
+                channel: Id::Num(3),
                 text: "Pick the games you play.".into(),
             }],
         );
@@ -3328,7 +3431,7 @@ mod tests {
 
     fn panel_role(role: i64, may_give: bool) -> PanelRole {
         PanelRole {
-            role,
+            role: Id::Num(role),
             label: format!("Role {role}"),
             emoji: None,
             may_give,
@@ -3337,9 +3440,9 @@ mod tests {
 
     fn refs() -> Refs {
         Refs {
-            text_channels: [1, 2, 3].into(),
-            voice_channels: [7].into(),
-            categories: [9].into(),
+            text_channels: [1, 2, 3].map(Id::Num).into(),
+            voice_channels: [7].map(Id::Num).into(),
+            categories: [9].map(Id::Num).into(),
             roles: [
                 (5, 0),
                 (6, MENTION_EVERYONE),
@@ -3348,9 +3451,10 @@ mod tests {
                 (22, MANAGE_AUTOMATIONS),
                 (23, KICK),
             ]
+            .map(|(id, bits)| (Id::Num(id), bits))
             .into(),
             owner_bits: ALL_PERMS & !DELETE_SERVER,
-            views: [1, 2, 3, 7].into(),
+            views: [1, 2, 3, 7].map(Id::Num).into(),
         }
     }
 
@@ -3418,8 +3522,8 @@ mod tests {
             vec![ActionKind::OpenTicket],
         );
         tickets.kit = Some(Kit::Tickets {
-            category: 9,
-            staff_roles: vec![20],
+            category: Id::Num(9),
+            staff_roles: vec![Id::Num(20)],
             name: "ticket-{count}".into(),
             max_open_per_member: 3,
             intro: "A moderator will be with you soon.".into(),
@@ -3456,12 +3560,14 @@ mod tests {
                 winners: 1,
                 ends_at: 0,
                 requirements,
-                channel: 3,
+                channel: Id::Num(3),
             });
             a
         };
         let ok = giveaway(vec![
-            Condition::HasRole { roles: vec![5] },
+            Condition::HasRole {
+                roles: vec![Id::Num(5)],
+            },
             Condition::Name {
                 list: vec!["nitro".into()],
             },
@@ -3497,9 +3603,11 @@ mod tests {
         );
         let unknown = giveaway(vec![Condition::Any {
             of: vec![
-                Condition::HasRole { roles: vec![999] },
+                Condition::HasRole {
+                    roles: vec![Id::Num(999)],
+                },
                 Condition::Channel {
-                    scope: Scope::Only(vec![Ref::Channel(50)]),
+                    scope: Scope::Only(vec![Ref::Channel(Id::Num(50))]),
                 },
             ],
         }]);
@@ -3571,15 +3679,21 @@ mod tests {
     fn every_reference_is_checked_against_the_server() {
         let a = auto(
             Trigger::MessageSent {
-                channels: Scope::Only(vec![Ref::Channel(1), Ref::Category(9), Ref::Channel(50)]),
+                channels: Scope::Only(vec![
+                    Ref::Channel(Id::Num(1)),
+                    Ref::Category(Id::Num(9)),
+                    Ref::Channel(Id::Num(50)),
+                ]),
                 edits: false,
                 guard: false,
             },
             vec![
-                Condition::HasRole { roles: vec![5, 77] },
+                Condition::HasRole {
+                    roles: vec![Id::Num(5), Id::Num(77)],
+                },
                 Condition::Any {
                     of: vec![Condition::Channel {
-                        scope: Scope::Except(vec![Ref::Category(1)]),
+                        scope: Scope::Except(vec![Ref::Category(Id::Num(1))]),
                     }],
                 },
             ],
@@ -3590,11 +3704,11 @@ mod tests {
                 },
                 ActionKind::ToggleRole { role: 21.into() },
                 ActionKind::Log {
-                    channel: 7,
+                    channel: Id::Num(7),
                     content: Default::default(),
                 },
                 ActionKind::SendMessage {
-                    channel: Place::Channel(2),
+                    channel: Place::Channel(Id::Num(2)),
                     text: "Hi".into(),
                     embed: None,
                     components: vec![vec![Component::Button {
@@ -3602,7 +3716,9 @@ mod tests {
                         label: "Go".into(),
                         emoji: None,
                         style: Default::default(),
-                        press: Press::Jump { channel: 44 },
+                        press: Press::Jump {
+                            channel: Id::Num(44),
+                        },
                     }]],
                     ping: false,
                 },
@@ -3776,7 +3892,7 @@ mod tests {
             kind: ArgKind::Choice {
                 options: vec![ArgOption {
                     label: "Ping me".into(),
-                    role: Some(6),
+                    role: Some(Id::Num(6)),
                 }],
             },
         };
@@ -3786,9 +3902,10 @@ mod tests {
             kind: ArgKind::Text { max: 100 },
         };
         let on_one = |message: Option<i64>| {
+            let message = message.map(Id::Num);
             [
                 Trigger::ReactionAdded {
-                    message,
+                    message: message.clone(),
                     emojis: vec![],
                     channels: Scope::All,
                 },
@@ -3808,7 +3925,9 @@ mod tests {
             profanity_preset: false,
         };
         let chance = || Condition::Chance { percent: 50 };
-        let has_role = || Condition::HasRole { roles: vec![7] };
+        let has_role = || Condition::HasRole {
+            roles: vec![Id::Num(7)],
+        };
         let picks = |trigger: Trigger, conditions: Vec<Condition>, actions: Vec<ActionKind>| {
             let a = auto(trigger, conditions, actions);
             let c = validate(&a, &caps()).expect("valid");
@@ -3976,14 +4095,14 @@ mod tests {
             ),
             (
                 ActionKind::RenameChannel {
-                    channel: 2,
+                    channel: Id::Num(2),
                     text: "x".into(),
                 },
                 Reach::Place,
             ),
             (
                 ActionKind::DeleteOlder {
-                    channel: 2,
+                    channel: Id::Num(2),
                     age_seconds: 3600,
                 },
                 Reach::Place,
@@ -4016,7 +4135,7 @@ mod tests {
             ),
             (
                 ActionKind::SendMessage {
-                    channel: Place::Channel(2),
+                    channel: Place::Channel(Id::Num(2)),
                     text: "Hi".into(),
                     embed: None,
                     components: vec![],
@@ -4033,19 +4152,19 @@ mod tests {
             (ActionKind::StartThread { name: "t".into() }, Reach::Own),
             (
                 ActionKind::Log {
-                    channel: 2,
+                    channel: Id::Num(2),
                     content: LogContent::Metadata,
                 },
                 Reach::Own,
             ),
             (
                 ActionKind::Alert {
-                    channel: 2,
+                    channel: Id::Num(2),
                     text: String::new(),
                 },
                 Reach::Own,
             ),
-            (ActionKind::WebhookOut { hook: 1 }, Reach::Own),
+            (ActionKind::WebhookOut { hook: Id::Num(1) }, Reach::Own),
             (
                 ActionKind::Report {
                     reason: String::new(),
@@ -4055,7 +4174,7 @@ mod tests {
             ),
             (
                 ActionKind::PostPanel {
-                    channel: 2,
+                    channel: Id::Num(2),
                     text: String::new(),
                 },
                 Reach::Own,
@@ -4103,7 +4222,7 @@ mod tests {
         );
     }
 
-    const CREATOR: u32 = ALL_PERMS & !DELETE_SERVER;
+    const CREATOR: Mask = ALL_PERMS & !DELETE_SERVER;
 
     fn compiled(body: serde_json::Value) -> Compiled {
         let a: Automation = serde_json::from_value(body).expect("body");
@@ -4111,16 +4230,16 @@ mod tests {
     }
 
     /// A member who is in, with these bits.
-    fn member(id: i64, bits: u32) -> Option<Actor> {
+    fn member(id: i64, bits: Mask) -> Option<Actor> {
         Some(Actor {
             id,
             acting: bits,
-            rank: bits,
+            standing: by_bits(bits),
         })
     }
 
     /// Whether the automation's one action runs as the creator's, for this actor and target.
-    fn runs(c: &Compiled, actor: Option<Actor>, target: Option<(i64, u32)>) -> bool {
+    fn runs(c: &Compiled, actor: Option<Actor>, target: Option<(i64, Mask)>) -> bool {
         assert_eq!(c.reach.len(), 1);
         let needs = c.action_needs[0].bits();
         may_run(c.reach[0], needs, CREATOR, actor, target, c.picks[0])
@@ -4129,10 +4248,10 @@ mod tests {
     /// Whether the automation's one action, as `owner`'s, gives a role with these bits.
     fn gives(
         c: &Compiled,
-        role_bits: u32,
-        owner: u32,
+        role_bits: Mask,
+        owner: Mask,
         actor: Option<Actor>,
-        target: Option<(i64, u32)>,
+        target: Option<(i64, Mask)>,
     ) -> bool {
         assert_eq!(c.reach, [Reach::Grant]);
         let reach = grant_of(role_bits, false, owner);
@@ -4150,10 +4269,10 @@ mod tests {
     /// loss doesn't widen the member's access.
     fn takes(
         c: &Compiled,
-        role_bits: u32,
-        owner: u32,
+        role_bits: Mask,
+        owner: Mask,
         actor: Option<Actor>,
-        target: Option<(i64, u32)>,
+        target: Option<(i64, Mask)>,
     ) -> bool {
         assert_eq!(c.reach.len(), 1);
         let reach = revoke_of(role_bits, owner, false);
@@ -4259,7 +4378,7 @@ mod tests {
             assert_eq!(c.action_needs, [Needs(ASSIGN_ROLES)]);
             assert!(!runs(c, member(1, 0), Some((1, 0))));
             assert!(runs(c, member(1, ASSIGN_ROLES), Some((1, ASSIGN_ROLES))));
-            let taken = |role_bits: u32, widens: bool| {
+            let taken = |role_bits: Mask, widens: bool| {
                 may_run(
                     revoke_of(role_bits, CREATOR, widens),
                     c.action_needs[0].bits(),
@@ -4445,7 +4564,7 @@ mod tests {
             }));
             let last = c.reach.len() - 1;
             assert!(!c.picks[last], "{actions}");
-            let change = |actor: Option<Actor>, target: Option<(i64, u32)>| {
+            let change = |actor: Option<Actor>, target: Option<(i64, Mask)>| {
                 let reach = match c.reach[last] {
                     Reach::Grant => grant_of(0, false, owner),
                     _ => revoke_of(0, owner, false),
@@ -4512,7 +4631,9 @@ mod tests {
     #[test]
     fn a_role_given_in_a_run_that_answers_to_a_member_is_self_service_whatever_the_trigger() {
         let server = Refs {
-            roles: [(5, MENTION_EVERYONE), (9, KICK | DELETE_MESSAGES), (6, 0)].into(),
+            roles: [(5, MENTION_EVERYONE), (9, KICK | DELETE_MESSAGES), (6, 0)]
+                .map(|(id, bits)| (Id::Num(id), bits))
+                .into(),
             owner_bits: CREATOR,
             ..refs()
         };
@@ -4595,7 +4716,7 @@ mod tests {
             assert_eq!(answers, member(1, 0));
             let posted = |caused| author(Reach::Message, Poster::Automation, caused);
             assert_eq!(posted(commanded), Some(1));
-            let wrote = |rank: u32| posted(commanded).map(|id| (id, rank));
+            let wrote = |rank: Mask| posted(commanded).map(|id| (id, rank));
             assert!(runs(&c, answers, wrote(0)));
             assert!(!runs(&c, answers, None));
             assert!(!runs(&c, member(1, ALL_PERMS), wrote(ALL_PERMS)));
@@ -4837,7 +4958,9 @@ mod tests {
     #[test]
     fn a_follow_up_job_answers_to_the_member_whose_run_made_it() {
         let server = Refs {
-            roles: [(5, MENTION_EVERYONE), (9, KICK | DELETE_MESSAGES)].into(),
+            roles: [(5, MENTION_EVERYONE), (9, KICK | DELETE_MESSAGES)]
+                .map(|(id, bits)| (Id::Num(id), bits))
+                .into(),
             owner_bits: CREATOR,
             ..refs()
         };
@@ -4972,17 +5095,22 @@ mod tests {
 
     fn seen(views: &[i64]) -> Refs {
         Refs {
-            text_channels: [7, 8].into(),
-            voice_channels: [9].into(),
-            categories: [10].into(),
-            roles: [(5, 0)].into(),
+            text_channels: [7, 8].map(Id::Num).into(),
+            voice_channels: [9].map(Id::Num).into(),
+            categories: [10].map(Id::Num).into(),
+            roles: [(5, 0)].map(|(id, bits)| (Id::Num(id), bits)).into(),
             owner_bits: ALL_PERMS,
-            views: views.iter().copied().collect(),
+            views: views.iter().copied().map(Id::Num).collect(),
         }
     }
 
     fn only(ids: &[i64]) -> Scope {
-        Scope::Only(ids.iter().copied().map(Ref::Channel).collect())
+        Scope::Only(
+            ids.iter()
+                .copied()
+                .map(|id| Ref::Channel(Id::Num(id)))
+                .collect(),
+        )
     }
 
     fn with_kit(trigger: Trigger, kind: ActionKind, kit: Kit) -> Automation {
@@ -4998,7 +5126,7 @@ mod tests {
             Kit::Starboard {
                 emoji: "⭐".into(),
                 threshold: 3,
-                channel,
+                channel: Id::Num(channel),
                 self_star: false,
             },
         )
@@ -5015,7 +5143,7 @@ mod tests {
     #[test]
     fn the_owner_must_view_every_channel_it_reads_or_acts_in() {
         let text = |channel: i64| ActionKind::Log {
-            channel,
+            channel: Id::Num(channel),
             content: LogContent::Text,
         };
         let send = |channel: Place, rows: Components| ActionKind::SendMessage {
@@ -5030,11 +5158,13 @@ mod tests {
             label: "Go".into(),
             emoji: None,
             style: Default::default(),
-            press: Press::Jump { channel: 8 },
+            press: Press::Jump {
+                channel: Id::Num(8),
+            },
         };
         let mut panel8 = panel(Mode::Toggle, vec![panel_role(5, false)]);
         panel8.actions[0].kind = ActionKind::PostPanel {
-            channel: 8,
+            channel: Id::Num(8),
             text: String::new(),
         };
         let giveaway = with_kit(
@@ -5047,7 +5177,7 @@ mod tests {
                 winners: 1,
                 ends_at: 0,
                 requirements: vec![],
-                channel: 8,
+                channel: Id::Num(8),
             },
         );
         let mut required = giveaway.clone();
@@ -5057,7 +5187,7 @@ mod tests {
             ..
         }) = &mut required.kit
         {
-            *channel = 7;
+            *channel = Id::Num(7);
             requirements.push(Condition::Channel { scope: only(&[8]) });
         }
         let cases: Vec<(Automation, &str)> = vec![
@@ -5093,7 +5223,7 @@ mod tests {
                     schedule(),
                     vec![],
                     vec![ActionKind::LockChannel {
-                        channel: Place::Channel(8),
+                        channel: Place::Channel(Id::Num(8)),
                         for_seconds: 0,
                     }],
                 ),
@@ -5104,7 +5234,7 @@ mod tests {
                     schedule(),
                     vec![],
                     vec![ActionKind::DeleteOlder {
-                        channel: 8,
+                        channel: Id::Num(8),
                         age_seconds: 3600,
                     }],
                 ),
@@ -5149,14 +5279,18 @@ mod tests {
                 "conditions.0.of.0.scope.0",
             ),
             (
-                auto(schedule(), vec![], vec![send(Place::Channel(8), vec![])]),
+                auto(
+                    schedule(),
+                    vec![],
+                    vec![send(Place::Channel(Id::Num(8)), vec![])],
+                ),
                 "actions.0.channel",
             ),
             (
                 auto(
                     schedule(),
                     vec![],
-                    vec![send(Place::Channel(7), vec![vec![jump]])],
+                    vec![send(Place::Channel(Id::Num(7)), vec![vec![jump]])],
                 ),
                 "actions.0.components.0.0.channel",
             ),
@@ -5165,7 +5299,7 @@ mod tests {
                     schedule(),
                     vec![],
                     vec![ActionKind::Alert {
-                        channel: 8,
+                        channel: Id::Num(8),
                         text: String::new(),
                     }],
                 ),
@@ -5176,7 +5310,7 @@ mod tests {
                     schedule(),
                     vec![],
                     vec![ActionKind::UnlockChannel {
-                        channel: Place::Channel(8),
+                        channel: Place::Channel(Id::Num(8)),
                     }],
                 ),
                 "actions.0.channel",
@@ -5186,7 +5320,7 @@ mod tests {
                     schedule(),
                     vec![],
                     vec![ActionKind::Slowmode {
-                        channel: Place::Channel(8),
+                        channel: Place::Channel(Id::Num(8)),
                         seconds: 30,
                         for_seconds: 0,
                     }],
@@ -5198,7 +5332,7 @@ mod tests {
                     schedule(),
                     vec![],
                     vec![ActionKind::RenameChannel {
-                        channel: 8,
+                        channel: Id::Num(8),
                         text: "x".into(),
                     }],
                 ),
@@ -5214,7 +5348,7 @@ mod tests {
                     },
                     ActionKind::Sticky,
                     Kit::Sticky {
-                        channel: 8,
+                        channel: Id::Num(8),
                         text: "Read the rules".into(),
                         every: 5,
                         min_seconds: 30,
@@ -5246,8 +5380,8 @@ mod tests {
             },
             ActionKind::CreateRoom,
             Kit::Rooms {
-                hub_channel: 9,
-                category: 10,
+                hub_channel: Id::Num(9),
+                category: Id::Num(10),
                 name: "{member}'s room".into(),
                 limit: 0,
                 delete_after_empty_seconds: 60,
@@ -5261,8 +5395,8 @@ mod tests {
         assert_eq!(out, ["trigger.channels.0", "kit.hub_channel"]);
         assert_eq!(check_refs(&rooms, &seen(&[9])), []);
         for scope in [
-            Scope::Except(vec![Ref::Channel(8)]),
-            Scope::Only(vec![Ref::Category(10)]),
+            Scope::Except(vec![Ref::Channel(Id::Num(8))]),
+            Scope::Only(vec![Ref::Category(Id::Num(10))]),
             Scope::All,
         ] {
             let a = auto(
@@ -5318,43 +5452,46 @@ mod tests {
             vec![],
             vec![
                 ActionKind::LockChannel {
-                    channel: Place::Channel(8),
+                    channel: Place::Channel(Id::Num(8)),
                     for_seconds: 0,
                 },
                 ActionKind::SendMessage {
-                    channel: Place::Channel(7),
+                    channel: Place::Channel(Id::Num(7)),
                     text: "Hi".into(),
                     embed: None,
                     components: vec![],
                     ping: false,
                 },
                 ActionKind::Log {
-                    channel: 7,
+                    channel: Id::Num(7),
                     content: LogContent::Metadata,
                 },
                 ActionKind::Alert {
-                    channel: 9,
+                    channel: Id::Num(9),
                     text: String::new(),
                 },
                 ActionKind::RenameChannel {
-                    channel: 8,
+                    channel: Id::Num(8),
                     text: "x".into(),
                 },
                 ActionKind::DeleteOlder {
-                    channel: 6,
+                    channel: Id::Num(6),
                     age_seconds: 3600,
                 },
                 ActionKind::UnlockChannel {
-                    channel: Place::Channel(5),
+                    channel: Place::Channel(Id::Num(5)),
                 },
                 ActionKind::Slowmode {
-                    channel: Place::Channel(4),
+                    channel: Place::Channel(Id::Num(4)),
                     seconds: 5,
                     for_seconds: 0,
                 },
             ],
         );
-        assert_eq!(views(&channels), [8, 7, 9, 6, 5, 4].map(Place::Channel));
+        assert_eq!(
+            views(&channels),
+            [8, 7, 9, 6, 5, 4].map(|id| Place::Channel(Id::Num(id)))
+        );
         let here = auto(
             Trigger::Command {
                 name: "lock".into(),
@@ -5369,7 +5506,7 @@ mod tests {
                     for_seconds: 60,
                 },
                 ActionKind::SendMessage {
-                    channel: Place::Channel(8),
+                    channel: Place::Channel(Id::Num(8)),
                     text: "Locked".into(),
                     embed: None,
                     components: vec![],
@@ -5377,7 +5514,7 @@ mod tests {
                 },
             ],
         );
-        assert_eq!(views(&here), [Place::Here, Place::Channel(8)]);
+        assert_eq!(views(&here), [Place::Here, Place::Channel(Id::Num(8))]);
         let level = |kind: ActionKind| {
             views(&auto(
                 Trigger::CounterReached {
@@ -5402,7 +5539,7 @@ mod tests {
         assert_eq!(level(ActionKind::Timeout { seconds: 60 }), []);
         assert_eq!(
             views(&starboard(starred(only(&[7])), 8)),
-            [Place::Here, Place::Channel(8)]
+            [Place::Here, Place::Channel(Id::Num(8))]
         );
         let sticky = with_kit(
             Trigger::MessageSent {
@@ -5412,16 +5549,16 @@ mod tests {
             },
             ActionKind::Sticky,
             Kit::Sticky {
-                channel: 7,
+                channel: Id::Num(7),
                 text: "Read the rules".into(),
                 every: 5,
                 min_seconds: 30,
             },
         );
-        assert_eq!(views(&sticky), [Place::Here, Place::Channel(7)]);
+        assert_eq!(views(&sticky), [Place::Here, Place::Channel(Id::Num(7))]);
         assert_eq!(
             views(&panel(Mode::Toggle, vec![panel_role(5, false)])),
-            [Place::Here, Place::Channel(3)]
+            [Place::Here, Place::Channel(Id::Num(3))]
         );
     }
 
@@ -5482,17 +5619,19 @@ mod tests {
         let with = |channel: Place| {
             vec![
                 ActionKind::SendMessage {
-                    channel,
+                    channel: channel.clone(),
                     text: "Hi".into(),
                     embed: None,
                     components: vec![],
                     ping: false,
                 },
                 ActionKind::LockChannel {
-                    channel,
+                    channel: channel.clone(),
                     for_seconds: 0,
                 },
-                ActionKind::UnlockChannel { channel },
+                ActionKind::UnlockChannel {
+                    channel: channel.clone(),
+                },
                 ActionKind::Slowmode {
                     channel,
                     seconds: 5,
@@ -5521,7 +5660,7 @@ mod tests {
                     "{name}"
                 ),
             }
-            let named = auto(trigger, vec![], with(Place::Channel(7)));
+            let named = auto(trigger, vec![], with(Place::Channel(Id::Num(7))));
             assert_eq!(paths(&named), [] as [&str; 0], "{name}");
         }
         assert_eq!(
@@ -5550,9 +5689,9 @@ mod tests {
         );
         for scope in [
             Scope::All,
-            Scope::Except(vec![Ref::Channel(7)]),
-            Scope::Only(vec![Ref::Category(10)]),
-            Scope::Only(vec![Ref::Channel(7), Ref::Category(10)]),
+            Scope::Except(vec![Ref::Channel(Id::Num(7))]),
+            Scope::Only(vec![Ref::Category(Id::Num(10))]),
+            Scope::Only(vec![Ref::Channel(Id::Num(7)), Ref::Category(Id::Num(10))]),
             Scope::Only(vec![]),
         ] {
             assert_eq!(
@@ -5576,7 +5715,7 @@ mod tests {
             .expect("preset");
         assert_eq!(
             preset.automations[0].trigger.scope(),
-            Some(&Scope::Only(vec![Ref::Channel(0)]))
+            Some(&Scope::Only(vec![Ref::Channel(Id::Num(0))]))
         );
     }
 
@@ -5614,11 +5753,11 @@ mod tests {
                         options: vec![
                             ArgOption {
                                 label: "Chess".into(),
-                                role: Some(6),
+                                role: Some(Id::Num(6)),
                             },
                             ArgOption {
                                 label: "Go".into(),
-                                role: Some(5),
+                                role: Some(Id::Num(5)),
                             },
                         ],
                     },
@@ -5649,11 +5788,11 @@ mod tests {
                         options: vec![
                             ArgOption {
                                 label: "Chess".into(),
-                                role: Some(5),
+                                role: Some(Id::Num(5)),
                             },
                             ArgOption {
                                 label: "Mod".into(),
-                                role: Some(23),
+                                role: Some(Id::Num(23)),
                             },
                         ],
                     },
@@ -5721,8 +5860,8 @@ mod tests {
         assert_eq!(a.actions[2].kind.name(), "counter_add");
         assert!(a.actions[2].after_post);
         assert_eq!(a.actions[3].after, 5);
-        assert!(a.trigger.scope().expect("scope").covers(5, None));
-        assert!(!a.trigger.scope().expect("scope").covers(4, None));
+        assert!(a.trigger.scope().expect("scope").covers(&Id::Num(5), None));
+        assert!(!a.trigger.scope().expect("scope").covers(&Id::Num(4), None));
         let c = validate(&a, &caps()).expect("valid");
         assert_eq!(
             c.needs,
@@ -5742,14 +5881,14 @@ mod tests {
 
     #[test]
     fn scopes_cover_channels_and_categories() {
-        let only = Scope::Only(vec![Ref::Channel(1), Ref::Category(9)]);
-        assert!(only.covers(1, None));
-        assert!(only.covers(5, Some(9)));
-        assert!(!only.covers(5, Some(8)));
-        let except = Scope::Except(vec![Ref::Category(9)]);
-        assert!(!except.covers(5, Some(9)));
-        assert!(except.covers(5, None));
-        assert!(Scope::All.covers(5, None));
+        let only = Scope::Only(vec![Ref::Channel(Id::Num(1)), Ref::Category(Id::Num(9))]);
+        assert!(only.covers(&Id::Num(1), None));
+        assert!(only.covers(&Id::Num(5), Some(&Id::Num(9))));
+        assert!(!only.covers(&Id::Num(5), Some(&Id::Num(8))));
+        let except = Scope::Except(vec![Ref::Category(Id::Num(9))]);
+        assert!(!except.covers(&Id::Num(5), Some(&Id::Num(9))));
+        assert!(except.covers(&Id::Num(5), None));
+        assert!(Scope::All.covers(&Id::Num(5), None));
         assert_eq!(
             serde_json::to_string(&Scope::All).expect("json"),
             r#""all""#
@@ -5793,7 +5932,7 @@ mod tests {
 
     fn source(automation: i64, keywords: Vec<String>, patterns: Vec<String>) -> Source {
         Source {
-            automation,
+            automation: Id::Num(automation),
             condition: 0,
             keywords,
             allow: vec![],
@@ -5806,14 +5945,14 @@ mod tests {
         let set = GuardSet::build(
             vec![
                 Source {
-                    automation: 4,
+                    automation: Id::Num(4),
                     condition: 1,
                     keywords: vec!["free nitro".into(), "*scam*".into()],
                     allow: vec!["scampi".into()],
                     patterns: vec![],
                 },
                 Source {
-                    automation: 9,
+                    automation: Id::Num(9),
                     condition: 0,
                     keywords: vec!["scampi".into()],
                     allow: vec![],
@@ -5831,12 +5970,12 @@ mod tests {
             hits.keywords,
             [
                 SourceHit {
-                    automation: 4,
+                    automation: Id::Num(4),
                     condition: 1,
                     entry: 0
                 },
                 SourceHit {
-                    automation: 9,
+                    automation: Id::Num(9),
                     condition: 0,
                     entry: 0
                 }
@@ -5846,12 +5985,12 @@ mod tests {
             hits.patterns,
             [
                 SourceHit {
-                    automation: 9,
+                    automation: Id::Num(9),
                     condition: 0,
                     entry: 0
                 },
                 SourceHit {
-                    automation: 9,
+                    automation: Id::Num(9),
                     condition: 0,
                     entry: 1
                 }
@@ -5887,14 +6026,18 @@ mod tests {
             vec![keywords(vec!["hello".into()], vec![])],
             vec![notify()],
         );
-        let set = GuardSet::of(&[(7, &word_filter), (8, &reaction)], &caps()).expect("set");
+        let set = GuardSet::of(
+            &[(Id::Num(7), &word_filter), (Id::Num(8), &reaction)],
+            &caps(),
+        )
+        .expect("set");
         assert_eq!(set.guards(), 1);
         assert_eq!(set.keyword_entries(), 1);
         let hits = set.scan("free nitro hello admin");
         assert_eq!(
             hits.keywords,
             [SourceHit {
-                automation: 7,
+                automation: Id::Num(7),
                 condition: 2,
                 entry: 0
             }]
@@ -5902,7 +6045,7 @@ mod tests {
         assert_eq!(
             hits.patterns,
             [SourceHit {
-                automation: 7,
+                automation: Id::Num(7),
                 condition: 4,
                 entry: 0
             }]
@@ -5998,7 +6141,7 @@ mod tests {
         );
         let reaction = auto(sent(), vec![], vec![notify()]);
         let server = |plain: i64, words: i64, joined: i64, others: i64| {
-            let mut all: Vec<(i64, &Automation)> = vec![];
+            let mut all: Vec<(Id, &Automation)> = vec![];
             let mut id = 0;
             for (n, a) in [
                 (plain, &mentions),
@@ -6008,7 +6151,7 @@ mod tests {
             ] {
                 for _ in 0..n {
                     id += 1;
-                    all.push((id, a));
+                    all.push((Id::Num(id), a));
                 }
             }
             GuardSet::of(&all, &caps())
@@ -6043,5 +6186,104 @@ mod tests {
         for reason in Reason::ALL {
             assert!(reason.to_string().is_ascii());
         }
+    }
+
+    fn p2p_paths(body: serde_json::Value, rules: i64) -> Vec<String> {
+        let a: Automation = serde_json::from_value(body).expect("body");
+        match validate_p2p(&a, rules) {
+            Ok(_) => vec![],
+            Err(problems) => problems.into_iter().map(|p| p.path).collect(),
+        }
+    }
+
+    fn worded(list: Vec<String>, preset: bool) -> serde_json::Value {
+        serde_json::json!({
+            "name": "Words",
+            "trigger": {"type": "message_sent", "guard": true},
+            "conditions": [{"type": "keywords", "list": list, "profanity_preset": preset}],
+            "actions": [{"aid": "a", "type": "block", "message": "No"}],
+        })
+    }
+
+    #[test]
+    fn a_p2p_server_names_its_channels_and_roles_by_text() {
+        let body = serde_json::json!({
+            "name": "Greeter",
+            "trigger": {"type": "member_joined"},
+            "actions": [
+                {"aid": "a", "type": "add_role", "role": "r-new"},
+                {"aid": "b", "type": "send_message", "channel": {"channel": "c-lobby"}, "text": "Hi"},
+            ],
+        });
+        let a: Automation = serde_json::from_value(body).expect("body");
+        let compiled = validate_p2p(&a, 5).expect("valid");
+        assert_eq!(compiled.roles, [Id::from("r-new")]);
+        assert_eq!(compiled.sends, [Place::Channel(Id::from("c-lobby"))]);
+    }
+
+    #[test]
+    fn a_p2p_server_has_its_own_limits_and_never_the_instance_preset() {
+        assert_eq!(
+            p2p_paths(worded(strings(250, |i| format!("w{i}")), false), 5),
+            [] as [&str; 0]
+        );
+        assert_eq!(
+            p2p_paths(worded(strings(251, |i| format!("w{i}")), false), 5),
+            ["conditions.0.list"]
+        );
+        assert_eq!(
+            p2p_paths(worded(vec!["w".into()], true), 5),
+            ["conditions.0.profanity_preset"]
+        );
+        let patterned = |each: usize| {
+            serde_json::json!({
+                "name": "Patterns",
+                "trigger": {"type": "message_sent", "guard": true},
+                "conditions": [
+                    {"type": "regex", "patterns": strings(each, |i| format!("a{i}"))},
+                    {"type": "not", "of": {"type": "regex", "patterns": strings(each, |i| format!("b{i}"))}},
+                ],
+                "actions": [{"aid": "a", "type": "block", "message": "No"}],
+            })
+        };
+        assert_eq!(p2p_paths(patterned(2), 5), [] as [&str; 0]);
+        assert_eq!(p2p_paths(patterned(3), 5), ["conditions"]);
+        let a: Automation = serde_json::from_value(worded(vec!["w".into()], true)).expect("body");
+        assert!(validate_p2p(&a.without_preset(), 5).is_ok());
+    }
+
+    #[test]
+    fn a_p2p_server_times_members_out_only_under_rules_that_have_timeouts() {
+        let body = serde_json::json!({
+            "name": "Quiet",
+            "trigger": {"type": "message_sent", "guard": true},
+            "conditions": [{"type": "keywords", "list": ["w"]}],
+            "actions": [{"aid": "a", "type": "timeout", "seconds": 600}],
+        });
+        assert_eq!(p2p_paths(body.clone(), 4), ["actions.0"]);
+        assert_eq!(p2p_paths(body, 5), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_p2p_doc_fits_one_event() {
+        let posts = |n: usize| {
+            let actions: Vec<serde_json::Value> = (0..n)
+                .map(|i| {
+                    serde_json::json!({
+                        "aid": format!("a{i}"),
+                        "type": "send_message",
+                        "channel": {"channel": "c"},
+                        "text": "x".repeat(1900),
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "name": "Long",
+                "trigger": {"type": "member_joined"},
+                "actions": actions,
+            })
+        };
+        assert_eq!(p2p_paths(posts(8), 5), [] as [&str; 0]);
+        assert_eq!(p2p_paths(posts(9), 5), [""]);
     }
 }

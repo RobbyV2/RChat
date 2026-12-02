@@ -2,7 +2,9 @@
 //! unix seconds.
 
 use crate::grants::{self, DELETE_SERVER, KICK, MANAGE_ADMINS, self_service};
+use crate::model::Id;
 use crate::validate::{Check, Problem, Reason};
+use rchat_perms::Mask;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,16 +57,16 @@ pub enum PendingView {
 pub struct Onboarding {
     pub enabled: bool,
     pub pending_view: PendingView,
-    pub waiting_room: Vec<i64>,
+    pub waiting_room: Vec<Id>,
     pub waiting_talk: bool,
     pub requirements: Requirements,
     pub rules: Rules,
     pub questions: Vec<Question>,
     pub application: Vec<Prompt>,
-    pub default_channels: Vec<i64>,
-    pub land_channel: Option<i64>,
+    pub default_channels: Vec<Id>,
+    pub land_channel: Option<Id>,
     pub welcome: Welcome,
-    pub may_give: Vec<i64>,
+    pub may_give: Vec<Id>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -128,8 +130,8 @@ pub struct Choice {
     pub label: String,
     pub emoji: Option<String>,
     pub description: String,
-    pub roles: Vec<i64>,
-    pub channels: Vec<i64>,
+    pub roles: Vec<Id>,
+    pub channels: Vec<Id>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -153,7 +155,7 @@ pub struct Welcome {
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Recommended {
-    pub channel: i64,
+    pub channel: Id,
     pub emoji: Option<String>,
     pub text: String,
 }
@@ -173,7 +175,7 @@ pub enum TodoKind {
 pub struct Todo {
     pub id: String,
     pub kind: TodoKind,
-    pub channel: Option<i64>,
+    pub channel: Option<Id>,
     pub text: String,
 }
 
@@ -181,27 +183,27 @@ pub struct Todo {
 /// their current bits, and the bits and the viewable channels of the member saving it.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Server {
-    pub text_channels: BTreeSet<i64>,
-    pub roles: BTreeMap<i64, u32>,
-    pub owner_bits: u32,
+    pub text_channels: BTreeSet<Id>,
+    pub roles: BTreeMap<Id, Mask>,
+    pub owner_bits: Mask,
     /// The channels the member saving it can view. A channel they can't view is refused like
     /// one the server doesn't have.
-    pub views: BTreeSet<i64>,
+    pub views: BTreeSet<Id>,
 }
 
 impl Server {
-    fn text(&self, check: &mut Check, path: &str, id: i64) {
-        if !self.text_channels.contains(&id) || !self.views.contains(&id) {
+    fn text(&self, check: &mut Check, path: &str, id: &Id) {
+        if !self.text_channels.contains(id) || !self.views.contains(id) {
             check.add(path, Reason::UnknownChannel);
         }
     }
 }
 
-fn unique(ids: &[i64]) -> Vec<i64> {
+fn unique(ids: &[Id]) -> Vec<Id> {
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
         if !out.contains(id) {
-            out.push(*id);
+            out.push(id.clone());
         }
     }
     out
@@ -268,7 +270,7 @@ pub fn normalized(c: &Onboarding) -> Onboarding {
             })
             .collect(),
         default_channels: unique(&c.default_channels),
-        land_channel: c.land_channel,
+        land_channel: c.land_channel.clone(),
         welcome: Welcome {
             description: trimmed(&c.welcome.description),
             message: trimmed(&c.welcome.message),
@@ -277,7 +279,7 @@ pub fn normalized(c: &Onboarding) -> Onboarding {
                 .recommended
                 .iter()
                 .map(|r| Recommended {
-                    channel: r.channel,
+                    channel: r.channel.clone(),
                     emoji: emoji(&r.emoji),
                     text: trimmed(&r.text),
                 })
@@ -289,7 +291,7 @@ pub fn normalized(c: &Onboarding) -> Onboarding {
                 .map(|t| Todo {
                     id: t.id.clone(),
                     kind: t.kind,
-                    channel: t.channel,
+                    channel: t.channel.clone(),
                     text: trimmed(&t.text),
                 })
                 .collect(),
@@ -300,9 +302,9 @@ pub fn normalized(c: &Onboarding) -> Onboarding {
 
 pub const EMOJI_MAX: usize = 32;
 
-fn channels(check: &mut Check, path: &str, ids: &[i64], server: &Server) {
+fn channels(check: &mut Check, path: &str, ids: &[Id], server: &Server) {
     for (i, id) in ids.iter().enumerate() {
-        server.text(check, &format!("{path}.{i}"), *id);
+        server.text(check, &format!("{path}.{i}"), id);
     }
 }
 
@@ -375,7 +377,7 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
             for (k, role) in o.roles.iter().enumerate() {
                 let reason = match server.roles.get(role) {
                     None => Some(Reason::UnknownRole),
-                    Some(&bits) => grantable(&c, *role, bits, server.owner_bits).map(|g| match g {
+                    Some(&bits) => grantable(&c, role, bits, server.owner_bits).map(|g| match g {
                         grants::Refusal::GivesPermissions => Reason::GivesPermissions,
                         grants::Refusal::OwnerCantGrant => Reason::OwnerCantGrant,
                     }),
@@ -397,7 +399,7 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
     }
     check.count("default_channels", c.default_channels.len(), 0, 50);
     channels(&mut check, "default_channels", &c.default_channels, server);
-    if let Some(id) = c.land_channel {
+    if let Some(id) = &c.land_channel {
         server.text(&mut check, "land_channel", id);
     }
     let w = &c.welcome;
@@ -406,7 +408,7 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
     check.count("welcome.recommended", w.recommended.len(), 0, 5);
     for (i, rec) in w.recommended.iter().enumerate() {
         let at = format!("welcome.recommended.{i}");
-        server.text(&mut check, &format!("{at}.channel"), rec.channel);
+        server.text(&mut check, &format!("{at}.channel"), &rec.channel);
         emoji(&mut check, &format!("{at}.emoji"), &rec.emoji);
         check.text(&format!("{at}.text"), &rec.text, 0, 100);
     }
@@ -416,7 +418,7 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
         let at = format!("welcome.todos.{i}");
         check.text(&format!("{at}.text"), &todo.text, 0, 100);
         let needs_channel = matches!(todo.kind, TodoKind::ReadChannel | TodoKind::PostIn);
-        match todo.channel {
+        match &todo.channel {
             None if needs_channel => check.add(&format!("{at}.channel"), Reason::Missing),
             None => {}
             Some(id) => server.text(&mut check, &format!("{at}.channel"), id),
@@ -433,11 +435,11 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
 /// Whether onboarding may give `role` now, with the role's current bits.
 pub fn grantable(
     c: &Onboarding,
-    role: i64,
-    role_bits: u32,
-    owner_bits: u32,
+    role: &Id,
+    role_bits: Mask,
+    owner_bits: Mask,
 ) -> Option<grants::Refusal> {
-    self_service(role_bits, c.may_give.contains(&role), owner_bits)
+    self_service(role_bits, c.may_give.contains(role), owner_bits)
 }
 
 /// Whether the normalized rule list changed, which bumps `rules.version`.
@@ -460,7 +462,7 @@ pub fn clamp_pow(work: u64, general: u64, max: u64) -> u64 {
 }
 
 /// Whether a re-prompt may put this member under a rules lock: never staff.
-pub fn may_lock(is_admin: bool, rank_bits: u32) -> bool {
+pub fn may_lock(is_admin: bool, rank_bits: Mask) -> bool {
     !is_admin && rank_bits & (MANAGE_ADMINS | KICK | DELETE_SERVER) == 0
 }
 
@@ -1218,7 +1220,7 @@ mod tests {
 
     fn server() -> Server {
         Server {
-            text_channels: (1..=60).collect(),
+            text_channels: (1..=60).map(Id::Num).collect(),
             roles: [
                 (10, 0),
                 (11, MENTION_EVERYONE),
@@ -1226,28 +1228,33 @@ mod tests {
                 (13, MANAGE_ADMINS),
             ]
             .into_iter()
+            .map(|(id, bits)| (Id::Num(id), bits))
             .collect(),
             owner_bits: 4095 & !DELETE_SERVER,
-            views: (1..=60).collect(),
+            views: (1..=60).map(Id::Num).collect(),
         }
     }
 
     /// The saver can't view text channel 40, and views 70, a voice channel.
     fn hidden() -> Server {
         Server {
-            views: (1..=60).filter(|id| *id != 40).chain([70]).collect(),
+            views: (1..=60)
+                .filter(|id| *id != 40)
+                .chain([70])
+                .map(Id::Num)
+                .collect(),
             ..server()
         }
     }
 
     fn full() -> Onboarding {
         let mut q = question("q1", true, When::Before);
-        q.options[0].roles = vec![10, 11];
-        q.options[0].channels = vec![2, 3];
+        q.options[0].roles = vec![Id::Num(10), Id::Num(11)];
+        q.options[0].channels = vec![Id::Num(2), Id::Num(3)];
         Onboarding {
             enabled: true,
             pending_view: PendingView::WaitingRoom,
-            waiting_room: vec![1],
+            waiting_room: vec![Id::Num(1)],
             waiting_talk: true,
             requirements: Requirements {
                 account_age_minutes: 525_600,
@@ -1260,13 +1267,13 @@ mod tests {
             rules: rules(),
             questions: vec![q],
             application: vec![prompt("a1", true)],
-            default_channels: vec![2, 3],
-            land_channel: Some(2),
+            default_channels: vec![Id::Num(2), Id::Num(3)],
+            land_channel: Some(Id::Num(2)),
             welcome: Welcome {
                 description: "A place for pixel art.".into(),
                 message: "Hello".into(),
                 recommended: vec![Recommended {
-                    channel: 2,
+                    channel: Id::Num(2),
                     emoji: None,
                     text: "Read the rules first".into(),
                 }],
@@ -1274,7 +1281,7 @@ mod tests {
                     Todo {
                         id: "t1".into(),
                         kind: TodoKind::ReadChannel,
-                        channel: Some(2),
+                        channel: Some(Id::Num(2)),
                         text: "Read the rules".into(),
                     },
                     Todo {
@@ -1297,7 +1304,7 @@ mod tests {
     fn a_full_config_at_every_limit_is_valid() {
         let mut c = full();
         assert_eq!(validate(&c, &server()), []);
-        c.waiting_room = (1..=5).collect();
+        c.waiting_room = (1..=5).map(Id::Num).collect();
         c.rules.intro = "i".repeat(1000);
         c.rules.items = (0..20)
             .map(|i| Rule {
@@ -1316,14 +1323,14 @@ mod tests {
                         label: "l".repeat(50),
                         emoji: Some("🎮".into()),
                         description: "d".repeat(100),
-                        roles: vec![10; 1],
-                        channels: (1..=10).collect(),
+                        roles: vec![Id::Num(10); 1],
+                        channels: (1..=10).map(Id::Num).collect(),
                     })
                     .collect(),
                 ..question(&format!("q{i}"), false, When::After)
             })
             .collect();
-        c.questions[0].options[0].roles = vec![10, 11];
+        c.questions[0].options[0].roles = vec![Id::Num(10), Id::Num(11)];
         c.application = (0..5)
             .map(|i| Prompt {
                 text: "p".repeat(200),
@@ -1331,12 +1338,12 @@ mod tests {
                 ..prompt(&format!("a{i}"), true)
             })
             .collect();
-        c.default_channels = (1..=50).collect();
+        c.default_channels = (1..=50).map(Id::Num).collect();
         c.welcome.description = "d".repeat(300);
         c.welcome.message = "m".repeat(2000);
         c.welcome.recommended = (1..=5)
             .map(|channel| Recommended {
-                channel,
+                channel: Id::Num(channel),
                 emoji: Some("📜".into()),
                 text: "t".repeat(100),
             })
@@ -1360,7 +1367,10 @@ mod tests {
             assert_eq!(problems(&c), [path], "{path}");
         };
         over(&|c| c.waiting_room = vec![], "waiting_room");
-        over(&|c| c.waiting_room = (1..=6).collect(), "waiting_room");
+        over(
+            &|c| c.waiting_room = (1..=6).map(Id::Num).collect(),
+            "waiting_room",
+        );
         over(
             &|c| c.requirements.account_age_minutes = 525_601,
             "requirements.account_age_minutes",
@@ -1448,11 +1458,11 @@ mod tests {
             "questions.0.options.0.description",
         );
         over(
-            &|c| c.questions[0].options[0].roles = vec![10; 6],
+            &|c| c.questions[0].options[0].roles = vec![Id::Num(10); 6],
             "questions.0.options.0.roles",
         );
         over(
-            &|c| c.questions[0].options[0].channels = (1..=11).collect(),
+            &|c| c.questions[0].options[0].channels = (1..=11).map(Id::Num).collect(),
             "questions.0.options.0.channels",
         );
         over(
@@ -1478,7 +1488,7 @@ mod tests {
         over(&|c| c.application[0].max = 1001, "application.0.max");
         over(&|c| c.requirements.approval = false, "application");
         over(
-            &|c| c.default_channels = (1..=51).collect(),
+            &|c| c.default_channels = (1..=51).map(Id::Num).collect(),
             "default_channels",
         );
         over(
@@ -1527,26 +1537,29 @@ mod tests {
             edit(&mut c);
             assert_eq!(problems(&c), [path], "{path}");
         };
-        bad(&|c| c.waiting_room = vec![99], "waiting_room.0");
-        bad(&|c| c.default_channels = vec![2, 99], "default_channels.1");
-        bad(&|c| c.land_channel = Some(99), "land_channel");
+        bad(&|c| c.waiting_room = vec![Id::Num(99)], "waiting_room.0");
         bad(
-            &|c| c.questions[0].options[0].channels = vec![99],
+            &|c| c.default_channels = vec![Id::Num(2), Id::Num(99)],
+            "default_channels.1",
+        );
+        bad(&|c| c.land_channel = Some(Id::Num(99)), "land_channel");
+        bad(
+            &|c| c.questions[0].options[0].channels = vec![Id::Num(99)],
             "questions.0.options.0.channels.0",
         );
         bad(
-            &|c| c.questions[0].options[0].roles = vec![99],
+            &|c| c.questions[0].options[0].roles = vec![Id::Num(99)],
             "questions.0.options.0.roles.0",
         );
         bad(
-            &|c| c.welcome.recommended[0].channel = 99,
+            &|c| c.welcome.recommended[0].channel = Id::Num(99),
             "welcome.recommended.0.channel",
         );
         bad(
-            &|c| c.welcome.todos[0].channel = Some(99),
+            &|c| c.welcome.todos[0].channel = Some(Id::Num(99)),
             "welcome.todos.0.channel",
         );
-        bad(&|c| c.may_give = vec![99], "may_give.0");
+        bad(&|c| c.may_give = vec![Id::Num(99)], "may_give.0");
     }
 
     /// Puts a channel id into one place of a config.
@@ -1555,26 +1568,28 @@ mod tests {
     #[test]
     fn every_channel_check_takes_a_channel_the_saver_can_view_and_refuses_one_they_cant() {
         let places: [(&str, &Put); 8] = [
-            ("waiting_room.1", &|c, id| c.waiting_room = vec![1, id]),
+            ("waiting_room.1", &|c, id| {
+                c.waiting_room = vec![Id::Num(1), Id::Num(id)]
+            }),
             ("questions.0.options.0.channels.1", &|c, id| {
-                c.questions[0].options[0].channels = vec![2, id]
+                c.questions[0].options[0].channels = vec![Id::Num(2), Id::Num(id)]
             }),
             ("default_channels.0", &|c, id| {
-                c.default_channels = vec![id, 2]
+                c.default_channels = vec![Id::Num(id), Id::Num(2)]
             }),
-            ("land_channel", &|c, id| c.land_channel = Some(id)),
+            ("land_channel", &|c, id| c.land_channel = Some(Id::Num(id))),
             ("welcome.recommended.0.channel", &|c, id| {
-                c.welcome.recommended[0].channel = id
+                c.welcome.recommended[0].channel = Id::Num(id)
             }),
             ("welcome.todos.0.channel", &|c, id| {
-                c.welcome.todos[0].channel = Some(id)
+                c.welcome.todos[0].channel = Some(Id::Num(id))
             }),
             ("welcome.todos.0.channel", &|c, id| {
                 c.welcome.todos[0].kind = TodoKind::PostIn;
-                c.welcome.todos[0].channel = Some(id)
+                c.welcome.todos[0].channel = Some(Id::Num(id))
             }),
             ("welcome.todos.1.channel", &|c, id| {
-                c.welcome.todos[1].channel = Some(id)
+                c.welcome.todos[1].channel = Some(Id::Num(id))
             }),
         ];
         for (path, put) in places {
@@ -1625,20 +1640,20 @@ mod tests {
     #[test]
     fn a_choice_gives_only_roles_within_mention_everyone_unless_marked() {
         let mut c = full();
-        c.questions[0].options[0].roles = vec![12];
+        c.questions[0].options[0].roles = vec![Id::Num(12)];
         let out = validate(&c, &server());
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].path, "questions.0.options.0.roles.0");
         assert_eq!(out[0].reason, Reason::GivesPermissions);
-        c.may_give = vec![12];
+        c.may_give = vec![Id::Num(12)];
         assert_eq!(validate(&c, &server()), []);
         let mut weak = server();
         weak.owner_bits = MANAGE_ADMINS;
         let out = validate(&c, &weak);
         assert_eq!(out[0].reason, Reason::OwnerCantGrant);
-        assert_eq!(grantable(&c, 12, KICK, 4095), None);
+        assert_eq!(grantable(&c, &Id::Num(12), KICK, 4095), None);
         assert_eq!(
-            grantable(&full(), 12, KICK, 4095),
+            grantable(&full(), &Id::Num(12), KICK, 4095),
             Some(crate::grants::Refusal::GivesPermissions)
         );
     }

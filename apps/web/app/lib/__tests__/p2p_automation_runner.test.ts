@@ -29,7 +29,6 @@ import {
   pressLive,
   reconcile,
   roomForPanelOp,
-  SELF_SERVICE_OK,
   selfService,
   slotKey,
   STABLE_MS,
@@ -39,6 +38,9 @@ import {
   waitFor,
 } from '../p2p/automation_runner'
 import { importsOf } from './import_graph'
+import { loadAutomation } from './helpers/automation'
+
+await loadAutomation()
 
 const vectors = (name: string) =>
   JSON.parse(
@@ -127,7 +129,7 @@ describe('the authority intersection', () => {
 
   test('self-service roles: Mention everyone only, unless marked', () => {
     const all = P.MentionEveryone | P.ViewChannel | P.SendMessages | KICK
-    expect(SELF_SERVICE_OK).toBe(P.MentionEveryone)
+    expect(selfService(P.MentionEveryone, false, all)).toBeNull()
     expect(selfService(0, false, all)).toBeNull()
     expect(selfService(P.ViewChannel | P.SendMessages, false, all)).toBe('gives_permissions')
     expect(selfService(P.ViewChannel, false, all)).toBe('gives_permissions')
@@ -709,17 +711,20 @@ describe('welcome and leave messages, rendered locally', () => {
 })
 
 describe('layering', () => {
-  test('pure: the ACL rules, the docs module and what those load, and one hash package', () => {
+  test('pure: the shared rules, the ACL rules and what those load, and one hash package', () => {
     const files = [...importsOf('apps/web/app/lib/p2p/automation_runner.ts')].sort()
     expect(files).toEqual([
+      'apps/web/app/lib/automation.ts',
+      'apps/web/app/lib/basePath.ts',
       'apps/web/app/lib/bytes.ts',
+      'apps/web/app/lib/capabilities.ts',
       'apps/web/app/lib/p2p/acl/rules.ts',
       'apps/web/app/lib/p2p/announcements.ts',
-      'apps/web/app/lib/p2p/automation_docs.ts',
       'apps/web/app/lib/p2p/canonical.ts',
       'apps/web/app/lib/p2p/channel_follows.ts',
       'apps/web/app/lib/p2p/limits.ts',
       'apps/web/app/lib/perms.ts',
+      'apps/web/app/lib/perms_load.ts',
       'apps/web/app/lib/schema.ts',
     ])
   })

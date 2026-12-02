@@ -1,27 +1,33 @@
 //! Permission bits and the self-service grant rule.
 
+use rchat_perms::Mask;
+use rchat_perms::registry::value;
 use serde::{Deserialize, Serialize};
 
-pub const MANAGE_CHANNELS: u32 = 1;
-pub const DELETE_MESSAGES: u32 = 2;
-pub const KICK: u32 = 4;
-pub const DELETE_SERVER: u32 = 8;
-pub const MANAGE_ADMINS: u32 = 16;
-pub const MENTION_EVERYONE: u32 = 32;
-pub const VIEW_AUDIT_LOG: u32 = 64;
-pub const TIMEOUT_MEMBERS: u32 = 128;
-pub const MANAGE_WEBHOOKS: u32 = 256;
-pub const MANAGE_REPORTS: u32 = 512;
-pub const MOVE_MEMBERS: u32 = 1024;
-pub const MANAGE_AUTOMATIONS: u32 = 2048;
-pub const MANAGE_SERVER: u32 = 4096;
-pub const MANAGE_INVITES: u32 = 8192;
-pub const MANAGE_ROLES: u32 = 16384;
-pub const ASSIGN_ROLES: u32 = 32768;
-pub const ALL_PERMS: u32 = 65535;
+pub const MANAGE_CHANNELS: Mask = value("ManageChannels");
+pub const DELETE_MESSAGES: Mask = value("DeleteMessages");
+pub const KICK: Mask = value("Kick");
+pub const DELETE_SERVER: Mask = value("DeleteServer");
+pub const MANAGE_ADMINS: Mask = value("ManageAdmins");
+pub const MENTION_EVERYONE: Mask = value("MentionEveryone");
+pub const VIEW_AUDIT_LOG: Mask = value("ViewAuditLog");
+pub const TIMEOUT_MEMBERS: Mask = value("TimeoutMembers");
+pub const MANAGE_WEBHOOKS: Mask = value("ManageWebhooks");
+pub const MANAGE_REPORTS: Mask = value("ManageReports");
+pub const MOVE_MEMBERS: Mask = value("MoveMembers");
+pub const MANAGE_AUTOMATIONS: Mask = value("ManageAutomations");
+pub const MANAGE_SERVER: Mask = value("ManageServer");
+pub const MANAGE_INVITES: Mask = value("ManageInvites");
+pub const MANAGE_ROLES: Mask = value("ManageRoles");
+pub const ASSIGN_ROLES: Mask = value("AssignRoles");
+pub const BAN_MEMBERS: Mask = value("BanMembers");
+pub const VIEW_CHANNELS: Mask = value("ViewChannels");
+pub const SEND_MESSAGES: Mask = value("SendMessages");
+/// Every management permission: what ranks a member and what an automation may need.
+pub const ALL_PERMS: Mask = rchat_perms::masks::MGMT | MANAGE_AUTOMATIONS;
 
 /// The bits a role may carry and still be handed out by a self-service path.
-pub const SELF_SERVICE_OK: u32 = MENTION_EVERYONE;
+pub const SELF_SERVICE_OK: Mask = MENTION_EVERYONE;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,7 +38,7 @@ pub enum Refusal {
 
 /// Whether a self-service path (an onboarding answer, a panel press, a command, role memory) may
 /// give a role with these bits, as they are now. Asked at every grant, never only at save.
-pub fn self_service(role_bits: u32, may_give: bool, owner_bits: u32) -> Option<Refusal> {
+pub fn self_service(role_bits: Mask, may_give: bool, owner_bits: Mask) -> Option<Refusal> {
     match (
         role_bits & !owner_bits != 0,
         !may_give && role_bits & !SELF_SERVICE_OK != 0,
@@ -47,7 +53,7 @@ pub fn self_service(role_bits: u32, may_give: bool, owner_bits: u32) -> Option<R
 mod tests {
     use super::*;
 
-    const OWNER: u32 = ALL_PERMS;
+    const OWNER: Mask = ALL_PERMS;
 
     #[test]
     fn roles_within_mention_everyone_are_given() {
@@ -126,6 +132,8 @@ mod tests {
                 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768
             ]
         );
-        assert_eq!(ALL_PERMS, 65535);
+        assert_eq!(BAN_MEMBERS, 1 << 33);
+        assert_eq!(ALL_PERMS & 65535, 65535);
+        assert_eq!(ALL_PERMS & (VIEW_CHANNELS | SEND_MESSAGES), 0);
     }
 }

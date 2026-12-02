@@ -1,18 +1,36 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import {
+  applyWant as wanted,
+  type Change,
+  collapseSlots,
+  counters as countered,
+  type GrantRefusal,
+  latestPressId,
+  mayRun as runs,
+  opCap as capped,
+  type PanelMode,
+  selfService as selfServed,
+  stable as settled,
+} from '../automation'
 import { isRecord } from '../bytes'
-import { BAN, gt, KICK, P, type Rank, ROLES, SEND, VIEW } from './acl/rules'
-import { type AutoDoc, type Ev, type Held, topoOrder, type Want } from './automation_docs'
+import { BAN, KICK, P, type Rank, ROLES, RULES_VERSION, SEND, tiered, VIEW } from './acl/rules'
+import { type AutoDoc, type Ev, type Held, type Want } from './automation_docs'
+
+export type { Change, GrantRefusal, PanelMode }
 
 // Runners of a P2P server's automations: the devices of members who carry out role changes,
 // kicks and bans for the docs in `automation_docs.ts`, each within its own rights and the doc
-// author's.
+// author's. The rules are the shared ones (`../automation`), so `ready()` there comes first.
 
-// A member's standing at an event's place in the ACL order.
+// A member's standing at an event's place in the ACL order, with the wire bits of the server's
+// rules.
 export interface Standing {
   bits: number
   rank: Rank
 }
+
+const standing = ({ bits, rank }: Standing) => ({ bits, rank: tiered(rank) })
 
 // A runner carries out an action only when the doc's author and the runner each hold every
 // needed bit and each outrank the target and, for a role change, the role. Neither lends rights.
@@ -21,41 +39,37 @@ export const mayRun = (
   runner: Standing,
   needs: number,
   target: { rank: Rank },
-  role?: { rank: Rank }
-) => {
-  const ok = (s: Standing) =>
-    (needs & ~s.bits) === 0 &&
-    gt(s.rank, target.rank) &&
-    (role === undefined || gt(s.rank, role.rank))
-  return ok(author) && ok(runner)
-}
+  role?: { rank: Rank },
+  rules: number = RULES_VERSION
+) =>
+  runs({
+    rules,
+    needs,
+    author: standing(author),
+    runner: standing(runner),
+    target: { rank: tiered(target.rank) },
+    role: role && tiered(role.rank),
+  })
 
-// What a role may carry and still be given by a press, an answer or an auto-role: Mention
-// everyone. Channel access comes only with the Member role at admission (`mayAdmit`).
-export const SELF_SERVICE_OK = P.MentionEveryone
-
-export type GrantRefusal = 'gives_permissions' | 'owner_cant_grant'
-
-// Checked at every grant against the role's bits at that place, never only when the doc is
-// saved. `mayGive`: the doc marks the role "May give permissions".
+// Whether a press, an answer or an auto-role may give a role: checked at every grant against
+// the role's bits at that place, never only when the doc is saved. `mayGive`: the doc marks the
+// role "May give permissions".
 export const selfService = (
   roleBits: number,
   mayGive: boolean,
-  giverBits: number
-): GrantRefusal | null => {
-  if ((roleBits & ~giverBits) !== 0) return 'owner_cant_grant'
-  if (!mayGive && (roleBits & ~SELF_SERVICE_OK) !== 0) return 'gives_permissions'
-  return null
-}
+  giverBits: number,
+  rules: number = RULES_VERSION
+): GrantRefusal | null => selfServed(roleBits, mayGive, giverBits, rules)
 
 export const mayGiveRole = (
   author: Standing,
   runner: Standing,
   target: { rank: Rank },
-  role: { rank: Rank; bits: number; mayGive: boolean }
+  role: { rank: Rank; bits: number; mayGive: boolean },
+  rules: number = RULES_VERSION
 ) =>
-  mayRun(author, runner, ROLES, target, role) &&
-  selfService(role.bits, role.mayGive, author.bits & runner.bits) === null
+  mayRun(author, runner, ROLES, target, role, rules) &&
+  selfService(role.bits, role.mayGive, author.bits & runner.bits, rules) === null
 
 // What the configured Member role may carry when a runner admits someone.
 export const MEMBER_OK = VIEW | SEND | P.MentionEveryone
@@ -66,9 +80,10 @@ export const mayAdmit = (
   author: Standing,
   runner: Standing,
   target: { rank: Rank },
-  member: { rank: Rank; bits: number }
+  member: { rank: Rank; bits: number },
+  rules: number = RULES_VERSION
 ) =>
-  mayRun(author, runner, ROLES, target, member) &&
+  mayRun(author, runner, ROLES, target, member, rules) &&
   (member.bits & ~MEMBER_OK) === 0 &&
   (member.bits & ~(author.bits & runner.bits)) === 0
 
@@ -128,33 +143,10 @@ export const slotKey = (automation: string, event: string) => `${automation}:${e
 // author is a valid runner there. A post from anyone else stays a plain message and never
 // hides a real one.
 export const collapse = <T extends Post>(posts: T[], valid: (p: T) => boolean) => {
-  const best = new Map<string, T>()
-  for (const p of posts) {
-    if (p.slot === undefined || !valid(p)) continue
-    const b = best.get(p.slot)
-    if (!b || p.pos < b.pos || (p.pos === b.pos && p.id < b.id)) best.set(p.slot, p)
-  }
-  const shown = posts.filter(p => p.slot === undefined || !valid(p) || best.get(p.slot) === p)
-  const labelled = new Set(shown.filter(p => p.via !== undefined && valid(p)).map(p => p.id))
-  return { shown, labelled }
+  const out = collapseSlots(posts.map(p => ({ ...p, valid: valid(p) })))
+  const shown = new Set(out.shown)
+  return { shown: posts.filter(p => shown.has(p.id)), labelled: new Set(out.labelled) }
 }
-
-export interface Change {
-  add: string[]
-  remove: string[]
-  refused?: 'not_in_panel' | 'too_many' | 'limit' | 'binding'
-}
-
-// A role panel's mode, as the crate's `panel::Mode` is stored.
-export type PanelMode =
-  | { kind: 'toggle' | 'unique' | 'verify' | 'drop' | 'reversed' | 'binding' }
-  | { kind: 'limit'; n: number }
-
-const refuse = (refused: NonNullable<Change['refused']>): Change => ({
-  add: [],
-  remove: [],
-  refused,
-})
 
 // The change that brings what a member holds to what a press wants, within what the panel's
 // buttons and menus can do in its mode: a unique panel holds one role, a limited one at most
@@ -166,31 +158,7 @@ export const applyWant = (
   panel: string[],
   role: string,
   mode: PanelMode
-): Change => {
-  const mine = held.filter(r => panel.includes(r))
-  if (Array.isArray(want)) {
-    const set = [...new Set(want.filter(r => panel.includes(r)))]
-    const add = set.filter(r => !held.includes(r))
-    const remove = mine.filter(r => !set.includes(r))
-    if (mode.kind === 'unique' && set.length > 1) return refuse('too_many')
-    if (mode.kind === 'limit' && set.length > mode.n) return refuse('limit')
-    if (mode.kind === 'binding' && mine.length > 0 && add.length > 0) return refuse('binding')
-    if (mode.kind === 'verify' || mode.kind === 'binding') return { add, remove: [] }
-    if (mode.kind === 'drop') return { add: [], remove }
-    return { add, remove }
-  }
-  if (!panel.includes(role)) return refuse('not_in_panel')
-  const has = held.includes(role)
-  if (want === 'off')
-    return {
-      add: [],
-      remove: has && mode.kind !== 'verify' && mode.kind !== 'binding' ? [role] : [],
-    }
-  if (has || mode.kind === 'drop') return { add: [], remove: [] }
-  if (mode.kind === 'limit' && mine.length >= mode.n) return refuse('limit')
-  if (mode.kind === 'binding' && mine.length > 0) return refuse('binding')
-  return { add: [role], remove: mode.kind === 'unique' ? mine : [] }
-}
+): Change => wanted(want, held, panel, role, mode)
 
 // A press of one identity on one panel control, with when this runner got it (for the
 // stability rule only).
@@ -201,8 +169,7 @@ export interface Press extends Ev {
 
 // The latest press in the deterministic causal order; a device's own counter is never used.
 export const latestPress = (presses: Press[]): Press | null => {
-  const o = topoOrder(presses)
-  const last = o[o.length - 1]
+  const last = latestPressId(presses)
   return presses.find(p => p.id === last) ?? null
 }
 
@@ -212,42 +179,25 @@ export const reconcile = (
   panel: string[],
   role: string,
   mode: PanelMode
-) => {
+): Change => {
   const p = latestPress(presses)
   return p === null ? { add: [], remove: [] } : applyWant(p.want, held, panel, role, mode)
 }
 
 // Whether a role op caused by press `cause` makes this runner reconcile: only when it knows
 // that press and a later one.
-export const counters = (presses: Press[], cause: string) => {
-  const o = topoOrder(presses)
-  const at = o.indexOf(cause)
-  return at !== -1 && at < o.length - 1
-}
+export const counters = (presses: Press[], cause: string) => countered(presses, cause)
 
+// How long a press must have been the latest before a runner acts on it.
 export const STABLE_MS = 3000
 
-export const stable = (presses: Press[], now: number) => {
-  const p = latestPress(presses)
-  return p !== null && now - p.at >= STABLE_MS
-}
+export const stable = (presses: Press[], now: number) => settled(presses, now)
 
+// The role ops an hour a runner makes per member and panel.
 export const OPS_PER_HOUR = 10
 const HOUR_MS = 3_600_000
 
-// At most 10 role ops an hour per member and panel.
-export const opCap = () => {
-  const ops = new Map<string, number[]>()
-  return {
-    take: (member: string, panel: string, now: number) => {
-      const key = JSON.stringify([member, panel])
-      const recent = (ops.get(key) ?? []).filter(t => now - t < HOUR_MS)
-      const room = recent.length < OPS_PER_HOUR
-      ops.set(key, room ? [...recent, now] : recent)
-      return room
-    },
-  }
-}
+export const opCap = () => capped()
 
 export const PRESS_MAX_AGE_MS = 24 * HOUR_MS
 

@@ -1,60 +1,99 @@
 //! The two reads of a member: rank and authority ungated, acting and seeing gated. And whose
-//! rights a run has: its owner's, and the member's whose act set it off.
+//! rights a run has: its owner's, the member's whose act set it off, and the device's that
+//! carries it out where a member's device does.
 
-use crate::grants::{ALL_PERMS, MENTION_EVERYONE, Refusal, VIEW_AUDIT_LOG, self_service};
+use crate::grants::{ALL_PERMS, MENTION_EVERYONE, Refusal, self_service};
 use crate::onboarding::{Gate, effective_gate};
 use rchat_perms::Mask;
 use rchat_perms::eval::{Who, server_bits};
+use rchat_perms::hier;
+pub use rchat_perms::hier::{Rank, Tie, Tier};
+use rchat_perms::masks::TIMED_OUT_KEEP;
 use rchat_perms::rules::{HOSTED, Ruleset};
 use serde::{Deserialize, Serialize};
 
-/// What a timed-out or rules-locked member may still do.
-pub const READ_PERMS: u32 = VIEW_AUDIT_LOG;
+/// What a rules-locked member may still do: what a timed-out member keeps.
+pub const READ_PERMS: Mask = TIMED_OUT_KEEP;
+
+/// Someone's bits and their place in the hierarchy.
+pub type Standing<'a> = hier::Actor<'a>;
+
+/// A standing for places whose order guard is on, where the bits alone decide who is above whom.
+pub const fn by_bits(bits: Mask) -> Standing<'static> {
+    hier::Actor {
+        rank: Rank::of(Tier::Plain),
+        bits,
+    }
+}
+
+fn plain<'a>() -> Rank<'a> {
+    Rank::of(Tier::Plain)
+}
 
 /// A member row: `perms` holds the explicit admin bits (0 means all) for an admin, and the union
-/// of the role bits otherwise.
+/// of the role bits otherwise. `rank` is their place in the role order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Member {
+pub struct Member<'a> {
     pub is_admin: bool,
-    pub perms: u32,
+    pub perms: Mask,
     pub gate: Gate,
+    #[serde(skip, default = "plain")]
+    pub rank: Rank<'a>,
 }
 
 /// Rank, hierarchy, the admin flag, audit and automation authority: never gated.
-pub fn rank_bits(m: &Member) -> u32 {
+pub fn rank_bits(m: &Member) -> Mask {
     let who = match (m.is_admin, m.perms) {
         (true, 0) => Who::Admin { mask: 0, roles: 0 },
-        (_, perms) => Who::Member {
-            roles: Mask::from(perms),
-        },
+        (_, perms) => Who::Member { roles: perms },
     };
     let rules = Ruleset {
-        known: Mask::from(ALL_PERMS),
+        known: ALL_PERMS,
         ..HOSTED
     };
-    (server_bits(&who, 0, &rules) & Mask::from(ALL_PERMS)) as u32
+    server_bits(&who, 0, &rules)
+}
+
+/// The member's ungated standing.
+pub fn standing<'a>(m: &Member<'a>) -> Standing<'a> {
+    hier::Actor {
+        rank: m.rank,
+        bits: rank_bits(m),
+    }
+}
+
+/// What a gate leaves of a mask for acting: nothing while pending or held, read rights under a
+/// rules lock. The mask is a server's or a channel's.
+pub fn acting(mask: Mask, gate: Gate) -> Mask {
+    match gate {
+        Gate::Pending | Gate::Held => 0,
+        Gate::RulesLock => mask & READ_PERMS,
+        Gate::In => mask,
+    }
+}
+
+/// What a gate leaves of a mask for seeing. A rules lock keeps every view.
+pub fn seeing(mask: Mask, gate: Gate) -> Mask {
+    match gate {
+        Gate::Pending | Gate::Held => 0,
+        Gate::RulesLock | Gate::In => mask,
+    }
 }
 
 /// What the member may do: nothing while pending or held, read rights under a rules lock.
-pub fn acting_bits(m: &Member, switch_on: bool) -> u32 {
-    match effective_gate(m.gate, switch_on) {
-        Gate::Pending | Gate::Held => 0,
-        Gate::RulesLock => rank_bits(m) & READ_PERMS,
-        Gate::In => rank_bits(m),
-    }
+pub fn acting_bits(m: &Member, switch_on: bool) -> Mask {
+    acting(rank_bits(m), effective_gate(m.gate, switch_on))
 }
 
 /// What the member sees through bits. A rules lock keeps every view.
-pub fn seeing_bits(m: &Member, switch_on: bool) -> u32 {
-    match effective_gate(m.gate, switch_on) {
-        Gate::Pending | Gate::Held => 0,
-        Gate::RulesLock | Gate::In => rank_bits(m),
-    }
+pub fn seeing_bits(m: &Member, switch_on: bool) -> Mask {
+    seeing(rank_bits(m), effective_gate(m.gate, switch_on))
 }
 
-/// The server's `can_moderate(actor, false, target)` over rank bits.
-pub fn can_moderate(actor: u32, target: u32) -> bool {
-    target & !actor == 0 && target != actor
+/// Whether `a` is above `t`: by rank, or by a strict superset of management bits while the
+/// place's order guard is on.
+pub fn above(a: &Standing, t: &Standing, guard: bool) -> bool {
+    hier::may_moderate(a, t, 0, guard)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -66,7 +105,7 @@ pub enum Status {
 
 /// Whether an automation (or an onboarding config) may run as its owner: paused while the owner
 /// is gone, held, or lacks a needed bit, and running again as soon as the bits cover the needs.
-pub fn owner_status(owner: Option<&Member>, needs: u32) -> Status {
+pub fn owner_status(owner: Option<&Member>, needs: Mask) -> Status {
     match owner {
         Some(m) if m.gate != Gate::Held && needs & !rank_bits(m) == 0 => Status::Ok,
         _ => Status::PausedOwner,
@@ -132,20 +171,20 @@ pub enum Reach {
 }
 
 /// The member a run answers to, as the run checks them: what they may do now (`acting_bits`:
-/// nothing while pending or held, read rights under a rules lock) and their rank (`rank_bits`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Actor {
-    pub id: i64,
-    pub acting: u32,
-    pub rank: u32,
+/// nothing while pending or held, read rights under a rules lock) and their ungated standing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Actor<'a, I> {
+    pub id: I,
+    pub acting: Mask,
+    pub standing: Standing<'a>,
 }
 
-impl Actor {
-    pub fn of(id: i64, m: &Member, switch_on: bool) -> Actor {
+impl<'a, I> Actor<'a, I> {
+    pub fn of(id: I, m: &Member<'a>, switch_on: bool) -> Actor<'a, I> {
         Actor {
             id,
             acting: acting_bits(m, switch_on),
-            rank: rank_bits(m),
+            standing: standing(m),
         }
     }
 }
@@ -155,7 +194,7 @@ impl Actor {
 /// member's channel access (`widens`: the server's channel-limit check, as for a role taken by
 /// hand), `Revoke` otherwise. `strip_roles` asks for each role and skips the ones `may_run`
 /// refuses.
-pub fn revoke_of(role_bits: u32, owner: u32, widens: bool) -> Reach {
+pub fn revoke_of(role_bits: Mask, owner: Mask, widens: bool) -> Reach {
     match !widens && self_service(role_bits, false, owner).is_none() {
         true => Reach::SelfRevoke,
         false => Reach::Revoke,
@@ -166,7 +205,7 @@ pub fn revoke_of(role_bits: u32, owner: u32, widens: bool) -> Reach {
 /// its bits as they are now, `Grant` otherwise. `may_give` is a panel's "May give permissions"
 /// mark on the role, and false for a role an action names. Asked at every grant, whatever the
 /// trigger: `Compiled::self_served` lists only what the save checked.
-pub fn grant_of(role_bits: u32, may_give: bool, owner: u32) -> Reach {
+pub fn grant_of(role_bits: Mask, may_give: bool, owner: Mask) -> Reach {
     match self_service(role_bits, may_give, owner) {
         None => Reach::SelfGrant,
         Some(Refusal::GivesPermissions | Refusal::OwnerCantGrant) => Reach::Grant,
@@ -184,7 +223,7 @@ pub fn grant_of(role_bits: u32, may_give: bool, owner: u32) -> Reach {
 /// the run answered to, and every event they cause carries that member as `caused`. A role that
 /// an onboarding answer gives, or that role memory gives back on rejoin, comes from no run: the
 /// events it causes carry the member who picked the answer or rejoined as `caused`.
-pub fn actor(fired: Fired, acted: Option<i64>, caused: Option<Option<i64>>) -> Option<i64> {
+pub fn actor<I>(fired: Fired, acted: Option<I>, caused: Option<Option<I>>) -> Option<I> {
     match (caused, fired) {
         (Some(run), _) => run,
         (None, Fired::Owner) => None,
@@ -195,8 +234,8 @@ pub fn actor(fired: Fired, acted: Option<i64>, caused: Option<Option<i64>>) -> O
 /// Who posted a message: a member, an automation (`@auto:`) or a webhook.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Poster {
-    Member(i64),
+pub enum Poster<I> {
+    Member(I),
     Automation,
     Webhook,
 }
@@ -211,7 +250,7 @@ pub enum Poster {
 /// message, and a post with no member in its chain is the owner's to block or delete. For every
 /// other action an automation's or a webhook's post is written by no member: a member or role
 /// action on it has no one to act on and is skipped.
-pub fn author(reach: Reach, poster: Poster, caused: Option<Option<i64>>) -> Option<i64> {
+pub fn author<I>(reach: Reach, poster: Poster<I>, caused: Option<Option<I>>) -> Option<I> {
     match (poster, reach) {
         (Poster::Member(member), _) => Some(member),
         (Poster::Automation | Poster::Webhook, Reach::Message) => caused.flatten(),
@@ -229,9 +268,53 @@ pub fn author(reach: Reach, poster: Poster, caused: Option<Option<i64>>) -> Opti
     }
 }
 
+/// One action of a run, as `may_run` checks it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Run<'a, I> {
+    pub reach: Reach,
+    pub needs: Mask,
+    pub owner: Standing<'a>,
+    pub actor: Option<Actor<'a, I>>,
+    pub target: Option<(I, Standing<'a>)>,
+    pub picked: bool,
+    /// The member whose device carries the action out, where a device does: it lends nothing
+    /// and must hold the bits and be above the target and the role itself.
+    pub runner: Option<Standing<'a>>,
+    /// The role given or taken, where the place ranks roles: the owner and the runner must each
+    /// be above it.
+    pub role: Option<Rank<'a>>,
+    /// Whether the place's order guard is on (`above`).
+    pub guard: bool,
+}
+
+impl<'a, I> Run<'a, I> {
+    /// A run in a place whose order guard is on, carried out by the place itself: bits alone
+    /// say who is above whom.
+    pub fn guarded(
+        reach: Reach,
+        needs: Mask,
+        owner: Mask,
+        actor: Option<Actor<'a, I>>,
+        target: Option<(I, Mask)>,
+        picked: bool,
+    ) -> Run<'a, I> {
+        Run {
+            reach,
+            needs,
+            owner: by_bits(owner),
+            actor,
+            target: target.map(|(id, bits)| (id, by_bits(bits))),
+            picked,
+            runner: None,
+            role: None,
+            guard: true,
+        }
+    }
+}
+
 /// Whether a run may carry out an action that needs `needs` and reaches `reach`. `owner` is the
-/// owner's rank bits, `actor` the member the run answers to (`actor`), `target` the member the
-/// action is on, with their rank bits (the event's member, or who the triggering message counts
+/// owner's ungated standing, `actor` the member the run answers to (`actor`), `target` the member the
+/// action is on, with their standing (the event's member, or who the triggering message counts
 /// as written by, `author`), and `picked` whether that member chose the role themselves: with no
 /// condition deciding the run, from their own `choice` argument of a command, or the role a press
 /// or a reaction on a reaction-role message stands for (`Automation::picks`, compiled as
@@ -256,38 +339,52 @@ pub fn author(reach: Reach, poster: Poster, caused: Option<Option<i64>>) -> Opti
 /// A run asks `owner_status` first, with everything the automation needs: an owner who lacks a
 /// bit pauses the automation. After that a refusal here comes from the actor's side or from the
 /// owner's rank over the target: it skips that action for that run and never pauses.
-pub fn may_run(
-    reach: Reach,
-    needs: u32,
-    owner: u32,
-    actor: Option<Actor>,
-    target: Option<(i64, u32)>,
-    picked: bool,
-) -> bool {
-    let held = |bits: u32| needs & !bits == 0;
-    let above = |rank: u32| target.is_none_or(|(_, t)| can_moderate(rank, t));
-    let own = actor.zip(target).is_some_and(|(a, (t, _))| a.id == t);
+///
+/// Where a member's device carries the action out (`runner`), that member's own bits and rank
+/// must cover it as well: neither side lends rights.
+pub fn may_run<I: PartialEq>(run: &Run<I>) -> bool {
+    let Run {
+        reach,
+        needs,
+        owner,
+        actor,
+        target,
+        picked,
+        runner,
+        role,
+        guard,
+    } = run;
+    let held = |bits: Mask| needs & !bits == 0;
+    let above = |s: &Standing| {
+        target.as_ref().is_none_or(|(_, t)| above(s, t, *guard))
+            && role.as_ref().is_none_or(|r| hier::outranks(&s.rank, r))
+    };
+    let own = actor
+        .as_ref()
+        .zip(target.as_ref())
+        .is_some_and(|(a, (t, _))| a.id == *t);
     let owners = match reach {
         Reach::Member | Reach::Revoke | Reach::Grant => target.is_some() && above(owner),
         Reach::SelfRevoke | Reach::SelfGrant => {
-            target.is_some() && ((own && picked) || above(owner))
+            target.is_some() && ((own && *picked) || above(owner))
         }
         Reach::Message | Reach::Pin => above(owner),
         Reach::Place | Reach::Own => true,
     };
-    let theirs = actor.is_none_or(|a| {
+    let theirs = actor.as_ref().is_none_or(|a| {
         let ping = needs & MENTION_EVERYONE & !a.acting == 0;
         ping && match reach {
             Reach::Member | Reach::Message | Reach::SelfRevoke | Reach::SelfGrant => {
-                own || (held(a.acting) && above(a.rank))
+                own || (held(a.acting) && above(&a.standing))
             }
-            Reach::Pin | Reach::Revoke => held(a.acting) && (own || above(a.rank)),
+            Reach::Pin | Reach::Revoke => held(a.acting) && (own || above(&a.standing)),
             Reach::Grant => false,
             Reach::Place => held(a.acting),
             Reach::Own => true,
         }
     });
-    held(owner) && owners && theirs
+    let devices = runner.as_ref().is_none_or(|r| held(r.bits) && above(r));
+    held(owner.bits) && owners && theirs && devices
 }
 
 #[cfg(test)]
@@ -298,13 +395,14 @@ mod tests {
         MENTION_EVERYONE, TIMEOUT_MEMBERS,
     };
 
-    const BAN_NEEDS: u32 = KICK;
+    const BAN_NEEDS: Mask = KICK;
 
     fn moderator() -> Member {
         Member {
             is_admin: false,
             perms: KICK | DELETE_MESSAGES,
             gate: Gate::In,
+            rank: Rank::of(Tier::Plain),
         }
     }
 
@@ -313,13 +411,14 @@ mod tests {
             is_admin: false,
             perms: MANAGE_CHANNELS | KICK | READ_PERMS | DELETE_MESSAGES,
             gate,
+            rank: Rank::of(Tier::Plain),
         }
     }
 
-    const OWNER: u32 = ALL_PERMS & !crate::grants::DELETE_SERVER;
-    const MODERATOR: u32 = KICK | TIMEOUT_MEMBERS | DELETE_MESSAGES | MENTION_EVERYONE;
+    const OWNER: Mask = ALL_PERMS & !crate::grants::DELETE_SERVER;
+    const MODERATOR: Mask = KICK | TIMEOUT_MEMBERS | DELETE_MESSAGES | MENTION_EVERYONE;
     /// An owner below the staff who hold what `OWNER` holds.
-    const JUNIOR: u32 = KICK | TIMEOUT_MEMBERS | DELETE_MESSAGES | MANAGE_ADMINS;
+    const JUNIOR: Mask = KICK | TIMEOUT_MEMBERS | DELETE_MESSAGES | MANAGE_ADMINS;
     const REACHES: [Reach; 9] = [
         Reach::Member,
         Reach::Message,
@@ -333,12 +432,41 @@ mod tests {
     ];
 
     /// A member who is in, with these bits.
-    fn with(id: i64, bits: u32) -> Option<Actor> {
+    fn with(id: i64, bits: Mask) -> Option<Actor> {
         Some(Actor {
             id,
             acting: bits,
-            rank: bits,
+            standing: by_bits(bits),
         })
+    }
+
+    type Actor = super::Actor<'static, i64>;
+
+    /// What a rules lock leaves of the management bits.
+    const READ_PERMS: Mask = super::READ_PERMS & ALL_PERMS;
+    type Member = super::Member<'static>;
+
+    fn actor(fired: Fired, acted: Option<i64>, caused: Option<Option<i64>>) -> Option<i64> {
+        super::actor(fired, acted, caused)
+    }
+
+    fn author(reach: Reach, poster: Poster<i64>, caused: Option<Option<i64>>) -> Option<i64> {
+        super::author(reach, poster, caused)
+    }
+
+    fn may_run(
+        reach: Reach,
+        needs: Mask,
+        owner: Mask,
+        actor: Option<Actor>,
+        target: Option<(i64, Mask)>,
+        picked: bool,
+    ) -> bool {
+        super::may_run(&Run::guarded(reach, needs, owner, actor, target, picked))
+    }
+
+    fn can_moderate(actor: Mask, target: Mask) -> bool {
+        above(&by_bits(actor), &by_bits(target), true)
     }
 
     #[test]
@@ -364,7 +492,7 @@ mod tests {
 
     #[test]
     fn a_member_command_times_out_another_member_only_if_they_could_by_hand() {
-        let timeout = |actor: Option<Actor>, target: u32| {
+        let timeout = |actor: Option<Actor>, target: Mask| {
             may_run(
                 Reach::Member,
                 TIMEOUT_MEMBERS,
@@ -400,7 +528,7 @@ mod tests {
             (Reach::Member, KICK | MANAGE_ADMINS),
             (Reach::Message, DELETE_MESSAGES),
         ] {
-            let punish = |owner: u32, target: Option<(i64, u32)>| {
+            let punish = |owner: Mask, target: Option<(i64, Mask)>| {
                 may_run(reach, needs, owner, with(1, 0), target, false)
             };
             assert!(punish(OWNER, Some((1, 0))));
@@ -413,7 +541,7 @@ mod tests {
 
     #[test]
     fn a_reaction_deletes_another_members_message_only_if_the_reacter_could() {
-        let delete = |reacter: u32, author: Option<(i64, u32)>| {
+        let delete = |reacter: Mask, author: Option<(i64, Mask)>| {
             may_run(
                 Reach::Message,
                 DELETE_MESSAGES,
@@ -449,7 +577,7 @@ mod tests {
                 );
             }
         }
-        let block = |owner: u32, guarded: Option<Actor>, wrote: Option<(i64, u32)>| {
+        let block = |owner: Mask, guarded: Option<Actor>, wrote: Option<(i64, Mask)>| {
             may_run(
                 Reach::Message,
                 DELETE_MESSAGES,
@@ -462,7 +590,7 @@ mod tests {
         let commanded = Some(Some(1));
         assert_eq!(actor(Fired::Member, None, commanded), Some(1));
         let wrote =
-            |rank: u32| author(Reach::Message, Poster::Automation, commanded).map(|id| (id, rank));
+            |rank: Mask| author(Reach::Message, Poster::Automation, commanded).map(|id| (id, rank));
         assert!(block(OWNER, with(1, 0), wrote(0)));
         assert!(!block(OWNER, with(1, 0), None));
         assert!(!block(JUNIOR, with(1, OWNER), wrote(OWNER)));
@@ -472,7 +600,7 @@ mod tests {
         assert_eq!(author(Reach::Message, Poster::Automation, scheduled), None);
         assert!(block(OWNER, None, None));
         let echoed =
-            |rank: u32| author(Reach::Message, Poster::Webhook, commanded).map(|id| (id, rank));
+            |rank: Mask| author(Reach::Message, Poster::Webhook, commanded).map(|id| (id, rank));
         assert!(block(OWNER, with(1, 0), echoed(0)));
         assert!(!block(JUNIOR, with(1, OWNER), echoed(OWNER)));
         assert_eq!(author(Reach::Member, Poster::Webhook, commanded), None);
@@ -643,7 +771,7 @@ mod tests {
 
     #[test]
     fn pinning_needs_the_members_own_bits_even_on_their_own_message() {
-        let pin = |actor: Option<Actor>, author: (i64, u32)| {
+        let pin = |actor: Option<Actor>, author: (i64, Mask)| {
             may_run(
                 Reach::Pin,
                 DELETE_MESSAGES,
@@ -678,7 +806,7 @@ mod tests {
         assert_eq!(revoke_of(0, OWNER, true), Reach::Revoke);
         assert_eq!(revoke_of(KICK, OWNER, false), Reach::Revoke);
         assert_eq!(revoke_of(MENTION_EVERYONE, KICK, false), Reach::Revoke);
-        let take = |reach: Reach, owner: u32, actor: Option<Actor>, from: (i64, u32)| {
+        let take = |reach: Reach, owner: Mask, actor: Option<Actor>, from: (i64, Mask)| {
             may_run(reach, MANAGE_ADMINS, owner, actor, Some(from), false)
         };
         assert!(take(Reach::SelfRevoke, OWNER, with(1, 0), (1, 0)));
@@ -717,7 +845,7 @@ mod tests {
             (KICK, false),
             (MENTION_EVERYONE, false),
         ];
-        let stripped = |actor: Option<Actor>, from: (i64, u32)| {
+        let stripped = |actor: Option<Actor>, from: (i64, Mask)| {
             roles.map(|(bits, widens)| {
                 may_run(
                     revoke_of(bits, OWNER, widens),
@@ -740,7 +868,7 @@ mod tests {
 
     #[test]
     fn a_role_given_to_someone_else_needs_both_sides_rights() {
-        let give = |owner: u32, actor: Option<Actor>, to: Option<(i64, u32)>| {
+        let give = |owner: Mask, actor: Option<Actor>, to: Option<(i64, Mask)>| {
             may_run(Reach::SelfGrant, MANAGE_ADMINS, owner, actor, to, false)
         };
         assert!(give(OWNER, with(1, 0), Some((1, 0))));
@@ -773,7 +901,7 @@ mod tests {
         assert_eq!(grant_of(MENTION_EVERYONE, false, KICK), Reach::Grant);
         assert_eq!(grant_of(KICK, true, OWNER), Reach::SelfGrant);
         assert_eq!(grant_of(KICK, true, MANAGE_ADMINS), Reach::Grant);
-        let give = |reach: Reach, actor: Option<Actor>, to: (i64, u32), picked: bool| {
+        let give = |reach: Reach, actor: Option<Actor>, to: (i64, Mask), picked: bool| {
             may_run(reach, MANAGE_ADMINS, OWNER, actor, Some(to), picked)
         };
         for picked in [false, true] {
@@ -805,7 +933,7 @@ mod tests {
         let staff = (3, OWNER);
         assert!(!can_moderate(JUNIOR, OWNER));
         for reach in [Reach::SelfGrant, Reach::SelfRevoke] {
-            let change = |actor: Option<Actor>, on: (i64, u32), picked: bool| {
+            let change = |actor: Option<Actor>, on: (i64, Mask), picked: bool| {
                 may_run(reach, MANAGE_ADMINS, JUNIOR, actor, Some(on), picked)
             };
             assert!(!change(with(3, OWNER), staff, false), "{reach:?}");
@@ -844,7 +972,7 @@ mod tests {
 
     #[test]
     fn channel_and_server_actions_need_the_members_own_bits() {
-        let lock = |needs: u32, owner: u32, actor: Option<Actor>| {
+        let lock = |needs: Mask, owner: Mask, actor: Option<Actor>| {
             may_run(Reach::Place, needs, owner, actor, None, false)
         };
         assert!(!lock(MANAGE_CHANNELS, OWNER, with(1, 0)));
@@ -856,7 +984,7 @@ mod tests {
 
     #[test]
     fn posts_and_counters_run_with_the_owners_rights() {
-        let post = |needs: u32, owner: u32, actor: Option<Actor>, on: Option<(i64, u32)>| {
+        let post = |needs: Mask, owner: Mask, actor: Option<Actor>, on: Option<(i64, Mask)>| {
             may_run(Reach::Own, needs, owner, actor, on, false)
         };
         assert!(post(0, OWNER, with(1, 0), None));
@@ -874,7 +1002,7 @@ mod tests {
 
     #[test]
     fn a_group_ping_needs_the_members_own_mention_everyone() {
-        let post = |needs: u32, owner: u32, actor: Option<Actor>| {
+        let post = |needs: Mask, owner: Mask, actor: Option<Actor>| {
             may_run(Reach::Own, needs, owner, actor, None, false)
         };
         assert!(!post(MENTION_EVERYONE, OWNER, with(1, 0)));
@@ -925,7 +1053,7 @@ mod tests {
             (Reach::Member, TIMEOUT_MEMBERS),
             (Reach::SelfGrant, MANAGE_ADMINS),
         ] {
-            let strikes = |mover: Option<(i64, u32)>, by_hand: bool, target: (i64, u32)| {
+            let strikes = |mover: Option<(i64, Mask)>, by_hand: bool, target: (i64, Mask)| {
                 let acted = mover.filter(|_| by_hand).map(|(id, _)| id);
                 let caused = match by_hand {
                     true => None,
@@ -955,8 +1083,9 @@ mod tests {
             is_admin: false,
             perms: DELETE_MESSAGES | TIMEOUT_MEMBERS | READ_PERMS,
             gate,
+            rank: Rank::of(Tier::Plain),
         };
-        let delete = |gate: Gate, author: (i64, u32)| {
+        let delete = |gate: Gate, author: (i64, Mask)| {
             let actor = Actor::of(1, &moderator(gate), true);
             may_run(
                 Reach::Message,
@@ -968,7 +1097,7 @@ mod tests {
             )
         };
         let held = Actor::of(1, &moderator(Gate::Held), true);
-        assert_eq!((held.acting, held.rank), (0, 194));
+        assert_eq!((held.acting, held.standing.bits), (0, 194));
         assert_eq!(Actor::of(1, &moderator(Gate::Held), false), held);
         assert_eq!(Actor::of(1, &moderator(Gate::Pending), false).acting, 194);
         assert!(delete(Gate::In, (2, 0)));
@@ -990,8 +1119,8 @@ mod tests {
         assert!(pin(Gate::In));
         assert!(!pin(Gate::Held));
         let locked = Actor::of(1, &moderator(Gate::RulesLock), true);
-        assert_eq!((locked.acting, locked.rank), (READ_PERMS, 194));
-        let read = |target: u32| {
+        assert_eq!((locked.acting, locked.standing.bits), (READ_PERMS, 194));
+        let read = |target: Mask| {
             may_run(
                 Reach::Member,
                 READ_PERMS,
@@ -1008,6 +1137,7 @@ mod tests {
                 is_admin: false,
                 perms: MENTION_EVERYONE,
                 gate,
+                rank: Rank::of(Tier::Plain),
             };
             let actor = Actor::of(1, &pinger, true);
             may_run(
@@ -1066,6 +1196,7 @@ mod tests {
             is_admin: true,
             perms: 0,
             gate: Gate::Pending,
+            rank: Rank::of(Tier::Plain),
         };
         assert_eq!(acting_bits(&admin, true), 0);
         assert_eq!(seeing_bits(&admin, true), 0);
@@ -1084,22 +1215,25 @@ mod tests {
             is_admin: true,
             perms: KICK | 1 << 20,
             gate: Gate::In,
+            rank: Rank::of(Tier::Plain),
         };
         assert_eq!(rank_bits(&explicit), KICK);
         let roles = Member {
             is_admin: false,
             perms: 0,
             gate: Gate::In,
+            rank: Rank::of(Tier::Plain),
         };
         assert_eq!(rank_bits(&roles), 0);
     }
 
     #[test]
     fn pending_and_locked_owners_keep_authority_and_a_held_owner_pauses() {
-        let owner = |gate: Gate, perms: u32| Member {
+        let owner = |gate: Gate, perms: Mask| Member {
             is_admin: false,
             perms,
             gate,
+            rank: Rank::of(Tier::Plain),
         };
         assert_eq!(
             owner_status(Some(&owner(Gate::Pending, KICK)), BAN_NEEDS),

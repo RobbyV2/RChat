@@ -86,7 +86,21 @@ pub fn gallery() -> &'static [Preset] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::access::{Actor, Fired, Reach, grant_of, may_run};
+    use crate::access::{Fired, Reach, Run, by_bits, grant_of};
+    use rchat_perms::Mask;
+    type Actor = crate::access::Actor<'static, i64>;
+
+    fn may_run(
+        reach: Reach,
+        needs: Mask,
+        owner: Mask,
+        actor: Option<Actor>,
+        target: Option<(i64, Mask)>,
+        picked: bool,
+    ) -> bool {
+        crate::access::may_run(&Run::guarded(reach, needs, owner, actor, target, picked))
+    }
+
     use crate::grants::ALL_PERMS;
     use crate::validate::{Caps, Needs, validate};
 
@@ -179,7 +193,7 @@ mod tests {
                 let member = Actor {
                     id: 1,
                     acting: 0,
-                    rank: 0,
+                    standing: by_bits(0),
                 };
                 for (i, (reach, needs)) in c.reach.iter().zip(&c.action_needs).enumerate() {
                     let (reach, target) = match reach {

@@ -1,4 +1,35 @@
-use rchat_automation::access::{self, Actor, Fired, Member, Poster, Reach};
+use rchat_automation::access::{self, Fired, Member, Reach, Run, by_bits};
+use rchat_automation::model::Id;
+use rchat_perms::Mask;
+
+type Actor = access::Actor<'static, i64>;
+type Poster = access::Poster<i64>;
+
+/// A member a run answers to, as the cases store them: bits stand for the rank.
+#[derive(serde::Deserialize, serde::Serialize, PartialEq, Debug)]
+struct StoredActor {
+    id: i64,
+    acting: Mask,
+    rank: Mask,
+}
+
+impl StoredActor {
+    fn of(a: &Actor) -> StoredActor {
+        StoredActor {
+            id: a.id,
+            acting: a.acting,
+            rank: a.standing.bits,
+        }
+    }
+
+    fn actor(&self) -> Actor {
+        Actor {
+            id: self.id,
+            acting: self.acting,
+            standing: by_bits(self.rank),
+        }
+    }
+}
 use rchat_automation::budget::Gatherer;
 use rchat_automation::grants::{self, Refusal};
 use rchat_automation::keywords;
@@ -222,16 +253,96 @@ fn access_vectors() {
         let m: Member = read(&c["member"]);
         assert_eq!(
             access::acting_bits(&m, true),
-            read::<u32>(&c["acting"]),
+            read::<Mask>(&c["acting"]),
             "{c}"
         );
         assert_eq!(
             access::seeing_bits(&m, true),
-            read::<u32>(&c["seeing"]),
+            read::<Mask>(&c["seeing"]),
             "{c}"
         );
-        assert_eq!(access::rank_bits(&m), read::<u32>(&c["rank"]), "{c}");
+        assert_eq!(access::rank_bits(&m), read::<Mask>(&c["rank"]), "{c}");
     }
+}
+
+/// A rank as the P2P cases store it.
+#[derive(serde::Deserialize)]
+struct StoredRank {
+    tier: String,
+    #[serde(default)]
+    pos: i64,
+    #[serde(default)]
+    tie: String,
+}
+
+impl StoredRank {
+    fn rank(&self) -> access::Rank<'_> {
+        let tier = match self.tier.as_str() {
+            "owner" => access::Tier::Owner,
+            "role" => access::Tier::Role,
+            "plain" => access::Tier::Plain,
+            "outside" => access::Tier::Outside,
+            other => panic!("unknown tier {other:?}"),
+        };
+        match tier {
+            access::Tier::Role => access::Rank {
+                tier,
+                pos: self.pos,
+                tie: access::Tie::Str(&self.tie),
+                admin_mask: 0,
+            },
+            tier => access::Rank::of(tier),
+        }
+    }
+}
+
+/// The author's bits and rank, the runner's, the needs, the target's rank, the role's and the
+/// answer.
+type P2pRow = (u32, usize, u32, usize, u32, usize, Option<usize>, u8);
+
+/// The cases recorded from the devices' own rule: the doc's author and the runner each hold the
+/// bits and outrank the target and the role.
+#[test]
+fn run_check_p2p_vectors() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("vectors/run_check.json"),
+    )
+    .expect("vectors");
+    let all: Value = serde_json::from_str(&text).expect("json");
+    let p2p = &all["p2p"];
+    let rules: i64 = read(&p2p["rules"]);
+    let ranks: Vec<StoredRank> = read(&p2p["ranks"]);
+    let rows: Vec<P2pRow> = read(&p2p["rows"]);
+    assert_eq!(rows.len(), 3600);
+    let bits = |wire: u32| rchat_perms::rules::from_wire(wire, rules);
+    let mut allowed = 0;
+    for (author, author_rank, runner, runner_rank, needs, target, role, out) in rows {
+        let standing = |wire: u32, rank: usize| access::Standing {
+            bits: bits(wire),
+            rank: ranks[rank].rank(),
+        };
+        let got = access::may_run(&Run {
+            reach: match role {
+                Some(_) => Reach::Grant,
+                None => Reach::Member,
+            },
+            needs: bits(needs),
+            owner: standing(author, author_rank),
+            actor: None,
+            target: Some(((), standing(0, target))),
+            picked: false,
+            runner: Some(standing(runner, runner_rank)),
+            role: role.map(|r| ranks[r].rank()),
+            guard: false,
+        });
+        assert_eq!(
+            got,
+            out == 1,
+            "{author} {author_rank} {runner} {runner_rank} {needs} {target} {role:?}"
+        );
+        allowed += usize::from(got);
+    }
+    assert_eq!(allowed, 374);
 }
 
 const TIMED_ROLE_UNDO: &str =
@@ -264,7 +375,8 @@ fn run_check_vectors() {
                     &read::<Member>(&c["member"]),
                     read(&c["switch_on"]),
                 );
-                assert_eq!(got, read::<Actor>(&c["out"]), "{c}");
+                let got = StoredActor::of(&got);
+                assert_eq!(got, read::<StoredActor>(&c["out"]), "{c}");
                 assert_eq!(serde_json::to_value(got).expect("json"), c["out"], "{c}");
             }
             "author" => {
@@ -289,14 +401,14 @@ fn run_check_vectors() {
                 assert_eq!(serde_json::to_value(got).expect("json"), c["out"], "{c}");
             }
             "may_run" => {
-                let got = access::may_run(
+                let got = access::may_run(&Run::guarded(
                     read(&c["reach"]),
                     read(&c["needs"]),
                     read(&c["owner"]),
-                    read::<Option<Actor>>(&c["actor"]),
-                    read::<Option<(i64, u32)>>(&c["target"]),
+                    read::<Option<StoredActor>>(&c["actor"]).map(|a| a.actor()),
+                    read::<Option<(i64, Mask)>>(&c["target"]),
                     read(&c["picked"]),
-                );
+                ));
                 assert_eq!(got, read::<bool>(&c["out"]), "{c}");
             }
             op => panic!("unknown op {op:?}"),
@@ -494,7 +606,7 @@ fn components_vectors() {
                 after: 0,
                 after_post: false,
                 kind: ActionKind::SendMessage {
-                    channel: Place::Channel(3),
+                    channel: Place::Channel(Id::Num(3)),
                     text: "Pick the games you play.".into(),
                     embed: None,
                     components,
