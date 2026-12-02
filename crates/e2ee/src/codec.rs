@@ -170,7 +170,7 @@ fn flag(b: u8) -> Result<bool, Error> {
 }
 
 // A byte string behind its variable-size length.
-fn opaque(out: &mut Vec<u8>, x: &[u8]) {
+pub(crate) fn opaque(out: &mut Vec<u8>, x: &[u8]) {
     // Writing to a vector does not fail.
     let _ = VLBytes::new(x.to_vec()).tls_serialize(out);
 }

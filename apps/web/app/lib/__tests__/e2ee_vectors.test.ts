@@ -5,6 +5,24 @@ import { fileURLToPath } from 'node:url'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { b64u, hex, unhex, utf8 } from '../e2ee/bytes'
 import {
+  aadBytes,
+  contentKey,
+  decodeEnvelope,
+  encodeEnvelope,
+  frankOf,
+  open,
+  plaintext,
+  scopeSecret,
+  seal,
+  sigInput,
+  type AadFields,
+  type Inner,
+  type Row,
+  type Scope,
+} from '../e2ee/envelope'
+import { deleteAt, step, timerKey } from '../e2ee/ephemeral'
+import type { Pad } from '../e2ee/notices'
+import {
   accountBytes,
   bindBytes,
   certBytes,
@@ -164,4 +182,126 @@ test('V12: the group binding bytes for every audience', () => {
 test('V13: the hash of a set of usernames', () => {
   const v = vector<{ cases: string[][] }, { hashes: string[] }>('v13')
   expect(v.in.cases.map(viewsetHash)).toEqual(v.out.hashes)
+})
+
+interface PlaceIn {
+  group_id: string
+  epoch: number
+  sender_leaf: number
+  timer: number
+  window: number
+  row: number
+  scope: string
+  thread_root: number
+  target: number
+}
+
+const placeOf = (c: PlaceIn): AadFields => ({
+  group: c.group_id,
+  epoch: c.epoch,
+  leaf: c.sender_leaf,
+  timer: c.timer,
+  window: c.window,
+  row: c.row as Row,
+  scope: c.scope as Scope,
+  threadRoot: c.thread_root,
+  target: c.target,
+})
+
+test('V1: the scope secret and the content key', () => {
+  const v = vector<
+    { content_secret: string; scope: string; sender_leaf: number },
+    { scope_secret: string; content_key: string }
+  >('v1')
+  const secret = scopeSecret(bytes(v.in.content_secret), v.in.scope as Scope)
+  expect({
+    scope_secret: hex(secret),
+    content_key: hex(contentKey(secret, v.in.sender_leaf)),
+  }).toEqual(v.out)
+})
+
+test('V2: the padded plaintext and the envelope, without and with a timer', async () => {
+  const v = vector<
+    {
+      cases: (PlaceIn & {
+        root: string
+        nonce: string
+        inner: string
+        device_seed: string
+        pad: Pad
+      })[]
+    },
+    { cases: { aad: string; sig: string; plaintext: string; envelope: string; base64: string }[] }
+  >('v2')
+  expect(v.in.cases.map(c => [c.timer, c.window, c.pad])).toEqual([
+    [0, 0, 'standard'],
+    [3600, 5, 'standard'],
+    [0, 0, 'large'],
+    [0, 0, 'off'],
+  ])
+  for (const [n, c] of v.in.cases.entries()) {
+    const want = v.out.cases[n]
+    const f = placeOf(c)
+    const aad = aadBytes(f)
+    const raw = utf8(c.inner)
+    const seed = bytes(c.device_seed)
+    const sig = ed25519.sign(sigInput(aad, raw), seed)
+    expect(hex(aad)).toBe(want.aad)
+    expect(hex(sig)).toBe(want.sig)
+    expect(hex(plaintext(raw, sig, c.pad)!)).toBe(want.plaintext)
+    const inner = JSON.parse(c.inner) as Inner
+    expect(JSON.stringify(inner)).toBe(c.inner)
+    const root = bytes(c.root)
+    const sealed = await seal({
+      root,
+      f,
+      inner,
+      sign: async m => ed25519.sign(m, seed),
+      pad: c.pad,
+      nonce: bytes(c.nonce),
+    })
+    expect(sealed!.env).toBe(want.base64)
+    expect(want.base64).toBe(b64u(bytes(want.envelope)))
+    const header = decodeEnvelope(bytes(want.envelope))!
+    expect(hex(encodeEnvelope(header))).toBe(want.envelope)
+    const signer = { pub: ed25519.getPublicKey(seed), username: inner.from.u, device: inner.from.d }
+    const opened = await open({ root, env: want.base64, f, frank: sealed!.frank, signer })
+    expect(opened).toMatchObject({ ok: true, inner })
+  }
+})
+
+test('V3: the franking commitment', () => {
+  const v = vector<{ cases: (PlaceIn & { fk: string; inner: string })[] }, { franks: string[] }>(
+    'v3'
+  )
+  expect(v.in.cases.map(c => frankOf(bytes(c.fk), aadBytes(placeOf(c)), utf8(c.inner)))).toEqual(
+    v.out.franks
+  )
+})
+
+test('V16: the timer keys, their ratchet and the time each window key is deleted', () => {
+  const v = vector<
+    { ephemeral_root: string; start: number; timers: number[]; windows: number },
+    {
+      timers: {
+        timer: number
+        windows: { key: string; delete_at: number; delete_at_derived_early: number }[]
+      }[]
+    }
+  >('v16')
+  const { start } = v.in
+  const timers = v.in.timers.map(timer => {
+    let key = timerKey(bytes(v.in.ephemeral_root), timer)
+    const windows = Array.from({ length: v.in.windows }, (_, w) => {
+      const row = {
+        key: hex(key),
+        delete_at: deleteAt(start, timer, w, start + w * timer),
+        delete_at_derived_early: deleteAt(start, timer, w, start),
+      }
+      key = step(key)
+      return row
+    })
+    return { timer, windows }
+  })
+  expect({ timers }).toEqual(v.out)
 })

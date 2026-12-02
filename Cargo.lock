@@ -6357,8 +6357,12 @@ dependencies = [
 name = "rchat-e2ee"
 version = "0.3.0"
 dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
  "ed25519-dalek",
  "getrandom 0.2.17",
+ "hkdf 0.12.4",
+ "hmac 0.12.1",
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",

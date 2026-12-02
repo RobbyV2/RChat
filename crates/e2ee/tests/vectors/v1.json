@@ -1,0 +1,12 @@
+{
+  "id": "v1",
+  "in": {
+    "content_secret": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "scope": "c:42",
+    "sender_leaf": 3
+  },
+  "out": {
+    "content_key": "625d3ab58bb0d8998f57d9eb04edd84845f1d8491348712cee1392049c943f2f",
+    "scope_secret": "f6a7e5646ffc24e4694e392837df2cd6687a3df0bdfe97eacf224610976e7d82"
+  }
+}

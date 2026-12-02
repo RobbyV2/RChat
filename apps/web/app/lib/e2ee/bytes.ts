@@ -82,3 +82,30 @@ export const unhex = (s: string): Uint8Array | null => {
   for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16)
   return out
 }
+
+// A byte string behind its variable-size length.
+export const opaque = (b: Uint8Array) => {
+  const n = b.length
+  if (n < 0x40) return cat(u8(n), b)
+  if (n < 0x4000) return cat(new Uint8Array([0x40 | (n >> 8), n & 255]), b)
+  if (n >= 0x40000000) throw new RangeError('Field too long')
+  return cat(u32(0x80000000 + n), b)
+}
+
+// The byte string that starts at `at` behind its variable-size length, and where it ends; null
+// when the bytes run out or the length is not written in as few bytes as hold it.
+export const readOpaque = (
+  b: Uint8Array,
+  at: number
+): { bytes: Uint8Array; end: number } | null => {
+  if (at >= b.length) return null
+  const more = b[at] >> 6
+  if (more === 3) return null
+  const width = more === 2 ? 4 : more + 1
+  if (at + width > b.length) return null
+  let n = b[at] & 63
+  for (let i = 1; i < width; i++) n = n * 256 + b[at + i]
+  if ((more === 1 && n < 0x40) || (more === 2 && n < 0x4000)) return null
+  const end = at + width + n
+  return end > b.length ? null : { bytes: b.subarray(at + width, end), end }
+}

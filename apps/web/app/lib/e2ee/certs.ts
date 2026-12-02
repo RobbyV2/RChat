@@ -1,7 +1,7 @@
 // The byte formats of identities, group bindings and the records an account or device signs.
 
 import { sha256 } from '@noble/hashes/sha2.js'
-import { b64u, cat, hex, lp, u32, u64, u8, unb64u, unhex, utf8 } from './bytes'
+import { b64u, cat, hex, lp, opaque, readOpaque, u32, u64, u8, unb64u, unhex, utf8 } from './bytes'
 
 // Who holds a leaf: an account's device, a guest, or the compliance member.
 export type Kind = 'd' | 'g' | 'c'
@@ -57,14 +57,6 @@ export interface RChatGroupFields {
   complianceKey: string
 }
 
-// A byte string behind its variable-size length.
-const opaque = (b: Uint8Array) => {
-  const n = b.length
-  if (n < 0x40) return cat(u8(n), b)
-  if (n < 0x4000) return cat(new Uint8Array([0x40 | (n >> 8), n & 255]), b)
-  return cat(u32(0x80000000 + n), b)
-}
-
 export const encodeRChatGroup = (g: RChatGroupFields) => {
   const space = unhex(g.spaceId)
   const key = unb64u(g.complianceKey)
@@ -91,16 +83,11 @@ export const decodeRChatGroup = (b: Uint8Array): RChatGroupFields | null => {
     return b.subarray(at - n, at)
   }
   const byte = () => take(1)?.[0] ?? null
-  // The length must be written in as few bytes as hold it.
   const read = () => {
-    const first = byte()
-    if (first === null) return null
-    const more = first >> 6
-    if (more === 3) return null
-    let n = first & 63
-    for (const x of take(more === 2 ? 3 : more) ?? [NaN]) n = n * 256 + x
-    if (Number.isNaN(n) || (more === 1 && n < 0x40) || (more === 2 && n < 0x4000)) return null
-    return take(n)
+    const field = readOpaque(b, at)
+    if (!field) return null
+    at = field.end
+    return field.bytes
   }
   const flag = () => {
     const x = byte()

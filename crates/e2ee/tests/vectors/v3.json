@@ -1,0 +1,39 @@
+{
+  "id": "v3",
+  "in": {
+    "cases": [
+      {
+        "epoch": 7,
+        "fk": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "group_id": "61616161616161616161616161616161",
+        "inner": "{\"exp\":0,\"fk\":\"WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\",\"from\":{\"d\":\"000102030405060708090a0b0c0d0e0f\",\"u\":\"alice\"},\"group_mentions\":[],\"id\":\"abababababababababababababababab\",\"k\":\"msg\",\"mentions\":[],\"spoiler\":false,\"text\":\"Hello 👋\",\"ts\":1700000000000,\"v\":1}",
+        "row": 1,
+        "scope": "c:42",
+        "sender_leaf": 3,
+        "target": 0,
+        "thread_root": 0,
+        "timer": 0,
+        "window": 0
+      },
+      {
+        "epoch": 7,
+        "fk": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+        "group_id": "61616161616161616161616161616161",
+        "inner": "{\"exp\":3600,\"fk\":\"WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo\",\"from\":{\"d\":\"000102030405060708090a0b0c0d0e0f\",\"u\":\"alice\"},\"group_mentions\":[],\"id\":\"abababababababababababababababab\",\"k\":\"msg\",\"mentions\":[],\"spoiler\":false,\"text\":\"Hello 👋\",\"ts\":1700000000000,\"v\":1}",
+        "row": 2,
+        "scope": "c:42",
+        "sender_leaf": 3,
+        "target": 1234,
+        "thread_root": 1000,
+        "timer": 3600,
+        "window": 5
+      }
+    ]
+  },
+  "out": {
+    "franks": [
+      "c98248f857f748bd1d4d6bbd0b4ea5c4ded547ed46aad6b7bf4c29b9bbf67f46",
+      "d388bcee252b26959d42a6e55795069a4a14803bc88ec7d0cb5e689b9694f200"
+    ]
+  }
+}

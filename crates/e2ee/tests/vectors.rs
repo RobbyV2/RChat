@@ -1,12 +1,18 @@
 //! The recorded vectors: every output is worked out again from the inputs in the files, which the
 //! client's own implementation checks too.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signer, SigningKey};
 use rchat_e2ee::codec::{
     Audience, Kind, RChatGroup, account_bytes, bind_bytes, cert_bytes, hex, replace_bytes,
     revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
 };
-use rchat_e2ee::notice::{chain_ok, notice_hash, notice_sig_input, parse_notice};
+use rchat_e2ee::envelope::{
+    Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input,
+};
+use rchat_e2ee::ephemeral::{TIMERS, delete_at, step, timer_key};
+use rchat_e2ee::notice::{Pad, chain_ok, notice_hash, notice_sig_input, parse_notice};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -40,6 +46,205 @@ fn signed(key: &SigningKey, bytes: &[u8]) -> String {
     let sig = key.sign(bytes).to_bytes();
     assert!(verify(&key.verifying_key().to_bytes(), bytes, &sig));
     hex(&sig)
+}
+
+fn v1_inputs() -> Value {
+    json!({
+        "content_secret": hex(&(0..32).collect::<Vec<u8>>()),
+        "scope": "c:42",
+        "sender_leaf": 3,
+    })
+}
+
+fn v1(i: &Value) -> Value {
+    let scope = scope_secret(&key32(i, "content_secret"), text(i, "scope")).unwrap();
+    let leaf = u32::try_from(number(i, "sender_leaf")).unwrap();
+    json!({ "scope_secret": hex(&scope), "content_key": hex(&content_key(&scope, leaf)) })
+}
+
+fn place(group_id: &[u8], timer: u64, window: u64) -> Value {
+    json!({
+        "group_id": hex(group_id),
+        "epoch": 7,
+        "sender_leaf": 3,
+        "timer": timer,
+        "window": window,
+        "row": 1,
+        "scope": "c:42",
+        "thread_root": 0,
+        "target": 0,
+    })
+}
+
+fn aad_of(c: &Value) -> Vec<u8> {
+    let small = |key| u32::try_from(number(c, key)).unwrap();
+    Aad {
+        group_id: &unhex(text(c, "group_id")).unwrap(),
+        epoch: number(c, "epoch"),
+        sender_leaf: small("sender_leaf"),
+        timer: small("timer"),
+        window: small("window"),
+        row: Row::from_byte(u8::try_from(number(c, "row")).unwrap()).unwrap(),
+        scope: text(c, "scope"),
+        thread_root: number(c, "thread_root"),
+        target: number(c, "target"),
+    }
+    .encode()
+}
+
+fn inner_text(exp: u64) -> String {
+    json!({
+        "v": 1,
+        "k": "msg",
+        "id": hex(&[0xab; 16]),
+        "ts": 1_700_000_000_000u64,
+        "from": { "u": "alice", "d": "000102030405060708090a0b0c0d0e0f" },
+        "exp": exp,
+        "fk": URL_SAFE_NO_PAD.encode([0x5a; 32]),
+        "text": "Hello \u{1F44B}",
+        "mentions": [],
+        "group_mentions": [],
+        "spoiler": false,
+    })
+    .to_string()
+}
+
+fn v2_inputs() -> Value {
+    let group = [0x61; 16];
+    let case = |root: [u8; 32], timer, window, pad: &str| {
+        let mut c = place(&group, timer, window);
+        c["root"] = json!(hex(&root));
+        c["nonce"] = json!(hex(&[0x0c; 12]));
+        c["inner"] = json!(inner_text(timer));
+        c["device_seed"] = json!(hex(&[0x33; 32]));
+        c["pad"] = json!(pad);
+        c
+    };
+    let content: [u8; 32] = std::array::from_fn(|i| i as u8);
+    let mut window_key = timer_key(&[0x77; 32], 3_600);
+    for _ in 0..5 {
+        window_key = step(&window_key);
+    }
+    json!({ "cases": [
+        case(content, 0, 0, "standard"),
+        case(window_key, 3_600, 5, "standard"),
+        case(content, 0, 0, "large"),
+        case(content, 0, 0, "off"),
+    ] })
+}
+
+fn pad_of(name: &str) -> Pad {
+    match name {
+        "standard" => Pad::Standard,
+        "large" => Pad::Large,
+        _ => Pad::Off,
+    }
+}
+
+fn v2(i: &Value) -> Value {
+    let cases: Vec<Value> = i["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let small = |key| u32::try_from(number(c, key)).unwrap();
+            let aad = aad_of(c);
+            let inner = text(c, "inner").as_bytes();
+            let device = signer(c, "device_seed");
+            let sig = device.sign(&sig_input(&aad, inner)).to_bytes();
+            let scope = scope_secret(&key32(c, "root"), text(c, "scope")).unwrap();
+            let key = content_key(&scope, small("sender_leaf"));
+            let nonce: [u8; 12] = unhex(text(c, "nonce")).unwrap().try_into().unwrap();
+            let ciphertext = seal(&key, nonce, &aad, inner, &sig, pad_of(text(c, "pad"))).unwrap();
+            assert_eq!(
+                open(&key, &nonce, &aad, &ciphertext),
+                Ok((inner.to_vec(), sig))
+            );
+            let mut plaintext = u32::try_from(inner.len()).unwrap().to_be_bytes().to_vec();
+            plaintext.extend_from_slice(inner);
+            plaintext.extend_from_slice(&sig);
+            plaintext.resize(ciphertext.len() - 16, 0);
+            let envelope = Envelope {
+                group_id: unhex(text(c, "group_id")).unwrap(),
+                epoch: number(c, "epoch"),
+                sender_leaf: small("sender_leaf"),
+                timer: small("timer"),
+                window: small("window"),
+                nonce,
+                ciphertext,
+            };
+            let bytes = envelope.encode();
+            assert_eq!(Envelope::decode(&bytes), Ok(envelope));
+            json!({
+                "aad": hex(&aad),
+                "sig": hex(&sig),
+                "plaintext": hex(&plaintext),
+                "envelope": hex(&bytes),
+                "base64": URL_SAFE_NO_PAD.encode(&bytes),
+            })
+        })
+        .collect();
+    json!({ "cases": cases })
+}
+
+fn v3_inputs() -> Value {
+    let mut edit = place(&[0x61; 16], 3_600, 5);
+    edit["row"] = json!(2);
+    edit["thread_root"] = json!(1_000);
+    edit["target"] = json!(1_234);
+    let case = |mut c: Value, exp| {
+        c["fk"] = json!(hex(&[0x5a; 32]));
+        c["inner"] = json!(inner_text(exp));
+        c
+    };
+    json!({ "cases": [case(place(&[0x61; 16], 0, 0), 0), case(edit, 3_600)] })
+}
+
+fn v3(i: &Value) -> Value {
+    let franks: Vec<String> = i["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| frank(&key32(c, "fk"), &aad_of(c), text(c, "inner").as_bytes()))
+        .collect();
+    json!({ "franks": franks })
+}
+
+fn v16_inputs() -> Value {
+    json!({
+        "ephemeral_root": hex(&(0x80..0xa0).collect::<Vec<u8>>()),
+        "start": 1_700_000_000u64,
+        "timers": TIMERS,
+        "windows": 4,
+    })
+}
+
+fn v16(i: &Value) -> Value {
+    let root = key32(i, "ephemeral_root");
+    let start = number(i, "start");
+    let timers: Vec<Value> = i["timers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            let timer = u32::try_from(t.as_u64().unwrap()).unwrap();
+            let mut key = timer_key(&root, timer);
+            let windows: Vec<Value> = (0..u32::try_from(number(i, "windows")).unwrap())
+                .map(|w| {
+                    let opens = start + u64::from(w) * u64::from(timer);
+                    let row = json!({
+                        "key": hex(&key),
+                        "delete_at": delete_at(start, timer, w, opens),
+                        "delete_at_derived_early": delete_at(start, timer, w, start),
+                    });
+                    key = step(&key);
+                    row
+                })
+                .collect();
+            json!({ "timer": timer, "windows": windows })
+        })
+        .collect();
+    json!({ "timers": timers })
 }
 
 fn v10_inputs() -> Value {
@@ -252,7 +457,11 @@ fn v13(i: &Value) -> Value {
 
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);
 
-const VECTORS: [Vector; 4] = [
+const VECTORS: [Vector; 8] = [
+    ("v1", v1_inputs, v1),
+    ("v2", v2_inputs, v2),
+    ("v3", v3_inputs, v3),
+    ("v16", v16_inputs, v16),
     ("v10", v10_inputs, v10),
     ("v11", v11_inputs, v11),
     ("v12", v12_inputs, v12),

@@ -1,6 +1,8 @@
 //! The end-to-end encryption protocol shared by the server and the client.
 
 pub mod codec;
+pub mod envelope;
+pub mod ephemeral;
 pub mod notice;
 pub mod profile;
 
@@ -21,6 +23,10 @@ pub enum Error {
     Group,
     /// A notice body that does not parse.
     Notice,
+    /// Envelope bytes that do not decode, or content that cannot be sealed.
+    Envelope,
+    /// Content that does not open under its key in its place.
+    Decrypt,
 }
 
 impl fmt::Display for Error {
@@ -32,6 +38,8 @@ impl fmt::Display for Error {
             Error::Identity => "Invalid credential identity",
             Error::Group => "Invalid group binding",
             Error::Notice => "Invalid notice",
+            Error::Envelope => "Invalid envelope",
+            Error::Decrypt => "Could not decrypt",
         })
     }
 }

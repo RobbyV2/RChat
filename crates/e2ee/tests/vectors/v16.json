@@ -1,0 +1,163 @@
+{
+  "id": "v16",
+  "in": {
+    "ephemeral_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "start": 1700000000,
+    "timers": [300, 3600, 28800, 86400, 604800, 2592000],
+    "windows": 4
+  },
+  "out": {
+    "timers": [
+      {
+        "timer": 300,
+        "windows": [
+          {
+            "delete_at": 1700000900,
+            "delete_at_derived_early": 1700000900,
+            "key": "e426e2eccb9852f5deb41061d9b2dd38458f443ff64540295eb82369537bf325"
+          },
+          {
+            "delete_at": 1700001200,
+            "delete_at_derived_early": 1700000900,
+            "key": "aec38458aa2bd596c6c8b87c7f0c6a1f8d7acdc6081cbb956d2dd25b667aa691"
+          },
+          {
+            "delete_at": 1700001500,
+            "delete_at_derived_early": 1700000900,
+            "key": "f78b8d87d41f3ce31997e71a6b418d8a32e9c1ec75cffc36d508e8e53637f47c"
+          },
+          {
+            "delete_at": 1700001800,
+            "delete_at_derived_early": 1700000900,
+            "key": "7d6fad4ea64d65e0f6cc8907cfa1d2b95368c744fa391c957cfa3b30fed62cd6"
+          }
+        ]
+      },
+      {
+        "timer": 3600,
+        "windows": [
+          {
+            "delete_at": 1700007500,
+            "delete_at_derived_early": 1700007500,
+            "key": "914994fe007ba4b0a6a10a842581c99e5fd4836e6d7696b3817731b56caa7899"
+          },
+          {
+            "delete_at": 1700011100,
+            "delete_at_derived_early": 1700007500,
+            "key": "380b916ad9f32e2d205cd1e83942df46a42844096ec629eca7900dd786795b5f"
+          },
+          {
+            "delete_at": 1700014700,
+            "delete_at_derived_early": 1700007500,
+            "key": "de77cf8ff3bc3ec163767db11a6a4824c4c54a830d5e748c9f326b4854384453"
+          },
+          {
+            "delete_at": 1700018300,
+            "delete_at_derived_early": 1700007500,
+            "key": "38e016321e8534ca9c332de1dc5eff7489590d1bc41d6dc68df5c0ce7828c7bc"
+          }
+        ]
+      },
+      {
+        "timer": 28800,
+        "windows": [
+          {
+            "delete_at": 1700057900,
+            "delete_at_derived_early": 1700057900,
+            "key": "0361097e5d07e0c9b41051e56945d524cebb073d4aff6560433729334211ed1d"
+          },
+          {
+            "delete_at": 1700086700,
+            "delete_at_derived_early": 1700057900,
+            "key": "c01002207381705d209c7d0992c02802d3cd1409ce72928af782aff5df166ec4"
+          },
+          {
+            "delete_at": 1700115500,
+            "delete_at_derived_early": 1700057900,
+            "key": "46e4445a838b279f2e4663eadfd74d5ac2fb5b1db6a83d7c422ef825dc44be10"
+          },
+          {
+            "delete_at": 1700144300,
+            "delete_at_derived_early": 1700057900,
+            "key": "8b650df6fd98f2e9dd72396fd2015d32abcee8a5f3aee11a3fefba25509ef90c"
+          }
+        ]
+      },
+      {
+        "timer": 86400,
+        "windows": [
+          {
+            "delete_at": 1700173100,
+            "delete_at_derived_early": 1700173100,
+            "key": "6d25195720e5ebf73c72dd417a85fb0bc51b36ce99acc33cbb5ee565ae86d989"
+          },
+          {
+            "delete_at": 1700259500,
+            "delete_at_derived_early": 1700173100,
+            "key": "66764ceb13a3f535e8841b82ff97d0005f5532df565c9521a025dd82545f143d"
+          },
+          {
+            "delete_at": 1700345900,
+            "delete_at_derived_early": 1700173100,
+            "key": "9af93780174f11218efaf0a5c84ec95182ef903c5d2b7fedacb2fc5d0a8d8b25"
+          },
+          {
+            "delete_at": 1700432300,
+            "delete_at_derived_early": 1700173100,
+            "key": "9557113f08617c4d1d96db34c4e3252177db4ea215e3bd81ca191e23c8985990"
+          }
+        ]
+      },
+      {
+        "timer": 604800,
+        "windows": [
+          {
+            "delete_at": 1701209900,
+            "delete_at_derived_early": 1701209900,
+            "key": "f5eaf2bc02c553fec4ae774aed74230a8d526de21454f340dafdf96515d6a6f5"
+          },
+          {
+            "delete_at": 1701814700,
+            "delete_at_derived_early": 1701209900,
+            "key": "3c8b366a4691c24616c41f9bd4c0d2f4bef399bf56a1d50bae95405c06c35ee1"
+          },
+          {
+            "delete_at": 1702419500,
+            "delete_at_derived_early": 1701209900,
+            "key": "d37b05b93f21bbcb25db7298eed3d332ce2a7c29371bf98591587ef6fda70a8c"
+          },
+          {
+            "delete_at": 1703024300,
+            "delete_at_derived_early": 1701209900,
+            "key": "832fc0fc2c259bffb0e27cdf5c3d76da3b6cb776e46a7d7d8c36dc5b2398b612"
+          }
+        ]
+      },
+      {
+        "timer": 2592000,
+        "windows": [
+          {
+            "delete_at": 1705184300,
+            "delete_at_derived_early": 1705184300,
+            "key": "187f4bbdaea545495508f193e5f7409bbde5ab2cd0d176ec47a87a65f18105eb"
+          },
+          {
+            "delete_at": 1707776300,
+            "delete_at_derived_early": 1705184300,
+            "key": "0db4b953beb5bb1dfb80eabcc41e5717dd7be7a15873fa19831eec4ac0b885fc"
+          },
+          {
+            "delete_at": 1710368300,
+            "delete_at_derived_early": 1705184300,
+            "key": "d585ffafae4c553ab419384f9f51691b3227062f6478f6fad64114c8ea92aa4d"
+          },
+          {
+            "delete_at": 1712960300,
+            "delete_at_derived_early": 1705184300,
+            "key": "cd102b2abe5d5435a7052bbd05c2c60ad94f8caf6d395a6891cd38641b9cbbc6"
+          }
+        ]
+      }
+    ]
+  }
+}
