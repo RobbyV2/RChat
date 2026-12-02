@@ -245,6 +245,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("scheduled_messages", "embeds TEXT"),
     ("members", "gate {INT} NOT NULL DEFAULT 0"),
     ("servers", "raid_until {INT}"),
+    ("messages", "e2ee {INT} NOT NULL DEFAULT 0"),
+    ("media", "e2ee {INT} NOT NULL DEFAULT 0"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -439,7 +441,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 104: P2P rooms published through the widget bridge (`room_publications`).
 /// 105: outgoing webhooks of P2P rooms and their deliveries (`p2p_out_hooks`,
 /// `p2p_out_deliveries`).
-pub const SCHEMA_VERSION: i64 = 105;
+/// 106: end-to-end encryption tables, `messages.e2ee`, `media.e2ee`.
+pub const SCHEMA_VERSION: i64 = 106;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

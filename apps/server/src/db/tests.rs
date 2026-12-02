@@ -11304,3 +11304,148 @@ async fn p2p_out_hook_tables_are_added_to_an_old_database() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn e2ee_schema_upgrades_from_previous() {
+    const TABLES: [&str; 22] = [
+        "e2ee_accounts",
+        "e2ee_identity_rotations",
+        "e2ee_devices",
+        "e2ee_challenges",
+        "e2ee_keypackages",
+        "e2ee_spaces",
+        "e2ee_notices",
+        "e2ee_groups",
+        "e2ee_channels",
+        "e2ee_leaves",
+        "e2ee_pending",
+        "e2ee_left",
+        "e2ee_handshakes",
+        "e2ee_welcomes",
+        "e2ee_trees",
+        "e2ee_bodies",
+        "e2ee_annotations",
+        "e2ee_edit_trail",
+        "e2ee_history",
+        "e2ee_backups",
+        "e2ee_backup_items",
+        "e2ee_problems",
+    ];
+    const INDEXES: [&str; 23] = [
+        "idx_e2ee_devices_username",
+        "idx_e2ee_devices_session",
+        "idx_e2ee_challenges_expires",
+        "idx_e2ee_keypackages_device",
+        "idx_e2ee_notices_space",
+        "idx_e2ee_groups_space",
+        "idx_e2ee_groups_request",
+        "idx_e2ee_channels_group",
+        "idx_e2ee_leaves_device",
+        "idx_e2ee_leaves_user",
+        "idx_e2ee_pending_due",
+        "idx_e2ee_handshakes_group",
+        "idx_e2ee_handshakes_created",
+        "idx_e2ee_welcomes_device",
+        "idx_e2ee_bodies_group",
+        "idx_e2ee_bodies_expires",
+        "idx_e2ee_annotations_message",
+        "idx_e2ee_edit_trail_message",
+        "idx_e2ee_history_group",
+        "idx_e2ee_history_created",
+        "idx_e2ee_challenges_device",
+        "idx_e2ee_notices_message",
+        "idx_e2ee_welcomes_group",
+    ];
+    on_each_database("e2ee_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for table in TABLES.iter().rev() {
+            let sql = format!("DROP TABLE {table}");
+            sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .execute(&db)
+                .await
+                .expect("drop");
+        }
+        for sql in [
+            "ALTER TABLE messages DROP COLUMN e2ee",
+            "ALTER TABLE media DROP COLUMN e2ee",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', 'fixture', 'text', 'identicon', 1), ('bob', 'bob', 'fixture', 'text', 'identicon', 1)",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 2)",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'general', 'text', 2)",
+            "INSERT INTO dms(user_a, user_b) VALUES('alice', 'bob')",
+            "INSERT INTO messages(channel_id, author, content, created_at) SELECT id, 'alice', 'kept in the channel', 4 FROM channels WHERE server = 'club'",
+            "INSERT INTO messages(dm_id, author, content, created_at) SELECT id, 'bob', 'kept in the DM', 5 FROM dms",
+            "INSERT INTO media(id, filename, mime, size, uploaded_at) VALUES('m1', 'notes.txt', 'text/plain', 12, 6)",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&db)
+                .await
+                .expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            for table in TABLES {
+                let rows = format!("SELECT COUNT(*) FROM {table}");
+                let expected = i64::from(round == 1 && matches!(table, "e2ee_accounts" | "e2ee_devices"));
+                assert_eq!(count(&db, &rows).await, expected, "{round}: {table}");
+            }
+            for index in INDEXES {
+                assert_eq!(index_count(&db, index).await, 1, "{round}: {index}");
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM messages WHERE e2ee = 0 AND content IN ('kept in the channel', 'kept in the DM') AND created_at IN (4, 5)").await,
+                2,
+                "{round}: the old messages are plain and unchanged"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM media WHERE id = 'm1' AND e2ee = 0 AND filename = 'notes.txt' AND size = 12").await,
+                1,
+                "{round}: the old file is plain and unchanged"
+            );
+            if round == 0 {
+                for sql in [
+                    "INSERT INTO e2ee_accounts(username, identity_pub, account_sig, account_at, created_at) VALUES('alice', 'pub', 'sig', 7, 7)",
+                    "INSERT INTO e2ee_devices(id, username, signature_pub, history_pub, state, created_at, last_seen_at) VALUES('d1', 'alice', 's1', 'h1', 'active', 7, 7)",
+                ] {
+                    sqlx::query(sqlx::AssertSqlSafe(sql))
+                        .execute(&db)
+                        .await
+                        .expect(sql);
+                }
+            } else {
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM e2ee_devices WHERE id = 'd1' AND kind = 'device' AND shared = 0 AND revoked_reason IS NULL").await,
+                    1,
+                    "the defaults of a device"
+                );
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM e2ee_accounts WHERE username = 'alice' AND identity_seq = 1 AND approved_only = 0").await,
+                    1,
+                    "the defaults of an account"
+                );
+            }
+            for refused in [
+                "INSERT INTO e2ee_devices(id, username, signature_pub, history_pub, state, created_at, last_seen_at) VALUES('d2', 'alice', 's2', 'h2', 'bogus', 7, 7)",
+                "INSERT INTO e2ee_devices(id, username, kind, signature_pub, history_pub, state, created_at, last_seen_at) VALUES('d3', 'alice', 'robot', 's3', 'h3', 'active', 7, 7)",
+                "INSERT INTO e2ee_spaces(id, generation, state, created_by, created_at, updated_at) VALUES('s1', 1, 'on', 'alice', 7, 7)",
+                "INSERT INTO e2ee_problems(group_id, kind, count, last_at) VALUES('g1', 'other', 1, 7)",
+            ] {
+                assert!(
+                    sqlx::query(sqlx::AssertSqlSafe(refused))
+                        .execute(&db)
+                        .await
+                        .is_err(),
+                    "{round}: {refused}"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
