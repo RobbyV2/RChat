@@ -1,3 +1,4 @@
+import type { PurgeReq } from '../purge'
 import type { PollReq } from '../../api/gen'
 import type { PollAction } from '../polls'
 import { allowsAlert } from '../../notify'
@@ -907,6 +908,26 @@ export function createDmsPart(
             (sv, r) => sv.redact(r, id)
           )
         : Promise.resolve(null)
+    },
+
+    // Deletes many messages of the list a draft key names: the listed ones, or a range.
+    purge(key: string, req: PurgeReq) {
+      return onTarget(
+        key,
+        (d, r, thread) => d.purge(r, { ...req, ...(thread ? { thread } : {}) }),
+        (sv, r, ch, thread) => sv.purgeMessages(r, ch, { ...req, ...(thread ? { thread } : {}) }),
+        true
+      )
+    },
+
+    // How many messages held here such a purge would delete.
+    purgeCount(key: string, req: PurgeReq) {
+      return onTarget(
+        key,
+        (d, r, thread) => d.purgeCount(r, { ...req, ...(thread ? { thread } : {}) }),
+        (sv, r, ch, thread) => sv.purgeCount(r, ch, { ...req, ...(thread ? { thread } : {}) }),
+        true
+      )
     },
 
     react(id: string, emoji: string, on?: boolean, checked = false) {

@@ -92,6 +92,8 @@ import * as modlog from './modlog'
 import * as categories from './categories'
 import * as sealing from './sealing'
 import * as moderation from './moderation'
+import * as purges from './purges'
+import type { PurgeReq } from '../purge'
 import { time } from '../../platform/time'
 import { sleep } from '../../clock'
 
@@ -2095,6 +2097,16 @@ export class Servers {
 
   redact(room: string, target: string) {
     return messages.redact(ctx(this), room, target)
+  }
+
+  // Deletes many messages of a channel at once: the listed ones, or a range.
+  purgeMessages(room: string, ch: string, req: PurgeReq) {
+    return purges.purge(ctx(this), room, ch, req)
+  }
+
+  // How many messages held here a purge would delete.
+  purgeCount(room: string, ch: string, req: PurgeReq) {
+    return purges.purgeCount(ctx(this), room, ch, req)
   }
 
   pollAction(room: string, target: string, action: PollAction) {

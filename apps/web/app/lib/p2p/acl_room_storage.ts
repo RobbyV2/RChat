@@ -244,12 +244,15 @@ export function acks(cx: RoomCtx, me: string): string[] {
   }
   const out: string[] = []
   for (const r of cx.contents.values()) {
-    if (r.t !== 'redact' || r.a === me || named.has(r.id) || typeof r.c?.target !== 'string')
-      continue
-    const t = v.byIdOf(r.c.target)
-    if (!t || t.a === me || t.a === r.a) continue
-    const h = v.hidden(t)
-    if (h?.why !== 'redacted' || h.by !== r.id) continue
+    if ((r.t !== 'redact' && r.t !== 'purge') || r.a === me || named.has(r.id)) continue
+    const hides = (t: typeof r | undefined): t is typeof r => {
+      if (!t || t.a === me || t.a === r.a) return false
+      const h = v.hidden(t)
+      return h?.why === 'redacted' && h.by === r.id
+    }
+    const aimed = r.t === 'redact' && typeof r.c?.target === 'string' ? v.byIdOf(r.c.target) : null
+    const t = r.t === 'purge' ? v.purgedBy(r).find(hides) : hides(aimed ?? undefined) ? aimed : null
+    if (!t) continue
     // S2 needs 3 acknowledging events of 2 identities, and each names it once: 3 members besides
     // its two authors.
     let others = 0

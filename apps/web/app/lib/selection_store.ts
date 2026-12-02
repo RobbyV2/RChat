@@ -22,6 +22,7 @@ import {
   deleteAuthorBody,
   deleteBody,
   deleteCounts,
+  deleteHeldBody,
   emptySelection,
   exported,
   isSelected,
@@ -33,8 +34,12 @@ import {
   selectRange,
   selectedIn,
   toggle,
+  type PickKey,
+  type PickRow,
   type Selection,
 } from './selection'
+import { fromStore } from './place/live'
+import { offeredPicking, type PickCount, type PickRule, type Picking } from './selection_source'
 import type { RChatState } from './store_types'
 import type { BulkJob, Message, WsEvent } from './types'
 import { time } from './platform/time'
@@ -63,7 +68,7 @@ export const EXPORT_MAX = 100_000
 
 export const selectionInitial = () => ({
   selection: null as Selection | null,
-  selectAnchor: null as { scope: string; id: number } | null,
+  selectAnchor: null as { scope: string; id: PickKey } | null,
   bulkJobs: {} as Record<string, BulkJob>,
   selectionBusy: null as string | null,
 })
@@ -134,11 +139,93 @@ export const canPinIn = (s: RChatState, scope: string, adding: boolean) => {
   return server !== null && s.me.servers.some(x => x.name === server) && can.pin && can.send
 }
 
-export const scopeList = (s: RChatState, scope: string): Message[] => s.messages[scope] ?? []
+const NO_ROWS: Message[] = []
 
-// The loaded rows picked in the current selection, in list order.
-export const pickedMessages = (s: RChatState): Message[] =>
-  s.selection ? selectedIn(s.selection, scopeList(s, s.selection.scope)) : []
+export const scopeList = (s: RChatState, scope: string): Message[] => s.messages[scope] ?? NO_ROWS
+
+// A loaded row with the id it is picked by.
+export interface Keyed extends PickRow {
+  m: Message
+}
+
+// The rows of a list that can be picked, in order.
+export const keyedRows = (src: Picking): Keyed[] =>
+  src.rows.get().flatMap(m => {
+    const id = src.key(m)
+    return id === null ? [] : [{ id, author: m.author, m }]
+  })
+
+// What the hosted slice does for a list of its own account.
+interface HostedHooks {
+  noteJob: (job: BulkJob) => void
+  dropDeleted: SelectionDeps['dropDeleted']
+}
+const hooks = new WeakMap<AccountSession, HostedHooks>()
+const hostedLists = new WeakMap<AccountSession, Map<string, Picking>>()
+
+// A list of an instance (`c{channel}`, `t{thread root}`, `d{dm}`) as a selection reads it.
+const hostedPicking = (acct: AccountSession, scope: string): Picking => {
+  let known = hostedLists.get(acct)
+  if (!known) hostedLists.set(acct, (known = new Map()))
+  const have = known.get(scope)
+  if (have) return have
+  const { store, api } = acct
+  const { live } = acct.lifetime
+  const state = () => store.getState()
+  const asked = (rule: PickRule): BulkDeleteReq => ({
+    scope,
+    all: true,
+    ...(rule.except ? { except: rule.except as number[] } : {}),
+    ...(rule.author === null ? {} : { author: rule.author }),
+  })
+  const made: Picking = {
+    scope: () => scope,
+    rows: fromStore(store, s => scopeList(s, scope)),
+    key: m => m.id,
+    me: () => state().me?.username ?? null,
+    moderates: () => moderates(state(), scope),
+    canDelete: m => canDeleteIn(state(), scope, m),
+    dm: () => scopePlace(state(), scope).dm,
+    where: () => scopePlace(state(), scope).where,
+    handles: true,
+    exceptMax: EXCEPT_MAX,
+    can: { pin: true, links: true, forward: true, pages: true },
+    count: async rule => {
+      const r = await live(api.bulkDelete({ ...asked(rule), dry_run: true }))
+      return { total: r.total, deletable: r.deletable, atLeast: false, upto: r.upto }
+    },
+    remove: async keys => {
+      const threadRootId = scope.startsWith('t') ? Number(scope.slice(1)) : null
+      let deleted = 0
+      for (const part of chunked(keys as number[], IDS_MAX)) {
+        const r = await live(api.bulkDelete({ scope, ids: part }))
+        hooks.get(acct)?.dropDeleted(r.ids, threadRootId, scopePlace(state(), scope).server)
+        deleted += r.deleted
+      }
+      return deleted
+    },
+    // Starts the job for what the dry run counted: nothing newer than `upto`.
+    removeAll: async (rule, counted) => {
+      const req = asked(rule)
+      if (counted.upto !== null && counted.upto !== undefined) req.before = counted.upto + 1
+      const r = await live(api.bulkDelete(req))
+      if (r.job) hooks.get(acct)?.noteJob(r.job)
+      return null
+    },
+  }
+  known.set(scope, made)
+  return made
+}
+
+// The list a scope names for an account: the one its place offered, else the instance's own.
+export const pickingFor = (acct: AccountSession, scope: string): Picking =>
+  offeredPicking(acct, scope) ?? hostedPicking(acct, scope)
+
+// The loaded rows picked in the account's current selection, in list order.
+export const pickedMessages = (acct: AccountSession): Message[] => {
+  const sel = acct.store.getState().selection
+  return sel ? selectedIn(sel, keyedRows(pickingFor(acct, sel.scope))).map(r => r.m) : []
+}
 
 const stamp = (ts: number) => new Date(ts * 1000).toLocaleString()
 
@@ -181,6 +268,12 @@ export const selectionSlice = (d: SelectionDeps) => {
 
   const { set, get } = d
 
+  const source = (scope: string) => pickingFor(acct, scope)
+  const rowOf = (scope: string, m: Message): PickRow | null => {
+    const id = source(scope).key(m)
+    return id === null ? null : { id, author: m.author }
+  }
+
   const update = (scope: string, fn: (sel: Selection) => Selection) =>
     set(s => {
       const base =
@@ -190,20 +283,28 @@ export const selectionSlice = (d: SelectionDeps) => {
       return { selection: fn(base) }
     })
 
-  // The server's count for "all", or for all of `author`'s messages.
+  // The count for "all", or for all of `author`'s messages.
   const estimate = (scope: string, author: string | null = null) => {
-    const req: BulkDeleteReq = { scope, all: true, dry_run: true }
-    if (author !== null) req.author = author
-    live(api.bulkDelete(req)).then(
-      r =>
-        set(s => {
-          const sel = s.selection
-          const same =
-            sel?.scope === scope && (author === null ? sel.all : ruleAuthor(sel) === author)
-          return same && sel ? { selection: { ...sel, estimate: r.total } } : {}
-        }),
-      () => {}
-    )
+    source(scope)
+      .count({ author })
+      .then(
+        r =>
+          set(s => {
+            const sel = s.selection
+            const same =
+              sel?.scope === scope && (author === null ? sel.all : ruleAuthor(sel) === author)
+            return same && sel
+              ? {
+                  selection: {
+                    ...sel,
+                    estimate: r.atLeast ? r.deletable : r.total,
+                    atLeast: r.atLeast,
+                  },
+                }
+              : {}
+          }),
+        () => {}
+      )
   }
 
   const noteJob = (job: BulkJob) => {
@@ -215,25 +316,7 @@ export const selectionSlice = (d: SelectionDeps) => {
       d.toast(`Stopped after deleting ${plural(job.deleted, 'message')}`)
     else get().setError(job.error ?? 'Deleting stopped because of an error')
   }
-
-  const deletePicked = async (scope: string, ids: number[], threadRootId: number | null) => {
-    let deleted = 0
-    for (const part of chunked(ids, IDS_MAX)) {
-      const r = await live(api.bulkDelete({ scope, ids: part }))
-      d.dropDeleted(r.ids, threadRootId, scopePlace(get(), scope).server)
-      deleted += r.deleted
-    }
-    return deleted
-  }
-
-  // Starts the job for what the dry run counted: nothing newer than `upto`.
-  const startAll = async (sel: Selection, upto: number | null | undefined, author?: string) => {
-    const req: BulkDeleteReq = { scope: sel.scope, all: true, except: [...sel.except] }
-    if (upto !== null && upto !== undefined) req.before = upto + 1
-    if (author !== undefined) req.author = author
-    const r = await live(api.bulkDelete(req))
-    if (r.job) noteJob(r.job)
-  }
+  hooks.set(acct, { noteJob, dropDeleted: d.dropDeleted })
 
   const exportAll = async (sel: Selection, format: 'text' | 'json') => {
     const parts: BlobPart[] = []
@@ -290,20 +373,31 @@ export const selectionSlice = (d: SelectionDeps) => {
     }
   }
 
+  const picked = () => pickedMessages(acct)
+
   const actions = {
     loadBulkJobs: () => loadJobs(),
     startSelection: (scope: string, m?: Message) => {
-      update(scope, sel => (m ? toggle(sel, m) : sel))
+      const row = m ? rowOf(scope, m) : null
+      update(scope, sel => (row ? toggle(sel, row) : sel))
     },
     exitSelection: () => set({ selection: null }),
-    setSelectAnchor: (scope: string, id: number) => set({ selectAnchor: { scope, id } }),
-    toggleSelect: (scope: string, m: Message) => update(scope, sel => toggle(sel, m)),
-    selectRangeTo: (scope: string, m: Message) =>
-      update(scope, sel => selectRange(sel, scopeList(get(), scope), m)),
-    tapSelect: (scope: string, m: Message) =>
-      update(scope, sel =>
-        sel.ranging ? rangeTap(sel, scopeList(get(), scope), m) : toggle(sel, m)
-      ),
+    setSelectAnchor: (scope: string, id: PickKey) => set({ selectAnchor: { scope, id } }),
+    toggleSelect: (scope: string, m: Message) => {
+      const row = rowOf(scope, m)
+      if (row) update(scope, sel => toggle(sel, row))
+    },
+    selectRangeTo: (scope: string, m: Message) => {
+      const row = rowOf(scope, m)
+      if (row) update(scope, sel => selectRange(sel, keyedRows(source(scope)), row))
+    },
+    tapSelect: (scope: string, m: Message) => {
+      const row = rowOf(scope, m)
+      if (row)
+        update(scope, sel =>
+          sel.ranging ? rangeTap(sel, keyedRows(source(scope)), row) : toggle(sel, row)
+        )
+    },
     toggleSelectRange: () =>
       set(s =>
         s.selection
@@ -319,7 +413,7 @@ export const selectionSlice = (d: SelectionDeps) => {
     selectAuthorMessages: (username: string) => {
       const sel = get().selection
       if (!sel) return
-      const next = selectAuthor(sel, username, scopeList(get(), sel.scope))
+      const next = selectAuthor(sel, username, keyedRows(source(sel.scope)))
       set({ selection: next })
       if (!next.all && next.estimate === null) estimate(sel.scope, username)
     },
@@ -328,100 +422,73 @@ export const selectionSlice = (d: SelectionDeps) => {
     askDeleteSelection: () => {
       const s = get()
       const sel = s.selection
-      if (!sel || !s.me) return
-      const place = scopePlace(s, sel.scope)
-      const threadRootId = sel.scope.startsWith('t') ? Number(sel.scope.slice(1)) : null
-      if (sel.all) {
-        if (sel.except.size > EXCEPT_MAX) {
-          s.setError('Uncheck at most 1,000 messages when everything is selected')
-          return
-        }
-        void busy('Counting messages', async () => {
-          const r = await live(
-            api.bulkDelete({
-              scope: sel.scope,
-              all: true,
-              except: [...sel.except],
-              dry_run: true,
-            })
-          )
-          if (!r.deletable) {
-            get().setError('There are no messages here you can delete')
-            return
-          }
-          get().askConfirm({
-            title: 'Delete Messages',
-            body: deleteAllBody(r.deletable, place.where),
-            confirm: 'Delete',
-            action: () =>
-              void busy('Deleting messages', async () => {
-                await startAll(sel, r.upto)
-                get().exitSelection()
-              }),
-          })
-        })
-        return
-      }
-      const picked = selectedIn(sel, scopeList(s, sel.scope))
-      const mod = moderates(s, sel.scope)
+      if (!sel) return
+      const src = source(sel.scope)
+      const me = src.me()
+      if (me === null) return
+      const where = src.where()
+      const mod = src.moderates()
+      const mine = (r: PickRow) => mod || r.author.username === me
+      const rows = selectedIn(sel, keyedRows(src))
       const author = ruleAuthor(sel)
-      if (author !== null) {
-        if (sel.except.size > EXCEPT_MAX) {
-          s.setError('Uncheck at most 1,000 messages when everything is selected')
+      if (sel.all || author !== null) {
+        if (sel.except.size > src.exceptMax) {
+          s.setError(
+            `Uncheck at most ${src.exceptMax.toLocaleString('en-US')} messages when everything is selected`
+          )
           return
         }
-        const me = s.me.username
-        const extra = picked
-          .filter(m => m.author.username !== author)
-          .filter(m => mod || m.author.username === me)
-          .map(m => m.id)
+        const rule: PickRule = { author, except: [...sel.except] }
+        const extra =
+          author === null
+            ? []
+            : rows.filter(r => r.author.username !== author && mine(r)).map(r => r.id)
         void busy('Counting messages', async () => {
-          const r = await live(
-            api.bulkDelete({
-              scope: sel.scope,
-              all: true,
-              author,
-              except: [...sel.except],
-              dry_run: true,
-            })
-          )
+          const r: PickCount = await src.count(rule)
           if (!r.deletable && !extra.length) {
             get().setError('There are no messages here you can delete')
             return
           }
+          const body = r.atLeast
+            ? deleteHeldBody(r.deletable + extra.length, where, author === me)
+            : author === null
+              ? deleteAllBody(r.deletable, where)
+              : deleteAuthorBody(r.deletable, where, author === me, extra.length)
           get().askConfirm({
             title: 'Delete Messages',
-            body: deleteAuthorBody(r.deletable, place.where, author === me, extra.length),
+            body,
             confirm: 'Delete',
             action: () =>
               void busy('Deleting messages', async () => {
-                const n = extra.length ? await deletePicked(sel.scope, extra, threadRootId) : 0
-                if (r.deletable) await startAll(sel, r.upto, author)
-                else d.toast(`Deleted ${plural(n, 'message')}`)
+                const n = extra.length ? await src.remove(extra) : 0
+                if (r.deletable) {
+                  const said = await src.removeAll(rule, r)
+                  if (said !== null) d.toast(said)
+                } else d.toast(`Deleted ${plural(n, 'message')}`)
                 get().exitSelection()
               }),
           })
         })
         return
       }
-      const counts = deleteCounts(picked, s.me.username, mod)
-      const body = deleteBody(counts, place.dm)
+      const counts = deleteCounts(rows, me, mod)
+      const body = deleteBody(counts, src.dm())
       if (!body) {
         s.setError(
-          place.dm
+          src.dm()
             ? 'You can only delete your own messages here'
             : 'Deleting these messages needs Manage messages'
         )
         return
       }
-      const ids = picked.filter(m => mod || m.author.username === s.me?.username).map(m => m.id)
+      const ids = rows.filter(mine).map(r => r.id)
       s.askConfirm({
         title: 'Delete Messages',
         body,
         confirm: 'Delete',
         action: () =>
           void busy('Deleting messages', async () => {
-            const n = await deletePicked(sel.scope, ids, threadRootId)
+            const n = await src.remove(ids)
             get().exitSelection()
             d.toast(`Deleted ${plural(n, 'message')}`)
           }),
@@ -431,10 +498,11 @@ export const selectionSlice = (d: SelectionDeps) => {
     pinSelection: (pin: boolean) =>
       busy(pin ? 'Pinning' : 'Unpinning', async () => {
         const s = get()
-        const picked = pickedMessages(s).filter(canPin)
-        if (!s.selection || picked.length > PIN_MAX || !canPinIn(s, s.selection.scope, pin)) return
+        const list = picked().filter(canPin)
+        if (!s.selection || !source(s.selection.scope).can.pin) return
+        if (list.length > PIN_MAX || !canPinIn(s, s.selection.scope, pin)) return
         const at = sessionMark()
-        for (const m of picked) {
+        for (const m of list) {
           if (at !== sessionMark()) return
           if (pin && !isPinned(m)) await get().pinMessage(m.id)
           if (!pin && isPinned(m)) await get().unpinMessage(m.id)
@@ -442,14 +510,17 @@ export const selectionSlice = (d: SelectionDeps) => {
       }),
 
     copySelectionText: () => {
-      const picked = pickedMessages(get())
-      if (!picked.length) return
-      void copyText(plainText(picked, stamp), `Copied ${plural(picked.length, 'message')}`, acct)
+      const sel = get().selection
+      const list = picked()
+      if (!sel || !list.length) return
+      const text = plainText(list, stamp, source(sel.scope).handles)
+      void copyText(text, `Copied ${plural(list.length, 'message')}`, acct)
     },
 
     copySelectionLinks: () => {
       const s = get()
-      const links = pickedMessages(s).flatMap(message => {
+      if (!s.selection || !source(s.selection.scope).can.links) return
+      const links = picked().flatMap(message => {
         const path = messageLinkUrl(message, messageServer(s, message), '')
         return path ? [{ path, message }] : []
       })
@@ -460,8 +531,10 @@ export const selectionSlice = (d: SelectionDeps) => {
     },
 
     forwardSelection: () => {
-      const picked = pickedMessages(get())
-      if (picked.length === 1 && canForward(picked[0])) get().copyForward(picked[0])
+      const sel = get().selection
+      const list = picked()
+      if (!sel || !source(sel.scope).can.forward) return
+      if (list.length === 1 && canForward(list[0])) get().copyForward(list[0])
     },
 
     exportSelection: (format: 'text' | 'json') =>
@@ -469,24 +542,25 @@ export const selectionSlice = (d: SelectionDeps) => {
         const sel = get().selection
         if (!sel) return
         const ext = format === 'json' ? 'json' : 'txt'
-        if (sel.all || sel.authors.size) {
+        const src = source(sel.scope)
+        if ((sel.all || sel.authors.size) && src.can.pages) {
           const { blob, count } = await exportAll(sel, format)
           sharing(acct).saveBlob(fileName(sel.scope, ext), blob)
           d.toast(`Exported ${plural(count, 'message')}`)
           return
         }
-        const picked = pickedMessages(get())
+        const list = picked()
         const text =
           format === 'json'
             ? JSON.stringify({
                 version: EXPORT_VERSION,
                 scope: sel.scope,
                 exported_at: Math.floor(acct.time.now() / 1000),
-                messages: picked.map(exported),
+                messages: list.map(exported),
               })
-            : plainText(picked, stamp)
-        sharing(acct).saveFile(fileName(sel.scope, ext), text, mime(format))
-        d.toast(`Exported ${plural(picked.length, 'message')}`)
+            : plainText(list, stamp, src.handles)
+        sharing(acct).saveFile(fileName(src.can.pages ? sel.scope : 'p2p', ext), text, mime(format))
+        d.toast(`Exported ${plural(list.length, 'message')}`)
       }),
 
     cancelBulkJob: async (scope: string) => {

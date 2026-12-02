@@ -6,6 +6,7 @@ import { channelTakes, mayPublish } from '../../channel_follows'
 import { publicationOf } from '../announcements'
 import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
 import { previewHidden, removedCardKey } from '../content'
+import { purgeNames, readPurge, type Purge } from '../purge'
 import type { ProofHeader } from './admit'
 import { offParts, partsOf, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
@@ -81,6 +82,7 @@ export interface Evidence {
 const B0 = BigInt(0)
 const B1 = BigInt(1)
 const EMPTYSET = new Set<number>()
+const EMPTY_EVS: ContentEv[] = []
 const target = (m: ContentEv) => (typeof m.c?.target === 'string' ? (m.c.target as string) : null)
 const later = (x: ContentEv, y: ContentEv) => x.ts > y.ts || (x.ts === y.ts && x.id > y.id)
 // A targeting event acts only in its target's channel (admission checked its own `ch`).
@@ -119,6 +121,9 @@ export class ContentView {
   // Messages by author and channel, by (ts, id) (slow mode).
   private msgs = new Map<string, ContentEv[]>()
   private aimed = new Map<string, ContentEv[]>()
+  // Purges as they read, and the ones that cover a range, by channel.
+  private purges = new Map<string, Purge>()
+  private ranged = new Map<string, ContentEv[]>()
   private marks = new Map<string, { r: number; seen: number }[]>()
   private memo = new Map<string, Hidden | null>()
   private busy = new Set<string>()
@@ -157,12 +162,47 @@ export class ContentView {
       if (l) l.splice(slot(l, m), 0, m)
       else this.msgs.set(k, [m])
     }
-    const t = target(m)
-    if (t !== null) {
+    const aim = (t: string) => {
       const a = this.aimed.get(t)
       if (a) a.push(m)
       else this.aimed.set(t, [m])
     }
+    const t = target(m)
+    if (t !== null) aim(t)
+    const purge = m.t === 'purge' ? readPurge(m.c) : null
+    if (purge) {
+      this.purges.set(m.id, purge)
+      if (purge.ids) for (const id of purge.ids) aim(id)
+      else {
+        const l = this.ranged.get(chOf(m))
+        if (l) l.push(m)
+        else this.ranged.set(chOf(m), [m])
+      }
+    }
+  }
+
+  // The purges that may name t: the ones listing it, and the ranges of its channel.
+  private purgesOf(t: ContentEv): ContentEv[] {
+    if (t.t !== 'msg') return EMPTY_EVS
+    const listed = (this.aimed.get(t.id) ?? EMPTY_EVS).filter(r => r.t === 'purge')
+    const ranged = this.ranged.get(chOf(t))
+    return ranged ? [...listed, ...ranged] : listed
+  }
+
+  // Whether purge r names t, from someone who could read its channel when signing it (whether
+  // they may delete t aside).
+  private names(r: ContentEv, t: ContentEv): boolean {
+    const p = this.purges.get(r.id)
+    return (
+      !!p &&
+      canView(this.stateOf(r).facts, r.a, chOf(r)) &&
+      purgeNames(p, r.ts, {
+        id: t.id,
+        ts: t.ts,
+        author: t.a,
+        thread: typeof t.c?.thread === 'string' ? t.c.thread : null,
+      })
+    )
   }
 
   private indexMarks() {
@@ -211,6 +251,9 @@ export class ContentView {
       for (const y of this.byAuthor.get(m.a) ?? []) this.memo.delete(y.id)
     }
     up(target(m))
+    const purge = this.purges.get(m.id)
+    if (purge?.ids) for (const id of purge.ids) up(id)
+    else if (purge) this.memo.clear()
     // A removal may arrive before its target. Its authority then gains the target's author.
     for (const r of this.aimed.get(m.id) ?? []) {
       if (r.t !== 'redact' && r.t !== 'unembed' && r.t !== 'poll_state') continue
@@ -257,20 +300,21 @@ export class ContentView {
   }
   // The authority anchor of a content event: its position C(m.ap), its admission state St(m), and
   // its authority: that of a mark (Mem and Dev), or with `typed` what a redaction or a pin of
-  // another member's message relies on (rules.ts CONTENT_REDACT, CONTENT_PIN).
-  private anchor(m: ContentEv, typed: boolean): Anchor {
-    const key = `${typed ? 't' : 'm'}|${m.id}`
+  // another member's message relies on (rules.ts CONTENT_REDACT, CONTENT_PIN). `of`: the message
+  // a purge is read against, one of the many it may name.
+  private anchor(m: ContentEv, typed: boolean, of?: ContentEv): Anchor {
+    const key = of ? `p|${m.id}|${of.a}` : `${typed ? 't' : 'm'}|${m.id}`
     let a = this.anchors.get(key)
     if (!a) {
       const lo = this.stateOf(m)
       const { hi } = this.closure(m.ap)
       const t = target(m)
-      const tm = t === null ? undefined : this.byId.get(t)
+      const tm = of ?? (t === null ? undefined : this.byId.get(t))
       const e: AclEv = {
         id: m.id,
         t: !typed
           ? 'mark'
-          : (m.t === 'redact' || m.t === 'unembed') && tm
+          : (m.t === 'redact' || m.t === 'unembed' || m.t === 'purge') && tm
             ? CONTENT_REDACT
             : m.t === 'poll_state' && tm
               ? CONTENT_POLL_STATE
@@ -631,11 +675,13 @@ export class ContentView {
   }
 
   // A visible redaction of t positioned at or after t, by t's author, an owner, or a member with
-  // Manage messages ranked above t's author in the redaction's admission state.
+  // Manage messages ranked above t's author in the redaction's admission state. A purge that
+  // names t counts the same way.
   redactedBy(t: ContentEv): ContentEv | null {
     for (const r of this.aimed.get(t.id) ?? []) {
       if (r.t === 'redact' && this.canRemove(t, r)) return r
     }
+    for (const r of this.purgesOf(t)) if (this.names(r, t) && this.canRemove(t, r)) return r
     return null
   }
 
@@ -844,6 +890,16 @@ export class ContentView {
     return false
   }
 
+  // The held messages purge r names.
+  purgedBy(r: ContentEv): ContentEv[] {
+    const p = this.purges.get(r.id)
+    if (!p) return []
+    const out: ContentEv[] = []
+    const pool = p.ids ? [...p.ids].map(id => this.byId.get(id)) : this.byId.values()
+    for (const t of pool) if (t && t.t === 'msg' && sameCh(t, r) && this.names(r, t)) out.push(t)
+    return out
+  }
+
   byIdOf(id: string): ContentEv | undefined {
     return this.byId.get(id)
   }
@@ -930,8 +986,10 @@ export class ContentView {
   // A visible redaction of t by t's own author, positioned at or after t, whatever else hides t
   // (self-redactions purge at once).
   selfRedacted(t: ContentEv): boolean {
-    return (this.aimed.get(t.id) ?? []).some(
-      r => r.t === 'redact' && r.a === t.a && sameCh(t, r) && this.after(t, r) && this.visible(r)
+    const own = (r: ContentEv) => r.a === t.a && sameCh(t, r) && this.after(t, r) && this.visible(r)
+    return (
+      (this.aimed.get(t.id) ?? []).some(r => r.t === 'redact' && own(r)) ||
+      this.purgesOf(t).some(r => this.names(r, t) && own(r))
     )
   }
 
@@ -939,7 +997,8 @@ export class ContentView {
   // author with an effective removal, a wiping ban or a cut support, or targeted by a redaction.
   private hideMemo = new Map<string, boolean>()
   mayHide(m: ContentEv): boolean {
-    if (this.aimed.get(m.id)?.some(r => r.t === 'redact')) return true
+    if (this.aimed.get(m.id)?.some(r => r.t === 'redact' || r.t === 'purge')) return true
+    if (m.t === 'msg' && this.ranged.has(chOf(m))) return true
     const key = `${m.a}\u0001${m.dev}`
     let h = this.hideMemo.get(key)
     if (h === undefined) {
@@ -969,7 +1028,8 @@ export class ContentView {
     const ps = this.positionOf(r)!
     const after = (i: number) => ps.every(p => this.ix.has(i, p))
     const k = rank(this.stateOf(r).facts, r.a)
-    return uncontested(this.fe, this.anchor(r, true), k, i => !this.inC(r, i) && !after(i))
+    const anchor = r.t === 'purge' ? this.anchor(r, true, t) : this.anchor(r, true)
+    return uncontested(this.fe, anchor, k, i => !this.inC(r, i) && !after(i))
   }
 
   // S2 of a moderator's redaction r of t alone.

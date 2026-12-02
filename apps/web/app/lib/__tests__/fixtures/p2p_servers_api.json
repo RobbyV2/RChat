@@ -139,6 +139,8 @@
     "profileName",
     "publish",
     "pulling",
+    "purgeCount",
+    "purgeMessages",
     "queuedReports",
     "react",
     "readChannel",

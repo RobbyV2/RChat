@@ -356,6 +356,12 @@ export async function purgeRedacted(cx: ServerCtx, room: string, rec: EventRecor
         ? [rec.id]
         : []
   if (membershipOf(cx.sumOf(room), rec.sender) !== 'join') ids.push(rec.id)
+  if (rec.type === 'purge') {
+    // What a purge names is worked out from what is held: the whole room is looked at.
+    await cx.purgePass(room, false)
+    if (rec.sender !== cx.me) cx.noteRedaction(room)
+    return
+  }
   if (ids.length) await cx.purgePass(room, false, ids)
   if (rec.type === 'redact' && rec.target && rec.sender !== cx.me) {
     const t = await cx.db.get('events', rec.target)

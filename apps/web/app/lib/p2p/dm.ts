@@ -8,6 +8,17 @@ import {
   type PeerPoll,
 } from './polls'
 import type { PollEvent } from './content'
+import {
+  PURGE_PACE_TEXT,
+  PURGE_WALK,
+  purgeBody,
+  purgeNames,
+  purgePaced,
+  readPurge,
+  type Purge,
+  type PurgeCount,
+  type PurgeReq,
+} from './purge'
 import type { PollReq } from '../api/gen'
 import type { PeerGroupMention } from './group_mentions'
 import { Switches, isOff, offText } from '../features/switches'
@@ -1533,6 +1544,54 @@ export class Dms {
     // A message that never went out needs no delivery any more: the redacted copy is enough.
     const o = await this.db.get('outbox', target)
     if (o?.failed) await this.db.delete('outbox', target)
+    return id
+  }
+
+  // Our own messages of a conversation that a purge names, among those held here.
+  private async purgeTargets(room: string, purge: Purge, at: number) {
+    const range = IDBKeyRange.bound([room, this.me, ''], [room, this.me, '￿'])
+    const mine = purge.ids
+      ? await getEvents(this.db, room, [...purge.ids])
+      : await this.db.getAllFromIndex('events', 'room_sender_sort', range, PURGE_WALK)
+    return mine.filter(
+      r =>
+        r.type === 'msg' &&
+        r.sender === this.me &&
+        !r.redacted &&
+        purgeNames(purge, at, {
+          id: r.id,
+          ts: r.wire.ev.ts,
+          author: r.sender,
+          thread: r.thread ?? null,
+        })
+    )
+  }
+
+  // How many of our messages held here a purge would delete.
+  async purgeCount(w: DmRoom, req: PurgeReq): Promise<PurgeCount> {
+    const room = await this.live(w)
+    const purge = readPurge(purgeBody(req))
+    if (!purge) return { held: 0, more: false }
+    const held = (await this.purgeTargets(room, purge, this.clock.now())).length
+    return { held, more: !!purge.range }
+  }
+
+  // Deletes many of our own messages at once: the listed ones, or a range.
+  async purge(w: DmRoom, req: PurgeReq) {
+    const room = await this.live(w)
+    const body = purgeBody(req)
+    const purge = readPurge(body)!
+    const now = this.clock.now()
+    const targets = await this.purgeTargets(room, purge, now)
+    if (purge.ids && !targets.length) throw new DmError("You can't delete these messages")
+    if (!purgePaced(this.db, now)) throw new DmError(PURGE_PACE_TEXT)
+    const sent = purge.ids ? { ...body, ids: targets.map(r => r.id) } : body
+    const id = await this.create(room, 'purge', sent as unknown as Content)
+    for (const r of targets) {
+      this.sync.redactWaiting(room, r.id)
+      const o = await this.db.get('outbox', r.id)
+      if (o?.failed) await this.db.delete('outbox', r.id)
+    }
     return id
   }
 

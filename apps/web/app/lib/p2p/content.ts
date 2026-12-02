@@ -24,8 +24,9 @@ import { isKeyId, type KeyPair } from './keys'
 // `call`: the log row of a call, written by the caller once it is over.
 export type PollEvent = 'ballot' | 'poll_state' | 'poll_opt'
 export const POLL_EVENTS: readonly string[] = ['ballot', 'poll_state', 'poll_opt']
+// `purge`: deletes many messages at once, the ones it lists or the ones a range covers.
 export type EvType =
-  'msg' | 'edit' | 'redact' | 'react' | 'pin' | 'move' | 'call' | 'unembed' | PollEvent
+  'msg' | 'edit' | 'redact' | 'react' | 'pin' | 'move' | 'call' | 'unembed' | 'purge' | PollEvent
 
 // A type name a newer version may use.
 export const isTypeName = (x: unknown): x is string =>

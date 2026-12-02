@@ -2,9 +2,11 @@ import type { LogEvent } from '../../audit_format'
 import { timeouts } from '../acl/rules'
 import { serverWire, type EventRecord } from '../db'
 import type { ServerCtx } from './context'
+import { purgeLog } from './purges'
 
 // The moderation log of a server: its admitted ACL events that moderate or change the server,
-// newest first, a page at a time. Every member reads it.
+// and the purges of messages that took effect between them, newest first, a page at a time.
+// Every member reads it.
 
 export const LOG_PAGE = 50
 
@@ -114,17 +116,29 @@ export async function moderationLog(
     }
     cursor = await cursor.continue()
   }
+  // The purges of the page's stretch of time: from its oldest event (the start of the room on
+  // the last page) up to the oldest event of the page before it.
+  const upper =
+    before === null ? undefined : await cx.db.getFromIndex('events', 'room_aseq', [room, before])
+  const hi = upper?.effTs ?? Infinity
+  const lo = next === null ? -Infinity : events[events.length - 1].at
+  for (const p of await purgeLog(cx, room, lo, hi, limit)) {
+    const at = events.findIndex(e => e.at <= p.at)
+    events.splice(at < 0 ? events.length : at, 0, p)
+  }
   const { names, orders } = await roleHistory(cx, room)
-  const counts = events.length
+  const acl = events.filter(e => e.t !== 'purge')
+  const counts = acl.length
     ? await cx.host.counted(
         room,
-        events.map(e => e.id)
+        acl.map(e => e.id)
       )
     : []
+  const undone = new Set(acl.filter((_, i) => counts[i] === false).map(e => e.id))
   return {
-    events: events.map((e, i) => {
+    events: events.map(e => {
       const order = orders.get(e.id)
-      return { ...e, ...(order ? { order } : {}), ...(counts[i] === false ? { undone: true } : {}) }
+      return { ...e, ...(order ? { order } : {}), ...(undone.has(e.id) ? { undone: true } : {}) }
     }),
     next,
     roleNames: names,

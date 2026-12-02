@@ -1,5 +1,6 @@
 import type { Admitted, Drops } from './acl_room'
 import { LOCAL, type Local } from './limits'
+import { purgeNames, readPurge } from './purge'
 import { headerContent } from './acl/storage'
 import { shareAdd, shareKey, shareLive, withinShare, type Share } from './shares'
 import { filesOf, isEventId, LIMITS as EV, shownReaction, TARGETED, POLL_EVENTS } from './content'
@@ -390,6 +391,21 @@ export const insertInto = async (
     const marks = await events.index('room_target').getAll([rid, target.id])
     if (marks.some(r => r.type === 'redact' && mayRedact(r, target))) isRedacted = true
   }
+  const threadOf = (c: unknown) => {
+    const t = (c as { thread?: unknown } | null)?.thread
+    return isEventId(t) ? t : null
+  }
+  // A purge of its sender that arrived first: a message it names is born redacted too.
+  if (ev.type === 'msg' && !isRedacted) {
+    const at = { id, ts: ev.ts, author: ev.sender, thread: threadOf(wire.c) }
+    const purges = await events
+      .index('room_type_sort')
+      .getAll(IDBKeyRange.bound([rid, 'purge', ''], [rid, 'purge', '￿']))
+    isRedacted = purges.some(r => {
+      const p = r.sender === ev.sender ? readPurge(r.wire.c) : null
+      return p !== null && purgeNames(p, r.wire.ev.ts, at)
+    })
+  }
   if (isRedacted) stored = redacted(wire)
   const rec: EventRecord = {
     ...ctx.mark,
@@ -422,6 +438,33 @@ export const insertInto = async (
     await events.put(stripped(target))
     for (const r of await events.index('room_target').getAll([rid, target.id]))
       if (r.type === 'edit' && !r.redacted) await events.put(stripped(r))
+  }
+  // A purge deletes its sender's own messages: the ones it lists, or the ones its range covers.
+  const purge = ev.type === 'purge' ? readPurge(wire.c) : null
+  if (purge) {
+    const hit: EventRecord[] = []
+    if (purge.ids) {
+      for (const x of purge.ids) {
+        const r = await events.get(x)
+        if (r && r.room === rid) hit.push(r)
+      }
+    } else {
+      const range = IDBKeyRange.bound([rid, ev.sender, ''], [rid, ev.sender, '￿'])
+      let cursor = await events.index('room_sender_sort').openCursor(range, 'prev')
+      for (let seen = 0; cursor && seen < ctx.lim.walk; seen++) {
+        hit.push(cursor.value)
+        cursor = await cursor.continue()
+      }
+    }
+    for (const r of hit) {
+      if (r.type !== 'msg' || r.redacted || !mayRedact(rec, r)) continue
+      const at = { id: r.id, ts: r.wire.ev.ts, author: r.sender, thread: r.thread ?? null }
+      if (!purgeNames(purge, ev.ts, at)) continue
+      freed.push(...(r.atts ?? []))
+      await events.put(stripped(r))
+      for (const e of await events.index('room_target').getAll([rid, r.id]))
+        if (e.type === 'edit' && !e.redacted) await events.put(stripped(e))
+    }
   }
   const children = tx.objectStore('children')
   for (const p of ev.prev) await children.put({ parent: p, child: id })

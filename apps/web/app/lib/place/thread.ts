@@ -259,9 +259,10 @@ const peer = (place: P2pRoom | P2pDm): OpenThread => {
           t === null ? null : t.head !== null && t.head !== undefined,
           initial && shown.initial ? shown.initial() : shown.get(),
           t !== null && s.focus?.room === peerThreadKey(t) ? s.focus : null,
+          t === null ? null : identityScopeKey(app.localId, threadScope(t)),
         ] as const
       },
-      ([headed, list, focus]): ThreadRows => {
+      ([headed, list, focus, picks]): ThreadRows => {
         if (headed === null) return NO_ROWS
         const listed = headed ? list.rows.slice(1) : list.rows
         const at = focus === null ? undefined : list.num.get(focus.id)
@@ -274,7 +275,7 @@ const peer = (place: P2pRoom | P2pDm): OpenThread => {
           own: list.me ?? undefined,
           outCount: listed.filter(r => r.p.sender === list.me).length,
           focus: at === undefined ? undefined : { id: at, flash: true },
-          picks: null,
+          picks,
         }
       }
     )

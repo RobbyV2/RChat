@@ -10,7 +10,7 @@ import type { LoginRequest, PollReq, RegisterRequest, SendOpts } from './api'
 import type { PollTarget } from './polls_store'
 import type { HostedScheduled } from './scheduled_store'
 import type { RefusedLoads } from './own_loads'
-import type { Selection } from './selection'
+import type { PickKey, Selection } from './selection'
 import type { PendingUpload } from './attachments'
 import type { Decision, RelayChoice, RelayPrefs } from './relays'
 import type { LinkPrefs, Site } from './link_safety'
@@ -350,7 +350,7 @@ export interface RChatState {
   // Message selection mode (one scope at a time), the anchor a plain click sets, the viewer's
   // running bulk delete jobs by scope, and what a selection action is busy with.
   selection: Selection | null
-  selectAnchor: { scope: string; id: number } | null
+  selectAnchor: { scope: string; id: PickKey } | null
   bulkJobs: Record<string, BulkJob>
   selectionBusy: string | null
   // This account's scheduled messages the instance sends.
@@ -640,7 +640,7 @@ export interface RChatState {
   reopenPoll: (id: number) => Promise<void>
   startSelection: (scope: string, m?: Message) => void
   exitSelection: () => void
-  setSelectAnchor: (scope: string, id: number) => void
+  setSelectAnchor: (scope: string, id: PickKey) => void
   toggleSelect: (scope: string, m: Message) => void
   selectRangeTo: (scope: string, m: Message) => void
   // A tap on mobile: toggles, or ends a range while the range helper is on.

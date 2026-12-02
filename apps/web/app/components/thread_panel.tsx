@@ -276,13 +276,13 @@ export function ThreadTail({
 }
 
 // What a list with rows to pick shows above itself.
-function PickBars({ scope, wide }: { scope: string; wide: boolean }) {
+function PickBars({ scope, wide, peer }: { scope: string; wide: boolean; peer: boolean }) {
   const server = useStore(s => (s.view?.kind === 'channel' ? s.view.server : null))
   return (
     <>
       {wide && <SelectionBar scope={scope} sheet={false} compact />}
-      <BulkJobBar scope={scope} />
-      <ChatWorkNotices server={server} />
+      {!peer && <BulkJobBar scope={scope} />}
+      {!peer && <ChatWorkNotices server={server} />}
     </>
   )
 }
@@ -346,7 +346,11 @@ export default function ThreadPanel() {
         state={state}
         at={at}
         peer={place !== null && !isHosted(place)}
-        bars={picks !== null && <PickBars scope={picks} wide={wide} />}
+        bars={
+          picks !== null && (
+            <PickBars scope={picks} wide={wide} peer={place !== null && !isHosted(place)} />
+          )
+        }
         root={root && row(root, ALONE, true)}
         composer={
           picks !== null && selecting && !wide ? <SelectionBar scope={picks} sheet /> : undefined

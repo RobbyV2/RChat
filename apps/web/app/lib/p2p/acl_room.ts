@@ -62,6 +62,7 @@ import type { Proven } from './proven'
 import { AGREED } from './limits'
 import * as flows from './acl_room_flows'
 import * as storage from './acl_room_storage'
+import { purgeFields } from './purge'
 
 // One P2P server's evaluator state, where the host runs it (a worker in the browser): the ACL
 // replica, the content it holds, and what the page mirrors of the current state. The page stores
@@ -199,7 +200,8 @@ export const trimContent = (m: ContentEv): ContentEv => {
     if (m.t === 'fcopy' && !m.copy) m = { ...m, copy: copyClaim(c) }
     if (m.t === 'fedit' && !m.followEdit) m = { ...m, followEdit: editClaim(c) }
   }
-  if (m.t === 'msg' && (typeof c.thread === 'string' || c.thread === true)) t.thread = true
+  if (m.t === 'msg' && (typeof c.thread === 'string' || c.thread === true)) t.thread = c.thread
+  if (m.t === 'purge') Object.assign(t, purgeFields(c))
   if (m.t === 'publish' && typeof c.after === 'string') t.after = c.after
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
   if (m.t === 'msg') {

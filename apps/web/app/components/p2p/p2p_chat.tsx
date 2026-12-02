@@ -5,7 +5,7 @@ import { withP2pIdentity } from '../../lib/client/p2p_react'
 
 import { useP2pApp, useP2p } from '../../lib/client/p2p_react'
 
-import { useAccount } from '../../lib/client/react'
+import { useAccount, useStore } from '../../lib/client/react'
 
 import { Fragment, useEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
 import { CircleAlert, History, X } from 'lucide-react'
@@ -40,6 +40,10 @@ import { DateDivider } from '../date_divider'
 import { P2pBadge } from './p2p_badge'
 import { Row, Stack, Surface } from '../layout'
 import { playsOn } from '../../lib/motion/play'
+import { Selectable, SelectionBar, useSelectionKeys } from '../selection'
+import { useMedia } from '../context_menu'
+import { useEscape } from '../ui'
+import { threadScope } from '../../lib/p2p/app/store'
 
 // The message list and composer of a P2P conversation, shared by direct messages and P2P server
 // channels: what differs (the header, who may do what, names, mentions) comes in as props.
@@ -116,6 +120,7 @@ export interface ChatBodyProps {
 }
 
 function IdentityChatBody(props: ChatBodyProps) {
+  const acct = useAccount()
   const identity = useP2pApp()!
   const { p2pDm } = identity
 
@@ -139,6 +144,15 @@ function IdentityChatBody(props: ChatBodyProps) {
     () => rows.filter(r => !r.p.system && !r.p.removed && !r.p.slowHidden).map(r => r.m),
     [rows]
   )
+  const openThread = useP2p(s =>
+    s.thread ? identityScopeKey(identity.localId, threadScope(s.thread)) : null
+  )
+  useSelectionKeys(scope, [scope, openThread], openThread)
+  const selecting = useStore(s => s.selection?.scope === scope)
+  const wide = useMedia('(min-width: 768px)')
+  useEscape(() => {
+    if (acct.store.getState().selection?.scope === scope) acct.store.getState().exitSelection()
+  }, 'stage')
   const flags = useRowFlags(rowsAt(place, 'main'))
   const { on, forwardShown, editing } = useRowHandlers('main', place)
   const drop = useFileDrop({ place })
@@ -204,6 +218,7 @@ function IdentityChatBody(props: ChatBodyProps) {
       >
         {props.header}
         {props.above}
+        {wide && <SelectionBar scope={scope} sheet={false} />}
         <MessageList
           list={list}
           state={listState}
@@ -242,16 +257,18 @@ function IdentityChatBody(props: ChatBodyProps) {
           {rows.map(({ p, m }, i) => (
             <Fragment key={p.id}>
               {days.has(i) && <DateDivider at={m.created_at} />}
-              <ListedRow
-                m={m}
-                first={places[i]?.first ?? true}
-                last={places[i]?.last ?? true}
-                divider={i === divider}
-                flash={flash === m.id}
-                editing={editing(m, p.id)}
-                {...flags.of(m)}
-                on={on}
-              />
+              <Selectable m={m} scope={scope}>
+                <ListedRow
+                  m={m}
+                  first={places[i]?.first ?? true}
+                  last={places[i]?.last ?? true}
+                  divider={i === divider}
+                  flash={flash === m.id}
+                  editing={editing(m, p.id)}
+                  {...flags.of(m)}
+                  on={on}
+                />
+              </Selectable>
             </Fragment>
           ))}
         </MessageList>
@@ -263,7 +280,7 @@ function IdentityChatBody(props: ChatBodyProps) {
               {storageFull ? STORAGE_FULL_TEXT : PEER_FULL_TEXT}
             </GateNote>
           )}
-          <Composer />
+          {selecting && !wide ? <SelectionBar scope={scope} sheet /> : <Composer />}
         </div>
         <PinsWindow />
         <ThreadsWindow />

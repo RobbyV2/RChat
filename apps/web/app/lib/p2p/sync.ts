@@ -22,6 +22,7 @@ import { isEventId } from './content'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { RateWindow } from './rate'
+import { PURGE_PER_MIN } from './purge'
 import type { Clock, Session } from './session'
 import { malformed, unentitled, volume } from './strike'
 
@@ -160,6 +161,7 @@ export class Link {
   theirPushBytes = 0
   pushTimes = new RateWindow(60_000, Infinity)
   ballotTimes = new RateWindow(60_000, Infinity)
+  purgeTimes = new RateWindow(60_000, Infinity)
   pulled = 0
   stateTimes = new RateWindow(60_000, Infinity)
   unavailable = new Set<string>()
@@ -201,6 +203,10 @@ const prevsOf = (w: unknown): string[] => {
 // local link only. A peer can retry the signed event on its next sync.
 const ballotWire = (raw: unknown) =>
   isRecord(raw) && isRecord(raw.ev) && (raw.ev.type === 'ballot' || raw.ev.t === 'ballot')
+
+// A purge in either envelope. Past the pace a link takes, it waits for the next sync.
+const purgeWire = (raw: unknown) =>
+  isRecord(raw) && isRecord(raw.ev) && (raw.ev.type === 'purge' || raw.ev.t === 'purge')
 
 const wireSize = (w: unknown) => {
   try {
@@ -681,6 +687,13 @@ export class Sync {
           continue
         }
         link.ballotTimes.note(now)
+      }
+      if (purgeWire(v.wire)) {
+        if (link.purgeTimes.count(now) >= PURGE_PER_MIN) {
+          later.push(v.id)
+          continue
+        }
+        link.purgeTimes.note(now)
       }
       if (quota) {
         full.push(v.id)

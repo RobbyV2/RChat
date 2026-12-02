@@ -212,6 +212,33 @@ const lineOf = (e: LogEvent, n: LogNames): LogLine => {
     case 'timeout':
     case 'ban':
       return { ...base, ...member, facts: span ? [['For', span]] : [] }
+    case 'purge': {
+      const target = placeName(text(e.c.ch), null, n, false)
+      const count = typeof e.c.count === 'number' ? e.c.count : 0
+      const authors = Array.isArray(e.c.authors)
+        ? e.c.authors.filter((x): x is string => typeof x === 'string')
+        : []
+      const rest = typeof e.c.more_authors === 'number' ? e.c.more_authors : 0
+      const total = count.toLocaleString('en-US')
+      return {
+        ...base,
+        act: 'Delete messages',
+        target,
+        targetKind: target ? 'channel' : null,
+        facts: [
+          ['Messages', e.c.more === true ? `At least ${total}` : total],
+          ...(typeof e.c.thread === 'string' ? [['In', 'A thread'] as [string, string]] : []),
+          ...(authors.length
+            ? [
+                [
+                  'From',
+                  [...authors.map(n.member), ...(rest > 0 ? [`${rest} more`] : [])].join(', '),
+                ] as [string, string],
+              ]
+            : []),
+        ],
+      }
+    }
     default:
       return { ...base, ...member }
   }

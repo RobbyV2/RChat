@@ -16,9 +16,10 @@ import {
 import { canForward } from '../forward'
 import { draftSwitches } from '../place/features'
 import { canPin, isPinned } from '../pins'
-import { isEmpty, ruleAuthor, type Selection } from '../selection'
+import { isEmpty, ruleAuthor, selectedIn, type Selection } from '../selection'
+import type { Picking } from '../selection_source'
 import { PRIMARY } from '../selection_actions'
-import { PIN_MAX, canDeleteIn, canPinIn, moderates, pickedMessages } from '../selection_store'
+import { PIN_MAX, canPinIn, keyedRows, pickingFor } from '../selection_store'
 import type { RChatState } from '../store_types'
 import type { Message } from '../types'
 import type { Action, ActionCtx } from './types'
@@ -26,20 +27,31 @@ import type { Action, ActionCtx } from './types'
 interface Picked {
   sel: Selection
   scope: string
+  src: Picking
+  rows: Message[]
   picked: Message[]
   empty: boolean
 }
 
-const seen = new WeakMap<RChatState, Picked | null>()
+const seen = new WeakMap<RChatState, Picked>()
 
 // The selection the target is on, or in the palette the current one; null when signed out.
-const selected = ({ s, target }: ActionCtx): Picked | null => {
+const selected = ({ s, target, acct }: ActionCtx): Picked | null => {
   const sel = s.selection
   if (!sel || !s.me || (target.kind === 'selection' && target.list !== sel.scope)) return null
+  const src = pickingFor(acct, sel.scope)
+  const rows = src.rows.get()
   let hit = seen.get(s)
-  if (hit === undefined) {
-    const scope = sel.scope
-    hit = { sel, scope, picked: pickedMessages(s), empty: isEmpty(sel, s.messages[scope] ?? []) }
+  if (hit === undefined || hit.src !== src || hit.rows !== rows) {
+    const keyed = keyedRows(src)
+    hit = {
+      sel,
+      scope: sel.scope,
+      src,
+      rows,
+      picked: selectedIn(sel, keyed).map(r => r.m),
+      empty: isEmpty(sel, keyed),
+    }
     seen.set(s, hit)
   }
   return hit
@@ -51,7 +63,11 @@ const offBar = (id: string, { target }: ActionCtx) =>
 
 const pinnable = (ctx: ActionCtx, p: Picked, adding: boolean) => {
   const list = p.picked.filter(canPin)
-  return !p.sel.all && list.length > 0 && list.length <= PIN_MAX && canPinIn(ctx.s, p.scope, adding)
+  return p.src.can.pin &&
+    !p.sel.all &&
+    list.length > 0 &&
+    list.length <= PIN_MAX &&
+    canPinIn(ctx.s, p.scope, adding)
     ? list
     : null
 }
@@ -104,7 +120,7 @@ export const selectionActions: Action[] = [
     Trash2,
     (p, { s }) =>
       !s.guest &&
-      (p.sel.all || ruleAuthor(p.sel) !== null || p.picked.some(m => canDeleteIn(s, p.scope, m))),
+      (p.sel.all || ruleAuthor(p.sel) !== null || p.picked.some(m => p.src.canDelete(m))),
     ({ s }) => s.askDeleteSelection(),
     true
   ),
@@ -119,7 +135,7 @@ export const selectionActions: Action[] = [
     'copy_links',
     'Copy links',
     Link,
-    p => p.picked.length > 0,
+    p => p.src.can.links && p.picked.length > 0,
     ({ s }) => s.copySelectionLinks()
   ),
   on(
@@ -141,6 +157,7 @@ export const selectionActions: Action[] = [
     'Forward',
     Forward,
     (p, { s }) =>
+      p.src.can.forward &&
       !p.sel.all &&
       !s.guest &&
       p.picked.length === 1 &&
@@ -166,7 +183,7 @@ export const selectionActions: Action[] = [
     'select_author',
     'Select all from this author',
     User,
-    (p, ctx) => author(ctx) !== null && moderates(ctx.s, p.scope) && !p.sel.all,
+    (p, ctx) => author(ctx) !== null && p.src.moderates() && !p.sel.all,
     ctx => {
       const who = author(ctx)
       if (who) ctx.s.selectAuthorMessages(who.username)
@@ -177,8 +194,9 @@ export const selectionActions: Action[] = [
     'Select mine',
     UserCheck,
     p => !p.sel.all,
-    ({ s }) => {
-      if (s.me) s.selectAuthorMessages(s.me.username)
+    ctx => {
+      const me = selected(ctx)?.src.me()
+      if (me) ctx.s.selectAuthorMessages(me)
     }
   ),
   on(

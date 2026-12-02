@@ -2,28 +2,42 @@
 // "All" is kept as `{ all: true, except }`, so rows loaded later (scrolling, jumps) are picked
 // as soon as they show; unchecking one adds it to `except`. Picking by author works the same way
 // for one author at a time (the server deletes "all from this author" as a job, like "all").
+// Rows are named by the id their place gives them: a number on an instance, an event id in a
+// P2P conversation.
 
 import type { Message } from './types'
 
-export interface Selection {
+export type PickKey = number | string
+
+export interface Selection<K extends PickKey = PickKey> {
   scope: string
   all: boolean
-  ids: ReadonlySet<number>
+  ids: ReadonlySet<K>
   authors: ReadonlySet<string>
-  except: ReadonlySet<number>
+  except: ReadonlySet<K>
   // The row a Shift+click or the mobile "Select range" helper extends from.
-  anchor: number | null
+  anchor: K | null
   // Mobile range helper: the next tap ends a range at the anchor.
   ranging: boolean
-  // For `all` or an author: how many messages the server counted in the scope.
+  // For `all` or an author: how many messages were counted in the scope.
   estimate: number | null
+  // The count is a lower bound: only the messages on this device were counted.
+  atLeast?: boolean
 }
 
-type Row = Pick<Message, 'id' | 'author'>
+export interface PickRow<K extends PickKey = PickKey> {
+  id: K
+  author: { username: string }
+}
+
+type Row<K extends PickKey = PickKey> = PickRow<K>
 
 const NONE: ReadonlySet<never> = new Set()
 
-export const emptySelection = (scope: string, anchor: number | null = null): Selection => ({
+export const emptySelection = <K extends PickKey = PickKey>(
+  scope: string,
+  anchor: K | null = null
+): Selection<K> => ({
   scope,
   all: false,
   ids: NONE,
@@ -47,20 +61,20 @@ const minus = <T>(set: ReadonlySet<T>, items: Iterable<T>): ReadonlySet<T> => {
   return changed ? next : set
 }
 
-export const isSelected = (sel: Selection | null, m: Row) => {
+export const isSelected = <K extends PickKey>(sel: Selection<K> | null, m: Row<K>) => {
   if (!sel || sel.except.has(m.id)) return false
   return sel.all || sel.ids.has(m.id) || sel.authors.has(m.author.username)
 }
 
 // Picks every row in `rows` (rows a rule already covers just leave `except`).
-const pick = (sel: Selection, rows: Row[]): Selection => {
+const pick = <K extends PickKey>(sel: Selection<K>, rows: Row<K>[]): Selection<K> => {
   const ids = rows.map(r => r.id)
   const except = minus(sel.except, ids)
   const needed = rows.filter(r => !sel.all && !sel.authors.has(r.author.username)).map(r => r.id)
   return { ...sel, except, ids: needed.length ? plus(sel.ids, needed) : sel.ids }
 }
 
-const unpick = (sel: Selection, rows: Row[]): Selection => {
+const unpick = <K extends PickKey>(sel: Selection<K>, rows: Row<K>[]): Selection<K> => {
   const ruled = rows.filter(r => sel.all || sel.authors.has(r.author.username)).map(r => r.id)
   return {
     ...sel,
@@ -72,13 +86,13 @@ const unpick = (sel: Selection, rows: Row[]): Selection => {
   }
 }
 
-export const toggle = (sel: Selection, m: Row): Selection => {
+export const toggle = <K extends PickKey>(sel: Selection<K>, m: Row<K>): Selection<K> => {
   const next = isSelected(sel, m) ? unpick(sel, [m]) : pick(sel, [m])
   return { ...next, anchor: m.id, ranging: false }
 }
 
 // The rows from `from` to `to` (either order) in `list`, the loaded rows of the scope in order.
-export const between = <T extends Row>(list: T[], from: number, to: number): T[] => {
+export const between = <T extends Row>(list: T[], from: T['id'], to: T['id']): T[] => {
   const a = list.findIndex(m => m.id === from)
   const b = list.findIndex(m => m.id === to)
   if (b === -1) return []
@@ -87,20 +101,28 @@ export const between = <T extends Row>(list: T[], from: number, to: number): T[]
 }
 
 // Shift+click: picks the rows from the anchor to `m`, keeping what was picked before.
-export const selectRange = (sel: Selection, list: Row[], m: Row): Selection => {
+export const selectRange = <K extends PickKey>(
+  sel: Selection<K>,
+  list: Row<K>[],
+  m: Row<K>
+): Selection<K> => {
   if (sel.anchor === null) return toggle(sel, m)
   const next = pick(sel, between(list, sel.anchor, m.id))
   return { ...next, anchor: m.id, ranging: false }
 }
 
-export const selectAll = (sel: Selection): Selection => ({
+export const selectAll = <K extends PickKey>(sel: Selection<K>): Selection<K> => ({
   ...emptySelection(sel.scope, sel.anchor),
   all: true,
 })
 
 // Picks every message of `username` in the scope, loaded or not. One author at a time: picking
 // another replaces the rule (explicit picks stay).
-export const selectAuthor = (sel: Selection, username: string, list: Row[]): Selection => {
+export const selectAuthor = <K extends PickKey>(
+  sel: Selection<K>,
+  username: string,
+  list: Row<K>[]
+): Selection<K> => {
   if (sel.all) return { ...sel, except: minus(sel.except, ids(list, username)) }
   if (sel.authors.has(username)) return { ...sel, except: minus(sel.except, ids(list, username)) }
   return {
@@ -108,47 +130,59 @@ export const selectAuthor = (sel: Selection, username: string, list: Row[]): Sel
     authors: new Set([username]),
     except: NONE,
     estimate: null,
+    atLeast: false,
   }
 }
 
 // The author rule, if any.
-export const ruleAuthor = (sel: Selection): string | null =>
+export const ruleAuthor = (sel: Selection<PickKey>): string | null =>
   sel.all ? null : ([...sel.authors][0] ?? null)
 
-const ids = (list: Row[], username: string) =>
+const ids = <K extends PickKey>(list: Row<K>[], username: string) =>
   list.filter(m => m.author.username === username).map(m => m.id)
 
-export const clear = (sel: Selection): Selection => emptySelection(sel.scope, sel.anchor)
+export const clear = <K extends PickKey>(sel: Selection<K>): Selection<K> =>
+  emptySelection(sel.scope, sel.anchor)
 
 // What the next tap does with the mobile range helper on.
-export const rangeTap = (sel: Selection, list: Row[], m: Row): Selection => {
+export const rangeTap = <K extends PickKey>(
+  sel: Selection<K>,
+  list: Row<K>[],
+  m: Row<K>
+): Selection<K> => {
   if (sel.anchor === null || !list.some(r => r.id === sel.anchor))
     return { ...pick(sel, [m]), anchor: m.id, ranging: true }
   return selectRange(sel, list, m)
 }
 
 // The loaded rows that are picked, in list order.
-export const selectedIn = <T extends Row>(sel: Selection | null, list: T[]): T[] =>
-  sel ? list.filter(m => isSelected(sel, m)) : []
+export const selectedIn = <K extends PickKey, T extends Row<K>>(
+  sel: Selection<K> | null,
+  list: T[]
+): T[] => (sel ? list.filter(m => isSelected(sel, m)) : [])
 
 // Explicitly picked ids that are not (or no longer) loaded still count.
-export const pickedIds = (sel: Selection, list: Row[]): number[] => {
+export const pickedIds = <K extends PickKey>(sel: Selection<K>, list: Row<K>[]): K[] => {
   const out = new Set(selectedIn(sel, list).map(m => m.id))
   for (const id of sel.ids) if (!sel.except.has(id)) out.add(id)
   return [...out]
 }
 
-export const isEmpty = (sel: Selection, list: Row[]) =>
+export const isEmpty = <K extends PickKey>(sel: Selection<K>, list: Row<K>[]) =>
   !sel.all && !sel.authors.size && pickedIds(sel, list).length === 0
 
 const number = (n: number) => n.toLocaleString('en-US')
 
 // The bar's label. Explicit picks count the loaded rows, as delete, copy and export do.
-export const selectionLabel = (sel: Selection, list: Row[], me?: string) => {
+export const selectionLabel = <K extends PickKey>(
+  sel: Selection<K>,
+  list: Row<K>[],
+  me?: string
+) => {
   const about = (head: string, extra = 0) =>
     sel.estimate === null
       ? head
-      : `${head} (about ${number(Math.max(0, sel.estimate - sel.except.size) + extra)})`
+      : `${head} (${sel.atLeast ? 'at least' : 'about'} ${number(Math.max(0, sel.estimate - (sel.atLeast ? 0 : sel.except.size)) + extra)})`
   if (sel.all) return about('All messages selected')
   const author = ruleAuthor(sel)
   if (author !== null) {
@@ -168,7 +202,15 @@ export interface DeleteCounts {
   others: number
 }
 
-export const deleteCounts = (picked: Row[], me: string, moderator: boolean): DeleteCounts => {
+export const deleteCounts = (
+  picked: Row[],
+  me: string,
+  moderator: boolean | ((m: Row) => boolean)
+): DeleteCounts => {
+  if (typeof moderator === 'function') {
+    const mine = picked.filter(moderator).length
+    return { total: picked.length, mine, others: picked.length - mine }
+  }
   const mine = picked.filter(m => moderator || m.author.username === me).length
   return { total: picked.length, mine, others: picked.length - mine }
 }
@@ -191,6 +233,10 @@ export const deleteBody = (c: DeleteCounts, dm: boolean) => {
 export const deleteAllBody = (deletable: number, where: string) =>
   `Delete all ${plural(deletable, 'message', 'messages')} you can delete ${where}?`
 
+// The same where only the messages on this device could be counted.
+export const deleteHeldBody = (held: number, where: string, mine: boolean) =>
+  `Delete all ${mine ? 'your messages' : 'messages you can delete'} ${where}? At least ${plural(held, 'message is', 'messages are')} deleted.`
+
 // The confirm text for "all from this author" (no name: streamer mode), plus `extra` other picked
 // messages the viewer may delete.
 export const deleteAuthorBody = (deletable: number, where: string, mine: boolean, extra = 0) => {
@@ -205,10 +251,13 @@ export const deleteAuthorBody = (deletable: number, where: string, mine: boolean
 }
 
 // Plain text of messages: an author/time line, then the text, a blank line between messages.
-export const plainText = (list: Message[], stamp: (ts: number) => string) =>
+export const plainText = (list: Message[], stamp: (ts: number) => string, handles = true) =>
   list
     .map(m => {
-      const head = `${m.author.display_name} (@${m.author.username}) ${stamp(m.created_at)}`
+      const who = handles
+        ? `${m.author.display_name} (@${m.author.username})`
+        : m.author.display_name
+      const head = `${who} ${stamp(m.created_at)}`
       const body = m.kind === 'poll' && m.poll ? `Poll: ${m.poll.question}` : m.content
       const file = m.media && !m.media.removed ? `\n[${m.media.filename}]` : ''
       return `${head}\n${body}${file}`

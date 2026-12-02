@@ -23,11 +23,17 @@ import {
   RefreshCw,
   Reply,
   Server,
+  SquareCheck,
+  SquareCheckBig,
   Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { previewAction } from '../embed_links'
+import { identityScopeKey } from '../p2p/app/host'
+import { chatKey } from '../p2p/app/store'
+import { selectable } from '../selection'
+import { pickingFor } from '../selection_store'
 import { placeShareUrl } from '../message_links'
 import { roomSwitches } from '../place/features'
 import { openReport } from '../place/moderation'
@@ -246,6 +252,9 @@ export const peerChat = identityActions(identity => {
   const COPY = 'copy'
 
   const rowOf = ({ target }: ActionCtx) => (target.kind === 'p2p_message' ? target : null)
+
+  // The key the selection of a list goes by, from the key its drafts go by.
+  const listScope = (draftKey: string) => identityScopeKey(identity().localId, `p2p:${draftKey}`)
 
   const filesOf = (ctx: ActionCtx) => {
     const t = rowOf(ctx)
@@ -511,6 +520,23 @@ export const peerChat = identityActions(identity => {
       },
     },
     {
+      id: 'p2p_message_select',
+      title: 'Select Message',
+      icon: SquareCheckBig,
+      ...onMessage,
+      order: 500,
+      available: ctx => {
+        const t = rowOf(ctx)
+        if (!t || ctx.s.guest) return false
+        const list = pickingFor(ctx.acct, listScope(t.chat.draftKey))
+        return list.key(t.m) !== null && selectable(t.m, list.canDelete(t.m))
+      },
+      run: ctx => {
+        const t = rowOf(ctx)
+        if (t) ctx.acct.store.getState().startSelection(listScope(t.chat.draftKey), t.m)
+      },
+    },
+    {
       id: 'p2p_message_delete',
       title: 'Delete Message',
       icon: Trash2,
@@ -731,6 +757,22 @@ export const peerChat = identityActions(identity => {
 
   // The palette's Threads list of the open P2P conversation or server channel.
   const placeActions: Action[] = [
+    {
+      id: 'p2p_select',
+      title: 'Select messages',
+      icon: SquareCheck,
+      scope: 'p2p',
+      keywords: ['bulk', 'delete', 'export'],
+      hint: 'Mod+Shift+S',
+      available: ({ s }) => {
+        const st = identity().useP2p.getState()
+        return !!st.chat && !s.guest && s.selection === null
+      },
+      run: ({ acct }) => {
+        const chat = identity().useP2p.getState().chat
+        if (chat) acct.store.getState().startSelection(listScope(chatKey(chat)))
+      },
+    },
     {
       id: 'p2p_threads',
       title: 'Show threads',

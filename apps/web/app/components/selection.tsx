@@ -18,7 +18,10 @@ import { actionsVersion, subscribeActions } from '../lib/actions/registry'
 import { useStore } from '../lib/store'
 import { isSelected, selectionLabel, selectable } from '../lib/selection'
 import { selectionActions, type SelectionAction } from '../lib/selection_actions'
-import { canDeleteIn } from '../lib/selection_store'
+import { keyedRows, pickingFor } from '../lib/selection_store'
+import { useLive } from '../lib/place/react'
+import { constant } from '../lib/place/live'
+import '../lib/place/selection'
 import { allKey, selectKey } from '../lib/shortcuts'
 import type { Message, UserRef } from '../lib/types'
 import { useMedia } from './context_menu'
@@ -50,18 +53,32 @@ const editable = (t: EventTarget | null) =>
 // True inside a row in selection mode: right-click and long-press there open the row's menu.
 export const RowSelecting = createContext(false)
 
+// The id a row of `scope` is picked by; null for one that cannot be.
+const usePickKey = (scope: string | null, m: Message) => {
+  const acct = useAccount()
+  return scope === null ? null : pickingFor(acct, scope).key(m)
+}
+
 // 0: not in selection mode for `scope`; 1: in it, row not picked; 2: picked.
-const useRowState = (scope: string | null, m: Message) =>
-  useStore(s =>
-    scope === null || s.selection?.scope !== scope ? 0 : isSelected(s.selection, m) ? 2 : 1
+const useRowState = (scope: string | null, m: Message) => {
+  const id = usePickKey(scope, m)
+  return useStore(s =>
+    scope === null || id === null || s.selection?.scope !== scope
+      ? 0
+      : isSelected(s.selection, { id, author: m.author })
+        ? 2
+        : 1
   )
+}
+
+const NO_ROWS = constant<Message[]>([])
 
 // The selection actions for the current selection, recomputed when it or its rows change.
 export function useSelectionActions(author?: UserRef | null): SelectionAction[] {
   const acct = useAccount()
 
   const selection = useStore(s => s.selection)
-  const list = useStore(s => (s.selection ? s.messages[s.selection.scope] : undefined))
+  const list = useLive(selection ? pickingFor(acct, selection.scope).rows : NO_ROWS)
   const me = useStore(s => s.me)
   const servers = useStore(s => s.servers)
   const actions = useSyncExternalStore(subscribeActions, actionsVersion, actionsVersion)
@@ -80,7 +97,9 @@ export const openSelectionMenu = (
   acct: AccountSession
 ) => {
   const s = acct.store.getState()
-  if (!scope || s.selection?.scope !== scope || !isSelected(s.selection, m)) return false
+  const id = scope ? pickingFor(acct, scope).key(m) : null
+  if (!scope || id === null || s.selection?.scope !== scope) return false
+  if (!isSelected(s.selection, { id, author: m.author })) return false
   openActionMenu(x, y, { kind: 'selection', list: scope, author: m.author }, undefined, acct)
   return true
 }
@@ -98,11 +117,17 @@ export function Selectable({
 }) {
   const acct = useAccount()
   const state = useRowState(scope, m)
+  const id = usePickKey(scope, m)
   const allowed = useStore(
-    s => scope !== null && s.me !== null && !s.guest && selectable(m, canDeleteIn(s, scope, m))
+    s =>
+      scope !== null &&
+      id !== null &&
+      s.me !== null &&
+      !s.guest &&
+      selectable(m, pickingFor(acct, scope).canDelete(m))
   )
   const wide = useMedia('(min-width: 768px)')
-  if (!scope || !allowed) return children
+  if (!scope || !allowed || id === null) return children
 
   const pick = (e: MouseEvent, viaBox: boolean) => {
     const s = acct.store.getState()
@@ -121,7 +146,7 @@ export function Selectable({
       pick(e, false)
       return
     }
-    if (e.shiftKey && !onText(t) && s.selectAnchor?.scope === scope && s.selectAnchor.id !== m.id) {
+    if (e.shiftKey && !onText(t) && s.selectAnchor?.scope === scope && s.selectAnchor.id !== id) {
       e.preventDefault()
       window.getSelection()?.removeAllRanges()
       s.startSelection(scope)
@@ -129,7 +154,7 @@ export function Selectable({
     } else if (e.ctrlKey || e.metaKey) {
       e.preventDefault()
       s.toggleSelect(scope, m)
-    } else if (!e.shiftKey && !onText(t)) s.setSelectAnchor(scope, m.id)
+    } else if (!e.shiftKey && !onText(t)) s.setSelectAnchor(scope, id)
   }
 
   const onMouseDown = (e: MouseEvent) => {
@@ -256,17 +281,18 @@ export function SelectionBar({
   const acct = useAccount()
 
   const selection = useStore(s => (scope && s.selection?.scope === scope ? s.selection : null))
-  const list = useStore(s => (scope ? s.messages[scope] : undefined))
+  const source = scope ? pickingFor(acct, scope) : null
+  const list = useLive(source ? source.rows : NO_ROWS)
+  const rows = useMemo(() => (source ? keyedRows(source) : []), [source, list])
   const busy = useStore(s => s.selectionBusy)
-  const anchorAuthor = useStore(s => {
-    const sel = s.selection
-    if (!sel || sel.anchor === null) return null
-    return (s.messages[sel.scope] ?? []).find(m => m.id === sel.anchor)?.author ?? null
-  })
+  const anchor = useStore(s => (scope && s.selection?.scope === scope ? s.selection.anchor : null))
+  const anchorAuthor = useMemo(
+    () => (anchor === null ? null : (rows.find(r => r.id === anchor)?.m.author ?? null)),
+    [rows, anchor]
+  )
   const actions = useSelectionActions(anchorAuthor)
-  const me = useStore(s => s.me?.username)
-  if (!selection || !scope) return null
-  const label = selectionLabel(selection, list ?? [], me)
+  if (!selection || !scope || !source) return null
+  const label = selectionLabel(selection, rows, source.me() ?? undefined)
   const primary = actions.filter(a => a.primary)
   const more = actions.filter(a => !a.primary && a.id !== 'exit')
   const openMore = (e: MouseEvent) => {

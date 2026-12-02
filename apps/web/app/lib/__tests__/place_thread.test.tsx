@@ -137,7 +137,7 @@ placeContract(thread, (kind, world) => {
     expect(rows.replies).toHaveLength(1)
     expect(rows.keys).toEqual(hosted ? [6] : ['e6'])
     expect(rows.places).toHaveLength(1)
-    expect(rows.picks).toBe(hosted ? 't5' : null)
+    expect(rows.picks).toBe(here.state.get().scope)
     expect(rows.focus).toBeUndefined()
     const shut = seat(world(), [], false).rows.get()
     expect([shut.root, shut.replies, shut.keys]).toEqual([null, [], []])
