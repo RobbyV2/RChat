@@ -217,6 +217,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::RolesReordered { .. } => Audience::Routed,
         WsEvent::MemberRolesChanged { .. } => Audience::Routed,
         WsEvent::UploadExpiryChanged { .. } => Audience::Routed,
+        WsEvent::OnboardingChanged { .. } => Audience::Routed,
         WsEvent::ChannelPermsChanged { .. } => Audience::Routed,
         WsEvent::ChannelsPermsChanged { .. } => Audience::Routed,
         WsEvent::LayoutChanged { .. } => Audience::Routed,

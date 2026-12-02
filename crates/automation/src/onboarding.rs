@@ -44,7 +44,10 @@ impl TryFrom<u8> for Gate {
     }
 }
 
+/// How members who are not let in yet see the server: everything read-only, or only the
+/// waiting room.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingPendingView))]
 #[serde(rename_all = "snake_case")]
 pub enum PendingView {
     #[default]
@@ -52,50 +55,83 @@ pub enum PendingView {
     WaitingRoom,
 }
 
+/// A server's onboarding: what people do to join it and the welcome they see.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingConfig))]
 #[serde(default)]
 pub struct Onboarding {
+    /// Whether onboarding is on.
     pub enabled: bool,
+    /// How members who are not let in yet see the server.
     pub pending_view: PendingView,
+    /// The 1 to 5 text channels pending members see when `pending_view` is `waiting_room`.
     pub waiting_room: Vec<Id>,
+    /// Whether pending members may send in the waiting room.
     pub waiting_talk: bool,
+    /// What a member must meet before they are let in.
     pub requirements: Requirements,
+    /// The rules members agree to.
     pub rules: Rules,
+    /// Up to 15 questions.
     pub questions: Vec<Question>,
+    /// Up to 5 application prompts, only with `requirements.approval`.
     pub application: Vec<Prompt>,
+    /// Up to 50 text channels members see at first; empty shows every channel they can view.
     pub default_channels: Vec<Id>,
+    /// The channel opened once a member is let in.
     pub land_channel: Option<Id>,
+    /// What members see once they are let in.
     pub welcome: Welcome,
+    /// Roles a choice may give although they carry permissions beyond Mention everyone.
     pub may_give: Vec<Id>,
 }
 
+/// What a member must meet before they are let in. 0 and false are off.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingRequirements))]
 #[serde(default)]
 pub struct Requirements {
+    /// How old the account must be, up to 525600 minutes.
     pub account_age_minutes: u32,
+    /// How long the member must have been in the server, up to 10080 minutes.
     pub member_minutes: u32,
+    /// Whether the account needs a backup phrase.
     pub backup_phrase: bool,
+    /// Whether the account must sign in with single sign-on.
     pub sso: bool,
+    /// Proof of work to do.
     pub pow_work: u64,
+    /// Whether a moderator lets each member in.
     pub approval: bool,
 }
 
+/// The server's rules, which members agree to.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingRules))]
 #[serde(default)]
 pub struct Rules {
+    /// Goes up when the list of rules changes; set by the server.
     pub version: u32,
+    /// Up to 1000 characters shown above the rules.
     pub intro: String,
+    /// Up to 20 rules.
     pub items: Vec<Rule>,
 }
 
+/// One rule.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingRule))]
 #[serde(default)]
 pub struct Rule {
+    /// 1 to 16 of a-z, 0-9 and _, unique in the list.
     pub id: String,
+    /// 1 to 300 characters.
     pub text: String,
 }
 
+/// Whether a question takes one choice or several.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingPick))]
 #[serde(rename_all = "snake_case")]
 pub enum Pick {
     #[default]
@@ -103,7 +139,9 @@ pub enum Pick {
     Multiple,
 }
 
+/// Whether a question is asked before joining or after.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingWhen))]
 #[serde(rename_all = "snake_case")]
 pub enum When {
     #[default]
@@ -111,56 +149,92 @@ pub enum When {
     After,
 }
 
+/// A question members answer by picking choices.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingQuestion))]
 #[serde(default)]
 pub struct Question {
+    /// 1 to 16 of a-z, 0-9 and _, unique in the list.
     pub id: String,
+    /// 1 to 100 characters.
     pub title: String,
+    /// Up to 200 characters.
     pub help: String,
+    /// One choice or several.
     pub kind: Pick,
+    /// Whether it must be answered.
     pub required: bool,
+    /// Before joining or after.
     pub when: When,
+    /// 1 to 25 choices.
     pub options: Vec<Choice>,
 }
 
+/// One answer to a question, with the roles it gives and the channels it shows.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingChoice))]
 #[serde(default)]
 pub struct Choice {
+    /// 1 to 16 of a-z, 0-9 and _, unique in the question.
     pub id: String,
+    /// 1 to 50 characters.
     pub label: String,
+    /// An emoji shown with it.
     pub emoji: Option<String>,
+    /// Up to 100 characters.
     pub description: String,
+    /// Up to 5 roles it gives.
     pub roles: Vec<Id>,
+    /// Up to 10 text channels it shows.
     pub channels: Vec<Id>,
 }
 
+/// A question of the application, answered in text.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingPrompt))]
 #[serde(default)]
 pub struct Prompt {
+    /// 1 to 16 of a-z, 0-9 and _, unique in the list.
     pub id: String,
+    /// 1 to 200 characters.
     pub text: String,
+    /// Whether it must be answered.
     pub required: bool,
+    /// The longest answer, 1 to 1000 characters.
     pub max: u16,
 }
 
+/// What members see once they are let in.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingWelcome))]
 #[serde(default)]
 pub struct Welcome {
+    /// Up to 300 characters.
     pub description: String,
+    /// Up to 2000 characters of markdown.
     pub message: String,
+    /// Up to 5 recommended channels.
     pub recommended: Vec<Recommended>,
+    /// Up to 5 to-dos.
     pub todos: Vec<Todo>,
 }
 
+/// A channel the welcome recommends.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingRecommended))]
 #[serde(default)]
 pub struct Recommended {
+    /// A text channel.
     pub channel: Id,
+    /// An emoji shown with it.
     pub emoji: Option<String>,
+    /// Up to 100 characters.
     pub text: String,
 }
 
+/// What a to-do asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingTodoKind))]
 #[serde(rename_all = "snake_case")]
 pub enum TodoKind {
     ReadChannel,
@@ -170,12 +244,18 @@ pub enum TodoKind {
     Custom,
 }
 
+/// A to-do of the welcome.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = OnboardingTodo))]
 #[serde(default)]
 pub struct Todo {
+    /// 1 to 16 of a-z, 0-9 and _, unique in the list.
     pub id: String,
+    /// What it asks for.
     pub kind: TodoKind,
+    /// The channel it names; needed to read or post in one.
     pub channel: Option<Id>,
+    /// Up to 100 characters.
     pub text: String,
 }
 
@@ -302,9 +382,78 @@ pub fn normalized(c: &Onboarding) -> Onboarding {
 
 pub const EMOJI_MAX: usize = 32;
 
-fn channels(check: &mut Check, path: &str, ids: &[Id], server: &Server) {
-    for (i, id) in ids.iter().enumerate() {
-        server.text(check, &format!("{path}.{i}"), id);
+/// Where a config applies. A P2P server takes fewer questions, choices and rules, names its
+/// channels and roles by text ids, and has none of the instance's facts to ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Site {
+    Hosted,
+    P2p,
+}
+
+struct Caps {
+    questions: usize,
+    choices: usize,
+    rules: usize,
+}
+
+impl Site {
+    fn caps(self) -> Caps {
+        match self {
+            Site::Hosted => Caps {
+                questions: 15,
+                choices: 25,
+                rules: 20,
+            },
+            Site::P2p => Caps {
+                questions: 10,
+                choices: 10,
+                rules: 10,
+            },
+        }
+    }
+}
+
+/// What the ids of a config are checked against: the server when it is known, and the kind of
+/// id the site uses.
+struct Refs<'a> {
+    server: Option<&'a Server>,
+    site: Site,
+}
+
+impl Refs<'_> {
+    fn kind(&self, check: &mut Check, path: &str, id: &Id) -> bool {
+        match (self.site, id) {
+            (Site::P2p, Id::Num(_)) => {
+                check.add(path, Reason::BadId);
+                false
+            }
+            (Site::P2p, Id::Str(_)) | (Site::Hosted, _) => true,
+        }
+    }
+
+    fn channel(&self, check: &mut Check, path: &str, id: &Id) {
+        if let (true, Some(server)) = (self.kind(check, path, id), self.server) {
+            server.text(check, path, id);
+        }
+    }
+
+    fn channels(&self, check: &mut Check, path: &str, ids: &[Id]) {
+        for (i, id) in ids.iter().enumerate() {
+            self.channel(check, &format!("{path}.{i}"), id);
+        }
+    }
+
+    fn role(&self, check: &mut Check, path: &str, id: &Id) -> Option<Mask> {
+        match (self.kind(check, path, id), self.server) {
+            (true, Some(server)) => match server.roles.get(id) {
+                Some(&bits) => Some(bits),
+                None => {
+                    check.add(path, Reason::UnknownRole);
+                    None
+                }
+            },
+            (_, _) => None,
+        }
     }
 }
 
@@ -318,14 +467,26 @@ fn emoji(check: &mut Check, path: &str, emoji: &Option<String>) {
 /// a text channel the member saving it can view (`Server::views`). Roles a choice gives must
 /// exist and pass the self-service rule with their current bits.
 pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
+    check(config, Some(server), Site::Hosted)
+}
+
+/// `validate` for a P2P server, with its limits: ids are text, and the instance's facts
+/// (account age, a backup phrase, SSO and proof of work) can't be asked for.
+pub fn validate_p2p(config: &Onboarding, server: &Server) -> Vec<Problem> {
+    check(config, Some(server), Site::P2p)
+}
+
+fn check(config: &Onboarding, server: Option<&Server>, site: Site) -> Vec<Problem> {
     let c = normalized(config);
+    let refs = Refs { server, site };
+    let caps = site.caps();
     let mut check = Check::default();
     let waiting = match c.pending_view {
         PendingView::WaitingRoom => 1,
         PendingView::ReadOnly => 0,
     };
     check.count("waiting_room", c.waiting_room.len(), waiting, 5);
-    channels(&mut check, "waiting_room", &c.waiting_room, server);
+    refs.channels(&mut check, "waiting_room", &c.waiting_room);
     let r = &c.requirements;
     check.range(
         "requirements.account_age_minutes",
@@ -339,19 +500,39 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
         0,
         10_080,
     );
+    if site == Site::P2p {
+        let Requirements {
+            account_age_minutes,
+            member_minutes: _,
+            backup_phrase,
+            sso,
+            pow_work,
+            approval: _,
+        } = *r;
+        for (path, asked) in [
+            ("requirements.account_age_minutes", account_age_minutes != 0),
+            ("requirements.backup_phrase", backup_phrase),
+            ("requirements.sso", sso),
+            ("requirements.pow_work", pow_work != 0),
+        ] {
+            if asked {
+                check.add(path, Reason::NotAllowed);
+            }
+        }
+    }
     check.text("rules.intro", &c.rules.intro, 0, 1000);
-    check.count("rules.items", c.rules.items.len(), 0, 20);
+    check.count("rules.items", c.rules.items.len(), 0, caps.rules);
     check.ids("rules.items", c.rules.items.iter().map(|r| r.id.as_str()));
     for (i, rule) in c.rules.items.iter().enumerate() {
         check.text(&format!("rules.items.{i}.text"), &rule.text, 1, 300);
     }
-    check.count("questions", c.questions.len(), 0, 15);
+    check.count("questions", c.questions.len(), 0, caps.questions);
     check.ids("questions", c.questions.iter().map(|q| q.id.as_str()));
     for (i, q) in c.questions.iter().enumerate() {
         let at = format!("questions.{i}");
         check.text(&format!("{at}.title"), &q.title, 1, 100);
         check.text(&format!("{at}.help"), &q.help, 0, 200);
-        check.count(&format!("{at}.options"), q.options.len(), 1, 25);
+        check.count(&format!("{at}.options"), q.options.len(), 1, caps.choices);
         check.ids(
             &format!("{at}.options"),
             q.options.iter().map(|o| o.id.as_str()),
@@ -373,17 +554,21 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
                 0,
                 10,
             );
-            channels(&mut check, &format!("{at}.channels"), &o.channels, server);
+            refs.channels(&mut check, &format!("{at}.channels"), &o.channels);
             for (k, role) in o.roles.iter().enumerate() {
-                let reason = match server.roles.get(role) {
-                    None => Some(Reason::UnknownRole),
-                    Some(&bits) => grantable(&c, role, bits, server.owner_bits).map(|g| match g {
-                        grants::Refusal::GivesPermissions => Reason::GivesPermissions,
-                        grants::Refusal::OwnerCantGrant => Reason::OwnerCantGrant,
-                    }),
+                let path = format!("{at}.roles.{k}");
+                let Some(bits) = refs.role(&mut check, &path, role) else {
+                    continue;
                 };
-                if let Some(reason) = reason {
-                    check.add(&format!("{at}.roles.{k}"), reason);
+                let owner = server.map_or(0, |s| s.owner_bits);
+                if let Some(refusal) = grantable(&c, role, bits, owner) {
+                    check.add(
+                        &path,
+                        match refusal {
+                            grants::Refusal::GivesPermissions => Reason::GivesPermissions,
+                            grants::Refusal::OwnerCantGrant => Reason::OwnerCantGrant,
+                        },
+                    );
                 }
             }
         }
@@ -398,9 +583,9 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
         check.range(&format!("application.{i}.max"), u64::from(p.max), 1, 1000);
     }
     check.count("default_channels", c.default_channels.len(), 0, 50);
-    channels(&mut check, "default_channels", &c.default_channels, server);
+    refs.channels(&mut check, "default_channels", &c.default_channels);
     if let Some(id) = &c.land_channel {
-        server.text(&mut check, "land_channel", id);
+        refs.channel(&mut check, "land_channel", id);
     }
     let w = &c.welcome;
     check.text("welcome.description", &w.description, 0, 300);
@@ -408,7 +593,7 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
     check.count("welcome.recommended", w.recommended.len(), 0, 5);
     for (i, rec) in w.recommended.iter().enumerate() {
         let at = format!("welcome.recommended.{i}");
-        server.text(&mut check, &format!("{at}.channel"), &rec.channel);
+        refs.channel(&mut check, &format!("{at}.channel"), &rec.channel);
         emoji(&mut check, &format!("{at}.emoji"), &rec.emoji);
         check.text(&format!("{at}.text"), &rec.text, 0, 100);
     }
@@ -421,15 +606,230 @@ pub fn validate(config: &Onboarding, server: &Server) -> Vec<Problem> {
         match &todo.channel {
             None if needs_channel => check.add(&format!("{at}.channel"), Reason::Missing),
             None => {}
-            Some(id) => server.text(&mut check, &format!("{at}.channel"), id),
+            Some(id) => refs.channel(&mut check, &format!("{at}.channel"), id),
         }
     }
     for (i, role) in c.may_give.iter().enumerate() {
-        if !server.roles.contains_key(role) {
-            check.add(&format!("may_give.{i}"), Reason::UnknownRole);
-        }
+        refs.role(&mut check, &format!("may_give.{i}"), role);
     }
     check.done()
+}
+
+/// The free text of a config with the path of each, for a filter the place applies to its
+/// own words.
+pub fn texts(c: &Onboarding) -> Vec<(String, &str)> {
+    let mut out = vec![("rules.intro".to_string(), c.rules.intro.as_str())];
+    for (i, r) in c.rules.items.iter().enumerate() {
+        out.push((format!("rules.items.{i}.text"), &r.text));
+    }
+    for (i, q) in c.questions.iter().enumerate() {
+        out.push((format!("questions.{i}.title"), &q.title));
+        out.push((format!("questions.{i}.help"), &q.help));
+        for (j, o) in q.options.iter().enumerate() {
+            out.push((format!("questions.{i}.options.{j}.label"), &o.label));
+            out.push((
+                format!("questions.{i}.options.{j}.description"),
+                &o.description,
+            ));
+        }
+    }
+    for (i, p) in c.application.iter().enumerate() {
+        out.push((format!("application.{i}.text"), &p.text));
+    }
+    out.push(("welcome.description".to_string(), &c.welcome.description));
+    out.push(("welcome.message".to_string(), &c.welcome.message));
+    for (i, r) in c.welcome.recommended.iter().enumerate() {
+        out.push((format!("welcome.recommended.{i}.text"), &r.text));
+    }
+    for (i, t) in c.welcome.todos.iter().enumerate() {
+        out.push((format!("welcome.todos.{i}.text"), &t.text));
+    }
+    out.retain(|(_, text)| !text.is_empty());
+    out
+}
+
+/// The parts a P2P server keeps its config in, one signed doc each.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    /// Whether onboarding is on, how pending members see the server, what they must do, and the
+    /// application.
+    Requirements,
+    Rules,
+    /// The questions and the roles marked as given with their permissions.
+    Questions,
+    /// The welcome screen, the default channels and the landing channel.
+    Welcome,
+}
+
+impl Part {
+    pub const ALL: [Part; 4] = [
+        Part::Requirements,
+        Part::Rules,
+        Part::Questions,
+        Part::Welcome,
+    ];
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Admission {
+    enabled: bool,
+    pending_view: PendingView,
+    waiting_room: Vec<Id>,
+    waiting_talk: bool,
+    account_age_minutes: u32,
+    member_minutes: u32,
+    backup_phrase: bool,
+    sso: bool,
+    pow_work: u64,
+    approval: bool,
+    application: Vec<Prompt>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Asked {
+    items: Vec<Question>,
+    may_give: Vec<Id>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Landing {
+    description: String,
+    message: String,
+    recommended: Vec<Recommended>,
+    todos: Vec<Todo>,
+    default_channels: Vec<Id>,
+    land_channel: Option<Id>,
+}
+
+fn body<T: Serialize>(value: T) -> serde_json::Value {
+    serde_json::to_value(value).unwrap_or(serde_json::Value::Null)
+}
+
+/// The body of `part` of a config, as a P2P doc carries it.
+pub fn part_body(c: &Onboarding, part: Part) -> serde_json::Value {
+    let c = c.clone();
+    match part {
+        Part::Requirements => body(Admission {
+            enabled: c.enabled,
+            pending_view: c.pending_view,
+            waiting_room: c.waiting_room,
+            waiting_talk: c.waiting_talk,
+            account_age_minutes: c.requirements.account_age_minutes,
+            member_minutes: c.requirements.member_minutes,
+            backup_phrase: c.requirements.backup_phrase,
+            sso: c.requirements.sso,
+            pow_work: c.requirements.pow_work,
+            approval: c.requirements.approval,
+            application: c.application,
+        }),
+        Part::Rules => body(c.rules),
+        Part::Questions => body(Asked {
+            items: c.questions,
+            may_give: c.may_give,
+        }),
+        Part::Welcome => body(Landing {
+            description: c.welcome.description,
+            message: c.welcome.message,
+            recommended: c.welcome.recommended,
+            todos: c.welcome.todos,
+            default_channels: c.default_channels,
+            land_channel: c.land_channel,
+        }),
+    }
+}
+
+fn parsed<T: serde::de::DeserializeOwned>(body: &serde_json::Value) -> Result<T, Vec<Problem>> {
+    let unread = || {
+        vec![Problem {
+            path: String::new(),
+            reason: Reason::Missing,
+        }]
+    };
+    match body.is_object() {
+        true => serde_json::from_value(body.clone()).map_err(|_| unread()),
+        false => Err(unread()),
+    }
+}
+
+/// `part` of a P2P doc read on its own: a config that holds only that part, normalized, or what
+/// is wrong with it. Unknown fields are ignored; a known field that can't be read refuses the
+/// part. Ids aren't looked up here: a channel or role the server lacks drops out where the
+/// config is used.
+pub fn read_part(part: Part, body: &serde_json::Value) -> Result<Onboarding, Vec<Problem>> {
+    let mut c = Onboarding::default();
+    match part {
+        Part::Requirements => {
+            let a: Admission = parsed(body)?;
+            c.enabled = a.enabled;
+            c.pending_view = a.pending_view;
+            c.waiting_room = a.waiting_room;
+            c.waiting_talk = a.waiting_talk;
+            c.requirements = Requirements {
+                account_age_minutes: a.account_age_minutes,
+                member_minutes: a.member_minutes,
+                backup_phrase: a.backup_phrase,
+                sso: a.sso,
+                pow_work: a.pow_work,
+                approval: a.approval,
+            };
+            c.application = a.application;
+        }
+        Part::Rules => c.rules = parsed(body)?,
+        Part::Questions => {
+            let q: Asked = parsed(body)?;
+            c.questions = q.items;
+            c.may_give = q.may_give;
+        }
+        Part::Welcome => {
+            let w: Landing = parsed(body)?;
+            c.welcome = Welcome {
+                description: w.description,
+                message: w.message,
+                recommended: w.recommended,
+                todos: w.todos,
+            };
+            c.default_channels = w.default_channels;
+            c.land_channel = w.land_channel;
+        }
+    }
+    match check(&c, None, Site::P2p) {
+        problems if problems.is_empty() => Ok(normalized(&c)),
+        problems => Err(problems),
+    }
+}
+
+/// One config from the parts a P2P server holds, each as `read_part` gave it. A part it lacks
+/// keeps the defaults.
+pub fn assemble<'a>(parts: impl IntoIterator<Item = (Part, &'a Onboarding)>) -> Onboarding {
+    let mut c = Onboarding::default();
+    for (part, from) in parts {
+        let from = from.clone();
+        match part {
+            Part::Requirements => {
+                c.enabled = from.enabled;
+                c.pending_view = from.pending_view;
+                c.waiting_room = from.waiting_room;
+                c.waiting_talk = from.waiting_talk;
+                c.requirements = from.requirements;
+                c.application = from.application;
+            }
+            Part::Rules => c.rules = from.rules,
+            Part::Questions => {
+                c.questions = from.questions;
+                c.may_give = from.may_give;
+            }
+            Part::Welcome => {
+                c.welcome = from.welcome;
+                c.default_channels = from.default_channels;
+                c.land_channel = from.land_channel;
+            }
+        }
+    }
+    c
 }
 
 /// Whether onboarding may give `role` now, with the role's current bits.
@@ -1683,5 +2083,242 @@ mod tests {
             text: "No spam".into(),
         });
         assert!(rules_changed(&a, &c));
+    }
+
+    fn p2p_server() -> Server {
+        let ids = |r: std::ops::RangeInclusive<i64>| r.map(|i| Id::Str(format!("c{i}"))).collect();
+        Server {
+            text_channels: ids(1..=20),
+            roles: [("plain", 0), ("pinger", MENTION_EVERYONE), ("mods", KICK)]
+                .into_iter()
+                .map(|(id, bits)| (Id::from(id), bits))
+                .collect(),
+            owner_bits: 4095,
+            views: ids(1..=20),
+        }
+    }
+
+    /// `full`, with text ids and without what only an instance can ask for.
+    fn p2p_full() -> Onboarding {
+        let mut c = full();
+        let text = |id: &Id| match id {
+            Id::Num(n) => Id::Str(format!("c{n}")),
+            other => other.clone(),
+        };
+        c.waiting_room = c.waiting_room.iter().map(text).collect();
+        c.default_channels = c.default_channels.iter().map(text).collect();
+        c.land_channel = c.land_channel.as_ref().map(text);
+        c.questions[0].options[0].channels = vec![Id::from("c2"), Id::from("c3")];
+        c.questions[0].options[0].roles = vec![Id::from("plain"), Id::from("pinger")];
+        c.welcome.recommended[0].channel = Id::from("c2");
+        c.welcome.todos[0].channel = Some(Id::from("c2"));
+        c.requirements = Requirements {
+            member_minutes: 10,
+            approval: true,
+            ..Requirements::default()
+        };
+        c
+    }
+
+    fn p2p_paths(c: &Onboarding) -> Vec<String> {
+        validate_p2p(c, &p2p_server())
+            .into_iter()
+            .map(|p| p.path)
+            .collect()
+    }
+
+    #[test]
+    fn a_p2p_config_takes_ten_questions_of_ten_choices_and_ten_rules() {
+        let mut c = p2p_full();
+        assert_eq!(p2p_paths(&c), Vec::<String>::new());
+        c.rules.items = (0..10)
+            .map(|i| Rule {
+                id: format!("r{i}"),
+                text: "t".into(),
+            })
+            .collect();
+        let choice = c.questions[0].options[0].clone();
+        c.questions = (0..10)
+            .map(|i| Question {
+                options: (0..10)
+                    .map(|j| Choice {
+                        id: format!("c{j}"),
+                        ..choice.clone()
+                    })
+                    .collect(),
+                ..question(&format!("q{i}"), false, When::After)
+            })
+            .collect();
+        assert_eq!(p2p_paths(&c), Vec::<String>::new());
+        let mut more = c.clone();
+        more.rules.items.push(Rule {
+            id: "r10".into(),
+            text: "t".into(),
+        });
+        assert_eq!(p2p_paths(&more), ["rules.items"]);
+        let mut more = c.clone();
+        more.questions.push(question("q10", false, When::After));
+        assert_eq!(p2p_paths(&more), ["questions"]);
+        let mut more = c;
+        more.questions[3].options.push(Choice {
+            id: "c10".into(),
+            ..choice
+        });
+        assert_eq!(p2p_paths(&more), ["questions.3.options"]);
+    }
+
+    #[test]
+    fn a_p2p_config_asks_for_none_of_the_instances_facts() {
+        let asked = |edit: &dyn Fn(&mut Requirements), path: &str| {
+            let mut c = p2p_full();
+            edit(&mut c.requirements);
+            assert_eq!(
+                validate_p2p(&c, &p2p_server()),
+                [Problem {
+                    path: path.into(),
+                    reason: Reason::NotAllowed,
+                }],
+                "{path}"
+            );
+            assert_eq!(validate(&c, &p2p_server()), [], "{path} on an instance");
+        };
+        asked(
+            &|r| r.account_age_minutes = 60,
+            "requirements.account_age_minutes",
+        );
+        asked(&|r| r.backup_phrase = true, "requirements.backup_phrase");
+        asked(&|r| r.sso = true, "requirements.sso");
+        asked(&|r| r.pow_work = 1 << 20, "requirements.pow_work");
+    }
+
+    #[test]
+    fn a_p2p_config_names_channels_and_roles_by_text_ids() {
+        let mut c = p2p_full();
+        c.default_channels = vec![Id::Num(2)];
+        c.questions[0].options[0].roles = vec![Id::Num(10)];
+        c.may_give = vec![Id::from("ghost")];
+        let out = validate_p2p(&c, &p2p_server());
+        assert_eq!(
+            out,
+            [
+                Problem {
+                    path: "questions.0.options.0.roles.0".into(),
+                    reason: Reason::BadId,
+                },
+                Problem {
+                    path: "default_channels.0".into(),
+                    reason: Reason::BadId,
+                },
+                Problem {
+                    path: "may_give.0".into(),
+                    reason: Reason::UnknownRole,
+                },
+            ]
+        );
+        let mut c = p2p_full();
+        c.questions[0].options[0].roles = vec![Id::from("mods")];
+        assert_eq!(p2p_paths(&c), ["questions.0.options.0.roles.0"]);
+        c.may_give = vec![Id::from("mods")];
+        assert_eq!(p2p_paths(&c), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_four_parts_carry_the_whole_config_and_assemble_back() {
+        let c = normalized(&p2p_full());
+        let read: Vec<(Part, Onboarding)> = Part::ALL
+            .into_iter()
+            .map(|part| (part, read_part(part, &part_body(&c, part)).expect("part")))
+            .collect();
+        assert_eq!(assemble(read.iter().map(|(p, c)| (*p, c))), c);
+        let rules = &read[1].1;
+        assert_eq!(rules.rules, c.rules);
+        assert_eq!(rules.questions, []);
+        assert!(!rules.enabled);
+        assert_eq!(
+            assemble(
+                read.iter()
+                    .filter(|(p, _)| *p != Part::Rules)
+                    .map(|(p, c)| (*p, c))
+            )
+            .rules,
+            Rules::default()
+        );
+        assert_eq!(assemble([]), Onboarding::default());
+    }
+
+    #[test]
+    fn a_part_ignores_unknown_fields_and_a_bad_known_field_makes_it_inert() {
+        let body = serde_json::json!({
+            "approval": true,
+            "member_minutes": 5,
+            "later": {"x": 1},
+        });
+        let c = read_part(Part::Requirements, &body).expect("requirements");
+        assert!(c.requirements.approval);
+        assert_eq!(c.requirements.member_minutes, 5);
+        let unread = [Problem {
+            path: String::new(),
+            reason: Reason::Missing,
+        }];
+        for (part, body) in [
+            (Part::Requirements, serde_json::json!({"approval": "yes"})),
+            (
+                Part::Requirements,
+                serde_json::json!({"member_minutes": -1}),
+            ),
+            (Part::Rules, serde_json::json!({"items": "many"})),
+            (Part::Questions, serde_json::json!({"items": ["q"]})),
+            (
+                Part::Welcome,
+                serde_json::json!({"todos": [{"kind": "dance"}]}),
+            ),
+            (Part::Welcome, serde_json::json!([])),
+        ] {
+            assert_eq!(read_part(part, &body), Err(unread.to_vec()), "{body}");
+        }
+        let over = serde_json::json!({
+            "items": (0..11).map(|i| serde_json::json!({"id": format!("r{i}"), "text": "t"})).collect::<Vec<_>>(),
+        });
+        assert_eq!(
+            read_part(Part::Rules, &over).map_err(|p| p[0].path.clone()),
+            Err("rules.items".into())
+        );
+        let hosted = serde_json::json!({"sso": true});
+        assert_eq!(
+            read_part(Part::Requirements, &hosted).map_err(|p| p[0].reason),
+            Err(Reason::NotAllowed)
+        );
+        let numbered = serde_json::json!({"default_channels": [5]});
+        assert_eq!(
+            read_part(Part::Welcome, &numbered).map_err(|p| p[0].reason),
+            Err(Reason::BadId)
+        );
+        let unknown = serde_json::json!({"default_channels": ["gone"], "land_channel": "gone"});
+        assert!(read_part(Part::Welcome, &unknown).is_ok());
+        let marked = serde_json::json!({
+            "items": [{"id": "q", "title": "Pick", "options": [{"id": "a", "label": "A", "roles": ["mods"]}]}],
+        });
+        assert!(read_part(Part::Questions, &marked).is_ok());
+    }
+
+    #[test]
+    fn every_free_text_is_named_by_its_path() {
+        let c = full();
+        let paths: Vec<String> = texts(&c).into_iter().map(|(p, _)| p).collect();
+        assert_eq!(
+            paths,
+            [
+                "rules.items.0.text",
+                "questions.0.title",
+                "questions.0.options.0.label",
+                "application.0.text",
+                "welcome.description",
+                "welcome.message",
+                "welcome.recommended.0.text",
+                "welcome.todos.0.text",
+                "welcome.todos.1.text",
+            ]
+        );
+        assert_eq!(texts(&c)[0].1, "Be kind");
     }
 }

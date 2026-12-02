@@ -43,6 +43,7 @@ pub mod messages;
 pub mod names;
 pub mod network_caps;
 pub mod oidc;
+mod onboarding;
 pub mod openapi;
 pub mod p2p_backup;
 pub mod p2p_identity;
@@ -107,7 +108,7 @@ use utoipa::ToSchema;
 use crate::api::access::subjects::{Level, ProfileChoices};
 use crate::api::controls::Control;
 pub use crate::api::error::{
-    ApiError, ApiErrorBody, Reason, ReasonKind, SERVER_BUSY, SERVER_ERROR,
+    ApiError, ApiErrorBody, Problem, Reason, ReasonKind, SERVER_BUSY, SERVER_ERROR,
 };
 use crate::api::features::{Feature, Registration};
 use crate::api::policy::{Builtin, DmCreation, ServerCreation, ServerJoining, TempChange};
@@ -2951,6 +2952,10 @@ pub fn routes(
             )
             .route("/servers/{name}", patch(servers::update_server))
             .route(
+                "/servers/{name}/onboarding",
+                put(onboarding::put_onboarding),
+            )
+            .route(
                 "/servers/{name}/features",
                 patch(place_features::update_server_features),
             )
@@ -3178,6 +3183,10 @@ fn api_routes(
         .route(
             "/servers/{name}/invites/pause",
             put(invites_pause::pause_invites).delete(invites_pause::resume_invites),
+        )
+        .route(
+            "/servers/{name}/onboarding",
+            get(onboarding::get_onboarding),
         )
         .route(
             "/servers/{name}/passwords/revoke",

@@ -2,6 +2,7 @@ import { validVoiceLimit } from '../voice_capacity'
 import { bytesOf } from './canonical'
 import { bit, fromWire, hasBit, outranks as above } from '../perms'
 import {
+  automationManagerBits,
   CHANGE_PROFILE,
   channelPerms,
   textOnlyChannel,
@@ -113,6 +114,10 @@ export const permsOf = (s: Summary, ik: string) =>
   s.members[ik]?.m === 'join' ? s.members[ik].perms : 0
 
 export const can = (s: Summary, ik: string, bits: number) => (permsOf(s, ik) & bits) !== 0
+
+// Whether `ik` may manage automations and onboarding: an owner, or a member holding the bits.
+export const managesAutomationsIn = (s: Summary, ik: string) =>
+  isOwner(s, ik) || can(s, ik, automationManagerBits())
 
 export const rankOf = (s: Summary, ik: string): Rank => s.members[ik]?.rank ?? [-Infinity, '']
 

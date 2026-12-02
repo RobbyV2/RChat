@@ -243,6 +243,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("media", "width {INT}"),
     ("media", "height {INT}"),
     ("scheduled_messages", "embeds TEXT"),
+    ("members", "gate {INT} NOT NULL DEFAULT 0"),
+    ("servers", "raid_until {INT}"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -432,7 +434,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// (admin masks, roles and stored @everyone permissions).
 /// 101: incoming webhooks of P2P rooms and their waiting posts (`p2p_hooks`, `p2p_hook_posts`).
 /// 102: a member's choice to show online or appear offline in one server (`presence_choices`).
-pub const SCHEMA_VERSION: i64 = 102;
+/// 103: server onboarding (`server_onboarding`, `member_onboarding`, `member_channels`,
+/// `members.gate`, `servers.raid_until`).
+pub const SCHEMA_VERSION: i64 = 103;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -472,6 +476,9 @@ pub(super) const PLACEHOLDERS_VERSION: i64 = 77;
 /// The schema version whose init gives Manage automations to every holder of Manage server
 /// settings.
 pub(super) const MANAGE_AUTOMATIONS_VERSION: i64 = 100;
+/// The schema version that adds server onboarding.
+#[cfg(test)]
+pub(super) const ONBOARDING_VERSION: i64 = 103;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

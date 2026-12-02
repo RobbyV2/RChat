@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RChat API",
-    "description": "RChat is a self-hosted chat server: servers with text and voice channels, roles and per-channel permissions, threads, direct messages with calls, media uploads, link previews and search. This document covers version 1 of the REST API plus the `/.well-known` discovery documents.\n\n**Versions.** `/api/v1/...` is version 1. `/api/...` without a version uses the latest version.\n\n**Authentication.** Register or log in to get a session token and send it as `Authorization: Bearer <token>`. Endpoints marked with an optional security requirement also work without a token for guests, when the instance has guest access turned on (`guests_enabled` in `GET /api/v1/settings`); otherwise they answer 401. On endpoints that need a token, `401 Unauthorized` means the token is missing or unknown. When the token cannot be checked (the database is unavailable), any endpoint that reads it answers `503 {\"error\": \"Cannot check your session right now. Try again soon\"}`: keep the token and retry. Servers may opt in to guest text and voice when enabled by the site. Password-protected servers additionally need a guest grant from `POST /api/v1/servers/{name}/guest_access`, sent in the `X-Guest-Grant` header (comma-separated, up to 100 grants).\n\n**Audit reasons.** A request that changes something may say why in an `X-Audit-Reason` header (percent-encoded UTF-8, at most 300 characters). Every server audit log entry the request writes keeps it as `reason` in its details.\n\n**Names.** Server names and usernames are case-insensitive: they are matched by their lowercase form, and responses carry the lowercase `name`/`username` alongside `display_name`: a server's name in its original case, or the name a user shows, which starts as the username as registered and can change. Only usernames are used for mentions and sign-in.\n\n**Timestamps** are Unix time in seconds unless a field says otherwise.\n\n**Pagination.** List endpoints return a JSON array. When more items follow, the `X-Next-Cursor` response header holds an opaque cursor; pass it back as the `cursor` query parameter for the next page. The header is absent on the last page. Each endpoint lists its page size and limits.\n\n**Rate limits.** Every `/api` route except `/api/v1/health` and `/api/v1/ready` shares a general per-client-IP bucket (`RATE_LIMIT_PER_SECOND`, default 10 per second, burst `RATE_LIMIT_BURST`, default 60). The `/.well-known` routes have their own general bucket of the same size, separate from the `/api` one. Register, login, OIDC start, callback and exchange, word hints, recovery challenges, recovery sign-in, password change, backup phrase changes, guest access, server name checks, config links, P2P identity bindings, P2P backup uploads and deletes, sending and exporting reports, and media upload also share a strict per-IP bucket (`RATE_LIMIT_STRICT_PER_SECOND`, default 2 per second, burst `RATE_LIMIT_STRICT_BURST`, default 30). Invite previews, joining a server and the webhook execution routes each have their own per-IP bucket (`RATE_LIMIT_INVITE_PER_SECOND` and `RATE_LIMIT_INVITE_BURST`, by default the strict bucket's size); with `REDIS_URL` set, the invite preview and join buckets count across copies. Exceeding a bucket answers `429 {\"error\": \"Too Many Requests! Wait for ns\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After: n` (whole seconds, rounded up). Messages each account sends (channel, thread and DM messages, forwards and polls, and switches of encrypted storage, which post a system message), and guest text per client address, count in a bucket of `MESSAGE_RATE_BURST` (default 100) that refills `MESSAGE_RATE_PER_MINUTE` a minute (default 2400), across copies when `REDIS_URL` is set; past it the answer is `429 {\"error\": \"Sending too fast, try again in a moment\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`. Requests a person makes a few times a day at most (sign-ups, new display names, password changes, backup phrase changes, recovery, server name checks, new, renamed and deleted servers, server passwords, webhooks and their secrets and tests, config links, P2P backups and P2P bindings) are rare requests: each kind counts per account, or per client address for sign-ups and recovery, at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default. Password and backup phrase changes count only once the current password or phrase is confirmed. Past them the answer is `429 {\"error\": \"You've done this too often. Try again later.\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`.\n\n**Errors.** Errors raised by the API come as JSON `{\"error\": \"...\"}` (`ApiErrorBody`). Many also carry `reason`, an object for programs: `kind` says what happened (`off_site`: turned off for this site; `off_account`: turned off for your account; `off_server`: turned off in this server; `off_channel`: turned off in this channel; `off_app` and `app`: an app's setting or rule; `limit`: you reached a limit; `capacity`: the site is full right now; `invalid`: a value is wrong; `rate`: too many requests; `conflict`: someone else changed it or the name is taken; `sign_in`: the session ended; `ended` (a channel subscription ended), `unavailable`: the server can't do it right now; `perm`: you lack a permission, a rank or a membership here; `locked`: a moderator or staff locked it; `confirm`: confirm first; `forced`: this site requires it; `keys`: this site has no encryption key ready), `control` names the setting or limit (for `confirm`, what to confirm), `retry_after` is the wait in seconds (also sent as the `Retry-After` header), `field` names the wrong value, `until` is when a lock ends (unix seconds) and `channel` the channel a `confirm` opens. Status codes and `error` texts are the same with and without it. An error without `reason` is a denial about something you cannot open (a 404, a password-protected server's 401, `Unauthorized`, wrong sign-in details), the OpenID back-channel logout answer, whose shape its specification fixes, or an answer of an older server. When the database does not answer in time, an endpoint answers `503 {\"error\": \"Server busy, try again in a moment\", \"reason\": {\"kind\": \"unavailable\", \"retry_after\": 1}}` with `Retry-After: 1`: retry the request. Any other server error is `500 {\"error\": \"Something went wrong\", \"reason\": {\"kind\": \"unavailable\"}}`. Malformed JSON bodies are rejected by the framework with a plain-text 400, 415 or 422.\n\n**Private servers stay hidden.** A password-protected server is indistinguishable from one that does not exist to anyone without access (membership, a valid guest grant, or the password where an endpoint takes one). Every endpoint that takes a server name answers both with the same `404 {\"error\": \"Server not found or wrong password\"}`; endpoints that take a password (`join`, `guest_access`, invites) answer a missing password with the same `401 {\"error\": \"Password required\"}` and a wrong one with that 404, and always hash the password, also for names that do not exist. Endpoints that take a channel or message id answer `404 {\"error\": \"Not found\"}` for ids that do not exist, that you cannot see (hidden channels, messages before your join without read history) or that belong to a server you cannot access. Bans are only reported (403) once access was proven. Servers people join with an invite (`join_mode` `invite`) and closed servers are hidden the same way, under a random key. While the instance's `server_joining` (`GET /api/v1/settings`) is `invites` or `nobody`, a server without a password is hidden in the same way from everyone who is not a member, signed in or not, and under `nobody` a missing password gets the 404 too. `GET /api/v1/servers/{name}/available` is the one deliberate existence check, because creating a server reveals the same.\n\n**Realtime.** `GET /api/v1/ws` upgrades to a WebSocket. Clients send JSON frames tagged by `type` (`auth` first, with the token or without one for a guest, then `viewing`, `subscribe`, voice, call and `rtc_signal` frames) and receive JSON events tagged by `type` in snake_case (`message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`, `read_updated`, `ping`, `ping_count`, `voice_state`, `call_state` and more; see `WsEvent` in `apps/server/src/ws/event.rs`). `ping` (`{username, ping: Ping}`) reaches only the pinged user's connections when someone mentions them; `ping_count` (`{username, scope, pings, pings_until, mention_until, thread_pings}`, same fields as a `GET /api/v1/unreads` item) gives a scope's unseen pings after some were removed. `@everyone`, `@here` and role mentions send no per-user event: the `message` event carries `group_mentions`, each client decides whether the message addresses it (member, online, holds the role). `group_pings_seen` (`{username, scope, message_ids}`) tells the user's connections that `POST /api/v1/inbox/read` or `POST /api/v1/inbox/read_all` marked those group mentions seen. A signed-in user is online while any of their connections is open, whatever server or page it shows (unless they appear offline), and goes offline about 10 seconds after the last one closes. Switching to appear offline hides them at once; coming back online is allowed a few times in a row, then about once per 10 seconds, and the last setting wins. An account keeps at most `WS_CONNECTIONS_PER_USER` connections (default 20; opening another closes the oldest with close code 4008), and opening them faster than `WS_CONNECT_BURST` / `WS_CONNECTS_PER_MINUTE` (counted per instance and across the cluster) closes the new one with code 4029. One client address keeps at most `WS_SOCKETS_PER_IP` connections per instance (default 200; past it the upgrade answers 429) and `WS_GUEST_SOCKETS_PER_IP` of them as guests (default 50; past it the guest connection closes with code 4029); an IPv6 /64 counts as one address. All guest connections of one instance together are capped at `WS_GUEST_SOCKETS_MAX` (default 2000, 0 turns guest connections off; past it the guest connection closes with code 4029). All connections of one copy together are capped at `WS_SOCKETS_MAX` (default no cap; past it the upgrade answers 503 with reason `capacity`, and `/api/v1/ready` answers 503 with `sockets: false`). A connection that sends no `auth` frame within 10 seconds closes with code 4001. `subscribe` frames are paced per connection by the number of servers they newly check (at most 100 servers per frame, 50 for guests); one past the pace waits and a later one replaces it. `voice_join` and `voice_leave` are paced per account (a few per second; the latest waits and wins), `call_start` and `call_accept` too (each on its own), and `rtc_signal` payloads are at most 20 KiB with a per-account byte budget (enough to negotiate with a full voice room twice at once); past these the server answers an `error` frame (`{message}`, plus the `reason` object of REST errors when the error has one). These paces count per server process. `voice_join` may carry `muted` and `deafened`, what the joiner says about its own mic and sound, and `voice_audio` (`{muted, deafened}`) changes them for the voice seat that connection holds (ignored without one); accounts, guests and voice frames may send it, paced per account on its own (a few per second; the latest waits and wins). Listeners of the channel get each change as `voice_audio` (`{server, channel_id, username, muted, deafened}`); the `voice_state` of the snapshot a connection gets on opening or subscribing lists the room's users not at the default in `audio`. `presence_changed` (`{server, username, online, online_count}`) reaches the connections viewing that server when a member's first connection opens or last one closes, and when members join, leave, are kicked or banned, and `GET /api/v1/unreads` lists the unread ones as `group_pings`. `layout_changed` (`{server, layout}`, a `ChannelLayout`) carries the new channel order, with only the channels each connection can see and only the categories holding one of them (all categories for people who manage channels); a connection that doesn't manage channels gets it only when the part it sees changed. A connection without read history of a channel gets no events about a thread whose root was sent before it joined: no replies, edits, reactions, deletions, link previews or typing there. In a server that keeps its members to itself, connections from outside get no `message_deleted` or `messages_deleted` ids of `join` and `leave` messages. Every `position` a client gets (channels and categories, in REST answers and events) counts only what that client can see, so it runs 0, 1, 2 and so on without gaps. `read_updated` (`{username, scope, last_read, pings_until}`) tells the reader's other connections that `POST /api/v1/read` (or, once per scope, `POST /api/v1/read/batch`) stored a position or marked pings seen; clients clear only pings with an id up to `pings_until` (0: none), so newer pings keep their badge. The REST operations below name the events they emit.",
+    "description": "RChat is a self-hosted chat server: servers with text and voice channels, roles and per-channel permissions, threads, direct messages with calls, media uploads, link previews and search. This document covers version 1 of the REST API plus the `/.well-known` discovery documents.\n\n**Versions.** `/api/v1/...` is version 1. `/api/...` without a version uses the latest version.\n\n**Authentication.** Register or log in to get a session token and send it as `Authorization: Bearer <token>`. Endpoints marked with an optional security requirement also work without a token for guests, when the instance has guest access turned on (`guests_enabled` in `GET /api/v1/settings`); otherwise they answer 401. On endpoints that need a token, `401 Unauthorized` means the token is missing or unknown. When the token cannot be checked (the database is unavailable), any endpoint that reads it answers `503 {\"error\": \"Cannot check your session right now. Try again soon\"}`: keep the token and retry. Servers may opt in to guest text and voice when enabled by the site. Password-protected servers additionally need a guest grant from `POST /api/v1/servers/{name}/guest_access`, sent in the `X-Guest-Grant` header (comma-separated, up to 100 grants).\n\n**Audit reasons.** A request that changes something may say why in an `X-Audit-Reason` header (percent-encoded UTF-8, at most 300 characters). Every server audit log entry the request writes keeps it as `reason` in its details.\n\n**Names.** Server names and usernames are case-insensitive: they are matched by their lowercase form, and responses carry the lowercase `name`/`username` alongside `display_name`: a server's name in its original case, or the name a user shows, which starts as the username as registered and can change. Only usernames are used for mentions and sign-in.\n\n**Timestamps** are Unix time in seconds unless a field says otherwise.\n\n**Pagination.** List endpoints return a JSON array. When more items follow, the `X-Next-Cursor` response header holds an opaque cursor; pass it back as the `cursor` query parameter for the next page. The header is absent on the last page. Each endpoint lists its page size and limits.\n\n**Rate limits.** Every `/api` route except `/api/v1/health` and `/api/v1/ready` shares a general per-client-IP bucket (`RATE_LIMIT_PER_SECOND`, default 10 per second, burst `RATE_LIMIT_BURST`, default 60). The `/.well-known` routes have their own general bucket of the same size, separate from the `/api` one. Register, login, OIDC start, callback and exchange, word hints, recovery challenges, recovery sign-in, password change, backup phrase changes, guest access, server name checks, config links, P2P identity bindings, P2P backup uploads and deletes, sending and exporting reports, and media upload also share a strict per-IP bucket (`RATE_LIMIT_STRICT_PER_SECOND`, default 2 per second, burst `RATE_LIMIT_STRICT_BURST`, default 30). Invite previews, joining a server and the webhook execution routes each have their own per-IP bucket (`RATE_LIMIT_INVITE_PER_SECOND` and `RATE_LIMIT_INVITE_BURST`, by default the strict bucket's size); with `REDIS_URL` set, the invite preview and join buckets count across copies. Exceeding a bucket answers `429 {\"error\": \"Too Many Requests! Wait for ns\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After: n` (whole seconds, rounded up). Messages each account sends (channel, thread and DM messages, forwards and polls, and switches of encrypted storage, which post a system message), and guest text per client address, count in a bucket of `MESSAGE_RATE_BURST` (default 100) that refills `MESSAGE_RATE_PER_MINUTE` a minute (default 2400), across copies when `REDIS_URL` is set; past it the answer is `429 {\"error\": \"Sending too fast, try again in a moment\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`. Requests a person makes a few times a day at most (sign-ups, new display names, password changes, backup phrase changes, recovery, server name checks, new, renamed and deleted servers, server passwords, webhooks and their secrets and tests, config links, P2P backups and P2P bindings) are rare requests: each kind counts per account, or per client address for sign-ups and recovery, at most `RARE_REQUESTS_PER_HOUR` (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default. Password and backup phrase changes count only once the current password or phrase is confirmed. Past them the answer is `429 {\"error\": \"You've done this too often. Try again later.\", \"reason\": {\"kind\": \"rate\", \"retry_after\": n}}` with `Retry-After`.\n\n**Errors.** Errors raised by the API come as JSON `{\"error\": \"...\"}` (`ApiErrorBody`). Many also carry `reason`, an object for programs: `kind` says what happened (`off_site`: turned off for this site; `off_account`: turned off for your account; `off_server`: turned off in this server; `off_channel`: turned off in this channel; `off_app` and `app`: an app's setting or rule; `limit`: you reached a limit; `capacity`: the site is full right now; `invalid`: a value is wrong; `rate`: too many requests; `conflict`: someone else changed it or the name is taken; `sign_in`: the session ended; `ended` (a channel subscription ended), `unavailable`: the server can't do it right now; `perm`: you lack a permission, a rank or a membership here; `locked`: a moderator or staff locked it; `confirm`: confirm first; `forced`: this site requires it; `keys`: this site has no encryption key ready), `control` names the setting or limit (for `confirm`, what to confirm), `retry_after` is the wait in seconds (also sent as the `Retry-After` header), `field` names the wrong value, `until` is when a lock ends (unix seconds), `channel` the channel a `confirm` opens and `problems` lists each wrong value of a config (`path`, `reason`). Status codes and `error` texts are the same with and without it. An error without `reason` is a denial about something you cannot open (a 404, a password-protected server's 401, `Unauthorized`, wrong sign-in details), the OpenID back-channel logout answer, whose shape its specification fixes, or an answer of an older server. When the database does not answer in time, an endpoint answers `503 {\"error\": \"Server busy, try again in a moment\", \"reason\": {\"kind\": \"unavailable\", \"retry_after\": 1}}` with `Retry-After: 1`: retry the request. Any other server error is `500 {\"error\": \"Something went wrong\", \"reason\": {\"kind\": \"unavailable\"}}`. Malformed JSON bodies are rejected by the framework with a plain-text 400, 415 or 422.\n\n**Private servers stay hidden.** A password-protected server is indistinguishable from one that does not exist to anyone without access (membership, a valid guest grant, or the password where an endpoint takes one). Every endpoint that takes a server name answers both with the same `404 {\"error\": \"Server not found or wrong password\"}`; endpoints that take a password (`join`, `guest_access`, invites) answer a missing password with the same `401 {\"error\": \"Password required\"}` and a wrong one with that 404, and always hash the password, also for names that do not exist. Endpoints that take a channel or message id answer `404 {\"error\": \"Not found\"}` for ids that do not exist, that you cannot see (hidden channels, messages before your join without read history) or that belong to a server you cannot access. Bans are only reported (403) once access was proven. Servers people join with an invite (`join_mode` `invite`) and closed servers are hidden the same way, under a random key. While the instance's `server_joining` (`GET /api/v1/settings`) is `invites` or `nobody`, a server without a password is hidden in the same way from everyone who is not a member, signed in or not, and under `nobody` a missing password gets the 404 too. `GET /api/v1/servers/{name}/available` is the one deliberate existence check, because creating a server reveals the same.\n\n**Realtime.** `GET /api/v1/ws` upgrades to a WebSocket. Clients send JSON frames tagged by `type` (`auth` first, with the token or without one for a guest, then `viewing`, `subscribe`, voice, call and `rtc_signal` frames) and receive JSON events tagged by `type` in snake_case (`message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`, `read_updated`, `ping`, `ping_count`, `voice_state`, `call_state` and more; see `WsEvent` in `apps/server/src/ws/event.rs`). `ping` (`{username, ping: Ping}`) reaches only the pinged user's connections when someone mentions them; `ping_count` (`{username, scope, pings, pings_until, mention_until, thread_pings}`, same fields as a `GET /api/v1/unreads` item) gives a scope's unseen pings after some were removed. `@everyone`, `@here` and role mentions send no per-user event: the `message` event carries `group_mentions`, each client decides whether the message addresses it (member, online, holds the role). `group_pings_seen` (`{username, scope, message_ids}`) tells the user's connections that `POST /api/v1/inbox/read` or `POST /api/v1/inbox/read_all` marked those group mentions seen. A signed-in user is online while any of their connections is open, whatever server or page it shows (unless they appear offline), and goes offline about 10 seconds after the last one closes. Switching to appear offline hides them at once; coming back online is allowed a few times in a row, then about once per 10 seconds, and the last setting wins. An account keeps at most `WS_CONNECTIONS_PER_USER` connections (default 20; opening another closes the oldest with close code 4008), and opening them faster than `WS_CONNECT_BURST` / `WS_CONNECTS_PER_MINUTE` (counted per instance and across the cluster) closes the new one with code 4029. One client address keeps at most `WS_SOCKETS_PER_IP` connections per instance (default 200; past it the upgrade answers 429) and `WS_GUEST_SOCKETS_PER_IP` of them as guests (default 50; past it the guest connection closes with code 4029); an IPv6 /64 counts as one address. All guest connections of one instance together are capped at `WS_GUEST_SOCKETS_MAX` (default 2000, 0 turns guest connections off; past it the guest connection closes with code 4029). All connections of one copy together are capped at `WS_SOCKETS_MAX` (default no cap; past it the upgrade answers 503 with reason `capacity`, and `/api/v1/ready` answers 503 with `sockets: false`). A connection that sends no `auth` frame within 10 seconds closes with code 4001. `subscribe` frames are paced per connection by the number of servers they newly check (at most 100 servers per frame, 50 for guests); one past the pace waits and a later one replaces it. `voice_join` and `voice_leave` are paced per account (a few per second; the latest waits and wins), `call_start` and `call_accept` too (each on its own), and `rtc_signal` payloads are at most 20 KiB with a per-account byte budget (enough to negotiate with a full voice room twice at once); past these the server answers an `error` frame (`{message}`, plus the `reason` object of REST errors when the error has one). These paces count per server process. `voice_join` may carry `muted` and `deafened`, what the joiner says about its own mic and sound, and `voice_audio` (`{muted, deafened}`) changes them for the voice seat that connection holds (ignored without one); accounts, guests and voice frames may send it, paced per account on its own (a few per second; the latest waits and wins). Listeners of the channel get each change as `voice_audio` (`{server, channel_id, username, muted, deafened}`); the `voice_state` of the snapshot a connection gets on opening or subscribing lists the room's users not at the default in `audio`. `presence_changed` (`{server, username, online, online_count}`) reaches the connections viewing that server when a member's first connection opens or last one closes, and when members join, leave, are kicked or banned, and `GET /api/v1/unreads` lists the unread ones as `group_pings`. `layout_changed` (`{server, layout}`, a `ChannelLayout`) carries the new channel order, with only the channels each connection can see and only the categories holding one of them (all categories for people who manage channels); a connection that doesn't manage channels gets it only when the part it sees changed. A connection without read history of a channel gets no events about a thread whose root was sent before it joined: no replies, edits, reactions, deletions, link previews or typing there. In a server that keeps its members to itself, connections from outside get no `message_deleted` or `messages_deleted` ids of `join` and `leave` messages. Every `position` a client gets (channels and categories, in REST answers and events) counts only what that client can see, so it runs 0, 1, 2 and so on without gaps. `read_updated` (`{username, scope, last_read, pings_until}`) tells the reader's other connections that `POST /api/v1/read` (or, once per scope, `POST /api/v1/read/batch`) stored a position or marked pings seen; clients clear only pings with an id up to `pings_until` (0: none), so newer pings keep their badge. The REST operations below name the events they emit.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -28958,6 +28958,244 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/onboarding": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Read a server's onboarding",
+        "description": "Returns the steps people take to join the server and the welcome they see: the rules,\nquestions, application prompts, welcome, requirements and the channels it names, with\n`version` and `rules_version`. Anyone who can see the server may read it, including guests\nwhen guest access is on and people holding the server's password or an invite through\n`X-Invite-Password`. Callers with Manage automations also get `owner`, `status`,\n`status_detail` and the roles marked in `may_give`. General rate-limit bucket.",
+        "operationId": "get_onboarding",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Invite-Password",
+            "in": "header",
+            "description": "Percent-encoded server password or invite code",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-Guest-Grant",
+            "in": "header",
+            "description": "Guest grants, comma-separated",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The server's onboarding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOnboarding"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Guest access is disabled (no or unknown token)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You are banned from this server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Save a server's onboarding",
+        "description": "Replaces the whole config. Every channel it names must be a text channel of the server you\ncan view, every role one of its roles other than @everyone that you could assign, and a\nrole a choice gives may carry no permission beyond Mention everyone unless it is marked in\n`may_give`, which needs Manage admins. Text goes through the instance's profanity filter.\nProblems come back together in `reason.problems`. You become the config's owner,\n`version` goes up by one and `rules_version` goes up when the rules change. Requires Manage\nautomations and Manage channels. Audited; emits `onboarding_changed`. Strict rate-limit\nbucket.",
+        "operationId": "put_onboarding",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The saved onboarding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerOnboarding"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problems with the config, listed in `reason.problems`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, Manage channels or Manage admins, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/outgoing_webhooks": {
       "get": {
         "tags": [
@@ -46316,6 +46554,434 @@
           }
         }
       },
+      "OnboardingChoice": {
+        "type": "object",
+        "description": "One answer to a question, with the roles it gives and the channels it shows.",
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceId"
+            },
+            "description": "Up to 10 text channels it shows.",
+            "default": []
+          },
+          "description": {
+            "type": "string",
+            "description": "Up to 100 characters.",
+            "default": ""
+          },
+          "emoji": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An emoji shown with it.",
+            "default": null
+          },
+          "id": {
+            "type": "string",
+            "description": "1 to 16 of a-z, 0-9 and _, unique in the question.",
+            "default": ""
+          },
+          "label": {
+            "type": "string",
+            "description": "1 to 50 characters.",
+            "default": ""
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceId"
+            },
+            "description": "Up to 5 roles it gives.",
+            "default": []
+          }
+        }
+      },
+      "OnboardingConfig": {
+        "type": "object",
+        "description": "A server's onboarding: what people do to join it and the welcome they see.",
+        "properties": {
+          "application": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingPrompt"
+            },
+            "description": "Up to 5 application prompts, only with `requirements.approval`.",
+            "default": []
+          },
+          "default_channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceId"
+            },
+            "description": "Up to 50 text channels members see at first; empty shows every channel they can view.",
+            "default": []
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether onboarding is on.",
+            "default": false
+          },
+          "land_channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceId",
+                "description": "The channel opened once a member is let in."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "may_give": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceId"
+            },
+            "description": "Roles a choice may give although they carry permissions beyond Mention everyone.",
+            "default": []
+          },
+          "pending_view": {
+            "$ref": "#/components/schemas/OnboardingPendingView",
+            "description": "How members who are not let in yet see the server.",
+            "default": "read_only"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingQuestion"
+            },
+            "description": "Up to 15 questions.",
+            "default": []
+          },
+          "requirements": {
+            "$ref": "#/components/schemas/OnboardingRequirements",
+            "description": "What a member must meet before they are let in.",
+            "default": {
+              "account_age_minutes": 0,
+              "approval": false,
+              "backup_phrase": false,
+              "member_minutes": 0,
+              "pow_work": 0,
+              "sso": false
+            }
+          },
+          "rules": {
+            "$ref": "#/components/schemas/OnboardingRules",
+            "description": "The rules members agree to.",
+            "default": {
+              "intro": "",
+              "items": [],
+              "version": 0
+            }
+          },
+          "waiting_room": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaceId"
+            },
+            "description": "The 1 to 5 text channels pending members see when `pending_view` is `waiting_room`.",
+            "default": []
+          },
+          "waiting_talk": {
+            "type": "boolean",
+            "description": "Whether pending members may send in the waiting room.",
+            "default": false
+          },
+          "welcome": {
+            "$ref": "#/components/schemas/OnboardingWelcome",
+            "description": "What members see once they are let in.",
+            "default": {
+              "description": "",
+              "message": "",
+              "recommended": [],
+              "todos": []
+            }
+          }
+        }
+      },
+      "OnboardingPendingView": {
+        "type": "string",
+        "description": "How members who are not let in yet see the server: everything read-only, or only the\nwaiting room.",
+        "enum": [
+          "read_only",
+          "waiting_room"
+        ]
+      },
+      "OnboardingPick": {
+        "type": "string",
+        "description": "Whether a question takes one choice or several.",
+        "enum": [
+          "single",
+          "multiple"
+        ]
+      },
+      "OnboardingPrompt": {
+        "type": "object",
+        "description": "A question of the application, answered in text.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "1 to 16 of a-z, 0-9 and _, unique in the list.",
+            "default": ""
+          },
+          "max": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The longest answer, 1 to 1000 characters.",
+            "default": 0,
+            "minimum": 0
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether it must be answered.",
+            "default": false
+          },
+          "text": {
+            "type": "string",
+            "description": "1 to 200 characters.",
+            "default": ""
+          }
+        }
+      },
+      "OnboardingQuestion": {
+        "type": "object",
+        "description": "A question members answer by picking choices.",
+        "properties": {
+          "help": {
+            "type": "string",
+            "description": "Up to 200 characters.",
+            "default": ""
+          },
+          "id": {
+            "type": "string",
+            "description": "1 to 16 of a-z, 0-9 and _, unique in the list.",
+            "default": ""
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OnboardingPick",
+            "description": "One choice or several.",
+            "default": "single"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingChoice"
+            },
+            "description": "1 to 25 choices.",
+            "default": []
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether it must be answered.",
+            "default": false
+          },
+          "title": {
+            "type": "string",
+            "description": "1 to 100 characters.",
+            "default": ""
+          },
+          "when": {
+            "$ref": "#/components/schemas/OnboardingWhen",
+            "description": "Before joining or after.",
+            "default": "before"
+          }
+        }
+      },
+      "OnboardingRecommended": {
+        "type": "object",
+        "description": "A channel the welcome recommends.",
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/PlaceId",
+            "description": "A text channel.",
+            "default": 0
+          },
+          "emoji": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An emoji shown with it.",
+            "default": null
+          },
+          "text": {
+            "type": "string",
+            "description": "Up to 100 characters.",
+            "default": ""
+          }
+        }
+      },
+      "OnboardingRequirements": {
+        "type": "object",
+        "description": "What a member must meet before they are let in. 0 and false are off.",
+        "properties": {
+          "account_age_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How old the account must be, up to 525600 minutes.",
+            "default": 0,
+            "minimum": 0
+          },
+          "approval": {
+            "type": "boolean",
+            "description": "Whether a moderator lets each member in.",
+            "default": false
+          },
+          "backup_phrase": {
+            "type": "boolean",
+            "description": "Whether the account needs a backup phrase.",
+            "default": false
+          },
+          "member_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long the member must have been in the server, up to 10080 minutes.",
+            "default": 0,
+            "minimum": 0
+          },
+          "pow_work": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Proof of work to do.",
+            "default": 0,
+            "minimum": 0
+          },
+          "sso": {
+            "type": "boolean",
+            "description": "Whether the account must sign in with single sign-on.",
+            "default": false
+          }
+        }
+      },
+      "OnboardingRule": {
+        "type": "object",
+        "description": "One rule.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "1 to 16 of a-z, 0-9 and _, unique in the list.",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "description": "1 to 300 characters.",
+            "default": ""
+          }
+        }
+      },
+      "OnboardingRules": {
+        "type": "object",
+        "description": "The server's rules, which members agree to.",
+        "properties": {
+          "intro": {
+            "type": "string",
+            "description": "Up to 1000 characters shown above the rules.",
+            "default": ""
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingRule"
+            },
+            "description": "Up to 20 rules.",
+            "default": []
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Goes up when the list of rules changes; set by the server.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
+      "OnboardingTodo": {
+        "type": "object",
+        "description": "A to-do of the welcome.",
+        "properties": {
+          "channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceId",
+                "description": "The channel it names; needed to read or post in one."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "id": {
+            "type": "string",
+            "description": "1 to 16 of a-z, 0-9 and _, unique in the list.",
+            "default": ""
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OnboardingTodoKind",
+            "description": "What it asks for.",
+            "default": "custom"
+          },
+          "text": {
+            "type": "string",
+            "description": "Up to 100 characters.",
+            "default": ""
+          }
+        }
+      },
+      "OnboardingTodoKind": {
+        "type": "string",
+        "description": "What a to-do asks for.",
+        "enum": [
+          "read_channel",
+          "post_in",
+          "pick_roles",
+          "custom"
+        ]
+      },
+      "OnboardingWelcome": {
+        "type": "object",
+        "description": "What members see once they are let in.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Up to 300 characters.",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "description": "Up to 2000 characters of markdown.",
+            "default": ""
+          },
+          "recommended": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingRecommended"
+            },
+            "description": "Up to 5 recommended channels.",
+            "default": []
+          },
+          "todos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingTodo"
+            },
+            "description": "Up to 5 to-dos.",
+            "default": []
+          }
+        }
+      },
+      "OnboardingWhen": {
+        "type": "string",
+        "description": "Whether a question is asked before joining or after.",
+        "enum": [
+          "before",
+          "after"
+        ]
+      },
       "Open": {
         "type": "object",
         "description": "A count of open reports.",
@@ -47352,6 +48018,18 @@
           }
         }
       },
+      "PlaceId": {
+        "oneOf": [
+          {
+            "type": "integer",
+            "format": "int64"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "description": "The id of a channel, a category, a role, a message or a webhook: a number on a hosted server,\ntext in a P2P one."
+      },
       "PlaceLocation": {
         "type": "object",
         "description": "Names always come from the resolved destination.",
@@ -47830,6 +48508,24 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "One value that is wrong in a config: where, as a dotted path into it, and why.",
+        "required": [
+          "path",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The dotted path of the value, such as `questions.0.title`."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, such as `too_long`, `unknown_channel` or `gives_permissions`."
           }
         }
       },
@@ -48791,6 +49487,16 @@
           "kind": {
             "$ref": "#/components/schemas/ReasonKind",
             "description": "The kind of error."
+          },
+          "problems": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "description": "For an `invalid` config, each value that is wrong in it."
           },
           "retry_after": {
             "type": [
@@ -51666,6 +52372,57 @@
             "type": "string",
             "description": "Lowercase server name, used in URLs.",
             "example": "club"
+          }
+        }
+      },
+      "ServerOnboarding": {
+        "type": "object",
+        "description": "A server's onboarding: the steps people take to join it and the welcome they see.",
+        "required": [
+          "enabled",
+          "version",
+          "rules_version",
+          "config"
+        ],
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/OnboardingConfig",
+            "description": "The rules, questions, application, welcome, requirements and channels. `may_give` is\nempty unless the caller holds Manage automations."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether onboarding is on."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who saved it last; for callers with Manage automations, and empty for staff."
+          },
+          "rules_version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goes up when the list of rules changes."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ok`, or `paused` while its owner lacks a right it needs; for callers with Manage\nautomations."
+          },
+          "status_detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is paused; for callers with Manage automations."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goes up by one on every save."
           }
         }
       },
@@ -56210,6 +56967,30 @@
                 "enum": [
                   "upload_expiry_changed"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A server's onboarding was saved: read it again when its `version` is newer.",
+            "required": [
+              "server",
+              "version",
+              "type"
+            ],
+            "properties": {
+              "server": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "onboarding_changed"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           },

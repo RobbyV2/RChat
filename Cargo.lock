@@ -6258,6 +6258,7 @@ dependencies = [
  "unicode-normalization",
  "unicode-security",
  "url",
+ "utoipa",
 ]
 
 [[package]]
@@ -6809,6 +6810,7 @@ dependencies = [
  "percent-encoding",
  "rand 0.10.3",
  "rand_chacha 0.10.0",
+ "rchat-automation",
  "rchat-avatar",
  "rchat-content",
  "rchat-notify",

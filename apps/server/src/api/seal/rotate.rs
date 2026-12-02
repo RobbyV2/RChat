@@ -464,6 +464,7 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("webhook_deliveries", "payload_sealed"),
             ("users", "bio_sealed"),
             ("member_profiles", "bio_sealed"),
+            ("member_onboarding", "sealed"),
             ("p2p_backups", "data_sealed"),
             ("p2p_hook_posts", "body_sealed"),
         ],

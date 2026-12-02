@@ -72,6 +72,7 @@ export const IGNORED = [
   'staff_view_opened',
   'seal_job_progress',
   'members_purged',
+  'onboarding_changed',
   'p2p_hook_queued',
   'reports_changed',
   'tokens_revoked',

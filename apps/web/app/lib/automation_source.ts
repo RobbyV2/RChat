@@ -1,0 +1,154 @@
+// Where a server's onboarding is kept: on the instance for a hosted server, in signed `onb` docs
+// for a P2P one. Screens read and save it through `OnboardingSource` and never ask which.
+import { refusalOf } from './api_errors'
+import { decode, type OnboardingConfig, type ServerOnboarding } from './api/gen'
+import {
+  assembleOnboarding,
+  ONB_PARTS,
+  type Problem,
+  ready,
+  rulesChanged,
+  splitOnboarding,
+  validateOnboardingP2p,
+} from './automation'
+import { canView, everyoneSees, rulesOf } from './p2p/acl/rules'
+import type { Summary } from './p2p/acl/summary'
+import { type Docs, docFits, onboardingOf } from './p2p/automation_docs'
+import { canonical } from './p2p/canonical'
+import { LOCAL } from './p2p/limits'
+import { chanFactsOf, channelsOf, managesAutomationsIn, permsOf } from './p2p/state'
+
+export type { OnboardingConfig }
+
+export interface OnboardingState {
+  enabled: boolean
+  // Goes up on every save of a hosted config; null on a P2P server, whose parts change one by one.
+  version: number | null
+  rulesVersion: number
+  config: OnboardingConfig
+  // Who saved what applies: the hosted owner (shown to managers only), or the P2P identities
+  // whose parts apply.
+  savedBy: string[]
+}
+
+export type Saved = { ok: OnboardingState } | { problems: Problem[] }
+
+export interface OnboardingSource {
+  load(): Promise<OnboardingState>
+  save(config: OnboardingConfig): Promise<Saved>
+}
+
+export const NOT_MANAGER = "You can't manage automations in this server"
+export const NO_DOC_CHANNEL = 'This server needs a text channel everyone can view'
+
+export interface HostedOnboardingApi {
+  serverOnboarding(name: string): Promise<ServerOnboarding>
+  saveServerOnboarding(name: string, config: OnboardingConfig): Promise<ServerOnboarding>
+}
+
+const hostedState = (o: ServerOnboarding): OnboardingState => ({
+  enabled: o.enabled,
+  version: o.version,
+  rulesVersion: o.rules_version,
+  config: o.config,
+  savedBy: o.owner ? [o.owner] : [],
+})
+
+export const hostedOnboarding = (api: HostedOnboardingApi, server: string): OnboardingSource => ({
+  load: async () => hostedState(await api.serverOnboarding(server)),
+  save: async config => {
+    try {
+      return { ok: hostedState(await api.saveServerOnboarding(server, config)) }
+    } catch (e) {
+      const { problems } = refusalOf(e)
+      if (problems.length) return { problems: [...problems] }
+      throw e
+    }
+  },
+})
+
+// What the P2P adapter needs of a device's P2P servers.
+export interface P2pDocHost {
+  readonly me: string
+  sumOf(room: string): Summary
+  docsOf(room: string): Promise<Docs>
+  postDoc(room: string, kind: 'onb', ch: string, content: Record<string, unknown>): Promise<string>
+}
+
+const textChannels = (s: Summary) =>
+  channelsOf(s, LOCAL.display)
+    .filter(c => c.kind === 'text')
+    .map(c => c.id)
+
+// Where docs go: the first text channel everyone in the server sees.
+const docChannel = (s: Summary) => {
+  const facts = chanFactsOf(s)
+  return textChannels(s).find(ch => everyoneSees(facts, ch)) ?? null
+}
+
+const placeOf = (s: Summary, me: string) => {
+  const facts = chanFactsOf(s)
+  const text = textChannels(s)
+  return {
+    rules: rulesOf(s.rules),
+    textChannels: text,
+    roles: Object.fromEntries(Object.entries(s.roles).map(([id, r]) => [id, r.bits])),
+    ownerBits: permsOf(s, me),
+    views: text.filter(ch => canView(facts, me, ch)),
+  }
+}
+
+const configOf = (x: unknown): OnboardingConfig => {
+  const read = decode.OnboardingConfig.parse(x)
+  return read.ok ? read.value : {}
+}
+
+const p2pState = (docs: Docs): OnboardingState => {
+  const parts = onboardingOf(docs)
+  const config = configOf(
+    assembleOnboarding(
+      Object.fromEntries(ONB_PARTS.flatMap(p => (parts[p] ? [[p, parts[p]]] : [])))
+    )
+  )
+  return {
+    enabled: config.enabled === true,
+    version: null,
+    rulesVersion: config.rules?.version ?? 0,
+    config,
+    savedBy: parts.savedBy,
+  }
+}
+
+export const p2pOnboarding = (host: P2pDocHost, room: string): OnboardingSource => {
+  const load = async () => {
+    await ready()
+    return p2pState(await host.docsOf(room))
+  }
+  return {
+    load,
+    save: async config => {
+      const before = await load()
+      const s = host.sumOf(room)
+      if (!managesAutomationsIn(s, host.me)) throw new Error(NOT_MANAGER)
+      const rules = config.rules ?? {}
+      const version = rulesChanged(before.config.rules ?? {}, rules)
+        ? before.rulesVersion + 1
+        : before.rulesVersion
+      const next = { ...config, rules: { ...rules, version } }
+      const problems = validateOnboardingP2p(next, placeOf(s, host.me))
+      if (problems.length) return { problems }
+      const was = splitOnboarding(before.config)
+      const now = splitOnboarding(next)
+      if (!was || !now) return { problems: [{ path: '', reason: 'missing' }] }
+      const changed = ONB_PARTS.filter(p => canonical(was[p]) !== canonical(now[p]))
+      const docs = changed.map(part => ({ part, v: 1, body: now[part] }))
+      const big = docs.filter(d => !docFits(d)).map(d => ({ path: d.part, reason: 'too_big' }))
+      if (big.length) return { problems: big }
+      if (!docs.length) return { ok: before }
+      const ch = docChannel(s)
+      if (!ch) throw new Error(NO_DOC_CHANNEL)
+      for (const doc of docs) await host.postDoc(room, 'onb', ch, doc)
+      return { ok: await load() }
+    },
+  }
+}

@@ -62,6 +62,7 @@ pub struct Swept {
     pub p2p_backups: u64,
     pub p2p_listings: u64,
     pub p2p_hook_posts: u64,
+    pub member_onboarding: u64,
     pub member_counts: u64,
     pub avatar_images: u64,
 }
@@ -87,6 +88,10 @@ pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> s
 }
 
 pub const SERVER_PASSWORD_KEEP: i64 = 30 * 86400;
+
+/// How long the onboarding of a member who left is kept for a rejoin. A hold is kept as long as
+/// the member could come back.
+pub const ONBOARDING_LEFT_KEEP: i64 = 30 * 86400;
 
 /// How long an ended timeout row is kept before the sweep deletes it (the checks ignore it).
 pub const TIMEOUT_KEEP: i64 = 3600;
@@ -231,6 +236,12 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         p2p_backups: crate::api::p2p_backup::sweep(db, t).await?,
         p2p_listings: crate::api::p2p_listings::sweep(db, t).await?,
         p2p_hook_posts: crate::api::webhooks::p2p::sweep(db, t).await?,
+        member_onboarding: delete_batched(
+            db,
+            "DELETE FROM member_onboarding WHERE (server, username) IN (SELECT server, username FROM member_onboarding WHERE left_at < $1 AND hold_kind IS NULL LIMIT $2)",
+            t - ONBOARDING_LEFT_KEEP,
+        )
+        .await?,
         member_counts: fix_member_counts(db, COUNT_BATCH).await?,
         avatar_images: crate::api::avatars::sweep(db, t).await?,
     })

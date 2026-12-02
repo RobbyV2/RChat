@@ -4,7 +4,8 @@
 
 use rchat_automation::access::{self, Rank, Reach, Run, Standing, Tie, Tier};
 use rchat_automation::model::Automation;
-use rchat_automation::onboarding::{self, Facts, Onboarding};
+use rchat_automation::model::Id;
+use rchat_automation::onboarding::{self, Facts, Onboarding, Part, Rules};
 use rchat_automation::panel::{self, Change, Event, Mode, Press, Want};
 use rchat_automation::runner::{self, Post};
 use rchat_automation::template::{self, Vars};
@@ -318,4 +319,111 @@ pub fn automation_press(input: &str) -> String {
             (None, None) => Change::default(),
         }),
     )
+}
+
+fn part_of(name: &str) -> Option<Part> {
+    serde_json::from_value(serde_json::Value::String(name.to_string())).ok()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PartRead {
+    Ok(serde_json::Value),
+    Problems(Vec<validate::Problem>),
+}
+
+/// One part of a P2P server's onboarding doc read on its own: its body normalized, or what is
+/// wrong with it.
+#[wasm_bindgen]
+pub fn automation_onboarding_part(part: &str, body: &str) -> String {
+    let unread = || {
+        PartRead::Problems(vec![validate::Problem {
+            path: String::new(),
+            reason: validate::Reason::Missing,
+        }])
+    };
+    let (Some(part), Some(body)) = (part_of(part), read::<serde_json::Value>(body)) else {
+        return write(&unread());
+    };
+    write(&match onboarding::read_part(part, &body) {
+        Ok(c) => PartRead::Ok(onboarding::part_body(&c, part)),
+        Err(problems) => PartRead::Problems(problems),
+    })
+}
+
+/// The config of a P2P server from the bodies of its parts by name. A part that can't be read
+/// keeps the defaults.
+#[wasm_bindgen]
+pub fn automation_onboarding_assemble(parts: &str) -> String {
+    let bodies = read::<serde_json::Map<String, serde_json::Value>>(parts).unwrap_or_default();
+    let read: Vec<(Part, Onboarding)> = bodies
+        .iter()
+        .filter_map(|(name, body)| {
+            let part = part_of(name)?;
+            Some((part, onboarding::read_part(part, body).ok()?))
+        })
+        .collect();
+    write(&onboarding::assemble(read.iter().map(|(p, c)| (*p, c))))
+}
+
+/// The bodies of a config's parts by name, normalized, as a P2P server posts them. No value when
+/// the config can't be read.
+#[wasm_bindgen]
+pub fn automation_onboarding_split(config: &str) -> Option<String> {
+    let c = onboarding::normalized(&read::<Onboarding>(config)?);
+    let parts: serde_json::Map<String, serde_json::Value> = Part::ALL
+        .into_iter()
+        .map(|part| {
+            let name = serde_json::to_value(part)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default();
+            (name, onboarding::part_body(&c, part))
+        })
+        .collect();
+    Some(write(&parts))
+}
+
+/// What a P2P server's config may name, with wire bits of `rules`.
+#[derive(Deserialize)]
+struct StoredServer {
+    rules: i64,
+    text_channels: Vec<String>,
+    roles: std::collections::BTreeMap<String, u32>,
+    owner_bits: u32,
+    views: Vec<String>,
+}
+
+/// What is wrong with a config a member of a P2P server saves, as a JSON list.
+#[wasm_bindgen]
+pub fn automation_onboarding_validate_p2p(config: &str, server: &str) -> String {
+    let (Some(config), Some(server)) = (read::<Onboarding>(config), read::<StoredServer>(server))
+    else {
+        return write(&[validate::Problem {
+            path: String::new(),
+            reason: validate::Reason::Missing,
+        }]);
+    };
+    let ids = |list: Vec<String>| list.into_iter().map(Id::Str).collect();
+    let server = onboarding::Server {
+        text_channels: ids(server.text_channels),
+        roles: server
+            .roles
+            .into_iter()
+            .map(|(id, bits)| (Id::Str(id), from_wire(bits, server.rules)))
+            .collect(),
+        owner_bits: from_wire(server.owner_bits, server.rules),
+        views: ids(server.views),
+    };
+    write(&onboarding::validate_p2p(&config, &server))
+}
+
+/// Whether the normalized rule list changed between two rule parts, which bumps the rules
+/// version.
+#[wasm_bindgen]
+pub fn automation_onboarding_rules_changed(before: &str, after: &str) -> bool {
+    match (read::<Rules>(before), read::<Rules>(after)) {
+        (Some(before), Some(after)) => onboarding::rules_changed(&before, &after),
+        (_, _) => true,
+    }
 }

@@ -187,6 +187,7 @@ fn invalid(text: &str, field: &str) -> (StatusCode, String, Option<Reason>) {
             field: Some(field.to_string()),
             until: None,
             channel: None,
+            problems: None,
         }),
     )
 }
@@ -202,6 +203,7 @@ fn off_site(status: StatusCode, text: &str, control: &str) -> (StatusCode, Strin
             field: None,
             until: None,
             channel: None,
+            problems: None,
         }),
     )
 }

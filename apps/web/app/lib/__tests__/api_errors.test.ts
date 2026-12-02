@@ -27,6 +27,7 @@ describe('a refusal from an API error', () => {
       fields: [],
       retryAfter: 120,
       channel: null,
+      problems: [],
       status: 503,
     })
   })

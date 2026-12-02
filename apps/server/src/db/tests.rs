@@ -3459,6 +3459,22 @@ async fn stale_rows_are_swept() {
             "INSERT INTO recovery_challenges(nonce, username, expires_at) VALUES('waiting', 'a', $1)",
             t,
         ),
+        (
+            "INSERT INTO member_onboarding(server, username, left_at, created_at) VALUES('rchat', 'long_gone', $1, 0)",
+            t - crate::db::ONBOARDING_LEFT_KEEP - 1,
+        ),
+        (
+            "INSERT INTO member_onboarding(server, username, left_at, created_at) VALUES('rchat', 'just_left', $1, 0)",
+            t - 60,
+        ),
+        (
+            "INSERT INTO member_onboarding(server, username, left_at, hold_kind, created_at) VALUES('rchat', 'held', $1, 'moderator', 0)",
+            t - crate::db::ONBOARDING_LEFT_KEEP - 1,
+        ),
+        (
+            "INSERT INTO member_onboarding(server, username, left_at, created_at) VALUES('rchat', 'here', NULL, $1)",
+            old,
+        ),
     ] {
         sqlx::query(sql).bind(at).execute(db).await.expect(sql);
     }
@@ -3516,10 +3532,21 @@ async fn stale_rows_are_swept() {
             p2p_backups: 0,
             p2p_listings: 0,
             p2p_hook_posts: 0,
+            member_onboarding: 1,
             member_counts: 0,
             avatar_images: 0,
         }
     );
+    assert_eq!(
+        count(
+            db,
+            "SELECT COUNT(*) FROM member_onboarding WHERE username IN ('just_left', 'held', 'here')"
+        )
+        .await,
+        3,
+        "a recent leave, a hold and a member who stays are kept"
+    );
+    assert_eq!(count(db, "SELECT COUNT(*) FROM member_onboarding").await, 3);
     assert_eq!(
         count(
             db,
@@ -11088,6 +11115,81 @@ async fn presence_choices_arrive_and_old_members_keep_following_their_account() 
                         .await
                         .is_err(),
                     "only online and offline are stored"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn onboarding_is_added_to_an_old_database_and_every_member_stays_in() {
+    on_each_database("onboarding_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE member_channels",
+            "DROP TABLE member_onboarding",
+            "DROP TABLE server_onboarding",
+            "DROP INDEX idx_members_gated",
+            "ALTER TABLE members DROP COLUMN gate",
+            "ALTER TABLE servers DROP COLUMN raid_until",
+            "INSERT INTO servers(name, display_name, creator, created_at, joins_paused_until) VALUES('club', 'Club', 'alice', 7, 99)",
+            "INSERT INTO members(server, username, is_admin, perms, joined_at) VALUES('club', 'alice', 1, 0, 5), ('club', 'bob', 0, 0, 6)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::ONBOARDING_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM members WHERE server = 'club' AND gate = 0").await,
+                2 + round,
+                "{round}: every member is in"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM members WHERE server = 'club' AND gate <> 0").await,
+                round,
+                "{round}"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND raid_until IS NULL AND joins_paused_until = 99 AND created_at = 7").await,
+                1,
+                "{round}"
+            );
+            assert_eq!(index_count(&db, "idx_members_gated").await, 1, "{round}");
+            for table in ["server_onboarding", "member_onboarding", "member_channels"] {
+                assert_eq!(
+                    count(&db, &format!("SELECT COUNT(*) FROM {table}")).await,
+                    round,
+                    "{round}: {table} is there and keeps what was written"
+                );
+            }
+            if round == 0 {
+                for sql in [
+                    "INSERT INTO members(server, username, is_admin, perms, joined_at, gate) VALUES('club', 'carol', 0, 0, 8, 1), ('club', 'dave', 0, 0, 8, 0)",
+                    "INSERT INTO server_onboarding(server, updated_at) VALUES('club', 9)",
+                    "INSERT INTO member_onboarding(server, username, created_at) VALUES('club', 'carol', 9)",
+                    "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'general', 'text', 1)",
+                    "INSERT INTO member_channels(server, username, channel_id) SELECT 'club', 'carol', id FROM channels WHERE server = 'club'",
+                ] {
+                    sqlx::query(sql).execute(&db).await.expect(sql);
+                }
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM server_onboarding WHERE enabled = 0 AND pending_view = 'read_only' AND config = '{}' AND rules_version = 0 AND status = 'ok' AND version = 0").await,
+                    1,
+                    "the defaults of a new config"
+                );
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM member_onboarding WHERE answers = '{}' AND granted = '[]' AND channel_mode = 'all' AND todos = '[]' AND grandfathered = 0 AND approval_required = 0 AND sealed IS NULL").await,
+                    1,
+                    "the defaults of a member's onboarding"
                 );
             }
             close(&db).await;

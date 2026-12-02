@@ -583,6 +583,8 @@ export function sentence(entry: AuditEntry): Part[] {
     }
     case 'server.system_messages':
       return systemMessages(entry, actor)
+    case 'server.onboarding':
+      return [...actor, t(' changed the onboarding')]
     case 'server.features':
     case 'channel.features':
       return serverFeatures(entry, actor)

@@ -4,7 +4,14 @@ import type { ApiErrorBody, Reason, ReasonKind } from './api/gen'
 
 export type { ApiErrorBody as Refusal, Reason, ReasonKind } from './api/gen'
 
-const NONE = { control: null, field: null, retry_after: null, until: null, channel: null }
+const NONE = {
+  control: null,
+  field: null,
+  retry_after: null,
+  until: null,
+  channel: null,
+  problems: null,
+}
 
 // A reason of `kind` with the parts it names; the others are null, as the server sends them.
 export const reason = (kind: ReasonKind, parts: Partial<Omit<Reason, 'kind'>> = {}): Reason => ({

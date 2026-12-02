@@ -57,7 +57,8 @@ pub(crate) use sweep::delete_batched;
 #[cfg(test)]
 pub(crate) use sweep::{KEPT_USERS_SQL, sweep_stale_at};
 pub use sweep::{
-    PINGS_KEPT, PURGE_BATCH, SERVER_PASSWORD_KEEP, Swept, TIMEOUT_KEEP, purge_messages, sweep_stale,
+    ONBOARDING_LEFT_KEEP, PINGS_KEPT, PURGE_BATCH, SERVER_PASSWORD_KEEP, Swept, TIMEOUT_KEEP,
+    purge_messages, sweep_stale,
 };
 pub use touch::{
     GRANT_TOUCH_SECS, GRANT_TOUCHES_MAX, TOKEN_TOUCHES_MAX, flush_grant_touches,

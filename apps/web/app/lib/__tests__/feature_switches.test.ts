@@ -37,6 +37,7 @@ describe('feature switches', () => {
         retry_after: null,
         until: null,
         channel: null,
+        problems: null,
       },
     })
     expect(offLine(off)).toBe('Turned off in this server.')

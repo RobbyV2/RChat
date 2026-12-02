@@ -8,6 +8,7 @@ description = "The pure rules of server onboarding and automations, shared by th
 [features]
 default = ["tz"]
 tz = ["dep:jiff"]
+schema = ["dep:utoipa"]
 
 [dependencies]
 rchat-content = { path = "../content" }
@@ -21,6 +22,7 @@ unicode-security = "=0.1.2"
 rand_chacha = "0.10.0"
 url = "2.5.8"
 jiff = { version = "=0.2.38", optional = true }
+utoipa = { version = "6", optional = true }
 
 [dev-dependencies]
 jiff = { version = "=0.2.38", features = ["tzdb-bundle-always"] }

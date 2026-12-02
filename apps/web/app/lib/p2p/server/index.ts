@@ -88,6 +88,7 @@ import * as loader from './load'
 import * as storage from './storage'
 import * as receive from './receive'
 import * as serve from './serve'
+import * as docs from './docs'
 import { SWEEP_MS } from '../file_expiry'
 import * as hooks from './hooks'
 import * as emitter from './emit'
@@ -2085,6 +2086,16 @@ export class Servers {
 
   private mentionables(room: string) {
     return messages.mentionables(ctx(this), room)
+  }
+
+  // The automation and onboarding docs that apply in a room.
+  docsOf(room: string) {
+    return docs.roomDocs(ctx(this), room)
+  }
+
+  // Signs and posts an automation or onboarding doc in channel `ch`.
+  postDoc(room: string, kind: docs.DocKind, ch: string, content: Record<string, unknown>) {
+    return this.content(room, kind, { ...content, ch })
   }
 
   private content(room: string, t: string, c: Record<string, unknown>, poll?: PollReq) {

@@ -288,6 +288,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             version: _,
         }
         | WsEvent::UploadExpiryChanged { server }
+        | WsEvent::OnboardingChanged { server, version: _ }
         | WsEvent::ChannelPermsChanged {
             server,
             channel_id: _,

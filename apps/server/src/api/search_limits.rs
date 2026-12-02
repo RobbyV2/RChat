@@ -324,6 +324,7 @@ mod tests {
             field: None,
             until: None,
             channel: None,
+            problems: None,
         }
     }
 
@@ -808,6 +809,7 @@ mod tests {
                 field: None,
                 until: None,
                 channel: None,
+                problems: None,
             }
         );
         assert!(

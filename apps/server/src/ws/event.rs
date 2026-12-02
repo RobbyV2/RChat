@@ -355,6 +355,11 @@ pub enum WsEvent {
     UploadExpiryChanged {
         server: String,
     },
+    /// A server's onboarding was saved: read it again when its `version` is newer.
+    OnboardingChanged {
+        server: String,
+        version: i64,
+    },
     ChannelPermsChanged {
         server: String,
         channel_id: i64,

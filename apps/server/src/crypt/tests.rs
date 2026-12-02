@@ -1494,7 +1494,7 @@ mod reads {
 
     /// Each column that may be stored sealed: its table, the column and the column of its
     /// record.
-    const COLUMNS: [(&str, &str, &str); 31] = [
+    const COLUMNS: [(&str, &str, &str); 33] = [
         ("scheduled_messages", "content", "body"),
         ("scheduled_messages", "media_name", "body"),
         ("scheduled_messages", "media_alt", "body"),
@@ -1515,6 +1515,8 @@ mod reads {
         ("webhook_deliveries", "payload", "payload_sealed"),
         ("users", "bio", "bio_sealed"),
         ("member_profiles", "bio", "bio_sealed"),
+        ("member_onboarding", "answers", "sealed"),
+        ("member_onboarding", "application", "sealed"),
         ("p2p_backups", "data", "data_sealed"),
         ("p2p_hook_posts", "body", "body_sealed"),
         ("media", "filename", "name_sealed"),

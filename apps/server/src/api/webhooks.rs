@@ -4929,6 +4929,7 @@ mod tests {
                     field: None,
                     until: None,
                     channel: None,
+                    problems: None,
                 }),
             )
         };

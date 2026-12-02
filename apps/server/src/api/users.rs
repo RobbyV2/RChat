@@ -605,6 +605,7 @@ mod tests {
             field: Some(field.to_string()),
             until: None,
             channel: None,
+            problems: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }
@@ -898,6 +899,7 @@ mod tests {
                 field: None,
                 until: None,
                 channel: None,
+                problems: None,
             }),
         ));
         for target in ["bob", "nobody"] {
@@ -1597,6 +1599,7 @@ mod tests {
                 field: None,
                 until: None,
                 channel: None,
+                problems: None,
             }),
         );
         for (who, ask) in &callers[1..] {

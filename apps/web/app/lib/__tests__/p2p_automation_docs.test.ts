@@ -382,22 +382,25 @@ describe('onboarding parts', () => {
   })
   const all = () => true
 
-  test('each part resolves by itself and they merge into one config', () => {
+  test('each part resolves by itself, normalized, and they merge into one config', () => {
     const events = [
       part('e1', [], 'dave', 'rules', { intro: 'old', items: [] }),
-      part('e2', ['e1'], 'erin', 'rules', { intro: 'new', items: [{ id: 'r1', text: 'Be kind' }] }),
+      part('e2', ['e1'], 'erin', 'rules', {
+        intro: ' new ',
+        items: [{ id: 'r1', text: 'Be kind' }],
+        later: true,
+      }),
       part('e3', ['e1'], 'dave', 'requirements', { approval: true }),
       part('e4', ['e3'], 'dave', 'welcome', { description: 'Hello' }),
     ]
-    const docs = resolveDocs(events, all)
-    expect(onboardingOf(docs)).toEqual({
-      requirements: { approval: true },
-      rules: { intro: 'new', items: [{ id: 'r1', text: 'Be kind' }] },
-      questions: null,
-      welcome: { description: 'Hello' },
-      savedBy: ['dave', 'erin'],
-    })
+    const got = onboardingOf(resolveDocs(events, all))
+    expect(got.rules).toEqual({ version: 0, intro: 'new', items: [{ id: 'r1', text: 'Be kind' }] })
+    expect(got.requirements).toMatchObject({ approval: true, enabled: false, member_minutes: 0 })
+    expect(got.welcome).toMatchObject({ description: 'Hello', default_channels: [] })
+    expect(got.questions).toBeNull()
+    expect(got.savedBy).toEqual(['dave', 'erin'])
     expect(onboardingOf(resolveDocs(events, a => a === 'dave')).rules).toEqual({
+      version: 0,
       intro: 'old',
       items: [],
     })
@@ -410,17 +413,18 @@ describe('onboarding parts', () => {
     })
   })
 
-  test('parts over their caps are passed over: 10 rules, 10 questions of 10 choices', () => {
+  test('a part the shared rules refuse is passed over and the one before applies', () => {
     const rules = (n: number) => ({
       items: Array.from({ length: n }, (_, i) => ({ id: `r${i}`, text: 't' })),
     })
     const questions = (n: number, choices: number) => ({
       items: Array.from({ length: n }, (_, i) => ({
         id: `q${i}`,
-        options: Array.from({ length: choices }, (_, j) => ({ id: `c${j}` })),
+        title: 'Pick one',
+        options: Array.from({ length: choices }, (_, j) => ({ id: `c${j}`, label: 'A' })),
       })),
     })
-    const got = (name: 'rules' | 'questions', body: unknown) =>
+    const got = (name: 'rules' | 'questions' | 'requirements' | 'welcome', body: unknown) =>
       onboardingOf(resolveDocs([part('e1', [], 'dave', name, body)], all))[name] !== null
     expect(got('rules', rules(10))).toBe(true)
     expect(got('rules', rules(11))).toBe(false)
@@ -430,6 +434,21 @@ describe('onboarding parts', () => {
     expect(got('questions', questions(1, 11))).toBe(false)
     expect(got('questions', { items: [{ id: 'q', options: 'x' }] })).toBe(false)
     expect(got('questions', { items: ['q'] })).toBe(false)
+    expect(got('requirements', { sso: true })).toBe(false)
+    expect(got('requirements', { account_age_minutes: 60 })).toBe(false)
+    expect(got('requirements', { member_minutes: 10, approval: true })).toBe(true)
+    expect(got('welcome', { default_channels: [5] })).toBe(false)
+    expect(got('welcome', { default_channels: ['c1'], later: { x: 1 } })).toBe(true)
+    const kept = resolveDocs(
+      [
+        part('e1', [], 'dave', 'rules', rules(2)),
+        part('e2', ['e1'], 'dave', 'rules', rules(11)),
+        part('e3', ['e2'], 'dave', 'welcome', { message: 'Hi' }),
+      ],
+      all
+    )
+    expect(kept.onboarding.rules?.event).toBe('e1')
+    expect(kept.onboarding.welcome?.event).toBe('e3')
   })
 })
 

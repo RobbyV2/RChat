@@ -52,6 +52,7 @@ bits!(
     BypassSlowmode,
     BanMembers,
     CreateInvites,
+    ManageAutomations,
 );
 
 /// The decision that the viewer holds `B` in a server now, with who the audit log names for it.

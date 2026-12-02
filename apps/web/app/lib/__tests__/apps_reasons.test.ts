@@ -265,7 +265,15 @@ describe('the shape', () => {
     const kinds = [...body('ReasonKind').matchAll(/^ {4}(\w+),$/gm)].map(m => snake(m[1]))
     expect(kinds.sort()).toEqual(Object.keys(KINDS).sort())
     const fields = [...body('Reason').matchAll(/^ {4}pub (\w+):/gm)].map(m => m[1])
-    expect(fields.sort()).toEqual(['channel', 'control', 'field', 'kind', 'retry_after', 'until'])
+    expect(fields.sort()).toEqual([
+      'channel',
+      'control',
+      'field',
+      'kind',
+      'problems',
+      'retry_after',
+      'until',
+    ])
     const ours = new Set(
       [
         invalid('f', 'x'),

@@ -8,6 +8,7 @@ import {
   type ApiErrorBody,
   type CreateReport,
   type ModAction,
+  type OnboardingConfig,
   type PutListing,
   type Status as ReportStatus,
 } from './api/gen'
@@ -966,6 +967,9 @@ export const endpoints = (c: ApiClient) => ({
   pauseInvites: (name: string, hours: number | null) =>
     c.call(ops.pause_invites, { path: { name }, body: { hours } }),
   resumeInvites: (name: string) => c.call(ops.resume_invites, { path: { name } }),
+  serverOnboarding: (name: string) => c.call(ops.get_onboarding, { path: { name } }),
+  saveServerOnboarding: (name: string, config: OnboardingConfig) =>
+    c.call(ops.put_onboarding, { path: { name }, body: config }),
   revokeLinksOf: (name: string, createdBy: string) =>
     c.call(ops.revoke_links_of, { path: { name }, body: { created_by: createdBy } }),
   systemMessages: (name: string) => c.call(ops.get_system_messages, { path: { name } }),

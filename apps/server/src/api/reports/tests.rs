@@ -4449,6 +4449,7 @@ async fn refused_server_actions_say_which_value_is_wrong() {
             field: Some(field.to_string()),
             until: None,
             channel: None,
+            problems: None,
         })
     };
     let ApiError(status, text, reason) = w

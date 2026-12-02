@@ -32,6 +32,11 @@ export interface AutomationModule {
   automation_render(text: string, vars: string): string
   automation_missing(config: string, facts: string): string | undefined
   automation_press(input: string): string
+  automation_onboarding_part(part: string, body: string): string
+  automation_onboarding_assemble(parts: string): string
+  automation_onboarding_split(config: string): string | undefined
+  automation_onboarding_validate_p2p(config: string, server: string): string
+  automation_onboarding_rules_changed(before: string, after: string): boolean
   OpCap: new () => OpCapHandle
 }
 
@@ -274,3 +279,67 @@ export const pressChange = (input: {
   values?: string[]
   picked?: boolean
 }): Change => jsonOr(rules().automation_press(JSON.stringify(input)), change, noChange())
+
+export type OnbPart = 'requirements' | 'rules' | 'questions' | 'welcome'
+export const ONB_PARTS: readonly OnbPart[] = ['requirements', 'rules', 'questions', 'welcome']
+
+const partRead = obj({ ok: opt(jsonObject), problems: opt(arr(problem)) })
+
+// One part of a P2P server's onboarding read on its own: its body normalized, or what is wrong
+// with it. Unknown fields are ignored; a known field that can't be read refuses the part.
+export const onboardingPart = (
+  part: OnbPart,
+  body: unknown
+): { ok: Record<string, unknown> } | { problems: Problem[] } => {
+  const out = jsonOr(rules().automation_onboarding_part(part, JSON.stringify(body)), partRead, null)
+  return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }
+}
+
+// The onboarding config of a P2P server from the bodies of its parts. A part that can't be read
+// keeps the defaults.
+export const assembleOnboarding = (
+  parts: Partial<Record<OnbPart, unknown>>
+): Record<string, unknown> =>
+  jsonOr(rules().automation_onboarding_assemble(JSON.stringify(parts)), jsonObject, {})
+
+const split = obj({
+  requirements: jsonObject,
+  rules: jsonObject,
+  questions: jsonObject,
+  welcome: jsonObject,
+})
+
+// The bodies of a config's parts, normalized, as a P2P server posts them; null when the config
+// can't be read.
+export const splitOnboarding = (config: unknown): Record<OnbPart, Record<string, unknown>> | null =>
+  jsonOr(rules().automation_onboarding_split(JSON.stringify(config)) ?? null, split, null)
+
+// What a P2P server's config may name. Bits are wire bits of `rules`.
+export interface OnboardingServer {
+  rules: number
+  textChannels: string[]
+  roles: Record<string, number>
+  ownerBits: number
+  views: string[]
+}
+
+// What is wrong with a config a member of a P2P server saves.
+export const validateOnboardingP2p = (config: unknown, server: OnboardingServer): Problem[] =>
+  jsonOr(
+    rules().automation_onboarding_validate_p2p(
+      JSON.stringify(config),
+      JSON.stringify({
+        rules: server.rules,
+        text_channels: server.textChannels,
+        roles: server.roles,
+        owner_bits: server.ownerBits,
+        views: server.views,
+      })
+    ),
+    arr(problem),
+    UNREAD
+  )
+
+// Whether the normalized rule list changed, which bumps the rules version.
+export const rulesChanged = (before: unknown, after: unknown) =>
+  rules().automation_onboarding_rules_changed(JSON.stringify(before), JSON.stringify(after))

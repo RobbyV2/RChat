@@ -41,6 +41,7 @@ sqlx = { version = "0.9", features = [
   "postgres",
   "runtime-tokio",
 ] }
+rchat-automation = { path = "../../crates/automation", features = ["schema"] }
 rchat-content = { path = "../../crates/content", features = ["schema"] }
 rchat-notify = { path = "../../crates/notify", features = ["schema"] }
 rchat-perms = { path = "../../crates/perms" }

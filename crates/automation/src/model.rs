@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 /// The id of a channel, a category, a role, a message or a webhook: a number on a hosted server,
 /// text in a P2P one.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(utoipa::ToSchema), schema(as = PlaceId))]
 #[serde(untagged)]
 pub enum Id {
     Num(i64),

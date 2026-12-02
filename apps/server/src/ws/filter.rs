@@ -715,9 +715,9 @@ pub(super) fn wants(
             is_admin: _,
             perms: _,
         } => in_server(server),
-        WsEvent::RolesChanged { server } | WsEvent::UploadExpiryChanged { server } => {
-            in_server(server)
-        }
+        WsEvent::RolesChanged { server }
+        | WsEvent::UploadExpiryChanged { server }
+        | WsEvent::OnboardingChanged { server, version: _ } => in_server(server),
         WsEvent::RoleUpdated { server, role: _ }
         | WsEvent::RolesReordered {
             server,

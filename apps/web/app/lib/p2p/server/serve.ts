@@ -7,10 +7,11 @@ import { cutOut } from '../flows'
 import { historyFor, membershipOf } from '../state'
 import type { Link, Walked } from '../sync'
 import type { ServerCtx } from './context'
+import { isDocKind, liveDocIds } from './docs'
 
 // What we serve a member: everything, only what belongs to their history (history `joined`, or
-// a channel they hold no Read history in), only the ACL DAG (invited, or redeeming a code with
-// us), or nothing.
+// a channel they hold no Read history in, with the automation and onboarding docs that apply),
+// only the ACL DAG (invited, or redeeming a code with us), or nothing.
 export function gate(cx: ServerCtx, room: string, ik: string): 'all' | 'joined' | 'acl' | 'none' {
   const s = cx.sumOf(room)
   const m = membershipOf(s, ik)
@@ -21,6 +22,19 @@ export function gate(cx: ServerCtx, room: string, ik: string): 'all' | 'joined' 
       ? 'acl'
       : 'none'
   return historyFor(s, ik) === 'joined' ? 'joined' : 'all'
+}
+
+// Which of `recs` belong to `ik`'s history under history `joined`: what the evaluator says, and
+// the automation and onboarding docs that apply, which every member gets whenever they joined.
+async function inHistory(cx: ServerCtx, room: string, ik: string, recs: EventRecord[]) {
+  const ok = await cx.host.history(
+    room,
+    ik,
+    recs.map(r => r.id)
+  )
+  if (!recs.some((r, i) => !ok[i] && isDocKind(r.type))) return ok
+  const live = await liveDocIds(cx, room)
+  return ok.map((yes, i) => yes || live.has(recs[i].id))
 }
 
 export async function walk(
@@ -85,13 +99,7 @@ export async function walkContent(
     if (r.purged) continue
     picked.push(r)
   }
-  const ok = joined
-    ? await cx.host.history(
-        room,
-        link.ik,
-        picked.map(r => r.id)
-      )
-    : picked.map(() => true)
+  const ok = joined ? await inHistory(cx, room, link.ik, picked) : picked.map(() => true)
   const see = await cx.viewable(room, link.ik, picked)
   const out: EventRecord[] = []
   let size = 0
@@ -118,11 +126,7 @@ export async function getFor(cx: ServerCtx, link: Link, ids: string[]) {
   const see = await cx.viewable(link.room, link.ik, content)
   content = content.filter((_r, i) => see[i])
   if (g !== 'joined') return [...acl, ...content]
-  const ok = await cx.host.history(
-    link.room,
-    link.ik,
-    content.map(r => r.id)
-  )
+  const ok = await inHistory(cx, link.room, link.ik, content)
   return [...acl, ...content.filter((_r, i) => ok[i])]
 }
 

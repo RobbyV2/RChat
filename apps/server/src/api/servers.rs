@@ -2925,7 +2925,7 @@ pub const TOO_MANY_GUESTS: &str = "Too many guests use this password. Try again 
 
 const INVITE_PREVIEW: i64 = 3;
 
-fn invite_password(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn invite_password(headers: &HeaderMap) -> Option<String> {
     let raw = headers.get("x-invite-password")?.to_str().ok()?;
     let decoded = percent_encoding::percent_decode_str(raw)
         .decode_utf8()
@@ -6116,6 +6116,32 @@ async fn channel_limits(
             if !manager && rule_narrows(rule, rules, everyone, *restrict) {
                 out.denies.insert(id);
             }
+        }
+    }
+    Ok(out)
+}
+
+/// Which of `roles` (id and permission bits) the viewer can't hand out, as `assign_role` refuses
+/// them: one with permissions they can't grant, or whose channel rules give access they don't
+/// have.
+pub(crate) async fn roles_beyond(
+    db: &Db,
+    access: &ServerAccess,
+    roles: &[(i64, i64)],
+) -> Result<HashSet<i64>, ApiError> {
+    let mine = access.perms(db).await?;
+    let mut out = channel_limits(db, access, mine, None).await?.grants;
+    out.retain(|id| roles.iter().any(|(role, _)| role == id));
+    for &(id, perms) in roles {
+        match access.require_grant(db, perms).await {
+            Ok(()) => {}
+            Err(e)
+                if e.reason()
+                    .is_some_and(|r| r.kind == crate::api::ReasonKind::Perm) =>
+            {
+                out.insert(id);
+            }
+            Err(e) => return Err(e),
         }
     }
     Ok(out)
@@ -12769,6 +12795,7 @@ mod tests {
             field: Some(field.to_string()),
             until: None,
             channel: None,
+            problems: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }

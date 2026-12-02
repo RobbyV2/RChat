@@ -1,7 +1,7 @@
 import { featureItem } from './features/switches'
 import { ADMIN_ROWS, BRAND_ROWS } from './admin/rows.gen'
 import { ApiError } from './api'
-import type { ApiErrorBody, ReasonKind } from './api/gen'
+import type { ApiErrorBody, Problem, ReasonKind } from './api/gen'
 import { Refused } from './refusal'
 import { cause, label, logWarn } from './log'
 
@@ -22,6 +22,8 @@ export interface Refusal {
   retryAfter: number | null
   // The channel a `confirm` refusal opens.
   channel: number | null
+  // Each value that is wrong in a config the request carried.
+  problems: readonly Problem[]
   status: number | null
 }
 
@@ -54,6 +56,7 @@ const fromBody = (
     fields: why?.field ? [why.field] : [],
     retryAfter: seconds(why?.retry_after) ?? seconds(retryAfter),
     channel: why?.channel ?? null,
+    problems: why?.problems ?? [],
     status,
   }
 }
@@ -65,6 +68,7 @@ const plain = (kind: RefusalKind, message: string): Refusal => ({
   fields: [],
   retryAfter: null,
   channel: null,
+  problems: [],
   status: null,
 })
 

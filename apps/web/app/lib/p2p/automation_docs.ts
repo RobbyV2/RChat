@@ -1,4 +1,11 @@
-import { type CausalEvent, topoOrder, validateP2p } from '../automation'
+import {
+  type CausalEvent,
+  ONB_PARTS,
+  type OnbPart,
+  onboardingPart,
+  topoOrder,
+  validateP2p,
+} from '../automation'
 import { isRecord } from '../bytes'
 import { bytesOf, canonical, utf8 } from './canonical'
 
@@ -10,9 +17,6 @@ export const CAPS = {
   automations: 50,
   keywords: 250,
   regexes: 5,
-  questions: 10,
-  choices: 10,
-  rules: 10,
   bytes: 16 * 1024,
 } as const
 
@@ -27,8 +31,7 @@ const smaller = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 export { topoOrder }
 
-export type OnbPart = 'requirements' | 'rules' | 'questions' | 'welcome'
-const PARTS: readonly OnbPart[] = ['requirements', 'rules', 'questions', 'welcome']
+export type { OnbPart }
 
 export interface AutoDoc {
   id: string
@@ -71,7 +74,7 @@ export const parseAuto = (c: unknown): AutoDoc | null => {
 
 export const parseOnb = (c: unknown): OnbDoc | null => {
   if (!isRecord(c) || c.v !== 1 || !isRecord(c.body)) return null
-  const part = PARTS.find(p => p === c.part)
+  const part = ONB_PARTS.find(p => p === c.part)
   return part ? { part, v: 1, body: c.body } : null
 }
 
@@ -103,24 +106,6 @@ export const docFits = (c: unknown) => {
   }
 }
 
-const listed = (x: unknown, max: number) => x === undefined || (Array.isArray(x) && x.length <= max)
-
-const onbWithin = ({ part, body }: OnbDoc) => {
-  const items = body.items
-  switch (part) {
-    case 'rules':
-      return listed(items, CAPS.rules)
-    case 'questions':
-      return (
-        listed(items, CAPS.questions) &&
-        ((items ?? []) as unknown[]).every(q => isRecord(q) && listed(q.options, CAPS.choices))
-      )
-    case 'requirements':
-    case 'welcome':
-      return true
-  }
-}
-
 export interface DocEvent extends Ev {
   author: string
   kind: string
@@ -143,13 +128,13 @@ export interface Docs {
 }
 
 // The docs that apply: per automation id and per onboarding part, the newest valid doc in the
-// reader's causal order whose author holds Manage server in the final ACL state. A doc whose
-// author lost it, or that the shared rules refuse under the server's `rules`, is passed over and
-// the one before applies. An automation is read without the instance's profanity preset, which
-// never runs on P2P content.
+// reader's causal order whose author may manage automations in the final ACL state. A doc
+// whose author lost it, or that the shared rules refuse under the server's `rules`, is passed
+// over and the one before applies. An automation is read without the instance's profanity
+// preset, which never runs on P2P content; an onboarding part is read with the P2P limits.
 export const resolveDocs = (
   events: DocEvent[],
-  managesServer: (author: string) => boolean,
+  managesAutomations: (author: string) => boolean,
   rules: number
 ): Docs => {
   const byId = new Map(events.map(e => [e.id, e]))
@@ -159,7 +144,7 @@ export const resolveDocs = (
   const manages = (author: string) => {
     const known = may.get(author)
     if (known !== undefined) return known
-    const now = managesServer(author)
+    const now = managesAutomations(author)
     may.set(author, now)
     return now
   }
@@ -178,7 +163,9 @@ export const resolveDocs = (
       if ('ok' in read) autos.set(doc.id, { ...held, doc: { ...doc, body: read.ok } })
     } else {
       const doc = parseOnb(e.content)
-      if (doc && onbWithin(doc)) onboarding.set(doc.part, { ...held, doc })
+      const read = doc && onboardingPart(doc.part, doc.body)
+      if (doc && read && 'ok' in read)
+        onboarding.set(doc.part, { ...held, doc: { ...doc, body: read.ok } })
     }
   }
   return {
@@ -195,7 +182,8 @@ export interface P2pOnboarding {
   rules: Record<string, unknown> | null
   questions: Record<string, unknown> | null
   welcome: Record<string, unknown> | null
-  // Whose docs these are: each part stops applying when its author loses Manage server.
+  // Whose docs these are: each part stops applying when its author loses the right to manage
+  // automations.
   savedBy: string[]
 }
 
@@ -204,5 +192,5 @@ export const onboardingOf = ({ onboarding }: Docs): P2pOnboarding => ({
   rules: onboarding.rules?.doc.body ?? null,
   questions: onboarding.questions?.doc.body ?? null,
   welcome: onboarding.welcome?.doc.body ?? null,
-  savedBy: [...new Set(PARTS.flatMap(p => onboarding[p]?.author ?? []))].sort(smaller),
+  savedBy: [...new Set(ONB_PARTS.flatMap(p => onboarding[p]?.author ?? []))].sort(smaller),
 })

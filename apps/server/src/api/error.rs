@@ -90,6 +90,18 @@ pub struct Reason {
     /// The channel a `confirm` refusal opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<i64>,
+    /// For an `invalid` config, each value that is wrong in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problems: Option<Vec<Problem>>,
+}
+
+/// One value that is wrong in a config: where, as a dotted path into it, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Problem {
+    /// The dotted path of the value, such as `questions.0.title`.
+    pub path: String,
+    /// Why, such as `too_long`, `unknown_channel` or `gives_permissions`.
+    pub reason: String,
 }
 
 /// What a refusal names as its control: a setting of the registry, or a fixed cap that is not
@@ -179,6 +191,7 @@ impl Reason {
             field: None,
             until: None,
             channel: None,
+            problems: None,
         }
     }
 
@@ -371,6 +384,16 @@ impl ApiError {
     pub fn invalid(error: impl Into<String>, field: &str) -> ApiError {
         let reason = Reason {
             field: Some(field.to_string()),
+            ..Reason::of(ReasonKind::Invalid)
+        };
+        ApiError::because(StatusCode::BAD_REQUEST, error, reason)
+    }
+
+    /// 400: the config in the request value `field` has `problems`.
+    pub fn problems(error: impl Into<String>, field: &str, problems: Vec<Problem>) -> ApiError {
+        let reason = Reason {
+            field: Some(field.to_string()),
+            problems: Some(problems),
             ..Reason::of(ReasonKind::Invalid)
         };
         ApiError::because(StatusCode::BAD_REQUEST, error, reason)
