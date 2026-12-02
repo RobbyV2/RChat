@@ -257,7 +257,7 @@ pub const ACTIONS: &[Action] = &[
 
 /// Action groups, the part of an action name before the dot.
 pub const GROUPS: &[&str] = &[
-    "member", "role", "channel", "server", "access", "message", "webhook", "report",
+    "member", "role", "channel", "server", "access", "message", "webhook", "follow", "report",
 ];
 
 impl Action {
@@ -329,7 +329,7 @@ impl Action {
             Action::FollowMove => "follow.move",
             Action::FollowTakeOver => "follow.take_over",
             Action::FollowEnd => "follow.end",
-            Action::FollowerRemove => "follower.remove",
+            Action::FollowerRemove => "follow.remove_follower",
             Action::MessagePin => "message.pin",
             Action::MessageUnpin => "message.unpin",
             Action::PollClose => "message.poll_close",

@@ -1397,7 +1397,8 @@ test('message, embed, timestamp and inbox actions stay out of the palette', () =
   expect(added).toContain('message_previews')
   expect(added).toContain('message_publish')
   expect(added).toContain('message_unpublish')
-  expect(added.length).toBe(32)
+  expect(added).toContain('message_unfollow_source')
+  expect(added.length).toBe(33)
   expect(added.filter(id => ids.has(id))).toEqual([])
 })
 
@@ -1445,6 +1446,7 @@ test('publishing is available on eligible announcement rows for their author and
           ),
         },
       },
+      settings: { ...s.settings, following: true },
     }))
   state()
   expect(labels(at(own))).not.toContain('Publish')

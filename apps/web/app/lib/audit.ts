@@ -12,7 +12,8 @@ import { durationText } from './timeouts'
 import type { AuditEntry } from './types'
 import { stableKey } from './stable_key'
 
-export type AuditGroup = 'member' | 'role' | 'channel' | 'server' | 'access' | 'message' | 'webhook'
+export type AuditGroup =
+  'member' | 'role' | 'channel' | 'server' | 'access' | 'message' | 'webhook' | 'follow'
 
 export const AUDIT_GROUPS: { key: AuditGroup; label: string }[] = [
   { key: 'member', label: 'Members' },
@@ -22,6 +23,7 @@ export const AUDIT_GROUPS: { key: AuditGroup; label: string }[] = [
   { key: 'access', label: 'Access' },
   { key: 'message', label: 'Messages' },
   { key: 'webhook', label: 'Webhooks' },
+  { key: 'follow', label: 'Follows' },
 ]
 
 export const groupOf = (action: string): AuditGroup | null => {

@@ -7,6 +7,7 @@ import {
   Hash,
   KeyRound,
   MessageSquare,
+  Rss,
   ScrollText,
   Server,
   Shield,
@@ -46,6 +47,7 @@ const ICONS: Record<AuditGroup, LucideIcon> = {
   access: KeyRound,
   message: MessageSquare,
   webhook: Webhook,
+  follow: Rss,
 }
 
 function Value({ value }: { value: LogValue }) {

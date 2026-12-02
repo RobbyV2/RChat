@@ -152,33 +152,36 @@ function followed(ctx: ActionCtx) {
       }
     : null
 }
-export const messageActions: Action[] = [
-  {
-    id: 'message_unfollow_source',
-    scope: 'message',
-    title: 'Unfollow source channel',
-    icon: Trash2,
-    targets: ['message', 'p2p_message'],
-    available: ctx => {
-      const at = followed(ctx)
-      if (!at) return false
-      const feature = featureAt(following, at.place)
-      return !isUnsupported(feature) && feature.canManage(at.ch)
-    },
-    run: ctx => {
-      const at = followed(ctx)
-      if (!at) return
-      const f = featureAt(following, at.place)
-      if (isUnsupported(f) || !f.canManage(at.ch)) return
-      ctx.acct.store.getState().askConfirm({
-        title: 'Unfollow #' + at.name + '?',
-        body: 'Copies already here stay. New posts stop arriving.',
-        confirm: 'Remove follow',
-        action: () =>
-          void f.remove(at.id).catch(e => ctx.acct.store.getState().showToast(errorText(e))),
-      })
-    },
+const unfollowSource = (id: string, target: 'message' | 'p2p_message'): Action => ({
+  id,
+  scope: target === 'message' ? 'message' : 'p2p',
+  title: 'Unfollow source channel',
+  icon: Trash2,
+  targets: [target],
+  available: ctx => {
+    const at = followed(ctx)
+    if (!at) return false
+    const feature = featureAt(following, at.place)
+    return !isUnsupported(feature) && feature.canManage(at.ch)
   },
+  run: ctx => {
+    const at = followed(ctx)
+    if (!at) return
+    const f = featureAt(following, at.place)
+    if (isUnsupported(f) || !f.canManage(at.ch)) return
+    ctx.acct.store.getState().askConfirm({
+      title: 'Unfollow #' + at.name + '?',
+      body: 'Copies already here stay. New posts stop arriving.',
+      confirm: 'Remove follow',
+      action: () =>
+        void f.remove(at.id).catch(e => ctx.acct.store.getState().showToast(errorText(e))),
+    })
+  },
+})
+
+export const messageActions: Action[] = [
+  unfollowSource('message_unfollow_source', 'message'),
+  unfollowSource('p2p_message_unfollow_source', 'p2p_message'),
 
   {
     id: 'message_pause_guest',

@@ -14749,7 +14749,7 @@ mod tests {
         assert_eq!(member_row(db, "dave").await, (1, 0));
         let every = |perms: i64| serde_json::json!({ "perms": perms, "mask": ALL_PERMS });
         let move_members = Perm::MoveMembers as i64;
-        let reserved = 1 << 11;
+        let reserved = 1_i64 << 31;
         let unknown = 1 << 61;
         set("dave", every(move_members | reserved)).await;
         assert_eq!(member_row(db, "dave").await, (1, move_members));

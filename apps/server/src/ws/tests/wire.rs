@@ -364,6 +364,8 @@ fn only_channel_events_meet_the_channel_gate() {
             "channel_updated",
             "embeds_removed",
             "embeds_resolved",
+            "followers_changed",
+            "follows_changed",
             "media_removed",
             "message",
             "message_deleted",
