@@ -1,4 +1,5 @@
 import { peerPoll } from '../polls'
+import { shownPreviews } from '../sender_previews'
 import { visibleCards } from '../embed_removal'
 import { groupRows, shownGroups } from '../group_mentions'
 import { embedsShow } from '../acl/rules'
@@ -789,6 +790,17 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       !!c.att?.length
     )
   }
+  // The link previews a message carries show under the same rule as its rich embeds, for the
+  // text that shows: an edit's own previews stand in for the message's.
+  const previews = (r: EventRecord, c: MsgContent, edit: EventRecord | undefined, sh: Shown) => {
+    if (c.fwd || !r.chan || sh.previewChoice?.hidden || !embedsShow(facts, r.sender, r.chan))
+      return []
+    const ec = edit ? serverWire(edit).c : null
+    return shownPreviews(
+      edit ? String(ec?.body ?? '') : c.body,
+      ec && Object.hasOwn(ec, 'prev') ? ec.prev : c.prev
+    )
+  }
   for (let i = 0; i < recs.length; i++) {
     const r = recs[i]
     const sh = shown[i]
@@ -890,6 +902,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
         : undefined
     const bodyEdit = poll ? undefined : edit
     if (poll?.missing.length) viewed.push(...poll.missing)
+    const prev = previews(r, c, bodyEdit, sh)
     const o = box.get(r.id)
     const pending = r.sender === cx.me && !!o && o.deliveredTo.length === 0
     const groups =
@@ -905,6 +918,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       sortKey: r.sortKey,
       seq: r.seq,
       ...(await cards(r, c, bodyEdit, sh)),
+      ...(prev.length ? { prev } : {}),
       ...(sh.previewChoice
         ? { embedsHidden: sh.previewChoice.hidden, previewChange: sh.previewChoice.id }
         : {}),

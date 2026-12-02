@@ -75,6 +75,7 @@ export const asMessage = (
   embeds: [],
   ...(m.embedsHidden ? { embeds_hidden: true, no_previews: true } : {}),
   rich_embeds: m.emb ?? [],
+  ...(m.prev?.length ? { sender_previews: m.prev } : {}),
   kind: m.system ? m.system.kind : m.call ? 'call' : m.poll ? 'poll' : 'user',
   call: callLogOf(m),
   reactions: m.reactions.map(r => ({

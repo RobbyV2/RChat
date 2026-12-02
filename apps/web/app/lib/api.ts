@@ -680,6 +680,7 @@ export interface SendOpts {
   include_attachments?: boolean
   poll?: PollReq
   embeds?: RichEmbed[]
+  no_previews?: boolean
 }
 
 export interface PollOptionReq {

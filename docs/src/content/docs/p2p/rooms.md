@@ -34,3 +34,11 @@ A P2P server is a room many members share, identified by the id of its genesis e
 Nobody connects to everyone. A member links a room with a bounded number of sessions, picks part of them itself and draws candidates at random, weighted towards members it shares more rooms with, moderators and members it already has a session with. Events spread hop by hop over these links (`gossip.ts`). Presence and typing travel one hop and only between joined members of that room.
 
 People join with invite codes. A member serves another member only what belongs to their history: everything, only events since they joined, only the ACL (an invited person, or one redeeming a code), or nothing (`server/serve.ts`).
+
+## Link previews
+
+A P2P message carries the previews of its links. The sender's app asks the sender's own instance for them (`POST /api/v1/link_previews`, up to 3 links) and puts the title, description and a JPEG thumbnail of at most 6 KiB into the message. Readers show what the message carries and send no request.
+
+The instance learns the links it builds previews for. **Settings > Privacy** has the choice per account: Off, Ask (the default, a preview is built when you press **Add preview**) or Always. `FEATURE_LINK_PREVIEWS` turns the requests off for the whole instance.
+
+A preview shows only for a link the message text has outside a spoiler. In a P2P server it also takes the Embed links permission, and text-only channels show none.

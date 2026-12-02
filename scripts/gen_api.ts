@@ -21,7 +21,14 @@ const nodes = (x: Json | undefined): Node[] => (Array.isArray(x) ? x.filter(isNo
 const REF = '#/components/schemas/'
 
 // The schemas that take client-only fields from `apps/web/app/lib/api/extend.ts`.
-export const EXTENDED = ['ForwardRef', 'MemberLook', 'MessageFollow', 'Reason', 'UserRef']
+export const EXTENDED = [
+  'ForwardRef',
+  'MemberLook',
+  'Message',
+  'MessageFollow',
+  'Reason',
+  'UserRef',
+]
 
 export const typeName = (schema: string) => schema.replace(/[^A-Za-z0-9_$]/g, '_')
 

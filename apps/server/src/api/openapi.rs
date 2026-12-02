@@ -330,6 +330,8 @@ impl Modify for Bearer {
         super::avatars::delete_my_avatar,
         super::avatars::get_avatar,
         super::rich_embeds::delete_rich_embed,
+        super::link_previews::link_previews,
+        super::link_previews::link_preview_image,
         super::gifs::search_gifs,
         super::gifs::trending_gifs,
         super::gifs::gif_file,
@@ -515,6 +517,8 @@ impl Modify for Bearer {
     ),
     components(schemas(
         super::ApiErrorBody,
+        super::link_previews::LinkPreviewsReq,
+        super::link_previews::LinkPreview,
         super::upload_expiry::UploadExpiry,
         super::upload_expiry::ExpiryMode,
         super::upload_expiry::UploadExpiryState,

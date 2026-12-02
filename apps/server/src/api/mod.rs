@@ -35,6 +35,7 @@ pub mod instance;
 pub mod instance_audit;
 mod invites_pause;
 pub mod join_modes;
+pub mod link_previews;
 pub mod lookup;
 pub mod media;
 pub mod member_search;
@@ -3417,6 +3418,11 @@ fn api_routes(
         .route(
             "/messages/{id}/rich_embeds/{index}",
             delete(rich_embeds::delete_rich_embed),
+        )
+        .route("/link_previews", post(link_previews::link_previews))
+        .route(
+            "/link_previews/image",
+            get(link_previews::link_preview_image),
         )
         .route("/gifs/search", get(gifs::search_gifs))
         .route("/gifs/trending", get(gifs::trending_gifs))

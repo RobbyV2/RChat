@@ -8,6 +8,7 @@ import { applySed, sedInDraft } from '../../sed'
 import { roomSwitches, offHere } from '../../place/features'
 import type { RichEmbed, UserRef } from '../../types'
 import { embField, sentBody, shownBody } from '../../rich_embeds'
+import type { SenderPreview } from '../sender_previews'
 import { dmRootOf, type RoomRecord } from '../db'
 import { displayName } from '../contacts'
 import { p2pAlert } from '../alerts'
@@ -411,12 +412,18 @@ export function createDmsPart(
   const messageFor = (
     t: Target,
     body: string,
-    opts: { reply?: string; att?: Attachment[]; emb?: readonly RichEmbed[] }
+    opts: {
+      reply?: string
+      att?: Attachment[]
+      emb?: readonly RichEmbed[]
+      prev?: readonly SenderPreview[]
+    }
   ) => ({
     body: sentBody(body, opts.emb ?? []),
     reply: opts.reply,
     att: opts.att ?? [],
     ...embField(opts.emb ?? []),
+    ...(opts.prev?.length ? { prev: opts.prev } : {}),
     ...(t.thread ? { thread: t.thread } : {}),
   })
 
@@ -703,7 +710,12 @@ export function createDmsPart(
 
     // Sends the draft: `s/old/new` edits the last own message, otherwise a new message (a reply
     // while the reply bar is open).
-    async send(room: string, text: string, emb: readonly RichEmbed[] = []): Promise<boolean> {
+    async send(
+      room: string,
+      text: string,
+      emb: readonly RichEmbed[] = [],
+      prev: readonly SenderPreview[] = []
+    ): Promise<boolean> {
       const current = currentSession()
       const body = text.trim()
       const files = useP2p.getState().attaching[room]?.length ?? 0
@@ -736,7 +748,7 @@ export function createDmsPart(
       if (!current() || att === null) return false
       const st = useP2p.getState()
       const reply = st.replying?.room === room ? st.replying.id : undefined
-      const msg = messageFor(targetOf(room), text, { reply, att, emb })
+      const msg = messageFor(targetOf(room), text, { reply, att, emb, prev })
       const id = await onTarget(
         room,
         (d, r) => d.send(r, msg),

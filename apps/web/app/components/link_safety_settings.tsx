@@ -3,6 +3,8 @@
 import { X } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { forgetSite } from '../lib/link_safety'
+import { PREVIEW_MODES } from '../lib/link_previews'
+import { Choice } from './friends'
 import { SettingNotes, SettingSwitch } from './settings_fields'
 import { IconButton } from './controls'
 import { Row, Stack, Surface } from './layout'
@@ -13,6 +15,8 @@ import { notAName } from '../lib/names'
 export function LinkSafetySection() {
   const prefs = useStore(s => s.linkPrefs)
   const setLinkPrefs = useStore(s => s.setLinkPrefs)
+  const mode = useStore(s => (s.me && !s.guest ? s.previewMode : undefined))
+  const setPreviewMode = useStore(s => s.setPreviewMode)
   return (
     <>
       <p className={sectionCls}>Links</p>
@@ -29,6 +33,21 @@ export function LinkSafetySection() {
           value={prefs.strip}
           onChange={strip => setLinkPrefs({ ...prefs, strip })}
         />
+      </Stack>
+      <p className={sectionCls}>Link previews in P2P messages</p>
+      <Stack gap="2xs" data-preview-mode>
+        <Choice
+          label="Build previews for links you send"
+          value={mode}
+          options={PREVIEW_MODES}
+          onChange={setPreviewMode}
+        />
+        <SettingNotes>
+          <p className="text-sm text-on-surface-variant">
+            Your site builds the preview, so it learns the link. People who read the message ask
+            nobody. Ask adds a preview only when you press Add preview.
+          </p>
+        </SettingNotes>
       </Stack>
       <p className={sectionCls}>Trusted link domains</p>
       {prefs.trusted.length === 0 ? (

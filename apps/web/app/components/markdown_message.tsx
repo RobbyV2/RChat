@@ -104,6 +104,7 @@ import { InviteCard, RemoteInviteCard } from './invite_card'
 import { MessageLinkCard, WidgetLinkCards, WidgetMessageLinkCard } from './message_link_card'
 import { RichEmbeds } from './webhooks'
 import { safeLink } from '../lib/webhooks'
+import type { SenderPreview } from '../lib/p2p/sender_previews'
 import { cardsOf } from '../lib/rich_embeds'
 import { pictureLinkOnly } from '../lib/embed_links'
 import { placeholderUrl } from '../lib/thumbhash'
@@ -1204,22 +1205,61 @@ const mediaLink = (account: AccountSession, id: string) => {
   }
 }
 
+// A link preview the sender of the message built: shown from what the message carries.
+function SenderCard({ preview, message }: { preview: SenderPreview; message: Message }) {
+  const chat = useChat()
+  const [picture, setPicture] = useState<string | null>(null)
+  const { thumb } = preview
+  useEffect(() => {
+    let live = true
+    void chat.cardPicture(thumb).then(src => {
+      if (live) setPicture(src)
+    })
+    return () => {
+      live = false
+    }
+  }, [chat, thumb])
+  const embed = useMemo(
+    (): Embed => ({
+      ord: 0,
+      url: preview.url,
+      site_name: preview.site ?? null,
+      title: preview.title ?? null,
+      description: preview.desc ?? null,
+      image_url: null,
+      banner_removed: false,
+      color: null,
+      media_kind: null,
+      placeholder: null,
+      video: null,
+    }),
+    [preview]
+  )
+  return <EmbedCard embed={embed} message={message} canDelete={false} carried={picture} />
+}
+
 function EmbedCard({
   embed,
   message,
   canDelete,
+  carried,
 }: {
   embed: Embed
   message: Message
   canDelete: boolean
+  // The picture of a preview the message carries itself (null: none); nothing is fetched for
+  // such a card, and it has no menu of its own.
+  carried?: string | null
 }) {
   const acct = useAccount()
 
   const { ord, site_name, title, description, image_url, banner_removed } = embed
   const server = useStore(s => (s.view?.kind === 'channel' ? s.view.server : undefined))
   const path = banner_removed ? null : previewPath(message.id, ord, embed.video?.url ?? image_url)
-  const src = usePreviewSrc(path, server, embed.video ? 'video' : 'image')
-  const selecting = useContext(RowSelecting)
+  const fetched = usePreviewSrc(path, server, embed.video ? 'video' : 'image')
+  const src = carried === undefined ? fetched : carried
+  const picked = useContext(RowSelecting)
+  const selecting = picked || carried !== undefined
   const streamer = useStore(s => s.streamer)
   const facts = path && src !== null && !streamer ? embed.placeholder : null
   const placeholder = placeholderUrl(facts?.thumbhash)
@@ -1741,6 +1781,11 @@ export const MarkdownMessage = memo(function MarkdownMessage({
             chat.fetches &&
             links.map(e => (
               <EmbedCard key={e.ord} embed={e} message={message} canDelete={canDelete} />
+            ))}
+          {!plainLinks &&
+            !chat.fetches &&
+            message.sender_previews?.map(p => (
+              <SenderCard key={p.url} preview={p} message={message} />
             ))}
           {previews && hidden.slice(0, 3).map(url => <SpoilerLinkCard key={url} url={url} />)}
         </div>

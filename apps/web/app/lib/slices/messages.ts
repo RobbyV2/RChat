@@ -913,7 +913,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     reply: Replying | null = null,
     cards: RichEmbed[] = [],
     tempId = nextTempId(),
-    prepare?: () => Promise<SendOpts>
+    prepare?: () => Promise<SendOpts>,
+    noPreviews = false
   ) => {
     home.ws.ensureConnected()
     const key = view.kind === 'thread' ? threadKey(view.root) : viewKey(view)
@@ -934,7 +935,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         reply_count: 0,
         media: null,
         embeds: [],
-        no_previews: textOnlyDestination(get(), key),
+        no_previews: noPreviews || textOnlyDestination(get(), key),
         kind: 'user',
         call: null,
         reply_to: reply ? quoteOf(reply, me.username) : null,
@@ -952,6 +953,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           ...prepared,
           ...sendReply(reply),
           ...(cards.length ? { embeds: cards } : {}),
+          ...(noPreviews ? { no_previews: true } : {}),
         }
         if (view.kind === 'thread') return api.sendThreadMessage(view.root, content, extra)
         return view.kind === 'channel'
@@ -1884,7 +1886,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       return sent
     },
 
-    sendMessage: (content, p2pExpiresIn, p2pRelay, cards = []) => {
+    sendMessage: (content, p2pExpiresIn, p2pRelay, cards = [], noPreviews = false) => {
       const { view, me } = get()
       if (!view || !me) return
       const key = viewKey(view)
@@ -1896,7 +1898,18 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       set(s => ({ pending: keyed(s.pending, key, null), replying: keyed(s.replying, key, null) }))
       clearAnchor(key)
       if (detached(key)) void get().jumpToPresent(key)
-      queueMessage(view, me, content, pending, p2pExpiresIn ?? null, reply, cards)
+      queueMessage(
+        view,
+        me,
+        content,
+        pending,
+        p2pExpiresIn ?? null,
+        reply,
+        cards,
+        undefined,
+        undefined,
+        noPreviews
+      )
     },
 
     startReply: (key, m) => {
@@ -2554,7 +2567,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         if (panel?.kind === 'thread') await loadNewerFor(threadKey(panel.root.id))
       }),
 
-    sendThreadMessage: (content, p2pExpiresIn, p2pRelay, cards = []) => {
+    sendThreadMessage: (content, p2pExpiresIn, p2pRelay, cards = [], noPreviews = false) => {
       const { panel, me } = get()
       if (panel?.kind !== 'thread' || !me) return
       const rootId = panel.root.id
@@ -2573,7 +2586,10 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         pending,
         p2pExpiresIn ?? null,
         reply,
-        cards
+        cards,
+        undefined,
+        undefined,
+        noPreviews
       )
     },
 

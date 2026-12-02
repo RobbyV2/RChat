@@ -145,138 +145,10 @@ async fn fetch_html(start: &Url, policy: &Policy) -> anyhow::Result<Page> {
     anyhow::bail!("too many redirects")
 }
 
-fn decode_entities(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
-}
+use rchat_content::links::{Meta, parse_meta};
 
-fn cap(s: &str, n: usize) -> Option<String> {
-    let t = decode_entities(s.trim());
-    match t.is_empty() {
-        true => None,
-        false => Some(t.chars().take(n).collect()),
-    }
-}
-
-fn image_url(raw: &str, base: &Url) -> Option<String> {
-    let joined = base.join(decode_entities(raw.trim()).as_str()).ok()?;
-    match joined.scheme() {
-        "http" | "https" => Some(joined.to_string().chars().take(1000).collect()),
-        _ => None,
-    }
-}
-
-#[derive(Default)]
-struct Meta {
-    site_name: Option<String>,
-    title: Option<String>,
-    description: Option<String>,
-    image: Option<String>,
-    video: Option<String>,
-    color: Option<String>,
-}
-
-impl Meta {
-    fn is_empty(&self) -> bool {
-        self.site_name.is_none()
-            && self.title.is_none()
-            && self.description.is_none()
-            && self.image.is_none()
-            && self.video.is_none()
-    }
-}
-
-pub(crate) use rchat_content::links::parse_color;
-
-fn parse_meta(html: &str, base: &Url) -> Meta {
-    let mut meta = Meta::default();
-    let mut fallback_title: Option<String> = None;
-    let mut fallback_desc: Option<String> = None;
-    let mut theme: Option<String> = None;
-    let mut theme_media: Option<String> = None;
-    let mut tile: Option<String> = None;
-    let mut video_type = None;
-    let dom = match tl::parse(html, tl::ParserOptions::default()) {
-        Ok(dom) => dom,
-        Err(_) => return meta,
-    };
-    let parser = dom.parser();
-    for node in dom.nodes() {
-        let tag = match node.as_tag() {
-            Some(tag) => tag,
-            None => continue,
-        };
-        let name = tag.name().as_utf8_str();
-        if name.eq_ignore_ascii_case("title") && fallback_title.is_none() {
-            fallback_title = cap(&tag.inner_text(parser), 300);
-            continue;
-        }
-        if !name.eq_ignore_ascii_case("meta") {
-            continue;
-        }
-        let attr = |key: &str| {
-            tag.attributes()
-                .get(key)
-                .flatten()
-                .map(|v| v.as_utf8_str().into_owned())
-        };
-        let key = attr("property")
-            .or_else(|| attr("name"))
-            .unwrap_or_default();
-        let content = match attr("content") {
-            Some(content) => content,
-            None => continue,
-        };
-        match key.as_str() {
-            "og:site_name" if meta.site_name.is_none() => meta.site_name = cap(&content, 200),
-            "og:title" if meta.title.is_none() => meta.title = cap(&content, 300),
-            "og:description" if meta.description.is_none() => meta.description = cap(&content, 600),
-            "og:image" | "og:image:url" if meta.image.is_none() => {
-                meta.image = image_url(&content, base)
-            }
-            "og:video" | "og:video:url" | "og:video:secure_url" if meta.video.is_none() => {
-                meta.video = image_url(&content, base)
-            }
-            "og:video:type" if video_type.is_none() => {
-                video_type = Some(content.trim().to_ascii_lowercase())
-            }
-            "twitter:title" if meta.title.is_none() => meta.title = cap(&content, 300),
-            "twitter:description" if meta.description.is_none() => {
-                meta.description = cap(&content, 600)
-            }
-            "twitter:image" | "twitter:image:src" if meta.image.is_none() => {
-                meta.image = image_url(&content, base)
-            }
-            "description" if fallback_desc.is_none() => fallback_desc = cap(&content, 600),
-            _ if key.eq_ignore_ascii_case("theme-color") => {
-                let slot = match attr("media") {
-                    Some(_) => &mut theme_media,
-                    None => &mut theme,
-                };
-                if slot.is_none() {
-                    *slot = parse_color(&content);
-                }
-            }
-            _ if key.eq_ignore_ascii_case("msapplication-tilecolor") && tile.is_none() => {
-                tile = parse_color(&content)
-            }
-            _ => {}
-        }
-    }
-    if video_type
-        .as_deref()
-        .is_some_and(|mime| !matches!(mime, "video/mp4" | "video/webm" | "video/quicktime"))
-    {
-        meta.video = None;
-    }
-    meta.title = meta.title.or(fallback_title);
-    meta.description = meta.description.or(fallback_desc);
-    meta.color = theme.or(theme_media).or(tile);
-    meta
-}
+#[cfg(test)]
+use rchat_content::links::parse_color;
 
 /// Whether `url` is on one of this instance's own addresses (`PUBLIC_URL`, `ALLOWED_HOSTS`,
 /// `PUBLIC_API_URL`, `PUBLIC_WS_URL`): the server never fetches its own pages for a preview; the
@@ -369,11 +241,71 @@ fn note_failure(url: &str, now: Instant) {
     }
 }
 
+/// Where a fetched card stays: in the shared `embeds` rows of posted messages, or only in this
+/// process's memory for a card nobody posted here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    Rows,
+    Memory,
+}
+
+const HELD_FOR: Duration = Duration::from_secs(3600);
+const HELD_MAX: usize = 2_000;
+
+type HeldCard = (Instant, Meta, Option<&'static str>);
+
+static HELD: LazyLock<Mutex<HashMap<String, HeldCard>>> = LazyLock::new(Default::default);
+
+fn held_key(db: &Db, url: &str) -> String {
+    format!("{}\n{url}", crate::db::pool_key(db))
+}
+
+fn held(db: &Db, url: &str, now: Instant) -> Option<(Meta, Option<&'static str>)> {
+    let map = HELD.lock().ok()?;
+    let (at, meta, kind) = map.get(&held_key(db, url))?;
+    (now.duration_since(*at) < HELD_FOR).then(|| (meta.clone(), *kind))
+}
+
+fn hold(db: &Db, url: &str, meta: &Meta, kind: Option<&'static str>, now: Instant) {
+    if let Ok(mut map) = HELD.lock() {
+        if map.len() >= HELD_MAX {
+            map.retain(|_, (at, _, _)| now.duration_since(*at) < HELD_FOR);
+            if map.len() >= HELD_MAX {
+                map.clear();
+            }
+        }
+        map.insert(held_key(db, url), (now, meta.clone(), kind));
+    }
+}
+
+/// The card of a link for the account that asked for it, to send along with a message that
+/// this instance never sees. Nothing is fetched for one of the instance's own pages or a link
+/// that looks like a credential, and nothing is written to the database.
+pub(crate) async fn sender_card(
+    previews: &On<'_, AssetPreviews>,
+    instance: &Instance,
+    db: &Db,
+    url: &str,
+    policy: &Policy,
+) -> Option<Embed> {
+    if own_origin(instance, url) || secret_path(url) {
+        return None;
+    }
+    match resolve(previews, db, url, policy, Keep::Memory).await {
+        Ok(found) => found,
+        Err(e) => {
+            tracing::debug!("sender preview skipped: {e}");
+            None
+        }
+    }
+}
+
 async fn resolve(
     _previews: &On<'_, AssetPreviews>,
     db: &Db,
     url: &str,
     policy: &Policy,
+    keep: Keep,
 ) -> anyhow::Result<Option<Embed>> {
     let lock = match IN_FLIGHT.lock() {
         Ok(mut map) => map.entry(url.to_string()).or_default().clone(),
@@ -383,7 +315,7 @@ async fn resolve(
     let out = match failed_lately(url, Instant::now()) {
         true => Ok(None),
         false => {
-            let out = resolve_once(db, url, policy).await;
+            let out = resolve_once(db, url, policy, keep).await;
             if !matches!(out, Ok(Some(_))) {
                 note_failure(url, Instant::now());
             }
@@ -401,7 +333,12 @@ async fn resolve(
     out
 }
 
-async fn resolve_once(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Option<Embed>> {
+async fn resolve_once(
+    db: &Db,
+    url: &str,
+    policy: &Policy,
+    keep: Keep,
+) -> anyhow::Result<Option<Embed>> {
     let embed = |site_name, title, description, mut image_url, color, stored| Embed {
         video: super::PreviewVideo::take(stored, &mut image_url),
         ord: 0,
@@ -430,6 +367,18 @@ async fn resolve_once(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Opt
             r.try_get(3)?,
             r.try_get(4)?,
             r.try_get::<Option<String>, _>(5)?.as_deref(),
+        )));
+    }
+    if keep == Keep::Memory
+        && let Some((meta, kind)) = held(db, url, Instant::now())
+    {
+        return Ok(Some(embed(
+            meta.site_name,
+            meta.title,
+            meta.description,
+            meta.image,
+            meta.color,
+            kind,
         )));
     }
     let parsed = Url::parse(url)?;
@@ -474,19 +423,24 @@ async fn resolve_once(db: &Db, url: &str, policy: &Policy) -> anyhow::Result<Opt
                 (meta, kind)
             }
         };
-    sqlx::query(
-        "INSERT INTO embeds(url, site_name, title, description, image_url, color, media_kind, fetched_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT(url) DO UPDATE SET site_name = excluded.site_name, title = excluded.title, description = excluded.description, image_url = excluded.image_url, color = excluded.color, media_kind = excluded.media_kind, fetched_at = excluded.fetched_at",
-    )
-    .bind(url)
-    .bind(&meta.site_name)
-    .bind(&meta.title)
-    .bind(&meta.description)
-    .bind(&meta.image)
-    .bind(&meta.color)
-    .bind(kind)
-    .bind(now())
-    .execute(db)
-    .await?;
+    match keep {
+        Keep::Memory => hold(db, url, &meta, kind, Instant::now()),
+        Keep::Rows => {
+            sqlx::query(
+                "INSERT INTO embeds(url, site_name, title, description, image_url, color, media_kind, fetched_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT(url) DO UPDATE SET site_name = excluded.site_name, title = excluded.title, description = excluded.description, image_url = excluded.image_url, color = excluded.color, media_kind = excluded.media_kind, fetched_at = excluded.fetched_at",
+            )
+            .bind(url)
+            .bind(&meta.site_name)
+            .bind(&meta.title)
+            .bind(&meta.description)
+            .bind(&meta.image)
+            .bind(&meta.color)
+            .bind(kind)
+            .bind(now())
+            .execute(db)
+            .await?;
+        }
+    }
     Ok(Some(embed(
         meta.site_name,
         meta.title,
@@ -648,7 +602,7 @@ async fn unfurl_with(state: &AppState, job: UnfurlJob, policy: &Policy) {
         if own_origin(&state.instance, url) || secret_path(url) {
             continue;
         }
-        match resolve(&previews, &state.db, url, policy).await {
+        match resolve(&previews, &state.db, url, policy, Keep::Rows).await {
             Ok(Some(embed))
                 if !gifs
                     && (embed.media_kind == Some(PreviewKind::Gif)
@@ -762,7 +716,7 @@ pub(crate) async fn delete_embed(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use axum::http::StatusCode;
 
@@ -1164,7 +1118,7 @@ mod tests {
 
     /// `state` for an instance whose own address is `https://chat.example`, so pages of the test
     /// upstreams on 127.0.0.1 are someone else's.
-    fn elsewhere(state: AppState) -> AppState {
+    pub(crate) fn elsewhere(state: AppState) -> AppState {
         let mut instance = std::sync::Arc::into_inner(Instance::ephemeral()).expect("instance");
         instance.public_url = Some(Url::parse("https://chat.example").expect("url"));
         state.with_instance(std::sync::Arc::new(instance))
@@ -1183,7 +1137,7 @@ mod tests {
         ))
         .await;
         let url = picture.url("/cat.gif");
-        let embed = resolve_once(&db, &url, &picture.policy())
+        let embed = resolve_once(&db, &url, &picture.policy(), Keep::Rows)
             .await
             .expect("resolve")
             .expect("a preview");
@@ -1192,7 +1146,7 @@ mod tests {
             (embed.title, embed.image_url.as_deref()),
             (None, Some(url.as_str()))
         );
-        let cached = resolve_once(&db, &url, &picture.policy())
+        let cached = resolve_once(&db, &url, &picture.policy(), Keep::Rows)
             .await
             .expect("cached")
             .expect("a preview");
@@ -1204,10 +1158,15 @@ mod tests {
             &png(4, 4),
         ))
         .await;
-        let actual = resolve_once(&db, &labeled_gif.url("/image"), &labeled_gif.policy())
-            .await
-            .expect("resolve")
-            .expect("picture");
+        let actual = resolve_once(
+            &db,
+            &labeled_gif.url("/image"),
+            &labeled_gif.policy(),
+            Keep::Rows,
+        )
+        .await
+        .expect("resolve")
+        .expect("picture");
         assert_eq!(actual.media_kind, Some(PreviewKind::Image));
         assert_eq!(picture_type("image/png; charset=binary"), Some("image/png"));
         assert_eq!(picture_type("image/svg+xml"), None, "no vector pictures");
@@ -1264,7 +1223,7 @@ mod tests {
         let page = upstream(response("200 OK", &[("content-type", "text/html".into())],
             format!(r#"<title>Clip</title><meta property="og:video:type" content="video/quicktime"><meta property="og:video" content="{url}">"#).as_bytes())).await;
         for (link, policy) in [(&url, video.policy()), (&page.url("/clip"), page.policy())] {
-            let mut card = resolve_once(&state.db, link, &policy)
+            let mut card = resolve_once(&state.db, link, &policy, Keep::Rows)
                 .await
                 .expect("resolve")
                 .expect("clip");
@@ -1282,7 +1241,7 @@ mod tests {
                     .url
                     .starts_with("/api/messages/7/embeds/0/image?v=")
             );
-            let mut again = resolve_once(&state.db, link, &policy)
+            let mut again = resolve_once(&state.db, link, &policy, Keep::Rows)
                 .await
                 .expect("cache")
                 .expect("clip");
@@ -1300,9 +1259,14 @@ mod tests {
         ))
         .await;
         assert!(
-            resolve_once(&state.db, &wrong.url("/fake.mp4"), &wrong.policy())
-                .await
-                .is_err()
+            resolve_once(
+                &state.db,
+                &wrong.url("/fake.mp4"),
+                &wrong.policy(),
+                Keep::Rows
+            )
+            .await
+            .is_err()
         );
         let fallback = parse_meta(
             r#"<meta property="og:video" content="/play"><meta property="og:video:type" content="text/html"><meta property="og:image" content="/cover.png">"#,

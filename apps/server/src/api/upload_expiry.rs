@@ -840,6 +840,7 @@ mod tests {
             include_attachments: None,
             poll: None,
             embeds: Vec::new(),
+            no_previews: false,
         })
     }
 

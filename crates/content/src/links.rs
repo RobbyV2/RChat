@@ -2,6 +2,15 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 pub const MAX_URLS: usize = 3;
+/// Most characters of a card's site name, title and description.
+pub const SITE_NAME_MAX: usize = 200;
+pub const TITLE_MAX: usize = 300;
+pub const DESCRIPTION_MAX: usize = 600;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod meta;
+#[cfg(not(target_arch = "wasm32"))]
+pub use meta::{Meta, parse_meta};
 
 /// A CSS color as `#rrggbb` (lowercase): `#rgb`, `#rrggbb` or `rgb(r, g, b)` with whole numbers
 /// from 0 to 255. Anything else (names, alpha, percentages) is no color.

@@ -108,6 +108,39 @@ placeContract(composer, (kind, world) => {
     expect([thread.key, thread.text]).toEqual([threadKey(), 'in the thread'])
   })
 
+  test('a draft with a link offers its preview: taken off where it is built, asked for where it is carried', () => {
+    const here = seat(world(), [])
+    expect(here.previews.get().chip).toBeNull()
+    const { ann } = world()
+    const text = 'see https://a.example/page'
+    ann.account.store.setState(s => ({
+      me: s.me ?? ({ ...user('ann'), servers: [] } as never),
+      settings: { ...s.settings, asset_previews: true },
+    }))
+    if (hosted) ann.account.store.setState({ drafts: { [mainKey()]: text } })
+    else ann.app?.useP2p.setState({ drafts: { [mainKey()]: text } } as never)
+    expect(here.state.get().text).toBe(text)
+    if (hosted) {
+      expect(here.previews.get()).toEqual({ chip: 'remove', busy: false })
+      here.togglePreview()
+      expect(here.previews.get().chip).toBe('add')
+      here.togglePreview()
+      expect(here.previews.get().chip).toBe('remove')
+      return
+    }
+    expect(here.previews.get()).toEqual({ chip: 'add', busy: false })
+    ann.account.store.setState({ previewMode: 'off' })
+    expect(here.previews.get().chip).toBeNull()
+    ann.account.store.setState({ previewMode: 'always' })
+    expect(here.previews.get().chip).toBe('remove')
+    here.togglePreview()
+    expect(here.previews.get().chip).toBe('add')
+    ann.account.store.setState({
+      settings: { ...ann.account.store.getState().settings, asset_previews: false },
+    })
+    expect(here.previews.get().chip).toBeNull()
+  })
+
   test('a draft that answers a message says whom, and whether they are pinged', () => {
     const calls: unknown[][] = []
     const thread = seat(world(), calls, 'thread')
@@ -312,8 +345,8 @@ placeContract(composer, (kind, world) => {
       await Promise.resolve()
       expect(calls).toEqual([
         hosted
-          ? [list === 'main' ? 'send' : 'reply', text, undefined, undefined, []]
-          : ['send', key, text, []],
+          ? [list === 'main' ? 'send' : 'reply', text, undefined, undefined, [], false]
+          : ['send', key, text, [], []],
         ['draft', key, ''],
       ])
       calls.length = 0
@@ -326,8 +359,8 @@ placeContract(composer, (kind, world) => {
       await Promise.resolve()
       expect(calls[0]).toEqual(
         hosted
-          ? [list === 'main' ? 'send' : 'reply', text, undefined, undefined, [card]]
-          : ['send', key, text, [card]]
+          ? [list === 'main' ? 'send' : 'reply', text, undefined, undefined, [card], false]
+          : ['send', key, text, [card], []]
       )
       await Promise.resolve()
       expect(here.embeds.get().held).toEqual([])

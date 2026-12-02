@@ -10,7 +10,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react'
-import { Smile } from 'lucide-react'
+import { Link2, Link2Off, Smile } from 'lucide-react'
 import { spliceText } from '../lib/autocomplete'
 import { background } from '../lib/api_errors'
 import { useDisplay } from '../lib/display_store'
@@ -28,7 +28,7 @@ import { SendButton, useSendLater } from './scheduled'
 import { EmojiPicker, SHEET_QUERY, type PickerTab } from './emoji_picker'
 import { FormatToolbar, useFormatting } from './format_toolbar'
 import { useTextAssist } from './text_assist'
-import { Inset } from './layout'
+import { Inset, Row } from './layout'
 import { ComposerFrame } from './composer_frame'
 import { ComposerEmbeds, EmbedButton } from './embed_builder'
 import { EmbedsPreview } from './markdown_message'
@@ -103,8 +103,9 @@ export function ComposerField({
   // Opens the embed builder when the palette asks for one (the main list's field).
   embedsAsked?: boolean
 }) {
-  const { key, text, max, replying } = useLive(compose.state)
+  const { key, text, max, replying, peer } = useLive(compose.state)
   const cards = useLive(compose.embeds)
+  const linkCards = useLive(compose.previews)
   const emojiButton = useDisplay(s => s.display.emojiButton)
   const gifButton = useDisplay(s => s.display.gifButton) && cards.gifs
   const sendButton = useDisplay(s => s.display.sendButton)
@@ -279,6 +280,41 @@ export function ComposerField({
                 }
           }
         />
+      )}
+      {linkCards.chip !== null && (
+        <Row
+          gap="xs"
+          data-composer-preview={linkCards.chip}
+          // The caret and the phone keyboard stay in the field.
+          onMouseDown={e => e.preventDefault()}
+        >
+          {linkCards.chip === 'remove' ? (
+            <Button
+              icon={Link2Off}
+              title="Send this message without a link preview"
+              onClick={compose.togglePreview}
+            >
+              Remove preview
+            </Button>
+          ) : peer ? (
+            <Button
+              icon={Link2}
+              aria-busy={linkCards.busy || undefined}
+              title="Add a preview of the link. Your site learns the link to build it."
+              onClick={compose.togglePreview}
+            >
+              {linkCards.busy ? 'Adding preview' : 'Add preview'}
+            </Button>
+          ) : (
+            <Button
+              icon={Link2}
+              title="Send this message with a link preview"
+              onClick={compose.togglePreview}
+            >
+              Add preview
+            </Button>
+          )}
+        </Row>
       )}
       {cards.can && (
         <ComposerEmbeds

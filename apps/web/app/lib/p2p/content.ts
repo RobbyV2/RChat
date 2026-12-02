@@ -94,6 +94,8 @@ export interface MsgContent {
   att?: Attachment[]
   // Rich embeds, read only when shown (`shownEmbeds`).
   emb?: RichEmbed[]
+  // Link previews the sender built, read only when shown (`shownPreviews`).
+  prev?: unknown
   // P2P servers: the channel, a mention of everyone (shown as one only when the sender may), and
   // the thread's root (a top-level message of the same channel).
   ch?: string
@@ -109,6 +111,8 @@ export interface EditContent {
   // A preview-only edit carries the currently shown body for readers of earlier versions.
   noemb?: boolean
   noemb_after?: string
+  // Link previews for the new text, in place of the message's own.
+  prev?: unknown
   // New descriptions of the message's images by root hash (empty removes one), read only when
   // shown (`withAlts`).
   alts?: Record<string, string>
@@ -390,14 +394,34 @@ export const contentMax = (c: unknown) =>
     ? LIMITS.attContent
     : LIMITS.content
 
-// Drops thumbnails from the last attachment back until the content fits; null when it can't.
-export const fitContent = <T extends { att?: { thumb?: string }[] }>(c: T): T | null => {
+// Drops thumbnails until the content fits, the link previews' first and then the files', each
+// from the last one back, and then the previews themselves; null when it still can't.
+export const fitContent = <T extends { att?: { thumb?: string }[]; prev?: unknown }>(
+  c: T
+): T | null => {
   if (sizeOf(c) <= contentMax(c)) return c
-  if (!c.att?.length) return null
-  const att = c.att.map(a => ({ ...a }))
-  const out = { ...c, att }
-  for (let i = att.length - 1; i >= 0 && sizeOf(out) > contentMax(out); i -= 1) delete att[i].thumb
-  return sizeOf(out) <= contentMax(out) ? out : null
+  const out: T = { ...c }
+  const over = () => sizeOf(out) > contentMax(out)
+  if (Array.isArray(c.prev)) {
+    const prev: unknown[] = c.prev.map(p => (isRecord(p) ? { ...p } : p))
+    out.prev = prev
+    for (let i = prev.length - 1; i >= 0 && over(); i -= 1) {
+      const p = prev[i]
+      if (isRecord(p)) {
+        delete p.thumb
+        delete p.w
+        delete p.h
+      }
+    }
+    while (prev.length && over()) prev.pop()
+    if (!prev.length) delete out.prev
+  }
+  if (over() && c.att?.length) {
+    const att = c.att.map(a => ({ ...a }))
+    out.att = att
+    for (let i = att.length - 1; i >= 0 && over(); i -= 1) delete att[i].thumb
+  }
+  return over() ? null : out
 }
 
 export const sizeOf = (x: unknown) => {

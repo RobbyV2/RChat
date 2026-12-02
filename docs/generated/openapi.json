@@ -8015,6 +8015,198 @@
         ]
       }
     },
+    "/api/v1/link_previews": {
+      "post": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Build link previews to send with a message",
+        "description": "For a message this instance does not carry (a peer-to-peer room or direct message): your\napp asks for the previews of the links you chose and puts them into the message itself, so\nnobody who reads it asks any server. The instance learns the links you send here.\n\nEach link is cleaned like the links of a posted message (credentials, fragment and secret\nquery parameters dropped). Links to this instance, invite links and links that look like a\ncredential or a one-time action get no preview and are left out of the answer, as are pages\nthat could not be read. Text is returned as the page wrote it: the profanity filter does not\nrun. Nothing is stored: a page already previewed for a posted message is answered from that\ncache, anything else is fetched and kept in memory for up to an hour.\n\nNeeds an account (guests are refused). It touches no server, channel or message, so no\naccess check applies. Counts against your search lookups (`LOOKUP_SEARCH_PER_MINUTE`).",
+        "operationId": "link_previews",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPreviewsReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The previews that could be built, in the order asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LinkPreview"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`At most 3 links at a time`. Malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Link previews are turned off on this site`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not valid for this schema (plain-text framework error)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many lookups. Try again later.` past your search lookups, or the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/link_previews/image": {
+      "get": {
+        "tags": [
+          "Messages"
+        ],
+        "summary": "Get the picture of a link preview you asked for",
+        "description": "Serves the path in `LinkPreview.image`. The instance fetches up to 5 MiB from a public\naddress and recognizes PNG, JPEG, GIF and WebP from their bytes, within the pixel and side\nlimits of preview images. The response has the sniffed content type, `nosniff` and a\nsandboxing content security policy. Nothing is stored.\n\nOnly the account the key was made for may use it, for 120 seconds. It touches no server,\nchannel or message, so no access check applies. At most 60 requests per minute per account.",
+        "operationId": "link_preview_image",
+        "parameters": [
+          {
+            "name": "k",
+            "in": "query",
+            "description": "The key from `LinkPreview.image`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image bytes, `Cache-Control: private, no-store`"
+          },
+          "400": {
+            "description": "Missing `k` (plain-text framework error)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Image not found`: link previews are off, the key is not yours, is malformed or ran out, or the image could not be fetched or is not an accepted image; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many attempts. Try again later` past the image requests of your account, or the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -37617,6 +37809,67 @@
           }
         }
       },
+      "LinkPreview": {
+        "type": "object",
+        "description": "The preview of one link, for the sender to carry in a message.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page's description, at most 600 characters."
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The path of the page's picture on this instance\n(`/api/v1/link_previews/image?k=...`), valid for 120 seconds for the account that asked.\n`null` when the page names no picture."
+          },
+          "site_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page's site name, at most 200 characters."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page's title, at most 300 characters."
+          },
+          "url": {
+            "type": "string",
+            "description": "The link without credentials, fragment and secret query parameters. It matches the link\nin the message when cleaned the same way.",
+            "example": "https://example.com/article"
+          }
+        }
+      },
+      "LinkPreviewsReq": {
+        "type": "object",
+        "description": "The links to build previews for.",
+        "required": [
+          "urls"
+        ],
+        "properties": {
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 3 `http(s)` links, as written in the message.",
+            "example": [
+              "https://example.com/article"
+            ]
+          }
+        }
+      },
       "LinkRoom": {
         "oneOf": [
           {
@@ -43392,6 +43645,10 @@
             "type": "boolean",
             "description": "With `reply_to`: ping the quoted message's author (a `reply` ping, if they can see the\nmessage and are not you). Defaults to `true`; ignored without `reply_to`.",
             "default": true
+          },
+          "no_previews": {
+            "type": "boolean",
+            "description": "Optional; `true` posts the message without link previews, as its author chose. Defaults\nto `false`. Ignored with `forward_of`."
           },
           "p2p": {
             "oneOf": [

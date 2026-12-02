@@ -420,6 +420,23 @@ describe('P2P DMs', () => {
     expect(theirs.flat().every(x => x === m1)).toBe(true)
   })
 
+  test('a DM carries the previews of its links to the other device', async () => {
+    const { a, b, room } = await pair()
+    const aw = await a.dms.room(room)
+    const prev = [
+      { url: 'https://a.example/', title: 'Shown' },
+      { url: 'https://other.example/', title: 'Not in the text' },
+    ]
+    const id = await a.dms.send(aw, { body: 'see https://a.example/', prev })
+    const read = async (p: Peer, peer: Peer) => (await view(p, peer)).find(m => m.id === id)
+    await eventually(async () => !!(await read(b, a)), 'DM delivered')
+    expect((await read(b, a))?.prev).toEqual([prev[0]])
+    await a.dms.setPreviewsHidden(aw, id, true)
+    await eventually(async () => (await read(b, a))?.embedsHidden === true, 'previews taken off')
+    expect((await read(b, a))?.prev).toBeUndefined()
+    expect((await read(b, a))?.body).toBe('see https://a.example/')
+  })
+
   test('a DM sender removes one card while both devices keep the other card and the text', async () => {
     const { a, b, room } = await pair()
     const aw = await a.dms.room(room)

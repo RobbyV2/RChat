@@ -130,8 +130,16 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_links',
       label: 'Links',
-      line: 'Warnings before outside links, tracking removal and trusted domains.',
-      keywords: ['external links', 'warning', 'tracking', 'trusted domains', 'utm'],
+      line: 'Warnings before outside links, tracking removal, link previews and trusted domains.',
+      keywords: [
+        'external links',
+        'warning',
+        'tracking',
+        'trusted domains',
+        'utm',
+        'link previews',
+        'p2p previews',
+      ],
     },
     {
       id: 'user_blocked',

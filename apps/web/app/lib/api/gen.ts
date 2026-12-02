@@ -22,7 +22,7 @@ import {
   lazy as ref,
   type Schema,
 } from '../schema'
-import type { ForwardRefExtra, MemberLookExtra, MessageFollowExtra, ReasonExtra, UserRefExtra } from './extend'
+import type { ForwardRefExtra, MemberLookExtra, MessageExtra, MessageFollowExtra, ReasonExtra, UserRefExtra } from './extend'
 import { op } from './ops'
 
 export type AcceptWake = {
@@ -1266,6 +1266,18 @@ export interface Link {
   url: string
 }
 
+export interface LinkPreview {
+  description: string | null
+  image: string | null
+  site_name: string | null
+  title: string | null
+  url: string
+}
+
+export interface LinkPreviewsReq {
+  urls: string[]
+}
+
 export type LinkRoom = {
   channel_id: number
   kind: 'channel'
@@ -1431,7 +1443,7 @@ export interface MemberTimeout {
 
 export type MentionKind = 'users' | 'roles' | 'everyone'
 
-export interface Message {
+export interface Message extends MessageExtra {
   author: UserRef
   call: CallLog | null
   channel_id: number | null
@@ -2506,6 +2518,7 @@ export interface SendReq {
   media_id?: string | null
   media_spoiler?: boolean | null
   mention_reply?: boolean
+  no_previews?: boolean
   p2p?: P2pAttachment | null
   poll?: PollReq | null
   reply_to?: number | null
@@ -3862,6 +3875,8 @@ export interface Decoded {
   Level: Level
   Limits: Limits
   Link: Link
+  LinkPreview: LinkPreview
+  LinkPreviewsReq: LinkPreviewsReq
   LinkRoom: LinkRoom
   LinkStop: LinkStop
   LinkedProvider: LinkedProvider
@@ -4325,6 +4340,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Level: ref((): Schema<Level> => choice('friends', 'shared', 'public_servers', 'everyone') as Schema<Level>),
   Limits: ref((): Schema<Limits> => obj({ assertion_ttl_secs: int(), avatar_upload_bytes: int(), catch_up_delay_ms: int(), follow_deliveries_per_minute: opt(int()), followers_per_channel: opt(int()), follows_per_channel: opt(int()), follows_per_server: opt(int()), media_retention_secs: int(), message_chars: int(), name_chars: int(), p2p: record(num()), p2p_backup_bytes: int(), p2p_backup_total_bytes: int(), page_size: int(), reconnect_base_ms: int(), reconnect_cap_ms: int(), reconnect_floor_ms: int(), resync_jitter_ms: int(), scheduled_per_account: int(), servers_per_account: int(), session_idle_secs: int(), session_max_age_secs: int(), upload_bytes: int(), upload_kept_limited: bool, voice_room_max: opt(int()) }) as Schema<Limits>),
   Link: ref((): Schema<Link> => obj({ label: str(), url: str() }) as Schema<Link>),
+  LinkPreview: ref((): Schema<LinkPreview> => obj({ description: orNull(str()), image: orNull(str()), site_name: orNull(str()), title: orNull(str()), url: str() }) as Schema<LinkPreview>),
+  LinkPreviewsReq: ref((): Schema<LinkPreviewsReq> => obj({ urls: arr(str()) }) as Schema<LinkPreviewsReq>),
   LinkRoom: ref((): Schema<LinkRoom> => union(obj({ channel_id: int(), kind: choice('channel'), server: str() }), obj({ dm_id: int(), kind: choice('dm') })) as Schema<LinkRoom>),
   LinkStop: ref((): Schema<LinkStop> => choice('maker_left', 'maker_cant_invite') as Schema<LinkStop>),
   LinkedProvider: ref((): Schema<LinkedProvider> => obj({ can_unlink: bool, linked_at: int(), name: str(), provider: str() }) as Schema<LinkedProvider>),
@@ -4508,7 +4525,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),
-  SendReq: ref((): Schema<SendReq> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
+  SendReq: ref((): Schema<SendReq> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), no_previews: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
   Separator: ref((): Schema<Separator> => obj({ after: int(), category_id: orNull(int()), id: int(), label: str(), style: ref(() => decode.SeparatorStyle) }) as Schema<Separator>),
   SeparatorPatch: ref((): Schema<SeparatorPatch> => obj({ label: opt(nullable(str())), style: opt(nullable(ref(() => decode.SeparatorStyle))) }) as Schema<SeparatorPatch>),
   SeparatorPlace: ref((): Schema<SeparatorPlace> => obj({ after: int(), category_id: opt(nullable(int())), id: int() }) as Schema<SeparatorPlace>),
@@ -4843,6 +4860,8 @@ export const ops = {
   join_server: op<{ name: string }, never, JoinReq | null, ServerDetail, false>({ method: 'POST', path: '/servers/{name}/join', ok: ref(() => decode.ServerDetail), paged: false }),
   kick_member: op<{ name: string }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/kick', ok: ref(() => decode.OkResp), paged: false }),
   leave_server: op<{ name: string }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/leave', ok: ref(() => decode.OkResp), paged: false }),
+  link_preview_image: op<never, { k: string }, never, never, false>({ method: 'GET', path: '/link_previews/image', ok: null, paged: false }),
+  link_previews: op<never, never, LinkPreviewsReq, LinkPreview[], false>({ method: 'POST', path: '/link_previews', ok: arr(ref(() => decode.LinkPreview)), paged: false }),
   list_audit: op<{ name: string }, { action?: string | null; actor?: string | null; target?: string | null; from?: number | null; to?: number | null; cursor?: string | null; limit?: number | null }, never, AuditEntry[], true>({ method: 'GET', path: '/servers/{name}/audit', ok: arr(ref(() => decode.AuditEntry)), paged: true }),
   list_backups: op<never, never, never, BackupEntry[], false>({ method: 'GET', path: '/me/p2p_backup', ok: arr(ref(() => decode.BackupEntry)), paged: false }),
   list_bans: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null }, never, ServerBan[], true>({ method: 'GET', path: '/servers/{name}/bans', ok: arr(ref(() => decode.ServerBan)), paged: true }),

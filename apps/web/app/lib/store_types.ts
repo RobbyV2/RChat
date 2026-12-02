@@ -14,6 +14,7 @@ import type { PickKey, Selection } from './selection'
 import type { PendingUpload } from './attachments'
 import type { Decision, RelayChoice, RelayPrefs } from './relays'
 import type { LinkPrefs, Site } from './link_safety'
+import type { PreviewMode } from './link_previews'
 import type { CallRoute } from './call_choice'
 import type { P2pApp } from './p2p/app/runtime'
 import type { ConfigDoc, SectionKey } from './config_transfer'
@@ -439,6 +440,8 @@ export interface RChatState {
   iceHelpers: boolean
   // This account's link safety choices on this device.
   linkPrefs: LinkPrefs
+  // Whether this account's instance is asked for link previews of P2P messages.
+  previewMode: PreviewMode
   iceRelay: boolean
   relayPrefs: RelayPrefs
   // The relay host the consent prompt asks about, or null.
@@ -500,6 +503,7 @@ export interface RChatState {
   setAnimateMode: (mode: AnimateMode) => void
   setIceHelpers: (on: boolean) => void
   setLinkPrefs: (prefs: LinkPrefs) => void
+  setPreviewMode: (mode: PreviewMode) => void
   trustLinkSite: (site: Site) => void
   setIceRelay: (on: boolean) => void
   saveRelays: (next: RelayPrefs) => void
@@ -754,7 +758,8 @@ export interface RChatState {
     content: string,
     p2pExpiresIn?: number | null,
     p2pRelay?: RelayChoice,
-    embeds?: RichEmbed[]
+    embeds?: RichEmbed[],
+    noPreviews?: boolean
   ) => void
   markRead: (scope: string, messageId: number) => void
   // Sends the read marks that are waiting after a failure, now.
@@ -803,7 +808,8 @@ export interface RChatState {
     content: string,
     p2pExpiresIn?: number | null,
     p2pRelay?: RelayChoice,
-    embeds?: RichEmbed[]
+    embeds?: RichEmbed[],
+    noPreviews?: boolean
   ) => void
   searchRun: (args: SearchArgs, reset: boolean) => Promise<void>
   dismissNotice: (id: number) => void

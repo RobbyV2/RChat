@@ -1,6 +1,7 @@
 import { claimedId2 } from '../event_v2'
 import type { PollReq } from '../../api/gen'
 import type { PollAction } from '../polls'
+import type { SenderPreview } from '../sender_previews'
 import * as subscriptions from './channel_subscriptions'
 import { callMediaChoices } from '../../features/switches'
 import type { RichEmbed } from '../../types'
@@ -2051,6 +2052,7 @@ export class Servers {
       fwd?: Fwd
       att?: Attachment[]
       emb?: RichEmbed[]
+      prev?: readonly SenderPreview[]
       poll?: PollReq
       thread?: string
     }

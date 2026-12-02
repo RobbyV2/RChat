@@ -321,6 +321,9 @@ export function createAttachmentsPart(
 
     thumb: (thumb: string | undefined) => checkedThumb(thumb, state.limits),
 
+    // The size and a small JPEG of a picture, as a message carries them.
+    picture: (file: File) => previewOf(file, state.limits.files),
+
     // Saves a stored file under a safe name, as plain bytes (never opened).
     async save(att: Attachment) {
       const current = parts.dms.currentSession()

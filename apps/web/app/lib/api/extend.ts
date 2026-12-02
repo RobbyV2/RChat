@@ -2,6 +2,7 @@
 // generated types extend these, so the wire fields come only from the server's document.
 import type { FwdPlace } from '../p2p/content'
 import type { P2pPic } from '../p2p/pictures'
+import type { SenderPreview } from '../p2p/sender_previews'
 
 export interface UserRefExtra {
   // The picture of a P2P identity, as P2P files.
@@ -27,6 +28,11 @@ export interface ReasonExtra {
   // The app that refused, and its own words.
   app?: string
   text?: string
+}
+
+export interface MessageExtra {
+  // The link previews the sender of a P2P message put into it.
+  sender_previews?: SenderPreview[]
 }
 
 export interface MessageFollowExtra {

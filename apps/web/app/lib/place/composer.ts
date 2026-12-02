@@ -10,6 +10,16 @@ import { LIMITS as P2P_LIMITS } from '../p2p/content'
 import { bodyTooLong, fullNote } from '../p2p/dm'
 import { peerServer } from '../actions/p2p_server'
 import { canOf, p2pMask } from '../channel_perms'
+import { previewUrls } from '../embed_links'
+import {
+  NO_PREVIEWS,
+  buildPreviews,
+  draftPreviews,
+  senderChip,
+  type HeldPreviews,
+  type PreviewsState,
+} from '../link_previews'
+import type { SenderPreview } from '../p2p/sender_previews'
 import { guestPostingStatus } from '../guest_chat'
 import { outgoing } from '../link_safety'
 import {
@@ -276,6 +286,8 @@ const heldEmbeds = () => {
 
 type HeldEmbeds = ReturnType<typeof heldEmbeds>
 
+const linksOf = (text: string) => previewUrls(text).join('\n')
+
 // Calls `changed` when either source changes.
 const both =
   (a: (changed: () => void) => () => void, b: (changed: () => void) => () => void) =>
@@ -385,6 +397,10 @@ export interface Compose {
   files: Live<FilesState>
   embeds: Live<EmbedsState>
   setEmbeds: (list: readonly RichEmbed[]) => void
+  // The link previews of the draft, and the press of their chip: it adds them where the
+  // message goes without, and takes them off where it goes with them.
+  previews: Live<PreviewsState>
+  togglePreview: () => void
   // Adds files to the draft, as many as it takes.
   attach: (files: File[]) => void
   // Takes the files of a paste; false when none of them were taken.
@@ -429,6 +445,7 @@ const perList = (make: (list: ComposerList) => Compose): Composer => {
 const never = () => false
 
 const hosted = (account: AccountSession): Composer => {
+  const drafts = draftPreviews()
   const held = heldEmbeds()
   return perList(list => {
     const { store } = account
@@ -743,6 +760,31 @@ const hosted = (account: AccountSession): Composer => {
         })
       )
     const getEmbeds = embeds(false)
+    // The instance builds the previews of a posted message; the chip only takes them off.
+    const previews = (initial: boolean) =>
+      built(
+        () => {
+          const s = initial ? store.getInitialState() : store.getState()
+          const key = keyOf(initial)
+          const v = s.view
+          const server = v?.kind === 'channel' ? v.server : null
+          const { text } = initial ? state(true)() : get()
+          return [
+            s.me !== null &&
+              !s.guest &&
+              s.settings.asset_previews &&
+              !textOnlyDestination(s, key) &&
+              (server === null || channelCan(s, server, channelOf(s)).embed),
+            linksOf(text),
+            drafts.get(key),
+          ] as const
+        },
+        ([allowed, links, held]): PreviewsState =>
+          !allowed || links === ''
+            ? NO_PREVIEWS
+            : { chip: held?.links === links && held.off ? 'add' : 'remove', busy: false }
+      )
+    const getPreviews = previews(false)
     const onKey = (run: (key: string) => void) => {
       const { key } = get()
       if (key !== null) run(key)
@@ -754,10 +796,12 @@ const hosted = (account: AccountSession): Composer => {
         return
       const sent = outgoing(s.linkPrefs, text)
       const cards = getEmbeds().can ? [...held.get(key)] : []
-      if (list === 'thread') s.sendThreadMessage(sent, keep, relay, cards)
-      else s.sendMessage(sent, keep, relay, cards)
+      const plain = getPreviews().chip === 'add'
+      if (list === 'thread') s.sendThreadMessage(sent, keep, relay, cards, plain)
+      else s.sendMessage(sent, keep, relay, cards, plain)
       store.getState().setDraft(key, '')
       held.set(key, [])
+      drafts.set(key, undefined)
     }
     const later = (initial: boolean) =>
       built(
@@ -866,6 +910,22 @@ const hosted = (account: AccountSession): Composer => {
         subscribe: both(changed => store.subscribe(changed), held.subscribe),
       },
       setEmbeds: cards => onKey(key => held.set(key, cards)),
+      previews: {
+        get: getPreviews,
+        initial: previews(true),
+        subscribe: both(changed => store.subscribe(changed), drafts.subscribe),
+      },
+      togglePreview: () =>
+        onKey(key => {
+          const { chip } = getPreviews()
+          if (chip === null) return
+          drafts.set(key, {
+            links: linksOf(get().text),
+            cards: [],
+            off: chip === 'remove',
+            busy: false,
+          })
+        }),
       attach: added => {
         const file = added[0]
         if (file) onKey(key => store.getState().uploadFile(key, file))
@@ -1046,6 +1106,9 @@ const hosted = (account: AccountSession): Composer => {
 
 const sendingForwards = new WeakSet<ForwardClip>()
 const peerHeld = new WeakMap<object, HeldEmbeds>()
+const peerPreviews = new WeakMap<object, HeldPreviews>()
+// How long a send waits for the previews it builds by itself.
+const PREVIEW_WAIT_MS = 4000
 
 const peer = (place: P2pRoom | P2pDm): Composer =>
   perList(list => {
@@ -1057,6 +1120,12 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       peerHeld.set(app, held)
     }
     const cardsHeld = held
+    let drafts = peerPreviews.get(app)
+    if (!drafts) {
+      drafts = draftPreviews()
+      peerPreviews.set(app, drafts)
+    }
+    const previewsHeld = drafts
     // The rows of the list the composer writes to, where the answered message is looked up.
     const shown = shownOf(
       place.kind === 'p2pRoom' ? P2pRoom.open(app, room, list) : P2pDm.open(app, room, list)
@@ -1383,6 +1452,44 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         })
       )
     const getEmbeds = embeds(false)
+    // Previews here are built by the owner's instance, on request: only for an account that is
+    // signed in, where the instance builds previews and the message may carry them.
+    const previewParts = (initial: boolean) => {
+      const s = initial ? useP2p.getInitialState() : useP2p.getState()
+      const owner = initial ? app.owner.store.getInitialState() : app.owner.store.getState()
+      const ch = (list === 'thread' ? s.thread?.ch : s.chat?.ch) ?? null
+      const v = place.kind === 'p2pRoom' ? s.servers[room] : undefined
+      const mask = v && ch !== null ? p2pMask(v, ch) : null
+      const allowed =
+        owner.me !== null &&
+        !owner.guest &&
+        owner.settings.asset_previews &&
+        !(v && ch !== null && v.channels.find(c => c.id === ch)?.text_only === true) &&
+        (mask === null || canOf(mask).embed)
+      return { allowed, mode: owner.previewMode }
+    }
+    const previews = (initial: boolean) =>
+      built(
+        () => {
+          const { allowed, mode } = previewParts(initial)
+          const { text } = initial ? state(true)() : get()
+          return [mode, allowed, linksOf(text), previewsHeld.get(keyOf(initial))] as const
+        },
+        ([mode, allowed, links, held]) => senderChip(mode, allowed, links, held)
+      )
+    const getPreviews = previews(false)
+    const picture = async (image: Blob) => {
+      const made = await app.p2pFiles.picture(new File([image], 'preview', { type: image.type }))
+      return { thumb: made.thumb, w: made.w, h: made.h_px }
+    }
+    // Builds the previews of the draft's links and holds them with it.
+    const buildFor = async (key: string, links: string) => {
+      previewsHeld.set(key, { links, cards: [], off: false, busy: true })
+      const cards = await buildPreviews(app.owner, links.split('\n'), picture).catch(() => [])
+      if (previewsHeld.get(key)?.links === links && previewsHeld.get(key)?.busy)
+        previewsHeld.set(key, { links, cards, off: false, busy: false })
+      return cards
+    }
     const onFile = (id: string, run: (key: string, id: number) => void) => {
       const { key } = get()
       if (key !== null) run(key, Number(id))
@@ -1523,6 +1630,29 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       setEmbeds: cards => {
         const { key } = get()
         if (key !== null) cardsHeld.set(key, cards)
+      },
+      previews: {
+        get: getPreviews,
+        initial: previews(true),
+        subscribe: changed => {
+          const stops = [
+            useP2p.subscribe(changed),
+            app.owner.store.subscribe(changed),
+            previewsHeld.subscribe(changed),
+          ]
+          return () => stops.forEach(stop => stop())
+        },
+      },
+      togglePreview: () => {
+        const { key, text } = get()
+        const { chip, busy } = getPreviews()
+        if (key === null || chip === null || busy) return
+        const links = linksOf(text)
+        if (chip === 'remove')
+          return previewsHeld.set(key, { links, cards: [], off: true, busy: false })
+        void buildFor(key, links).then(cards => {
+          if (!cards.length) app.p2pHost.toast('No preview for this link')
+        })
       },
       attach: added => {
         const { key } = get()
@@ -1693,11 +1823,28 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         )
           return
         const linked = outgoing(place.account.store.getState().linkPrefs, text)
-        void p2pDm.send(key, linked, sent).then(ok => {
-          if (!ok) return
-          if (get().text === text) p2pDm.setDraft(key, '')
-          if (cardsHeld.get(key) === sent) cardsHeld.set(key, [])
-        })
+        const links = linksOf(text)
+        const held = previewsHeld.get(key)
+        const mine = held && held.links === links ? held : undefined
+        const { chip } = getPreviews()
+        const go = (prev: readonly SenderPreview[]) =>
+          void p2pDm.send(key, linked, sent, prev).then(ok => {
+            if (!ok) return
+            if (get().text === text) p2pDm.setDraft(key, '')
+            if (cardsHeld.get(key) === sent) cardsHeld.set(key, [])
+            previewsHeld.set(key, undefined)
+          })
+        // "Always" builds the previews of a draft that has none yet, and never holds a send up
+        // for long.
+        if (chip !== 'remove') go([])
+        else if (mine && !mine.busy) go(mine.cards)
+        else
+          void Promise.race([
+            buildFor(key, links),
+            new Promise<SenderPreview[]>(done =>
+              app.owner.time.after(PREVIEW_WAIT_MS, () => done([]))
+            ),
+          ]).then(go)
         if (said.delete(key)) p2pDm.typing(key, false)
       },
       sendKept: () => {},

@@ -54,6 +54,9 @@ export interface Chat {
   // Who a mention typed in `list` of the place can name.
   people: (list: ListKind) => MentionPeople
   channels: Live<FindChannels>
+  // The picture of a link preview a message carries, once it checks out here; null where
+  // messages carry none.
+  cardPicture: (thumb: string | undefined) => Promise<string | null>
   // Whether messages here load what they show (images, grammars) from the instance by
   // themselves.
   fetches: boolean
@@ -112,6 +115,7 @@ const hosted = (
       ),
     channels: hostedChannelLinks(account, server),
     people: list => (people[list] ??= hostedPeople(account, where, list)),
+    cardPicture: () => Promise.resolve(null),
     fetches: true,
   }
 }
@@ -200,6 +204,7 @@ const peer = (place: P2pRoom | P2pDm) => {
       ),
     channels: peerChannelLinks(app, place.kind === 'p2pRoom' ? place.room : null),
     people: list => (list === 'main' ? channelPeople : people),
+    cardPicture: thumb => app.p2pFiles.thumb(thumb),
     fetches: false,
   }
   return chat

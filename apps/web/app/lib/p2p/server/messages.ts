@@ -1,3 +1,4 @@
+import { prevField, shownPreviews, type SenderPreview } from '../sender_previews'
 import { peerPoll, preparePoll, checkPollAction, effectBody, type PollAction } from '../polls'
 import type { PollReq } from '../../api/gen'
 import { channelTakes, mayPublish, memberPostsRefusal } from '../../channel_follows'
@@ -201,6 +202,7 @@ export async function send(
     fwd?: Fwd
     att?: Attachment[]
     emb?: RichEmbed[]
+    prev?: readonly SenderPreview[]
     poll?: PollReq
     thread?: string
   }
@@ -228,6 +230,9 @@ export async function send(
   if (msg.fwd) content.fwd = msg.fwd
   else {
     if (msg.emb?.length) content.emb = msg.emb
+    // Previews go only where they would show: with Embed links, outside text-only channels.
+    if (msg.prev?.length && !poll && embedsShow(F, cx.me, msg.ch))
+      Object.assign(content, prevField(shownPreviews(content.body, msg.prev)))
     const mentions = cx
       .mentionables(room)
       .filter(m => mentionsIn(content.body, m.names))

@@ -142,6 +142,10 @@ pub struct SendReq {
     /// with `forward_of`.
     #[serde(default)]
     pub(crate) embeds: Vec<RichEmbed>,
+    /// Optional; `true` posts the message without link previews, as its author chose. Defaults
+    /// to `false`. Ignored with `forward_of`.
+    #[serde(default)]
+    pub(crate) no_previews: bool,
 }
 
 impl SendReq {
@@ -159,6 +163,7 @@ impl SendReq {
             include_attachments: None,
             poll: None,
             embeds: Vec::new(),
+            no_previews: false,
         }
     }
 }
@@ -1582,6 +1587,7 @@ pub(in crate::api) async fn insert_message(
         include_attachments: _,
         poll,
         embeds: _,
+        no_previews: _,
     } = req;
     let db = &state.db;
     let hook = match &source {
@@ -2384,7 +2390,8 @@ async fn deliver(
         PingScope::Dm(_) => None,
     };
     let lacks = |bits| rights.is_some_and(|held| !held.holds(bits));
-    let plain = lacks(held::EMBED) || switches.part::<fs::AssetPreviews>().is_none();
+    let plain =
+        req.no_previews || lacks(held::EMBED) || switches.part::<fs::AssetPreviews>().is_none();
     let (message, quote, previews) = match switches.with::<fs::Forwarding, _>(req.forward_of)? {
         Some(source) => {
             let fwd = forwarded(
@@ -5970,6 +5977,7 @@ mod tests {
                 include_attachments: None,
                 poll: None,
                 embeds: Vec::new(),
+                no_previews: false,
             }),
         )
         .await
@@ -6020,6 +6028,7 @@ mod tests {
                 include_attachments: None,
                 poll: None,
                 embeds: Vec::new(),
+                no_previews: false,
             }),
         )
         .await
@@ -6086,6 +6095,7 @@ mod tests {
                 include_attachments: None,
                 poll: None,
                 embeds: Vec::new(),
+                no_previews: false,
             }),
         )
         .await;
@@ -6205,6 +6215,7 @@ mod tests {
             include_attachments: None,
             poll: None,
             embeds: Vec::new(),
+            no_previews: false,
         }
     }
 
@@ -6654,6 +6665,7 @@ mod tests {
                     include_attachments: None,
                     poll: None,
                     embeds: Vec::new(),
+                    no_previews: false,
                 }),
             )
         };
@@ -6685,6 +6697,7 @@ mod tests {
                     include_attachments: None,
                     poll: None,
                     embeds: Vec::new(),
+                    no_previews: false,
                 }),
             )
         };
@@ -10920,6 +10933,7 @@ mod tests {
                         include_attachments: None,
                         poll: None,
                         embeds: Vec::new(),
+                        no_previews: false,
                     }),
                 )
                 .await
@@ -10984,6 +10998,7 @@ mod tests {
             include_attachments: None,
             poll: None,
             embeds: Vec::new(),
+            no_previews: false,
         };
         let user = Authed(mem_user(author, false));
         let sent = match to {
@@ -14042,6 +14057,7 @@ mod tests {
             include_attachments: None,
             poll: None,
             embeds: Vec::new(),
+            no_previews: false,
         };
         let user = Authed(author);
         let sent = match to {
@@ -15559,6 +15575,7 @@ mod tests {
             include_attachments: None,
             poll: None,
             embeds: Vec::new(),
+            no_previews: false,
         };
         send_channel_message(State(state.clone()), Path(cid), Authed(user), Json(req))
             .await

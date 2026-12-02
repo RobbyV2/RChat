@@ -1489,6 +1489,7 @@ async fn post(
         include_attachments: None,
         poll,
         embeds: Vec::new(),
+        no_previews: false,
     };
     let extra = HookPost {
         id: hook.id,

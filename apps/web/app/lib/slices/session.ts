@@ -61,6 +61,7 @@ import { type FriendsDeps, friendsInitial, type friendsSlice } from '../friends_
 import { NO_GROUP_PINGS } from '../group_pings'
 import { iceSetting } from '../ice'
 import { trustSite, linkPrefsSetting } from '../link_safety'
+import { DEFAULT_PREVIEW_MODE, previewModeSetting } from '../link_previews'
 import { limitsOf } from '../instance_limits'
 import {
   fitsHome,
@@ -429,6 +430,8 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       iceHelpers: on,
       iceRelay: relay,
       linkPrefs: linkPrefsSetting.read(home, username),
+      previewMode:
+        username === null ? DEFAULT_PREVIEW_MODE : previewModeSetting.read(home, username),
     })
     void ice.setSignedIn(signedIn)
     p2pGate.account(signedIn ? username : null)
@@ -1671,6 +1674,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'setAnimateMode'
     | 'setIceHelpers'
     | 'setLinkPrefs'
+    | 'setPreviewMode'
     | 'trustLinkSite'
     | 'setIceRelay'
     | 'saveRelays'
@@ -1803,6 +1807,12 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       set({ iceHelpers: on })
     },
 
+    setPreviewMode: mode => {
+      const username = get().me?.username
+      if (username === undefined) return
+      previewModeSetting.write(home, mode, username)
+      set({ previewMode: mode })
+    },
     setLinkPrefs: prefs => {
       linkPrefsSetting.write(home, prefs, get().me?.username ?? null)
       set({ linkPrefs: prefs })

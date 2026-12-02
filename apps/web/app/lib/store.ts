@@ -19,6 +19,7 @@ import { NO_DM_EDGE } from './dm_list'
 import { DEFAULT_FEATURES } from './features'
 import { SELF_AUDIO_IDLE } from './voice_layout'
 import { DEFAULT_LINK_PREFS } from './link_safety'
+import { DEFAULT_PREVIEW_MODE } from './link_previews'
 import type { RChatState } from './store_types'
 import {
   Ended,
@@ -480,6 +481,7 @@ export function createChatStore(acct: AccountSession) {
       animateMode: client.device.animateMode,
       iceHelpers: true,
       linkPrefs: DEFAULT_LINK_PREFS,
+      previewMode: DEFAULT_PREVIEW_MODE,
       iceRelay: false,
       relayPrefs: relayBook.prefs,
       relayPrompt: null,

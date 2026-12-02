@@ -8,6 +8,7 @@ import {
   type PeerPoll,
 } from './polls'
 import type { PollEvent } from './content'
+import { prevField, shownPreviews, type SenderPreview } from './sender_previews'
 import {
   PURGE_PACE_TEXT,
   PURGE_WALK,
@@ -64,6 +65,7 @@ import {
   removedCardKey,
   previewHidden,
   LIMITS as EV,
+  fitContent,
   fitForward,
   shownReaction,
   sizeOf,
@@ -131,6 +133,8 @@ export interface P2pMessage extends PeerEmbeds {
   body: string
   embedsHidden?: boolean
   previewChange?: string
+  // The link previews its sender put into it, for the links its text shows.
+  prev?: SenderPreview[]
   reply: { id: string; sender: string | null; body: string | null } | null
   mentions: string[]
   fwd: Fwd | null
@@ -319,6 +323,14 @@ export const deriveMessage = (
     if (choice) choices.push(choice)
   }
   const visibility = latestPreview(choices)
+  const ec = edit?.wire.c as Record<string, unknown> | null | undefined
+  const prev =
+    c.fwd || visibility?.hidden
+      ? []
+      : shownPreviews(
+          edit ? String(ec?.body ?? '') : c.body,
+          ec && Object.hasOwn(ec, 'prev') ? ec.prev : c.prev
+        )
   const o = outbox.get(msg.id)
   let reply: P2pMessage['reply'] = null
   if (c.reply) {
@@ -339,6 +351,7 @@ export const deriveMessage = (
     sortKey: msg.sortKey,
     seq: msg.seq,
     ...dmCards(msg, c, edit, related),
+    ...(prev.length ? { prev } : {}),
     ...(visibility ? { embedsHidden: visibility.hidden, previewChange: visibility.id } : {}),
     reply,
     ...(poll ? { poll } : {}),
@@ -1408,6 +1421,7 @@ export class Dms {
       fwd?: Fwd
       att?: Attachment[]
       emb?: RichEmbed[]
+      prev?: readonly SenderPreview[]
       poll?: PollReq
       thread?: string
     }
@@ -1437,6 +1451,8 @@ export class Dms {
         this.allowFeature('custom_embeds')
         content.emb = msg.emb
       }
+      if (msg.prev?.length && !msg.poll)
+        Object.assign(content, prevField(shownPreviews(content.body, msg.prev)))
       if (rec && mentionsIn(msg.body, this.mentionNames(rec.peer))) content.mentions = [rec.peer]
     }
     if (msg.poll && !msg.fwd) {
@@ -1447,7 +1463,8 @@ export class Dms {
         return fitForward({ ...content, body: poll.question, poll: poll.def })
       })
     }
-    return this.create(room, 'msg', fitForward(content))
+    const fitted = fitForward(content)
+    return this.create(room, 'msg', fitContent(fitted) ?? fitted)
   }
 
   // The log row of a call we made.
