@@ -896,6 +896,10 @@ export interface EmbedFooter {
   text: string
 }
 
+export interface EpochOut {
+  epoch: number
+}
+
 export interface EscalateBody {
   note?: string | null
 }
@@ -1145,6 +1149,24 @@ export interface GroupMention {
 export interface GroupPing {
   kinds: GroupKind[]
   message_id: number
+}
+
+export interface GroupPut {
+  group_info: string
+  tree: string
+}
+
+export interface GroupView {
+  audience: string
+  compliance: boolean
+  epoch: number
+  guests: number
+  id: string
+  leaves: number
+  pending_for_me: boolean
+  removal_pending: boolean
+  space_id: string
+  state: string
 }
 
 export interface GuestAccessReq {
@@ -4346,6 +4368,7 @@ export interface Decoded {
   EmbedAuthor: EmbedAuthor
   EmbedField: EmbedField
   EmbedFooter: EmbedFooter
+  EpochOut: EpochOut
   EscalateBody: EscalateBody
   EveryonePerms: EveryonePerms
   EveryoneReq: EveryoneReq
@@ -4385,6 +4408,8 @@ export interface Decoded {
   GroupKind: GroupKind
   GroupMention: GroupMention
   GroupPing: GroupPing
+  GroupPut: GroupPut
+  GroupView: GroupView
   GuestAccessReq: GuestAccessReq
   GuestGrant: GuestGrant
   GuestText: GuestText
@@ -4883,6 +4908,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   EmbedAuthor: ref((): Schema<EmbedAuthor> => obj({ name: str(), url: opt(nullable(str())) }) as Schema<EmbedAuthor>),
   EmbedField: ref((): Schema<EmbedField> => obj({ inline: opt(bool), name: str(), value: str() }) as Schema<EmbedField>),
   EmbedFooter: ref((): Schema<EmbedFooter> => obj({ text: str() }) as Schema<EmbedFooter>),
+  EpochOut: ref((): Schema<EpochOut> => obj({ epoch: int() }) as Schema<EpochOut>),
   EscalateBody: ref((): Schema<EscalateBody> => obj({ note: opt(nullable(str())) }) as Schema<EscalateBody>),
   EveryonePerms: ref((): Schema<EveryonePerms> => obj({ everyone_perms: mask }) as Schema<EveryonePerms>),
   EveryoneReq: ref((): Schema<EveryoneReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<EveryoneReq>),
@@ -4922,6 +4948,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   GroupKind: ref((): Schema<GroupKind> => choice('everyone', 'here', 'role') as Schema<GroupKind>),
   GroupMention: ref((): Schema<GroupMention> => obj({ kind: ref(() => decode.GroupKind), role_id: orNull(int()) }) as Schema<GroupMention>),
   GroupPing: ref((): Schema<GroupPing> => obj({ kinds: arr(ref(() => decode.GroupKind)), message_id: int() }) as Schema<GroupPing>),
+  GroupPut: ref((): Schema<GroupPut> => obj({ group_info: str(), tree: str() }) as Schema<GroupPut>),
+  GroupView: ref((): Schema<GroupView> => obj({ audience: str(), compliance: bool, epoch: int(), guests: int(), id: str(), leaves: int(), pending_for_me: bool, removal_pending: bool, space_id: str(), state: str() }) as Schema<GroupView>),
   GuestAccessReq: ref((): Schema<GuestAccessReq> => obj({ password: opt(nullable(str())) }) as Schema<GuestAccessReq>),
   GuestGrant: ref((): Schema<GuestGrant> => obj({ grant: orNull(str()) }) as Schema<GuestGrant>),
   GuestText: ref((): Schema<GuestText> => obj({ content: str(), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<GuestText>),
@@ -5514,6 +5542,8 @@ export const ops = {
   download_media: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/media/{id}', ok: null, paged: false }),
   e2ee_bind: op<{ id: string }, never, BindReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_bind_challenge: op<{ id: string }, never, never, BindChallenge, false>({ method: 'GET', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.BindChallenge), paged: false }),
+  e2ee_create_group: op<{ gid: string }, never, GroupPut, EpochOut, false>({ method: 'PUT', path: '/e2ee/groups/{gid}', ok: ref(() => decode.EpochOut), paged: false }),
+  e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
   e2ee_me: op<never, never, never, E2eeMe, false>({ method: 'GET', path: '/e2ee/me', ok: ref(() => decode.E2eeMe), paged: false }),
   e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: ref(() => decode.E2eeMe), paged: false }),
   e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),

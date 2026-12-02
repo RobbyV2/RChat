@@ -280,6 +280,8 @@ impl Modify for Bearer {
         super::e2ee::devices::bind,
         super::e2ee::devices::user_devices,
         super::e2ee::devices::upload_keypackages,
+        super::e2ee::groups::get_group,
+        super::e2ee::groups::put_group,
         super::auth::logout,
         super::push::config,
         super::push::mobile::register_mobile,

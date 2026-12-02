@@ -23,18 +23,18 @@ use crate::limits::Limits;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-type Refused = (StatusCode, String);
+pub(super) type Refused = (StatusCode, String);
 
-fn refused<T>(res: Result<T, ApiError>) -> Option<Refused> {
+pub(super) fn refused<T>(res: Result<T, ApiError>) -> Option<Refused> {
     res.err().map(|e| (e.status(), e.error().to_string()))
 }
 
-fn b64(bytes: &[u8]) -> String {
+pub(super) fn b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
 /// KeyPackage lifetimes are checked against the system clock, so tests run at its time.
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     Clock::system().unix()
 }
 
@@ -52,16 +52,16 @@ where
     }
 }
 
-async fn state_of(tag: &str) -> (AppState, std::path::PathBuf) {
+pub(super) async fn state_of(tag: &str) -> (AppState, std::path::PathBuf) {
     let (state, path) = temp_state(tag).await;
     (state.with_clock(Clock::fixed(now())), path)
 }
 
-async fn user(state: &AppState, name: &str) {
+pub(super) async fn user(state: &AppState, name: &str) {
     NewUser::plain(name).hash("!").at(1).add(&state.db).await;
 }
 
-fn session(state: &AppState, name: &str, token: &str, age: i64) -> Session {
+pub(super) fn session(state: &AppState, name: &str, token: &str, age: i64) -> Session {
     let mut user = crate::api::test_util::mem_user(name, false);
     user.password_hash = "!".to_string();
     Session {
@@ -108,14 +108,14 @@ impl Aek {
 }
 
 /// A device: its MLS keys and history key.
-struct Dev {
-    id: String,
-    mls: MlsDevice,
+pub(super) struct Dev {
+    pub(super) id: String,
+    pub(super) mls: MlsDevice,
     history: [u8; 32],
 }
 
 impl Dev {
-    fn new(name: &str, n: u8) -> Dev {
+    pub(super) fn new(name: &str, n: u8) -> Dev {
         let id = format!("{n:02x}").repeat(16);
         let identity = Identity {
             kind: Kind::Device,
@@ -142,7 +142,7 @@ impl Dev {
         b64(&self.mls.signature_pub().expect("key"))
     }
 
-    fn body(&mut self, at: i64, cert: Option<Value>) -> Value {
+    pub(super) fn body(&mut self, at: i64, cert: Option<Value>) -> Value {
         json!({
             "device_id": self.id,
             "signature_pub": self.signature_pub(),
@@ -179,7 +179,11 @@ async fn set_identity(
     .map(|Json(out)| out)
 }
 
-async fn register(state: &AppState, session: Session, body: Value) -> Result<Device, ApiError> {
+pub(super) async fn register(
+    state: &AppState,
+    session: Session,
+    body: Value,
+) -> Result<Device, ApiError> {
     register_device(
         State(state.clone()),
         crate::api::reauth::AuthedSession(session),
@@ -741,6 +745,8 @@ fn every_e2ee_route_is_documented() {
         ("/api/v1/e2ee/devices/{id}/bind", "post"),
         ("/api/v1/e2ee/users/{username}/devices", "get"),
         ("/api/v1/e2ee/devices/{id}/keypackages", "post"),
+        ("/api/v1/e2ee/groups/{gid}", "get"),
+        ("/api/v1/e2ee/groups/{gid}", "put"),
     ] {
         let op = &doc["paths"][path][method];
         assert_eq!(

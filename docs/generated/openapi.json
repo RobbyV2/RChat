@@ -6355,6 +6355,209 @@
         ]
       }
     },
+    "/api/v1/e2ee/groups/{gid}": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Read an encryption group",
+        "description": "The group's state and epoch, for a device that holds a leaf in it, waits to be added, or was\nasked to create it; any other caller gets the same 404 as a group that doesn't exist.\nRequires a bearer token and a registered device. General rate-limit bucket.",
+        "operationId": "e2ee_group",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Set up an encryption group",
+        "description": "The device the delivery service asked to create the group sends it at epoch 0: one leaf,\nits own, bound to the group's space, generation, audience, compliance and public choices\nand to this instance's host, with this instance's delivery key as its only external sender.\nThe first one sent wins; the group goes live. Requires a bearer token and the asked device.\nGeneral rate-limit bucket.",
+        "operationId": "e2ee_create_group",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The group is live",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpochOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid group`: unreadable, more than one leaf, not this device's leaf, or bound to something else; or `Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`The group is already set up`, or another device was asked to set it up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/e2ee/me": {
       "get": {
         "tags": [
@@ -39188,6 +39391,20 @@
           }
         }
       },
+      "EpochOut": {
+        "type": "object",
+        "description": "A group's epoch after a change.",
+        "required": [
+          "epoch"
+        ],
+        "properties": {
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The group's epoch now."
+          }
+        }
+      },
       "EscalateBody": {
         "type": "object",
         "description": "Request body of `POST /api/v1/reports/{id}/escalate`.",
@@ -40393,6 +40610,85 @@
             "type": "integer",
             "format": "int64",
             "description": "The message."
+          }
+        }
+      },
+      "GroupPut": {
+        "type": "object",
+        "description": "A group as its creator made it.",
+        "required": [
+          "group_info",
+          "tree"
+        ],
+        "properties": {
+          "group_info": {
+            "type": "string",
+            "description": "The group's GroupInfo message at epoch 0, with its external key and without its tree,\nbase64url without padding."
+          },
+          "tree": {
+            "type": "string",
+            "description": "The group's ratchet tree, base64url without padding."
+          }
+        }
+      },
+      "GroupView": {
+        "type": "object",
+        "description": "An encryption group as a device in it sees it.",
+        "required": [
+          "id",
+          "space_id",
+          "audience",
+          "state",
+          "epoch",
+          "leaves",
+          "guests",
+          "compliance",
+          "pending_for_me",
+          "removal_pending"
+        ],
+        "properties": {
+          "audience": {
+            "type": "string",
+            "description": "`dm`, `everyone` or `viewset`."
+          },
+          "compliance": {
+            "type": "boolean",
+            "description": "The compliance member is in the group."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The current epoch."
+          },
+          "guests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Guest devices in the group."
+          },
+          "id": {
+            "type": "string",
+            "description": "32 lowercase hex characters."
+          },
+          "leaves": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices in the group, guests included."
+          },
+          "pending_for_me": {
+            "type": "boolean",
+            "description": "The calling device waits to be added."
+          },
+          "removal_pending": {
+            "type": "boolean",
+            "description": "A removal waits for its commit; content waits until it lands."
+          },
+          "space_id": {
+            "type": "string",
+            "description": "The space it belongs to."
+          },
+          "state": {
+            "type": "string",
+            "description": "`creating`, `live` or `closed`."
           }
         }
       },

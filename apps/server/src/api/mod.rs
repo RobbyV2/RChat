@@ -3225,6 +3225,10 @@ fn api_routes(
             get(e2ee::devices::user_devices),
         )
         .route(
+            "/e2ee/groups/{gid}",
+            get(e2ee::groups::get_group).put(e2ee::groups::put_group),
+        )
+        .route(
             "/auth/oidc/{provider}/backchannel_logout",
             post(oidc::backchannel_logout).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
