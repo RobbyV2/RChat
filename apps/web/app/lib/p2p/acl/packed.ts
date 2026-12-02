@@ -378,6 +378,9 @@ class SnapFacts implements Facts {
   get fwr() {
     return this.one('fwr', () => this.V.follows(true))
   }
+  get hooks() {
+    return this.one('hooks', () => this.V.hooksOf())
+  }
   get annc() {
     return this.one('annc', () =>
       lazyMap(

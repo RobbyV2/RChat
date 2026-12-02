@@ -250,6 +250,10 @@ pub struct Limits {
     pub server_invites_live: i64,
     pub server_invites_stored: i64,
     pub p2p_listings_per_account: i64,
+    pub p2p_hooks_per_account: i64,
+    pub p2p_hook_queue_max: i64,
+    pub p2p_hook_post_hours: i64,
+    pub p2p_hook_post_bytes: i64,
     pub scheduled_per_account: i64,
     pub server_members_max: i64,
     pub signups_per_network_per_day: u32,
@@ -491,6 +495,10 @@ impl Limits {
             server_invites_live: e.get(&st::SERVER_INVITES_LIVE)?,
             server_invites_stored: e.get(&st::SERVER_INVITES_STORED)?,
             p2p_listings_per_account: e.get(&st::P2P_LISTINGS_PER_ACCOUNT)?,
+            p2p_hooks_per_account: e.get(&st::P2P_HOOKS_PER_ACCOUNT)?,
+            p2p_hook_queue_max: e.get(&st::P2P_HOOK_QUEUE_MAX)?,
+            p2p_hook_post_hours: e.get(&st::P2P_HOOK_POST_HOURS)?,
+            p2p_hook_post_bytes: e.get(&st::P2P_HOOK_POST_BYTES)?,
             scheduled_per_account: e.get(&st::SCHEDULED_PER_ACCOUNT)?,
             server_members_max: e.get(&st::SERVER_MEMBERS_MAX)?,
             signups_per_network_per_day: e.get(&st::SIGNUPS_PER_NETWORK_PER_DAY)?,
@@ -639,6 +647,10 @@ impl Limits {
             server_invites_live,
             server_invites_stored,
             p2p_listings_per_account,
+            p2p_hooks_per_account,
+            p2p_hook_queue_max,
+            p2p_hook_post_hours,
+            p2p_hook_post_bytes,
             scheduled_per_account,
             server_members_max,
             signups_per_network_per_day,
@@ -974,6 +986,13 @@ impl Limits {
                 set(p2p_listings_per_account),
             ),
             (
+                &st::P2P_HOOKS_PER_ACCOUNT.setting,
+                set(p2p_hooks_per_account),
+            ),
+            (&st::P2P_HOOK_QUEUE_MAX.setting, set(p2p_hook_queue_max)),
+            (&st::P2P_HOOK_POST_HOURS.setting, set(p2p_hook_post_hours)),
+            (&st::P2P_HOOK_POST_BYTES.setting, set(p2p_hook_post_bytes)),
+            (
                 &st::SCHEDULED_PER_ACCOUNT.setting,
                 set(scheduled_per_account),
             ),
@@ -1278,7 +1297,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 133);
+        assert_eq!(ranges().len(), 139);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

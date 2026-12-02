@@ -70,6 +70,8 @@ const seat = (
       join: { mode: 'invite', listed: false, pw: null },
       pause: null,
       fileKeep: 0,
+      hooks: [],
+      hooksManaged: false,
       channels: [
         {
           id: 'c3',

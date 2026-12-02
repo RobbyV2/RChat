@@ -103,6 +103,10 @@ export interface MsgContent {
   here?: true
   roles?: string[]
   thread?: string
+  // A post through one of the room's webhooks: the webhook's id and the post's id on its
+  // keeper's instance. Read only when shown.
+  hook?: string
+  hp?: string
 }
 
 export interface EditContent {

@@ -364,6 +364,8 @@ export interface RChatState {
   // Counts up for a server (`''`: the instance) whenever its reports change.
   reportsRev: Record<string, number>
   sessionsRevision: number
+  // Grows when a post starts waiting for one of the account's P2P webhooks.
+  p2pHooksRev: number
   dms: DmSummary[]
   dmsMore: boolean
   // While `dmsMore`, the list shows rows up to here (see `arrangeDms`).

@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS p2p_identities(username TEXT NOT NULL, ik TEXT NOT NU
 CREATE TABLE IF NOT EXISTS p2p_listings(room TEXT NOT NULL, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, ik TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL CHECK(mode IN ('name','password')), peers TEXT NOT NULL, sig TEXT NOT NULL, signed_at INTEGER NOT NULL, refreshed_at INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(room, username));
 CREATE INDEX IF NOT EXISTS idx_p2p_listings_refreshed ON p2p_listings(refreshed_at);
 CREATE INDEX IF NOT EXISTS idx_p2p_listings_username ON p2p_listings(username);
+CREATE TABLE IF NOT EXISTS p2p_hooks(id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, ik TEXT NOT NULL, room TEXT NOT NULL, hook TEXT NOT NULL, token_hash TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, UNIQUE(username, room, hook));
+CREATE TABLE IF NOT EXISTS p2p_hook_posts(id INTEGER PRIMARY KEY AUTOINCREMENT, hook_id INTEGER NOT NULL REFERENCES p2p_hooks(id) ON DELETE CASCADE, body TEXT, body_sealed BLOB, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_hook ON p2p_hook_posts(hook_id, id);
+CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_expiry ON p2p_hook_posts(expires_at);
 CREATE TABLE IF NOT EXISTS instance_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS temp_passwords(username TEXT PRIMARY KEY, issued_at INTEGER NOT NULL, expires_at INTEGER, issued_by TEXT);
 CREATE TABLE IF NOT EXISTS brand_assets(kind TEXT PRIMARY KEY, bytes BLOB NOT NULL, etag TEXT NOT NULL, updated_at INTEGER NOT NULL);
@@ -269,6 +273,10 @@ CREATE TABLE IF NOT EXISTS p2p_identities(username TEXT NOT NULL, ik TEXT NOT NU
 CREATE TABLE IF NOT EXISTS p2p_listings(room TEXT NOT NULL, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, ik TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL CHECK(mode IN ('name','password')), peers TEXT NOT NULL, sig TEXT NOT NULL, signed_at BIGINT NOT NULL, refreshed_at BIGINT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY(room, username));
 CREATE INDEX IF NOT EXISTS idx_p2p_listings_refreshed ON p2p_listings(refreshed_at);
 CREATE INDEX IF NOT EXISTS idx_p2p_listings_username ON p2p_listings(username);
+CREATE TABLE IF NOT EXISTS p2p_hooks(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE, ik TEXT NOT NULL, room TEXT NOT NULL, hook TEXT NOT NULL, token_hash TEXT NOT NULL, created_at BIGINT NOT NULL, last_used_at BIGINT, UNIQUE(username, room, hook));
+CREATE TABLE IF NOT EXISTS p2p_hook_posts(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, hook_id BIGINT NOT NULL REFERENCES p2p_hooks(id) ON DELETE CASCADE, body TEXT, body_sealed BYTEA, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_hook ON p2p_hook_posts(hook_id, id);
+CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_expiry ON p2p_hook_posts(expires_at);
 CREATE TABLE IF NOT EXISTS instance_audit(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at BIGINT NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS temp_passwords(username TEXT PRIMARY KEY, issued_at BIGINT NOT NULL, expires_at BIGINT, issued_by TEXT);
 CREATE TABLE IF NOT EXISTS brand_assets(kind TEXT PRIMARY KEY, bytes BYTEA NOT NULL, etag TEXT NOT NULL, updated_at BIGINT NOT NULL);

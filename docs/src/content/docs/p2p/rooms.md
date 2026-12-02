@@ -42,3 +42,13 @@ A P2P message carries the previews of its links. The sender's app asks the sende
 The instance learns the links it builds previews for. **Settings > Privacy** has the choice per account: Off, Ask (the default, a preview is built when you press **Add preview**) or Always. `FEATURE_LINK_PREVIEWS` turns the requests off for the whole instance.
 
 A preview shows only for a link the message text has outside a spoiler. In a P2P server it also takes the Embed links permission, and text-only channels show none.
+
+## Webhooks
+
+A P2P server takes posts from scripts and services through incoming webhooks. Members with Manage webhooks or Manage server make them under Server settings, Webhooks.
+
+The server's records name each webhook, its channel and its keeper: the member whose devices sign its posts. The URL lives on the keeper's own instance (`POST /api/v1/p2p/hooks/{id}/{token}`) and never enters the server.
+
+A post waits on that instance until a device of the keeper is online, signs it as a message and acknowledges it. At most `P2P_HOOK_QUEUE_MAX` posts (100 by default) wait per webhook, for at most `P2P_HOOK_POST_HOURS` hours (72 by default). A post carries text and embeds, no files, and is refused above `P2P_HOOK_POST_BYTES` bytes (16384 by default). The instance does not filter the text.
+
+A message shows the webhook's name and badge only when its author was the keeper and managed webhooks when it was signed. Another manager takes a webhook over from Server settings: it gets a new URL on their instance and the previous URL stops working.

@@ -51,6 +51,8 @@ const seat = (world: ContractWorld) => {
       join: { mode: 'invite', listed: false, pw: null },
       pause: null,
       fileKeep: 0,
+      hooks: [],
+      hooksManaged: false,
     } as unknown as ServerView
     const state = {
       me: 'A',

@@ -8,7 +8,7 @@ import { instanceName, personCalled, personName, labelWith } from '../lib/names'
 import { Name, useNameLabels } from './name'
 import { useAccount } from '../lib/client/react'
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   Check,
   ChevronDown,
@@ -20,11 +20,12 @@ import {
   Power,
   Send,
   Trash2,
+  UserCheck,
 } from 'lucide-react'
 import { errorText, useStore } from '../lib/store'
 import { copyText } from '../lib/clipboard'
 import { fullTimeOf, relativeTime } from '../lib/timestamps'
-import type { AvatarKind, Channel, UserRef } from '../lib/types'
+import type { UserRef } from '../lib/types'
 import {
   OUTGOING_EVENTS,
   OUTGOING_MAX,
@@ -38,11 +39,9 @@ import {
   takeoverUrlProblem,
   takesOver,
   urlProblem,
-  webhookUrl,
   type Delivery,
   type OutgoingList,
   type OutgoingWebhook,
-  type Webhook,
 } from '../lib/webhooks'
 import { AvatarPicker } from './avatar_picker'
 import { UserAvatar } from './user_avatar'
@@ -52,6 +51,17 @@ import { Dialog, FieldError, fieldCls, Masked, sectionCls } from './ui'
 import { useCopied } from '../lib/use_copied'
 import { useInstanceLabel } from './instance_badge'
 import { time } from '../lib/platform/time'
+import { featureAt, isUnsupported } from '../lib/place/feature'
+import { HostedServer, type P2pRoom } from '../lib/place/place'
+import { useLive } from '../lib/place/react'
+import {
+  webhooks,
+  type HookChannel,
+  type HookForm,
+  type HookRow,
+  type PlaceWebhooks,
+} from '../lib/place/webhooks'
+import { longPress } from './context_menu'
 
 // Who made a webhook, on its own line under its details.
 export function CreatorNote({ creator }: { creator: UserRef }) {
@@ -144,41 +154,31 @@ function SecretBox({
   )
 }
 
-const textChannels = (channels: Channel[] | undefined) =>
-  (channels ?? []).filter(c => c.kind === 'text')
-
 function ChannelSelect({
   channels,
   value,
   onChange,
 }: {
-  channels: Channel[]
-  value: number | null
-  onChange: (id: number) => void
+  channels: HookChannel[]
+  value: string | null
+  onChange: (key: string) => void
 }) {
   return (
     <Stack as="label" gap="2xs">
       <span className="text-sm text-on-surface-variant">Channel</span>
       <select
         value={value ?? ''}
-        onChange={e => onChange(Number(e.target.value))}
+        onChange={e => onChange(e.target.value)}
         className={`${fieldCls} bg-surface-container-high text-on-surface`}
       >
         {channels.map(c => (
-          <option key={c.id} value={c.id}>
+          <option key={c.key} value={c.key}>
             #{c.name}
           </option>
         ))}
       </select>
     </Stack>
   )
-}
-
-interface HookForm {
-  name: string
-  channel: number | null
-  kind: AvatarKind
-  color: string
 }
 
 function HookEditor({
@@ -190,7 +190,7 @@ function HookEditor({
   onCancel,
 }: {
   initial: HookForm
-  channels: Channel[]
+  channels: HookChannel[]
   busy: boolean
   submit: (f: HookForm) => Promise<string | null>
   submitLabel: string
@@ -251,126 +251,120 @@ function HookEditor({
 }
 
 function Incoming({ server }: { server: string }) {
+  return <WebhooksSection place={HostedServer.open(useAccount(), server)} />
+}
+
+// The incoming webhooks of a server or a room.
+export function WebhooksSection({ place }: { place: HostedServer | P2pRoom }) {
+  const hooks = featureAt(webhooks, place)
+  if (isUnsupported(hooks)) return null
+  return <IncomingList hooks={hooks} />
+}
+
+function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
   const say = useNameLabels()
-  const account = useAccount()
-  const { shareOrigin } = account
-  const all = useStore(s => s.servers[server]?.channels)
-  const channels = useMemo(() => textChannels(all), [all])
+  const facts = useLive(hooks.facts)
+  const secret = useLive(hooks.url)
+  const { channels, editable } = facts
   const askConfirm = useStore(s => s.askConfirm)
-  const me = useStore(s => s.me?.username)
-  const [list, setList] = useState<Webhook[] | null>(null)
+  const [list, setList] = useState<HookRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [editing, setEditing] = useState<number | null>(null)
-  const [secret, setSecret] = useState<{ name: string; url: string } | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
 
   const load = useCallback(() => {
-    sendTo(account, ask.listWebhooks(server))
+    hooks
+      .list()
       .then(setList)
       .catch((e: unknown) => setError(errorText(e)))
-  }, [server])
-  useEffect(load, [load])
+  }, [hooks])
+  useEffect(load, [load, facts.rev])
 
-  const channelName = (id: number) => channels.find(c => c.id === id)?.name ?? 'unknown'
-  const reveal = (name: string, path: string) =>
-    setSecret({ name, url: webhookUrl(shareOrigin, path) })
+  const channelName = (key: string) => channels.find(c => c.key === key)?.name ?? 'unknown'
+  const failed = (e: unknown) => setError(errorText(e))
 
-  const create = async (f: HookForm): Promise<string | null> => {
-    if (f.channel === null) return 'Pick a channel'
+  const working = async (work: () => Promise<void>): Promise<string | null> => {
     setBusy(true)
     try {
-      const made = await sendTo(
-        account,
-        ask.createWebhook(server, {
-          channel_id: f.channel,
-          name: f.name.trim(),
-          avatar_kind: f.kind,
-          avatar_color: f.kind === 'color' ? f.color : null,
-        })
-      )
+      await work()
+      return null
+    } catch (e) {
+      return errorText(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const create = (f: HookForm) =>
+    working(async () => {
+      await hooks.create(f)
       setCreating(false)
-      reveal(made.name, made.path)
-      load()
-      return null
-    } catch (e) {
-      return errorText(e)
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
 
-  const save = async (hook: Webhook, f: HookForm) => {
-    setBusy(true)
-    try {
-      await sendTo(
-        account,
-        ask.updateWebhook(server, hook.id, {
-          name: f.name.trim(),
-          channel_id: f.channel ?? hook.channel_id,
-          avatar_kind: f.kind,
-          avatar_color: f.kind === 'color' ? f.color : null,
-        })
-      )
+  const save = (hook: HookRow, f: HookForm) =>
+    working(async () => {
+      await hooks.update(hook, f)
       setEditing(null)
-      load()
-      return null
-    } catch (e) {
-      return errorText(e)
-    } finally {
-      setBusy(false)
-    }
-  }
+    })
 
-  const update = (hook: Webhook) => (f: HookForm) => {
-    const moving = f.channel !== null && f.channel !== hook.channel_id
-    if (!moving || !takesOver(hook.creator, me)) return save(hook, f)
+  const update = (hook: HookRow) => (f: HookForm) => {
+    const moving = f.channel !== null && f.channel !== hook.channel
+    const note = moving ? hooks.ownerNote(hook) : null
+    if (note === null) return save(hook, f)
     return new Promise<string | null>(resolve =>
       askConfirm({
         title: 'Move webhook',
-        body: `Move ${hook.name} to #${channelName(f.channel ?? hook.channel_id)}? ${OWNER_NOTE}`,
+        body: `Move ${hook.name} to #${channelName(f.channel ?? hook.channel)}? ${note}`,
         confirm: 'Move',
         action: () => void save(hook, f).then(resolve),
       })
     )
   }
 
-  const resetUrl = (hook: Webhook) =>
+  const resetUrl = (hook: HookRow) => {
+    const note = hooks.ownerNote(hook)
     askConfirm({
       title: 'New webhook URL',
-      body: `Make a new URL for ${hook.name}? The current URL stops working right away.${takesOver(hook.creator, me) ? ` ${OWNER_NOTE}` : ''}`,
+      body: `Make a new URL for ${hook.name}? The current URL stops working right away.${note ? ` ${note}` : ''}`,
       confirm: 'Make new URL',
-      action: () =>
-        void sendTo(account, ask.resetWebhookToken(server, hook.id))
-          .then(made => {
-            reveal(made.name, made.path)
-            load()
-          })
-          .catch((e: unknown) => setError(errorText(e))),
+      action: () => void hooks.newUrl(hook).catch(failed),
+    })
+  }
+
+  const takeOver = (hook: HookRow) =>
+    askConfirm({
+      title: 'Take over webhook',
+      body: `Take over ${hook.name}? Your devices sign its posts from now on. It gets a new URL on your instance, and its current URL stops working.`,
+      confirm: 'Take over',
+      action: () => void hooks.takeOver?.(hook).catch(failed),
     })
 
-  const remove = (hook: Webhook) =>
+  const remove = (hook: HookRow) =>
     askConfirm({
-      title: hook.kind === 'follow' ? 'Remove follow' : 'Delete webhook',
+      title: hook.follow !== null ? 'Remove follow' : 'Delete webhook',
       body:
-        hook.kind === 'follow'
+        hook.follow !== null
           ? 'Copies already here stay. New posts stop arriving.'
           : `Delete ${hook.name}? Its URL stops working. Messages it posted stay.`,
-      confirm: hook.kind === 'follow' ? 'Remove' : 'Delete',
-      action: () =>
-        void sendTo(account, ask.deleteWebhook(server, hook.id))
-          .then(load)
-          .catch((e: unknown) => setError(errorText(e))),
+      confirm: hook.follow !== null ? 'Remove' : 'Delete',
+      action: () => void hooks.remove(hook).catch(failed),
     })
 
-  const first = channels[0]?.id ?? null
+  const first = channels[0]?.key ?? null
   return (
-    <Stack gap="2xl">
+    <Stack gap="2xl" data-webhooks>
       <Stack gap="md">
-        <p className="text-sm text-on-surface-variant">
-          A webhook posts into one channel from a script or service through a secret URL. No account
-          needed. Its messages show a WEBHOOK badge.
-        </p>
+        <p className="text-sm text-on-surface-variant">{facts.lead}</p>
+        {facts.notes.length > 0 && (
+          <Stack as="ul" gap="3xs">
+            {facts.notes.map(note => (
+              <li key={note} className="text-xs text-on-surface-variant">
+                {note}
+              </li>
+            ))}
+          </Stack>
+        )}
         {secret && (
           <SecretBox
             label={`URL of ${secret.name}`}
@@ -378,11 +372,15 @@ function Incoming({ server }: { server: string }) {
             note={
               'Copy it now: it is shown only once. Anyone with this URL can post as the webhook. POST JSON like {"content": "Hello"}.'
             }
-            onDone={() => setSecret(null)}
+            onDone={hooks.dismissUrl}
           />
         )}
         <FieldError message={error} />
-        {creating ? (
+        {!editable ? (
+          <p className="text-xs text-on-surface-variant">
+            Only members who manage webhooks can change these.
+          </p>
+        ) : creating ? (
           <HookEditor
             initial={{ name: '', channel: first, kind: 'identicon', color: DEFAULT_COLOR }}
             channels={channels}
@@ -417,74 +415,97 @@ function Incoming({ server }: { server: string }) {
         ) : (
           <Stack as="ul" gap="2xs">
             {list.map(h =>
-              h.kind === 'follow' ? (
-                <Surface as="li" key={h.id} radius="lg" tone="high" pad="md">
+              h.follow !== null ? (
+                <Surface as="li" key={h.key} radius="lg" tone="high" pad="md">
                   <Row gap="sm" align="center">
-                    <span className="min-w-0 flex-1 truncate">
-                      {h.follow ? `${h.follow.server} › #${h.follow.channel}` : h.name}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{h.follow}</span>
                     <span className="text-xs text-on-surface-variant">Followed channel</span>
                     <IconButton icon={Trash2} label="Remove follow" onClick={() => remove(h)} />
                   </Row>
                 </Surface>
               ) : (
-                <li key={h.id} className="rounded-xl hover:bg-surface-container">
+                <li
+                  key={h.key}
+                  data-webhook={h.name}
+                  className="rounded-xl hover:bg-surface-container"
+                  {...(editable && hooks.menu ? longPress((x, y) => hooks.menu?.(h, x, y)) : {})}
+                >
                   <Surface pad="sm" gap="sm" tone="plain">
                     <Row gap="md">
-                      <UserAvatar
-                        person={pictured(
-                          `@webhook:${h.id}`,
-                          { kind: h.avatar_kind, color: h.avatar_color },
-                          'webhook'
-                        )}
-                        size={32}
-                      />
+                      <UserAvatar person={pictured(h.seed, h.avatar, 'webhook')} size={32} />
                       <div className="min-w-0 flex-1">
                         <Name
                           as="p"
-                          of={personCalled(h.name, h.creator?.username)}
+                          of={personCalled(h.name, h.owner)}
                           look="truncate text-sm font-medium text-on-surface"
                         />
                         <p className="truncate text-xs text-on-surface-variant">
-                          #{channelName(h.channel_id)}
-                          {' · '}
-                          <span
-                            {...tooltipText(
-                              h.last_used_at ? fullTimeOf(h.last_used_at) : undefined
-                            )}
-                          >
-                            {h.last_used_at ? `used ${ago(h.last_used_at)}` : 'never used'}
-                          </span>
+                          #{channelName(h.channel)}
+                          {h.lastUsed !== undefined && (
+                            <>
+                              {' · '}
+                              <span
+                                {...tooltipText(h.lastUsed ? fullTimeOf(h.lastUsed) : undefined)}
+                              >
+                                {h.lastUsed ? `used ${ago(h.lastUsed)}` : 'never used'}
+                              </span>
+                            </>
+                          )}
+                          {h.pending > 0 && ` · ${h.pending} waiting`}
                         </p>
-                        {h.creator && <CreatorNote creator={h.creator} />}
+                        {h.by && (
+                          <Row as="p" gap="2xs">
+                            <span className="shrink-0 text-xs text-on-surface-variant">by</span>
+                            <Name
+                              of={h.by}
+                              withUsername
+                              look="flex min-w-0 text-xs text-on-surface-variant"
+                            />
+                          </Row>
+                        )}
                       </div>
-                      <IconButton
-                        icon={Pencil}
-                        label={labelWith`Edit ${say(personCalled(h.name, h.creator?.username))}`}
-                        tooltip="Edit"
-                        onClick={() => setEditing(editing === h.id ? null : h.id)}
-                      />
-                      <IconButton
-                        icon={KeyRound}
-                        label={labelWith`New URL for ${say(personCalled(h.name, h.creator?.username))}`}
-                        tooltip="New URL"
-                        onClick={() => resetUrl(h)}
-                      />
-                      <IconButton
-                        icon={Trash2}
-                        label={labelWith`Delete ${say(personCalled(h.name, h.creator?.username))}`}
-                        tooltip="Delete"
-                        tone="danger"
-                        onClick={() => remove(h)}
-                      />
+                      {editable && (
+                        <>
+                          <IconButton
+                            icon={Pencil}
+                            label={labelWith`Edit ${say(personCalled(h.name, h.owner))}`}
+                            tooltip="Edit"
+                            onClick={() => setEditing(editing === h.key ? null : h.key)}
+                          />
+                          {h.mine ? (
+                            <IconButton
+                              icon={KeyRound}
+                              label={labelWith`New URL for ${say(personCalled(h.name, h.owner))}`}
+                              tooltip="New URL"
+                              onClick={() => resetUrl(h)}
+                            />
+                          ) : (
+                            hooks.takeOver && (
+                              <IconButton
+                                icon={UserCheck}
+                                label={labelWith`Take over ${say(personCalled(h.name, h.owner))}`}
+                                tooltip="Take over"
+                                onClick={() => takeOver(h)}
+                              />
+                            )
+                          )}
+                          <IconButton
+                            icon={Trash2}
+                            label={labelWith`Delete ${say(personCalled(h.name, h.owner))}`}
+                            tooltip="Delete"
+                            tone="danger"
+                            onClick={() => remove(h)}
+                          />
+                        </>
+                      )}
                     </Row>
-                    {editing === h.id && (
+                    {editing === h.key && (
                       <HookEditor
                         initial={{
                           name: h.name,
-                          channel: h.channel_id,
-                          kind: h.avatar_kind,
-                          color: h.avatar_color ?? DEFAULT_COLOR,
+                          channel: h.channel,
+                          kind: h.avatar.kind,
+                          color: h.avatar.color ?? DEFAULT_COLOR,
                         }}
                         channels={channels}
                         busy={busy}

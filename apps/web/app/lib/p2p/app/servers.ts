@@ -30,6 +30,7 @@ import type { RoleMetaPatch } from '../server/roles'
 import type { ReportAbout } from '../server/reports'
 import { parseRoomPause, pauseUntil } from '../../invite_rules'
 import { parseFileKeep } from '../file_expiry'
+import { roomHooks } from '../hooks'
 import type { ReportStatus } from '../../reports'
 import {
   parseCode,
@@ -126,6 +127,8 @@ export function createServersPart(
       join: parseRoomJoin(sum?.joinMode ?? null),
       pause: parseRoomPause(sum?.joins ?? null),
       fileKeep: parseFileKeep(sum?.files ?? null),
+      hooks: roomHooks(sum?.hooks),
+      hooksManaged: false,
       awaitingAcl: !r.legacy && sum?.rules == null,
       rules: rulesOf(sum?.rules),
       me,
@@ -935,6 +938,22 @@ export function createServersPart(
       return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
     },
     resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
+    // A new incoming webhook of the room that this identity keeps; null when it could not be made.
+    createHook: (room: string, hook: { name: string; ch: string; av?: string | null }) =>
+      withServers(s => s.createHook(room, hook)),
+    changeHook: (
+      room: string,
+      id: string,
+      change:
+        { name: string; ch: string; av?: string | null } | { takeOver: true } | { remove: true }
+    ) => tryServers(s => s.changeHook(room, id, change)),
+    // Signs a waiting post of a webhook this identity keeps; null when the rooms run in another
+    // tab. A refusal of the room is thrown.
+    signHookPost: (
+      room: string,
+      id: string,
+      post: { hp: string; body: string; emb: import('../../types').RichEmbed[] }
+    ) => (state.servers ? state.servers.signHookPost(room, id, post) : Promise.resolve(null)),
     // Keeps the room's files `keep` seconds after they are posted, 0 until removed.
     setFileKeep: (room: string, keep: number) => tryServers(s => s.setFileKeep(room, keep)),
     setAnnouncement: (

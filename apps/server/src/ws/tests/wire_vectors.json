@@ -179,6 +179,10 @@
     "bus": "{\"type\":\"p2p_availability\",\"hoster\":\"s\",\"peer_id\":\"s\",\"ids\":[\"s\"],\"online\":true,\"scope_servers\":[\"s\"],\"scope_users\":[\"s\"]}",
     "client": "{\"type\":\"p2p_availability\",\"hoster\":\"s\",\"peer_id\":\"s\",\"ids\":[\"s\"],\"online\":true}"
   },
+  "p2p_hook_queued": {
+    "bus": "{\"type\":\"p2p_hook_queued\",\"username\":\"s\",\"hook_id\":1,\"pending\":1}",
+    "client": "{\"type\":\"p2p_hook_queued\",\"username\":\"s\",\"hook_id\":1,\"pending\":1}"
+  },
   "p2p_hosted": {
     "bus": "{\"type\":\"p2p_hosted\",\"live\":[\"s\"],\"checked\":[\"s\"],\"key\":\"s\",\"peer_id\":\"s\",\"now\":1}",
     "client": "{\"type\":\"p2p_hosted\",\"live\":[\"s\"],\"checked\":[\"s\"],\"key\":\"s\",\"peer_id\":\"s\",\"now\":1}"

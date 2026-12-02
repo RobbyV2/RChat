@@ -1547,6 +1547,12 @@ export interface NewOutgoing {
   url: string
 }
 
+export interface NewP2pHook {
+  hook: string
+  ik: string
+  room: string
+}
+
 export interface NewPassword {
   channel_id?: number | null
   expires_at?: number | null
@@ -1663,6 +1669,32 @@ export interface P2pAttachment {
   size: number
 }
 
+export interface P2pExecuteReq {
+  content?: string
+  embeds?: RichEmbed[]
+}
+
+export interface P2pHook {
+  created_at: number
+  hook: string
+  id: number
+  ik: string
+  last_used_at: number | null
+  pending: number
+  room: string
+}
+
+export interface P2pHookPost {
+  body: P2pPostBody | null
+  created_at: number
+  id: number
+}
+
+export type P2pHookSecret = P2pHook & {
+  path: string
+  token: string
+}
+
 export interface P2pListing {
   about: string
   ik: string
@@ -1680,6 +1712,19 @@ export interface P2pMatch {
   name: string
   peers: string[]
   room: string
+}
+
+export interface P2pPostAck {
+  ids: number[]
+}
+
+export interface P2pPostBody {
+  content: string
+  embeds?: RichEmbed[]
+}
+
+export interface P2pPostQueued {
+  id: number
 }
 
 export interface PasswordChange {
@@ -3599,6 +3644,11 @@ export type WsEvent = {
   type: 'poll_voted'
   username: string
 } | {
+  hook_id: number
+  pending: number
+  type: 'p2p_hook_queued'
+  username: string
+} | {
   job: BulkJob
   type: 'bulk_delete_progress'
   username: string
@@ -3913,6 +3963,7 @@ export interface Decoded {
   NewConfigShare: NewConfigShare
   NewFollow: NewFollow
   NewOutgoing: NewOutgoing
+  NewP2pHook: NewP2pHook
   NewPassword: NewPassword
   NewSealJob: NewSealJob
   NewSeparatorReq: NewSeparatorReq
@@ -3933,8 +3984,15 @@ export interface Decoded {
   OutgoingWebhook: OutgoingWebhook
   OwnerKept: OwnerKept
   P2pAttachment: P2pAttachment
+  P2pExecuteReq: P2pExecuteReq
+  P2pHook: P2pHook
+  P2pHookPost: P2pHookPost
+  P2pHookSecret: P2pHookSecret
   P2pListing: P2pListing
   P2pMatch: P2pMatch
+  P2pPostAck: P2pPostAck
+  P2pPostBody: P2pPostBody
+  P2pPostQueued: P2pPostQueued
   PasswordChange: PasswordChange
   PasswordKind: PasswordKind
   PasswordMembers: PasswordMembers
@@ -4378,6 +4436,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
   NewFollow: ref((): Schema<NewFollow> => obj({ channel_id: int() }) as Schema<NewFollow>),
   NewOutgoing: ref((): Schema<NewOutgoing> => obj({ events: arr(str()), name: str(), url: str() }) as Schema<NewOutgoing>),
+  NewP2pHook: ref((): Schema<NewP2pHook> => obj({ hook: str(), ik: str(), room: str() }) as Schema<NewP2pHook>),
   NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), guests_only: opt(bool), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())) }) as Schema<NewPassword>),
   NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: ref(() => decode.Direction), place: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<NewSealJob>),
   NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
@@ -4398,8 +4457,15 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   OutgoingWebhook: ref((): Schema<OutgoingWebhook> => obj({ created_at: int(), creator: orNull(ref(() => decode.UserRef)), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), id: int(), name: str(), url: str(), url_hidden: opt(bool) }) as Schema<OutgoingWebhook>),
   OwnerKept: ref((): Schema<OwnerKept> => obj({ bytes: orNull(int()), full: bool, limit: int() }) as Schema<OwnerKept>),
   P2pAttachment: ref((): Schema<P2pAttachment> => obj({ expires_in_seconds: opt(nullable(int())), filename: str(), mime: str(), p2p_id: str(), sha256: opt(nullable(str())), size: int() }) as Schema<P2pAttachment>),
+  P2pExecuteReq: ref((): Schema<P2pExecuteReq> => obj({ content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))) }) as Schema<P2pExecuteReq>),
+  P2pHook: ref((): Schema<P2pHook> => obj({ created_at: int(), hook: str(), id: int(), ik: str(), last_used_at: orNull(int()), pending: int(), room: str() }) as Schema<P2pHook>),
+  P2pHookPost: ref((): Schema<P2pHookPost> => obj({ body: orNull(ref(() => decode.P2pPostBody)), created_at: int(), id: int() }) as Schema<P2pHookPost>),
+  P2pHookSecret: ref((): Schema<P2pHookSecret> => merged(ref(() => decode.P2pHook), obj({ path: str(), token: str() })) as Schema<P2pHookSecret>),
   P2pListing: ref((): Schema<P2pListing> => obj({ about: str(), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), refreshed_at: int(), room: str() }) as Schema<P2pListing>),
   P2pMatch: ref((): Schema<P2pMatch> => obj({ about: str(), listed_by: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), room: str() }) as Schema<P2pMatch>),
+  P2pPostAck: ref((): Schema<P2pPostAck> => obj({ ids: arr(int()) }) as Schema<P2pPostAck>),
+  P2pPostBody: ref((): Schema<P2pPostBody> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))) }) as Schema<P2pPostBody>),
+  P2pPostQueued: ref((): Schema<P2pPostQueued> => obj({ id: int() }) as Schema<P2pPostQueued>),
   PasswordChange: ref((): Schema<PasswordChange> => obj({ current: opt(nullable(ref(() => decode.AccountPassword))), keep_recovery: opt(nullable(bool)), new: ref(() => decode.AccountPassword), reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<PasswordChange>),
   PasswordKind: ref((): Schema<PasswordKind> => choice('password', 'link', 'standing') as Schema<PasswordKind>),
   PasswordMembers: ref((): Schema<PasswordMembers> => choice('keep', 'remove') as Schema<PasswordMembers>),
@@ -4673,6 +4739,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     user_blocked: obj({ blocked: ref(() => decode.BlockedUser), type: choice('user_blocked'), username: str() }),
     user_unblocked: obj({ blocked: str(), type: choice('user_unblocked'), username: str() }),
     poll_voted: obj({ message_id: int(), type: choice('poll_voted'), username: str() }),
+    p2p_hook_queued: obj({ hook_id: int(), pending: int(), type: choice('p2p_hook_queued'), username: str() }),
     bulk_delete_progress: obj({ job: ref(() => decode.BulkJob), type: choice('bulk_delete_progress'), username: str() }),
     scheduled_updated: obj({ scheduled: ref(() => decode.ScheduledMessage), type: choice('scheduled_updated'), username: str() }),
     scheduled_removed: obj({ id: int(), sent_message_id: orNull(int()), type: choice('scheduled_removed'), username: str() }),
@@ -4702,6 +4769,7 @@ export const ops = {
   accept_peer_wakes: op<{ device: string }, never, AcceptWake, WakeRoute, false>({ method: 'PUT', path: '/me/push/wakes/{device}', ok: ref(() => decode.WakeRoute), paged: false }),
   accept_request: op<{ username: string }, never, never, Friend, false>({ method: 'POST', path: '/friends/requests/{username}/accept', ok: ref(() => decode.Friend), paged: false }),
   account_sessions: op<never, { cursor?: string | null }, never, SessionPage, false>({ method: 'GET', path: '/me/sessions', ok: ref(() => decode.SessionPage), paged: false }),
+  ack_posts: op<{ id: number }, never, P2pPostAck, OkResp, false>({ method: 'POST', path: '/p2p/hooks/{id}/posts/ack', ok: ref(() => decode.OkResp), paged: false }),
   active: op<never, never, never, Feed, false>({ method: 'GET', path: '/announcements', ok: ref(() => decode.Feed), paged: false }),
   add_note: op<{ id: number }, never, NoteBody, ReportDetail, false>({ method: 'POST', path: '/reports/{id}/notes', ok: ref(() => decode.ReportDetail), paged: false }),
   add_option: op<{ id: number }, never, AddOptionReq, Poll, false>({ method: 'POST', path: '/polls/{id}/options', ok: ref(() => decode.Poll), paged: false }),
@@ -4775,6 +4843,7 @@ export const ops = {
   create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: ref(() => decode.Category), paged: false }),
   create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: ref(() => decode.Channel), paged: false }),
   create_follow: op<{ id: number }, never, NewFollow, Follow, false>({ method: 'POST', path: '/channels/{id}/follow', ok: ref(() => decode.Follow), paged: false }),
+  create_hook: op<never, never, NewP2pHook, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks', ok: ref(() => decode.P2pHookSecret), paged: false }),
   create_outgoing: op<{ name: string }, never, NewOutgoing, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingSecret), paged: false }),
   create_password: op<{ name: string }, never, NewPassword, CreatedPassword, false>({ method: 'POST', path: '/servers/{name}/passwords', ok: ref(() => decode.CreatedPassword), paged: false }),
   create_report: op<never, never, CreateReport, Created, false>({ method: 'POST', path: '/reports', ok: ref(() => decode.Created), paged: false }),
@@ -4789,6 +4858,7 @@ export const ops = {
   delete_channel: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_embed: op<{ id: number; ord: number }, { banner?: number | null }, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/embeds/{ord}', ok: ref(() => decode.OkResp), paged: false }),
   delete_follow: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/follows/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  delete_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/hooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_hook_message: op<{ id: string; token: string; message_id: string }, never, never, never, false>({ method: 'DELETE', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: null, paged: false }),
   delete_identity: op<{ ik: string }, never, IdentityDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_identity/{ik}', ok: ref(() => decode.OkResp), paged: false }),
   delete_listing: op<{ room: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/listings/{room}', ok: ref(() => decode.OkResp), paged: false }),
@@ -4824,6 +4894,7 @@ export const ops = {
   exchange: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/oidc/exchange', ok: ref(() => decode.ExchangeResp), paged: false }),
   exchange_confirmation: op<never, never, ExchangeReq, ExchangeResp, false>({ method: 'POST', path: '/auth/oidc/exchange/confirmation', ok: ref(() => decode.ExchangeResp), paged: false }),
   execute: op<{ id: string; token: string }, { wait?: boolean | null }, ExecuteReq, Message, false>({ method: 'POST', path: '/webhooks/{id}/{token}', ok: ref(() => decode.Message), paged: false }),
+  execute_hook: op<{ id: string; token: string }, never, P2pExecuteReq, never, false>({ method: 'POST', path: '/p2p/hooks/{id}/{token}', ok: null, paged: false }),
   export_reports: op<{ name: string }, { format?: Format | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, never, false>({ method: 'GET', path: '/servers/{name}/reports/export', ok: null, paged: false }),
   follow_role_order: op<{ name: string }, never, RoleDisplayFollowReq, RoleOrder, false>({ method: 'DELETE', path: '/servers/{name}/roles/display_order', ok: ref(() => decode.RoleOrder), paged: false }),
   framing: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/widgets/{id}/framing', ok: null, paged: false }),
@@ -4875,6 +4946,7 @@ export const ops = {
   list_follows: op<{ id: number }, { after?: number | null }, never, FollowPage, false>({ method: 'GET', path: '/channels/{id}/follows', ok: ref(() => decode.FollowPage), paged: false }),
   list_friends: op<never, { cursor?: string | null; limit?: number | null; q?: string | null; online?: boolean | null }, never, Friend[], true>({ method: 'GET', path: '/friends', ok: arr(ref(() => decode.Friend)), paged: true }),
   list_groups: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportGroup[], true>({ method: 'GET', path: '/servers/{name}/reports/groups', ok: arr(ref(() => decode.ReportGroup)), paged: true }),
+  list_hooks: op<never, never, never, P2pHook[], false>({ method: 'GET', path: '/p2p/hooks', ok: arr(ref(() => decode.P2pHook)), paged: false }),
   list_identities: op<never, never, never, IdentityRecord[], false>({ method: 'GET', path: '/me/p2p_identity', ok: arr(ref(() => decode.IdentityRecord)), paged: false }),
   list_inbox: op<never, { unread?: boolean | null; kind?: InboxFilter | null; server?: string | null; dms?: boolean | null; cursor?: string | null; limit?: number | null }, never, InboxPage, false>({ method: 'GET', path: '/inbox', ok: ref(() => decode.InboxPage), paged: false }),
   list_interacted: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; channel_id?: number | null }, never, UserRef[], true>({ method: 'GET', path: '/servers/{name}/interacted', ok: arr(ref(() => decode.UserRef)), paged: true }),
@@ -4885,6 +4957,7 @@ export const ops = {
   list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(ref(() => decode.ServerSummary)), paged: true }),
   list_outgoing: op<{ name: string }, never, never, OutgoingList, false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingList), paged: false }),
   list_passwords: op<{ name: string }, { created_by?: string | null; before?: number | null; limit?: number | null }, never, ServerPasswords, false>({ method: 'GET', path: '/servers/{name}/passwords', ok: ref(() => decode.ServerPasswords), paged: false }),
+  list_posts: op<{ id: number }, never, never, P2pHookPost[], false>({ method: 'GET', path: '/p2p/hooks/{id}/posts', ok: arr(ref(() => decode.P2pHookPost)), paged: false }),
   list_reactors: op<{ id: number; emoji: string }, { limit?: number | null }, never, UserRef[], false>({ method: 'GET', path: '/messages/{id}/reactions/{emoji}', ok: arr(ref(() => decode.UserRef)), paged: false }),
   list_reports: op<{ name: string }, { status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/servers/{name}/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
   list_requests: op<never, { incoming?: boolean | null; cursor?: string | null; limit?: number | null }, never, FriendRequest[], true>({ method: 'GET', path: '/friends/requests', ok: arr(ref(() => decode.FriendRequest)), paged: true }),
@@ -4953,6 +5026,7 @@ export const ops = {
   reorder_roles: op<{ name: string }, never, RoleOrderReq, RoleOrder, false>({ method: 'PUT', path: '/servers/{name}/roles/order', ok: ref(() => decode.RoleOrder), paged: false }),
   request: op<never, never, DeleteAccount, DeletionPending, false>({ method: 'POST', path: '/me/delete', ok: ref(() => decode.DeletionPending), paged: false }),
   request_peer_wake: op<never, never, PeerWake, never, false>({ method: 'POST', path: '/push/peer_wake', ok: null, paged: false }),
+  reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: ref(() => decode.P2pHookSecret), paged: false }),
   reset_member_profile: op<{ name: string; username: string }, never, ProfileReset, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/profile/reset', ok: ref(() => decode.OkResp), paged: false }),
   reset_secret: op<{ name: string; id: number }, never, SecretReset, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/secret', ok: ref(() => decode.OutgoingSecret), paged: false }),
   reset_token: op<{ name: string; id: number }, never, never, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks/{id}/token', ok: ref(() => decode.WebhookSecret), paged: false }),

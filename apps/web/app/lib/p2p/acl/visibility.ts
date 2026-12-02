@@ -7,6 +7,7 @@ import { publicationOf } from '../announcements'
 import { latestPreview, previewChoice, type PreviewChoice } from '../preview_visibility'
 import { previewHidden, removedCardKey } from '../content'
 import { purgeNames, readPurge, type Purge } from '../purge'
+import { hookOf, postMark, type RoomHook } from '../hooks'
 import type { ProofHeader } from './admit'
 import { offParts, partsOf, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
@@ -27,6 +28,7 @@ import {
   gt,
   mayDelete,
   managesFollows,
+  managesHooks,
   mayMentionEveryone,
   mayPin,
   minR,
@@ -67,6 +69,7 @@ export type Hidden =
   | { why: 'wipe'; by: string }
   | { why: 'redacted'; by: string }
   | { why: 'slow' }
+  | { why: 'dup' }
   | { why: 'follow' }
   | { why: 'intake' }
   | { why: 'off'; key: string }
@@ -95,6 +98,10 @@ const switchesAt = (facts: Facts, ch: string) =>
     resolvedChoices(facts.channelFeatures.get(ch)) ?? {},
     textOnlyChannel(facts.rules, facts.channels.get(ch))
   )
+const postKey = (m: ContentEv) => {
+  const mark = m.t === 'msg' ? postMark(m.c) : null
+  return mark ? `${mark.hook}\u0001${mark.hp}` : null
+}
 const msgKey = (m: ContentEv) =>
   m.t === 'msg' && typeof m.c?.ch === 'string' ? `${m.a}\u0001${m.c.ch}` : null
 // Where m goes in a list by (ts, id): the first entry not before it.
@@ -123,6 +130,8 @@ export class ContentView {
   private aimed = new Map<string, ContentEv[]>()
   // Purges as they read, and the ones that cover a range, by channel.
   private purges = new Map<string, Purge>()
+  // Messages that carry a webhook post, by webhook and post id.
+  private posts = new Map<string, ContentEv[]>()
   private ranged = new Map<string, ContentEv[]>()
   private marks = new Map<string, { r: number; seen: number }[]>()
   private memo = new Map<string, Hidden | null>()
@@ -169,6 +178,12 @@ export class ContentView {
     }
     const t = target(m)
     if (t !== null) aim(t)
+    const post = postKey(m)
+    if (post !== null) {
+      const l = this.posts.get(post)
+      if (l) l.push(m)
+      else this.posts.set(post, [m])
+    }
     const purge = m.t === 'purge' ? readPurge(m.c) : null
     if (purge) {
       this.purges.set(m.id, purge)
@@ -251,6 +266,8 @@ export class ContentView {
       for (const y of this.byAuthor.get(m.a) ?? []) this.memo.delete(y.id)
     }
     up(target(m))
+    const post = postKey(m)
+    if (post !== null) for (const x of this.posts.get(post) ?? EMPTY_EVS) this.memo.delete(x.id)
     const purge = this.purges.get(m.id)
     if (purge?.ids) for (const id of purge.ids) up(id)
     else if (purge) this.memo.clear()
@@ -411,9 +428,33 @@ export class ContentView {
     const r = this.redactedBy(m)
     if (r) return { why: 'redacted', by: r.id }
     if (this.slowed(m)) return { why: 'slow' }
+    if (this.repeatedPost(m)) return { why: 'dup' }
     const off = this.offPart(m)
     if (off) return { why: 'off', key: off }
     return null
+  }
+
+  // The webhook a message posts as: the one its `hook` names in St(m), when the message is in
+  // that webhook's channel, its author is the webhook's keeper and manages webhooks there. Any
+  // other message that names a webhook shows as its author's own.
+  hookOf(m: ContentEv): RoomHook | null {
+    const mark = m.t === 'msg' ? postMark(m.c) : null
+    if (!mark) return null
+    const F = this.stateOf(m).facts
+    const hook = hookOf(F.hooks.get(mark.hook))
+    return hook && hook.keeper === m.a && hook.ch === chOf(m) && managesHooks(F, m.a, F.rules)
+      ? hook
+      : null
+  }
+
+  // A webhook post two devices of its keeper both signed shows once: the first by (ts, id) of
+  // the copies that post as the webhook and are not hidden for their device or membership.
+  private repeatedPost(m: ContentEv): boolean {
+    const key = postKey(m)
+    if (key === null || !this.hookOf(m)) return false
+    return (this.posts.get(key) ?? EMPTY_EVS).some(
+      x => x.id !== m.id && later(m, x) && !this.base(x) && this.hookOf(x) !== null
+    )
   }
 
   private mayDeliver(m: ContentEv) {

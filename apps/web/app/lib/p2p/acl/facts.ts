@@ -1,5 +1,6 @@
 import type { FollowStamp } from '../follow_records'
 import { keptFollows, validFollow, validFollower } from '../follow_records'
+import { keptHooks, validHook } from '../hooks'
 import { validVoiceLimit } from '../../voice_capacity'
 import { readSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
@@ -31,6 +32,8 @@ import {
   channelMetaOk,
   canView,
   managesFollows,
+  managesHooks,
+  hookManagerBits,
   followManagerBits,
   CHANNELS,
   managesAt,
@@ -154,6 +157,8 @@ export interface Facts extends FactsQ {
   followWrites: RMap<string, FollowStamp>
   fol: RMap<string, AclContent>
   fwr: RMap<string, AclContent>
+  // The room's incoming webhooks by id (`hook`, a display register).
+  hooks: RMap<string, AclContent>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -1119,6 +1124,54 @@ export abstract class View {
     }
     return keptFollows(writes, source ? 'source' : 'destination', ch => this.intakeOf(ch)?.max)
   }
+  // Hooks: one register per webhook id over the live `hook` writes that are well formed, name a
+  // text channel and a member as keeper, and whose Authority (an owner, or who manages webhooks
+  // under the room's rules) holds in their own admission state and after the denies concurrent
+  // with them. A signed removal closes the id.
+  private hookWrite(xs: readonly number[]) {
+    const ix = this.ix
+    const valid: number[] = []
+    const byTime = (a: number, b: number) =>
+      ix.ev[a].ts - ix.ev[b].ts || (ix.ids[a] < ix.ids[b] ? -1 : ix.ids[a] === ix.ids[b] ? 0 : 1)
+    for (const x of xs) {
+      if (!this.live(x)) continue
+      const e = ix.ev[x],
+        c = e.c,
+        facts = ix.rec[x].local.facts
+      if (typeof c.ch !== 'string' || !validHook(c) || !facts.mem.has(e.a)) continue
+      const ch = facts.channels.get(c.ch)
+      if (!ch || ch.gone || (ch.kind !== undefined && ch.kind !== 'text')) continue
+      if (
+        !managesHooks(facts, e.a, facts.rules) ||
+        this.metaDenied(x, hookManagerBits(facts.rules))
+      )
+        continue
+      const previous = valid
+        .filter(i => ix.before(i, x))
+        .sort(byTime)
+        .at(-1)
+      if (previous !== undefined && ix.ev[previous].c.gone) continue
+      if (!c.gone && (typeof c.keeper !== 'string' || !facts.mem.has(c.keeper))) continue
+      valid.push(x)
+    }
+    const cs = this.register(valid)?.maxes
+    if (!cs?.length) return
+    const gone = cs.filter(i => ix.ev[i].c.gone)
+    const latest = (gone.length ? gone : cs).toSorted(byTime).at(-1)!
+    return ix.ev[latest]
+  }
+  hooksOf(): ReadonlyMap<string, AclContent> {
+    const writes = []
+    for (const xs of this.ix.hookEv.values()) {
+      const write = this.hookWrite(xs)
+      const ch = write?.c.ch
+      if (write && !write.c.gone && typeof ch === 'string') {
+        const channel = this.channel(ch)
+        if (channel && !channel.gone) writes.push(write)
+      }
+    }
+    return keptHooks(writes)
+  }
   // The source proof and the subscription's starting point have to name the very write
   // that the evaluator selected. Raw event fields never supply these stamps.
   followStamps(): ReadonlyMap<string, FollowStamp> {
@@ -1456,6 +1509,7 @@ export function fullFacts(V: View): Facts {
     followWrites: V.followStamps(),
     fol: V.follows(false),
     fwr: V.follows(true),
+    hooks: V.hooksOf(),
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     files: V.filesOf(),
@@ -1545,6 +1599,7 @@ const EMPTY_FACTS: Facts = {
   followWrites: new Map(),
   fol: new Map(),
   fwr: new Map(),
+  hooks: new Map(),
   joinMode: undefined,
   joins: undefined,
   files: undefined,

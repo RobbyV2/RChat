@@ -1,3 +1,4 @@
+import { postMark, type RoomHook } from './hooks'
 import type { FollowStamp } from './follow_records'
 import { copyClaim, editClaim } from './follow_proof'
 import { signedRoles, type GroupRights } from './group_mentions'
@@ -143,6 +144,8 @@ export type Judged = Admitted | Exclude<Received, { s: Stored }>
 // mention of everyone counts.
 export interface Shown {
   pollEffects?: string[]
+  // The webhook the message posts as.
+  hook?: RoomHook
   follow?: import('./follow_projection').FollowLabel
   followStatus?: { id: string; version: string; state: import('../channel_follows').DeliveryState }
   groups?: GroupRights
@@ -208,6 +211,8 @@ export const trimContent = (m: ContentEv): ContentEv => {
   if (m.t === 'publish' && typeof c.after === 'string') t.after = c.after
   for (const k of ['target', 'ch', 'key', 'on', 'everyone']) if (c[k] !== undefined) t[k] = c[k]
   if (m.t === 'msg') {
+    const post = postMark(c)
+    if (post) Object.assign(t, post)
     if (c.poll !== undefined) t.poll = true
     if (c.here === true) t.here = true
     const ids = signedRoles(c.roles)
@@ -390,6 +395,7 @@ export interface Carried {
   followWrites?: Record<string, FollowStamp>
   fol?: Record<string, AclContent>
   fwr?: Record<string, AclContent>
+  hooks?: Record<string, AclContent>
   features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null
@@ -1061,6 +1067,8 @@ export class AclRoom {
       }
       const pollEffects = v.pollEffects(m)
       if (pollEffects.length) out.pollEffects = pollEffects
+      const hook = v.hookOf(m)
+      if (hook) out.hook = hook
       if (m.t === 'fcopy') out.follow = v.followLabel(m) ?? undefined
       if (m.t === 'fstate') out.followStatus = v.followStatus(m) ?? undefined
       const publication = v.publication(m)

@@ -2,6 +2,7 @@ import { forwardedPoll } from './polls'
 import { readFwdSrc } from './content'
 import { shownBody } from '../rich_embeds'
 import type { P2pMessage } from './dm'
+import type { RoomHook } from './hooks'
 import { plainLine } from '../replies'
 import { UNREADABLE_TEXT } from '../sealing'
 import type { CallLog, Message, UserRef } from '../types'
@@ -20,6 +21,16 @@ export const numbering = (list: P2pMessage[]) => {
 }
 
 const seconds = (ms: number) => Math.floor(ms / 1000)
+
+// A room webhook as the shared rows show a webhook author: its own name and picture, under a key
+// no member has.
+export const hookAuthor = (hook: RoomHook): UserRef => ({
+  username: `@webhook:${hook.id}`,
+  display_name: hook.name,
+  avatar_kind: hook.av ? 'color' : 'identicon',
+  avatar_color: hook.av ?? null,
+  avatar_image: null,
+})
 
 // A call row of a P2P conversation as the shared call row reads it: the caller is the sender,
 // and only its outcome and length are known.
@@ -66,7 +77,9 @@ export const asMessage = (
         avatar_image: null,
         avatar_pic: null,
       }
-    : user(m.sender),
+    : m.hook
+      ? hookAuthor(m.hook)
+      : user(m.sender),
   content: contentOf(m),
   ...(m.unreadable ? { unreadable: true } : {}),
   created_at: seconds(m.ts),
@@ -138,7 +151,7 @@ export const asMessage = (
   pinned_at: m.pinned !== null ? seconds(m.pinned) : null,
   pin_message_id: null,
   poll: m.poll?.poll ?? (m.fwd?.poll ? forwardedPoll(m.fwd.poll) : null),
-  webhook: null,
+  webhook: m.hook ? { id: 0 } : null,
 })
 
 // The number of a message outside the list that numbers its rows.

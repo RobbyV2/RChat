@@ -254,6 +254,13 @@ impl Cards {
         Ok(Cards(list))
     }
 
+    /// A P2P room's webhook's: at most 5, as a room shows, and never through the profanity
+    /// filter (the instance does not filter P2P content).
+    pub fn peer(list: Vec<RichEmbed>) -> Result<Cards, ApiError> {
+        check(&list, MEMBER_MAX, None)?;
+        Ok(Cards(list))
+    }
+
     /// A member's: at most 5. In a server channel (`rights`, as the access gate resolved them)
     /// only with Embed links there, and through the profanity filter; in a DM (`None`) always.
     pub fn member(

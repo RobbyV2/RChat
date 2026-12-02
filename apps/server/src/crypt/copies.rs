@@ -37,6 +37,11 @@ pub const DELIVERIES: Column = Column {
     table: "webhook_deliveries",
     column: "payload_sealed",
 };
+/// `p2p_hook_posts.body_sealed`: a post waiting for a P2P room's webhook, by post id.
+pub const HOOK_POSTS: Column = Column {
+    table: "p2p_hook_posts",
+    column: "body_sealed",
+};
 /// `users.bio_sealed`: an account's description, by username.
 pub const BIOS: Column = Column {
     table: "users",

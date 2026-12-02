@@ -1,3 +1,4 @@
+import type { RoomHook } from '../hooks'
 import type { GroupKind } from '../../types'
 import type { PeerGroups } from '../group_mentions'
 import type { P2pPic } from '../pictures'
@@ -423,6 +424,9 @@ export interface ServerView {
   pause: RoomPause | null
   // Seconds the room keeps a file after it is posted (the `files` register); 0 until removed.
   fileKeep: number
+  // The room's incoming webhooks (the `hook` registers), at most 100, and whether we manage them.
+  hooks: RoomHook[]
+  hooksManaged: boolean
   me: Membership | null
   joining: boolean
   owner: string | null
@@ -634,6 +638,7 @@ export const RESIGN_ACL = [
   'annc',
   'fol',
   'fwr',
+  'hook',
   'join_mode',
   'joins',
   'files',

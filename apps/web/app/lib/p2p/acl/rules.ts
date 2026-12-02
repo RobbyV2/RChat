@@ -112,6 +112,17 @@ export const managesFollows = (facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>,
 export const automationManagerBits = () => SERVER | wireOf('ManageAutomations')
 export const managesAutomations = (facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>, who: string) =>
   facts.owners.has(who) || (permsQ(facts, who) & automationManagerBits()) !== 0
+// Who manages a room's webhooks: owners and Manage webhooks; in rooms on rules before
+// RULES_POLLS, Manage server too.
+export const hookManagerBits = (rules: unknown) =>
+  typeof rules === 'number' && rules >= RULES_POLLS
+    ? wireOf('ManageWebhooks')
+    : SERVER | wireOf('ManageWebhooks')
+export const managesHooks = (
+  facts: Pick<FactsQ, 'owners' | 'bits' | 'holds'>,
+  who: string,
+  rules: unknown
+) => facts.owners.has(who) || (permsQ(facts, who) & hookManagerBits(rules)) !== 0
 const sendGroup = () => wireOf('AddReactions', 'AttachFiles', 'EmbedLinks', 'StartThreads')
 const viewGroup = () => wireOf('Connect', 'Speak', 'Video')
 

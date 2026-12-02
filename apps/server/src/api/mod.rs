@@ -2978,6 +2978,11 @@ pub fn routes(
                 "/servers/{name}/webhooks/{id}/token",
                 post(webhooks::reset_token),
             )
+            .route("/p2p/hooks", post(webhooks::p2p::create_hook))
+            .route(
+                "/p2p/hooks/{id}/token",
+                post(webhooks::p2p::reset_hook_token),
+            )
             .route(
                 "/servers/{name}/outgoing_webhooks",
                 post(webhooks::create_outgoing),
@@ -2999,6 +3004,7 @@ pub fn routes(
                         .post(webhooks::execute)
                         .layer(upload_body),
                 )
+                .route("/p2p/hooks/{id}/{token}", post(webhooks::p2p::execute_hook))
                 .route(
                     "/webhooks/{id}/{token}/messages/{message_id}",
                     patch(webhooks::edit_hook_message).delete(webhooks::delete_hook_message),
@@ -3101,6 +3107,10 @@ fn api_routes(
             put(p2p_listings::put_listing).delete(p2p_listings::delete_listing),
         )
         .route("/p2p/listing_search", get(p2p_listings::search_listings))
+        .route("/p2p/hooks", get(webhooks::p2p::list_hooks))
+        .route("/p2p/hooks/{id}", delete(webhooks::p2p::delete_hook))
+        .route("/p2p/hooks/{id}/posts", get(webhooks::p2p::list_posts))
+        .route("/p2p/hooks/{id}/posts/ack", post(webhooks::p2p::ack_posts))
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route(
             "/auth/oidc/{provider}/backchannel_logout",

@@ -15247,6 +15247,692 @@
         ]
       }
     },
+    "/api/v1/p2p/hooks": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "List the webhooks of your P2P rooms",
+        "description": "The incoming webhooks this account keeps here for its P2P rooms, at most\n`P2P_HOOKS_PER_ACCOUNT`, with how many posts wait for a device. They belong to the account:\nno server, channel or message of this instance is read. Answers 404 while `p2p` or\n`incoming_webhooks` is off. General rate-limit bucket.",
+        "operationId": "list_hooks",
+        "responses": {
+          "200": {
+            "description": "Your webhooks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/P2pHook"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the `p2p` or `incoming_webhooks` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Make a webhook for a P2P room",
+        "description": "Makes the URL of the webhook `hook` of the room `room` for this account, or a new URL when\nthis account already keeps that webhook: the old URL stops working and its waiting posts are\ndropped. The room's own records name the device identity that signs its posts; this instance\nonly keeps the URL and the posts that wait. At most `P2P_HOOKS_PER_ACCOUNT` per account.\nAnswers 404 while `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.",
+        "operationId": "create_hook",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewP2pHook"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The webhook with its token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pHookSecret"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, or past the webhooks an account may keep (reason `limit`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the `p2p` or `incoming_webhooks` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/hooks/{id}": {
+      "delete": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Delete a P2P room's webhook",
+        "description": "Your webhook `id` and its waiting posts go; its URL stops working. Messages already signed\ninto the room stay. Someone else's webhook and one that does not exist get the same 404.\nGeneral rate-limit bucket.",
+        "operationId": "delete_hook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Non-numeric id (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/hooks/{id}/posts": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Read the posts waiting for a P2P room's webhook",
+        "description": "The oldest posts of your webhook `id` that wait, at most 50. A device of yours signs each\ninto the room and then acknowledges it. Someone else's webhook and one that does not exist\nget the same 404. General rate-limit bucket.",
+        "operationId": "list_posts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The waiting posts, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/P2pHookPost"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Non-numeric id (plain-text framework error)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours, or the `p2p` or `incoming_webhooks` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/hooks/{id}/posts/ack": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Acknowledge posts of a P2P room's webhook",
+        "description": "Drops the posts `ids` of your webhook `id`: a device of yours has signed them into the room.\nIds that are not waiting are ignored. Someone else's webhook and one that does not exist get\nthe same 404. General rate-limit bucket.",
+        "operationId": "ack_posts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/P2pPostAck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Dropped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "More than 50 ids (`At most 50 posts at a time`), or a non-numeric id (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/hooks/{id}/token": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Reset the token of a P2P room's webhook",
+        "description": "Makes a new URL for your webhook `id`: the old one stops working right away. Posts that\nalready wait stay. Someone else's webhook and one that does not exist get the same 404, as\nwhile `p2p` or `incoming_webhooks` is off. Strict rate-limit bucket.",
+        "operationId": "reset_hook_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The webhook with its new token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pHookSecret"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Non-numeric id (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours, or the `p2p` or `incoming_webhooks` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/hooks/{id}/{token}": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Post through the webhook of a P2P room",
+        "description": "Queues a message for the P2P room the webhook belongs to. No bearer token: the URL is the\nsecret. A device of the webhook's account signs the post into the room the next time it is\nonline, so a 202 says the post waits, not that the room has it. The text is not filtered:\nthis instance can't moderate P2P rooms. JSON only, no files; the queued post is at most\n`P2P_HOOK_POST_BYTES` bytes, at most `P2P_HOOK_QUEUE_MAX` posts wait per webhook, and a post\nwaits at most `P2P_HOOK_POST_HOURS` hours. Wrong ids and tokens get the same 404. Webhook\nrate-limit bucket, and `WEBHOOK_HOOK_BURST` posts per webhook every 2 seconds.",
+        "operationId": "execute_hook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "path",
+            "description": "Webhook token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/P2pExecuteReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pPostQueued"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not JSON (`Send JSON. Webhooks of P2P servers take no files`), an empty post or invalid embeds; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Unknown webhook`: no such webhook or a wrong token (identical responses). `Not found`: the `p2p` or `incoming_webhooks` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`This post is too large for a P2P server` (reason `limit`), or a body over 64 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests, or `Too many posts are waiting for this webhook` (reason `limit`): a device of its account has to come online",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/p2p/ice": {
       "get": {
         "tags": [
@@ -39344,6 +40030,29 @@
           }
         }
       },
+      "NewP2pHook": {
+        "type": "object",
+        "description": "Which room record a new webhook belongs to.",
+        "required": [
+          "ik",
+          "room",
+          "hook"
+        ],
+        "properties": {
+          "hook": {
+            "type": "string",
+            "description": "The id the room's own records give the webhook (base64url)."
+          },
+          "ik": {
+            "type": "string",
+            "description": "Your P2P identity key (base64url Ed25519)."
+          },
+          "room": {
+            "type": "string",
+            "description": "The room id (base64url)."
+          }
+        }
+      },
       "NewPassword": {
         "type": "object",
         "description": "Request body for creating an extra server password.",
@@ -39902,6 +40611,128 @@
           }
         }
       },
+      "P2pExecuteReq": {
+        "type": "object",
+        "description": "A post through the webhook of a P2P room. It needs `content` or an embed. Files are not\ntaken.",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Text of the message. It is not filtered."
+          },
+          "embeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichEmbed"
+            },
+            "description": "At most 5 rich embeds."
+          }
+        }
+      },
+      "P2pHook": {
+        "type": "object",
+        "description": "A webhook of one of your P2P rooms.",
+        "required": [
+          "id",
+          "ik",
+          "room",
+          "hook",
+          "created_at",
+          "pending"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "hook": {
+            "type": "string",
+            "description": "The id the room's own records give it."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id on this instance."
+          },
+          "ik": {
+            "type": "string",
+            "description": "Your P2P identity that keeps it."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last took a post, Unix seconds; `null` if never."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Posts waiting for one of your devices."
+          },
+          "room": {
+            "type": "string",
+            "description": "The room id."
+          }
+        }
+      },
+      "P2pHookPost": {
+        "type": "object",
+        "description": "A post waiting for a device of the webhook's account.",
+        "required": [
+          "id",
+          "created_at"
+        ],
+        "properties": {
+          "body": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/P2pPostBody",
+                "description": "`null` when the stored post can't be opened; acknowledge it to drop it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id, which the signed message carries so a post shows once."
+          }
+        }
+      },
+      "P2pHookSecret": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/P2pHook"
+          },
+          {
+            "type": "object",
+            "required": [
+              "token",
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The path to post to, `/api/v1/p2p/hooks/{id}/{token}`."
+              },
+              "token": {
+                "type": "string",
+                "description": "The secret part of its URL. Shown only now; only a keyed hash is stored."
+              }
+            }
+          }
+        ],
+        "description": "A webhook with its token, returned once when it is made or its token is reset."
+      },
       "P2pListing": {
         "type": "object",
         "description": "One of your listings.",
@@ -39987,6 +40818,57 @@
           "room": {
             "type": "string",
             "description": "The room id."
+          }
+        }
+      },
+      "P2pPostAck": {
+        "type": "object",
+        "description": "The posts a device has signed.",
+        "required": [
+          "ids"
+        ],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "At most 50 post ids."
+          }
+        }
+      },
+      "P2pPostBody": {
+        "type": "object",
+        "description": "What a waiting post says, as the device that signs it reads it. It shows under the name the\nroom's own record gives the webhook.",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Text of the message, as it was posted."
+          },
+          "embeds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichEmbed"
+            },
+            "description": "Its rich embeds, at most 5."
+          }
+        }
+      },
+      "P2pPostQueued": {
+        "type": "object",
+        "description": "The id of a queued post.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The post's id on this instance."
           }
         }
       },

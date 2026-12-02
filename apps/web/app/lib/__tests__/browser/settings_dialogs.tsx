@@ -165,6 +165,8 @@ const view: ServerView = {
   join: { mode: 'invite', listed: false, pw: null },
   pause: null,
   fileKeep: 0,
+  hooks: [],
+  hooksManaged: false,
   me: 'join',
   joining: false,
   owner: 'owner-key',

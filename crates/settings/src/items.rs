@@ -204,6 +204,10 @@ settings! {
     FEATURE_P2P: Switch = switch(true).live("p2p");
     FEATURE_P2P_LISTINGS: Switch = switch(false).live("p2p_listings");
     P2P_LISTINGS_PER_ACCOUNT: Number<i64> = number(10, 1, 100);
+    P2P_HOOKS_PER_ACCOUNT: Number<i64> = number(100, 1, 10_000);
+    P2P_HOOK_QUEUE_MAX: Number<i64> = number(100, 1, 10_000);
+    P2P_HOOK_POST_HOURS: Number<i64> = number(72, 1, 720);
+    P2P_HOOK_POST_BYTES: Number<i64> = number(16_384, 256, 16_384);
     P2P_LIMITS: Item = p2p_numbers();
     FEATURE_CLIENT_OTHER_INSTANCES: Switch = switch(true).live("client_other_instances");
     FEATURE_SERVER_PROFILES: Switch = switch(true).live("server_profiles");

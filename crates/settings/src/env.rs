@@ -842,6 +842,16 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FEATURE_P2P_LISTINGS.setting, "off"),
         n("# P2P servers one account can list in server search, 1 to 100."),
         shown(&P2P_LISTINGS_PER_ACCOUNT.setting, "10"),
+        n("# Incoming webhooks of P2P servers one account can keep here, 1 to 10000."),
+        shown(&P2P_HOOKS_PER_ACCOUNT.setting, "100"),
+        n(
+            "# Posts waiting per P2P webhook until a device of its account signs them, 1 to 10000. Past it new posts are refused.",
+        ),
+        shown(&P2P_HOOK_QUEUE_MAX.setting, "100"),
+        n("# Hours a waiting P2P webhook post is kept, 1 to 720."),
+        shown(&P2P_HOOK_POST_HOURS.setting, "72"),
+        n("# Largest P2P webhook post in bytes, 256 to 16384."),
+        shown(&P2P_HOOK_POST_BYTES.setting, "16384"),
         n(
             r##"# P2P device limits as JSON in single quotes: "local." and a name from assets/p2p_limits.json, to a number in its range, for example '{"local.gossip.perRoom": 16}'. Devices read them when P2P starts."##,
         ),

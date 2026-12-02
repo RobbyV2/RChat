@@ -3515,6 +3515,7 @@ async fn stale_rows_are_swept() {
             reports: 0,
             p2p_backups: 0,
             p2p_listings: 0,
+            p2p_hook_posts: 0,
             member_counts: 0,
             avatar_images: 0,
         }
@@ -10960,6 +10961,57 @@ async fn peer_wake_tables_arrive_and_old_push_devices_stay_web() {
             assert_eq!(row, ("web".into(), "Laptop".into(), "h:tok".into()));
             for table in ["push_wake_routes", "push_wake_accept", "push_wake_nonces", "push_wake_pace"] {
                 assert_eq!(count(&db, &format!("SELECT COUNT(*) FROM {table}")).await, 0);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn p2p_hook_tables_are_added_to_an_old_database() {
+    on_each_database("p2p_hooks_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE p2p_hook_posts",
+            "DROP TABLE p2p_hooks",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', 'fixture', 'text', 'identicon', 1)",
+            "INSERT INTO p2p_identities(username, ik, record, updated_at) VALUES('alice', 'ik1', '{}', 5)",
+            "UPDATE settings SET value = '100' WHERE key = 'schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            for table in ["p2p_hooks", "p2p_hook_posts"] {
+                assert_eq!(
+                    count(&db, &format!("SELECT COUNT(*) FROM {table}")).await,
+                    round,
+                    "{round}: {table} is there, and keeps what was written"
+                );
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM p2p_identities WHERE username = 'alice' AND ik = 'ik1' AND updated_at = 5").await,
+                1,
+                "{round}"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO p2p_hooks(username, ik, room, hook, token_hash, created_at) VALUES('alice', 'ik1', 'room', 'hook', 'k:x', 3)")
+                    .execute(&db)
+                    .await
+                    .expect("hook");
+                sqlx::query("INSERT INTO p2p_hook_posts(hook_id, body, created_at, expires_at) SELECT id, '{}', 4, 9 FROM p2p_hooks")
+                    .execute(&db)
+                    .await
+                    .expect("post");
+            } else {
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM p2p_hook_posts p JOIN p2p_hooks h ON h.id = p.hook_id WHERE h.username = 'alice' AND h.last_used_at IS NULL AND p.body_sealed IS NULL AND p.expires_at = 9").await,
+                    1,
+                    "{round}"
+                );
             }
             close(&db).await;
         }

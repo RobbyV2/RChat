@@ -574,6 +574,8 @@ describe('in messages', () => {
         join: { mode: 'invite', listed: false, pw: null },
         pause: null,
         fileKeep: 0,
+        hooks: [],
+        hooksManaged: false,
       } as unknown as ServerView
       Object.assign(p2pInitial(), { me: 'IK_ME', name: 'shit head', servers: { room: view } })
       const roster = renderToStaticMarkup(

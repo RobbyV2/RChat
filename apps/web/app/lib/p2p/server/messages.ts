@@ -153,7 +153,13 @@ export function content(
     }
     let body = c
     if (t === 'msg') {
-      if (!c.fwd && !c.thread && typeof c.body === 'string' && c.body.includes('@')) {
+      if (
+        !c.fwd &&
+        !c.thread &&
+        c.hook === undefined &&
+        typeof c.body === 'string' &&
+        c.body.includes('@')
+      ) {
         const mass = mayMentionEveryone(chanFactsOf(sum), cx.me, ch)
         const roles = Object.keys(sum.roles)
           .sort()
@@ -205,6 +211,8 @@ export async function send(
     prev?: readonly SenderPreview[]
     poll?: PollReq
     thread?: string
+    // A post of one of the room's webhooks that we keep.
+    post?: { hook: string; hp: string }
   }
 ) {
   const poll = msg.poll && !msg.fwd ? preparePoll(msg.poll, 0) : null
@@ -233,11 +241,14 @@ export async function send(
     // Previews go only where they would show: with Embed links, outside text-only channels.
     if (msg.prev?.length && !poll && embedsShow(F, cx.me, msg.ch))
       Object.assign(content, prevField(shownPreviews(content.body, msg.prev)))
-    const mentions = cx
-      .mentionables(room)
-      .filter(m => mentionsIn(content.body, m.names))
-      .map(m => m.ik)
-      .slice(0, EV.mentions)
+    if (msg.post) Object.assign(content, msg.post)
+    const mentions = msg.post
+      ? []
+      : cx
+          .mentionables(room)
+          .filter(m => mentionsIn(content.body, m.names))
+          .map(m => m.ik)
+          .slice(0, EV.mentions)
     if (mentions.length) content.mentions = mentions
   }
   requireHeld(cx, room, msg.ch, 'msg', content as unknown as Record<string, unknown>)

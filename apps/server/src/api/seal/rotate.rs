@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::ApiError;
 use crate::crypt::body::{OPTIONS, Opener, POLLS, Parts, SNAPSHOTS, Scope, Writer};
 use crate::crypt::copies::{
-    self, BACKUPS, BIOS, Column, DELIVERIES, REPORT_EVENTS, REPORTS, SERVER_BIOS,
+    self, BACKUPS, BIOS, Column, DELIVERIES, HOOK_POSTS, REPORT_EVENTS, REPORTS, SERVER_BIOS,
 };
 use crate::crypt::{Purpose, header};
 use crate::db::{Db, is_sqlite, now, pool_key};
@@ -54,9 +54,10 @@ enum Step {
     ServerBios,
     Pictures,
     Links,
+    HookPosts,
 }
 
-const STEPS: [Step; 16] = [
+const STEPS: [Step; 17] = [
     Step::Messages,
     Step::Polls,
     Step::Options,
@@ -73,6 +74,7 @@ const STEPS: [Step; 16] = [
     Step::ServerBios,
     Step::Pictures,
     Step::Links,
+    Step::HookPosts,
 ];
 
 impl Step {
@@ -88,6 +90,7 @@ impl Step {
             | Step::Bios
             | Step::ServerBios
             | Step::Pictures
+            | Step::HookPosts
             | Step::Backups => Purpose::Content,
             Step::Files => Purpose::Media,
             Step::Settings | Step::Hooks | Step::Links => Purpose::Secrets,
@@ -462,6 +465,7 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("users", "bio_sealed"),
             ("member_profiles", "bio_sealed"),
             ("p2p_backups", "data_sealed"),
+            ("p2p_hook_posts", "body_sealed"),
         ],
         Purpose::Secrets => &[
             ("outgoing_webhooks", "secret_sealed"),
@@ -599,6 +603,7 @@ async fn one(state: &AppState, step: Step, retiring: &[u32], at: &str) -> Result
         Step::Reports => numbered_copies(db, retiring, at, REPORTS, "id").await,
         Step::ReportLines => numbered_copies(db, retiring, at, REPORT_EVENTS, "id").await,
         Step::Deliveries => numbered_copies(db, retiring, at, DELIVERIES, "id").await,
+        Step::HookPosts => numbered_copies(db, retiring, at, HOOK_POSTS, "id").await,
         Step::Bios => bios(db, retiring, at).await,
         Step::ServerBios => server_bios(db, retiring, at).await,
         Step::Backups => backups(db, retiring, at).await,

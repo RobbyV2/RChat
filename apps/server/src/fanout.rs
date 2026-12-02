@@ -435,6 +435,11 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             message_id: _,
         }
         | WsEvent::BulkDeleteProgress { username, job: _ }
+        | WsEvent::P2pHookQueued {
+            username,
+            hook_id: _,
+            pending: _,
+        }
         | WsEvent::ScheduledUpdated {
             username,
             scheduled: _,

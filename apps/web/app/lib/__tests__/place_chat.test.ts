@@ -82,6 +82,8 @@ const seated = (world: ContractWorld, seat: Seat, calls: Calls): Chat => {
           join: { mode: 'invite', listed: false, pw: null },
           pause: null,
           fileKeep: 0,
+          hooks: [],
+          hooksManaged: false,
         } as unknown as (typeof s.servers)[string],
       },
     }))

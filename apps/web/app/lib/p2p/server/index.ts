@@ -87,6 +87,7 @@ import * as storage from './storage'
 import * as receive from './receive'
 import * as serve from './serve'
 import { SWEEP_MS } from '../file_expiry'
+import * as hooks from './hooks'
 import * as emitter from './emit'
 import * as roles from './roles'
 import * as modlog from './modlog'
@@ -1442,6 +1443,28 @@ export class Servers {
     return emitter.setFileKeep(ctx(this), room, keep)
   }
 
+  // The room's incoming webhooks, by name.
+  hooksOf(room: string) {
+    return hooks.hooksOf(ctx(this), room)
+  }
+
+  managesHooks(room: string) {
+    return hooks.managesHooks(ctx(this), room)
+  }
+
+  createHook(room: string, hook: { name: string; ch: string; av?: string | null }) {
+    return hooks.createHook(ctx(this), room, hook)
+  }
+
+  changeHook(room: string, id: string, change: Parameters<typeof hooks.changeHook>[3]) {
+    return hooks.changeHook(ctx(this), room, id, change)
+  }
+
+  // Signs a waiting post of a webhook we keep into its room.
+  signHookPost(room: string, id: string, post: Parameters<typeof hooks.signPost>[3]) {
+    return hooks.signPost(ctx(this), room, id, post)
+  }
+
   // Removes the files the rooms no longer keep, here and now.
   sweepFiles() {
     return serve.sweepFiles(ctx(this))
@@ -2055,6 +2078,7 @@ export class Servers {
       prev?: readonly SenderPreview[]
       poll?: PollReq
       thread?: string
+      post?: { hook: string; hp: string }
     }
   ) {
     return messages.send(ctx(this), room, msg)

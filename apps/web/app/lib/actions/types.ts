@@ -1,3 +1,4 @@
+import type { RoomHook } from '../p2p/hooks'
 import type { Label } from '../names'
 import type { P2pApp } from '../p2p/app/runtime'
 import type { AccountSession } from '../client/session'
@@ -141,6 +142,8 @@ export type Target =
   | { kind: 'p2p_role'; v: ServerView; r: RoleView }
   | { kind: 'p2p_category'; v: ServerView; cat: CategoryView }
   | { kind: 'p2p_separator'; v: ServerView; sep: SeparatorView }
+  // A row of a room's webhook list.
+  | { kind: 'p2p_webhook'; v: ServerView; hook: RoomHook }
   // A P2P message as its list shows it (`m`), and a line that says a message was pinned.
   // `row`: what the message's row may do.
   | { kind: 'p2p_message'; p: P2pMessage; m: Message; row: RowFlags; chat: ChatFacts }

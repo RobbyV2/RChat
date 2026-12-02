@@ -58,6 +58,7 @@ export type ServerTab =
   | 'members'
   | 'bans'
   | 'modlog'
+  | 'webhooks'
   | 'leave'
 
 // One conversation in the list.

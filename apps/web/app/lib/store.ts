@@ -72,6 +72,7 @@ export const IGNORED = [
   'staff_view_opened',
   'seal_job_progress',
   'members_purged',
+  'p2p_hook_queued',
   'reports_changed',
   'tokens_revoked',
   'user_shown',
@@ -424,6 +425,7 @@ export function createChatStore(acct: AccountSession) {
       sealJobs: {},
       reportsRev: {},
       sessionsRevision: 0,
+      p2pHooksRev: 0,
       dms: [],
       dmsMore: false,
       dmsEdge: NO_DM_EDGE,
@@ -565,6 +567,10 @@ export function createChatStore(acct: AccountSession) {
         if (ev.type === 'sessions_changed') {
           if (ev.username === get().me?.username)
             set(s => ({ sessionsRevision: s.sessionsRevision + 1 }))
+          return
+        }
+        if (ev.type === 'p2p_hook_queued') {
+          if (ev.username === get().me?.username) set(s => ({ p2pHooksRev: s.p2pHooksRev + 1 }))
           return
         }
         if (ev.type === 'reports_changed') {

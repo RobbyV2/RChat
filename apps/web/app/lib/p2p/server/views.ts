@@ -2,7 +2,8 @@ import { peerPoll } from '../polls'
 import { shownPreviews } from '../sender_previews'
 import { visibleCards } from '../embed_removal'
 import { groupRows, shownGroups } from '../group_mentions'
-import { embedsShow } from '../acl/rules'
+import { embedsShow, hookManagerBits } from '../acl/rules'
+import { roomHooks } from '../hooks'
 import { withAlts } from '../../alt_text'
 import { mayUnban, outranks as above } from '../../perms'
 import {
@@ -274,6 +275,8 @@ export function serverView(
     join: parseRoomJoin(s.joinMode),
     pause: parseRoomPause(s.joins),
     fileKeep: parseFileKeep(s.files),
+    hooks: roomHooks(s.hooks),
+    hooksManaged: me === 'join' && can(s, env.me, hookManagerBits(s.rules)),
     me,
     joining: !!r.joining,
     owner: s.creator,
@@ -912,6 +915,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
     out.push({
       id: r.id,
       ...(poll ? { poll } : {}),
+      ...(sh.hook && !c.fwd ? { hook: sh.hook } : {}),
       sender: r.sender,
       ts: r.effTs,
       sentTs: serverWire(r).ev.ts,

@@ -3358,6 +3358,42 @@
         "value": "10"
       },
       {
+        "note": "# Incoming webhooks of P2P servers one account can keep here, 1 to 10000."
+      },
+      {
+        "env": "P2P_HOOKS_PER_ACCOUNT",
+        "name": "P2P_HOOKS_PER_ACCOUNT",
+        "set": false,
+        "value": "100"
+      },
+      {
+        "note": "# Posts waiting per P2P webhook until a device of its account signs them, 1 to 10000. Past it new posts are refused."
+      },
+      {
+        "env": "P2P_HOOK_QUEUE_MAX",
+        "name": "P2P_HOOK_QUEUE_MAX",
+        "set": false,
+        "value": "100"
+      },
+      {
+        "note": "# Hours a waiting P2P webhook post is kept, 1 to 720."
+      },
+      {
+        "env": "P2P_HOOK_POST_HOURS",
+        "name": "P2P_HOOK_POST_HOURS",
+        "set": false,
+        "value": "72"
+      },
+      {
+        "note": "# Largest P2P webhook post in bytes, 256 to 16384."
+      },
+      {
+        "env": "P2P_HOOK_POST_BYTES",
+        "name": "P2P_HOOK_POST_BYTES",
+        "set": false,
+        "value": "16384"
+      },
+      {
         "note": "# P2P device limits as JSON in single quotes: \"local.\" and a name from assets/p2p_limits.json, to a number in its range, for example '{\"local.gossip.perRoom\": 16}'. Devices read them when P2P starts."
       },
       {
@@ -5822,6 +5858,38 @@
       "kind": "number",
       "max": 100,
       "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 100,
+      "env": "P2P_HOOKS_PER_ACCOUNT",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 100,
+      "env": "P2P_HOOK_QUEUE_MAX",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 72,
+      "env": "P2P_HOOK_POST_HOURS",
+      "kind": "number",
+      "max": 720,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 16384,
+      "env": "P2P_HOOK_POST_BYTES",
+      "kind": "number",
+      "max": 16384,
+      "min": 256,
       "scope": "start"
     },
     {

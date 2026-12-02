@@ -188,6 +188,7 @@ export const ROOM_SECTIONS = [
   'access',
   'features',
   'files',
+  'webhooks',
   'system',
   'members',
   'bans',
@@ -207,6 +208,7 @@ export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; key
     invites: { label: 'Invites', keywords: ['invite', 'code', 'link'] },
     features: { label: 'Features', keywords: ['switch', 'turn off', 'disable'] },
     files: { label: 'Files', keywords: ['file expiry', 'uploads', 'attachments', 'expire'] },
+    webhooks: { label: 'Webhooks', keywords: ['integrations', 'bots', 'incoming'] },
     system: { label: 'System messages', keywords: ['welcome', 'join', 'leave'] },
     access: {
       label: 'Access',

@@ -57,6 +57,8 @@ use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
 use rchat_settings::features::{AssetPreviews, Gifs, IncomingWebhooks, OutgoingWebhooks};
 
+pub(crate) mod p2p;
+
 /// Longest webhook name.
 pub const NAME_MAX: usize = 80;
 /// Longest outgoing webhook URL.

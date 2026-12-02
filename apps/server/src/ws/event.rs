@@ -611,6 +611,13 @@ pub enum WsEvent {
         username: String,
         message_id: i64,
     },
+    /// A post waits for the webhook `hook_id` that `username` keeps for a P2P room, with how
+    /// many wait now; to their own connections only.
+    P2pHookQueued {
+        username: String,
+        hook_id: i64,
+        pending: i64,
+    },
     /// Progress of `username`'s bulk delete job; to their own connections only.
     BulkDeleteProgress {
         username: String,

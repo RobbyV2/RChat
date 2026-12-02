@@ -1,3 +1,4 @@
+import { isWebhookAuthor } from '../webhooks'
 import type { AccountSession } from '../client/session'
 import { personCalled, personName, type PersonName } from '../names'
 import { memberLooks } from '../p2p/roles'
@@ -198,8 +199,13 @@ const peer = (place: P2pRoom | P2pDm): Looks => {
     return { get, subscribe }
   }
   return {
+    // A webhook's post shows the webhook, with none of what the roles give the member who signed it.
     author: (m, event) =>
-      face(m.author, () => (event === undefined ? undefined : shown.get().message(event)?.sender)),
+      face(m.author, () =>
+        event === undefined || isWebhookAuthor(m.author.username)
+          ? undefined
+          : shown.get().message(event)?.sender
+      ),
     of: user => face(user, () => undefined),
     look: () => NO_LOOK,
     color: () => NO_COLOR,

@@ -1161,6 +1161,30 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
     })
 }
 
+/// A row an account keeps here for one of its P2P rooms. Only `p2p_owned` makes one, so a route
+/// that changes or reads such a row has shown that the caller owns it.
+pub struct P2pOwned {
+    id: i64,
+}
+
+impl P2pOwned {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+}
+
+/// The incoming webhook `id` that `owner` keeps here for a P2P room. Anyone else's, and one that
+/// does not exist, get the same 404.
+pub async fn p2p_owned(db: &Db, owner: &User, id: i64) -> Result<P2pOwned, ApiError> {
+    sqlx::query("SELECT id FROM p2p_hooks WHERE id = $1 AND username = $2")
+        .bind(id)
+        .bind(&owner.username)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok(P2pOwned { id })
+}
+
 pub struct ServerAccess {
     lite: ServerSummaryLite,
     via: Via,

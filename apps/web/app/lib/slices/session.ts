@@ -2285,6 +2285,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         sealJobs: {},
         reportsRev: {},
         sessionsRevision: 0,
+        p2pHooksRev: 0,
         dms: [],
         dmsMore: false,
         dmsEdge: NO_DM_EDGE,

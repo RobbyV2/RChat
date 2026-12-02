@@ -94,7 +94,7 @@ function FaceLine({ face, meta }: { face: Face & { followed?: boolean }; meta: R
       <>
         <Name of={name} color={color} look="min-w-0 truncate text-sm font-medium" />
         <RoleIcon emoji={icon?.emoji} role={icon?.role} />
-        {face.followed && <FollowBadge />}
+        {face.followed ? <FollowBadge /> : isWebhookAuthor(who.person.username) && <WebhookBadge />}
         {meta}
       </>
     )

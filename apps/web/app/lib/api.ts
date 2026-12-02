@@ -867,6 +867,14 @@ export const endpoints = (c: ApiClient) => ({
   putP2pListing: (room: string, body: PutListing) =>
     c.call(ops.put_listing, { path: { room }, body }),
   deleteP2pListing: (room: string) => c.call(ops.delete_listing, { path: { room } }),
+  listP2pHooks: () => c.call(ops.list_hooks, {}),
+  createP2pHook: (body: { ik: string; room: string; hook: string }) =>
+    c.call(ops.create_hook, { body }),
+  resetP2pHookToken: (id: number) => c.call(ops.reset_hook_token, { path: { id } }),
+  deleteP2pHook: (id: number) => c.call(ops.delete_hook, { path: { id } }),
+  p2pHookPosts: (id: number) => c.call(ops.list_posts, { path: { id } }),
+  ackP2pHookPosts: (id: number, ids: number[]) =>
+    c.call(ops.ack_posts, { path: { id }, body: { ids } }),
   guestAccess: (name: string, password?: string) =>
     c.call(ops.server_guest_access, { path: { name }, body: { password } }),
   listMembers: (

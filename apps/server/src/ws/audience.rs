@@ -246,6 +246,7 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::UserUnblocked { .. } => Audience::Routed,
         WsEvent::PollVoted { .. } => Audience::Routed,
         WsEvent::BulkDeleteProgress { .. } => Audience::Routed,
+        WsEvent::P2pHookQueued { .. } => Audience::Routed,
         WsEvent::ScheduledUpdated { .. } => Audience::Routed,
         WsEvent::ScheduledRemoved { .. } => Audience::Routed,
         WsEvent::StaffViewOpened { .. } => Audience::Routed,
