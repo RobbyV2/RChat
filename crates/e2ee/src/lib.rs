@@ -1,5 +1,7 @@
 //! The end-to-end encryption protocol shared by the server and the client.
 
+pub mod codec;
+pub mod notice;
 pub mod profile;
 
 use std::fmt;
@@ -11,6 +13,14 @@ pub enum Error {
     Lifetime,
     /// Group context extensions that cannot stand together.
     Extensions,
+    /// A field too long for its two-byte length.
+    TooLong,
+    /// Credential identity bytes that do not name a device, a guest or the compliance member.
+    Identity,
+    /// Group binding bytes that do not decode.
+    Group,
+    /// A notice body that does not parse.
+    Notice,
 }
 
 impl fmt::Display for Error {
@@ -18,6 +28,10 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Error::Lifetime => "KeyPackage lifetime out of range",
             Error::Extensions => "Invalid group extensions",
+            Error::TooLong => "Field too long",
+            Error::Identity => "Invalid credential identity",
+            Error::Group => "Invalid group binding",
+            Error::Notice => "Invalid notice",
         })
     }
 }

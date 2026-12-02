@@ -1,0 +1,51 @@
+{
+  "id": "v12",
+  "in": {
+    "cases": [
+      {
+        "audience": 1,
+        "compliance": false,
+        "compliance_key": "",
+        "generation": 1,
+        "instance": "chat.example",
+        "public": false,
+        "space_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+      },
+      {
+        "audience": 2,
+        "compliance": true,
+        "compliance_key": "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+        "generation": 7,
+        "instance": "chat.example",
+        "public": true,
+        "space_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+      },
+      {
+        "audience": 3,
+        "compliance": false,
+        "compliance_key": "",
+        "generation": 65536,
+        "instance": "xn--mnchen-3ya.example",
+        "public": true,
+        "space_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+      },
+      {
+        "audience": 1,
+        "compliance": true,
+        "compliance_key": "c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+        "generation": 1,
+        "instance": "chat.example",
+        "public": false,
+        "space_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+      }
+    ]
+  },
+  "out": {
+    "bytes": [
+      "010c636861742e6578616d706c650110a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000001000000",
+      "010c636861742e6578616d706c650210a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000007010120c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5",
+      "0116786e2d2d6d6e6368656e2d3379612e6578616d706c650310a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00010000000100",
+      "010c636861742e6578616d706c650110a0a1a2a3a4a5a6a7a8a9aaabacadaeaf00000001010020c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5"
+    ]
+  }
+}
