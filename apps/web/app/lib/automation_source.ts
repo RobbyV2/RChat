@@ -15,7 +15,7 @@ import { canView, everyoneSees, rulesOf } from './p2p/acl/rules'
 import type { Summary } from './p2p/acl/summary'
 import { type Docs, docFits, onboardingOf } from './p2p/automation_docs'
 import { canonical } from './p2p/canonical'
-import { LOCAL } from './p2p/limits'
+import type { Local } from './p2p/limits'
 import { chanFactsOf, channelsOf, managesAutomationsIn, permsOf } from './p2p/state'
 
 export type { OnboardingConfig }
@@ -70,25 +70,26 @@ export const hostedOnboarding = (api: HostedOnboardingApi, server: string): Onbo
 // What the P2P adapter needs of a device's P2P servers.
 export interface P2pDocHost {
   readonly me: string
+  readonly local: Pick<Local, 'display'>
   sumOf(room: string): Summary
   docsOf(room: string): Promise<Docs>
   postDoc(room: string, kind: 'onb', ch: string, content: Record<string, unknown>): Promise<string>
 }
 
-const textChannels = (s: Summary) =>
-  channelsOf(s, LOCAL.display)
+const textChannels = (s: Summary, lim: Local['display']) =>
+  channelsOf(s, lim)
     .filter(c => c.kind === 'text')
     .map(c => c.id)
 
 // Where docs go: the first text channel everyone in the server sees.
-const docChannel = (s: Summary) => {
+const docChannel = (s: Summary, lim: Local['display']) => {
   const facts = chanFactsOf(s)
-  return textChannels(s).find(ch => everyoneSees(facts, ch)) ?? null
+  return textChannels(s, lim).find(ch => everyoneSees(facts, ch)) ?? null
 }
 
-const placeOf = (s: Summary, me: string) => {
+const placeOf = (s: Summary, me: string, lim: Local['display']) => {
   const facts = chanFactsOf(s)
-  const text = textChannels(s)
+  const text = textChannels(s, lim)
   return {
     rules: rulesOf(s.rules),
     textChannels: text,
@@ -135,7 +136,7 @@ export const p2pOnboarding = (host: P2pDocHost, room: string): OnboardingSource 
         ? before.rulesVersion + 1
         : before.rulesVersion
       const next = { ...config, rules: { ...rules, version } }
-      const problems = validateOnboardingP2p(next, placeOf(s, host.me))
+      const problems = validateOnboardingP2p(next, placeOf(s, host.me, host.local.display))
       if (problems.length) return { problems }
       const was = splitOnboarding(before.config)
       const now = splitOnboarding(next)
@@ -145,7 +146,7 @@ export const p2pOnboarding = (host: P2pDocHost, room: string): OnboardingSource 
       const big = docs.filter(d => !docFits(d)).map(d => ({ path: d.part, reason: 'too_big' }))
       if (big.length) return { problems: big }
       if (!docs.length) return { ok: before }
-      const ch = docChannel(s)
+      const ch = docChannel(s, host.local.display)
       if (!ch) throw new Error(NO_DOC_CHANNEL)
       for (const doc of docs) await host.postDoc(room, 'onb', ch, doc)
       return { ok: await load() }
