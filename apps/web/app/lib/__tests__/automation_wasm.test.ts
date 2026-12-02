@@ -11,6 +11,7 @@ import {
   mayRun,
   missing,
   NO_AUTOMATIONS,
+  p2pLimits,
   type PanelMode,
   pressChange,
   ready,
@@ -22,6 +23,7 @@ import {
   type Want,
 } from '../automation'
 import { KICK, P } from '../p2p/acl/rules'
+import { LOCAL } from '../p2p/limits'
 import type { Rank } from '../perms'
 import { automationJs, automationWasm, loadAutomation } from './helpers/automation'
 import { built, wasmBuild } from './helpers/perms'
@@ -69,6 +71,22 @@ describe('the automation rules are their own module', () => {
 for (const [name, build] of builds)
   describe(`the crate's vectors through the ${name} build`, () => {
     const load = () => loadAutomation(build)
+
+    test('the device registry carries the P2P caps and timings of the shared rules', async () => {
+      await load()
+      const held = p2pLimits()
+      expect(Object.keys(held).sort()).toEqual([
+        'choices',
+        'keywords',
+        'opsPerHour',
+        'perRoom',
+        'questions',
+        'regexes',
+        'rules',
+        'stableMs',
+      ])
+      expect(LOCAL.automation).toMatchObject(held)
+    })
 
     test('keywords', async () => {
       await load()

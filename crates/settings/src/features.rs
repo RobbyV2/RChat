@@ -805,6 +805,35 @@ features! {
         p2p_site: true,
         ..site(&st::FEATURE_FOLLOWING, "Servers")
     };
+    ServerOnboarding SERVER_ONBOARDING = FeatureSwitch {
+        label: "Server onboarding",
+        subject: Subject::One("Server onboarding"),
+        line: "Lets servers ask people who join to agree to rules, answer questions or wait for a moderator.",
+        off_line: Some("Every setup is kept. Waiting members are let in until it is on again. Members a moderator holds stay held."),
+        keywords: &["rules", "questions", "waiting room", "welcome", "join"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_SERVER_ONBOARDING, "Servers")
+    };
+    Automations AUTOMATIONS = FeatureSwitch {
+        label: "Automations",
+        subject: Subject::Many("Automations"),
+        line: "Lets servers set up rules that welcome, moderate, give roles and post for them.",
+        off_line: Some("Every automation is kept and none starts. Roles, locks and bans set for a time still end."),
+        keywords: &["bots", "auto moderation", "role panels", "tickets", "commands"],
+        p2p: P2p::OwnApp,
+        p2p_site: true,
+        ..site(&st::FEATURE_AUTOMATIONS, "Servers")
+    };
+    Reminders REMINDERS = FeatureSwitch {
+        label: "Reminders",
+        subject: Subject::Many("Reminders"),
+        line: "Lets people ask this site to remind them of a message or a note later.",
+        off_line: Some("Nobody can set new reminders. Waiting ones still arrive."),
+        keywords: &["remind me"],
+        p2p: P2p::OwnApp,
+        ..site(&st::FEATURE_REMINDERS, "Messages and files")
+    };
     FollowOut FOLLOW_OUT = FeatureSwitch {
         key: "follow_out",
         label: "Others can follow our channels",

@@ -25,6 +25,7 @@ export interface AutomationModule {
   automation_counters(presses: string, cause: string): boolean
   automation_stable(presses: string, now: number): boolean
   automation_validate_p2p(body: string, rules: number): string
+  automation_p2p_limits(): string
   automation_collapse(posts: string): string
   automation_keywords_find(text: string, list: string, allow: string): number | undefined
   automation_regex_check(pattern: string): string | undefined
@@ -343,3 +344,8 @@ export const validateOnboardingP2p = (config: unknown, server: OnboardingServer)
 // Whether the normalized rule list changed, which bumps the rules version.
 export const rulesChanged = (before: unknown, after: unknown) =>
   rules().automation_onboarding_rules_changed(JSON.stringify(before), JSON.stringify(after))
+
+// The caps of a P2P server's docs and the timings its runners keep, as the shared rules hold
+// them. `LOCAL.automation` carries the same values.
+export const p2pLimits = (): Record<string, unknown> =>
+  jsonOr(rules().automation_p2p_limits(), jsonObject, {})

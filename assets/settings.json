@@ -1153,6 +1153,63 @@
       "text_only": false
     },
     {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "server_onboarding",
+      "keywords": ["rules", "questions", "waiting room", "welcome", "join"],
+      "label": "Server onboarding",
+      "line": "Lets servers ask people who join to agree to rules, answer questions or wait for a moderator.",
+      "off": "Every setup is kept. Waiting members are let in until it is on again. Members a moderator holds stay held.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "server": "no",
+      "site": "FEATURE_SERVER_ONBOARDING",
+      "subject": {
+        "one": "Server onboarding"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "automations",
+      "keywords": ["bots", "auto moderation", "role panels", "tickets", "commands"],
+      "label": "Automations",
+      "line": "Lets servers set up rules that welcome, moderate, give roles and post for them.",
+      "off": "Every automation is kept and none starts. Roles, locks and bans set for a time still end.",
+      "p2p": "own_app",
+      "p2p_site": true,
+      "server": "no",
+      "site": "FEATURE_AUTOMATIONS",
+      "subject": {
+        "many": "Automations"
+      },
+      "text_only": false
+    },
+    {
+      "before": false,
+      "channel": "no",
+      "dms": false,
+      "group": "Messages and files",
+      "key": "reminders",
+      "keywords": ["remind me"],
+      "label": "Reminders",
+      "line": "Lets people ask this site to remind them of a message or a note later.",
+      "off": "Nobody can set new reminders. Waiting ones still arrive.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "server": "no",
+      "site": "FEATURE_REMINDERS",
+      "subject": {
+        "many": "Reminders"
+      },
+      "text_only": false
+    },
+    {
       "before": true,
       "channel": "no",
       "dms": false,
@@ -3938,6 +3995,254 @@
     ],
     [
       {
+        "note": "# Onboarding and automations"
+      },
+      {
+        "note": "# Admin page: server onboarding, the steps a server asks of people who join it, on or off. Off keeps every setup and lets waiting members in until it is on again. Members a moderator holds stay held."
+      },
+      {
+        "env": "FEATURE_SERVER_ONBOARDING",
+        "name": "FEATURE_SERVER_ONBOARDING",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: automations, the rules servers set up to welcome, moderate and post, on or off. Off stops new runs. Roles, locks and bans an automation set for a time still end."
+      },
+      {
+        "env": "FEATURE_AUTOMATIONS",
+        "name": "FEATURE_AUTOMATIONS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: reminders this site holds for people, on or off. Off stops new ones. Waiting ones still arrive."
+      },
+      {
+        "env": "FEATURE_REMINDERS",
+        "name": "FEATURE_REMINDERS",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Hosting limit: automations one server can have, from 0 to 1000. Zero allows none."
+      },
+      {
+        "env": "AUTOMATIONS_PER_SERVER",
+        "name": "AUTOMATIONS_PER_SERVER",
+        "set": false,
+        "value": "100"
+      },
+      {
+        "note": "# Hosting limit: automation runs per server each minute, from 10 to 100000. One automation gets a tenth, at least 60."
+      },
+      {
+        "env": "AUTOMATION_RUNS_PER_MINUTE",
+        "name": "AUTOMATION_RUNS_PER_MINUTE",
+        "set": false,
+        "value": "600"
+      },
+      {
+        "note": "# Hosting limit: automation jobs running at the same time in this process, from 1 to 64."
+      },
+      {
+        "env": "AUTOMATION_WORKERS",
+        "name": "AUTOMATION_WORKERS",
+        "set": false,
+        "value": "8"
+      },
+      {
+        "note": "# Hosting limit: automation jobs one server may have waiting, from 100 to 1000000."
+      },
+      {
+        "env": "AUTOMATION_JOBS_PER_SERVER",
+        "name": "AUTOMATION_JOBS_PER_SERVER",
+        "set": false,
+        "value": "10000"
+      },
+      {
+        "note": "# Hosting limit: automation jobs one event may start, from 1 to 200."
+      },
+      {
+        "env": "AUTOMATION_JOBS_PER_EVENT",
+        "name": "AUTOMATION_JOBS_PER_EVENT",
+        "set": false,
+        "value": "20"
+      },
+      {
+        "note": "# Hosting limit: entries in one keyword list of an automation, from 10 to 5000."
+      },
+      {
+        "env": "AUTOMATION_KEYWORDS_MAX",
+        "name": "AUTOMATION_KEYWORDS_MAX",
+        "set": false,
+        "value": "1000"
+      },
+      {
+        "note": "# Hosting limit: patterns in one rule of an automation, from 0 to 50."
+      },
+      {
+        "env": "AUTOMATION_REGEX_MAX",
+        "name": "AUTOMATION_REGEX_MAX",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Hosting limit: automations of one server that check messages or joins before they go through, from 0 to 100."
+      },
+      {
+        "env": "AUTOMATION_GUARDS_PER_SERVER",
+        "name": "AUTOMATION_GUARDS_PER_SERVER",
+        "set": false,
+        "value": "25"
+      },
+      {
+        "note": "# Hosting limit: keyword entries over all of a server's message checks, from 0 to 50000."
+      },
+      {
+        "env": "AUTOMATION_KEYWORDS_PER_SERVER",
+        "name": "AUTOMATION_KEYWORDS_PER_SERVER",
+        "set": false,
+        "value": "5000"
+      },
+      {
+        "note": "# Hosting limit: patterns over all of a server's message checks, from 0 to 500."
+      },
+      {
+        "env": "AUTOMATION_REGEX_PER_SERVER",
+        "name": "AUTOMATION_REGEX_PER_SERVER",
+        "set": false,
+        "value": "50"
+      },
+      {
+        "note": "# Hosting limit: compiled size in MiB of the patterns over all of a server's message checks, from 1 to 64."
+      },
+      {
+        "env": "AUTOMATION_REGEX_MIB_PER_SERVER",
+        "name": "AUTOMATION_REGEX_MIB_PER_SERVER",
+        "set": false,
+        "value": "4"
+      },
+      {
+        "note": "# Hosting limit: time in microseconds a server's message checks may take on one message when they are saved, from 50 to 5000."
+      },
+      {
+        "env": "AUTOMATION_GUARD_P99_US",
+        "name": "AUTOMATION_GUARD_P99_US",
+        "set": false,
+        "value": "300"
+      },
+      {
+        "note": "# Hosting limit: log, alert and report cards one automation posts each minute before one summary card, from 5 to 600."
+      },
+      {
+        "env": "AUTOMATION_CARDS_PER_MINUTE",
+        "name": "AUTOMATION_CARDS_PER_MINUTE",
+        "set": false,
+        "value": "60"
+      },
+      {
+        "note": "# Hosting limit: shortest time in minutes between runs of a scheduled automation, from 1 to 1440."
+      },
+      {
+        "env": "AUTOMATION_SCHEDULE_MIN_MINUTES",
+        "name": "AUTOMATION_SCHEDULE_MIN_MINUTES",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Hosting limit: longest delay and temporary role of an automation in days, from 1 to 90."
+      },
+      {
+        "env": "AUTOMATION_DELAY_MAX_DAYS",
+        "name": "AUTOMATION_DELAY_MAX_DAYS",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# Hosting limit: server commands one server can have, from 0 to 200."
+      },
+      {
+        "env": "AUTOMATION_COMMANDS_PER_SERVER",
+        "name": "AUTOMATION_COMMANDS_PER_SERVER",
+        "set": false,
+        "value": "50"
+      },
+      {
+        "note": "# Hosting limit: server commands one account runs in one server each minute, from 1 to 600."
+      },
+      {
+        "env": "AUTOMATION_COMMAND_RUNS_PER_MINUTE",
+        "name": "AUTOMATION_COMMAND_RUNS_PER_MINUTE",
+        "set": false,
+        "value": "20"
+      },
+      {
+        "note": "# Hosting limit: days an automation's run history is kept, from 1 to 90."
+      },
+      {
+        "env": "AUTOMATION_RUNS_KEEP_DAYS",
+        "name": "AUTOMATION_RUNS_KEEP_DAYS",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# Hosting limit: button and menu presses one account makes in 10 seconds, from 1 to 100."
+      },
+      {
+        "env": "COMPONENT_PRESSES_PER_10S",
+        "name": "COMPONENT_PRESSES_PER_10S",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Hosting limit: open tickets one member can have per ticket panel, from 1 to 50."
+      },
+      {
+        "env": "TICKETS_OPEN_PER_MEMBER",
+        "name": "TICKETS_OPEN_PER_MEMBER",
+        "set": false,
+        "value": "3"
+      },
+      {
+        "note": "# Hosting limit: open tickets one server can have, from 1 to 450."
+      },
+      {
+        "env": "TICKETS_OPEN_PER_SERVER",
+        "name": "TICKETS_OPEN_PER_SERVER",
+        "set": false,
+        "value": "100"
+      },
+      {
+        "note": "# Hosting limit: seconds between checks that let in members whose waiting time is over, from 10 to 3600."
+      },
+      {
+        "env": "ONBOARDING_SWEEP_SECS",
+        "name": "ONBOARDING_SWEEP_SECS",
+        "set": false,
+        "value": "60"
+      },
+      {
+        "note": "# Hosting limit: days a reply only one person sees is kept, from 1 to 90."
+      },
+      {
+        "env": "NOTICES_KEEP_DAYS",
+        "name": "NOTICES_KEEP_DAYS",
+        "set": false,
+        "value": "7"
+      },
+      {
+        "note": "# Hosting limit: open reminders one account can have, from 0 to 10000. Zero allows none."
+      },
+      {
+        "env": "REMINDERS_PER_ACCOUNT",
+        "name": "REMINDERS_PER_ACCOUNT",
+        "set": false,
+        "value": "100"
+      }
+    ],
+    [
+      {
         "note": "# Voice"
       },
       {
@@ -6429,6 +6734,222 @@
       "kind": "switch",
       "public": true,
       "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_SERVER_ONBOARDING",
+      "key": "server_onboarding",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_AUTOMATIONS",
+      "key": "automations",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": "on",
+      "env": "FEATURE_REMINDERS",
+      "key": "reminders",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 100,
+      "env": "AUTOMATIONS_PER_SERVER",
+      "kind": "number",
+      "max": 1000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 600,
+      "env": "AUTOMATION_RUNS_PER_MINUTE",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 8,
+      "env": "AUTOMATION_WORKERS",
+      "kind": "number",
+      "max": 64,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 10000,
+      "env": "AUTOMATION_JOBS_PER_SERVER",
+      "kind": "number",
+      "max": 1000000,
+      "min": 100,
+      "scope": "start"
+    },
+    {
+      "default": 20,
+      "env": "AUTOMATION_JOBS_PER_EVENT",
+      "kind": "number",
+      "max": 200,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 1000,
+      "env": "AUTOMATION_KEYWORDS_MAX",
+      "kind": "number",
+      "max": 5000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "AUTOMATION_REGEX_MAX",
+      "kind": "number",
+      "max": 50,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 25,
+      "env": "AUTOMATION_GUARDS_PER_SERVER",
+      "kind": "number",
+      "max": 100,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 5000,
+      "env": "AUTOMATION_KEYWORDS_PER_SERVER",
+      "kind": "number",
+      "max": 50000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 50,
+      "env": "AUTOMATION_REGEX_PER_SERVER",
+      "kind": "number",
+      "max": 500,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 4,
+      "env": "AUTOMATION_REGEX_MIB_PER_SERVER",
+      "kind": "number",
+      "max": 64,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 300,
+      "env": "AUTOMATION_GUARD_P99_US",
+      "kind": "number",
+      "max": 5000,
+      "min": 50,
+      "scope": "start"
+    },
+    {
+      "default": 60,
+      "env": "AUTOMATION_CARDS_PER_MINUTE",
+      "kind": "number",
+      "max": 600,
+      "min": 5,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "AUTOMATION_SCHEDULE_MIN_MINUTES",
+      "kind": "number",
+      "max": 1440,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 7,
+      "env": "AUTOMATION_DELAY_MAX_DAYS",
+      "kind": "number",
+      "max": 90,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 50,
+      "env": "AUTOMATION_COMMANDS_PER_SERVER",
+      "kind": "number",
+      "max": 200,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 20,
+      "env": "AUTOMATION_COMMAND_RUNS_PER_MINUTE",
+      "kind": "number",
+      "max": 600,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 7,
+      "env": "AUTOMATION_RUNS_KEEP_DAYS",
+      "kind": "number",
+      "max": 90,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "COMPONENT_PRESSES_PER_10S",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 3,
+      "env": "TICKETS_OPEN_PER_MEMBER",
+      "kind": "number",
+      "max": 50,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 100,
+      "env": "TICKETS_OPEN_PER_SERVER",
+      "kind": "number",
+      "max": 450,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 60,
+      "env": "ONBOARDING_SWEEP_SECS",
+      "kind": "number",
+      "max": 3600,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 7,
+      "env": "NOTICES_KEEP_DAYS",
+      "kind": "number",
+      "max": 90,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 100,
+      "env": "REMINDERS_PER_ACCOUNT",
+      "kind": "number",
+      "max": 10000,
+      "min": 0,
+      "scope": "start"
     },
     {
       "default": "on",

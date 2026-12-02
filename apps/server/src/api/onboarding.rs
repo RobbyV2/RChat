@@ -6,10 +6,12 @@ use axum::http::HeaderMap;
 use rchat_automation::model::Id;
 use rchat_automation::onboarding::{self, Onboarding};
 use rchat_perms::Mask;
+use rchat_settings::features::ServerOnboarding as Switch;
 use serde::Serialize;
 use sqlx::Row;
 use utoipa::ToSchema;
 
+use crate::api::access::switches::On;
 use crate::api::access::{Proof, ServerAccess, grants, resolve_server};
 use crate::api::audit::{self, Action, Details, Entry};
 use crate::api::servers::{guard_rchat, invite_password, roles_beyond};
@@ -56,8 +58,10 @@ struct Stored {
     status_detail: Option<String>,
 }
 
+/// What `server` keeps, read while server onboarding is on.
 async fn stored<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
     ex: E,
+    _on: &On<'_, Switch>,
     server: &str,
 ) -> Result<Stored, ApiError> {
     let row = sqlx::query("SELECT config, version, rules_version, owner, status, status_detail FROM server_onboarding WHERE server = $1")
@@ -99,7 +103,8 @@ fn unless_refused<T>(held: Result<T, ApiError>) -> Result<Option<T>, ApiError> {
 /// `version` and `rules_version`. Anyone who can see the server may read it, including guests
 /// when guest access is on and people holding the server's password or an invite through
 /// `X-Invite-Password`. Callers with Manage automations also get `owner`, `status`,
-/// `status_detail` and the roles marked in `may_give`. General rate-limit bucket.
+/// `status_detail` and the roles marked in `may_give`. Answers 404 while the site has server
+/// onboarding off. General rate-limit bucket.
 #[utoipa::path(get, path = "/api/v1/servers/{name}/onboarding", tag = "Servers",
     params(("name" = String, Path, description = "Server name, case-insensitive"),
            ("X-Invite-Password" = Option<String>, Header, description = "Percent-encoded server password or invite code"),
@@ -128,6 +133,8 @@ pub(crate) async fn get_onboarding(
         None => Proof::grants(grants, &state.limits),
     };
     let access = resolve_server(db, &name, viewer.as_ref(), &proof).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
     let manage = unless_refused(access.grant::<grants::ManageAutomations>(db).await)?;
     let Stored {
         mut config,
@@ -136,7 +143,7 @@ pub(crate) async fn get_onboarding(
         owner,
         status,
         status_detail,
-    } = stored(db, access.name()).await?;
+    } = stored(db, &on, access.name()).await?;
     let (owner, status, status_detail) = match manage {
         Some(_) => (
             owner,
@@ -284,8 +291,8 @@ fn marked(
 /// `may_give`, which needs Manage admins. Text goes through the instance's profanity filter.
 /// Problems come back together in `reason.problems`. You become the config's owner,
 /// `version` goes up by one and `rules_version` goes up when the rules change. Requires Manage
-/// automations and Manage channels. Audited; emits `onboarding_changed`. Strict rate-limit
-/// bucket.
+/// automations and Manage channels. Audited; emits `onboarding_changed`. Answers 404 while the
+/// site has server onboarding off. Strict rate-limit bucket.
 #[utoipa::path(put, path = "/api/v1/servers/{name}/onboarding", tag = "Servers",
     params(("name" = String, Path, description = "Server name, case-insensitive")),
     request_body = Onboarding,
@@ -306,11 +313,13 @@ pub(crate) async fn put_onboarding(
     let db = &state.db;
     let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
     guard_rchat(db, access.name()).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
     let automations = access.grant::<grants::ManageAutomations>(db).await?;
     let channels = access.grant::<grants::ManageChannels>(db).await?;
     let admins = unless_refused(access.grant::<grants::ManageAdmins>(db).await)?;
     marked(
-        &stored(db, access.name()).await?.config,
+        &stored(db, &on, access.name()).await?.config,
         &onboarding::normalized(&config),
         admins.as_ref(),
     )?;
@@ -324,6 +333,7 @@ pub(crate) async fn put_onboarding(
     }
     let saved = save(
         &state,
+        &on,
         &automations,
         &channels,
         admins.as_ref(),
@@ -335,6 +345,7 @@ pub(crate) async fn put_onboarding(
 
 async fn save(
     state: &AppState,
+    on: &On<'_, Switch>,
     automations: &grants::Granted<'_, grants::ManageAutomations>,
     _channels: &grants::Granted<'_, grants::ManageChannels>,
     admins: Option<&grants::Granted<'_, grants::ManageAdmins>>,
@@ -345,7 +356,7 @@ async fn save(
     let now = state.clock.unix();
     let mut tx = state.db.begin().await?;
     lock_server(&mut tx, server).await?;
-    let before = stored(&mut *tx, server).await?;
+    let before = stored(&mut *tx, on, server).await?;
     let given = marked(&before.config, &config, admins)?;
     let version = before.version + 1;
     let rules_version = match onboarding::rules_changed(&before.config.rules, &config.rules) {

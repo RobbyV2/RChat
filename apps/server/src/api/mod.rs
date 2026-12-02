@@ -1847,6 +1847,15 @@ pub struct Settings {
     /// Whether people can publish announcement messages and follow channels between servers.
     #[serde(default = "yes")]
     pub following: bool,
+    /// Whether servers can ask people who join to agree to rules, answer questions or wait.
+    #[serde(default = "yes")]
+    pub server_onboarding: bool,
+    /// Whether servers' automations run.
+    #[serde(default = "yes")]
+    pub automations: bool,
+    /// Whether people can set reminders this site holds for them.
+    #[serde(default = "yes")]
+    pub reminders: bool,
     /// Add emoji reactions to messages.
     #[serde(default = "yes")]
     pub reactions: bool,
@@ -2132,6 +2141,9 @@ impl Settings {
         replies: false,
         forwarding: false,
         following: false,
+        server_onboarding: false,
+        automations: false,
+        reminders: false,
         reactions: false,
         pins: false,
         polls: false,
@@ -2245,6 +2257,9 @@ impl Settings {
             replies: feature(Feature::Replies),
             forwarding: feature(Feature::Forwarding),
             following: feature(Feature::Following),
+            server_onboarding: feature(Feature::ServerOnboarding),
+            automations: feature(Feature::Automations),
+            reminders: feature(Feature::Reminders),
             reactions: feature(Feature::Reactions),
             pins: feature(Feature::Pins),
             polls: feature(Feature::Polls),
@@ -2394,6 +2409,9 @@ impl Settings {
             replies,
             forwarding,
             following,
+            server_onboarding,
+            automations,
+            reminders,
             reactions,
             pins,
             polls,
@@ -2469,6 +2487,9 @@ impl Settings {
             "replies" => replies,
             "forwarding" => forwarding,
             "following" => following,
+            "server_onboarding" => server_onboarding,
+            "automations" => automations,
+            "reminders" => reminders,
             "reactions" => reactions,
             "pins" => pins,
             "polls" => polls,

@@ -203,6 +203,24 @@ enum Checked {
     Problems(Vec<validate::Problem>),
 }
 
+/// The caps of a P2P server's docs and the timings its runners keep, as the shared rules hold
+/// them.
+#[wasm_bindgen]
+pub fn automation_p2p_limits() -> String {
+    let caps = validate::Caps::p2p();
+    let onb = onboarding::Site::P2p.caps();
+    write(&serde_json::json!({
+        "perRoom": caps.automations_per_server,
+        "keywords": caps.keywords_max,
+        "regexes": caps.regex_max,
+        "questions": onb.questions,
+        "choices": onb.choices,
+        "rules": onb.rules,
+        "stableMs": panel::STABLE_MS,
+        "opsPerHour": panel::OPS_PER_HOUR,
+    }))
+}
+
 /// A P2P automation doc's body as a server under `rules` reads it: without the instance's
 /// profanity preset, or what is wrong with it.
 #[wasm_bindgen]

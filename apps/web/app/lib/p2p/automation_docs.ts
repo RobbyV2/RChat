@@ -8,15 +8,16 @@ import {
 } from '../automation'
 import { isRecord } from '../bytes'
 import { bytesOf, canonical, utf8 } from './canonical'
+import { LOCAL } from './limits'
 
 // Automation and onboarding docs of a P2P server: content events (`auto`, `onb`, `press`) that
 // a client which doesn't know these kinds stores and ignores. Nothing here strikes: a doc or
 // press that can't be read is inert.
 
 export const CAPS = {
-  automations: 50,
-  keywords: 250,
-  regexes: 5,
+  automations: LOCAL.automation.perRoom,
+  keywords: LOCAL.automation.keywords,
+  regexes: LOCAL.automation.regexes,
   bytes: 16 * 1024,
 } as const
 

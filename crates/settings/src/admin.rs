@@ -418,6 +418,9 @@ pub const ROWS: &[Row] = &[
     feature(&features::ASSET_PREVIEWS),
     feature(&features::OUTGOING_WEBHOOKS),
     feature(&features::INCOMING_WEBHOOKS),
+    feature(&features::SERVER_ONBOARDING),
+    feature(&features::AUTOMATIONS),
+    feature(&features::REMINDERS),
     feature(&features::FOLLOWING),
     row(
         &FOLLOW_PUBLISHES_PER_MINUTE.setting,

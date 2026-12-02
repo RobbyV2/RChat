@@ -77,6 +77,21 @@ const MIB = 1024 * KIB
 const GIB = 1024 * MIB
 
 const DEFAULTS = {
+  // Automations and onboarding of a P2P server. The shared rules refuse a doc over the caps on
+  // every device alike; the runner timings are the ones every runner keeps.
+  automation: {
+    perRoom: 50,
+    keywords: 250,
+    regexes: 5,
+    questions: 10,
+    choices: 10,
+    rules: 10,
+    stepMs: 2000,
+    stepCapMs: 20_000,
+    stableMs: 3000,
+    opsPerHour: 10,
+    pressMaxAgeMs: DAY,
+  },
   follow: { deliverPerMin: 120, publishPerMin: 30, horizonMs: 7 * DAY, outbox: 5000 },
   sync: {
     pushPerMin: 600,
@@ -526,6 +541,19 @@ type Range = readonly [number, number]
 const fixed = (v: number): Range => [v, v]
 
 const RANGE_OF: { [S in keyof Local]: { [K in keyof Local[S]]: Range | readonly Range[] } } = {
+  automation: {
+    perRoom: fixed(50),
+    keywords: fixed(250),
+    regexes: fixed(5),
+    questions: fixed(10),
+    choices: fixed(10),
+    rules: fixed(10),
+    stepMs: fixed(2000),
+    stepCapMs: fixed(20_000),
+    stableMs: fixed(3000),
+    opsPerHour: fixed(10),
+    pressMaxAgeMs: fixed(DAY),
+  },
   follow: {
     deliverPerMin: [10, 6000],
     publishPerMin: [1, 600],
@@ -886,8 +914,20 @@ export const RANGES: Readonly<Record<string, Range>> = deepFreeze(
 // Names a device reads once, as the app starts, instead of from the account's limits: the
 // evaluator's algorithm switches and acknowledgement counts, the wait for the instance's values
 // (read before they are known) and the signature checks every account of the tab shares, each
-// with a range that allows no other value.
+// with a range that allows no other value. So are the caps and runner timings of automations,
+// which the shared rules hold alike on every device.
 export const START_ONLY: ReadonlySet<string> = new Set([
+  'automation.perRoom',
+  'automation.keywords',
+  'automation.regexes',
+  'automation.questions',
+  'automation.choices',
+  'automation.rules',
+  'automation.stepMs',
+  'automation.stepCapMs',
+  'automation.stableMs',
+  'automation.opsPerHour',
+  'automation.pressMaxAgeMs',
   'acl.raceSteps',
   'acl.raceGrowth',
   'acl.maskSwitch',

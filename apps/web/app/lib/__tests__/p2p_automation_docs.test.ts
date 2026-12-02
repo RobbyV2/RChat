@@ -462,13 +462,14 @@ describe('size and layering', () => {
     expect(docFits(loop)).toBe(false)
   })
 
-  test('the module loads only the shared rules, the canonical codec, the schema and byte helpers', () => {
+  test('the module loads only the shared rules, the canonical codec, the limits, the schema and byte helpers', () => {
     expect([...importsOf('apps/web/app/lib/p2p/automation_docs.ts')].sort()).toEqual([
       'apps/web/app/lib/automation.ts',
       'apps/web/app/lib/basePath.ts',
       'apps/web/app/lib/bytes.ts',
       'apps/web/app/lib/capabilities.ts',
       'apps/web/app/lib/p2p/canonical.ts',
+      'apps/web/app/lib/p2p/limits.ts',
       'apps/web/app/lib/perms.ts',
       'apps/web/app/lib/perms_load.ts',
       'apps/web/app/lib/schema.ts',

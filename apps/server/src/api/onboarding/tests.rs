@@ -500,3 +500,34 @@ async fn an_account_purge_and_a_server_deletion_take_the_onboarding_rows() {
     }
     done(w.state, w.path).await;
 }
+
+#[tokio::test]
+async fn the_site_switch_off_answers_404_and_keeps_what_was_saved() {
+    let w = world("onboarding_switch").await;
+    put(&w, "alice", "club", config(&w)).await.expect("saved");
+    exec(
+        &w.state.db,
+        "UPDATE settings SET value = '0' WHERE key = 'server_onboarding'",
+    )
+    .await;
+    Settings::forget(&w.state.db);
+    for refused in [
+        get(&w, Some("alice"), "club").await.err(),
+        put(&w, "alice", "club", config(&w)).await.err(),
+    ] {
+        let (code, control, _) = refusal(refused.expect("refused"));
+        assert_eq!(
+            (code, control.as_deref()),
+            (StatusCode::NOT_FOUND, Some("server_onboarding"))
+        );
+    }
+    exec(
+        &w.state.db,
+        "UPDATE settings SET value = '1' WHERE key = 'server_onboarding'",
+    )
+    .await;
+    Settings::forget(&w.state.db);
+    let read = get(&w, Some("alice"), "club").await.expect("read");
+    assert_eq!((read.enabled, read.version), (true, 1));
+    done(w.state, w.path).await;
+}

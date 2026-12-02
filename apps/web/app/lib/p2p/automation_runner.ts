@@ -16,6 +16,7 @@ import {
 import { isRecord } from '../bytes'
 import { BAN, KICK, P, type Rank, ROLES, RULES_VERSION, SEND, tiered, VIEW } from './acl/rules'
 import { type AutoDoc, type Ev, type Held, type Want } from './automation_docs'
+import { LOCAL } from './limits'
 
 export type { Change, GrantRefusal, PanelMode }
 
@@ -116,8 +117,8 @@ export const order = (event: string, among: readonly string[]) =>
     .sort((a, b) => (a.h < b.h ? -1 : a.h > b.h ? 1 : a.ik < b.ik ? -1 : 1))
     .map(c => c.ik)
 
-export const STEP_MS = 2000
-export const CAP_MS = 20_000
+export const STEP_MS = LOCAL.automation.stepMs
+export const CAP_MS = LOCAL.automation.stepCapMs
 export const delayMs = (place: number) => Math.min(place * STEP_MS, CAP_MS)
 
 // How long `me` waits before acting, or null when it is not a candidate. It acts only if the
@@ -189,17 +190,16 @@ export const reconcile = (
 export const counters = (presses: Press[], cause: string) => countered(presses, cause)
 
 // How long a press must have been the latest before a runner acts on it.
-export const STABLE_MS = 3000
+export const STABLE_MS = LOCAL.automation.stableMs
 
 export const stable = (presses: Press[], now: number) => settled(presses, now)
 
 // The role ops an hour a runner makes per member and panel.
-export const OPS_PER_HOUR = 10
-const HOUR_MS = 3_600_000
+export const OPS_PER_HOUR = LOCAL.automation.opsPerHour
 
 export const opCap = () => capped()
 
-export const PRESS_MAX_AGE_MS = 24 * HOUR_MS
+export const PRESS_MAX_AGE_MS = LOCAL.automation.pressMaxAgeMs
 
 // Whether a press this runner first saw at `seen` still counts.
 export const pressLive = (seen: number, now: number) => now - seen <= PRESS_MAX_AGE_MS

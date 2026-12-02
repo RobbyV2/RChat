@@ -29491,7 +29491,7 @@
           "Servers"
         ],
         "summary": "Read a server's onboarding",
-        "description": "Returns the steps people take to join the server and the welcome they see: the rules,\nquestions, application prompts, welcome, requirements and the channels it names, with\n`version` and `rules_version`. Anyone who can see the server may read it, including guests\nwhen guest access is on and people holding the server's password or an invite through\n`X-Invite-Password`. Callers with Manage automations also get `owner`, `status`,\n`status_detail` and the roles marked in `may_give`. General rate-limit bucket.",
+        "description": "Returns the steps people take to join the server and the welcome they see: the rules,\nquestions, application prompts, welcome, requirements and the channels it names, with\n`version` and `rules_version`. Anyone who can see the server may read it, including guests\nwhen guest access is on and people holding the server's password or an invite through\n`X-Invite-Password`. Callers with Manage automations also get `owner`, `status`,\n`status_detail` and the roles marked in `may_give`. Answers 404 while the site has server\nonboarding off. General rate-limit bucket.",
         "operationId": "get_onboarding",
         "parameters": [
           {
@@ -29602,7 +29602,7 @@
           "Servers"
         ],
         "summary": "Save a server's onboarding",
-        "description": "Replaces the whole config. Every channel it names must be a text channel of the server you\ncan view, every role one of its roles other than @everyone that you could assign, and a\nrole a choice gives may carry no permission beyond Mention everyone unless it is marked in\n`may_give`, which needs Manage admins. Text goes through the instance's profanity filter.\nProblems come back together in `reason.problems`. You become the config's owner,\n`version` goes up by one and `rules_version` goes up when the rules change. Requires Manage\nautomations and Manage channels. Audited; emits `onboarding_changed`. Strict rate-limit\nbucket.",
+        "description": "Replaces the whole config. Every channel it names must be a text channel of the server you\ncan view, every role one of its roles other than @everyone that you could assign, and a\nrole a choice gives may carry no permission beyond Mention everyone unless it is marked in\n`may_give`, which needs Manage admins. Text goes through the instance's profanity filter.\nProblems come back together in `reason.problems`. You become the config's owner,\n`version` goes up by one and `rules_version` goes up when the rules change. Requires Manage\nautomations and Manage channels. Audited; emits `onboarding_changed`. Answers 404 while the\nsite has server onboarding off. Strict rate-limit bucket.",
         "operationId": "put_onboarding",
         "parameters": [
           {
@@ -53928,6 +53928,10 @@
             "type": "boolean",
             "description": "File uploads through `POST /api/v1/media`."
           },
+          "automations": {
+            "type": "boolean",
+            "description": "Whether servers' automations run."
+          },
           "backup_phrase": {
             "type": "boolean",
             "description": "Setting and resetting backup phrases."
@@ -54142,6 +54146,10 @@
             "$ref": "#/components/schemas/Registration",
             "description": "Who may create an account with a password: `open`, `sso` (only through single\nsign-on) or `closed`. `POST /api/v1/auth/register` answers 404 unless it is `open` and\n`password_login` is on."
           },
+          "reminders": {
+            "type": "boolean",
+            "description": "Whether people can set reminders this site holds for them."
+          },
           "replies": {
             "type": "boolean",
             "description": "Quote another message when replying."
@@ -54161,6 +54169,10 @@
           "server_joining": {
             "$ref": "#/components/schemas/ServerJoining",
             "description": "How people get into servers by themselves: `everyone`, `invites` (only with a server\npassword or a ticket: without one, every name gets the answers of a password-protected\nserver) or `nobody` (joining and guest access requests answer 404). Members stay.\nReading follows it: under `invites` and `nobody` a server without a password is closed\nto everyone who is not a member, like a password-protected one, and server search\nleaves it out. Under `nobody` a request without a password is not asked for one: it\ngets the 404 of a wrong password."
+          },
+          "server_onboarding": {
+            "type": "boolean",
+            "description": "Whether servers can ask people who join to agree to rules, answer questions or wait."
           },
           "server_profiles": {
             "type": "boolean",
@@ -54264,6 +54276,13 @@
               "null"
             ],
             "description": "File uploads through `POST /api/v1/media`."
+          },
+          "automations": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Automations of servers."
           },
           "backup_phrase": {
             "type": [
@@ -54780,6 +54799,13 @@
               }
             ]
           },
+          "reminders": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Reminders this site holds for people."
+          },
           "replies": {
             "type": [
               "boolean",
@@ -54832,6 +54858,13 @@
                 "type": "null"
               }
             ]
+          },
+          "server_onboarding": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Server onboarding: rules, questions and waiting for people who join a server."
           },
           "server_profiles": {
             "type": [

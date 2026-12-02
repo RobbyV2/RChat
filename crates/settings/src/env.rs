@@ -1046,6 +1046,95 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&FOLLOW_ATTEMPTS.setting, "6"),
     ],
     &[
+        n("# Onboarding and automations"),
+        n(
+            "# Admin page: server onboarding, the steps a server asks of people who join it, on or off. Off keeps every setup and lets waiting members in until it is on again. Members a moderator holds stay held.",
+        ),
+        shown(&FEATURE_SERVER_ONBOARDING.setting, "on"),
+        n(
+            "# Admin page: automations, the rules servers set up to welcome, moderate and post, on or off. Off stops new runs. Roles, locks and bans an automation set for a time still end.",
+        ),
+        shown(&FEATURE_AUTOMATIONS.setting, "on"),
+        n(
+            "# Admin page: reminders this site holds for people, on or off. Off stops new ones. Waiting ones still arrive.",
+        ),
+        shown(&FEATURE_REMINDERS.setting, "on"),
+        n("# Hosting limit: automations one server can have, from 0 to 1000. Zero allows none."),
+        shown(&AUTOMATIONS_PER_SERVER.setting, "100"),
+        n(
+            "# Hosting limit: automation runs per server each minute, from 10 to 100000. One automation gets a tenth, at least 60.",
+        ),
+        shown(&AUTOMATION_RUNS_PER_MINUTE.setting, "600"),
+        n(
+            "# Hosting limit: automation jobs running at the same time in this process, from 1 to 64.",
+        ),
+        shown(&AUTOMATION_WORKERS.setting, "8"),
+        n("# Hosting limit: automation jobs one server may have waiting, from 100 to 1000000."),
+        shown(&AUTOMATION_JOBS_PER_SERVER.setting, "10000"),
+        n("# Hosting limit: automation jobs one event may start, from 1 to 200."),
+        shown(&AUTOMATION_JOBS_PER_EVENT.setting, "20"),
+        n("# Hosting limit: entries in one keyword list of an automation, from 10 to 5000."),
+        shown(&AUTOMATION_KEYWORDS_MAX.setting, "1000"),
+        n("# Hosting limit: patterns in one rule of an automation, from 0 to 50."),
+        shown(&AUTOMATION_REGEX_MAX.setting, "10"),
+        n(
+            "# Hosting limit: automations of one server that check messages or joins before they go through, from 0 to 100.",
+        ),
+        shown(&AUTOMATION_GUARDS_PER_SERVER.setting, "25"),
+        n(
+            "# Hosting limit: keyword entries over all of a server's message checks, from 0 to 50000.",
+        ),
+        shown(&AUTOMATION_KEYWORDS_PER_SERVER.setting, "5000"),
+        n("# Hosting limit: patterns over all of a server's message checks, from 0 to 500."),
+        shown(&AUTOMATION_REGEX_PER_SERVER.setting, "50"),
+        n(
+            "# Hosting limit: compiled size in MiB of the patterns over all of a server's message checks, from 1 to 64.",
+        ),
+        shown(&AUTOMATION_REGEX_MIB_PER_SERVER.setting, "4"),
+        n(
+            "# Hosting limit: time in microseconds a server's message checks may take on one message when they are saved, from 50 to 5000.",
+        ),
+        shown(&AUTOMATION_GUARD_P99_US.setting, "300"),
+        n(
+            "# Hosting limit: log, alert and report cards one automation posts each minute before one summary card, from 5 to 600.",
+        ),
+        shown(&AUTOMATION_CARDS_PER_MINUTE.setting, "60"),
+        n(
+            "# Hosting limit: shortest time in minutes between runs of a scheduled automation, from 1 to 1440.",
+        ),
+        shown(&AUTOMATION_SCHEDULE_MIN_MINUTES.setting, "10"),
+        n(
+            "# Hosting limit: longest delay and temporary role of an automation in days, from 1 to 90.",
+        ),
+        shown(&AUTOMATION_DELAY_MAX_DAYS.setting, "7"),
+        n("# Hosting limit: server commands one server can have, from 0 to 200."),
+        shown(&AUTOMATION_COMMANDS_PER_SERVER.setting, "50"),
+        n(
+            "# Hosting limit: server commands one account runs in one server each minute, from 1 to 600.",
+        ),
+        shown(&AUTOMATION_COMMAND_RUNS_PER_MINUTE.setting, "20"),
+        n("# Hosting limit: days an automation's run history is kept, from 1 to 90."),
+        shown(&AUTOMATION_RUNS_KEEP_DAYS.setting, "7"),
+        n(
+            "# Hosting limit: button and menu presses one account makes in 10 seconds, from 1 to 100.",
+        ),
+        shown(&COMPONENT_PRESSES_PER_10S.setting, "10"),
+        n("# Hosting limit: open tickets one member can have per ticket panel, from 1 to 50."),
+        shown(&TICKETS_OPEN_PER_MEMBER.setting, "3"),
+        n("# Hosting limit: open tickets one server can have, from 1 to 450."),
+        shown(&TICKETS_OPEN_PER_SERVER.setting, "100"),
+        n(
+            "# Hosting limit: seconds between checks that let in members whose waiting time is over, from 10 to 3600.",
+        ),
+        shown(&ONBOARDING_SWEEP_SECS.setting, "60"),
+        n("# Hosting limit: days a reply only one person sees is kept, from 1 to 90."),
+        shown(&NOTICES_KEEP_DAYS.setting, "7"),
+        n(
+            "# Hosting limit: open reminders one account can have, from 0 to 10000. Zero allows none.",
+        ),
+        shown(&REMINDERS_PER_ACCOUNT.setting, "100"),
+    ],
+    &[
         n("# Voice"),
         n("# Seconds until a voice room or call with one person ends, 5 to 86400."),
         shown(&VOICE_IDLE_SECS.setting, "60"),

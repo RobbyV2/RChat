@@ -392,6 +392,12 @@ pub struct SettingsPatch {
     forwarding: Option<bool>,
     /// Allow publishing from announcement channels and following between servers.
     following: Option<bool>,
+    /// Server onboarding: rules, questions and waiting for people who join a server.
+    server_onboarding: Option<bool>,
+    /// Automations of servers.
+    automations: Option<bool>,
+    /// Reminders this site holds for people.
+    reminders: Option<bool>,
     /// Add emoji reactions to messages.
     reactions: Option<bool>,
     /// Pin messages to a channel or direct message.
@@ -633,6 +639,9 @@ pub(crate) async fn patch_settings(
         replies,
         forwarding,
         following,
+        server_onboarding,
+        automations,
+        reminders,
         reactions,
         pins,
         polls,
@@ -863,6 +872,9 @@ pub(crate) async fn patch_settings(
         Feature::Replies => replies,
         Feature::Forwarding => forwarding,
         Feature::Following => following,
+        Feature::ServerOnboarding => server_onboarding,
+        Feature::Automations => automations,
+        Feature::Reminders => reminders,
         Feature::Reactions => reactions,
         Feature::Pins => pins,
         Feature::Polls => polls,

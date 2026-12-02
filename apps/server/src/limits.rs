@@ -218,6 +218,30 @@ pub struct Limits {
     pub server_outgoing_webhooks_max: i64,
     pub webhook_queue_max: i64,
     pub webhook_workers: usize,
+    pub automations_per_server: i64,
+    pub automation_runs_per_minute: i64,
+    pub automation_workers: usize,
+    pub automation_jobs_per_server: i64,
+    pub automation_jobs_per_event: i64,
+    pub automation_keywords_max: i64,
+    pub automation_regex_max: i64,
+    pub automation_guards_per_server: i64,
+    pub automation_keywords_per_server: i64,
+    pub automation_regex_per_server: i64,
+    pub automation_regex_mib_per_server: i64,
+    pub automation_guard_p99_us: i64,
+    pub automation_cards_per_minute: i64,
+    pub automation_schedule_min_minutes: i64,
+    pub automation_delay_max_days: i64,
+    pub automation_commands_per_server: i64,
+    pub automation_command_runs_per_minute: i64,
+    pub automation_runs_keep_days: i64,
+    pub component_presses_per_10s: i64,
+    pub tickets_open_per_member: i64,
+    pub tickets_open_per_server: i64,
+    pub onboarding_sweep_secs: i64,
+    pub notices_keep_days: i64,
+    pub reminders_per_account: i64,
     pub follow_workers: usize,
     pub follow_attempts: i64,
     pub webhook_attempts: i64,
@@ -359,6 +383,36 @@ fn p2p(e: &Env) -> anyhow::Result<(BTreeMap<String, f64>, Vec<String>)> {
 }
 
 impl Limits {
+    /// What the shared automation rules take as the instance's limits. Counters and voice rooms
+    /// are not offered, so none is allowed.
+    pub fn automation_caps(&self) -> rchat_automation::validate::Caps {
+        rchat_automation::validate::Caps {
+            automations_per_server: self.automations_per_server as u32,
+            runs_per_minute: self.automation_runs_per_minute as u32,
+            workers: self.automation_workers as u32,
+            jobs_per_server: self.automation_jobs_per_server as u32,
+            keywords_max: self.automation_keywords_max as usize,
+            regex_max: self.automation_regex_max as usize,
+            guards_per_server: self.automation_guards_per_server as usize,
+            keywords_per_server: self.automation_keywords_per_server as usize,
+            regex_per_server: self.automation_regex_per_server as usize,
+            regex_mib_per_server: self.automation_regex_mib_per_server as usize,
+            jobs_per_event: self.automation_jobs_per_event as usize,
+            guard_p99_us: self.automation_guard_p99_us as u32,
+            cards_per_minute: self.automation_cards_per_minute as u32,
+            schedule_min_minutes: self.automation_schedule_min_minutes as u32,
+            delay_max_days: self.automation_delay_max_days as u32,
+            counters_per_server: 0,
+            commands_per_server: self.automation_commands_per_server as u32,
+            command_runs_per_minute: self.automation_command_runs_per_minute as u32,
+            presses_per_10s: self.component_presses_per_10s as u32,
+            tickets_open_per_member: self.tickets_open_per_member as u32,
+            tickets_open_per_server: self.tickets_open_per_server as u32,
+            rooms_per_server: 0,
+            message_max_chars: self.message_max_chars,
+        }
+    }
+
     /// Every limit from `env` (the value of an env name, if set). A value that is not a number
     /// in its range, or not on or off, is an error naming the variable and the range.
     pub fn load(env: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<Limits> {
@@ -463,6 +517,30 @@ impl Limits {
             server_outgoing_webhooks_max: e.get(&st::SERVER_OUTGOING_WEBHOOKS_MAX)?,
             webhook_queue_max: e.get(&st::WEBHOOK_QUEUE_MAX)?,
             webhook_workers: e.get(&st::WEBHOOK_WORKERS)?,
+            automations_per_server: e.get(&st::AUTOMATIONS_PER_SERVER)?,
+            automation_runs_per_minute: e.get(&st::AUTOMATION_RUNS_PER_MINUTE)?,
+            automation_workers: e.get(&st::AUTOMATION_WORKERS)?,
+            automation_jobs_per_server: e.get(&st::AUTOMATION_JOBS_PER_SERVER)?,
+            automation_jobs_per_event: e.get(&st::AUTOMATION_JOBS_PER_EVENT)?,
+            automation_keywords_max: e.get(&st::AUTOMATION_KEYWORDS_MAX)?,
+            automation_regex_max: e.get(&st::AUTOMATION_REGEX_MAX)?,
+            automation_guards_per_server: e.get(&st::AUTOMATION_GUARDS_PER_SERVER)?,
+            automation_keywords_per_server: e.get(&st::AUTOMATION_KEYWORDS_PER_SERVER)?,
+            automation_regex_per_server: e.get(&st::AUTOMATION_REGEX_PER_SERVER)?,
+            automation_regex_mib_per_server: e.get(&st::AUTOMATION_REGEX_MIB_PER_SERVER)?,
+            automation_guard_p99_us: e.get(&st::AUTOMATION_GUARD_P99_US)?,
+            automation_cards_per_minute: e.get(&st::AUTOMATION_CARDS_PER_MINUTE)?,
+            automation_schedule_min_minutes: e.get(&st::AUTOMATION_SCHEDULE_MIN_MINUTES)?,
+            automation_delay_max_days: e.get(&st::AUTOMATION_DELAY_MAX_DAYS)?,
+            automation_commands_per_server: e.get(&st::AUTOMATION_COMMANDS_PER_SERVER)?,
+            automation_command_runs_per_minute: e.get(&st::AUTOMATION_COMMAND_RUNS_PER_MINUTE)?,
+            automation_runs_keep_days: e.get(&st::AUTOMATION_RUNS_KEEP_DAYS)?,
+            component_presses_per_10s: e.get(&st::COMPONENT_PRESSES_PER_10S)?,
+            tickets_open_per_member: e.get(&st::TICKETS_OPEN_PER_MEMBER)?,
+            tickets_open_per_server: e.get(&st::TICKETS_OPEN_PER_SERVER)?,
+            onboarding_sweep_secs: e.get(&st::ONBOARDING_SWEEP_SECS)?,
+            notices_keep_days: e.get(&st::NOTICES_KEEP_DAYS)?,
+            reminders_per_account: e.get(&st::REMINDERS_PER_ACCOUNT)?,
             follow_workers: e.get(&st::FOLLOW_WORKERS)?,
             follow_attempts: e.get(&st::FOLLOW_ATTEMPTS)?,
             webhook_attempts: e.get(&st::WEBHOOK_ATTEMPTS)?,
@@ -615,6 +693,30 @@ impl Limits {
             server_outgoing_webhooks_max,
             webhook_queue_max,
             webhook_workers,
+            automations_per_server,
+            automation_runs_per_minute,
+            automation_workers,
+            automation_jobs_per_server,
+            automation_jobs_per_event,
+            automation_keywords_max,
+            automation_regex_max,
+            automation_guards_per_server,
+            automation_keywords_per_server,
+            automation_regex_per_server,
+            automation_regex_mib_per_server,
+            automation_guard_p99_us,
+            automation_cards_per_minute,
+            automation_schedule_min_minutes,
+            automation_delay_max_days,
+            automation_commands_per_server,
+            automation_command_runs_per_minute,
+            automation_runs_keep_days,
+            component_presses_per_10s,
+            tickets_open_per_member,
+            tickets_open_per_server,
+            onboarding_sweep_secs,
+            notices_keep_days,
+            reminders_per_account,
             follow_workers,
             follow_attempts,
             webhook_attempts,
@@ -944,6 +1046,93 @@ impl Limits {
             ),
             (&st::WEBHOOK_QUEUE_MAX.setting, set(webhook_queue_max)),
             (&st::WEBHOOK_WORKERS.setting, set(webhook_workers)),
+            (
+                &st::AUTOMATIONS_PER_SERVER.setting,
+                set(automations_per_server),
+            ),
+            (
+                &st::AUTOMATION_RUNS_PER_MINUTE.setting,
+                set(automation_runs_per_minute),
+            ),
+            (&st::AUTOMATION_WORKERS.setting, set(automation_workers)),
+            (
+                &st::AUTOMATION_JOBS_PER_SERVER.setting,
+                set(automation_jobs_per_server),
+            ),
+            (
+                &st::AUTOMATION_JOBS_PER_EVENT.setting,
+                set(automation_jobs_per_event),
+            ),
+            (
+                &st::AUTOMATION_KEYWORDS_MAX.setting,
+                set(automation_keywords_max),
+            ),
+            (&st::AUTOMATION_REGEX_MAX.setting, set(automation_regex_max)),
+            (
+                &st::AUTOMATION_GUARDS_PER_SERVER.setting,
+                set(automation_guards_per_server),
+            ),
+            (
+                &st::AUTOMATION_KEYWORDS_PER_SERVER.setting,
+                set(automation_keywords_per_server),
+            ),
+            (
+                &st::AUTOMATION_REGEX_PER_SERVER.setting,
+                set(automation_regex_per_server),
+            ),
+            (
+                &st::AUTOMATION_REGEX_MIB_PER_SERVER.setting,
+                set(automation_regex_mib_per_server),
+            ),
+            (
+                &st::AUTOMATION_GUARD_P99_US.setting,
+                set(automation_guard_p99_us),
+            ),
+            (
+                &st::AUTOMATION_CARDS_PER_MINUTE.setting,
+                set(automation_cards_per_minute),
+            ),
+            (
+                &st::AUTOMATION_SCHEDULE_MIN_MINUTES.setting,
+                set(automation_schedule_min_minutes),
+            ),
+            (
+                &st::AUTOMATION_DELAY_MAX_DAYS.setting,
+                set(automation_delay_max_days),
+            ),
+            (
+                &st::AUTOMATION_COMMANDS_PER_SERVER.setting,
+                set(automation_commands_per_server),
+            ),
+            (
+                &st::AUTOMATION_COMMAND_RUNS_PER_MINUTE.setting,
+                set(automation_command_runs_per_minute),
+            ),
+            (
+                &st::AUTOMATION_RUNS_KEEP_DAYS.setting,
+                set(automation_runs_keep_days),
+            ),
+            (
+                &st::COMPONENT_PRESSES_PER_10S.setting,
+                set(component_presses_per_10s),
+            ),
+            (
+                &st::TICKETS_OPEN_PER_MEMBER.setting,
+                set(tickets_open_per_member),
+            ),
+            (
+                &st::TICKETS_OPEN_PER_SERVER.setting,
+                set(tickets_open_per_server),
+            ),
+            (
+                &st::ONBOARDING_SWEEP_SECS.setting,
+                set(onboarding_sweep_secs),
+            ),
+            (&st::NOTICES_KEEP_DAYS.setting, set(notices_keep_days)),
+            (
+                &st::REMINDERS_PER_ACCOUNT.setting,
+                set(reminders_per_account),
+            ),
             (&st::FOLLOW_WORKERS.setting, set(follow_workers)),
             (&st::FOLLOW_ATTEMPTS.setting, set(follow_attempts)),
             (&st::WEBHOOK_ATTEMPTS.setting, set(webhook_attempts)),
@@ -1246,6 +1435,45 @@ mod tests {
 
     use super::{Limits, P2pRange, P2pRefresh, p2p_ranges, p2p_refresh};
 
+    #[test]
+    fn the_shared_automation_rules_get_the_registry_defaults() {
+        use rchat_automation::validate::Caps;
+        assert_eq!(
+            Limits::default().automation_caps(),
+            Caps {
+                counters_per_server: 0,
+                rooms_per_server: 0,
+                ..Caps::default()
+            }
+        );
+        let set = load(&[
+            ("AUTOMATIONS_PER_SERVER", "0".to_string()),
+            ("AUTOMATION_KEYWORDS_MAX", "5000".to_string()),
+            ("COMPONENT_PRESSES_PER_10S", "100".to_string()),
+        ])
+        .expect("in range")
+        .automation_caps();
+        assert_eq!(
+            (
+                set.automations_per_server,
+                set.keywords_max,
+                set.presses_per_10s
+            ),
+            (0, 5000, 100)
+        );
+        for (name, value) in [
+            ("AUTOMATIONS_PER_SERVER", "1001"),
+            ("AUTOMATION_WORKERS", "0"),
+            ("TICKETS_OPEN_PER_SERVER", "451"),
+            ("ONBOARDING_SWEEP_SECS", "9"),
+            ("REMINDERS_PER_ACCOUNT", "10001"),
+            ("NOTICES_KEEP_DAYS", "0"),
+        ] {
+            let e = load(&[(name, value.to_string())]).expect_err(name);
+            assert!(e.to_string().contains(name), "{e}");
+        }
+    }
+
     fn load(pairs: &[(&str, String)]) -> anyhow::Result<Limits> {
         let set: HashMap<String, String> = pairs
             .iter()
@@ -1297,7 +1525,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 139);
+        assert_eq!(ranges().len(), 163);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];

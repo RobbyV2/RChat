@@ -196,6 +196,9 @@ fn every_existing_switch_keeps_its_key_env_and_default() {
             ("message_search", "FEATURE_MESSAGE_SEARCH", true),
             ("push", "FEATURE_PUSH", true),
             ("following", "FEATURE_FOLLOWING", true),
+            ("server_onboarding", "FEATURE_SERVER_ONBOARDING", true),
+            ("automations", "FEATURE_AUTOMATIONS", true),
+            ("reminders", "FEATURE_REMINDERS", true),
         ]
     );
 }

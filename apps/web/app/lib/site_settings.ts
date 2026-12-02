@@ -88,6 +88,13 @@ export interface SiteSettings {
   dm_creation?: DmCreation
   // Absent on older servers: on.
   friend_requests?: boolean
+  // Servers may ask people who join to agree to rules, answer questions or wait. Absent on
+  // older servers, like the two below: off.
+  server_onboarding?: boolean
+  // Servers' automations run.
+  automations?: boolean
+  // Reminders the site holds for people.
+  reminders?: boolean
   calls?: boolean
   incoming_webhooks?: boolean
   // The default servers anyone can read, where guests start.

@@ -390,14 +390,15 @@ pub enum Site {
     P2p,
 }
 
-struct Caps {
-    questions: usize,
-    choices: usize,
-    rules: usize,
+/// How many questions, choices of one question and rules a config may hold.
+pub struct Caps {
+    pub questions: usize,
+    pub choices: usize,
+    pub rules: usize,
 }
 
 impl Site {
-    fn caps(self) -> Caps {
+    pub fn caps(self) -> Caps {
         match self {
             Site::Hosted => Caps {
                 questions: 15,

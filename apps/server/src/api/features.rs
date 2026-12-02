@@ -40,6 +40,9 @@ pub enum Feature {
     Replies,
     Forwarding,
     Following,
+    ServerOnboarding,
+    Automations,
+    Reminders,
     Reactions,
     Pins,
     Polls,
@@ -53,7 +56,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Feature; 44] = [
+    pub const ALL: [Feature; 47] = [
         Feature::ServerReports,
         Feature::InstanceReports,
         Feature::Widgets,
@@ -88,6 +91,9 @@ impl Feature {
         Feature::Replies,
         Feature::Forwarding,
         Feature::Following,
+        Feature::ServerOnboarding,
+        Feature::Automations,
+        Feature::Reminders,
         Feature::Reactions,
         Feature::Pins,
         Feature::Polls,
@@ -137,6 +143,9 @@ impl Feature {
             Feature::Replies => &fs::REPLIES,
             Feature::Forwarding => &fs::FORWARDING,
             Feature::Following => &fs::FOLLOWING,
+            Feature::ServerOnboarding => &fs::SERVER_ONBOARDING,
+            Feature::Automations => &fs::AUTOMATIONS,
+            Feature::Reminders => &fs::REMINDERS,
             Feature::Reactions => &fs::REACTIONS,
             Feature::Pins => &fs::PINS,
             Feature::Polls => &fs::POLLS,
