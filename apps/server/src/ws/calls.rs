@@ -438,7 +438,8 @@ pub(super) async fn voice_msg(
         }
         | ClientMsg::P2pWho { hosters: _ }
         | ClientMsg::Typing { scope: _ }
-        | ClientMsg::TypingStop { scope: _ } => Ok(()),
+        | ClientMsg::TypingStop { scope: _ }
+        | ClientMsg::RoomFollow { publications: _ } => Ok(()),
     }
 }
 

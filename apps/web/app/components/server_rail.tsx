@@ -86,6 +86,7 @@ import { ServerRailSkeleton } from './skeletons'
 import { RailPingBadge, pingLabel } from './ping_badge'
 import { MutedIcon } from './notify_menu'
 import { P2pRailTile } from './p2p/p2p_home'
+import { RoomVisitTiles } from './visit/room_tiles'
 import { P2pJoinTile, P2pServerRail } from './p2p/p2p_server_view'
 
 const NO_DETAILS: Record<string, ServerDetail> = {}
@@ -757,6 +758,7 @@ export function ServerRail() {
                 </Surface>
               </div>
             )}
+            <RoomVisitTiles />
             <div className="h-px w-8 shrink-0 bg-outline-variant" />
             {model.accountCount > 1 || model.instanceHeaders ? (
               model.blocks.map(group => (

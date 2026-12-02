@@ -31,6 +31,7 @@ mod tests;
 
 pub use relay::Runtime;
 use relay::{Fact, NoSeat, PipeCaps, Refusal};
+pub(crate) use relay::{Question, Unanswered};
 
 const PAGE: i64 = 50;
 /// The longest invite code the bridge is handed.
@@ -114,10 +115,11 @@ pub(crate) async fn publish(
 
 /// Brings the publications in line with the rooms the bridge says it is published in: names and
 /// what visitors may do follow the rooms, and the publication of a room the bridge has left is
-/// removed. Gives the rooms that have no publication, which the bridge is to leave.
-pub(crate) async fn reconcile(db: &Db, rooms: &[Fact], t: i64) -> sqlx::Result<Vec<String>> {
+/// removed. Gives the rooms that have no publication, which the bridge is to leave, and the
+/// publications that changed.
+pub(crate) async fn reconcile(db: &Db, rooms: &[Fact], t: i64) -> sqlx::Result<Reconciled> {
     let mut tx = db.begin().await?;
-    let rows = sqlx::query("SELECT room, name, read, chat, voice FROM room_publications")
+    let rows = sqlx::query("SELECT room, name, read, chat, voice, id FROM room_publications")
         .fetch_all(&mut *tx)
         .await?;
     let mut kept = std::collections::HashMap::with_capacity(rows.len());
@@ -125,9 +127,11 @@ pub(crate) async fn reconcile(db: &Db, rooms: &[Fact], t: i64) -> sqlx::Result<V
         let room: String = r.try_get(0)?;
         let name: String = r.try_get(1)?;
         let flags: (i64, i64, i64) = (r.try_get(2)?, r.try_get(3)?, r.try_get(4)?);
-        kept.insert(room, (name, flags));
+        let id: String = r.try_get(5)?;
+        kept.insert(room, ((name, flags), id));
     }
     let mut strays = Vec::new();
+    let mut changed = Vec::new();
     for fact in rooms {
         let Fact {
             room,
@@ -140,8 +144,9 @@ pub(crate) async fn reconcile(db: &Db, rooms: &[Fact], t: i64) -> sqlx::Result<V
         let flags = (flag(*read), flag(*chat), flag(*voice));
         match kept.remove(room) {
             None => strays.push(room.clone()),
-            Some(had) if had == (name.clone(), flags) => {}
-            Some(_) => {
+            Some((had, _)) if had == (name.clone(), flags) => {}
+            Some((_, id)) => {
+                changed.push(id);
                 sqlx::query("UPDATE room_publications SET name = $1, read = $2, chat = $3, voice = $4, updated_at = $5 WHERE room = $6")
                     .bind(name)
                     .bind(flags.0)
@@ -154,14 +159,32 @@ pub(crate) async fn reconcile(db: &Db, rooms: &[Fact], t: i64) -> sqlx::Result<V
             }
         }
     }
-    for room in kept.keys() {
+    for (room, (_, id)) in kept {
         sqlx::query("DELETE FROM room_publications WHERE room = $1")
             .bind(room)
             .execute(&mut *tx)
             .await?;
+        changed.push(id);
     }
     tx.commit().await?;
-    Ok(strays)
+    Ok(Reconciled { strays, changed })
+}
+
+/// The id of the publication of `room`, when it has one.
+pub(crate) async fn publication_of(db: &Db, room: &str) -> Option<String> {
+    sqlx::query_scalar("SELECT id FROM room_publications WHERE room = $1")
+        .bind(room)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// What bringing the publications in line found: the rooms without a publication, and the
+/// publications whose name or visitor rules changed or that ended.
+pub(crate) struct Reconciled {
+    pub strays: Vec<String>,
+    pub changed: Vec<String>,
 }
 
 /// The instance's widget bridge.
@@ -426,6 +449,9 @@ pub(crate) async fn remove_publication(
         .execute(&state.db)
         .await?;
     state.bridge.leave(&room);
+    state.hub.broadcast(crate::ws::WsEvent::RoomUpdated {
+        publication: id.clone(),
+    });
     Ok(ok())
 }
 

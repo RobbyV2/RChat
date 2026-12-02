@@ -267,6 +267,8 @@ impl Modify for Bearer {
         super::webhooks::p2p_out::list_out_deliveries,
         super::webhooks::p2p_out::test_out_hook,
         super::webhooks::p2p_out::push_out_events,
+        super::rooms::room_view,
+        super::rooms::room_messages,
         super::p2p_identity::get_identity,
         super::p2p_identity::put_identity,
         super::p2p_identity::delete_identity,

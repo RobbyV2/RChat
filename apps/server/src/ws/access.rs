@@ -326,6 +326,40 @@ pub(super) async fn catch_up(
     (through, access.refresh(state, conn).await)
 }
 
+/// The published P2P servers a connection follows from outside. A publication gets in only as
+/// a `ResolvedRoom`, which the access gate made for this connection.
+#[derive(Default)]
+pub(super) struct RoomFollows(HashSet<String>);
+
+/// The most publications one connection follows.
+pub(super) const ROOM_FOLLOWS_MAX: usize = 20;
+
+impl RoomFollows {
+    pub(super) fn set(&mut self, rooms: Vec<crate::api::access::ResolvedRoom>) {
+        self.0 = rooms
+            .iter()
+            .take(ROOM_FOLLOWS_MAX)
+            .map(|room| room.publication().to_string())
+            .collect();
+    }
+
+    fn ids(&self) -> impl Iterator<Item = &String> {
+        self.0.iter()
+    }
+
+    fn wants(&self, ev: &WsEvent) -> bool {
+        match ev {
+            WsEvent::RoomContent {
+                publication,
+                channel: _,
+                message: _,
+            }
+            | WsEvent::RoomUpdated { publication } => self.0.contains(publication),
+            _ => false,
+        }
+    }
+}
+
 pub(super) struct Access {
     pub(super) user: Option<String>,
     /// The name a guest connection has in voice rooms (`guests::guest_name`).
@@ -338,6 +372,8 @@ pub(super) struct Access {
     pub(super) site_admin: bool,
     pub(super) member_servers: HashSet<String>,
     pub(super) subs: HashSet<String>,
+    /// The published P2P servers it follows from outside.
+    pub(super) rooms: RoomFollows,
     /// Servers it reads from outside that keep their members to themselves
     /// (`members_visible` off).
     pub(super) closed: HashSet<String>,
@@ -403,6 +439,7 @@ impl Access {
             site_admin,
             member_servers,
             subs: HashSet::new(),
+            rooms: RoomFollows::default(),
             closed: HashSet::new(),
             rosterless: HashSet::new(),
             roster_dirty: false,
@@ -489,6 +526,9 @@ impl Access {
         }
         for server in self.subs.iter().chain(self.viewing.iter()) {
             topics.insert(Topic::View(server.clone()));
+        }
+        for publication in self.rooms.ids() {
+            topics.insert(Topic::Room(publication.clone()));
         }
         topics
     }
@@ -975,6 +1015,7 @@ impl Access {
             false => {
                 wants(ev, me, self.site_admin, &self.member_servers, &self.subs)
                     || self.guest_voice_wants(ev)
+                    || self.rooms.wants(ev)
             }
             true => wants(ev, None, false, &HashSet::new(), &HashSet::new()),
         }

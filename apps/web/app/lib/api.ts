@@ -902,6 +902,9 @@ export const endpoints = (c: ApiClient) => ({
   testP2pOutHook: (id: number) => c.call(ops.test_out_hook, { path: { id } }),
   pushP2pOutEvents: (id: number, events: import('./p2p/out_hooks').OutEvent[]) =>
     c.call(ops.push_out_events, { path: { id }, body: { events } }),
+  roomView: (publication: string) => c.call(ops.room_view, { path: { publication } }),
+  roomMessages: (publication: string, channel: string, before: string | null) =>
+    c.call(ops.room_messages, { path: { publication, channel }, query: { before } }),
   guestAccess: (name: string, password?: string) =>
     c.call(ops.server_guest_access, { path: { name }, body: { password } }),
   listMembers: (

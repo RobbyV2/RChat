@@ -73,6 +73,7 @@ export class WsClient {
   private token: Secret | null = null
   private viewing: string | null = null
   private subs = new Set<string>()
+  private rooms: string[] = []
   private grants: Record<string, Secret> = {}
   private stopped = true
   private reconnectTimer: Cancel | null = null
@@ -117,6 +118,7 @@ export class WsClient {
     this.ws = null
     ws?.close()
     this.subs.clear()
+    this.rooms = []
     this.viewing = null
   }
 
@@ -173,6 +175,12 @@ export class WsClient {
     this.sendSubscribe()
   }
 
+  // The published P2P servers this connection follows from outside; sent again when it opens.
+  followRooms(publications: string[]) {
+    this.rooms = [...publications]
+    this.send({ type: 'room_follow', publications: this.rooms })
+  }
+
   private sendSubscribe() {
     const grants = Object.fromEntries(
       Object.entries(this.grants).map(([server, grant]) => [server, grant.reveal(TO_REQUEST)])
@@ -212,6 +220,7 @@ export class WsClient {
       this.send({ type: 'auth', token: this.token?.reveal(TO_REQUEST) ?? null })
       if (this.token) this.send({ type: 'viewing', server: this.viewing })
       if (this.subs.size) this.sendSubscribe()
+      if (this.rooms.length) this.send({ type: 'room_follow', publications: this.rooms })
       this.finishGap(true)
       this.onStatus('green')
     }

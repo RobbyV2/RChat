@@ -631,6 +631,19 @@ pub enum WsEvent {
         hook_id: i64,
         pending: i64,
     },
+    /// In channel `channel` of the published P2P server `publication` a message arrived
+    /// (`message`), or what the channel holds changed and is to be read again (`message` null);
+    /// to the connections that follow the publication.
+    RoomContent {
+        publication: String,
+        channel: String,
+        message: Option<Box<crate::api::rooms::RoomMessage>>,
+    },
+    /// What visitors see of the published P2P server `publication` changed, or it is no longer
+    /// readable; to the connections that follow the publication.
+    RoomUpdated {
+        publication: String,
+    },
     /// Progress of `username`'s bulk delete job; to their own connections only.
     BulkDeleteProgress {
         username: String,

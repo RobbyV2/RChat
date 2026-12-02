@@ -14,9 +14,17 @@ export interface RoomVisitors {
   read: boolean
   chat: boolean
   voice: boolean
+  // Visitors see how many members the room has. On unless the room turned it off.
+  members: boolean
 }
 
-export const NO_VISITORS: RoomVisitors = { bridges: [], read: false, chat: false, voice: false }
+export const NO_VISITORS: RoomVisitors = {
+  bridges: [],
+  read: false,
+  chat: false,
+  voice: false,
+  members: true,
+}
 
 const bridgesOf = (raw: unknown): string[] => {
   if (!Array.isArray(raw) || raw.length > BRIDGES_MAX) return []
@@ -35,6 +43,7 @@ export const parseVisitors = (raw: unknown): RoomVisitors =>
         read: raw.read === true,
         chat: raw.chat === true,
         voice: raw.voice === true,
+        members: raw.members !== false,
       }
     : NO_VISITORS
 
@@ -63,5 +72,6 @@ export const visitorsContent = (
     read: flags.read ?? now.read,
     chat: flags.chat ?? now.chat,
     voice: flags.voice ?? now.voice,
+    members: flags.members ?? now.members,
   }
 }

@@ -2,6 +2,7 @@ import { realClock, type Clock } from '../session'
 import { BridgeLink, type BridgeConfig, type LinkSocket } from './link'
 import { startNode, type BridgeNode } from './node'
 import { BridgeRooms } from './rooms'
+import { BridgeVisits } from './visits'
 
 // The bridge as one piece: its link to the server, its node, and the rooms it is published in.
 
@@ -21,6 +22,7 @@ export interface BridgeDeps {
 export interface Bridge {
   link: BridgeLink
   rooms: BridgeRooms
+  visits: BridgeVisits
   parts: BridgeNode
   config: () => BridgeConfig
   stop: () => void
@@ -29,7 +31,7 @@ export interface Bridge {
 export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
   const clock = deps.clock ?? realClock
   let config: BridgeConfig = { on: false, serversMax: 0 }
-  const made: { rooms?: BridgeRooms; parts?: BridgeNode } = {}
+  const made: { rooms?: BridgeRooms; parts?: BridgeNode; visits?: BridgeVisits } = {}
   const link: BridgeLink = new BridgeLink({
     open: deps.open,
     clock,
@@ -45,6 +47,13 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
       if (reply.ok) made.rooms?.replied(reply.room)
     },
     onLeave: room => void made.rooms?.leave(room),
+    onAsk: async ask => {
+      const visits = made.visits
+      if (!visits) return null
+      if (ask.what === 'view') return visits.view(ask.room)
+      if (ask.what === 'page' && ask.ch) return visits.page(ask.room, ask.ch, ask.before)
+      return null
+    },
     onUp: () => {
       const { parts, rooms } = made
       if (!parts || !rooms) return
@@ -66,16 +75,26 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
     graceMs: deps.graceMs,
     tickMs: deps.tickMs,
   })
+  const visits = new BridgeVisits({
+    servers: parts.servers,
+    published: room => rooms.has(room),
+    clock,
+    push: ev => link.pushed({ ...ev }),
+  })
   made.parts = parts
   made.rooms = rooms
+  made.visits = visits
   await rooms.start()
+  visits.start()
   link.start()
   return {
     link,
     rooms,
+    visits,
     parts,
     config: () => config,
     stop: () => {
+      visits.stop()
       link.stop()
       rooms.stop()
       parts.stop()

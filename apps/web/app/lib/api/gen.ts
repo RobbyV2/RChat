@@ -559,6 +559,9 @@ export type ClientMsg = {
 } | {
   scope: string
   type: 'typing_stop'
+} | {
+  publications: string[]
+  type: 'room_follow'
 }
 
 export interface ConfigControl {
@@ -2598,11 +2601,53 @@ export interface RoleReq {
   perms: bigint
 }
 
+export interface RoomAuthor {
+  hook?: boolean
+  id: string
+  name: string
+}
+
+export interface RoomChannel {
+  id: string
+  my_perms: bigint
+  name: string
+  sensitive: boolean
+  topic: string
+}
+
+export interface RoomMessage {
+  author: RoomAuthor
+  content: string
+  created_at: number
+  edited_at: number | null
+  id: string
+  reply_to: RoomQuote | null
+}
+
 export interface RoomMetadata {
   channel_id: number
   kind: ChannelKind
   sensitive?: boolean
   server: string
+}
+
+export interface RoomPage {
+  messages: RoomMessage[]
+  next: string | null
+}
+
+export interface RoomQuote {
+  author: string | null
+  content: string | null
+  id: string
+}
+
+export interface RoomView {
+  channels: RoomChannel[]
+  color: number | null
+  id: string
+  members: number | null
+  name: string
 }
 
 export interface RotateReq {
@@ -3893,6 +3938,14 @@ export type WsEvent = {
   type: 'p2p_hook_queued'
   username: string
 } | {
+  channel: string
+  message: RoomMessage | null
+  publication: string
+  type: 'room_content'
+} | {
+  publication: string
+  type: 'room_updated'
+} | {
   job: BulkJob
   type: 'bulk_delete_progress'
   username: string
@@ -4368,7 +4421,13 @@ export interface Decoded {
   RoleOrderReq: RoleOrderReq
   RolePatch: RolePatch
   RoleReq: RoleReq
+  RoomAuthor: RoomAuthor
+  RoomChannel: RoomChannel
+  RoomMessage: RoomMessage
   RoomMetadata: RoomMetadata
+  RoomPage: RoomPage
+  RoomQuote: RoomQuote
+  RoomView: RoomView
   RotateReq: RotateReq
   Rotation: Rotation
   RotationView: RotationView
@@ -4563,6 +4622,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     rtc_signal: obj({ channel_id: orNull(int()), dm_id: orNull(int()), payload: jsonObject, to: str(), type: choice('rtc_signal') }),
     typing: obj({ scope: str(), type: choice('typing') }),
     typing_stop: obj({ scope: str(), type: choice('typing_stop') }),
+    room_follow: obj({ publications: arr(str()), type: choice('room_follow') }),
   }) as Schema<ClientMsg>),
   ConfigControl: ref((): Schema<ConfigControl> => obj({ config: orNull(str()), env: str(), key: str(), pinned: bool, same: bool, value: str() }) as Schema<ConfigControl>),
   ConfigLimit: ref((): Schema<ConfigLimit> => obj({ default: orNull(int()), env: str(), range: str(), value: orNull(int()) }) as Schema<ConfigLimit>),
@@ -4880,7 +4940,13 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoleOrderReq: ref((): Schema<RoleOrderReq> => obj({ order: arr(int()), version: int() }) as Schema<RoleOrderReq>),
   RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(mask)), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)) }) as Schema<RolePatch>),
   RoleReq: ref((): Schema<RoleReq> => obj({ color: str(), mentionable: opt(bool), name: str(), perms: mask }) as Schema<RoleReq>),
+  RoomAuthor: ref((): Schema<RoomAuthor> => obj({ hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
+  RoomChannel: ref((): Schema<RoomChannel> => obj({ id: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
+  RoomMessage: ref((): Schema<RoomMessage> => obj({ author: ref(() => decode.RoomAuthor), content: str(), created_at: int(), edited_at: orNull(int()), id: str(), reply_to: orNull(ref(() => decode.RoomQuote)) }) as Schema<RoomMessage>),
   RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
+  RoomPage: ref((): Schema<RoomPage> => obj({ messages: arr(ref(() => decode.RoomMessage)), next: orNull(str()) }) as Schema<RoomPage>),
+  RoomQuote: ref((): Schema<RoomQuote> => obj({ author: orNull(str()), content: orNull(str()), id: str() }) as Schema<RoomQuote>),
+  RoomView: ref((): Schema<RoomView> => obj({ channels: arr(ref(() => decode.RoomChannel)), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
   RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateReq>),
   Rotation: ref((): Schema<Rotation> => obj({ at: str(), ended: bool, left: int(), lost: opt(int()), moved: opt(int()), pass_at: opt(int()), purposes: arr(str()), started_at: int(), step: int() }) as Schema<Rotation>),
   RotationView: ref((): Schema<RotationView> => obj({ done: int(), ended: bool, left: int(), purposes: arr(str()), steps: int(), waiting: bool }) as Schema<RotationView>),
@@ -5056,6 +5122,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     user_unblocked: obj({ blocked: str(), type: choice('user_unblocked'), username: str() }),
     poll_voted: obj({ message_id: int(), type: choice('poll_voted'), username: str() }),
     p2p_hook_queued: obj({ hook_id: int(), pending: int(), type: choice('p2p_hook_queued'), username: str() }),
+    room_content: obj({ channel: str(), message: orNull(ref(() => decode.RoomMessage)), publication: str(), type: choice('room_content') }),
+    room_updated: obj({ publication: str(), type: choice('room_updated') }),
     bulk_delete_progress: obj({ job: ref(() => decode.BulkJob), type: choice('bulk_delete_progress'), username: str() }),
     scheduled_updated: obj({ scheduled: ref(() => decode.ScheduledMessage), type: choice('scheduled_updated'), username: str() }),
     scheduled_removed: obj({ id: int(), sent_message_id: orNull(int()), type: choice('scheduled_removed'), username: str() }),
@@ -5368,6 +5436,8 @@ export const ops = {
   revoke_links_of: op<{ name: string }, never, RevokeLinks, RevokedLinks, false>({ method: 'POST', path: '/servers/{name}/passwords/revoke', ok: ref(() => decode.RevokedLinks), paged: false }),
   revoke_password: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/passwords/{id}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_session: op<{ id: string }, never, RevokeSession, OkResp, false>({ method: 'DELETE', path: '/me/sessions/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  room_messages: op<{ publication: string; channel: string }, { before?: string | null }, never, RoomPage, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/messages', ok: ref(() => decode.RoomPage), paged: false }),
+  room_view: op<{ publication: string }, never, never, RoomView, false>({ method: 'GET', path: '/rooms/{publication}', ok: ref(() => decode.RoomView), paged: false }),
   search_gifs: op<never, { q: string; next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/search', ok: ref(() => decode.GifPage), paged: false }),
   search_listings: op<never, { q?: string | null }, never, P2pMatch[], false>({ method: 'GET', path: '/p2p/listing_search', ok: arr(ref(() => decode.P2pMatch)), paged: false }),
   search_members: op<{ name: string }, { q?: string | null; roles?: string | null; joined_after?: number | null; joined_before?: number | null; created_after?: number | null; created_before?: number | null; via?: number | null; invited_by?: string | null; sort?: MemberSort | null; limit?: number | null; cursor?: string | null }, never, MemberHit[], true>({ method: 'GET', path: '/servers/{name}/members/search', ok: arr(ref(() => decode.MemberHit)), paged: true }),

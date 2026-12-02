@@ -50,7 +50,7 @@ export const callLogOf = (p: P2pMessage): CallLog | null => {
 }
 
 // What a row says as a message: a storage line's switch, or the text that shows.
-const contentOf = (m: P2pMessage) => {
+export const shownContent = (m: P2pMessage) => {
   if (m.system?.kind === 'storage') return m.system.on ? 'on' : 'off'
   if (m.unreadable) return `_${UNREADABLE_TEXT}_`
   if (m.unavailable) return '_Message unavailable_'
@@ -80,7 +80,7 @@ export const asMessage = (
     : m.hook
       ? hookAuthor(m.hook)
       : user(m.sender),
-  content: contentOf(m),
+  content: shownContent(m),
   ...(m.unreadable ? { unreadable: true } : {}),
   created_at: seconds(m.ts),
   reply_count: m.replies ?? 0,

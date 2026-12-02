@@ -31,6 +31,7 @@ const ROWS: Record<Target['kind'], boolean> = {
   dm: true,
   home: false,
   rail_account: true,
+  visited_room: true,
   dm_list: false,
   embed: true,
   timestamp: false,

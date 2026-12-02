@@ -5,12 +5,21 @@ import { useP2p, useP2pApp, withP2pIdentity } from '../../lib/client/p2p_react'
 import { copyText } from '../../lib/clipboard'
 import { instanceAddress } from '../../lib/names'
 import { NO_BRIDGE_TEXT } from '../../lib/p2p/app/bridge'
-import { NOT_PUBLISHED_TEXT, PUBLISH_WARNING } from '../../lib/p2p/bridge_label'
+import {
+  NOT_PUBLISHED_TEXT,
+  PUBLISH_WARNING,
+  VISITORS_READ_LABEL,
+  visitorsMembersLine,
+  visitorsReadLine,
+} from '../../lib/p2p/bridge_label'
+import { useStore } from '../../lib/store'
 import type { ServerView } from '../../lib/p2p/server'
 import { P } from '../../lib/p2p/state'
 import { Button } from '../controls'
 import { Row, Stack } from '../layout'
 import { Name } from '../name'
+import { ServerVisibilityField } from '../server_visibility_field'
+import { SettingSwitch } from '../settings_fields'
 import { FieldError } from '../ui'
 
 const manages = (v: ServerView) => v.me === 'join' && (v.perms & P.ManageServer) !== 0
@@ -27,6 +36,7 @@ function VisitorsBody({ v }: { v: ServerView }) {
   const bridge = useP2p(s => s.bridge)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const siteReads = useStore(s => s.settings.public_reading !== false)
   const edit = manages(v)
   const published = bridge !== null && v.visitors.bridges.includes(bridge.ik)
   const act = (run: () => Promise<string | null>) => {
@@ -88,6 +98,25 @@ function VisitorsBody({ v }: { v: ServerView }) {
         </Row>
       )}
       {bridge?.full && !published && <Note>The bridge on this site is full.</Note>}
+      {published && (
+        <div data-visitors-read>
+          <SettingSwitch
+            label={VISITORS_READ_LABEL}
+            hint={visitorsReadLine(v.visitors.read, siteReads)}
+            value={v.visitors.read}
+            disabled={busy || !edit || (!v.visitors.read && !siteReads)}
+            onChange={read => act(() => app.p2pServer.setVisitors(v.id, { read }))}
+          />
+        </div>
+      )}
+      {published && (
+        <ServerVisibilityField
+          visible={v.visitors.members}
+          hint={visitorsMembersLine(v.visitors.members)}
+          disabled={!edit}
+          set={members => app.p2pServer.setVisitors(v.id, { members })}
+        />
+      )}
       {!edit && <Note>Only members with Manage server can change this.</Note>}
       <FieldError message={error} />
     </Stack>

@@ -555,6 +555,13 @@ pub(super) fn wants(
         },
     };
     match ev {
+        // Only the connection's own follows decide these (`RoomFollows::wants`).
+        WsEvent::RoomContent {
+            publication: _,
+            channel: _,
+            message: _,
+        }
+        | WsEvent::RoomUpdated { publication: _ } => false,
         WsEvent::Message {
             server,
             channel_id: _,

@@ -33,6 +33,8 @@ const PIPE_IDLE: Duration = Duration::from_secs(120);
 const PING_EVERY: Duration = Duration::from_secs(30);
 /// How long the bridge has to answer a request.
 const CALL_WAIT: Duration = Duration::from_secs(75);
+/// How long the bridge has to answer a question about a room.
+const ASK_WAIT: Duration = Duration::from_secs(10);
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const ID_MAX: usize = 128;
 
@@ -83,6 +85,26 @@ pub(crate) struct Joined {
 
 type Answer = Result<Joined, Refusal>;
 
+/// Why a question about a room has no answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Unanswered {
+    /// No bridge is connected, or it did not answer in time.
+    Down,
+    /// The bridge shows nothing of it.
+    Nothing,
+}
+
+/// What the instance asks its bridge about a room it is published in.
+pub(crate) enum Question<'a> {
+    /// How visitors see the room.
+    View,
+    /// A page of a channel's messages that ends before `before`.
+    Page {
+        ch: &'a str,
+        before: Option<&'a str>,
+    },
+}
+
 /// What the bridge sends as text over its link. Unknown ops and fields are ignored.
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -114,6 +136,22 @@ enum FromBridge {
     Close {
         pipe: u32,
     },
+    Answer {
+        n: u64,
+        #[serde(default)]
+        ok: bool,
+        #[serde(default)]
+        data: Value,
+    },
+    Content {
+        room: String,
+        #[serde(default)]
+        ch: Option<String>,
+        #[serde(default)]
+        kind: String,
+        #[serde(default)]
+        message: Option<Value>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -124,6 +162,7 @@ struct Link {
     hello: Option<Hello>,
     pipes: HashMap<u32, mpsc::Sender<Bytes>>,
     calls: HashMap<u64, oneshot::Sender<Answer>>,
+    asks: HashMap<u64, oneshot::Sender<Option<Value>>>,
     next_pipe: u32,
 }
 
@@ -262,6 +301,7 @@ impl Runtime {
             hello: None,
             pipes: HashMap::new(),
             calls: HashMap::new(),
+            asks: HashMap::new(),
             next_pipe: 0,
         });
         (conn, frames)
@@ -315,6 +355,52 @@ impl Runtime {
                     link.calls.remove(&n);
                 }
                 Err(Refusal::Down)
+            }
+        }
+    }
+
+    /// Asks the bridge about `room` and waits for what it shows of it.
+    pub(crate) async fn ask(
+        &self,
+        room: &str,
+        question: Question<'_>,
+    ) -> Result<Value, Unanswered> {
+        let (answer, heard) = oneshot::channel();
+        let n = {
+            let mut inner = self.inner();
+            inner.calls += 1;
+            let n = inner.calls;
+            let link = inner
+                .link
+                .as_mut()
+                .filter(|l| l.hello.is_some())
+                .ok_or(Unanswered::Down)?;
+            let mut ask = json!({"op": "ask", "n": n, "room": room});
+            match question {
+                Question::View => ask["what"] = json!("view"),
+                Question::Page { ch, before } => {
+                    ask["what"] = json!("page");
+                    ask["ch"] = json!(ch);
+                    if let Some(before) = before {
+                        ask["before"] = json!(before);
+                    }
+                }
+            }
+            if !link.say(ask) {
+                return Err(Unanswered::Down);
+            }
+            link.asks.insert(n, answer);
+            n
+        };
+        match tokio::time::timeout(ASK_WAIT, heard).await {
+            Ok(Ok(Some(data))) => Ok(data),
+            Ok(Ok(None)) => Err(Unanswered::Nothing),
+            Ok(Err(_)) => Err(Unanswered::Down),
+            Err(_) => {
+                if let Some(link) = self.inner().link.as_mut() {
+                    link.asks.remove(&n);
+                }
+                Err(Unanswered::Down)
             }
         }
     }
@@ -417,9 +503,14 @@ impl Runtime {
             FromBridge::Rooms { rooms } => {
                 let t = state.clock.unix();
                 match super::reconcile(&state.db, &rooms, t).await {
-                    Ok(strays) => {
+                    Ok(super::Reconciled { strays, changed }) => {
                         for room in strays {
                             self.tell(conn, json!({"op": "leave", "room": room}));
+                        }
+                        for publication in changed {
+                            state
+                                .hub
+                                .broadcast(crate::ws::WsEvent::RoomUpdated { publication });
                         }
                     }
                     Err(e) => tracing::warn!("published rooms not recorded: {e}"),
@@ -471,6 +562,28 @@ impl Runtime {
             FromBridge::Close { pipe } => {
                 if let Some(link) = self.inner().link.as_mut().filter(|l| l.conn == conn) {
                     link.pipes.remove(&pipe);
+                }
+            }
+            FromBridge::Answer { n, ok, data } => {
+                let waiting = self
+                    .inner()
+                    .link
+                    .as_mut()
+                    .filter(|l| l.conn == conn)
+                    .and_then(|l| l.asks.remove(&n));
+                if let Some(waiting) = waiting {
+                    let _ = waiting.send(ok.then_some(data));
+                }
+            }
+            FromBridge::Content {
+                room,
+                ch,
+                kind,
+                message,
+            } => {
+                if let Some(ev) = crate::api::rooms::pushed(state, &room, ch, &kind, message).await
+                {
+                    state.hub.broadcast(ev);
                 }
             }
             FromBridge::Unknown => {}

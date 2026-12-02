@@ -1,0 +1,172 @@
+'use client'
+import { useEffect, useMemo, useState } from 'react'
+import type { RoomChannel, RoomMessage, RoomView } from '../../lib/api/gen'
+import { useAccount } from '../../lib/client/react'
+import { p2pName, roomName } from '../../lib/names'
+import { identityPerson } from '../../lib/people'
+import { useStore } from '../../lib/store'
+import { asVisitMessage, readsHistory } from '../../lib/visit/room_visits'
+import type { ViewPass } from '../../lib/viewing'
+import { Button } from '../controls'
+import { Inset, Row, Stack, Surface } from '../layout'
+import { Loaded, useLoad } from '../loaded'
+import { MarkdownMessage } from '../markdown_message'
+import { Name } from '../name'
+import { KeyAvatar } from '../p2p/key_avatar'
+import { ShortTime } from '../timestamp'
+import { Chips, Dialog } from '../ui'
+
+export const VISIT_NOTE =
+  'You are reading this P2P server from outside, through a device this site runs. Its members may see more.'
+export const LIVE_ONLY_NOTE = 'This server shows visitors only what arrives while they are here.'
+
+const Note = ({ children }: { children: React.ReactNode }) => (
+  <p className="text-xs text-on-surface-variant">{children}</p>
+)
+
+function VisitRow({ message, num }: { message: RoomMessage; num: number }) {
+  const shown = useMemo(() => asVisitMessage(message, num), [message, num])
+  const quote = message.reply_to
+  return (
+    <Row as="article" gap="sm" align="start" data-visit-message={message.id}>
+      <KeyAvatar person={identityPerson(message.author.id, 'widget')} size={36} />
+      <Stack gap="2xs" place="min-w-0 flex-1">
+        <Row gap="xs" align="baseline" wrap>
+          <Name as="strong" of={p2pName(message.author.name)} look="min-w-0 truncate text-sm" />
+          <ShortTime ts={message.created_at} className="text-xs text-on-surface-variant" />
+        </Row>
+        {quote && (
+          <Inset pad="sm" inset="sides" text="xs" look="border-l-2 border-outline break-words">
+            {quote.author && (
+              <>
+                <Name of={p2pName(quote.author)} /> ·{' '}
+              </>
+            )}
+            {quote.content ?? 'Original message was deleted'}
+          </Inset>
+        )}
+        <MarkdownMessage message={shown} canRestorePreviews={false} />
+      </Stack>
+    </Row>
+  )
+}
+
+function VisitMessages({
+  id,
+  channel,
+  pass,
+}: {
+  id: string
+  channel: RoomChannel
+  pass: ViewPass
+}) {
+  const acct = useAccount()
+  const load = useLoad(acct.rooms.page(pass, id, channel.id))
+  const [busy, setBusy] = useState(false)
+  const history = readsHistory(channel)
+  return (
+    <Loaded load={load} what="the messages" empty={history ? 'No messages yet.' : LIVE_ONLY_NOTE}>
+      {page => (
+        <Stack gap="md" data-visit-messages aria-label="Messages">
+          {page.next && (
+            <Button
+              place="self-start"
+              disabled={busy}
+              busy={busy}
+              onClick={() => {
+                const before = page.next
+                if (!before || busy) return
+                setBusy(true)
+                void acct.rooms
+                  .older(id, channel.id, before)
+                  .catch(() => {})
+                  .finally(() => setBusy(false))
+              }}
+            >
+              Show earlier messages
+            </Button>
+          )}
+          {!history && <Note>{LIVE_ONLY_NOTE}</Note>}
+          {history && !page.messages.length && <Note>No messages yet.</Note>}
+          {page.messages.map((m, i) => (
+            <VisitRow key={m.id} message={m} num={i + 1} />
+          ))}
+        </Stack>
+      )}
+    </Loaded>
+  )
+}
+
+function VisitChannel({ id, channel }: { id: string; channel: RoomChannel }) {
+  const acct = useAccount()
+  const show = useStore(s => s.showRoomChannel)
+  // Read again whenever a prompt was answered.
+  acct.viewing.useViewing(s => s.revision)
+  const pass = acct.rooms.pass(id, channel)
+  if (!pass)
+    return (
+      <Stack gap="sm" align="start">
+        <Note>This channel is marked sensitive.</Note>
+        <Button onClick={() => show(channel)}>Open channel</Button>
+      </Stack>
+    )
+  return <VisitMessages id={id} channel={channel} pass={pass} />
+}
+
+function VisitBody({ view, ch, want }: { view: RoomView; ch: string | null; want: string | null }) {
+  const acct = useAccount()
+  const show = useStore(s => s.showRoomChannel)
+  useEffect(() => acct.rooms.seen(view), [acct, view])
+  const wanted = want === null ? null : (view.channels.find(c => c.id === want) ?? null)
+  useEffect(() => {
+    if (want !== null) show(wanted)
+  }, [want, wanted, show])
+  const channel = view.channels.find(c => c.id === ch) ?? null
+  return (
+    <Stack gap="md" data-room-visit={view.id}>
+      <Stack gap="2xs">
+        <Name as="p" of={roomName(view.name)} look="truncate text-base font-medium" />
+        {view.members !== null && (
+          <Note>{view.members === 1 ? '1 member' : `${view.members} members`}</Note>
+        )}
+        <Note>{VISIT_NOTE}</Note>
+      </Stack>
+      {view.channels.length ? (
+        <Chips
+          label="Channels"
+          value={channel?.id ?? ''}
+          options={view.channels.map(c => ({ value: c.id, label: `# ${c.name}` }))}
+          onChange={pick => show(view.channels.find(c => c.id === pick) ?? null)}
+        />
+      ) : (
+        <Note>This server shows no channel to visitors.</Note>
+      )}
+      {channel && (
+        <Surface tone="low" radius="lg" pad="md" gap="md">
+          {channel.topic && <Note>{channel.topic}</Note>}
+          <VisitChannel key={channel.id} id={view.id} channel={channel} />
+        </Surface>
+      )}
+    </Stack>
+  )
+}
+
+function RoomVisit({ id, ch, want }: { id: string; ch: string | null; want: string | null }) {
+  const acct = useAccount()
+  const close = useStore(s => s.closeRoomVisit)
+  const load = useLoad(acct.rooms.room(id))
+  return (
+    <Dialog title="Published P2P server" onClose={close} size="settings" full>
+      <Loaded load={load} what="this server">
+        {view => <VisitBody view={view} ch={ch} want={want} />}
+      </Loaded>
+    </Dialog>
+  )
+}
+
+// A published P2P server read from outside, over the app, while one is open.
+export function RoomVisitHost() {
+  const acct = useAccount()
+  const open = acct.rooms.useRooms(s => s.open)
+  return open ? <RoomVisit key={open.id} id={open.id} ch={open.ch} want={open.want} /> : null
+}

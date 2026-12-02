@@ -89,6 +89,8 @@ export type Target =
   // The rail's home button and the instance badge.
   | { kind: 'home' }
   | { kind: 'rail_account'; origin: string; username: string | null }
+  // A published P2P server this profile reads from outside.
+  | { kind: 'visited_room'; id: string; name: string }
   // The DM list's sort and filter button.
   | { kind: 'dm_list' }
   // A link preview under a message; `banner`: it shows an image.

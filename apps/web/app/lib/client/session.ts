@@ -16,7 +16,9 @@ import { createInviteUpdates } from '../invite'
 import { sessionStore, type StorageLike } from '../instances'
 import { createInviteCache } from '../remote_invite'
 import { createRtc } from '../rtc'
+import { sendTo } from '../asks'
 import { createViewing } from '../viewing'
+import { createRoomVisits, roomTarget, type RoomVisits } from '../visit/room_visits'
 import { createChatStore } from '../store'
 import { accountPushRules } from '../push_rules'
 import { sessionLifetime } from '../slices/ctx'
@@ -70,6 +72,8 @@ export class AccountSession {
   readonly inviteUpdates = createInviteUpdates()
   readonly handoff: StorageLike
   readonly invites: ReturnType<typeof createInviteCache>
+  // The published P2P servers this profile reads from outside.
+  readonly rooms: RoomVisits
 
   constructor(
     readonly conn: InstanceConnection,
@@ -105,6 +109,13 @@ export class AccountSession {
     this.files = new P2pManager(conn, this.ice, this.relays, micGate)
     this.media = createMediaSrc(this)
     this.invites = createInviteCache(this)
+    this.rooms = createRoomVisits({
+      send: request => sendTo(this, request),
+      follow: publications => conn.ws.followRooms(publications),
+      storageKey: () => conn.scoped(`rchat_room_follows:${this.username ?? '~guest'}`),
+      viewing: this.viewing,
+      target: (id, c) => roomTarget(this.username, id, c, conn),
+    })
     this.store = createChatStore(this)
     this.stopPushRules = accountPushRules(this)
     this.home = createHomeStore(this)

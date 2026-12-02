@@ -76,6 +76,11 @@ use crate::state::AppState;
 /// (others are ignored silently); the client repeats `typing` every few seconds while typing.
 /// Others there get `typing` (`{scope, username, display_name, until}`, `until` in unix
 /// seconds, 0 when stopped), routed like messages and never to the typer's own connections.
+/// `room_follow` (`{publications}`, at most 20 ids) makes those the published P2P servers the
+/// connection follows, for an account or a guest: each only while `GET /api/v1/rooms/{publication}`
+/// would answer it, the others are left out silently. Followers get `room_content`
+/// (`{publication, channel, message}`: a message that arrived, or `message` null when the
+/// channel is to be read again) and `room_updated` (`{publication}`: read the server again).
 /// Guests are read-only: no presence, typing or calls. A guest connection first gets
 /// `guest_name` (`{name}`): its name in voice rooms, `@guest:` and 16 hex digits, new for each
 /// connection. A guest may join the voice channels it can view in the servers it follows
@@ -534,6 +539,9 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                                 break;
                             }
                         }
+                        Ok(ClientMsg::RoomFollow { publications }) => {
+                            follow_rooms(&state, &mut access, publications).await;
+                        }
                         Ok(ClientMsg::Typing { scope }) => type_in(&state, &access, &mut typer, scope, true).await,
                         Ok(ClientMsg::TypingStop { scope }) => type_in(&state, &access, &mut typer, scope, false).await,
                         Ok(ClientMsg::Auth { token: _ }) | Err(_) => {}
@@ -841,4 +849,24 @@ pub(super) fn leave(access: &mut Access, server: &str) {
     if access.viewing.as_deref() == Some(server) {
         access.viewing = None;
     }
+}
+
+/// Makes `publications` the published P2P servers this connection follows: those people
+/// outside read right now, at most `ROOM_FOLLOWS_MAX`. The others are left out without a word.
+async fn follow_rooms(state: &AppState, access: &mut Access, publications: Vec<String>) {
+    let signed_in = access.user.is_some();
+    let mut rooms = Vec::new();
+    for publication in publications
+        .iter()
+        .take(super::access::ROOM_FOLLOWS_MAX)
+        .filter(|id| !id.is_empty() && id.len() <= 128)
+    {
+        if let Ok(Some(room)) =
+            crate::api::access::rooms::follow_room(&state.read(), publication, signed_in).await
+        {
+            rooms.push(room);
+        }
+    }
+    access.rooms.set(rooms);
+    access.topics_dirty = true;
 }

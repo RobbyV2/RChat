@@ -249,6 +249,12 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::PollVoted { .. } => Audience::Routed,
         WsEvent::BulkDeleteProgress { .. } => Audience::Routed,
         WsEvent::P2pHookQueued { .. } => Audience::Routed,
+        WsEvent::RoomContent {
+            publication: _,
+            channel: _,
+            message: _,
+        }
+        | WsEvent::RoomUpdated { publication: _ } => Audience::Routed,
         WsEvent::ScheduledUpdated { .. } => Audience::Routed,
         WsEvent::ScheduledRemoved { .. } => Audience::Routed,
         WsEvent::StaffViewOpened { .. } => Audience::Routed,

@@ -276,5 +276,6 @@ fn reaches(target: &crate::fanout::Target, topics: &HashSet<Topic>) -> bool {
         Target::User(u) => topics.contains(&Topic::User(s(u))),
         Target::Server(v) => topics.contains(&Topic::Server(s(v))),
         Target::View(v) => topics.contains(&Topic::View(v.to_string())),
+        Target::Room(v) => topics.contains(&Topic::Room(v.to_string())),
     }
 }

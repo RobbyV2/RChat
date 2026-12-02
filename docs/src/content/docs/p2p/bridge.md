@@ -23,7 +23,23 @@ Stop publishing takes the bridge off the list. The bridge then leaves and delete
 
 ## The `visitors` register
 
-`{bridges, read, chat, voice}`, written by a member with Manage server and read at display. `bridges` holds identity keys. `read`, `chat` and `voice` are off unless written as `true`. A malformed field counts as unset. Writers keep fields they do not know, and an upgrade carries the register into the new copy.
+`{bridges, read, chat, voice, members}`, written by a member with Manage server and read at display. `bridges` holds identity keys. `read`, `chat` and `voice` are off unless written as `true`. `members` is on unless written as `false`. A malformed field counts as unset. Writers keep fields they do not know, and an upgrade carries the register into the new copy.
+
+## Reading from outside
+
+"Anyone can read this server" in Guests and frames writes `read`. While it is on, people who are no members read the server at `/room/<publication id>` on the instance. Copy public link gives that address.
+
+Reading requires three admin switches: `p2p`, `widget_bridge` and `public_reading`. A visitor without an account also requires `guests_enabled`. With one of them off, the address answers 404.
+
+Visitors see the text channels that a member without roles views. A channel with View channels denied for @everyone, a restricted channel and a voice channel stay hidden. A channel marked sensitive opens after the viewer agrees on that device.
+
+Earlier messages show where @everyone holds Read history. Other channels show only the messages that arrive while the visitor has the channel open.
+
+`members: false` hides the member count from visitors. People who join with an invite still sync the member list.
+
+The instance serves visitors through `GET /api/v1/rooms/{publication}` and `GET /api/v1/rooms/{publication}/channels/{channel}/messages`, 50 messages a page. The bridge answers both. The instance filters none of the text and stores none of it. Files, reactions, polls and system lines are left out.
+
+New messages reach visitors as `room_content` events on the realtime connection, after a `room_follow` frame names the publication. One connection follows at most 20 publications.
 
 ## How members reach the bridge
 

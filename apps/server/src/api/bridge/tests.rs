@@ -732,3 +732,291 @@ async fn the_site_admin_lists_and_removes_publications_on_the_record() {
     drop(served);
     done(state, path).await;
 }
+
+use crate::api::MaybeAuthed;
+use crate::api::rooms::{RoomPageQuery, room_messages, room_view};
+use crate::ws::WsEvent;
+
+/// What `GET /api/v1/rooms/{id}` answers `viewer`: the body, or the status and error text.
+async fn view_as(
+    state: &AppState,
+    viewer: Option<&str>,
+    id: &str,
+) -> Result<Value, (StatusCode, String)> {
+    let viewer = viewer.map(|name| mem_user(name, false));
+    match room_view(
+        State(state.clone()),
+        MaybeAuthed(viewer),
+        Path(id.to_string()),
+    )
+    .await
+    {
+        Ok(Json(view)) => Ok(serde_json::to_value(view).expect("json")),
+        Err(e) => Err((e.status(), e.error().to_string())),
+    }
+}
+
+/// Answers the instance's next question over the link with `data` (`None`: nothing to show),
+/// and gives the question.
+async fn answer(link: &mut Ws, data: Option<Value>) -> Value {
+    loop {
+        let frame = next(link).await.expect("a question");
+        if frame["op"] != "ask" {
+            continue;
+        }
+        let reply = match data {
+            Some(data) => json!({"op": "answer", "n": frame["n"], "ok": true, "data": data}),
+            None => json!({"op": "answer", "n": frame["n"], "ok": false}),
+        };
+        say(link, reply).await;
+        return frame;
+    }
+}
+
+/// The room published with what its members let visitors do, as the bridge reports it.
+async fn report(state: &AppState, link: &mut Ws, read: bool, want: &str) {
+    say(
+        link,
+        json!({"op": "rooms", "rooms": [{"room": ROOM, "name": "Club", "read": read, "chat": false, "voice": false}]}),
+    )
+    .await;
+    let end = tokio::time::Instant::now() + CEILING;
+    while published(state).await != [want.to_string()] {
+        assert!(tokio::time::Instant::now() < end, "the report is recorded");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test]
+async fn visitors_read_a_published_room_only_while_the_site_and_the_room_let_them() {
+    let (state, path, _served, mut link) = linked("room_reading", None).await;
+    let id = publish(&state.db, IK, ROOM, "Club", 50, 1)
+        .await
+        .expect("published")
+        .expect("room for one");
+    let gone = Err((StatusCode::NOT_FOUND, "Not found".to_string()));
+
+    assert_eq!(
+        view_as(&state, Some("ann"), &id).await,
+        gone,
+        "the room has not turned reading on"
+    );
+    report(&state, &mut link, true, &format!("{ROOM} Club 100")).await;
+    site_sets(&state, json!({"guests_enabled": false})).await;
+    assert_eq!(
+        view_as(&state, None, &id).await,
+        Err((
+            StatusCode::UNAUTHORIZED,
+            "Guest access is disabled".to_string()
+        )),
+        "a guest while the site has guests off"
+    );
+
+    let shown = json!({
+        "name": "Club",
+        "color": 255,
+        "members": 3,
+        "channels": [
+            {"id": "c1", "name": "general", "topic": "Hello", "sensitive": false, "history": true},
+            {"id": "c2", "name": "live", "sensitive": true, "history": false},
+            {"id": "", "name": "nameless"},
+        ],
+        "later": {"ignored": true},
+    });
+    let (seen, asked) = tokio::join!(
+        view_as(&state, Some("ann"), &id),
+        answer(&mut link, Some(shown.clone()))
+    );
+    assert_eq!(asked["what"], "view");
+    assert_eq!(asked["room"], ROOM);
+    let view = rchat_perms::masks::VIEW as i64;
+    let history = rchat_perms::masks::HISTORY as i64;
+    assert_eq!(
+        seen,
+        Ok(json!({
+            "id": id,
+            "name": "Club",
+            "color": 255,
+            "members": 3,
+            "channels": [
+                {"id": "c1", "name": "general", "topic": "Hello", "sensitive": false, "my_perms": view | history},
+                {"id": "c2", "name": "live", "topic": "", "sensitive": true, "my_perms": view},
+            ],
+        }))
+    );
+
+    site_sets(&state, json!({"guests_enabled": true})).await;
+    let (seen, _) = tokio::join!(
+        view_as(&state, None, &id),
+        answer(&mut link, Some(shown.clone()))
+    );
+    assert!(seen.is_ok(), "a guest reads once the site lets guests in");
+
+    let (seen, _) = tokio::join!(view_as(&state, Some("ann"), &id), answer(&mut link, None));
+    assert_eq!(seen, gone, "the bridge shows nothing of it");
+    assert_eq!(view_as(&state, Some("ann"), "nope").await, gone);
+
+    for off in ["public_reading", "widget_bridge", "p2p"] {
+        site_sets(&state, json!({off: false})).await;
+        assert_eq!(view_as(&state, Some("ann"), &id).await, gone, "{off} off");
+        site_sets(&state, json!({off: true})).await;
+    }
+
+    report(&state, &mut link, false, &format!("{ROOM} Club 000")).await;
+    assert_eq!(view_as(&state, Some("ann"), &id).await, gone);
+    report(&state, &mut link, true, &format!("{ROOM} Club 100")).await;
+
+    drop(link);
+    let runtime = state.bridge.clone();
+    until("the link is gone", move || runtime.hello().is_none()).await;
+    assert_eq!(
+        view_as(&state, Some("ann"), &id).await,
+        Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Try again later".to_string()
+        ))
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn a_room_page_passes_on_what_the_bridge_shows_unfiltered() {
+    let (state, path, _served, mut link) = linked("room_pages", None).await;
+    site_sets(&state, json!({"profanity_filter": true})).await;
+    let id = publish(&state.db, IK, ROOM, "Club", 50, 1)
+        .await
+        .expect("published")
+        .expect("room for one");
+    report(&state, &mut link, true, &format!("{ROOM} Club 100")).await;
+    let ann = mem_user("ann", false);
+    let page = |before: Option<&str>| {
+        room_messages(
+            State(state.clone()),
+            MaybeAuthed(Some(ann.clone())),
+            Path((id.clone(), "c1".to_string())),
+            Query(RoomPageQuery {
+                before: before.map(str::to_string),
+            }),
+        )
+    };
+    let shown = json!({
+        "messages": [
+            {"id": "m1", "author": {"id": IK, "name": "Fuck Shit"}, "content": "fuck this", "created_at": 5},
+            {"id": "m2", "author": {"id": "hook:7", "name": "Feed", "hook": true}, "content": "x".repeat(20_000), "created_at": 6, "edited_at": 7,
+             "reply_to": {"id": "m1", "author": "Fuck Shit", "content": "fuck this"}},
+            {"id": "m3", "content": "no author"},
+            "not a message",
+        ],
+        "next": "k5",
+    });
+    let (got, asked) = tokio::join!(page(Some("k9")), answer(&mut link, Some(shown)));
+    assert_eq!(
+        (&asked["what"], &asked["ch"], &asked["before"]),
+        (&json!("page"), &json!("c1"), &json!("k9"))
+    );
+    let Json(got) = got.expect("a page");
+    assert_eq!(got.next.as_deref(), Some("k5"));
+    assert_eq!(got.messages.len(), 2, "malformed rows are left out");
+    assert_eq!(got.messages[0].content, "fuck this");
+    assert_eq!(got.messages[0].author.name, "Fuck Shit");
+    assert!(!got.messages[0].author.hook);
+    assert_eq!(got.messages[1].content.chars().count(), 16 * 1024);
+    assert_eq!(
+        got.messages[1].reply_to.as_ref().map(|q| q.id.as_str()),
+        Some("m1")
+    );
+
+    let (got, _) = tokio::join!(page(None), answer(&mut link, None));
+    assert_eq!(
+        got.err().map(|e| e.status()),
+        Some(StatusCode::NOT_FOUND),
+        "a channel visitors do not see"
+    );
+    let long = "k".repeat(300);
+    assert_eq!(
+        page(Some(&long)).await.err().map(|e| e.status()),
+        Some(StatusCode::NOT_FOUND)
+    );
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn what_arrives_in_a_room_reaches_its_followers_only_while_it_is_read() {
+    let (state, path, _served, mut link) = linked("room_pushes", None).await;
+    let id = publish(&state.db, IK, ROOM, "Club", 50, 1)
+        .await
+        .expect("published")
+        .expect("room for one");
+    let mut rx = state.hub.subscribe();
+    let message =
+        json!({"id": "m1", "author": {"id": IK, "name": "Ann"}, "content": "hi", "created_at": 5});
+    let arrived =
+        json!({"op": "content", "room": ROOM, "ch": "c1", "kind": "message", "message": message});
+    async fn heard(rx: &mut tokio::sync::broadcast::Receiver<WsEvent>) -> Vec<String> {
+        let mut out = Vec::new();
+        let end = tokio::time::Instant::now() + CEILING;
+        loop {
+            match rx.try_recv() {
+                Ok(WsEvent::RoomContent {
+                    publication,
+                    channel,
+                    message,
+                }) => out.push(format!(
+                    "content {publication} {channel} {}",
+                    message.map(|m| m.content).unwrap_or_default()
+                )),
+                Ok(WsEvent::RoomUpdated { publication }) => {
+                    out.push(format!("updated {publication}"))
+                }
+                Ok(_) => {}
+                Err(_) if out.is_empty() && tokio::time::Instant::now() < end => {
+                    tokio::time::sleep(Duration::from_millis(5)).await
+                }
+                Err(_) => return out,
+            }
+        }
+    }
+
+    say(&mut link, arrived.clone()).await;
+    report(&state, &mut link, true, &format!("{ROOM} Club 100")).await;
+    assert_eq!(
+        heard(&mut rx).await,
+        [format!("updated {id}")],
+        "nothing of a room that is not read yet; the room opening is told"
+    );
+
+    say(&mut link, arrived.clone()).await;
+    assert_eq!(heard(&mut rx).await, [format!("content {id} c1 hi")]);
+    say(
+        &mut link,
+        json!({"op": "content", "room": ROOM, "ch": "c1", "kind": "changed"}),
+    )
+    .await;
+    assert_eq!(heard(&mut rx).await, [format!("content {id} c1 ")]);
+    say(
+        &mut link,
+        json!({"op": "content", "room": ROOM, "kind": "updated"}),
+    )
+    .await;
+    assert_eq!(heard(&mut rx).await, [format!("updated {id}")]);
+    say(
+        &mut link,
+        json!({"op": "content", "room": "another", "ch": "c1", "kind": "message", "message": message}),
+    )
+    .await;
+    say(
+        &mut link,
+        json!({"op": "content", "room": ROOM, "ch": "c1", "kind": "later"}),
+    )
+    .await;
+
+    site_sets(&state, json!({"public_reading": false})).await;
+    say(&mut link, arrived).await;
+    report(&state, &mut link, false, &format!("{ROOM} Club 000")).await;
+    assert_eq!(
+        heard(&mut rx).await,
+        [format!("updated {id}")],
+        "an unknown room, an unknown kind and a room the site keeps closed tell nothing"
+    );
+    done(state, path).await;
+}

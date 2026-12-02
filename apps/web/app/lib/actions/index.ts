@@ -10,6 +10,7 @@ import { pictureActions } from './picture'
 import { folderActions } from './folder'
 import { friendActions } from './friends'
 import { railAccountActions } from './rail_account'
+import { visitedRoomActions } from './visit'
 import { globalActions, goActions } from './global'
 import { guestVoiceMenuActions } from './guest_voice'
 import { headerActions } from './header'
@@ -42,6 +43,7 @@ export const registerAppActions = () => {
     placeActions,
     globalActions,
     railAccountActions,
+    visitedRoomActions,
     friendActions,
     folderActions,
     settingsActions,

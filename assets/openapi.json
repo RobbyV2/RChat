@@ -24634,6 +24634,182 @@
         ]
       }
     },
+    "/api/v1/rooms/{publication}": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Read a published P2P server",
+        "description": "A P2P server that its members published on this instance and opened to visitors, as someone\noutside it sees it: its name and the text channels a member without roles would view. The\ninstance's bridge, a member device of the P2P server, answers; the instance filters none of\nit. Works without a token when guest access is on. Requires the `p2p`, `widget_bridge` and\n`public_reading` switches of `GET /api/v1/settings`; while one is off, for a publication that\ndoes not exist and for a P2P server that does not let visitors read, the answer is the same\n404. General rate-limit bucket.",
+        "operationId": "room_view",
+        "parameters": [
+          {
+            "name": "publication",
+            "in": "path",
+            "description": "The publication's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The P2P server as a visitor sees it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`Guest access is disabled` (reason `off_site`, control `guests_enabled`) without a token while guest access is off; an unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Try again later`: the bridge is not connected or did not answer in time. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rooms/{publication}/channels/{channel}/messages": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Read a channel of a published P2P server",
+        "description": "The newest 50 messages of a text channel that visitors see, oldest first, or the 50 before\n`before`. A channel of a P2P server that shows visitors only what arrives while they look has\nno earlier messages: the page is empty. Ids are the P2P server's own and the instance reads\nnone of the text. Works without a token when guest access is on. The switches and the 404 of\n`GET /api/v1/rooms/{publication}` apply; a channel visitors do not see is that 404 too.\nGeneral rate-limit bucket.",
+        "operationId": "room_messages",
+        "parameters": [
+          {
+            "name": "publication",
+            "in": "path",
+            "description": "The publication's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "path",
+            "description": "The channel's id in the P2P server",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The `next` of the page after: only earlier messages. At most 256 bytes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`Guest access is disabled` (reason `off_site`, control `guests_enabled`) without a token while guest access is off; an unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Try again later`: the bridge is not connected or did not answer in time. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/seal_jobs": {
       "get": {
         "tags": [
@@ -38938,7 +39114,7 @@
           "Realtime"
         ],
         "summary": "Open the realtime WebSocket",
-        "description": "Upgrades to a WebSocket carrying JSON text frames, each an object tagged by `type` in\nsnake_case. The first frame must be `{\"type\": \"auth\", \"token\": \"<token>\"}`; leave out\n`token` (or send an unknown one) to connect as a guest, which only works while guest access\nis on, otherwise the socket closes. Any other first frame also connects as a guest.\n\nA signed-in user is online in every server they are a member of while any of their\nconnections is open, unless they appear offline. They go offline about 10 seconds after\ntheir last connection closes, so a quick reconnect shows nothing. Switching to appear\noffline hides them at once; coming back online is allowed a few times in a row, then\nabout once per 10 seconds (the last setting wins). An account keeps at most 20\nconnections open by default: opening another closes the oldest with code 4008. Opening\nthem too often closes the new one with code 4029 (try again later). Then the client sends\n`viewing` (the open\nserver, for its `presence_snapshot` and `presence_changed` events), `subscribe` (servers to\nfollow, with guest grants for password-protected ones), `voice_join` (optional `muted` and\n`deafened`: what the joiner says about its own mic and sound) / `voice_leave`, `voice_audio`\n(`{muted, deafened}` for the voice seat the connection holds, ignored without one; paced per\naccount, a few per second, the latest waits and wins), `call_start` (with `p2p` and `video` flags) / `call_accept` / `call_decline` / `call_leave`\nfor DM calls, `rtc_signal` for\nWebRTC signalling, and `p2p_hosting` / `p2p_who` / `p2p_peer` for P2P files (`p2p_peer`\ngives a reader of one message the hoster's peer id and a short-lived download token; `p2p_who`\nnever carries peer ids). `call_start` / `call_accept` for P2P calls and `p2p_hosting` (per\nfile id) may declare `relays`: up to 4 relay hosts (no port, no credentials) the sender's\nside connects through; only the other side of that call or download gets them, in\n`call_state.relays` and `p2p_peer.relays`. `typing` / `typing_stop` with a `scope` (`c{channel}`,\n`t{root}` or `d{dm}`) show or clear a typing indicator where the sender may send messages\n(others are ignored silently); the client repeats `typing` every few seconds while typing.\nOthers there get `typing` (`{scope, username, display_name, until}`, `until` in unix\nseconds, 0 when stopped), routed like messages and never to the typer's own connections.\nGuests are read-only: no presence, typing or calls. A guest connection first gets\n`guest_name` (`{name}`): its name in voice rooms, `@guest:` and 16 hex digits, new for each\nconnection. A guest may join the voice channels it can view in the servers it follows\n(`subscribe`), say its `voice_audio` there and send `rtc_signal` to the others in its room. While the instance's `calls`\nsetting is off, `voice_join`, and `call_start` and `call_accept` for a call that is not\nP2P, get an `error` frame with reason `off_site` and control `calls`, and running voice\nrooms and calls end (`voice_ended` with `Calls were turned off`, `call_state` ended); P2P\ncalls follow `p2p` the same way. The server sends the events in `WsEvent` (`apps/server/src/ws/event.rs`),\nfor example `message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`,\n`voice_state` (in the snapshot a connection gets on opening or subscribing, `audio` lists\neach user in the room not at the default with `{username, muted, deafened}`), `voice_audio`\n(`{server, channel_id, username, muted, deafened}`, one change), `call_state` (with `kind` and `video`; an active P2P call also carries its id\nand the peer id of both tabs), `p2p_hosted` (tells a `p2p_hosting` sender which of its files are still live\nattachments, and the key it checks download tokens with), `p2p_peer`, `error` (`{message}`, plus the `reason` object of REST errors when the error has one) and `resync` (fetch state again after missed events). Frames\nare at most 64 KiB. The token goes in the `auth` frame, not in the bearer security scheme.\nGeneral rate-limit bucket for the upgrade request.",
+        "description": "Upgrades to a WebSocket carrying JSON text frames, each an object tagged by `type` in\nsnake_case. The first frame must be `{\"type\": \"auth\", \"token\": \"<token>\"}`; leave out\n`token` (or send an unknown one) to connect as a guest, which only works while guest access\nis on, otherwise the socket closes. Any other first frame also connects as a guest.\n\nA signed-in user is online in every server they are a member of while any of their\nconnections is open, unless they appear offline. They go offline about 10 seconds after\ntheir last connection closes, so a quick reconnect shows nothing. Switching to appear\noffline hides them at once; coming back online is allowed a few times in a row, then\nabout once per 10 seconds (the last setting wins). An account keeps at most 20\nconnections open by default: opening another closes the oldest with code 4008. Opening\nthem too often closes the new one with code 4029 (try again later). Then the client sends\n`viewing` (the open\nserver, for its `presence_snapshot` and `presence_changed` events), `subscribe` (servers to\nfollow, with guest grants for password-protected ones), `voice_join` (optional `muted` and\n`deafened`: what the joiner says about its own mic and sound) / `voice_leave`, `voice_audio`\n(`{muted, deafened}` for the voice seat the connection holds, ignored without one; paced per\naccount, a few per second, the latest waits and wins), `call_start` (with `p2p` and `video` flags) / `call_accept` / `call_decline` / `call_leave`\nfor DM calls, `rtc_signal` for\nWebRTC signalling, and `p2p_hosting` / `p2p_who` / `p2p_peer` for P2P files (`p2p_peer`\ngives a reader of one message the hoster's peer id and a short-lived download token; `p2p_who`\nnever carries peer ids). `call_start` / `call_accept` for P2P calls and `p2p_hosting` (per\nfile id) may declare `relays`: up to 4 relay hosts (no port, no credentials) the sender's\nside connects through; only the other side of that call or download gets them, in\n`call_state.relays` and `p2p_peer.relays`. `typing` / `typing_stop` with a `scope` (`c{channel}`,\n`t{root}` or `d{dm}`) show or clear a typing indicator where the sender may send messages\n(others are ignored silently); the client repeats `typing` every few seconds while typing.\nOthers there get `typing` (`{scope, username, display_name, until}`, `until` in unix\nseconds, 0 when stopped), routed like messages and never to the typer's own connections.\n`room_follow` (`{publications}`, at most 20 ids) makes those the published P2P servers the\nconnection follows, for an account or a guest: each only while `GET /api/v1/rooms/{publication}`\nwould answer it, the others are left out silently. Followers get `room_content`\n(`{publication, channel, message}`: a message that arrived, or `message` null when the\nchannel is to be read again) and `room_updated` (`{publication}`: read the server again).\nGuests are read-only: no presence, typing or calls. A guest connection first gets\n`guest_name` (`{name}`): its name in voice rooms, `@guest:` and 16 hex digits, new for each\nconnection. A guest may join the voice channels it can view in the servers it follows\n(`subscribe`), say its `voice_audio` there and send `rtc_signal` to the others in its room. While the instance's `calls`\nsetting is off, `voice_join`, and `call_start` and `call_accept` for a call that is not\nP2P, get an `error` frame with reason `off_site` and control `calls`, and running voice\nrooms and calls end (`voice_ended` with `Calls were turned off`, `call_state` ended); P2P\ncalls follow `p2p` the same way. The server sends the events in `WsEvent` (`apps/server/src/ws/event.rs`),\nfor example `message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`,\n`voice_state` (in the snapshot a connection gets on opening or subscribing, `audio` lists\neach user in the room not at the default with `{username, muted, deafened}`), `voice_audio`\n(`{server, channel_id, username, muted, deafened}`, one change), `call_state` (with `kind` and `video`; an active P2P call also carries its id\nand the peer id of both tabs), `p2p_hosted` (tells a `p2p_hosting` sender which of its files are still live\nattachments, and the key it checks download tokens with), `p2p_peer`, `error` (`{message}`, plus the `reason` object of REST errors when the error has one) and `resync` (fetch state again after missed events). Frames\nare at most 64 KiB. The token goes in the `auth` frame, not in the bearer security scheme.\nGeneral rate-limit bucket for the upgrade request.",
         "operationId": "handler",
         "responses": {
           "101": {
@@ -42575,6 +42751,27 @@
                 "type": "string",
                 "enum": [
                   "typing_stop"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "publications",
+              "type"
+            ],
+            "properties": {
+              "publications": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_follow"
                 ]
               }
             }
@@ -52804,6 +53001,110 @@
           }
         }
       },
+      "RoomAuthor": {
+        "type": "object",
+        "description": "Who wrote a message of a published P2P server.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "hook": {
+            "type": "boolean",
+            "description": "Whether a webhook of the P2P server posted it."
+          },
+          "id": {
+            "type": "string",
+            "description": "Their P2P identity key, or `hook:` and a webhook's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name they show in the P2P server. Not filtered."
+          }
+        }
+      },
+      "RoomChannel": {
+        "type": "object",
+        "description": "A channel of a published P2P server as a visitor sees it.",
+        "required": [
+          "id",
+          "name",
+          "topic",
+          "sensitive",
+          "my_perms"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The channel's id in the P2P server."
+          },
+          "my_perms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the viewer holds in it, as a permission mask: View channels, and Read history when\nthe P2P server shows visitors what was said before they came."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, as the members wrote it. Not filtered."
+          },
+          "sensitive": {
+            "type": "boolean",
+            "description": "Whether it is marked sensitive: the viewer is asked before it opens."
+          },
+          "topic": {
+            "type": "string",
+            "description": "Its topic; empty without one. Not filtered."
+          }
+        }
+      },
+      "RoomMessage": {
+        "type": "object",
+        "description": "A message of a published P2P server as a visitor reads it. The instance passes it on as its\nbridge shows it and filters nothing.",
+        "required": [
+          "id",
+          "author",
+          "content",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/RoomAuthor",
+            "description": "Who wrote it."
+          },
+          "content": {
+            "type": "string",
+            "description": "The text, at most 16384 characters."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was sent, Unix seconds."
+          },
+          "edited_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was last edited, Unix seconds."
+          },
+          "id": {
+            "type": "string",
+            "description": "The message's id in the P2P server."
+          },
+          "reply_to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomQuote",
+                "description": "The message it answers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "RoomMetadata": {
         "type": "object",
         "description": "Authorized channel identity available before opening its content.",
@@ -52829,6 +53130,98 @@
           "server": {
             "type": "string",
             "description": "Canonical server identifier."
+          }
+        }
+      },
+      "RoomPage": {
+        "type": "object",
+        "description": "A page of messages of a published P2P server's channel.",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomMessage"
+            },
+            "description": "At most 50 messages, oldest first."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `before` of the page of earlier messages; null when there are none."
+          }
+        }
+      },
+      "RoomQuote": {
+        "type": "object",
+        "description": "The message a message of a published P2P server answers.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of who wrote it, or null when the bridge does not hold it."
+          },
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its first line, at most 300 characters; null when it was deleted or is not held."
+          },
+          "id": {
+            "type": "string",
+            "description": "The quoted message's id."
+          }
+        }
+      },
+      "RoomView": {
+        "type": "object",
+        "description": "A published P2P server as a visitor sees it.",
+        "required": [
+          "id",
+          "name",
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomChannel"
+            },
+            "description": "The text channels visitors see, in the P2P server's order, at most 500."
+          },
+          "color": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its color as 0xRRGGBB, or null without one."
+          },
+          "id": {
+            "type": "string",
+            "description": "The publication's id."
+          },
+          "members": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many members it has, or null when it keeps that from visitors."
+          },
+          "name": {
+            "type": "string",
+            "description": "The P2P server's name, as its members wrote it. Not filtered."
           }
         }
       },
@@ -59891,6 +60284,58 @@
               },
               "username": {
                 "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "In channel `channel` of the published P2P server `publication` a message arrived\n(`message`), or what the channel holds changed and is to be read again (`message` null);\nto the connections that follow the publication.",
+            "required": [
+              "publication",
+              "channel",
+              "type"
+            ],
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "message": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RoomMessage"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "publication": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_content"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "What visitors see of the published P2P server `publication` changed, or it is no longer\nreadable; to the connections that follow the publication.",
+            "required": [
+              "publication",
+              "type"
+            ],
+            "properties": {
+              "publication": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_updated"
+                ]
               }
             }
           },

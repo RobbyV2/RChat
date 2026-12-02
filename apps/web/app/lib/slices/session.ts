@@ -1,4 +1,5 @@
 import { restoreSlowPosts } from '../hosted_slowmode'
+import { parseRoomPath, roomPath } from '../visit/room_visits'
 import { readyIdentities, runDeletion } from '../account_deletion'
 import { parsePlaceLink } from '../message_links'
 import { openPeerPlace } from '../p2p/place_link'
@@ -1094,6 +1095,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     }
     home.ws.onPasswordChangeRequired = () => refreshMe(true)
     home.ws.onEvent = ev => {
+      if (ev.type === 'room_content' || ev.type === 'room_updated') return acct.rooms.heard(ev)
       const room = eventRoom(ev)
       if (room) {
         const target = instanceTarget(get(), room.server, room.id)
@@ -1151,7 +1153,10 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           .discoverChannels(view.server)
           .catch(() => {})
       } else if (view) askP2p(get().messages[viewKey(view)] ?? [])
-      if (connected) scheduleCatchUp(outage)
+      if (connected) {
+        scheduleCatchUp(outage)
+        acct.rooms.refresh()
+      }
       connected = true
     }
     home.ws.onPoll = () => {
@@ -1167,6 +1172,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       }
     }
     home.ws.start(get().token)
+    acct.rooms.restore()
     p2p.ensurePurge()
     if (get().me) void loadUnreads()
     if (get().guest) home.ws.subscribe(get().guestServers)
@@ -1369,6 +1375,15 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       }
       return
     }
+    const visit = parseRoomPath(path)
+    if (visit) {
+      if (!get().view && !get().home) set({ home: true })
+      const open = acct.rooms.useRooms.getState().open
+      if (open?.id !== visit.id || (open.ch ?? open.want) !== visit.ch)
+        acct.rooms.visit(visit.id, visit.ch)
+      return
+    }
+    acct.rooms.leave()
     const parsed =
       linked?.kind === 'thread'
         ? { kind: 'message' as const, id: linked.root, place: linked.place, thread: null }
@@ -1716,6 +1731,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'syncFromUrl'
     | 'openAdmin'
     | 'closeAdmin'
+    | 'openRoomVisit'
+    | 'showRoomChannel'
+    | 'closeRoomVisit'
     | 'register'
     | 'login'
     | 'ssoExchange'
@@ -2134,6 +2152,46 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       const view = get().view
       if (from !== null && localPage(from) === viewPath(view)) return window.history.go(-depth)
       set({ adminPage: null })
+      if (ownsPage())
+        window.history.replaceState(
+          accountHistoryState(acct, null),
+          '',
+          viewPath(view, routeOwnerFor(acct))
+        )
+      if (!view) set({ home: true })
+    },
+
+    openRoomVisit: (publication, channel = null) => {
+      beginNavigation()
+      leaveInvite()
+      if (get().adminPage) set({ adminPage: null })
+      if (ownsPage()) {
+        const path = accountPath(roomPath(publication, channel), routeOwnerFor(acct))
+        if (window.location.pathname !== path)
+          window.history.pushState(accountHistoryState(acct, null), '', path)
+        client.commitNotice(acct)
+      }
+      acct.rooms.visit(publication, channel)
+    },
+
+    showRoomChannel: channel => {
+      const open = acct.rooms.useRooms.getState().open
+      if (!open) return
+      void acct.rooms.pick(channel).then(() => {
+        const now = acct.rooms.useRooms.getState().open
+        if (!now || now.id !== open.id || !ownsPage()) return
+        window.history.replaceState(
+          accountHistoryState(acct, null),
+          '',
+          accountPath(roomPath(now.id, now.ch), routeOwnerFor(acct))
+        )
+      })
+    },
+
+    closeRoomVisit: () => {
+      if (!acct.rooms.useRooms.getState().open) return
+      acct.rooms.leave()
+      const view = get().view
       if (ownsPage())
         window.history.replaceState(
           accountHistoryState(acct, null),

@@ -881,6 +881,13 @@ export const canView = (F: ChanFacts, P: string, ch: string, rules = rulesOf(F.r
 export const everyoneSees = (F: ChanFacts, ch: string) =>
   canView(F, '', ch) &&
   ![...(F.overwrites.get(ch)?.values() ?? [])].some(o => ((o.deny ?? 0) & VIEW) !== 0)
+// What someone outside the server is shown of channel `ch` through a bridge: what a member
+// without roles holds there (@everyone, its overwrite and the channel's restrictions; never a
+// role's or a member's overwrite).
+export const visitorSees = (F: ChanFacts, ch: string) => canView(F, '', ch)
+// Whether a visitor is shown what was said in `ch` before they came.
+export const visitorReadsHistory = (F: ChanFacts, ch: string, joined: boolean) =>
+  readsHistory(F, '', ch, joined)
 // Sending needs ViewChannel and SendMessages.
 export const canSend = (F: ChanFacts, P: string, ch: string, rules = rulesOf(F.rules)) =>
   (channelPerms(F, P, ch, rules) & (VIEW | SEND)) === (VIEW | SEND)

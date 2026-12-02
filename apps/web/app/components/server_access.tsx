@@ -1,4 +1,5 @@
 'use client'
+import { ServerVisibilityField } from './server_visibility_field'
 import { tooltipText } from '../lib/controls'
 
 import { ask, sendTo } from '../lib/asks'
@@ -24,11 +25,7 @@ import {
   type PublicRead,
   type ReadingChoice,
 } from '../lib/public_reading'
-import {
-  MEMBERS_VISIBLE_LABEL,
-  membersVisibleLine,
-  parseMembersVisible,
-} from '../lib/profile_choice'
+import { membersVisibleLine, parseMembersVisible } from '../lib/profile_choice'
 import { serverAdminPerms } from '../lib/selectors'
 import { Perm, hasPerm } from '../lib/types'
 import { HIDE_MEMBERS_LABEL, SITE_OFF_LINE, hideMembersLine } from '../lib/member_list'
@@ -624,31 +621,17 @@ export function GuestParticipation({ server }: { server: string }) {
 // "Members can be seen by people outside this server": on or off.
 function MemberPrivacy({ server, visible }: { server: string; visible: boolean }) {
   const account = useAccount()
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const flip = (next: boolean) => {
-    if (busy || next === visible) return
-    setBusy(true)
-    void sendTo(account, ask.updateServer(server, { members_visible: next }))
-      .then(
-        () => setError(null),
-        (err: unknown) => setError(errorText(err))
-      )
-      .finally(() => setBusy(false))
-  }
   return (
-    <div>
-      <div>
-        <SettingSwitch
-          label={MEMBERS_VISIBLE_LABEL}
-          hint={membersVisibleLine(visible)}
-          value={visible}
-          onChange={flip}
-          disabled={busy}
-        />
-      </div>
-      <FieldError message={error} />
-    </div>
+    <ServerVisibilityField
+      visible={visible}
+      hint={membersVisibleLine(visible)}
+      set={next =>
+        sendTo(account, ask.updateServer(server, { members_visible: next })).then(
+          () => null,
+          (err: unknown) => errorText(err)
+        )
+      }
+    />
   )
 }
 

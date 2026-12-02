@@ -53,6 +53,7 @@ import { CategoryDialog, SeparatorDialog } from '../components/category_dialog'
 import { SealEarlierDialog } from '../components/server_storage'
 import MemberSidebar from '../components/member_sidebar'
 import { AdminHost, AdminDialogHost } from '../components/admin/admin_host'
+import { RoomVisitHost } from '../components/visit/room_visit'
 import ServerSettings, { ConfirmDialog } from '../components/server_settings'
 import AuditLogDialog from '../components/audit_log'
 import WebhooksDialog from '../components/webhooks_dialog'
@@ -757,6 +758,7 @@ function Chat() {
         </Drawer>
       )}
       <AdminHost />
+      <RoomVisitHost />
       <InboxHost />
       <PaletteHost />
       <MotionHost />

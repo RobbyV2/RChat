@@ -54,6 +54,8 @@ const PLAIN: Record<string, string> = {
   p2p_limits_reset: 'puts your own storage limits back to the defaults',
   server_remove_from_folder: 'moves a server out of a folder on your own rail',
   card_forget: 'takes a card off your own Home; it comes back when you visit the place',
+  visited_room_remove:
+    'takes a published P2P server off your own rail; it comes back when you open its link',
   p2p_server_remove_from_folder: 'moves a P2P server out of a folder on your own rail',
   p2p_role_up: 'moves a role one step; a move that takes rights away asks first',
   p2p_role_down: 'moves a role one step; a move that takes rights away asks first',

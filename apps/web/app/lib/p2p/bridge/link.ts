@@ -30,6 +30,13 @@ const FROM_SERVER = tagged('op', {
   }),
   close: obj({ pipe: int({ min: 0 }) }),
   dialed: obj({ n: int({ min: 0 }), ok: bool }),
+  ask: obj({
+    n: int({ min: 0 }),
+    what: str({ max: 32 }),
+    room: str({ max: 128 }),
+    ch: opt(str({ max: 128 })),
+    before: opt(str({ max: 256 })),
+  }),
 })
 
 type FromServer = Infer<typeof FROM_SERVER>
@@ -65,6 +72,17 @@ export interface LinkDeps {
   onLeave: (room: string) => void
   // The link is up: say who we are and where we are published.
   onUp: () => void
+  // What the instance asks about a room for a visitor; null when there is nothing to show.
+  onAsk?: (ask: LinkAsk) => Promise<unknown>
+}
+
+// A question of the instance about a published room: how visitors see it (`view`), or a page of
+// a channel's messages (`page`).
+export interface LinkAsk {
+  what: string
+  room: string
+  ch?: string
+  before?: string
 }
 
 interface Open {
@@ -188,6 +206,12 @@ export class BridgeLink {
     if (read.ok) this.say({ op: 'rooms', rooms: read.value })
   }
 
+  // Something visitors of a room are told: a message that arrived, or that a channel changed.
+  // Nothing while the instance does not serve.
+  pushed(ev: Record<string, unknown>) {
+    if (this.serving) this.say({ op: 'content', ...ev })
+  }
+
   private heard(text: string) {
     const read = parseJson(text, FROM_SERVER)
     if (!read.ok) return
@@ -207,6 +231,17 @@ export class BridgeLink {
       }
       case 'leave':
         return this.deps.onLeave(msg.room)
+      case 'ask': {
+        const { n, what, room, ch, before } = msg
+        const asked = this.serving && this.deps.onAsk ? this.deps.onAsk : null
+        return void (asked ? asked({ what, room, ch, before }) : Promise.resolve(null))
+          .catch(() => null)
+          .then(data => {
+            this.say(
+              data == null ? { op: 'answer', n, ok: false } : { op: 'answer', n, ok: true, data }
+            )
+          })
+      }
       case 'open':
         return this.opened(msg.pipe, msg.src, msg.kind, msg.answer)
       case 'close':

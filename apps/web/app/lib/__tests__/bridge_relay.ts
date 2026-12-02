@@ -68,6 +68,9 @@ export class FakeRelay {
   private nextCall = 1
   private calls = new Map<number, (reply: Record<string, unknown>) => void>()
   private asks = new Map<string, (src: string, payload: unknown) => void>()
+  private answers = new Map<number, (data: unknown) => void>()
+  // What the bridge sent for visitors on its own.
+  pushed: Record<string, unknown>[] = []
 
   // The bridge's side of its link.
   open = (): LinkSocket => {
@@ -112,7 +115,12 @@ export class FakeRelay {
       const n = msg.n as number
       this.calls.get(n)?.(msg)
       this.calls.delete(n)
-    } else if (msg.op === 'dial') {
+    } else if (msg.op === 'answer') {
+      const n = msg.n as number
+      this.answers.get(n)?.(msg.ok === true ? msg.data : null)
+      this.answers.delete(n)
+    } else if (msg.op === 'content') this.pushed.push(msg)
+    else if (msg.op === 'dial') {
       const ask = this.asks.get(String(msg.to))
       if (!ask || !this.hello) return this.tell({ op: 'dialed', n: msg.n, ok: false })
       ask(this.hello.peer, { n: msg.n, ...(msg.kind ? { kind: msg.kind } : {}) })
@@ -129,6 +137,15 @@ export class FakeRelay {
       const n = this.nextCall++
       this.calls.set(n, resolve)
       this.tell({ op: 'join', n, code })
+    })
+  }
+
+  // Asks the bridge what visitors see of a room; null when it shows nothing.
+  ask(what: 'view' | 'page', room: string, more: { ch?: string; before?: string } = {}) {
+    return new Promise<unknown>(resolve => {
+      const n = this.nextCall++
+      this.answers.set(n, resolve)
+      this.tell({ op: 'ask', n, what, room, ...more })
     })
   }
 

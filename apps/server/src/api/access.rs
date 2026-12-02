@@ -34,6 +34,7 @@ pub mod overwrite_sql;
 mod overwrite_tests;
 pub mod perms;
 pub mod ranks;
+pub mod rooms;
 mod rules;
 pub mod subjects;
 #[cfg(test)]
@@ -49,6 +50,7 @@ use perms::{
 use rchat_perms::hier::{self, Rank, Tier};
 use rchat_perms::{Mask, masks, visitor};
 use rchat_place::presence::Choice as PresenceChoice;
+pub use rooms::{ResolvedRoom, resolve_room};
 use rules::{
     channel_access, channel_access_of, channel_viewable, channel_viewers, effective_perms,
     grants_open, is_banned, live_grant_servers, maker_state, member_masks, member_perms,

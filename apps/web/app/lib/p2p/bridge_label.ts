@@ -44,5 +44,15 @@ export const PUBLISH_WARNING =
 
 export const NOT_PUBLISHED_TEXT = "This server isn't published here yet"
 
+export const VISITORS_READ_LABEL = 'Anyone can read this server'
+export const visitorsReadLine = (on: boolean, site: boolean) =>
+  !site
+    ? 'Public reading is turned off on this site.'
+    : on
+      ? 'People who are not members read the channels everyone can view, through this site.'
+      : 'Only members read this server.'
+export const visitorsMembersLine = (visible: boolean) =>
+  `${visible ? 'Visitors see how many members this server has.' : 'Visitors see no member count.'} People you invite can still see who is here.`
+
 // What the mark on a bridge's member row says.
 export const BRIDGE_TAG = 'Widget bridge'

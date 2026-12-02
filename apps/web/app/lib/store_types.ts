@@ -1,5 +1,6 @@
 // State and UI types of the store; store.ts re-exports them.
 
+import type { RoomChannel } from './api/gen'
 import type { AvatarCrop } from './avatar_images'
 import type { AvatarMode } from './avatar_setting'
 import type { AnimateMode } from './avatar_motion'
@@ -545,6 +546,11 @@ export interface RChatState {
   openAdmin: (section?: AdminSection | null, item?: string | null, row?: string | null) => void
   // Goes back to where the page was opened from, or home.
   closeAdmin: () => void
+  // Opens a published P2P server read from outside, at one of its channels when given.
+  openRoomVisit: (publication: string, channel?: string | null) => void
+  // Shows a channel of the open one, or its list of channels.
+  showRoomChannel: (channel: RoomChannel | null) => void
+  closeRoomVisit: () => void
   register: (body: RegisterRequest) => Promise<SignupFailure | null>
   providerConfirmation?: {
     proof: import('./types').ProviderConfirmation

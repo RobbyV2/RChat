@@ -173,6 +173,9 @@ pub(super) enum ClientMsg {
     TypingStop {
         scope: String,
     },
+    RoomFollow {
+        publications: Vec<String>,
+    },
 }
 
 impl ClientMsg {

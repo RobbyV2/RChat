@@ -71,6 +71,7 @@ pub enum Topic {
     User(String),
     Server(String),
     View(String),
+    Room(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +80,7 @@ pub enum Target<'a> {
     User(&'a str),
     Server(&'a str),
     View(&'a str),
+    Room(&'a str),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -102,6 +104,12 @@ fn users(list: &[String]) -> Vec<Target<'_>> {
 pub fn route(ev: &WsEvent) -> Route<'_> {
     let to = Route::To;
     match ev {
+        WsEvent::RoomContent {
+            publication,
+            channel: _,
+            message: _,
+        }
+        | WsEvent::RoomUpdated { publication } => to(vec![Target::Room(publication)]),
         WsEvent::Message {
             server,
             channel_id: _,
@@ -604,6 +612,7 @@ struct Index {
     users: HashMap<String, HashSet<u64>>,
     servers: HashMap<String, HashSet<u64>>,
     views: HashMap<String, HashSet<u64>>,
+    rooms: HashMap<String, HashSet<u64>>,
 }
 
 impl Index {
@@ -616,6 +625,7 @@ impl Index {
             Topic::User(u) => Some((&mut self.users, u)),
             Topic::Server(s) => Some((&mut self.servers, s)),
             Topic::View(s) => Some((&mut self.views, s)),
+            Topic::Room(s) => Some((&mut self.rooms, s)),
         }
     }
 
@@ -673,6 +683,7 @@ impl Index {
             Target::User(u) => self.users.get(u),
             Target::Server(s) => self.servers.get(s),
             Target::View(s) => self.views.get(s),
+            Target::Room(s) => self.rooms.get(s),
         }
     }
 
@@ -1028,6 +1039,25 @@ mod tests {
         router.deliver(roles("club"));
         assert_eq!(drain(&mut both), vec![4]);
         assert_eq!(router.connections(), 2);
+    }
+
+    #[test]
+    fn a_published_room_reaches_only_its_followers() {
+        let router = Router::default();
+        let mut follower = router.open(1, &topics(&[Topic::Room(s("pub1"))]));
+        let mut other = router.open(2, &topics(&[Topic::Room(s("pub2"))]));
+        let mut member = router.open(3, &topics(&[Topic::Server(s("pub1"))]));
+        router.deliver(WsEvent::RoomContent {
+            publication: s("pub1"),
+            channel: s("c1"),
+            message: None,
+        });
+        router.deliver(WsEvent::RoomUpdated {
+            publication: s("pub1"),
+        });
+        assert_eq!(drain(&mut follower), vec![1, 2]);
+        assert_eq!(drain(&mut other), Vec::<u64>::new());
+        assert_eq!(drain(&mut member), Vec::<u64>::new());
     }
 
     #[test]

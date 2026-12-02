@@ -33,7 +33,7 @@ export const peerServerView = (
   hooks: [],
   outHooks: [],
   hooksManaged: false,
-  visitors: { bridges: [], read: false, chat: false, voice: false },
+  visitors: { bridges: [], read: false, chat: false, voice: false, members: true },
   me: 'join',
   joining: false,
   owner,

@@ -66,6 +66,7 @@ pub mod reauth;
 pub mod recovery;
 pub mod reports;
 pub mod rich_embeds;
+pub mod rooms;
 pub mod scheduled;
 pub mod scim;
 pub mod seal;
@@ -3176,6 +3177,11 @@ fn api_routes(
         .route(
             "/p2p/out_hooks/{id}/events",
             post(webhooks::p2p_out::push_out_events),
+        )
+        .route("/rooms/{publication}", get(rooms::room_view))
+        .route(
+            "/rooms/{publication}/channels/{channel}/messages",
+            get(rooms::room_messages),
         )
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route(
