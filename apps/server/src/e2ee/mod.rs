@@ -18,6 +18,8 @@ use crate::db::{Db, pool_key};
 
 pub mod content;
 pub mod keypackages;
+pub mod log;
+pub mod policy;
 pub mod store;
 
 /// The settings key the compliance service writes its public key to when it starts.

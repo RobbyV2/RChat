@@ -6558,6 +6558,257 @@
         ]
       }
     },
+    "/api/v1/e2ee/groups/{gid}/commit": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Commit to an encryption group",
+        "description": "A member's commit for the group's current epoch. The server checks it before it changes\nanything: it must be a valid commit, name exactly `refs`, hold only proposals the server\nissued for this epoch (and every pending security removal known at `after`), remove by\nitself only leaves of revoked devices, keep the committer's credential and signature key,\ncome with the next epoch's GroupInfo, and, when it adds devices, with a Welcome for exactly\nthem. The first commit for an epoch wins; the others get 409 `Stale epoch` with the current\n`epoch` and the last handshake id as `after`. A security removal issued after `after` that\nthe commit leaves out gives 409 `Proposals changed` with its id as `after`. Emits\n`e2ee_handshake` to the group's devices. Bodies are at most `E2EE_HANDSHAKE_MAX_MIB` (8)\nMiB each by default. Requires a bearer token and a registered device in the group. General\nrate-limit bucket.",
+        "operationId": "e2ee_commit",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The commit is logged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid commit`, `Commit not allowed`, `Welcome incomplete` or `Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`Stale epoch` (with `epoch` and `after`), `Proposals changed` (with `after`) or `Group closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`Too large`: a body over `E2EE_HANDSHAKE_MAX_MIB`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/groups/{gid}/handshakes": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Read a group's handshake log",
+        "description": "The proposals and commits of the group after `after`, oldest first: at most 50, and at most\n8 MiB unless one alone is larger, with `X-Next-Cursor` (the last id) when more follow. An\n`after` older than the kept log (`E2EE_KEY_RETENTION_DAYS`) answers 410 `Log pruned`: the\ndevice joins again. For a device with a leaf or a pending Add in the group. Requires a bearer\ntoken and a registered device. General rate-limit bucket.",
+        "operationId": "e2ee_handshakes",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The last handshake id read; 0 or left out for the oldest kept.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many, up to 50.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Handshake"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`Log pruned`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/e2ee/me": {
       "get": {
         "tags": [
@@ -38274,6 +38525,70 @@
           }
         }
       },
+      "CommitOut": {
+        "type": "object",
+        "description": "An accepted commit.",
+        "required": [
+          "epoch",
+          "id"
+        ],
+        "properties": {
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The group's epoch now."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The commit's handshake id."
+          }
+        }
+      },
+      "CommitReq": {
+        "type": "object",
+        "description": "A commit of a member.",
+        "required": [
+          "epoch",
+          "after",
+          "commit",
+          "group_info"
+        ],
+        "properties": {
+          "after": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The last handshake id the committer read."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit message, base64url without padding."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The epoch the commit was made at."
+          },
+          "group_info": {
+            "type": "string",
+            "description": "The GroupInfo of the new epoch, with its external key and without its tree."
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The proposals it commits, by reference (lowercase hex)."
+          },
+          "welcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Welcome for the devices it adds, when it adds any."
+          }
+        }
+      },
       "ConfigShare": {
         "type": "object",
         "description": "A config share link of the signed-in user.",
@@ -40747,6 +41062,54 @@
           }
         },
         "additionalProperties": false
+      },
+      "Handshake": {
+        "type": "object",
+        "description": "One logged handshake.",
+        "required": [
+          "id",
+          "epoch",
+          "kind",
+          "sender",
+          "data",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it was logged."
+          },
+          "data": {
+            "type": "string",
+            "description": "The MLS message, base64url without padding."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The epoch it was made at."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Increasing over time."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`proposal`, `commit` or `external`."
+          },
+          "proposal_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A proposal's reference, lowercase hex."
+          },
+          "sender": {
+            "type": "string",
+            "description": "`ds` for the server's own proposals, else the committing device."
+          }
+        }
       },
       "Head": {
         "type": "object",

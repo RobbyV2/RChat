@@ -512,6 +512,15 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             targets.extend(users(peers));
             to(targets)
         }
+        WsEvent::E2eeHandshake {
+            group: _,
+            id: _,
+            epoch: _,
+            kind: _,
+            bytes: _,
+            data: _,
+            users: list,
+        } => to(users(list)),
         WsEvent::RtcSignal {
             to: user,
             from: _,

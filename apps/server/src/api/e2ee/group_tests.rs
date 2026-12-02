@@ -16,7 +16,7 @@ const SPACE: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
 
 /// Alice and Bob, a DM space between them, a registered device each, and a group of the space
 /// Alice's device is asked to create.
-async fn world(tag: &str) -> (AppState, std::path::PathBuf, Dev, Dev, String) {
+pub(super) async fn world(tag: &str) -> (AppState, std::path::PathBuf, Dev, Dev, String) {
     let (state, path) = state_of(tag).await;
     let t = state.clock.unix();
     for name in ["alice", "bob", "carol"] {
@@ -62,7 +62,7 @@ async fn world(tag: &str) -> (AppState, std::path::PathBuf, Dev, Dev, String) {
     (state, path, alice, bob, gid)
 }
 
-fn binding() -> RChatGroup {
+pub(super) fn binding() -> RChatGroup {
     RChatGroup {
         instance: "localhost".to_string(),
         audience: Audience::Dm,
@@ -74,11 +74,11 @@ fn binding() -> RChatGroup {
     }
 }
 
-fn gid_bytes(gid: &str) -> [u8; 16] {
+pub(super) fn gid_bytes(gid: &str) -> [u8; 16] {
     hex::decode(gid).expect("hex").try_into().expect("16 bytes")
 }
 
-fn device(dev: &Dev, name: &str) -> E2eeDevice {
+pub(super) fn device(dev: &Dev, name: &str) -> E2eeDevice {
     E2eeDevice {
         id: dev.id.clone(),
         username: name.to_string(),
@@ -86,7 +86,7 @@ fn device(dev: &Dev, name: &str) -> E2eeDevice {
     }
 }
 
-async fn put(
+pub(super) async fn put(
     state: &AppState,
     who: E2eeDevice,
     gid: &str,

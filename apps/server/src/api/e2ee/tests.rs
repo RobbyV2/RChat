@@ -129,7 +129,13 @@ impl Dev {
         }
     }
 
-    fn packages(&mut self, n: usize, last_resort: bool, at: i64, days: u32) -> Vec<String> {
+    pub(super) fn packages(
+        &mut self,
+        n: usize,
+        last_resort: bool,
+        at: i64,
+        days: u32,
+    ) -> Vec<String> {
         self.mls
             .key_packages(n, last_resort, at as u64, days)
             .expect("packages")
@@ -747,6 +753,8 @@ fn every_e2ee_route_is_documented() {
         ("/api/v1/e2ee/devices/{id}/keypackages", "post"),
         ("/api/v1/e2ee/groups/{gid}", "get"),
         ("/api/v1/e2ee/groups/{gid}", "put"),
+        ("/api/v1/e2ee/groups/{gid}/commit", "post"),
+        ("/api/v1/e2ee/groups/{gid}/handshakes", "get"),
     ] {
         let op = &doc["paths"][path][method];
         assert_eq!(

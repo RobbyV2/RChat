@@ -68,6 +68,7 @@ pub struct Swept {
     pub avatar_images: u64,
     pub e2ee_keypackages: u64,
     pub e2ee_challenges: u64,
+    pub e2ee_handshakes: u64,
 }
 
 pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> sqlx::Result<u64> {
@@ -259,6 +260,11 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
             db,
             "DELETE FROM e2ee_challenges WHERE nonce IN (SELECT nonce FROM e2ee_challenges WHERE expires_at < $1 LIMIT $2)",
             t,
+        )
+        .await?,
+        e2ee_handshakes: crate::e2ee::log::sweep(
+            db,
+            t - i64::from(limits.e2ee_key_retention_days) * 86_400,
         )
         .await?,
     })

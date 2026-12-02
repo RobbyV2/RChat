@@ -63,6 +63,10 @@
     "bus": "{\"type\":\"e2ee_device\",\"username\":\"s\",\"device_id\":\"s\",\"state\":\"s\",\"peers\":[\"s\"]}",
     "client": "{\"type\":\"e2ee_device\",\"username\":\"s\",\"device_id\":\"s\",\"state\":\"s\"}"
   },
+  "e2ee_handshake": {
+    "bus": "{\"type\":\"e2ee_handshake\",\"group\":\"s\",\"id\":1,\"epoch\":1,\"kind\":\"s\",\"bytes\":1,\"data\":\"s\",\"users\":[\"s\"]}",
+    "client": "{\"type\":\"e2ee_handshake\",\"group\":\"s\",\"id\":1,\"epoch\":1,\"kind\":\"s\",\"bytes\":1,\"data\":\"s\"}"
+  },
   "e2ee_identity": {
     "bus": "{\"type\":\"e2ee_identity\",\"username\":\"s\",\"identity_seq\":1,\"peers\":[\"s\"]}",
     "client": "{\"type\":\"e2ee_identity\",\"username\":\"s\",\"identity_seq\":1}"

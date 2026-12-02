@@ -753,6 +753,21 @@ pub enum WsEvent {
         #[schema(ignore)]
         peers: Vec<String>,
     },
+    /// Handshake `id` of encryption group `group` was logged at `epoch`: a `proposal` or a
+    /// `commit`, `bytes` long, with its `data` (base64url) when at most 8 KiB. To the apps of the
+    /// accounts with devices in the group or waiting to join it, when they announced `e2ee1`.
+    E2eeHandshake {
+        group: String,
+        id: i64,
+        epoch: i64,
+        kind: String,
+        bytes: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        users: Vec<String>,
+    },
     /// The encryption device `device_id` holds `count` usable KeyPackages, under half its
     /// stock: it uploads more. To the account's connections that announced `e2ee1`.
     E2eeKeypackagesLow {
@@ -810,6 +825,7 @@ impl WsEvent {
             WsEvent::E2eeDevice { .. }
                 | WsEvent::E2eeIdentity { .. }
                 | WsEvent::E2eeKeypackagesLow { .. }
+                | WsEvent::E2eeHandshake { .. }
         )
     }
 }

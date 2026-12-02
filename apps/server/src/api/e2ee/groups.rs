@@ -286,3 +286,510 @@ pub(crate) async fn put_group(
     Views::shared().wrote(db, &gid, 0, blob);
     Ok(Json(EpochOut { epoch: 0 }))
 }
+
+/// A commit of a member.
+#[derive(Deserialize, ToSchema)]
+pub struct CommitReq {
+    /// The epoch the commit was made at.
+    pub epoch: i64,
+    /// The last handshake id the committer read.
+    pub after: i64,
+    /// The proposals it commits, by reference (lowercase hex).
+    #[serde(default)]
+    pub refs: Vec<String>,
+    /// The commit message, base64url without padding.
+    pub commit: String,
+    /// The GroupInfo of the new epoch, with its external key and without its tree.
+    pub group_info: String,
+    /// The Welcome for the devices it adds, when it adds any.
+    #[serde(default)]
+    pub welcome: Option<String>,
+}
+
+/// An accepted commit.
+#[derive(Serialize, ToSchema)]
+pub struct CommitOut {
+    /// The group's epoch now.
+    pub epoch: i64,
+    /// The commit's handshake id.
+    pub id: i64,
+}
+
+/// What an accepted commit changed.
+pub struct Accepted {
+    pub epoch: i64,
+    pub id: i64,
+    /// The devices it added, with their leaves.
+    pub added: Vec<(String, u32)>,
+    /// The devices it removed.
+    pub removed: Vec<String>,
+}
+
+/// A refused commit: an error, or a race the committer resolves by reading the log after
+/// `after` and trying again.
+pub enum Refused {
+    Error(ApiError),
+    /// Another commit moved the group first.
+    Stale {
+        epoch: i64,
+        after: i64,
+    },
+    /// A security removal was issued after the committer's `after`.
+    Changed {
+        after: i64,
+    },
+}
+
+impl From<ApiError> for Refused {
+    fn from(e: ApiError) -> Refused {
+        Refused::Error(e)
+    }
+}
+
+impl From<sqlx::Error> for Refused {
+    fn from(e: sqlx::Error) -> Refused {
+        Refused::Error(e.into())
+    }
+}
+
+impl axum::response::IntoResponse for Refused {
+    fn into_response(self) -> axum::response::Response {
+        let conflict = |error: &str| ApiError::conflict(StatusCode::CONFLICT, error);
+        match self {
+            Refused::Error(e) => e.into_response(),
+            Refused::Stale { epoch, after } => {
+                let mut fields = serde_json::Map::new();
+                fields.insert("epoch".to_string(), epoch.into());
+                fields.insert("after".to_string(), after.into());
+                conflict(STALE).with_fields(fields)
+            }
+            Refused::Changed { after } => {
+                let mut fields = serde_json::Map::new();
+                fields.insert("after".to_string(), after.into());
+                conflict(CHANGED).with_fields(fields)
+            }
+        }
+    }
+}
+
+const STALE: &str = "Stale epoch";
+const CHANGED: &str = "Proposals changed";
+const CLOSED: &str = "Group closed";
+const INVALID_COMMIT: &str = "Invalid commit";
+const WELCOME_INCOMPLETE: &str = "Welcome incomplete";
+
+fn handshake_bytes(state: &AppState, text: &str, field: &str) -> Result<Vec<u8>, ApiError> {
+    let data = URL_SAFE_NO_PAD
+        .decode(text)
+        .map_err(|_| ApiError::invalid(INVALID_COMMIT, field))?;
+    let max = state.limits.e2ee_handshake_max_mib as usize * 1024 * 1024;
+    match data.len() <= max {
+        true => Ok(data),
+        false => Err(ApiError::limit(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Too large",
+            &rchat_settings::items::E2EE_HANDSHAKE_MAX_MIB,
+        )),
+    }
+}
+
+/// The group's leaves whose devices were revoked or are gone.
+async fn removable(db: &Db, gid: &str) -> sqlx::Result<Vec<u32>> {
+    let leaves: Vec<i64> = sqlx::query_scalar("SELECT l.leaf FROM e2ee_leaves l WHERE l.group_id = $1 AND NOT EXISTS(SELECT 1 FROM e2ee_devices d WHERE d.id = l.device_id AND d.state <> 'revoked')")
+        .bind(gid)
+        .fetch_all(db)
+        .await?;
+    Ok(leaves
+        .into_iter()
+        .filter_map(|l| u32::try_from(l).ok())
+        .collect())
+}
+
+/// The refs (hex) of the proposals the service issued for `epoch` up to `after`, and of the
+/// security removals pending among them.
+async fn issued(
+    db: &Db,
+    gid: &str,
+    epoch: i64,
+    after: i64,
+) -> sqlx::Result<(Vec<Vec<u8>>, Vec<Vec<u8>>)> {
+    let refs: Vec<String> = sqlx::query_scalar("SELECT proposal_ref FROM e2ee_handshakes WHERE group_id = $1 AND epoch = $2 AND kind = 'proposal' AND id <= $3 AND proposal_ref IS NOT NULL")
+        .bind(gid)
+        .bind(epoch)
+        .bind(after)
+        .fetch_all(db)
+        .await?;
+    let must: Vec<String> = sqlx::query_scalar("SELECT p.proposal_ref FROM e2ee_pending p WHERE p.group_id = $1 AND p.op = 'remove' AND p.urgent = 1 AND p.epoch = $2 AND p.proposal_ref IS NOT NULL AND EXISTS(SELECT 1 FROM e2ee_handshakes h WHERE h.group_id = p.group_id AND h.epoch = p.epoch AND h.proposal_ref = p.proposal_ref AND h.id <= $3)")
+        .bind(gid)
+        .bind(epoch)
+        .bind(after)
+        .fetch_all(db)
+        .await?;
+    let bytes = |list: Vec<String>| list.iter().filter_map(|r| hex::decode(r).ok()).collect();
+    Ok((bytes(refs), bytes(must)))
+}
+
+/// The KeyPackage refs (hex) of the Adds among `refs` the service issued.
+async fn added_packages(db: &Db, gid: &str, refs: &[String]) -> sqlx::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for r in refs {
+        let kp: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT kp_ref FROM e2ee_pending WHERE group_id = $1 AND op = 'add' AND proposal_ref = $2",
+        )
+        .bind(gid)
+        .bind(r)
+        .fetch_optional(db)
+        .await?;
+        if let Some(Some(kp)) = kp {
+            out.push(kp);
+        }
+    }
+    Ok(out)
+}
+
+/// The accounts of the group's device leaves and pending Adds: whose apps get its handshake
+/// events.
+async fn audience(db: &Db, gid: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT DISTINCT username FROM e2ee_leaves WHERE group_id = $1 AND kind = 'device' UNION SELECT DISTINCT d.username FROM e2ee_pending p JOIN e2ee_devices d ON d.id = p.device_id WHERE p.group_id = $1 AND p.op = 'add' AND d.kind = 'device'")
+        .bind(gid)
+        .fetch_all(db)
+        .await
+}
+
+/// Tells the group's devices about handshake `id`.
+pub(crate) async fn announce(
+    state: &AppState,
+    gid: &str,
+    id: i64,
+    epoch: i64,
+    kind: &str,
+    data: &[u8],
+) {
+    let users = audience(&state.db, gid).await.unwrap_or_default();
+    state.hub.broadcast(crate::ws::WsEvent::E2eeHandshake {
+        group: gid.to_string(),
+        id,
+        epoch,
+        kind: kind.to_string(),
+        bytes: data.len() as i64,
+        data: (data.len() <= crate::e2ee::log::INLINE_BYTES).then(|| URL_SAFE_NO_PAD.encode(data)),
+        users,
+    });
+}
+
+/// Checks and logs a member commit of `device`: every check runs before any write, and the
+/// writes run in one short transaction.
+pub(crate) async fn accept_commit(
+    state: &AppState,
+    gid: &str,
+    device: &E2eeDevice,
+    req: CommitReq,
+    now: i64,
+) -> Result<Accepted, Refused> {
+    let db = &state.db;
+    let group = group_row(db, gid).await?.ok_or_else(not_found)?;
+    if !in_group(db, &group, &device.id).await?.0 {
+        return Err(not_found().into());
+    }
+    if group.state != "live" {
+        return Err(ApiError::conflict(StatusCode::CONFLICT, CLOSED).into());
+    }
+    let commit = handshake_bytes(state, &req.commit, "commit")?;
+    let group_info = handshake_bytes(state, &req.group_info, "group_info")?;
+    let welcome = req
+        .welcome
+        .as_deref()
+        .map(|w| handshake_bytes(state, w, "welcome"))
+        .transpose()?;
+    if group.epoch != req.epoch {
+        let mut conn = db.acquire().await?;
+        let after = crate::e2ee::log::last_id(&mut conn, gid).await?;
+        return Err(Refused::Stale {
+            epoch: group.epoch,
+            after,
+        });
+    }
+    let invalid = || ApiError::invalid(INVALID_COMMIT, "commit");
+    let mut view = Views::shared()
+        .proposals_at(db, gid, req.epoch, req.after)
+        .await
+        .map_err(|_| invalid())?;
+    let leaves = view.leaves().map_err(|_| invalid())?;
+    let checked = view.check_commit(&commit).map_err(|_| invalid())?;
+    let staged = checked.staged.clone();
+    let mut claimed: Vec<Vec<u8>> = req
+        .refs
+        .iter()
+        .map(|r| hex::decode(r).map_err(|_| invalid()))
+        .collect::<Result<_, _>>()?;
+    let mut committed = staged.refs.clone();
+    claimed.sort();
+    committed.sort();
+    if claimed != committed {
+        return Err(invalid().into());
+    }
+    let (issued, must_cover) = issued(db, gid, req.epoch, req.after).await?;
+    let caller_leaf = leaves
+        .iter()
+        .find(|l| l.identity.device_id == device.id)
+        .map(|l| l.index);
+    let caller_kind = leaves
+        .iter()
+        .find(|l| l.identity.device_id == device.id)
+        .map_or(Kind::Device, |l| l.identity.kind);
+    let removable = removable(db, gid).await?;
+    crate::e2ee::policy::member_commit(
+        &staged,
+        &crate::e2ee::policy::Allowed {
+            issued: &issued,
+            must_cover: &must_cover,
+            caller_leaf,
+            caller_kind,
+            removable: &removable,
+            leaves: &leaves,
+        },
+    )
+    .map_err(|why| ApiError::invalid(why, "commit"))?;
+    view.check_group_info(&group_info, &checked)
+        .map_err(|_| invalid())?;
+    let packages = added_packages(db, gid, &req.refs).await?;
+    let mut welcomed: Vec<String> = match (&welcome, staged.added.is_empty()) {
+        (None, true) => Vec::new(),
+        (Some(w), false) => rchat_e2ee::ds::trim_welcome(w)
+            .map_err(|_| ApiError::invalid(WELCOME_INCOMPLETE, "welcome"))?
+            .iter()
+            .map(|p| hex::encode(&p.key_package))
+            .collect(),
+        (None, false) | (Some(_), true) => {
+            return Err(ApiError::invalid(WELCOME_INCOMPLETE, "welcome").into());
+        }
+    };
+    let mut wanted = packages.clone();
+    welcomed.sort();
+    wanted.sort();
+    if welcomed != wanted || wanted.len() != staged.added.len() {
+        return Err(ApiError::invalid(WELCOME_INCOMPLETE, "welcome").into());
+    }
+    view.merge(checked).map_err(|_| invalid())?;
+    let merged = view.leaves().map_err(|_| invalid())?;
+    let blob = view.save();
+    let new_epoch = req.epoch + 1;
+    let mut tx = db.begin().await?;
+    let pending_removes: Vec<(String, i64)> = sqlx::query_as("SELECT p.proposal_ref, h.id FROM e2ee_pending p JOIN e2ee_handshakes h ON h.group_id = p.group_id AND h.epoch = p.epoch AND h.proposal_ref = p.proposal_ref WHERE p.group_id = $1 AND p.op = 'remove' AND p.urgent = 1 AND p.epoch = $2 AND h.id > $3")
+        .bind(gid)
+        .bind(req.epoch)
+        .bind(req.after)
+        .fetch_all(&mut *tx)
+        .await?;
+    let moved = sqlx::query("UPDATE e2ee_groups SET epoch = $3, public_state = $4, group_info = $5, last_epoch_at = $6 WHERE id = $1 AND epoch = $2 AND state = 'live'")
+        .bind(gid)
+        .bind(req.epoch)
+        .bind(new_epoch)
+        .bind(&blob)
+        .bind(&group_info)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if moved != 1 {
+        drop(tx);
+        let row = group_row(db, gid).await?.ok_or_else(not_found)?;
+        if row.state != "live" {
+            return Err(ApiError::conflict(StatusCode::CONFLICT, CLOSED).into());
+        }
+        let mut conn = db.acquire().await?;
+        let after = crate::e2ee::log::last_id(&mut conn, gid).await?;
+        return Err(Refused::Stale {
+            epoch: row.epoch,
+            after,
+        });
+    }
+    if let Some((_, id)) = pending_removes.iter().find(|(r, _)| !req.refs.contains(r)) {
+        return Err(Refused::Changed { after: *id });
+    }
+    let id = crate::e2ee::log::append(
+        &mut tx, gid, req.epoch, "commit", &device.id, None, &commit, now,
+    )
+    .await?;
+    let was: std::collections::HashMap<u32, String> = leaves
+        .iter()
+        .map(|l| (l.index, l.identity.device_id.clone()))
+        .collect();
+    let now_at: std::collections::HashMap<u32, String> = merged
+        .iter()
+        .map(|l| (l.index, l.identity.device_id.clone()))
+        .collect();
+    let mut removed = Vec::new();
+    for (index, dev) in &was {
+        if now_at.get(index) != Some(dev) {
+            sqlx::query("DELETE FROM e2ee_leaves WHERE group_id = $1 AND leaf = $2")
+                .bind(gid)
+                .bind(i64::from(*index))
+                .execute(&mut *tx)
+                .await?;
+            removed.push(dev.clone());
+        }
+    }
+    let mut added = Vec::new();
+    for leaf in &merged {
+        if was.get(&leaf.index) == Some(&leaf.identity.device_id) {
+            continue;
+        }
+        let kind = match leaf.identity.kind {
+            Kind::Device => "device",
+            Kind::Guest => "guest",
+            Kind::Compliance => "compliance",
+        };
+        sqlx::query("INSERT INTO e2ee_leaves(group_id, leaf, device_id, username, kind, added_epoch) VALUES($1, $2, $3, $4, $5, $6)")
+            .bind(gid)
+            .bind(i64::from(leaf.index))
+            .bind(&leaf.identity.device_id)
+            .bind(&leaf.identity.username)
+            .bind(kind)
+            .bind(new_epoch)
+            .execute(&mut *tx)
+            .await?;
+        added.push((leaf.identity.device_id.clone(), leaf.index));
+    }
+    let guests = merged
+        .iter()
+        .filter(|l| l.identity.kind == Kind::Guest)
+        .count() as i64;
+    sqlx::query("UPDATE e2ee_groups SET leaves = $2, guests = $3 WHERE id = $1")
+        .bind(gid)
+        .bind(merged.len() as i64)
+        .bind(guests)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE e2ee_leaves SET last_commit_at = $3 WHERE group_id = $1 AND device_id = $2",
+    )
+    .bind(gid)
+    .bind(&device.id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    for r in &req.refs {
+        sqlx::query("DELETE FROM e2ee_pending WHERE group_id = $1 AND proposal_ref = $2")
+            .bind(gid)
+            .bind(r)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE e2ee_pending SET proposal_ref = NULL, kp_ref = NULL, epoch = NULL WHERE group_id = $1 AND epoch = $2")
+        .bind(gid)
+        .bind(req.epoch)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Views::shared().wrote(db, gid, new_epoch, blob);
+    announce(state, gid, id, req.epoch, "commit", &commit).await;
+    Ok(Accepted {
+        epoch: new_epoch,
+        id,
+        added,
+        removed,
+    })
+}
+
+/// Commit to an encryption group
+///
+/// A member's commit for the group's current epoch. The server checks it before it changes
+/// anything: it must be a valid commit, name exactly `refs`, hold only proposals the server
+/// issued for this epoch (and every pending security removal known at `after`), remove by
+/// itself only leaves of revoked devices, keep the committer's credential and signature key,
+/// come with the next epoch's GroupInfo, and, when it adds devices, with a Welcome for exactly
+/// them. The first commit for an epoch wins; the others get 409 `Stale epoch` with the current
+/// `epoch` and the last handshake id as `after`. A security removal issued after `after` that
+/// the commit leaves out gives 409 `Proposals changed` with its id as `after`. Emits
+/// `e2ee_handshake` to the group's devices. Bodies are at most `E2EE_HANDSHAKE_MAX_MIB` (8)
+/// MiB each by default. Requires a bearer token and a registered device in the group. General
+/// rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/e2ee/groups/{gid}/commit", tag = "End-to-end encryption", operation_id = "e2ee_commit", params(("gid" = String, Path, description = "Group id")), request_body = CommitReq, responses((status = 200, description = "The commit is logged", body = CommitOut), (status = 400, description = "`Invalid commit`, `Commit not allowed`, `Welcome incomplete` or `Register this device first`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such group, or one this device has no part in; identical responses", body = ApiErrorBody), (status = 409, description = "`Stale epoch` (with `epoch` and `after`), `Proposals changed` (with `after`) or `Group closed`", body = ApiErrorBody), (status = 413, description = "`Too large`: a body over `E2EE_HANDSHAKE_MAX_MIB`", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn commit(
+    State(state): State<AppState>,
+    device: E2eeDevice,
+    Path(gid): Path<String>,
+    Json(req): Json<CommitReq>,
+) -> Result<Json<CommitOut>, Refused> {
+    let now = state.clock.unix();
+    let Accepted { epoch, id, .. } = accept_commit(&state, &gid, &device, req, now).await?;
+    Ok(Json(CommitOut { epoch, id }))
+}
+
+/// Where a page of the log starts.
+#[derive(Deserialize, utoipa::IntoParams)]
+pub struct LogQuery {
+    /// The last handshake id read; 0 or left out for the oldest kept.
+    #[serde(default)]
+    pub after: i64,
+    /// At most this many, up to 50.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+/// One logged handshake.
+#[derive(Serialize, ToSchema)]
+pub struct Handshake {
+    /// Increasing over time.
+    pub id: i64,
+    /// The epoch it was made at.
+    pub epoch: i64,
+    /// `proposal`, `commit` or `external`.
+    pub kind: String,
+    /// `ds` for the server's own proposals, else the committing device.
+    pub sender: String,
+    /// A proposal's reference, lowercase hex.
+    pub proposal_ref: Option<String>,
+    /// The MLS message, base64url without padding.
+    pub data: String,
+    /// Unix seconds when it was logged.
+    pub created_at: i64,
+}
+
+/// Read a group's handshake log
+///
+/// The proposals and commits of the group after `after`, oldest first: at most 50, and at most
+/// 8 MiB unless one alone is larger, with `X-Next-Cursor` (the last id) when more follow. An
+/// `after` older than the kept log (`E2EE_KEY_RETENTION_DAYS`) answers 410 `Log pruned`: the
+/// device joins again. For a device with a leaf or a pending Add in the group. Requires a bearer
+/// token and a registered device. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/e2ee/groups/{gid}/handshakes", tag = "End-to-end encryption", operation_id = "e2ee_handshakes", params(("gid" = String, Path, description = "Group id"), LogQuery), responses((status = 200, description = "The page", body = Vec<Handshake>), (status = 400, description = "`Register this device first`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such group, or one this device has no part in; identical responses", body = ApiErrorBody), (status = 410, description = "`Log pruned`", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn handshakes(
+    State(state): State<AppState>,
+    device: E2eeDevice,
+    Path(gid): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<LogQuery>,
+) -> Result<crate::api::Paged<Handshake>, ApiError> {
+    let db = &state.db;
+    let group = group_row(db, &gid).await?.ok_or_else(not_found)?;
+    if !in_group(db, &group, &device.id).await?.0 {
+        return Err(not_found());
+    }
+    if crate::e2ee::log::pruned(db, &gid, q.after).await? {
+        return Err(ApiError::app(StatusCode::GONE, "Log pruned"));
+    }
+    let limit = q
+        .limit
+        .unwrap_or(crate::e2ee::log::PAGE)
+        .clamp(1, crate::e2ee::log::PAGE);
+    let (entries, more) =
+        crate::e2ee::log::page(db, &gid, q.after, limit, crate::e2ee::log::PAGE_BYTES).await?;
+    let next = match (more, entries.last()) {
+        (true, Some(last)) => Some(last.id.to_string()),
+        (_, _) => None,
+    };
+    let page = entries
+        .into_iter()
+        .map(|e| Handshake {
+            id: e.id,
+            epoch: e.epoch,
+            kind: e.kind,
+            sender: e.sender,
+            proposal_ref: e.proposal_ref,
+            data: URL_SAFE_NO_PAD.encode(e.data),
+            created_at: e.created_at,
+        })
+        .collect();
+    Ok(crate::api::Paged(page, next))
+}

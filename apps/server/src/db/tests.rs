@@ -3538,6 +3538,7 @@ async fn stale_rows_are_swept() {
             avatar_images: 0,
             e2ee_keypackages: 0,
             e2ee_challenges: 0,
+            e2ee_handshakes: 0,
         }
     );
     assert_eq!(

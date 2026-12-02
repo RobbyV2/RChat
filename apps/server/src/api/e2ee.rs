@@ -14,6 +14,8 @@ pub mod devices;
 pub mod groups;
 
 #[cfg(test)]
+mod commit_tests;
+#[cfg(test)]
 mod group_tests;
 #[cfg(test)]
 mod tests;

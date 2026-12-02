@@ -614,6 +614,20 @@ export type ClientMsg = {
   type: 'room_follow'
 }
 
+export interface CommitOut {
+  epoch: number
+  id: number
+}
+
+export interface CommitReq {
+  after: number
+  commit: string
+  epoch: number
+  group_info: string
+  refs?: string[]
+  welcome?: string | null
+}
+
 export interface ConfigControl {
   config: string | null
   env: string
@@ -1181,6 +1195,16 @@ export type GuestText = {
   content: string
   reply_to?: number | null
   thread_root_id?: number | null
+}
+
+export interface Handshake {
+  created_at: number
+  data: string
+  epoch: number
+  id: number
+  kind: string
+  proposal_ref: string | null
+  sender: string
 }
 
 export interface Head {
@@ -4216,6 +4240,14 @@ export type WsEvent = {
   type: 'e2ee_identity'
   username: string
 } | {
+  bytes: number
+  data: string | null
+  epoch: number
+  group: string
+  id: number
+  kind: string
+  type: 'e2ee_handshake'
+} | {
   count: number
   device_id: string
   type: 'e2ee_keypackages_low'
@@ -4325,6 +4357,8 @@ export interface Decoded {
   ChannelPermSet: ChannelPermSet
   Choice: Choice
   ClientMsg: ClientMsg
+  CommitOut: CommitOut
+  CommitReq: CommitReq
   ConfigControl: ConfigControl
   ConfigLimit: ConfigLimit
   ConfigShare: ConfigShare
@@ -4413,6 +4447,7 @@ export interface Decoded {
   GuestAccessReq: GuestAccessReq
   GuestGrant: GuestGrant
   GuestText: GuestText
+  Handshake: Handshake
   Head: Head
   Health: Health
   HookFollow: HookFollow
@@ -4865,6 +4900,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     typing_stop: obj({ scope: str(), type: choice('typing_stop') }),
     room_follow: obj({ publications: arr(str()), type: choice('room_follow') }),
   }) as Schema<ClientMsg>),
+  CommitOut: ref((): Schema<CommitOut> => obj({ epoch: int(), id: int() }) as Schema<CommitOut>),
+  CommitReq: ref((): Schema<CommitReq> => obj({ after: int(), commit: str(), epoch: int(), group_info: str(), refs: opt(arr(str())), welcome: opt(nullable(str())) }) as Schema<CommitReq>),
   ConfigControl: ref((): Schema<ConfigControl> => obj({ config: orNull(str()), env: str(), key: str(), pinned: bool, same: bool, value: str() }) as Schema<ConfigControl>),
   ConfigLimit: ref((): Schema<ConfigLimit> => obj({ default: orNull(int()), env: str(), range: str(), value: orNull(int()) }) as Schema<ConfigLimit>),
   ConfigShare: ref((): Schema<ConfigShare> => obj({ created_at: int(), expires_at: int(), id: str() }) as Schema<ConfigShare>),
@@ -4953,6 +4990,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   GuestAccessReq: ref((): Schema<GuestAccessReq> => obj({ password: opt(nullable(str())) }) as Schema<GuestAccessReq>),
   GuestGrant: ref((): Schema<GuestGrant> => obj({ grant: orNull(str()) }) as Schema<GuestGrant>),
   GuestText: ref((): Schema<GuestText> => obj({ content: str(), reply_to: opt(nullable(int())), thread_root_id: opt(nullable(int())) }) as Schema<GuestText>),
+  Handshake: ref((): Schema<Handshake> => obj({ created_at: int(), data: str(), epoch: int(), id: int(), kind: str(), proposal_ref: orNull(str()), sender: str() }) as Schema<Handshake>),
   Head: ref((): Schema<Head> => obj({ d: str(), n: int() }) as Schema<Head>),
   Health: ref((): Schema<Health> => obj({ ok: bool }) as Schema<Health>),
   HookFollow: ref((): Schema<HookFollow> => obj({ channel: str(), server: str(), state: ref(() => decode.FollowStateView) }) as Schema<HookFollow>),
@@ -5402,6 +5440,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     tokens_revoked: obj({ type: choice('tokens_revoked'), username: str() }),
     e2ee_device: obj({ device_id: str(), state: str(), type: choice('e2ee_device'), username: str() }),
     e2ee_identity: obj({ identity_seq: int(), type: choice('e2ee_identity'), username: str() }),
+    e2ee_handshake: obj({ bytes: int(), data: orNull(str()), epoch: int(), group: str(), id: int(), kind: str(), type: choice('e2ee_handshake') }),
     e2ee_keypackages_low: obj({ count: int(), device_id: str(), type: choice('e2ee_keypackages_low') }),
     p2p_hosted: obj({ checked: arr(str()), key: str(), live: arr(str()), now: int(), peer_id: str(), type: choice('p2p_hosted') }),
     p2p_peer: obj({ error: orNull(str()), expires_at: orNull(int()), message_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), token: orNull(str()), type: choice('p2p_peer') }),
@@ -5542,8 +5581,10 @@ export const ops = {
   download_media: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/media/{id}', ok: null, paged: false }),
   e2ee_bind: op<{ id: string }, never, BindReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_bind_challenge: op<{ id: string }, never, never, BindChallenge, false>({ method: 'GET', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.BindChallenge), paged: false }),
+  e2ee_commit: op<{ gid: string }, never, CommitReq, CommitOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/commit', ok: ref(() => decode.CommitOut), paged: false }),
   e2ee_create_group: op<{ gid: string }, never, GroupPut, EpochOut, false>({ method: 'PUT', path: '/e2ee/groups/{gid}', ok: ref(() => decode.EpochOut), paged: false }),
   e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
+  e2ee_handshakes: op<{ gid: string }, { after?: number | null; limit?: number | null }, never, Handshake[], false>({ method: 'GET', path: '/e2ee/groups/{gid}/handshakes', ok: arr(ref(() => decode.Handshake)), paged: false }),
   e2ee_me: op<never, never, never, E2eeMe, false>({ method: 'GET', path: '/e2ee/me', ok: ref(() => decode.E2eeMe), paged: false }),
   e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: ref(() => decode.E2eeMe), paged: false }),
   e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),

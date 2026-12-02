@@ -530,6 +530,24 @@ impl std::fmt::Display for ApiError {
     }
 }
 
+impl ApiError {
+    /// The response of this error with `fields` beside `error` and `reason` in its body.
+    pub fn with_fields(self, fields: serde_json::Map<String, serde_json::Value>) -> Response {
+        let ApiError(status, error, reason) = self;
+        let body = serde_json::to_value(ApiErrorBody {
+            error,
+            reason: reason.map(|r| *r),
+        });
+        match body {
+            Ok(serde_json::Value::Object(mut body)) => {
+                body.extend(fields);
+                (status, axum::Json(serde_json::Value::Object(body))).into_response()
+            }
+            Ok(_) | Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let ApiError(status, error, reason) = self;

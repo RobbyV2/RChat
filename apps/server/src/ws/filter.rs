@@ -976,6 +976,15 @@ pub(super) fn wants(
             count: _,
             username,
         } => Some(username.as_str()) == me,
+        WsEvent::E2eeHandshake {
+            group: _,
+            id: _,
+            epoch: _,
+            kind: _,
+            bytes: _,
+            data: _,
+            users,
+        } => me.is_some_and(|user| users.iter().any(|u| u == user)),
         WsEvent::VoiceEnded {
             server,
             channel_id: _,
