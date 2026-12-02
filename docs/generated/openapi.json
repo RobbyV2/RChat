@@ -34063,6 +34063,400 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/waiting": {
+      "get": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "List the waiting members",
+        "description": "Members of the server who are not let in yet, the ones who joined first first: what is left\nfor each, their answers and application, and whether a moderator held them. Pages of up to\n`limit` (at most 50, the default); pass `cursor` from the previous page. With server\nonboarding off for the site only held members wait. Requires Kick. General rate-limit\nbucket.",
+        "operationId": "list_waiting",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "From the `X-Next-Cursor` of the previous page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 50, default 50",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of waiting members",
+            "headers": {
+              "x-next-cursor": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Cursor for the next page; absent on the last page"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WaitingMember"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Kick",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/waiting/{username}/admit": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Let a member in",
+        "description": "Ends the hold of a member who waits and counts as their approval; with `anyway`, also lets\nthem in past everything else left for them. A member with something else left stays\npending. Works while the site has server onboarding off, for held members. Requires Kick and\nranking above the member. Audited (`member.admit`, or `member.admit_override` with\n`anyway`). General rate-limit bucket.",
+        "operationId": "admit",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "description": "The member, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AdmitReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where the member stands now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberGate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Kick, or `You can't moderate this member`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/waiting/{username}/hold": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "summary": "Send a member to the waiting room",
+        "description": "Holds a member: they keep their membership and rank but act and see only as a member who\nwaits, until a moderator lets them in. Checking again, leaving and rejoining, and the site\nswitch do not end a hold. Works on any server, with or without onboarding. Requires Kick and\nranking above the member. Audited (`member.hold`). General rate-limit bucket.",
+        "operationId": "hold",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "description": "The member, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/HoldReq"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The member is held",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberGate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The reason is too long; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Kick, or `You can't moderate this member`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/webhooks": {
       "get": {
         "tags": [
@@ -37798,6 +38192,17 @@
           "truncated",
           "off"
         ]
+      },
+      "AdmitReq": {
+        "type": "object",
+        "description": "Body of `POST /servers/{name}/waiting/{username}/admit`.",
+        "properties": {
+          "anyway": {
+            "type": "boolean",
+            "description": "Also let them in past what is left for them (account age, questions and the rest), not\nonly past a hold and approval.",
+            "default": false
+          }
+        }
       },
       "AgreeReq": {
         "type": "object",
@@ -42364,6 +42769,20 @@
           "ok": {
             "type": "boolean",
             "description": "Always `true`."
+          }
+        }
+      },
+      "HoldReq": {
+        "type": "object",
+        "description": "Body of `POST /servers/{name}/waiting/{username}/hold`.",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, shown to the server's moderators; up to 300 characters.",
+            "default": null
           }
         }
       },
@@ -53834,6 +54253,86 @@
             ],
             "format": "int64",
             "description": "The score for `rating`, 1 to `scale`."
+          }
+        }
+      },
+      "WaitingMember": {
+        "type": "object",
+        "description": "A member who is not let in yet, as the server's moderators see them.",
+        "required": [
+          "user",
+          "state",
+          "joined_at",
+          "account_created_at",
+          "has_phrase",
+          "has_sso",
+          "missing",
+          "answers",
+          "application"
+        ],
+        "properties": {
+          "account_created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When their account was made (unix seconds)."
+          },
+          "answers": {
+            "type": "object",
+            "description": "Their picks, by question id.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "application": {
+            "type": "object",
+            "description": "Their application, by prompt id.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "has_phrase": {
+            "type": "boolean",
+            "description": "Whether their account has a backup phrase."
+          },
+          "has_sso": {
+            "type": "boolean",
+            "description": "Whether their account signs in with single sign-on."
+          },
+          "hold_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a moderator held them, when one did and said."
+          },
+          "joined_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When they joined (unix seconds)."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What is left for them (see `MemberGate.missing`)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/GateState",
+            "description": "`pending` or `held`."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserRef",
+            "description": "The member."
           }
         }
       },

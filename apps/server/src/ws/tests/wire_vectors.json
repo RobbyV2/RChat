@@ -219,6 +219,10 @@
     "bus": "{\"type\":\"p2p_peer\",\"message_id\":1,\"peer_id\":\"s\",\"token\":\"s\",\"expires_at\":1,\"error\":\"s\",\"relays\":[\"s\"]}",
     "client": "{\"type\":\"p2p_peer\",\"message_id\":1,\"peer_id\":\"s\",\"token\":\"s\",\"expires_at\":1,\"error\":\"s\",\"relays\":[\"s\"]}"
   },
+  "pending_count": {
+    "bus": "{\"type\":\"pending_count\",\"server\":\"s\",\"count\":1}",
+    "client": "{\"type\":\"pending_count\",\"server\":\"s\",\"count\":1}"
+  },
   "ping": {
     "bus": "{\"type\":\"ping\",\"username\":\"s\",\"ping\":{\"id\":1,\"kind\":\"mention\",\"scope\":\"s\",\"server\":\"s\",\"message_id\":1,\"thread_root_id\":1,\"actor\":{\"username\":\"s\",\"display_name\":\"s\",\"avatar_kind\":\"identicon\",\"avatar_color\":\"s\",\"avatar_image\":\"s\"},\"emoji\":\"s\",\"excerpt\":\"s\",\"created_at\":1}}",
     "client": "{\"type\":\"ping\",\"username\":\"s\",\"ping\":{\"id\":1,\"kind\":\"mention\",\"scope\":\"s\",\"server\":\"s\",\"message_id\":1,\"thread_root_id\":1,\"actor\":{\"username\":\"s\",\"display_name\":\"s\",\"avatar_kind\":\"identicon\",\"avatar_color\":\"s\",\"avatar_image\":\"s\"},\"emoji\":\"s\",\"excerpt\":\"s\",\"created_at\":1}}"

@@ -510,6 +510,12 @@ pub enum WsEvent {
     /// to someone who can't see the report that changed: the account it is about (`about`),
     /// or a moderator who can't view the channel of its message (`channel`: its id and
     /// whether it was private).
+    /// How many members of `server` wait to be let in now. Only to the members of the server who
+    /// act with Kick there.
+    PendingCount {
+        server: String,
+        count: i64,
+    },
     ReportsChanged {
         server: Option<String>,
         #[serde(default, skip_serializing_if = "routing_only")]

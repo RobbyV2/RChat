@@ -74,6 +74,7 @@ export const IGNORED = [
   'members_purged',
   'onboarding_changed',
   'member_gate',
+  'pending_count',
   'p2p_hook_queued',
   'room_content',
   'room_updated',

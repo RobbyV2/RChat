@@ -1000,6 +1000,12 @@ export const endpoints = (c: ApiClient) => ({
   answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
     c.call(ops.put_answers, { path: { name }, body: { answers } }),
   checkServerOnboarding: (name: string) => c.call(ops.check_onboarding, { path: { name } }),
+  waitingMembers: (name: string, cursor?: string) =>
+    c.call(ops.list_waiting, { path: { name }, query: { cursor } }),
+  letIn: (name: string, username: string, anyway: boolean) =>
+    c.call(ops.admit, { path: { name, username }, body: { anyway } }),
+  sendToWaitingRoom: (name: string, username: string, reason?: string) =>
+    c.call(ops.hold, { path: { name, username }, body: reason ? { reason } : {} }),
   revokeLinksOf: (name: string, createdBy: string) =>
     c.call(ops.revoke_links_of, { path: { name }, body: { created_by: createdBy } }),
   systemMessages: (name: string) => c.call(ops.get_system_messages, { path: { name } }),

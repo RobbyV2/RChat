@@ -3332,6 +3332,18 @@ fn api_routes(
             post(onboarding::members::check_onboarding),
         )
         .route(
+            "/servers/{name}/waiting",
+            get(onboarding::waiting::list_waiting),
+        )
+        .route(
+            "/servers/{name}/waiting/{username}/admit",
+            post(onboarding::waiting::admit),
+        )
+        .route(
+            "/servers/{name}/waiting/{username}/hold",
+            post(onboarding::waiting::hold),
+        )
+        .route(
             "/servers/{name}/passwords/revoke",
             post(passwords::revoke_links_of),
         )

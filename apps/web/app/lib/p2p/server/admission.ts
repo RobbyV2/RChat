@@ -8,6 +8,7 @@ import {
   type OnbPart,
 } from '../../automation'
 import { onboardingOf } from '../automation_docs'
+import { serverWire } from '../db'
 import type { Message } from '../frames'
 import { liveCerts, peerId } from '../keys'
 import type { Session } from '../session'
@@ -17,6 +18,7 @@ import type { Summary } from '../acl/summary'
 import { malformed, unentitled, volume } from '../strike'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
+import { assignRole, revokeRole } from './roles'
 import { ServerError } from './types'
 
 // Admission to a P2P server whose onboarding names a Member role: a member without it waits.
@@ -34,7 +36,7 @@ export interface OnbAnswer {
   at: number
 }
 
-export type MemberState = 'in' | 'pending'
+export type MemberState = 'in' | 'pending' | 'held'
 
 export interface MyAdmission {
   state: MemberState
@@ -45,6 +47,9 @@ export interface MyAdmission {
 
 const QUEUE_MS = 7 * 86_400_000
 const QUEUE_META = 'onb_answers'
+// Answers this device took but could not let in on (a moderator has to), by room and identity.
+const WAITING_META = 'onb_waiting'
+const WAITING_MAX = 500
 const PER_SESSION = 20
 const ID_MAX = 16
 const PENDING = 1
@@ -150,7 +155,10 @@ export async function myAdmission(cx: ServerCtx, room: string): Promise<MyAdmiss
   const config = await configOf(cx, room)
   const mine = await myAnswer(cx, room)
   const base = { rulesVersion: mine?.v ?? null, answers: mine?.answers ?? {} }
-  if (!waits(s, memberRole(config, s), cx.me)) return { state: 'in', missing: [], ...base }
+  const role = memberRole(config, s)
+  if (!role || !waits(s, role, cx.me)) return { state: 'in', missing: [], ...base }
+  if (await heldIn(cx, room, role, cx.me))
+    return { state: 'held', missing: [{ kind: 'held' }], ...base }
   return {
     state: 'pending',
     missing: missingFor(config, s, cx.me, mine, cx.clock.now()) ?? [],
@@ -200,6 +208,101 @@ export async function retryAnswers(cx: ServerCtx, s: Session) {
       cx.changed(a.room)
   }
   await writeQueue(cx, q)
+}
+
+// Whether a moderator took the Member role from `ik`: the latest admitted assign or revoke of the
+// role to them is a revoke by someone else. Every device reads it from the same events, and
+// nobody but a moderator's Let in gives the role to them again.
+export async function heldIn(cx: ServerCtx, room: string, role: string, ik: string) {
+  const of = (type: 'assign' | 'revoke') =>
+    cx.db.getAllFromIndex(
+      'events',
+      'room_type_sort',
+      IDBKeyRange.bound([room, type, ''], [room, type, '￿'])
+    )
+  const recs = (await Promise.all([of('assign'), of('revoke')])).flat()
+  let latest: { aseq: number; revoke: boolean; by: string } | null = null
+  for (const r of recs) {
+    if (r.aseq === undefined) continue
+    const c = serverWire(r).c as Record<string, unknown> | undefined
+    if (c?.to !== ik || c.role !== role) continue
+    if (!latest || r.aseq > latest.aseq)
+      latest = { aseq: r.aseq, revoke: r.type === 'revoke', by: r.sender }
+  }
+  return latest !== null && latest.revoke && latest.by !== ik
+}
+
+interface Waiting {
+  ik: string
+  v: number | null
+  answers: OnbAnswers
+  at: number
+}
+
+type WaitingStore = Record<string, Waiting[]>
+
+const readWaiting = async (cx: ServerCtx): Promise<WaitingStore> => {
+  const raw = await cx.db.get('meta', WAITING_META).catch(() => null)
+  return isRecord(raw) ? (raw as WaitingStore) : {}
+}
+
+const keepWaiting = async (cx: ServerCtx, room: string, w: Waiting) => {
+  const all = await readWaiting(cx)
+  const list = [...(all[room] ?? []).filter(x => x.ik !== w.ik), w].slice(-WAITING_MAX)
+  await cx.db.put('meta', { ...all, [room]: list }, WAITING_META).catch(() => {})
+}
+
+export interface WaitingRow {
+  ik: string
+  state: 'pending' | 'held'
+  joinedAt: number | null
+  // What is left by the last answer this device got from them.
+  missing: string[]
+  answers: OnbAnswers
+}
+
+// The members of `room` who wait to be let in, the ones who joined first first, with the answers
+// this device got from them.
+export async function waitingList(cx: ServerCtx, room: string): Promise<WaitingRow[]> {
+  const s = cx.sumOf(room)
+  const config = await configOf(cx, room)
+  const role = memberRole(config, s)
+  if (!role) return []
+  const kept = new Map(((await readWaiting(cx))[room] ?? []).map(w => [w.ik, w]))
+  const now = cx.clock.now()
+  const rows: WaitingRow[] = []
+  for (const ik of Object.keys(s.members)) {
+    if (!waits(s, role, ik)) continue
+    const w = kept.get(ik) ?? null
+    const held = await heldIn(cx, room, role, ik)
+    rows.push({
+      ik,
+      state: held ? 'held' : 'pending',
+      joinedAt: memberOf(s, ik)?.joinTs ?? null,
+      missing: held ? ['held'] : (missingFor(config, s, ik, w, now) ?? []).map(m => String(m.kind)),
+      answers: w?.answers ?? {},
+    })
+  }
+  return rows.sort((a, b) => (a.joinedAt ?? 0) - (b.joinedAt ?? 0) || (a.ik < b.ik ? -1 : 1))
+}
+
+// A moderator's Let in: this device gives `ik` the Member role, past whatever is left.
+export async function letIn(cx: ServerCtx, room: string, ik: string) {
+  const s = cx.sumOf(room)
+  const role = memberRole(await configOf(cx, room), s)
+  if (!role) throw new ServerError("This server doesn't let people in by a role")
+  if (!waits(s, role, ik)) return
+  await assignRole(cx, room, ik, role)
+}
+
+// A moderator's Send to the waiting room: this device takes the Member role from `ik`. Until a
+// moderator lets them in again, no device gives it back for their answers.
+export async function holdMember(cx: ServerCtx, room: string, ik: string, reason?: string) {
+  const s = cx.sumOf(room)
+  const role = memberRole(await configOf(cx, room), s)
+  if (!role) throw new ServerError("This server doesn't let people in by a role")
+  if (!memberOf(s, ik)?.roles.includes(role)) return
+  await revokeRole(cx, room, ik, role, reason)
 }
 
 const sessionCounts = new WeakMap<Session, number>()
@@ -252,11 +355,15 @@ export async function onAnswer(cx: ServerCtx, m: Message, s: Session) {
   if ('problems' in read) return reply(false)
   const left = missingFor(config, st, r.ik, { v: v ?? null, answers: read.ok }, cx.clock.now())
   if (left === null) return reply(false)
-  if (left.length)
+  if (await heldIn(cx, room, role, r.ik)) return reply(false, ['held'])
+  if (left.length) {
+    await keepWaiting(cx, room, { ik: r.ik, v: v ?? null, answers: read.ok, at: cx.clock.now() })
+    cx.changed(room)
     return reply(
       false,
       left.map(x => String(x.kind))
     )
+  }
   try {
     await cx.emit(room, 'assign', () => ({ to: r.ik, role }))
   } catch {

@@ -453,6 +453,12 @@ export function sentence(entry: AuditEntry): Part[] {
     }
     case 'member.untimeout':
       return [...actor, t(' removed the timeout of '), ...user]
+    case 'member.admit':
+      return [...actor, t(' let in '), ...user]
+    case 'member.admit_override':
+      return [...actor, t(' let in '), ...user, t(' past what was left for them')]
+    case 'member.hold':
+      return [...actor, t(' sent '), ...user, t(' to the waiting room')]
     case 'member.join':
       return [...actor, t(joinedWith(str(entry.details.kind), label, entry.target?.id ?? null))]
     case 'member.voice_disconnect':

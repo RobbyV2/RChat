@@ -107,15 +107,15 @@ pub struct MyOnboarding {
 
 /// What a server keeps of a member's onboarding.
 #[derive(Clone, Debug, Default)]
-struct Kept {
-    rules_version: Option<u32>,
-    answers: Answers,
-    granted: Vec<i64>,
-    application: Application,
-    approved: bool,
-    approval_required: bool,
-    hold: Option<Hold>,
-    grandfathered: bool,
+pub(super) struct Kept {
+    pub(super) rules_version: Option<u32>,
+    pub(super) answers: Answers,
+    pub(super) granted: Vec<i64>,
+    pub(super) application: Application,
+    pub(super) approved: bool,
+    pub(super) approval_required: bool,
+    pub(super) hold: Option<Hold>,
+    pub(super) grandfathered: bool,
 }
 
 fn hold_kind(word: &str) -> HoldKind {
@@ -138,7 +138,7 @@ struct Written {
     application: Application,
 }
 
-async fn kept(
+pub(super) async fn kept(
     db: &Db,
     conn: &mut AnyConnection,
     server: &str,
@@ -195,7 +195,7 @@ async fn kept(
 }
 
 /// The server's onboarding while it is on, with its owner.
-async fn config_of(
+pub(super) async fn config_of(
     conn: &mut AnyConnection,
     server: &str,
 ) -> sqlx::Result<Option<(Onboarding, Option<String>)>> {
@@ -215,7 +215,11 @@ async fn config_of(
     )
 }
 
-async fn stored_gate(conn: &mut AnyConnection, server: &str, username: &str) -> sqlx::Result<Gate> {
+pub(super) async fn stored_gate(
+    conn: &mut AnyConnection,
+    server: &str,
+    username: &str,
+) -> sqlx::Result<Gate> {
     let stored: Option<i64> =
         sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
             .bind(server)
@@ -231,7 +235,7 @@ async fn stored_gate(conn: &mut AnyConnection, server: &str, username: &str) -> 
 }
 
 /// What the instance knows about `username` in `server` for `missing`.
-async fn facts(
+pub(super) async fn facts(
     conn: &mut AnyConnection,
     server: &str,
     username: &str,
@@ -412,7 +416,7 @@ async fn write_kept(
     Ok(())
 }
 
-async fn set_gate(
+pub(super) async fn set_gate(
     conn: &mut AnyConnection,
     server: &str,
     username: &str,
@@ -638,6 +642,9 @@ async fn announce(
             missing: moved.state.missing.clone(),
         },
     );
+    if moved.from != moved.to {
+        super::waiting::announce_count(state, server).await;
+    }
     Ok(())
 }
 
@@ -910,6 +917,7 @@ async fn admit_if_due(state: &AppState, server: &str, username: &str) -> Result<
             missing: moved.state.missing,
         },
     );
+    super::waiting::announce_count(state, server).await;
     Ok(true)
 }
 

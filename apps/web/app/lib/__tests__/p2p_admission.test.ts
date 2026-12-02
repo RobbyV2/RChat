@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { ready } from '../automation'
 import {
   hostedJoinSteps,
+  hostedWaiting,
   p2pJoinSteps,
   p2pOnboarding,
+  p2pWaiting,
   type OnboardingConfig,
 } from '../automation_source'
-import type { MyOnboarding, ServerOnboarding } from '../api/gen'
+import type { MyOnboarding, ServerOnboarding, WaitingMember } from '../api/gen'
 import { memberRole, missingFor, waits } from '../p2p/server/admission'
 import type { Summary } from '../p2p/acl/summary'
 import { runGate } from '../p2p/member_gate'
@@ -148,5 +150,90 @@ describe('a hosted member', () => {
     expect(calls).toEqual(['agree 1', 'answer', 'check'])
     const outside = { ...api, serverOnboarding: async () => ({}) as ServerOnboarding }
     expect((await hostedJoinSteps(outside, 'club').mine()).state).toBe('in')
+  })
+})
+
+describe('the waiting list of a P2P server', () => {
+  afterEach(() => stopAll())
+
+  test('a moderator lets in a member who waits for approval, holds them, and only a Let in brings them back', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Guild')
+    const lobby = general(a, room)
+    const gate = await runGate(
+      a.servers,
+      room,
+      { role: null, name: 'Member', waitingRooms: [lobby], talk: false },
+      10
+    )
+    const c = { ...config(gate.role, lobby), requirements: { approval: true } }
+    expect('ok' in (await p2pOnboarding(a.servers, room).save(c))).toBe(true)
+    await joinWithCode(clock, a, room, b)
+    const steps = p2pJoinSteps(b.servers, room)
+    const list = p2pWaiting(a.servers, room)
+    await pump(clock, async () => (await steps.mine()).state === 'pending', 'Bob waits')
+    await steps.agree(1)
+    void steps.answer({ why: ['music'] })
+    await pump(
+      clock,
+      async () => (await list.list()).some(w => w.answers.why?.[0] === 'music'),
+      "Alice has Bob's answers"
+    )
+    expect(await list.list()).toMatchObject([
+      { id: b.node.ik, state: 'pending', missing: ['approval'] },
+    ])
+    await list.letIn(b.node.ik, false)
+    const has = () => a.servers.sumOf(room).members[b.node.ik]?.roles.includes(gate.role) === true
+    await pump(clock, has, 'Bob has the role')
+    expect(await list.list()).toEqual([])
+
+    await list.hold(b.node.ik, 'Spam')
+    await pump(clock, () => !has(), 'Bob lost the role')
+    expect(await list.list()).toMatchObject([{ id: b.node.ik, state: 'held', missing: ['held'] }])
+    await pump(clock, async () => (await steps.mine()).state === 'held', 'Bob sees the hold')
+    await steps.check()
+    for (let i = 0; i < 5; i++) await pump(clock, () => true, 'time passes')
+    expect(has()).toBe(false)
+    await list.letIn(b.node.ik, false)
+    await pump(clock, has, 'a Let in brings Bob back')
+  }, 120_000)
+})
+
+describe('the waiting list of a hosted server', () => {
+  test('pages through the API and lets in and holds by username', async () => {
+    const row = (username: string, state: string): WaitingMember =>
+      ({
+        user: { username },
+        state,
+        joined_at: 5,
+        account_created_at: 1,
+        has_phrase: false,
+        has_sso: false,
+        missing: [{ kind: state === 'held' ? 'held' : 'approval' }],
+        answers: {},
+        application: {},
+        hold_reason: null,
+      }) as unknown as WaitingMember
+    const calls: string[] = []
+    const api = {
+      waitingMembers: async (_: string, cursor?: string) =>
+        cursor
+          ? { items: [row('gail', 'held')], next: null }
+          : { items: [row('frank', 'pending')], next: 'c1' },
+      letIn: async (_: string, who: string, anyway: boolean) => calls.push(`in ${who} ${anyway}`),
+      sendToWaitingRoom: async (_: string, who: string, why?: string) =>
+        calls.push(`hold ${who} ${why}`),
+    }
+    const list = hostedWaiting(api, 'club')
+    expect(await list.list()).toEqual([
+      { id: 'frank', state: 'pending', joinedAt: 5000, missing: ['approval'], answers: {} },
+      { id: 'gail', state: 'held', joinedAt: 5000, missing: ['held'], answers: {} },
+    ])
+    await list.letIn('frank', true)
+    await list.hold('gail', 'Spam')
+    expect(calls).toEqual(['in frank true', 'hold gail Spam'])
   })
 })

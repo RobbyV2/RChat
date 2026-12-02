@@ -4185,6 +4185,20 @@ pub(crate) async fn report_servers(db: &Db, user: &User) -> sqlx::Result<Vec<Str
     rows.iter().map(|r| r.try_get(0)).collect()
 }
 
+/// `pending_count` fan-out: whether `username` acts with Kick in `server` now, as the waiting
+/// list decides it. Being a site admin gives nothing here: the event would show who they are.
+/// Never answers a client.
+pub(crate) async fn ws_sees_waiting(
+    _: &crate::ws::Layer,
+    db: &Db,
+    server: &str,
+    username: &str,
+) -> sqlx::Result<bool> {
+    let settings = crate::api::Settings::cached(db).await;
+    Ok(rules::joined(db, server, username, &settings).await?.acts()
+        && member_perms(db, server, username).await? & Perm::Kick as i64 != 0)
+}
+
 /// `reports_changed` fan-out: whether `username` handles the reports of `server`, which takes
 /// their own Manage reports permission as a member, and may see a report from `channel` (its
 /// id and whether it was private), as the report list decides it: a channel they can view, or

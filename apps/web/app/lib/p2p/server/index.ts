@@ -2049,6 +2049,21 @@ export class Servers {
     return admission.myAdmission(ctx(this), room)
   }
 
+  // The members of `room` who wait to be let in, with the answers this device got from them.
+  waitingList(room: string) {
+    return admission.waitingList(ctx(this), room)
+  }
+
+  // Lets `ik` in: this device gives them the server's Member role.
+  letIn(room: string, ik: string) {
+    return admission.letIn(ctx(this), room, ik)
+  }
+
+  // Sends `ik` to the waiting room: this device takes the Member role from them.
+  holdMember(room: string, ik: string, reason?: string) {
+    return admission.holdMember(ctx(this), room, ik, reason)
+  }
+
   // Agrees to the rules at `v` and answers the questions in `room` (null keeps what was given);
   // whether a member who lets people in took it now.
   answerOnboarding(room: string, v: number | null, answers: Record<string, string[]> | null) {

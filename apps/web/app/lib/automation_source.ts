@@ -1,7 +1,13 @@
 // Where a server's onboarding is kept: on the instance for a hosted server, in signed `onb` docs
 // for a P2P one. Screens read and save it through `OnboardingSource` and never ask which.
 import { refusalOf } from './api_errors'
-import { decode, type MyOnboarding, type OnboardingConfig, type ServerOnboarding } from './api/gen'
+import {
+  decode,
+  type MyOnboarding,
+  type OnboardingConfig,
+  type ServerOnboarding,
+  type WaitingMember as ApiWaiting,
+} from './api/gen'
 import {
   assembleOnboarding,
   ONB_PARTS,
@@ -200,7 +206,7 @@ export const hostedJoinSteps = (api: HostedJoinApi, server: string): JoinSteps =
 // What the P2P adapter needs of a device's P2P servers.
 export interface P2pJoinHost {
   myAdmission(room: string): Promise<{
-    state: 'in' | 'pending'
+    state: 'in' | 'pending' | 'held'
     missing: Record<string, unknown>[]
     rulesVersion: number | null
     answers: Record<string, string[]>
@@ -231,3 +237,77 @@ export const p2pJoinSteps = (host: P2pJoinHost, room: string): JoinSteps => {
     },
   }
 }
+
+// The members of a server who wait to be let in, as its moderators see and act on them.
+export interface WaitingMember {
+  // The username on a hosted server, the identity key on a P2P one.
+  id: string
+  state: 'pending' | 'held'
+  joinedAt: number | null
+  missing: string[]
+  answers: Record<string, string[]>
+}
+
+export interface WaitingList {
+  list(): Promise<WaitingMember[]>
+  letIn(id: string, anyway: boolean): Promise<void>
+  hold(id: string, reason?: string): Promise<void>
+}
+
+export interface HostedWaitingApi {
+  waitingMembers(
+    name: string,
+    cursor?: string
+  ): Promise<{ items: ApiWaiting[]; next: string | null }>
+  letIn(name: string, username: string, anyway: boolean): Promise<unknown>
+  sendToWaitingRoom(name: string, username: string, reason?: string): Promise<unknown>
+}
+
+const kindsOf = (missing: Record<string, unknown>[]) => missing.map(m => String(m.kind))
+
+export const hostedWaiting = (api: HostedWaitingApi, server: string): WaitingList => ({
+  list: async () => {
+    const out: WaitingMember[] = []
+    let cursor: string | undefined
+    do {
+      const page = await api.waitingMembers(server, cursor)
+      for (const w of page.items)
+        out.push({
+          id: w.user.username,
+          state: w.state === 'held' ? 'held' : 'pending',
+          joinedAt: w.joined_at * 1000,
+          missing: kindsOf(w.missing),
+          answers: w.answers,
+        })
+      cursor = page.next ?? undefined
+    } while (cursor)
+    return out
+  },
+  letIn: async (id, anyway) => {
+    await api.letIn(server, id, anyway)
+  },
+  hold: async (id, reason) => {
+    await api.sendToWaitingRoom(server, id, reason)
+  },
+})
+
+export interface P2pWaitingHost {
+  waitingList(room: string): Promise<
+    {
+      ik: string
+      state: 'pending' | 'held'
+      joinedAt: number | null
+      missing: string[]
+      answers: Record<string, string[]>
+    }[]
+  >
+  letIn(room: string, ik: string): Promise<void>
+  holdMember(room: string, ik: string, reason?: string): Promise<void>
+}
+
+// On a P2P server a moderator's Let in always lets in: the role is all a device can give.
+export const p2pWaiting = (host: P2pWaitingHost, room: string): WaitingList => ({
+  list: async () => (await host.waitingList(room)).map(({ ik, ...row }) => ({ id: ik, ...row })),
+  letIn: id => host.letIn(room, id),
+  hold: (id, reason) => host.holdMember(room, id, reason),
+})

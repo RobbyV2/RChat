@@ -146,6 +146,10 @@ export type AdminServerReq = ServerOptions & {
   password?: string | null
 }
 
+export interface AdmitReq {
+  anyway?: boolean
+}
+
 export interface AgreeReq {
   version: number
 }
@@ -1243,6 +1247,10 @@ export interface Head {
 
 export interface Health {
   ok: boolean
+}
+
+export interface HoldReq {
+  reason?: string | null
 }
 
 export interface HookFollow {
@@ -3777,6 +3785,19 @@ export interface VoteReq {
   value?: number | null
 }
 
+export interface WaitingMember {
+  account_created_at: number
+  answers: Record<string, string[]>
+  application: Record<string, string>
+  has_phrase: boolean
+  has_sso: boolean
+  hold_reason: string | null
+  joined_at: number
+  missing: Record<string, unknown>[]
+  state: GateState
+  user: UserRef
+}
+
 export interface WakeRoute {
   site: string
   target: string
@@ -4148,6 +4169,10 @@ export type WsEvent = {
   type: 'member_profile'
   username: string
 } | {
+  count: number
+  server: string
+  type: 'pending_count'
+} | {
   server: string | null
   type: 'reports_changed'
 } | {
@@ -4382,6 +4407,7 @@ export interface Decoded {
   AdminOverview: AdminOverview
   AdminPublication: AdminPublication
   AdminServerReq: AdminServerReq
+  AdmitReq: AdmitReq
   AgreeReq: AgreeReq
   AllowedMentions: AllowedMentions
   Annotation: Annotation
@@ -4540,6 +4566,7 @@ export interface Decoded {
   Handshake: Handshake
   Head: Head
   Health: Health
+  HoldReq: HoldReq
   HookFollow: HookFollow
   HookKind: HookKind
   Ice: Ice
@@ -4886,6 +4913,7 @@ export interface Decoded {
   UsernameReq: UsernameReq
   View: View
   VoteReq: VoteReq
+  WaitingMember: WaitingMember
   WakeRoute: WakeRoute
   Webhook: Webhook
   WebhookEdit: WebhookEdit
@@ -4919,6 +4947,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AdminOverview: ref((): Schema<AdminOverview> => obj({ relay: ref(() => decode.RelayStatus), server_count: int(), temporary_count: int(), user_count: int() }) as Schema<AdminOverview>),
   AdminPublication: ref((): Schema<AdminPublication> => obj({ chat: bool, created_at: int(), id: str(), name: str(), read: bool, updated_at: int(), voice: bool }) as Schema<AdminPublication>),
   AdminServerReq: ref((): Schema<AdminServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), owner: str(), password: opt(nullable(str())) })) as Schema<AdminServerReq>),
+  AdmitReq: ref((): Schema<AdmitReq> => obj({ anyway: opt(bool) }) as Schema<AdmitReq>),
   AgreeReq: ref((): Schema<AgreeReq> => obj({ version: int() }) as Schema<AgreeReq>),
   AllowedMentions: ref((): Schema<AllowedMentions> => obj({ parse: opt(arr(ref(() => decode.MentionKind))), replied_user: opt(bool), roles: opt(arr(int())), users: opt(arr(str())) }) as Schema<AllowedMentions>),
   Annotation: ref((): Schema<Annotation> => obj({ author: str(), created_at: int(), device: str(), env: str(), epoch: int(), frank: str(), group: str(), id: int(), kind: str(), sender_leaf: int() }) as Schema<Annotation>),
@@ -5095,6 +5124,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Handshake: ref((): Schema<Handshake> => obj({ created_at: int(), data: str(), epoch: int(), id: int(), kind: str(), proposal_ref: orNull(str()), sender: str() }) as Schema<Handshake>),
   Head: ref((): Schema<Head> => obj({ d: str(), n: int() }) as Schema<Head>),
   Health: ref((): Schema<Health> => obj({ ok: bool }) as Schema<Health>),
+  HoldReq: ref((): Schema<HoldReq> => obj({ reason: opt(nullable(str())) }) as Schema<HoldReq>),
   HookFollow: ref((): Schema<HookFollow> => obj({ channel: str(), server: str(), state: ref(() => decode.FollowStateView) }) as Schema<HookFollow>),
   HookKind: ref((): Schema<HookKind> => choice('incoming', 'follow') as Schema<HookKind>),
   Ice: ref((): Schema<Ice> => obj({ relay: bool, stun: arr(str()), turn: bool }) as Schema<Ice>),
@@ -5445,6 +5475,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
   View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), participate: bool, room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
+  WaitingMember: ref((): Schema<WaitingMember> => obj({ account_created_at: int(), answers: record(arr(str())), application: record(str()), has_phrase: bool, has_sso: bool, hold_reason: orNull(str()), joined_at: int(), missing: arr(jsonObject), state: ref(() => decode.GateState), user: ref(() => decode.UserRef) }) as Schema<WaitingMember>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),
   Webhook: ref((): Schema<Webhook> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),
   WebhookEdit: ref((): Schema<WebhookEdit> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))) }) as Schema<WebhookEdit>),
@@ -5511,6 +5542,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     voice_audio: obj({ channel_id: int(), deafened: bool, muted: bool, server: str(), type: choice('voice_audio'), username: str() }),
     member_timeout: obj({ reason: orNull(str()), remaining: int(), server: str(), type: choice('member_timeout'), until: orNull(int()), username: str() }),
     member_profile: obj({ bio: bool, profile: orNull(ref(() => decode.MemberLook)), server: str(), type: choice('member_profile'), username: str() }),
+    pending_count: obj({ count: int(), server: str(), type: choice('pending_count') }),
     reports_changed: obj({ server: orNull(str()), type: choice('reports_changed') }),
     call_state: obj({ answered_at: orNull(int()), call_id: orNull(str()), dm_id: int(), dm_users: arr(str()), from: str(), kind: ref(() => decode.CallKind), peers: opt(arr(ref(() => decode.CallPeer))), relays: opt(arr(ref(() => decode.CallRelays))), state: ref(() => decode.CallPhase), type: choice('call_state'), video: opt(bool) }),
     p2p_availability: obj({ hoster: str(), ids: arr(str()), online: bool, peer_id: orNull(str()), type: choice('p2p_availability') }),
@@ -5612,6 +5644,7 @@ export const ops = {
   admin_temp_password: op<{ username: string }, never, never, IssuedPassword, false>({ method: 'POST', path: '/admin/users/{username}/temp_password', ok: ref(() => decode.IssuedPassword), paged: false }),
   admin_unmute_reporter: op<{ username: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/report_mutes/{username}', ok: ref(() => decode.OkResp), paged: false }),
   admin_user_servers: op<{ username: string }, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/users/{username}/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
+  admit: op<{ name: string; username: string }, never, AdmitReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/admit', ok: ref(() => decode.MemberGate), paged: false }),
   agree_rules: op<{ name: string }, never, AgreeReq, MyOnboarding, false>({ method: 'POST', path: '/servers/{name}/onboarding/rules', ok: ref(() => decode.MyOnboarding), paged: false }),
   assertion: op<never, never, AssertionRequest, Assertion, false>({ method: 'POST', path: '/identity/assertion', ok: ref(() => decode.Assertion), paged: false }),
   assign_role: op<{ name: string; id: number }, never, UsernameReq, OkResp, false>({ method: 'POST', path: '/servers/{name}/roles/{id}/assign', ok: ref(() => decode.OkResp), paged: false }),
@@ -5747,6 +5780,7 @@ export const ops = {
   guest_chat_status: op<{ id: number }, never, never, number | null, false>({ method: 'GET', path: '/channels/{id}/guest-messages', ok: nullable(int()), paged: false }),
   handler: op<never, never, never, never, false>({ method: 'GET', path: '/ws', ok: null, paged: false }),
   health: op<never, never, never, Health, false>({ method: 'GET', path: '/health', ok: ref(() => decode.Health), paged: false }),
+  hold: op<{ name: string; username: string }, never, HoldReq | null, MemberGate, false>({ method: 'POST', path: '/servers/{name}/waiting/{username}/hold', ok: ref(() => decode.MemberGate), paged: false }),
   ice: op<never, never, never, IceServers, false>({ method: 'GET', path: '/p2p/ice', ok: ref(() => decode.IceServers), paged: false }),
   instance: op<never, never, never, InstanceInfo, false>({ method: 'GET', path: '/instance', ok: ref(() => decode.InstanceInfo), paged: false }),
   invite_metadata: op<{ name: string }, never, never, Invite, false>({ method: 'GET', path: '/invites/{name}/metadata', ok: ref(() => decode.Invite), paged: false }),
@@ -5790,6 +5824,7 @@ export const ops = {
   list_shares: op<never, never, never, ConfigShare[], false>({ method: 'GET', path: '/config_shares', ok: arr(ref(() => decode.ConfigShare)), paged: false }),
   list_versions: op<{ ik: string }, never, never, BackupVersion[], false>({ method: 'GET', path: '/me/p2p_backup/{ik}/versions', ok: arr(ref(() => decode.BackupVersion)), paged: false }),
   list_voters: op<{ id: number }, { option?: number | null; cursor?: string | null; limit?: number | null }, never, PollVoter[], true>({ method: 'GET', path: '/polls/{id}/voters', ok: arr(ref(() => decode.PollVoter)), paged: true }),
+  list_waiting: op<{ name: string }, { cursor?: string | null; limit?: number | null }, never, WaitingMember[], true>({ method: 'GET', path: '/servers/{name}/waiting', ok: arr(ref(() => decode.WaitingMember)), paged: true }),
   list_webhooks: op<{ name: string }, never, never, Webhook[], false>({ method: 'GET', path: '/servers/{name}/webhooks', ok: arr(ref(() => decode.Webhook)), paged: false }),
   locations: op<{ id: string }, never, LocateBatchReq, MessageLocation[], false>({ method: 'POST', path: '/widgets/{id}/locations', ok: arr(ref(() => decode.MessageLocation)), paged: false }),
   login: op<never, never, LoginReq, AuthResp, false>({ method: 'POST', path: '/auth/login', ok: ref(() => decode.AuthResp), paged: false }),

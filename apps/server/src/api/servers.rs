@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::api::access::joining::Joined;
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -755,7 +756,8 @@ async fn suggested_members(db: &Db, server: &str, q: &str) -> Result<Vec<MemberR
         None => String::new(),
     };
     let sql = format!(
-        "SELECT m.username, m.is_admin, m.perms FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE {col} >= $2{end} ORDER BY {col}, m.username LIMIT $3"
+        "SELECT m.username, m.is_admin, m.perms FROM users u JOIN members m ON m.username = u.username AND m.server = $1 WHERE {col} >= $2{end} AND {} ORDER BY {col}, m.username LIMIT $3",
+        Joined::listed_sql(&crate::api::Settings::cached(db).await)
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(server)
@@ -850,7 +852,9 @@ async fn filtered_members(
         true => "username",
         false => "(username COLLATE \"C\")",
     };
-    let mut sql = String::from("SELECT username, is_admin, perms FROM members WHERE server = $1");
+    let listed = Joined::listed_sql(&crate::api::Settings::cached(db).await);
+    let mut sql =
+        format!("SELECT username, is_admin, perms FROM members m WHERE server = $1 AND {listed}");
     let mut binds: Vec<String> = Vec::new();
     if admins {
         sql.push_str(" AND is_admin <> 0");
@@ -931,6 +935,7 @@ async fn grouped_members(
         None => None,
     };
     let groups = hoist_groups(db, server).await?;
+    let listed = Joined::listed_sql(&crate::api::Settings::cached(db).await);
     let above = match group {
         Some(id) => match groups.iter().position(|g| *g == id) {
             Some(at) => &groups[..at],
@@ -940,15 +945,15 @@ async fn grouped_members(
     };
     let (mut sql, mut next, by) = match group {
         Some(_) => (
-            String::from(
-                "SELECT m.username, m.is_admin, m.perms FROM user_roles ur JOIN members m ON m.server = ur.server AND m.username = ur.username WHERE ur.role_id = $1 AND ur.server = $2",
+            format!(
+                "SELECT m.username, m.is_admin, m.perms FROM user_roles ur JOIN members m ON m.server = ur.server AND m.username = ur.username WHERE ur.role_id = $1 AND ur.server = $2 AND {listed}",
             ),
             3,
             "ur.username",
         ),
         None => (
-            String::from(
-                "SELECT m.username, m.is_admin, m.perms FROM members m WHERE m.server = $1",
+            format!(
+                "SELECT m.username, m.is_admin, m.perms FROM members m WHERE m.server = $1 AND {listed}",
             ),
             2,
             "m.username",
@@ -1505,6 +1510,27 @@ async fn members_by_names(
     member_rows(&query.fetch_all(db).await?)
 }
 
+/// `members_by_names` without the members the list leaves out (those who wait to be let in).
+async fn listed_by_names(
+    db: &Db,
+    server: &str,
+    names: &[String],
+) -> Result<Vec<MemberRow>, ApiError> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "SELECT username, is_admin, perms FROM members m WHERE server = $1 AND username IN ({}) AND {} ORDER BY username",
+        placeholders(2, names.len()),
+        Joined::listed_sql(&crate::api::Settings::cached(db).await)
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
+    for name in names {
+        query = query.bind(name);
+    }
+    member_rows(&query.fetch_all(db).await?)
+}
+
 async fn online_members(
     db: &Db,
     server: &str,
@@ -1522,7 +1548,7 @@ async fn online_members(
             return Ok((out, skipped));
         };
         from = Some(last.clone());
-        for row in members_by_names(db, server, &chunk).await? {
+        for row in listed_by_names(db, server, &chunk).await? {
             if skip > 0 {
                 skip -= 1;
                 skipped += 1;
@@ -1548,19 +1574,22 @@ async fn offline_members(
 ) -> Result<Vec<MemberRow>, ApiError> {
     let mut out = Vec::new();
     let mut chunk = (want + skip).clamp(64, OFFLINE_CHUNK_MAX) as i64;
+    let listed = Joined::listed_sql(&crate::api::Settings::cached(db).await);
+    let after_sql = format!(
+        "SELECT username, is_admin, perms FROM members m WHERE server = $1 AND username > $2 AND {listed} ORDER BY username LIMIT $3"
+    );
+    let first_sql = format!(
+        "SELECT username, is_admin, perms FROM members m WHERE server = $1 AND {listed} ORDER BY username LIMIT $2"
+    );
     loop {
         let rows = match &after {
-            Some(a) => sqlx::query(
-                "SELECT username, is_admin, perms FROM members WHERE server = $1 AND username > $2 ORDER BY username LIMIT $3",
-            )
-            .bind(server)
-            .bind(a)
-            .bind(chunk),
-            None => sqlx::query(
-                "SELECT username, is_admin, perms FROM members WHERE server = $1 ORDER BY username LIMIT $2",
-            )
-            .bind(server)
-            .bind(chunk),
+            Some(a) => sqlx::query(sqlx::AssertSqlSafe(after_sql.clone()))
+                .bind(server)
+                .bind(a)
+                .bind(chunk),
+            None => sqlx::query(sqlx::AssertSqlSafe(first_sql.clone()))
+                .bind(server)
+                .bind(chunk),
         }
         .fetch_all(db)
         .await?;
@@ -3554,6 +3583,7 @@ pub(crate) async fn join_server(
         }
         (Some(_), Some(gate)) => {
             crate::api::onboarding::members::announce_gate(&state, &key, &user.username, gate);
+            crate::api::onboarding::waiting::announce_count(&state, &key).await;
         }
         (Some(_), None) | (None, _) => {}
     }
