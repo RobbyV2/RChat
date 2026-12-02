@@ -31,6 +31,8 @@ interface Plan {
   sameOrigin?: boolean
   noStore?: boolean
   timeoutMs?: number
+  signal?: AbortSignal
+  hideReferrer?: boolean
 }
 
 // A request that belongs to no account: it goes to another instance, to this site before anyone
@@ -49,7 +51,18 @@ export class PublicRequest {
   }
 
   send(fetcher: Fetcher = (input, init) => fetch(input, init)): Promise<Response> {
-    const { url, method, redirect, json, body, sameOrigin, noStore, timeoutMs } = this.#plan
+    const {
+      url,
+      method,
+      redirect,
+      json,
+      body,
+      sameOrigin,
+      noStore,
+      timeoutMs,
+      signal,
+      hideReferrer,
+    } = this.#plan
     const headers: Record<string, string> = {}
     if (json) headers.Accept = 'application/json'
     if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -57,7 +70,9 @@ export class PublicRequest {
     if (body !== undefined) init.body = body
     if (sameOrigin) init.mode = 'same-origin'
     if (noStore) init.cache = 'no-store'
+    if (hideReferrer) init.referrerPolicy = 'no-referrer'
     if (timeoutMs) init.signal = time().deadline(timeoutMs)
+    if (signal) init.signal = init.signal ? AbortSignal.any([signal, init.signal]) : signal
     return fetcher(url, init)
   }
 }
@@ -100,3 +115,58 @@ export const appAsset = (asset: AppAsset) =>
     method: 'GET',
     redirect: 'error',
   })
+
+// A content-free nudge to the recipient's signed site. Cross-origin redirects cannot see the request.
+export function peerWakeEndpoint(origin: string, apiPath = '/api'): string | null {
+  if (
+    typeof apiPath !== 'string' ||
+    apiPath.length > 1024 ||
+    (apiPath && (!apiPath.startsWith('/') || apiPath.endsWith('/') || apiPath.includes('//')))
+  )
+    return null
+  try {
+    const base = new URL(origin)
+    if (base.origin !== origin || !['http:', 'https:'].includes(base.protocol)) return null
+    const path = apiPath + '/v1/push/peer_wake'
+    const url = new URL(path, base)
+    return url.origin === origin && url.pathname === path && !url.search && !url.hash
+      ? url.href
+      : null
+  } catch {
+    return null
+  }
+}
+export const publicPeerWake = (
+  origin: string,
+  request: {
+    target: string
+    site: string
+    sender: string
+    ts: number
+    nonce: string
+    proof: string
+  },
+  signal: AbortSignal,
+  apiPath?: string
+) => {
+  const url = peerWakeEndpoint(origin, apiPath)
+  if (!url) throw new TypeError('Invalid peer notification API address')
+  return new PublicRequest(made, {
+    url,
+    method: 'POST',
+    redirect: 'error',
+    // Explicit fields keep any caller-local room, message or account data out of the request.
+    body: JSON.stringify({
+      target: request.target,
+      site: request.site,
+      sender: request.sender,
+      ts: request.ts,
+      nonce: request.nonce,
+      proof: request.proof,
+    }),
+    noStore: true,
+    hideReferrer: true,
+    timeoutMs: 8000,
+    signal,
+  })
+}

@@ -5,6 +5,7 @@ members = [
   "apps/desktop/core",
   "apps/desktop/src-tauri",
   "apps/desktop/plugins/share",
+  "apps/desktop/plugins/push",
   "crates/app-docs",
   "crates/app-sheet",
   "crates/automation",

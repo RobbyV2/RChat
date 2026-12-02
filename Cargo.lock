@@ -5424,6 +5424,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tauri-plugin-rchat-push",
  "tauri-plugin-rchat-share",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
@@ -5731,6 +5732,7 @@ dependencies = [
  "futures-channel",
  "futures-core",
  "futures-util",
+ "h2",
  "http",
  "http-body",
  "http-body-util",
@@ -5871,6 +5873,7 @@ dependencies = [
  "hex",
  "hkdf 0.13.0",
  "hmac 0.13.0",
+ "httpdate",
  "hyper",
  "hyper-util",
  "jsonwebtoken",
@@ -7446,6 +7449,15 @@ dependencies = [
  "url",
  "windows 0.62.2",
  "zbus",
+]
+
+[[package]]
+name = "tauri-plugin-rchat-push"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

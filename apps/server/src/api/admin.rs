@@ -292,8 +292,14 @@ pub struct SettingsPatch {
     outgoing_webhooks: Option<bool>,
     /// Allow each person to enable background notifications on their devices.
     push: Option<bool>,
+    /// Permit remote notifications through this operator's configured Apple and Google mobile applications.
+    push_mobile: Option<bool>,
     /// Whether devices may opt into a message preview.
     push_allow_previews: Option<bool>,
+    /// Permit generic wake requests from an opted-in account's authenticated peer contacts.
+    push_peer_wakes: Option<bool>,
+    /// Maximum signed wake requests per peer per minute.
+    push_per_peer_minute: Option<i64>,
     /// Allowed public HTTPS browser relay origins, separated by commas. Empty allows any public relay.
     push_services: Option<String>,
     /// Optional mailto or HTTPS operator contact for a Web Push relay.
@@ -581,6 +587,9 @@ pub(crate) async fn patch_settings(
         outgoing_webhooks,
         push,
         push_allow_previews,
+        push_mobile,
+        push_peer_wakes,
+        push_per_peer_minute,
         push_services,
         push_vapid_subject,
         push_delivery_policies,
@@ -893,6 +902,12 @@ pub(crate) async fn patch_settings(
             "push_allow_previews",
             push_allow_previews.map(|n| n.to_string()),
         ),
+        ("push_peer_wakes", push_peer_wakes.map(|v| v.to_string())),
+        (
+            "push_per_peer_minute",
+            push_per_peer_minute.map(|v| v.to_string()),
+        ),
+        ("push_mobile", push_mobile.map(|n| n.to_string())),
         ("push_services", push_services),
         ("push_vapid_subject", push_vapid_subject),
         ("push_delivery_policies", push_delivery_policies),
@@ -1081,6 +1096,9 @@ pub struct ConfigView {
     /// Origins of public browser relay services used by this site's current devices.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub push_services_used: Vec<String>,
+    /// Public mobile application identifiers provisioned by the operator, whether or not mobile delivery is currently enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobile_push_applications: Option<crate::api::push::MobileApplications>,
     /// The database this process uses.
     database: crate::db::status::DatabaseStatus,
     /// Every control.
@@ -1135,10 +1153,11 @@ pub(crate) async fn get_config(
         .collect();
     let now = state.clock.unix();
     let (born, used) = state.limits.session_cutoffs(now);
-    let push_services_used=sqlx::query_scalar("SELECT DISTINCT s.service FROM push_subscriptions s JOIN tokens t ON t.token=s.session_key WHERE (s.expires_at IS NULL OR s.expires_at>$1) AND t.created_at>=$2 AND (t.created_at>=$3 OR t.last_used_at>=$3) ORDER BY s.service")
+    let push_services_used=sqlx::query_scalar("SELECT DISTINCT s.service FROM push_subscriptions s JOIN tokens t ON t.token=s.session_key WHERE s.transport='web' AND (s.expires_at IS NULL OR s.expires_at>$1) AND t.created_at>=$2 AND (t.created_at>=$3 OR t.last_used_at>=$3) ORDER BY s.service")
         .bind(now).bind(born).bind(used).fetch_all(&state.db).await?;
     Ok(Json(ConfigView {
         push_services_used,
+        mobile_push_applications: Some(state.push.mobile.applications(true)),
         controls,
         limits,
         database: crate::db::status::database_status(&state).await?,

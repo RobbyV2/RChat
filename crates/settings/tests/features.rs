@@ -97,6 +97,8 @@ const NOT_FEATURES: &[&str] = &[
     "profanity_filter",
     "profanity_strict_file_names",
     "push_allow_previews",
+    "push_mobile",
+    "push_peer_wakes",
 ];
 
 #[test]

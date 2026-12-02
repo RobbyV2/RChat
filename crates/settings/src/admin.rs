@@ -537,6 +537,22 @@ pub const ROWS: &[Row] = &[
     feature(&features::MESSAGE_SEARCH),
     feature(&features::PUSH),
     row(
+        &PUSH_PEER_WAKES.setting,
+        under("Messages and files", "push"),
+        "Peer wake notifications",
+        "Allow opted-in devices to receive a generic alert from an accepted peer.",
+        &["push"],
+        View::Switch { off: None },
+    ),
+    row(
+        &PUSH_PER_PEER_MINUTE.setting,
+        under("Messages and files", "push"),
+        "Wakes per peer per minute",
+        "Limit signed wake requests from an accepted peer across recipient accounts.",
+        &["push", "push_peer_wakes"],
+        View::Number { unit: "requests" },
+    ),
+    row(
         &PUSH_ALLOW_PREVIEWS.setting,
         under("Messages and files", "push"),
         "Message previews",
@@ -551,6 +567,14 @@ pub const ROWS: &[Row] = &[
         "Allowed HTTPS relay origins, separated by commas. Leave empty to allow any public browser relay.",
         &["push"],
         View::Text { placeholder: None },
+    ),
+    row(
+        &PUSH_MOBILE.setting,
+        under("Messages and files", "push"),
+        "Mobile push notifications",
+        "Send notifications to opted-in mobile apps through the Apple or Google service configured by the operator.",
+        &["push"],
+        View::Switch { off: None },
     ),
     row(
         &PUSH_VAPID_SUBJECT.setting,

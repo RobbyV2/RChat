@@ -713,10 +713,11 @@ export class Servers {
   }
 
   /** Current members who may receive a wake for this room. A channel check filters restricted messages. */
-  wakePeers(room: string, channel?: string): string[] {
+  wakePeers(room: string, channel?: string, advertised?: ReadonlySet<string>): string[] {
     const summary = this.sumOf(room)
     if (summary.upgraded || this.myMembership(room) !== 'join') return []
     return this.joinedOthers(room).filter(ik => {
+      if (advertised && !advertised.has(ik)) return false
       const contact = this.deps.node.contact(ik)
       return (
         !contact?.ignored &&

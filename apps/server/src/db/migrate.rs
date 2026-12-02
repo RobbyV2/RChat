@@ -30,6 +30,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("follow_copies", "media_spoiler {INT} NOT NULL DEFAULT 0"),
     ("channels", "announce {INT} NOT NULL DEFAULT 0"),
     ("channels", "auto_publish {INT} NOT NULL DEFAULT 0"),
+    (
+        "push_subscriptions",
+        "transport TEXT NOT NULL DEFAULT 'web'",
+    ),
     ("tokens", "session_id TEXT"),
     ("tokens", "client_label TEXT"),
     ("tokens", "sign_in_method TEXT"),
@@ -422,7 +426,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 95: announcement channels and their published messages.
 /// 96: channel subscriptions, delivered copies and pending delivery jobs.
 /// 97: the files that delivered copies carry (`follow_copies.media_id`).
-pub const SCHEMA_VERSION: i64 = 97;
+/// 98: accepted signed peer wake routes, replay protection and per-identity delivery limits.
+/// 99: attach a mobile notification token to the issuing account session.
+pub const SCHEMA_VERSION: i64 = 99;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

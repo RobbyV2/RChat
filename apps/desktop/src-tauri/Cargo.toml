@@ -47,6 +47,7 @@ objc2 = "0.6"
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-fs = "2.7"
 tauri-plugin-rchat-share = { path = "../plugins/share" }
+tauri-plugin-rchat-push = { path = "../plugins/push" }
 
 [features]
 default = ["server"]

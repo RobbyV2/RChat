@@ -301,9 +301,15 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         .with_limits(Arc::new(config.limits.clone()))
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?))
         .with_crypt(ring);
-    if let Some(key) = &config.push_vapid_key {
-        state.push = Arc::new(crate::api::push::Runtime::with_key(key.clone())?);
-    }
+    let mut push = match &config.push_vapid_key {
+        Some(key) => crate::api::push::Runtime::with_key(key.clone())?,
+        None => crate::api::push::Runtime::default(),
+    };
+    push.mobile = crate::api::push::mobile::Providers::configured(
+        config.push_apns_credentials.as_ref(),
+        config.push_fcm_credentials.as_ref(),
+    )?;
+    state.push = Arc::new(push);
     if let Some(path) = &config.session_geoip_file {
         state.session_locations = Some(Arc::new(
             maxminddb::Reader::open_readfile(path)

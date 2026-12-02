@@ -866,6 +866,7 @@ export interface Arrival {
 }
 
 export interface DmDeps {
+  onOwnMessage?: (peer: string) => void
   node: P2pNode
   store: P2pStore
   clock?: Clock
@@ -1307,7 +1308,10 @@ export class Dms {
     if (res.status === 'invalid') throw new DmError("Couldn't save the message")
     this.quota(false)
     this.files([res])
-    if (res.status === 'new') this.aimed([res.rec])
+    if (res.status === 'new') {
+      this.aimed([res.rec])
+      if (type === 'msg') this.deps.onOwnMessage?.(rec.peer)
+    }
     this.sync.push(room, id, wire)
     this.sync.announce(room)
     await this.settleAddedPolls(room, [res]).catch(() => {})

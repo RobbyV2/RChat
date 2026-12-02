@@ -7,6 +7,7 @@
 // in `apps/desktop/mobile` and is applied here, so a fresh `init` always gives the same app.
 
 import { iosShareProject } from './ios_share'
+import { iosPushProject } from './ios_push'
 import { spawnSync } from 'node:child_process'
 import {
   copyFileSync,
@@ -142,6 +143,23 @@ const android = () => {
     ])
   )
 
+  // Firebase starts only after this installation has opted in to its configured app.
+  if (process.env.RCHAT_FCM_CONFIG || read(manifest).includes('rchat: firebase startup')) {
+    writeFileSync(
+      manifest,
+      insertBlock(
+        read(manifest),
+        'firebase startup',
+        '</application>',
+        process.env.RCHAT_FCM_CONFIG
+          ? [
+              '<provider xmlns:tools="http://schemas.android.com/tools" android:name="com.google.firebase.provider.FirebaseInitProvider" android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" />',
+            ]
+          : []
+      )
+    )
+  }
+
   const values = join(app, 'res', 'values')
   writeFileSync(
     join(values, 'rchat_colors.xml'),
@@ -176,18 +194,34 @@ const ios = () => {
     join(desktop, 'plugins/share/ios/Sources/IncomingShare.swift'),
     join(share, 'IncomingShare.swift')
   )
+  const notificationEnvironment = process.env.RCHAT_APNS_ENVIRONMENT
+  if (notificationEnvironment) {
+    const service = join(apple, 'PushService')
+    mkdirSync(service, { recursive: true })
+    copyFileSync(
+      join(overlay, 'ios', 'PushService', 'NotificationService.swift'),
+      join(service, 'NotificationService.swift')
+    )
+    copyFileSync(
+      join(desktop, 'plugins/push/ios/Sources/PushState.swift'),
+      join(service, 'PushState.swift')
+    )
+  }
   const spec = join(apple, 'project.yml')
   writeFileSync(
     spec,
-    iosShareProject(read(spec), file => {
-      const source = join(apple, file)
-      if (!existsSync(source)) return {}
-      const plist = spawnSync('plutil', ['-convert', 'json', '-o', '-', source], {
-        encoding: 'utf8',
-      })
-      if (plist.status !== 0) throw Error('Could not read the generated app entitlements')
-      return JSON.parse(plist.stdout)
-    })
+    iosPushProject(
+      iosShareProject(read(spec), file => {
+        const source = join(apple, file)
+        if (!existsSync(source)) return {}
+        const plist = spawnSync('plutil', ['-convert', 'json', '-o', '-', source], {
+          encoding: 'utf8',
+        })
+        if (plist.status !== 0) throw Error('Could not read the generated app entitlements')
+        return JSON.parse(plist.stdout)
+      }),
+      notificationEnvironment
+    )
   )
   const generated = spawnSync('xcodegen', ['generate', '--spec', spec], {
     cwd: apple,

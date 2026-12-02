@@ -1,3 +1,5 @@
+mod mobile_devices;
+mod peer_wakes;
 use super::*;
 use crate::api::test_util::each_db;
 use axum::{
@@ -183,7 +185,10 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
                     let tx = tx.clone();
                     async move {
                         tx.send((headers, body.to_vec())).await.unwrap();
-                        StatusCode::from_u16(response.load(Ordering::SeqCst)).unwrap()
+                        (
+                            StatusCode::from_u16(response.load(Ordering::SeqCst)).unwrap(),
+                            [("retry-after", "37")],
+                        )
                     }
                 }
             }),
@@ -484,11 +489,14 @@ async fn opted_in_browser_receives_an_encrypted_notification_and_revocation_stop
             json!({"revision":rules["revision"],"rules":{"v":1}}),
         )
         .await;
-        response.store(500, Ordering::SeqCst);
+        response.store(503, Ordering::SeqCst);
         send(state.clone(), alice.clone(), "temporary").await;
         delivery::drain(&state).await.unwrap();
         rx.try_recv().expect("transient error");
-        clock.advance(20);
+        clock.advance(36);
+        delivery::drain(&state).await.unwrap();
+        assert!(rx.try_recv().is_err());
+        clock.advance(1);
         response.store(429, Ordering::SeqCst);
         delivery::drain(&state).await.unwrap();
         rx.try_recv().expect("one retry");

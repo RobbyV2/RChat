@@ -1,3 +1,4 @@
+import { markWakeRemoval } from '../p2p/wake_receipts'
 import { clipMessage } from '../forward'
 import { client } from './client'
 import { describeIdentity } from './book'
@@ -207,6 +208,10 @@ export class P2pIdentities {
   }
 
   dataRemoved(username: string, localId: string) {
+    if (markWakeRemoval(this.account, username, localId).size)
+      void import('./push')
+        .then(({ finishPeerWakeRemoval }) => finishPeerWakeRemoval(this.account, username, localId))
+        .catch(() => {})
     saveRequestBadge(this.account.conn.origin, username, localId, null)
     this.account.counts.peerRemoved(username, localId)
     this.changed()

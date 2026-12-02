@@ -39,6 +39,7 @@ const config = (over: Partial<Record<string, Partial<ConfigControl>>> = {}): Adm
     control('report_forms', 'REPORT_FORMS_FILE', { value: 'rev 2, 5 categories' }),
     control('p2p', 'FEATURE_P2P', over.p2p),
   ],
+  mobile_push_applications: null,
   limits: [],
   database: {
     connections: null,
@@ -97,6 +98,7 @@ test('what the server config says about a list of names is marked for streamer m
   expect(defaults).toContain('<span class="streamer">carol,lounge:Staff</span>')
   const sign = page('features', {
     controls: [control('registration', 'AUTH_REGISTRATION', { value: 'open', config: 'closed' })],
+    mobile_push_applications: null,
     limits: [],
     database: {
       connections: null,

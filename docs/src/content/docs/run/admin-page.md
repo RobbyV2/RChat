@@ -29,3 +29,14 @@ Under **Features > Messages and files**, **Push notifications** lets people enro
 **Browser push services** restricts delivery to the HTTPS relay origins you list. Leave it empty to accept public browser relays. **Config** shows the relay origins that registered devices currently use. Set **Push service contact** to an operator email such as `mailto:admin@chat.example` or to a public HTTPS contact page. When it is empty, the server uses its configured `PUBLIC_URL` as the contact if one is available.
 
 The server creates and retains a VAPID signing key at first start. Operators can also supply `PUSH_VAPID_KEY` in the environment. Back up the signing key with the site. The site can set relay lifetimes, urgency, payload size and delivery limits independently of the alert choices people make for their own accounts.
+
+**Peer wake notifications** lets an account's enrolled devices receive a generic alert from an accepted peer. The signed request carries an opaque destination. The site limits requests per sender and per receiving account, and the worker sends the same content-free alert for DMs and rooms. An operator can turn these requests off while leaving hosted Web Push enabled.
+
+### Mobile notification services
+
+Enable **Mobile push notifications** for a signed app you distribute. Configure its credentials on the server before restarting. Each service accepts device tokens issued to the matching application.
+
+- For Apple, set `PUSH_APNS_CREDENTIALS` to JSON with `team_id`, `key_id`, `topic` (the app bundle identifier) and the PEM `private_key`. Set `sandbox` to `true` for a development provisioning profile. Set `RCHAT_APNS_ENVIRONMENT` to `development` or `production` before running `just src mobile-init ios`. Enable Push Notifications for the host app. Provision the app group for both the host app and its `.push-service` extension.
+- For Android, set `PUSH_FCM_CREDENTIALS` to the service-account JSON for the Firebase project with the Cloud Messaging API enabled. Set `RCHAT_FCM_CONFIG` to the absolute path of the project's Android client configuration file before running `just src mobile-init android` and keep it set for `just src android-build`. Its package must match the signed app. If you change the Tauri application identifier, set `RCHAT_ANDROID_PACKAGE` to that package as well.
+
+Keep the provider signing credentials on the server. The Android client configuration contains the application's public project identifiers. The stock Android build includes the Firebase client only when a project configuration is supplied. Mobile delivery requires both a matching configured app and an explicit opt-in on the phone.

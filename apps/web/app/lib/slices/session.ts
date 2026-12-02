@@ -2183,9 +2183,9 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
           sameSecret(readToken(accountStorage(home).token(username)), localToken))
       ) {
         const pushId = releasePushRegistration(home.origin, username)
-        if (pushId && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        if (pushId && typeof navigator !== 'undefined') {
           void import('../push_device')
-            .then(({ stopBrowserPush }) => stopBrowserPush(pushId))
+            .then(({ stopDevicePush }) => stopDevicePush(pushId))
             .catch(backgroundFailure('removing signed-out browser notifications failed'))
         }
         writeLocal(home.scoped(secretsKey(username)), null)

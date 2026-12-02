@@ -1,3 +1,4 @@
+import { mobileDisplay, mobileRead, nativePushShell } from './platform/mobile_push'
 import { fromBase64Url, toBase64Url } from './bytes'
 import { time } from './platform/time'
 import { parsePath, threadKey, viewKey } from './view'
@@ -56,11 +57,13 @@ export async function writePushDisplay(
   covered: boolean,
   sound: boolean
 ) {
+  if (nativePushShell()) return mobileDisplay(id, true, previews && !covered, sound)
   const cache = await caches.open(displayCache)
   await cache.put(scopeFor(id), Response.json({ previews, covered, sound }))
 }
 
 export async function closeReadPush(id: string, reads: Record<string, ReadMark>) {
+  if (nativePushShell()) return mobileRead(id, reads)
   const scope = scopeFor(id)
   const reg = await navigator.serviceWorker.getRegistration(scope)
   if (reg?.scope !== scope) return
@@ -121,6 +124,16 @@ export async function browserPushSubscription(id: string, publicKey: string) {
     auth: toBase64Url(new Uint8Array(auth)),
     expires_at: sub.expirationTime == null ? undefined : Math.floor(sub.expirationTime / 1000),
   }
+}
+
+export async function stopDevicePush(id: string) {
+  if (nativePushShell()) return mobileDisplay(id, false, false, false)
+  if (
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    typeof caches !== 'undefined'
+  )
+    return stopBrowserPush(id)
 }
 
 export async function stopBrowserPush(id: string) {

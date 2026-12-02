@@ -217,6 +217,7 @@ function Pane({ account }: { account: AccountSession }) {
                       same: false,
                     },
                   ],
+                  mobile_push_applications: null,
                   limits: [],
                   database: {
                     connections: null,

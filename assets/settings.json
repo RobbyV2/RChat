@@ -1957,11 +1957,56 @@
         "value": "on"
       },
       {
+        "note": "# Admin page: allow content-free wake notifications from accepted P2P contacts or room members, on or off."
+      },
+      {
+        "env": "PUSH_PEER_WAKES",
+        "name": "PUSH_PEER_WAKES",
+        "set": false,
+        "value": "on"
+      },
+      {
+        "note": "# Admin page: signed notifications allowed per sender per minute, 1 to 1000."
+      },
+      {
+        "env": "PUSH_PER_PEER_MINUTE",
+        "name": "PUSH_PER_PEER_MINUTE",
+        "set": false,
+        "value": "4"
+      },
+      {
         "note": "# Optional base64url P-256 PKCS8 private key. An unset key is generated and saved on first start."
       },
       {
         "env": "PUSH_VAPID_KEY",
         "name": "PUSH_VAPID_KEY",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Admin page: allow opt-in notifications for mobile apps with configured credentials, on or off."
+      },
+      {
+        "env": "PUSH_MOBILE",
+        "name": "PUSH_MOBILE",
+        "set": false,
+        "value": "off"
+      },
+      {
+        "note": "# Optional APNs credential JSON with team_id, key_id, topic, private_key and optional sandbox."
+      },
+      {
+        "env": "PUSH_APNS_CREDENTIALS",
+        "name": "PUSH_APNS_CREDENTIALS",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Optional Firebase service account JSON belonging to this operator's Android application."
+      },
+      {
+        "env": "PUSH_FCM_CREDENTIALS",
+        "name": "PUSH_FCM_CREDENTIALS",
         "set": false,
         "value": ""
       },
@@ -6114,6 +6159,24 @@
     },
     {
       "default": "on",
+      "env": "PUSH_PEER_WAKES",
+      "key": "push_peer_wakes",
+      "kind": "switch",
+      "public": true,
+      "scope": "live"
+    },
+    {
+      "default": 4,
+      "env": "PUSH_PER_PEER_MINUTE",
+      "key": "push_per_peer_minute",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "default": "on",
       "env": "PUSH_ALLOW_PREVIEWS",
       "key": "push_allow_previews",
       "kind": "switch",
@@ -6133,6 +6196,24 @@
     },
     {
       "env": "PUSH_VAPID_KEY",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "PUSH_MOBILE",
+      "key": "push_mobile",
+      "kind": "switch",
+      "public": false,
+      "scope": "live"
+    },
+    {
+      "env": "PUSH_APNS_CREDENTIALS",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "env": "PUSH_FCM_CREDENTIALS",
       "kind": "secret",
       "scope": "start"
     },

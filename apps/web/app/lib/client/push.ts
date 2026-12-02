@@ -1,5 +1,7 @@
 import { statusOf } from '../api_errors'
+import { retryWakeRemoval } from '../p2p/wake_receipts'
 import { notifications } from '../platform'
+import { mobileSubscription, nativePushShell } from '../platform/mobile_push'
 import { ops } from '../api/gen'
 import { operation, sendTo } from '../asks'
 import { accountPath, messagePath, parseAccountPath, parsePath, viewPath } from '../view'
@@ -9,7 +11,7 @@ import {
   devicePush,
   newPushDevice,
   savePushDevice,
-  stopBrowserPush,
+  stopDevicePush,
   writePushDisplay,
   type PushDevice,
 } from '../push_device'
@@ -18,6 +20,17 @@ import { heldLinkSession } from './instance_links'
 import type { AccountSession } from './session'
 
 export const pushConfig = (signal?: AbortSignal) => operation(ops.push_config, { signal })
+
+export function finishPeerWakeRemoval(account: AccountSession, username: string, local?: string) {
+  return retryWakeRemoval(
+    account,
+    username,
+    async (device, target) => {
+      await sendTo(account, operation(ops.end_peer_wakes, { path: { device, target } }))
+    },
+    local
+  )
+}
 
 type DeviceAction =
   | { kind: 'enable' | 'disable' | 'dismiss' | 'invite' | 'resume' }
@@ -42,6 +55,8 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
     if (!signedIn()) return
     const previous = devicePush.read(origin, username)
     if (action.kind === 'resume' && !previous?.enabled && !previous?.removing) return
+    if (action.kind === 'resume' && previous?.enabled)
+      void finishPeerWakeRemoval(account, username).catch(() => {})
     const device = previous ?? newPushDevice()
     if ((action.kind === 'sound' || action.kind === 'previews') && !device.enabled) return
     const save = (update: Partial<PushDevice>) =>
@@ -52,7 +67,7 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
     async function unregister() {
       if (!signedIn()) return
       await Promise.all([
-        stopBrowserPush(device.id),
+        stopDevicePush(device.id),
         sendTo(account, operation(ops.delete_push_subscription, { path: { id: device.id } })).catch(
           e => {
             if (statusOf(e) !== 404) throw e
@@ -66,51 +81,61 @@ export async function changePushDevice(account: AccountSession, action: DeviceAc
       save({ enabled: false, dismissed: true, removing: true })
       return unregister()
     }
+    const mobile = nativePushShell()
     const previews = action.kind === 'previews' ? action.value : device.previews
     const sound = action.kind === 'sound' ? action.value : device.sound
     const covered = () => account.store.getState().streamer
     // Apply a stricter local choice even when the site is offline or an old delivery is in flight.
-    await writePushDisplay(
-      device.id,
-      device.enabled && device.previews && previews,
-      covered(),
-      sound
-    )
+    if (!mobile || device.enabled)
+      await writePushDisplay(
+        device.id,
+        device.enabled && device.previews && previews,
+        covered(),
+        sound
+      )
     if (!signedIn()) return
     const config = await sendTo(account, pushConfig())
     if (!signedIn()) return
-    if (!config.enabled || !config.public_key)
+    if (!config.enabled || (!mobile && !config.public_key))
       throw new Error('Your site has turned off background notifications.')
     if (notifications().permission() !== 'granted')
-      throw new Error('Allow notifications in your browser’s site settings to enable them here.')
+      throw new Error(
+        mobile
+          ? 'Allow notifications in your phone’s app settings.'
+          : 'Allow notifications in your browser’s site settings to enable them here.'
+      )
     // Save the handle before asking the browser for an external subscription.
     if (!previous) save({})
     const fresh = !device.enabled
     try {
-      const subscription = await browserPushSubscription(device.id, config.public_key)
+      const choice = {
+        device: device.id,
+        previews: previews && config.previews_allowed && !covered(),
+        sound,
+      }
+      const request = mobile
+        ? operation(ops.register_mobile_push, {
+            body: { ...choice, ...(await mobileSubscription(device.id, config.mobile)) },
+          })
+        : operation(ops.register_push_subscription, {
+            body: {
+              ...choice,
+              label: 'Web browser',
+              ...(await browserPushSubscription(device.id, config.public_key!)),
+            },
+          })
       if (!signedIn()) {
-        if (fresh) await stopBrowserPush(device.id)
+        if (fresh) await stopDevicePush(device.id)
         return
       }
-      await sendTo(
-        account,
-        operation(ops.register_push_subscription, {
-          body: {
-            device: device.id,
-            label: 'Web browser',
-            ...subscription,
-            previews: previews && config.previews_allowed && !covered(),
-            sound,
-          },
-        })
-      )
+      await sendTo(account, request)
       if (signedIn()) {
         await writePushDisplay(device.id, previews && config.previews_allowed, covered(), sound)
         if (signedIn()) save({ enabled: true, removing: false, dismissed: true, previews, sound })
-        else if (fresh) await stopBrowserPush(device.id)
-      } else if (fresh) await stopBrowserPush(device.id)
+        else if (fresh) await stopDevicePush(device.id)
+      } else if (fresh) await stopDevicePush(device.id)
     } catch (e) {
-      if (fresh) await stopBrowserPush(device.id)
+      if (fresh) await stopDevicePush(device.id)
       throw e
     }
   })

@@ -1,0 +1,36 @@
+{
+  "enrollment": {
+    "body": {
+      "v": 1,
+      "ik": "kaKKC3Q4FZOk2UaVeSCJJq_IrYLIg5t2RDWbnrqaSzo",
+      "account": "receiver",
+      "site": "vector-site",
+      "device": "wake-browser",
+      "senders": ["oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA"],
+      "ts": 1790000000000
+    },
+    "proof": "9IddtnRdhjpMPzaXm1pTNArqtWYjwpX4YriGiYpuqJriDuy96hLavXgyGyn-3cZw2_MDFjCkE9i84RIaKq9uDA"
+  },
+  "route": {
+    "body": {
+      "v": 1,
+      "ik": "kaKKC3Q4FZOk2UaVeSCJJq_IrYLIg5t2RDWbnrqaSzo",
+      "origin": "https://chat.example",
+      "site": "vector-site",
+      "target": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg",
+      "until": 1790000600
+    },
+    "proof": "ZNbMrfxVEnlhRoMW6ixXiVxRPLyQBDOTqsvtr25UnFvvP99WALVkc-QQ7JviBMRvAHQ257rD4uVjFE2-tJHXCQ"
+  },
+  "wake": {
+    "body": {
+      "v": 1,
+      "site": "vector-site",
+      "target": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg",
+      "sender": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+      "ts": 1790000000,
+      "nonce": "CQkJCQkJCQkJCQkJCQkJCQ"
+    },
+    "proof": "GEUS7ymewRY_eHZjI-wOtx5BlX03CLdYCCvIFnZOmJ8KZMjBQkNS2K6obIRkHgv0tQElhdAnLf9aEezghdQqAw"
+  }
+}

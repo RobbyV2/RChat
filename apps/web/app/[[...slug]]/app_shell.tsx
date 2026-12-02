@@ -1,4 +1,5 @@
 'use client'
+import { mobileOs } from '../lib/platform/desktop'
 
 import { confirmationHint } from '../lib/provider_confirmation'
 import { watchPagePolicy } from '../lib/client/hosted_policy'
@@ -195,6 +196,21 @@ export default function AppShell() {
       start(account)
     }
     let active = true
+    let stopNative: (() => void) | undefined
+    if (mobileOs()) {
+      void import('../lib/platform/mobile_push').then(({ nativePushShell, takeMobileOpen }) => {
+        if (!active || !nativePushShell()) return
+        const opened = async () => {
+          const hash = await takeMobileOpen()
+          if (!active || !hash) return
+          window.history.replaceState(window.history.state, '', hash)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+        }
+        window.addEventListener('rchat-native-push-open', opened)
+        stopNative = () => window.removeEventListener('rchat-native-push-open', opened)
+        void opened()
+      })
+    }
     const stop = watchPagePolicy(() => {
       const hash = window.location.hash
       if (!hash.startsWith('#push-device=')) return select()
@@ -215,6 +231,7 @@ export default function AppShell() {
       })
     })
     return () => {
+      stopNative?.()
       active = false
       stop()
     }

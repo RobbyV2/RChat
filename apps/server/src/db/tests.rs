@@ -10805,3 +10805,48 @@ async fn channel_follow_tables_arrive_and_old_webhooks_stay_incoming() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn peer_wake_tables_arrive_and_old_push_devices_stay_web() {
+    on_each_database("push_wake_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'Alice', '', 'text', 'identicon', 1)",
+            "INSERT INTO tokens(token, username, created_at) VALUES('h:tok', 'alice', 5)",
+            "INSERT INTO push_subscriptions(username,session_key,device,endpoint_hash,service,attachment,label,created_at) VALUES('alice','h:tok','laptop','hash','relay.example','sealed','Laptop',7)",
+            "DROP TABLE push_wake_accept",
+            "DROP TABLE push_wake_routes",
+            "DROP TABLE push_wake_nonces",
+            "DROP TABLE push_wake_pace",
+            "ALTER TABLE push_subscriptions DROP COLUMN transport",
+            "UPDATE settings SET value='96' WHERE key='schema_version'",
+        ] {
+            let sql = if sql.contains("'sealed'") && !is_sqlite(&db) {
+                sql.replace("'sealed'", "'sealed'::bytea")
+            } else {
+                sql.to_string()
+            };
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&db)
+                .await
+                .expect("old schema");
+        }
+        close(&db).await;
+        for _ in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            let row: (String, String, String) = sqlx::query_as(
+                "SELECT transport,label,session_key FROM push_subscriptions WHERE username='alice'",
+            )
+            .fetch_one(&db)
+            .await
+            .expect("old device");
+            assert_eq!(row, ("web".into(), "Laptop".into(), "h:tok".into()));
+            for table in ["push_wake_routes", "push_wake_accept", "push_wake_nonces", "push_wake_pace"] {
+                assert_eq!(count(&db, &format!("SELECT COUNT(*) FROM {table}")).await, 0);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}

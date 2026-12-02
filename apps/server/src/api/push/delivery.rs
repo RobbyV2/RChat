@@ -20,6 +20,7 @@ use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Wake,
     Message,
     Reaction,
     Friend,
@@ -28,6 +29,7 @@ enum Kind {
 impl Kind {
     fn name(self) -> &'static str {
         match self {
+            Self::Wake => "wake",
             Self::Message => "message",
             Self::Reaction => "reaction",
             Self::Friend => "friend",
@@ -36,6 +38,7 @@ impl Kind {
     }
     fn read(raw: &str) -> Option<Self> {
         Some(match raw {
+            "wake" => Self::Wake,
             "message" => Self::Message,
             "reaction" => Self::Reaction,
             "friend" => Self::Friend,
@@ -459,6 +462,22 @@ async fn payload(
         return Ok(None);
     }
     match job.kind {
+        Kind::Wake => {
+            let site = api::Settings::cached(&state.db).await;
+            if !site.p2p || !site.push_peer_wakes || !document.kinds.p2p_wakes {
+                return Ok(None);
+            }
+            let active: Option<i64> = sqlx::query_scalar("SELECT id FROM push_jobs WHERE id=$1 AND EXISTS (SELECT 1 FROM push_wake_routes r WHERE r.subscription=push_jobs.subscription AND r.expires_at>$2)")
+                .bind(job.id).bind(state.clock.unix()).fetch_optional(&state.db).await?;
+            Ok(active.map(|_| {
+                notice(
+                    DeliveryKind::P2pWake,
+                    "New messages",
+                    "peer-messages".into(),
+                    "/".into(),
+                )
+            }))
+        }
         Kind::Message => for_message(state, user, job.reference, None, document, preview).await,
         Kind::Call => {
             for_message(
@@ -516,11 +535,30 @@ enum Outcome {
     Retry(i64),
     Deferred(i64),
 }
+async fn reserve(db: &Db, owner: &str, now: i64, per_minute: u32) -> Result<Option<i64>, ApiError> {
+    let minute = now.div_euclid(60);
+    let spent = sqlx::query(
+        "INSERT INTO push_pace(username, minute, used) VALUES($1, $2,1)
+         ON CONFLICT(username) DO UPDATE SET minute=excluded.minute, used=CASE WHEN
+         push_pace.minute=excluded.minute THEN push_pace.used+1 ELSE 1 END
+         WHERE push_pace.minute<>excluded.minute OR push_pace.used<$3",
+    )
+    .bind(owner)
+    .bind(minute)
+    .bind(i64::from(per_minute))
+    .execute(db)
+    .await?;
+    if spent.rows_affected() == 0 {
+        return Ok(Some((minute + 1) * 60));
+    }
+    Ok(None)
+}
+
 async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome, ApiError> {
     let now = state.clock.unix();
     let (born, used) = state.limits.session_cutoffs(now);
     let sub = sqlx::query(
-        "SELECT s.username, device, endpoint_hash, attachment, previews, sound
+        "SELECT s.username, device, endpoint_hash, attachment, previews, sound, transport
          FROM push_subscriptions s
          JOIN tokens t ON t.token=s.session_key AND t.username=s.username
          WHERE s.id=$1
@@ -555,13 +593,61 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
     if job.kind != Kind::Call && now > job.born + ttl {
         return Ok(Outcome::Done);
     }
+    let ttl = if job.kind == Kind::Call {
+        ttl
+    } else {
+        (job.born + ttl - now).max(0)
+    };
     let key = device_key(&state.db).await?;
-    let Some(details) = Attachment::open(
-        &key,
-        &owner,
-        &device,
-        &sub.try_get::<Vec<u8>, _>("attachment")?,
-    ) else {
+    let attachment: Vec<u8> = sub.try_get("attachment")?;
+    let transport: String = sub.try_get("transport")?;
+    alert.silent = sub.try_get::<i64, _>("sound")? == 0;
+    if transport != "web" {
+        use super::mobile::{
+            Credential,
+            provider::{Notice, SendOptions, Sent},
+        };
+        if !options.mobile {
+            return Ok(Outcome::Done);
+        }
+        let Some(token) = Credential::open(&key, &owner, &device, &attachment) else {
+            return Ok(Outcome::Done);
+        };
+        if let Some(next) = reserve(&state.db, &owner, now, options.per_minute).await? {
+            return Ok(Outcome::Deferred(next));
+        }
+        let notice = Notice {
+            device: &device,
+            tag: &alert.tag,
+            path: &alert.path,
+            title: alert.title,
+            body: &alert.body,
+            fallback: alert.fallback.as_deref(),
+            silent: alert.silent,
+            read_through: alert.read_through,
+        };
+        let result = token
+            .deliver(
+                &state.push.mobile,
+                &transport,
+                notice,
+                SendOptions {
+                    now,
+                    attempts: job.attempts,
+                    ttl,
+                    high: matches!(policy.urgency, policy::Urgency::High),
+                    bytes: options.bytes,
+                },
+            )
+            .await;
+        return match result {
+            Sent::Accepted => update_registration(&state.db, job.sub, &hash, Some(now)).await,
+            Sent::Obsolete => update_registration(&state.db, job.sub, &hash, None).await,
+            Sent::Retry(at) => Ok(Outcome::Retry(at)),
+            Sent::Drop => Ok(Outcome::Done),
+        };
+    }
+    let Some(details) = Attachment::open(&key, &owner, &device, &attachment) else {
         return Ok(Outcome::Done);
     };
     let Some(keys) = Keys::parse(&details.p256dh, &details.auth) else {
@@ -575,7 +661,6 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
         }
         Err(_) => return Ok(Outcome::Done),
     };
-    alert.silent = sub.try_get::<i64, _>("sound")? == 0;
     let raw = serde_json::to_vec(&alert).expect("push notification");
     let record = crypto::encrypt(&keys, &raw, options.bytes).or_else(|| {
         let generic = notice(
@@ -597,20 +682,8 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
     let Some(record) = record else {
         return Ok(Outcome::Done);
     };
-    let minute = now.div_euclid(60);
-    let spent = sqlx::query(
-        "INSERT INTO push_pace(username, minute, used) VALUES($1, $2,1)
-         ON CONFLICT(username) DO UPDATE SET minute=excluded.minute, used=CASE WHEN
-         push_pace.minute=excluded.minute THEN push_pace.used+1 ELSE 1 END
-         WHERE push_pace.minute<>excluded.minute OR push_pace.used<$3",
-    )
-    .bind(&owner)
-    .bind(minute)
-    .bind(i64::from(options.per_minute))
-    .execute(&state.db)
-    .await?;
-    if spent.rows_affected() == 0 {
-        return Ok(Outcome::Deferred((minute + 1) * 60));
+    if let Some(next) = reserve(&state.db, &owner, now, options.per_minute).await? {
+        return Ok(Outcome::Deferred(next));
     }
     let key = vapid(state).await?;
     let subject = options
@@ -623,11 +696,6 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
     let client = address
         .client(Duration::from_secs(8), Duration::from_secs(3))
         .map_err(|_| ApiError::unavailable("The push relay is unavailable", None))?;
-    let ttl = if job.kind == Kind::Call {
-        ttl
-    } else {
-        (job.born + ttl - now).max(0)
-    };
     let sent = client
         .post(endpoint)
         .header("Authorization", Value::Secret(&auth))
@@ -638,25 +706,46 @@ async fn send(state: &AppState, job: &Job, options: &Options) -> Result<Outcome,
         .body(record)
         .send()
         .await;
-    let status = match sent {
-        Ok(res) => res.status(),
+    let response = match sent {
+        Ok(res) => res,
         Err(_) => return Ok(Outcome::Retry(now + 10 * job.attempts)),
     };
+    let status = response.status();
     if status.is_success() {
+        return update_registration(&state.db, job.sub, &hash, Some(now)).await;
+    }
+    if status == StatusCode::NOT_FOUND || status == StatusCode::GONE {
+        return update_registration(&state.db, job.sub, &hash, None).await;
+    }
+    if status.is_server_error() {
+        return Ok(Outcome::Retry(super::retry::retry_at(
+            response.headers(),
+            now,
+            10 * job.attempts,
+        )));
+    }
+    Ok(Outcome::Done)
+}
+
+async fn update_registration(
+    db: &Db,
+    id: i64,
+    hash: &str,
+    accepted: Option<i64>,
+) -> Result<Outcome, ApiError> {
+    if let Some(now) = accepted {
         sqlx::query("UPDATE push_subscriptions SET last_ok=$1 WHERE id=$2 AND endpoint_hash=$3")
             .bind(now)
-            .bind(job.sub)
+            .bind(id)
             .bind(hash)
-            .execute(&state.db)
+            .execute(db)
             .await?;
-    } else if status == StatusCode::NOT_FOUND || status == StatusCode::GONE {
+    } else {
         sqlx::query("DELETE FROM push_subscriptions WHERE id=$1 AND endpoint_hash=$2")
-            .bind(job.sub)
+            .bind(id)
             .bind(hash)
-            .execute(&state.db)
+            .execute(db)
             .await?;
-    } else if status.is_server_error() {
-        return Ok(Outcome::Retry(now + 10 * job.attempts));
     }
     Ok(Outcome::Done)
 }
@@ -727,6 +816,7 @@ pub(crate) async fn work(state: AppState) {
 }
 
 async fn expire(db: &Db, now: i64) -> Result<(), ApiError> {
+    super::peer_wake::expire(db, now).await?;
     sqlx::query("DELETE FROM push_jobs WHERE expires_at<=$1")
         .bind(now)
         .execute(db)

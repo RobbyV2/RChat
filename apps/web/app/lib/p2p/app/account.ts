@@ -1,6 +1,9 @@
 import { p2pSiteChoices, siteChoices } from '../../features/switches'
 import { P2pDm, P2pRoom } from '../../place/place'
-import { ask, sendTo } from '../../asks'
+import { ask, operation, sendTo } from '../../asks'
+import { ops } from '../../api/gen'
+import { publicPeerWake } from '../../api/public'
+import { PeerWakeRoutes } from '../wake_routes'
 import { pictureGate } from '../picture_gate'
 import type { P2pPic } from '../pictures'
 import { pictureFactsReader } from './pictures'
@@ -177,7 +180,10 @@ export function createAccountPart(
     if (n) await mirrorFrom(n, m => state.data?.postMessage(m))
   }
 
+  let activeWakes: PeerWakeRoutes | undefined
   const stopNode = () => {
+    activeWakes?.dispose()
+    activeWakes = undefined
     void parts.scheduled.stopScheduled()
     state.unwatch?.()
     put.unwatch(null)
@@ -472,19 +478,65 @@ export function createAccountPart(
     n: P2pNode,
     Servers: typeof import('../server').Servers
   ) => {
-    const d = new Dms({ ...deps.dms, node: n, store: s })
+    const d = new Dms({
+      ...deps.dms,
+      node: n,
+      store: s,
+      onOwnMessage: peer => {
+        void wakes.notify([peer]).catch(() => {})
+      },
+    })
     const { account } = deps
-    const sv = new Servers({
+    const sv: import('../server').Servers = new Servers({
       ...deps.servers,
       node: n,
       store: s,
       dms: d,
+      onOwnMessage: (room, channel) => {
+        void wakes.notifyRoom(advertised => sv.wakePeers(room, channel, advertised)).catch(() => {})
+      },
       voiceUserLimitMax: () => voiceUserLimitMax(account.store.getState().instance),
       voiceFull: () => p2pHost.toast(VOICE_CHANNEL_FULL),
       audio: () => {
         const { muted, deafened } = account.store.getState().selfAudio
         return { muted, deafened }
       },
+    })
+    const accepted = () => {
+      const peers = new Set(
+        n
+          .contactList()
+          .filter(c => c.state === 'mutual' && !c.ignored)
+          .map(c => c.ik)
+      )
+      for (const room of sv.serverRooms()) for (const ik of sv.wakePeers(room.id)) peers.add(ik)
+      return peers
+    }
+    const wakes = new PeerWakeRoutes(
+      account,
+      n,
+      s,
+      accepted,
+      {
+        enroll: (device, body, signal) =>
+          sendTo(account, operation(ops.accept_peer_wakes, { path: { device }, body, signal })),
+        forget: async (device, target) => {
+          await sendTo(account, operation(ops.end_peer_wakes, { path: { device, target } }))
+        },
+        nudge: async (origin, body, signal, apiPath) => {
+          await publicPeerWake(origin, body, signal, apiPath).send()
+        },
+      },
+      scope.localId
+    )
+    n.use(wakes)
+    const summaries = new Map<string, ReturnType<typeof sv.sumOf>>()
+    sv.onChange(room => {
+      const current = sv.sumOf(room)
+      if (summaries.get(room) !== current) {
+        summaries.set(room, current)
+        wakes.refresh()
+      }
     })
     const pingLog = new PingLog({
       store: s,
@@ -553,7 +605,7 @@ export function createAccountPart(
         ),
       limits: deps.badge,
     })
-    return { dms: d, servers: sv, pingLog, calls, badges, keeper }
+    return { dms: d, servers: sv, pingLog, calls, badges, keeper, wakes }
   }
 
   // Never waited on (keep.ts); asked again at a later start after a dismissed prompt.
@@ -639,7 +691,9 @@ export function createAccountPart(
         calls: c,
         badges: bs,
         keeper: k,
+        wakes,
       } = startParts(deps, s, n, Servers)
+      activeWakes = wakes
       put.dms(d)
       put.servers(sv)
       sv.voice.media = parts.calls.callRtc
@@ -707,6 +761,7 @@ export function createAccountPart(
       if (state.node !== n) return
       await sv.start()
       if (state.node !== n) return
+      wakes.start()
       await parts.dms.refreshRooms()
       if (!live() || state.node !== n) return
       parts.servers.refreshServers()
@@ -813,6 +868,7 @@ export function createAccountPart(
       const running = useP2p.getState().account
       if (!username || !scope.current(username) || (running !== null && running !== username))
         return false
+      void activeWakes?.withdraw(true).catch(() => {})
       const name = dbFor(username)
       const mine = state.gen + 1
       const live = () => mine === state.gen && scope.current(username) && name === dbFor(username)

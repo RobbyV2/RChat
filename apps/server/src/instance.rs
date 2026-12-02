@@ -462,6 +462,9 @@ pub struct Features {
     /// Supports account-owned Web Push registrations and notification rules.
     #[serde(default)]
     pub web_push: bool,
+    /// Whether the site currently permits content-free peer wakes for opted-in notification devices.
+    #[serde(default)]
+    pub peer_wakes: bool,
     /// Guest access (reading servers without an account) is on.
     pub guests: bool,
     /// File uploads through `POST /api/v1/media` are on.

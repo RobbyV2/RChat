@@ -30,8 +30,9 @@ struct IncomingShare: Codable {
   }
 
   private static func mailbox() -> URL? {
-    return FileManager.default.containerURL(
-      forSecurityApplicationGroupIdentifier: "group.io.github.robbyv2.rchat")?
+    let group = Bundle.main.object(forInfoDictionaryKey: "RChatShareGroup") as? String
+      ?? "group.io.github.robbyv2.rchat"
+    return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
       .appendingPathComponent("Library/Caches/RChat/IncomingShare.json")
   }
 

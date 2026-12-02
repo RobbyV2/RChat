@@ -287,6 +287,20 @@ impl Checked {
         timeout: Duration,
         connect: Duration,
     ) -> reqwest::Result<crate::outbound::Outbound> {
+        crate::outbound::Outbound::build(self.client_builder(timeout, connect))
+    }
+    /// A pinned HTTP/2 connection for services that require that protocol.
+    pub fn http2_client(
+        &self,
+        timeout: Duration,
+        connect: Duration,
+    ) -> reqwest::Result<crate::outbound::Outbound> {
+        crate::outbound::Outbound::build(
+            self.client_builder(timeout, connect)
+                .http2_prior_knowledge(),
+        )
+    }
+    fn client_builder(&self, timeout: Duration, connect: Duration) -> reqwest::ClientBuilder {
         let mut builder = reqwest::Client::builder()
             .redirect(Redirects::none())
             .no_proxy()
@@ -295,7 +309,7 @@ impl Checked {
         if let Some(domain) = &self.domain {
             builder = builder.resolve_to_addrs(domain, &self.addrs);
         }
-        crate::outbound::Outbound::build(builder)
+        builder
     }
 }
 

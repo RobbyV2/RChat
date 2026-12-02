@@ -1,6 +1,10 @@
 //! Account-owned device registrations, notification rules and background delivery.
 mod crypto;
 mod delivery;
+pub(crate) mod mobile;
+mod retry;
+pub use mobile::{MobileApplications, MobileTransport, RegisterMobile, register_mobile};
+pub(crate) mod peer_wake;
 pub(super) mod policy;
 pub(super) mod subscriptions;
 pub(crate) use delivery::{call, friend, message, reaction, work};
@@ -20,6 +24,7 @@ pub(crate) fn new_vapid_key() -> anyhow::Result<String> {
 #[derive(Default)]
 pub(crate) struct Runtime {
     pub(crate) configured_key: Option<crate::secret::Secret>,
+    pub(crate) mobile: mobile::Providers,
     pub(super) wake: tokio::sync::Notify,
     #[cfg(test)]
     pub(super) receiver: Option<crate::net_guard::AllowedHost>,
@@ -68,6 +73,9 @@ pub struct PushConfig {
     pub previews_allowed: bool,
     /// Base64url uncompressed P-256 public key to pass as applicationServerKey when subscribing.
     pub public_key: Option<String>,
+    /// Supported mobile application identifiers for this site. An unavailable provider has no identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobile: Option<MobileApplications>,
 }
 
 /// Read site push configuration
@@ -85,6 +93,12 @@ pub async fn config(State(state): State<AppState>) -> Result<Json<PushConfig>, A
         enabled: options.enabled,
         previews_allowed: options.previews,
         public_key,
+        mobile: Some(
+            state
+                .push
+                .mobile
+                .applications(options.enabled && options.mobile),
+        ),
     }))
 }
 

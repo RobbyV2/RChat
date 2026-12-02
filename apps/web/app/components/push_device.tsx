@@ -13,6 +13,7 @@ import {
   watchPushLocal,
 } from '../lib/push_device'
 import { pushSupported } from '../lib/platform/web_notifications'
+import { installedPush, matchingMobile, nativePushShell } from '../lib/platform/mobile_push'
 import { notifications } from '../lib/platform'
 import { errorText } from '../lib/store'
 import { bannerLook } from '../lib/controls'
@@ -27,6 +28,21 @@ const onPermission = (changed: () => void) => notifications().onPermissionChange
 const permission = () => notifications().permission()
 const initialPermission = () => 'default' as const
 const initialRevision = () => 0
+function useMobileApplication() {
+  const native = nativePushShell()
+  const [app, setApp] = useState<Awaited<ReturnType<typeof installedPush>>>(null)
+  useEffect(() => {
+    if (!native) return
+    let alive = true
+    void installedPush().then(value => {
+      if (alive) setApp(value)
+    })
+    return () => {
+      alive = false
+    }
+  }, [native])
+  return { native, app }
+}
 
 function useDevice() {
   const account = useAccount()
@@ -64,6 +80,7 @@ function useDevice() {
 
 export function PushBanner({ covered }: { covered: boolean }) {
   const { account, device, allowed, error, busy, run } = useDevice()
+  const { native, app } = useMobileApplication()
   const shown = useSyncExternalStore(client.subscribe, client.shown, () => null)
   const streamer = useStore(s => s.streamer)
   const username = useStore(s => s.me?.username)
@@ -122,12 +139,14 @@ export function PushBanner({ covered }: { covered: boolean }) {
     }
     resume()
     window.addEventListener('online', resume)
-    navigator.serviceWorker.addEventListener('message', changed)
+    window.addEventListener('rchat-native-push-renew', resume)
+    if (!native) navigator.serviceWorker.addEventListener('message', changed)
     return () => {
       window.removeEventListener('online', resume)
-      navigator.serviceWorker.removeEventListener('message', changed)
+      window.removeEventListener('rchat-native-push-renew', resume)
+      if (!native) navigator.serviceWorker.removeEventListener('message', changed)
     }
-  }, [account, username, streamer])
+  }, [account, username, streamer, native])
   if (!offered) return null
   const enable = () =>
     run(async () => {
@@ -135,7 +154,9 @@ export function PushBanner({ covered }: { covered: boolean }) {
       if (granted !== 'granted')
         throw new Error(
           granted === 'denied'
-            ? 'Notifications are blocked in your browser’s site settings.'
+            ? native
+              ? 'Notifications are blocked in your phone’s app settings.'
+              : 'Notifications are blocked in your browser’s site settings.'
             : 'Notification permission was not granted.'
         )
       await changePushDevice(account, { kind: 'enable' })
@@ -144,7 +165,7 @@ export function PushBanner({ covered }: { covered: boolean }) {
     <Refreshed load={config} known={null} what="background notification settings">
       {site =>
         site?.enabled &&
-        site.public_key && (
+        (native ? matchingMobile(app, site.mobile) : site.public_key) && (
           <div
             role="status"
             className={`${bannerLook} bg-secondary-container text-on-secondary-container`}
@@ -174,6 +195,7 @@ export function PushBanner({ covered }: { covered: boolean }) {
 }
 
 export function DevicePushSettings() {
+  const { native, app } = useMobileApplication()
   const { account, device, allowed, error, busy, run } = useDevice()
   const streamer = useStore(s => s.streamer)
   const [config] = useAccountSource(pushConfig, [])
@@ -187,7 +209,13 @@ export function DevicePushSettings() {
               label="Receive on this device"
               hint="Receive notifications for this account when RChat is closed."
               value={!!device?.enabled && allowed === 'granted' && site.enabled}
-              disabled={busy || (!device?.enabled && (!site.enabled || allowed === 'denied'))}
+              disabled={
+                busy ||
+                (!device?.enabled &&
+                  (!site.enabled ||
+                    allowed === 'denied' ||
+                    (native && !matchingMobile(app, site.mobile))))
+              }
               onChange={() =>
                 run(async () => {
                   if (device?.enabled || device?.removing)
@@ -219,8 +247,15 @@ export function DevicePushSettings() {
             )}
             <SettingNotes>
               {!site.enabled && <p>Your site has turned off background notifications.</p>}
+              {site.enabled && native && !matchingMobile(app, site.mobile) && (
+                <p>This site has not enabled notifications for the installed mobile app.</p>
+              )}
               {allowed === 'denied' && (
-                <p>Allow notifications in your browser’s site settings to receive them here.</p>
+                <p>
+                  {native
+                    ? 'Allow notifications in your phone’s app settings.'
+                    : 'Allow notifications in your browser’s site settings to receive them here.'}
+                </p>
               )}
               {device?.enabled && (!site.previews_allowed || streamer) && (
                 <p>

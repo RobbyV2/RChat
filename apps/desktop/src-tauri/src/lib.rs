@@ -759,9 +759,13 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_rchat_share::init());
-    builder
+    let builder = builder
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_notification::init());
+    // The mobile delegate forwards local alerts to the notification plugin.
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_rchat_push::init());
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())

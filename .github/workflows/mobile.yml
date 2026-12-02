@@ -164,6 +164,13 @@ jobs:
       - run: brew install xcodegen
       - run: echo "$GITHUB_WORKSPACE/apps/desktop/scripts/ios" >> "$GITHUB_PATH"
       - run: bash scripts/install-wasm-tools.sh
+      - name: Typecheck the opt-in notification service
+        run: |
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          minimum=$(bun -p "require('./apps/desktop/src-tauri/tauri.conf.json').bundle.iOS.minimumSystemVersion")
+          xcrun --sdk iphoneos swiftc -typecheck -sdk "$sdk" -target "arm64-apple-ios$minimum" -application-extension \
+            apps/desktop/plugins/push/ios/Sources/PushState.swift \
+            apps/desktop/mobile/ios/PushService/NotificationService.swift
       - run: bun apps/desktop/scripts/mobile.ts init ios
       # Every run makes this one. It is built without signing and then signed ad hoc, which
       # needs no Apple key, so sideloading tools install it.

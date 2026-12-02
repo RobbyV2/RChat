@@ -36,6 +36,10 @@ Notifications start with a short description of where the activity happened. Tur
 
 Right-click or long-press a server, channel or DM to choose which messages alert you or how long to mute the place. **Settings > Notifications** also lets you choose which kinds of event alert you and set daily quiet hours in a time zone. These choices follow your account between devices. The browser permission, previews and sound belong to the device. Turning off **Receive on this device** or signing out that session stops its background alerts.
 
+Incoming P2P messages can wake this device after you enable background notifications. Turn **Wake this account for peer messages** off in the account's notification settings to stop them. An accepted contact or current room member sends a signed request to your own site. The alert says **New messages**. Open RChat to sync the conversation. Both the site setting and the device opt-in apply, and quiet hours silence these alerts.
+
+A signed iOS or Android build can receive notifications through the service its operator configured. In **Notifications**, enable background notifications for this account and allow the system prompt. A site can use its configured Apple bundle or Firebase project only with the matching installed app. Device previews and sound apply separately to each signed-in account. Turning previews off or enabling streamer mode hides message text on the device. Signing out removes that account's registration.
+
 ## Sync config
 
 Sync config exports your settings as an encrypted file, a QR code or a share link that expires, and imports them on another device. You choose which sections go along. A P2P identity can travel in an export too. Importing it into an app stores the identity key there, and whoever controls that app can read your P2P messages and act as you. The app asks you to confirm that you trust it.

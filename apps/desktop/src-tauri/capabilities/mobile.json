@@ -22,6 +22,11 @@
     "allow-open-external",
     "allow-take-deep-links",
     "allow-share-text",
-    "allow-take-incoming-share"
+    "allow-take-incoming-share",
+    "rchat-push:allow-application",
+    "rchat-push:allow-token",
+    "rchat-push:allow-display",
+    "rchat-push:allow-take-open",
+    "rchat-push:allow-read"
   ]
 }

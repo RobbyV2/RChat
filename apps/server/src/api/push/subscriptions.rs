@@ -39,7 +39,7 @@ pub struct RegisterDevice {
     /// Browser subscription expiration in Unix seconds, if supplied by the browser.
     pub expires_at: Option<i64>,
 }
-fn sound_on() -> bool {
+pub(super) fn sound_on() -> bool {
     true
 }
 
@@ -221,26 +221,10 @@ pub async fn register_device(
     crate::api::reauth::AuthedSession(session): crate::api::reauth::AuthedSession,
     Json(req): Json<RegisterDevice>,
 ) -> Result<Json<Device>, ApiError> {
-    let user = session.user;
-    let session_key = crate::db::secret_key(&session.token);
     let now = state.clock.unix();
     let options = Options::load(&state.db).await?;
     options.require()?;
-    if !(8..=80).contains(&req.device.len())
-        || !req
-            .device
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
-        return Err(ApiError::invalid("Invalid device handle", "device"));
-    }
-    let label = req.label.trim();
-    if label.is_empty() || label.chars().count() > 64 || label.chars().any(char::is_control) {
-        return Err(ApiError::invalid(
-            "Choose a device name up to 64 characters",
-            "label",
-        ));
-    }
+    validate_device(&req.device, &req.label)?;
     if req.expires_at.is_some_and(|n| n <= now) {
         return Err(ApiError::invalid(
             "The browser subscription has expired",
@@ -264,7 +248,71 @@ pub async fn register_device(
         p256dh: req.p256dh,
         auth: req.auth,
     }
-    .seal(&device_key(&state.db).await?, &user.username, &req.device);
+    .seal(
+        &device_key(&state.db).await?,
+        &session.user.username,
+        &req.device,
+    );
+    store(
+        &state,
+        session,
+        &options,
+        Registration {
+            device: req.device,
+            label: req.label,
+            transport: "web",
+            hash,
+            service,
+            attachment,
+            expires_at: req.expires_at,
+            previews: req.previews,
+            sound: req.sound,
+        },
+    )
+    .await
+    .map(Json)
+}
+
+fn validate_device(device: &str, label: &str) -> Result<(), ApiError> {
+    if !(8..=80).contains(&device.len())
+        || !device
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(ApiError::invalid("Invalid device handle", "device"));
+    }
+    let label = label.trim();
+    if label.is_empty() || label.chars().count() > 64 || label.chars().any(char::is_control) {
+        return Err(ApiError::invalid(
+            "Choose a device name up to 64 characters",
+            "label",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) struct Registration {
+    pub device: String,
+    pub label: String,
+    pub transport: &'static str,
+    pub hash: String,
+    pub service: String,
+    pub attachment: Vec<u8>,
+    pub expires_at: Option<i64>,
+    pub previews: bool,
+    pub sound: bool,
+}
+
+pub(super) async fn store(
+    state: &AppState,
+    session: crate::api::reauth::Session,
+    options: &Options,
+    req: Registration,
+) -> Result<Device, ApiError> {
+    validate_device(&req.device, &req.label)?;
+    let user = session.user;
+    let session_key = crate::db::secret_key(&session.token);
+    let now = state.clock.unix();
     let mut tx = state.db.begin().await?;
     // Serialize device replacement and cap checks for this account on both databases.
     sqlx::query("UPDATE users SET username=username WHERE username=$1")
@@ -284,7 +332,7 @@ pub async fn register_device(
     )
     .bind(&user.username)
     .bind(now)
-    .bind(&hash)
+    .bind(&req.hash)
     .bind(&req.device)
     .execute(&mut *tx)
     .await?;
@@ -301,31 +349,36 @@ pub async fn register_device(
             "Remove a device before adding another",
         ));
     }
+    // Peer acceptances belong to the sign-in that enrolled the identity. A new sign-in
+    // reusing this local device handle must supply its own signed roster.
+    sqlx::query("DELETE FROM push_wake_routes WHERE subscription IN (SELECT id FROM push_subscriptions WHERE username=$1 AND device=$2 AND session_key<>$3)")
+        .bind(&user.username).bind(&req.device).bind(&session_key).execute(&mut *tx).await?;
     // Jobs for the old endpoint must not migrate to a replacement registration.
     sqlx::query(
         "DELETE
          FROM push_jobs
          WHERE subscription IN (SELECT id
          FROM push_subscriptions
-         WHERE username=$1 AND device=$2 AND endpoint_hash<>$3)",
+         WHERE username=$1 AND device=$2 AND (endpoint_hash<>$3 OR session_key<>$4))",
     )
     .bind(&user.username)
     .bind(&req.device)
-    .bind(&hash)
+    .bind(&req.hash)
+    .bind(&session_key)
     .execute(&mut *tx)
     .await?;
     let row=sqlx::query("INSERT INTO push_subscriptions(username, device, endpoint_hash, service, attachment, label, previews,
-         sound, created_at, expires_at, session_key) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-         ON CONFLICT(username, device) DO UPDATE SET session_key=excluded.session_key,
+         sound, created_at, expires_at, session_key, transport) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         ON CONFLICT(username, device) DO UPDATE SET session_key=excluded.session_key, transport=excluded.transport,
          endpoint_hash=excluded.endpoint_hash, service=excluded.service, attachment=excluded.attachment,
          label=excluded.label, previews=excluded.previews, sound=excluded.sound,
          expires_at=excluded.expires_at, last_ok=CASE WHEN
          push_subscriptions.endpoint_hash=excluded.endpoint_hash THEN push_subscriptions.last_ok ELSE NULL END
          RETURNING device, label, service, previews, sound, created_at, last_ok, expires_at")
-        .bind(&user.username).bind(&req.device).bind(hash).bind(service).bind(attachment).bind(label).bind(i64::from(req.previews && options.previews)).bind(i64::from(req.sound)).bind(now).bind(req.expires_at).bind(session_key).fetch_one(&mut *tx).await?;
+        .bind(&user.username).bind(&req.device).bind(req.hash).bind(req.service).bind(req.attachment).bind(req.label.trim()).bind(i64::from(req.previews && options.previews)).bind(i64::from(req.sound)).bind(now).bind(req.expires_at).bind(session_key).bind(req.transport).fetch_one(&mut *tx).await?;
     let data = device(row)?;
     tx.commit().await?;
-    Ok(Json(data))
+    Ok(data)
 }
 
 /// Remove a push device

@@ -348,6 +348,9 @@ pub(crate) fn control_text(key: &str, raw: &str) -> Result<String, String> {
 
 pub(super) struct Options {
     pub enabled: bool,
+    pub peer_wakes: bool,
+    pub mobile: bool,
+    pub peer_per_minute: u32,
     pub previews: bool,
     pub services: Vec<String>,
     pub subject: Option<String>,
@@ -365,7 +368,7 @@ impl Options {
         let rows = sqlx::query("SELECT key, value
          FROM settings
          WHERE key IN
-         ('push','push_allow_previews','push_services','push_vapid_subject','push_alert_ttl','push_delivery_policies','push_ring_ttl','push_payload_bytes','push_per_account_minute','push_devices_per_account')").fetch_all(db).await?;
+         ('push','push_mobile','push_peer_wakes','push_per_peer_minute','push_allow_previews','push_services','push_vapid_subject','push_alert_ttl','push_delivery_policies','push_ring_ttl','push_payload_bytes','push_per_account_minute','push_devices_per_account')").fetch_all(db).await?;
         let mut values = BTreeMap::<String, String>::new();
         for r in rows {
             values.insert(r.try_get(0)?, r.try_get(1)?);
@@ -377,6 +380,11 @@ impl Options {
         };
         Ok(Self {
             enabled: get("push").map_or(st::FEATURE_PUSH.default(), |x| x == "1" || x == "true"),
+            mobile: get("push_mobile")
+                .map_or(st::PUSH_MOBILE.default(), |s| s == "true" || s == "1"),
+            peer_wakes: get("push_peer_wakes")
+                .map_or(st::PUSH_PEER_WAKES.default(), |s| s == "1" || s == "true"),
+            peer_per_minute: number("push_per_peer_minute")? as u32,
             previews: get("push_allow_previews").map_or(st::PUSH_ALLOW_PREVIEWS.default(), |x| {
                 x == "1" || x == "true"
             }),

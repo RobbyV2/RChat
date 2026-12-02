@@ -14728,6 +14728,104 @@
         ]
       }
     },
+    "/api/v1/me/push/mobile": {
+      "post": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Register a mobile push device",
+        "description": "Attaches the opted-in application to this sign-in. Re-register its handle after the operating system rotates the device token.",
+        "operationId": "register_mobile_push",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterMobile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Registered or refreshed mobile device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDevice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid device, token or application identifier; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The site has not enabled this application",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Account device limit reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/push/rules": {
       "get": {
         "tags": [
@@ -15068,6 +15166,219 @@
           },
           "404": {
             "description": "No such device on this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/push/wakes/{device}": {
+      "put": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Set the peers allowed to wake this device",
+        "description": "The signed peer identity must belong to the same account and sign-in that registered this device.",
+        "operationId": "accept_peer_wakes",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "description": "This session's notification device",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptWake"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Routes for this peer identity are ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeRoute"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid signed enrollment; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Disabled for this account or site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such notification device on this session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The device already has a newer enrollment or has reached its identity limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/push/wakes/{device}/{target}": {
+      "delete": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Remove a peer wake address",
+        "description": "Cancels the device's acceptance and any outstanding peer wake for that device.",
+        "operationId": "end_peer_wakes",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "path",
+            "description": "Account's registered device",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "in": "path",
+            "description": "Opaque peer destination",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device no longer accepts peer wakes for this identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such route",
             "content": {
               "application/json": {
                 "schema": {
@@ -20865,6 +21176,82 @@
           },
           "503": {
             "description": "Signing key unavailable. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/push/peer_wake": {
+      "post": {
+        "tags": [
+          "Push"
+        ],
+        "summary": "Request a peer notification",
+        "description": "Unknown, expired and unaccepted destinations return the same acknowledgement. The caller\ncannot discover who is registered, who accepted the sender, or whether any device is online.",
+        "operationId": "request_peer_wake",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeerWake"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The signed wake was received"
+          },
+          "400": {
+            "description": "Malformed or stale signed request; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This site has disabled peer wake notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
             "content": {
               "application/json": {
                 "schema": {
@@ -36873,6 +37260,57 @@
   },
   "components": {
     "schemas": {
+      "AcceptWake": {
+        "type": "object",
+        "description": "Identities this notification device accepts as wake senders.",
+        "required": [
+          "ik",
+          "site",
+          "account",
+          "ts",
+          "senders",
+          "proof"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The browser's current signed-in account."
+          },
+          "append_to": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Previous enrollment revision when appending another page of accepted peers."
+          },
+          "ik": {
+            "type": "string",
+            "description": "P2P identity on this device, an Ed25519 public key."
+          },
+          "proof": {
+            "type": "string",
+            "description": "Signature over the canonical v1 enrollment, which includes the device and accepted identities."
+          },
+          "senders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Identities this device accepts as contacts or current room members."
+          },
+          "site": {
+            "type": "string",
+            "description": "The ID from this site's discovery document."
+          },
+          "ts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds when the recipient signed this list. A newer list supersedes older revisions."
+          }
+        },
+        "additionalProperties": false
+      },
       "AccountPassword": {
         "type": "object",
         "description": "A password: exactly one of `password` or `words`.",
@@ -37113,6 +37551,17 @@
               "$ref": "#/components/schemas/ConfigLimit"
             },
             "description": "Every limit."
+          },
+          "mobile_push_applications": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MobileApplications",
+                "description": "Public mobile application identifiers provisioned by the operator, whether or not mobile delivery is currently enabled."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "push_services_used": {
             "type": "array",
@@ -40744,6 +41193,10 @@
             "type": "boolean",
             "description": "P2P backups (`/api/v1/me/p2p_backup`) are kept, up to `limits.p2p_backup_bytes` per version.\nWhether new ones can be uploaded is the `p2p_backup` switch of `GET /api/v1/settings`."
           },
+          "peer_wakes": {
+            "type": "boolean",
+            "description": "Whether the site currently permits content-free peer wakes for opted-in notification devices."
+          },
           "previews": {
             "type": "boolean",
             "description": "Link previews are on."
@@ -44304,6 +44757,34 @@
           }
         }
       },
+      "MobileApplications": {
+        "type": "object",
+        "description": "Application identifiers accepted by this site's configured mobile push services.",
+        "properties": {
+          "apns": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Apple bundle identifier accepted by the site, when iOS delivery is enabled."
+          },
+          "fcm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Firebase project identifier accepted by the site, when Android delivery is enabled."
+          }
+        }
+      },
+      "MobileTransport": {
+        "type": "string",
+        "description": "Native service used by a mobile application for remote notifications.",
+        "enum": [
+          "apns",
+          "fcm"
+        ]
+      },
       "ModAction": {
         "type": "string",
         "description": "What was done about a resolved report.",
@@ -45163,6 +45644,46 @@
             "description": "Hours to pause for: 1, 6 or 24. Send null to pause until resumed."
           }
         }
+      },
+      "PeerWake": {
+        "type": "object",
+        "description": "A signed request for a generic new-messages notification.",
+        "required": [
+          "target",
+          "site",
+          "sender",
+          "nonce",
+          "ts",
+          "proof"
+        ],
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "description": "A fresh 16-byte nonce as unpadded base64url."
+          },
+          "proof": {
+            "type": "string",
+            "description": "Signature over the canonical version, site, target, sender, timestamp and nonce."
+          },
+          "sender": {
+            "type": "string",
+            "description": "The sender's Ed25519 identity public key."
+          },
+          "site": {
+            "type": "string",
+            "description": "The recipient site ID, covered by the signature."
+          },
+          "target": {
+            "type": "string",
+            "description": "The opaque destination the recipient advertised."
+          },
+          "ts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the sender signed the request."
+          }
+        },
+        "additionalProperties": false
       },
       "PermMode": {
         "type": "string",
@@ -46422,6 +46943,17 @@
             "type": "boolean",
             "description": "Site background notification switch."
           },
+          "mobile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MobileApplications",
+                "description": "Supported mobile application identifiers for this site. An unavailable provider has no identifier."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "previews_allowed": {
             "type": "boolean",
             "description": "Whether this site permits a device to opt into text previews."
@@ -47137,6 +47669,48 @@
           "sound": {
             "type": "boolean",
             "description": "Allow audible notifications on this device."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterMobile": {
+        "type": "object",
+        "description": "Registration returned by the notification service for an opted-in mobile application.",
+        "required": [
+          "device",
+          "label",
+          "provider",
+          "application",
+          "token"
+        ],
+        "properties": {
+          "application": {
+            "type": "string",
+            "description": "Apple bundle identifier or Firebase project identifier of the installed application."
+          },
+          "device": {
+            "type": "string",
+            "description": "Random handle for this account and installation."
+          },
+          "label": {
+            "type": "string",
+            "description": "Device name shown in the signed-in account's notification settings."
+          },
+          "previews": {
+            "type": "boolean",
+            "description": "Allow message previews on this device when the site permits them."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/MobileTransport",
+            "description": "Service that issued this application's device token."
+          },
+          "sound": {
+            "type": "boolean",
+            "description": "Allow audible notifications on this device."
+          },
+          "token": {
+            "type": "string",
+            "description": "APNs device token or registered Firebase installation ID. The site never returns this value."
           }
         },
         "additionalProperties": false
@@ -50759,6 +51333,10 @@
             "type": "boolean",
             "description": "Whether signed-in people may opt into background notifications on their own devices."
           },
+          "push_peer_wakes": {
+            "type": "boolean",
+            "description": "Whether the site permits a registered device to receive signed, content-free wake requests from accepted peers."
+          },
           "reactions": {
             "type": "boolean",
             "description": "Add emoji reactions to messages."
@@ -51327,6 +51905,13 @@
             "format": "int64",
             "description": "Maximum device registrations per account."
           },
+          "push_mobile": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Permit remote notifications through this operator's configured Apple and Google mobile applications."
+          },
           "push_payload_bytes": {
             "type": [
               "integer",
@@ -51335,6 +51920,13 @@
             "format": "int64",
             "description": "Total padded Web Push record size, in bytes."
           },
+          "push_peer_wakes": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Permit generic wake requests from an opted-in account's authenticated peer contacts."
+          },
           "push_per_account_minute": {
             "type": [
               "integer",
@@ -51342,6 +51934,14 @@
             ],
             "format": "int64",
             "description": "Maximum notifications an account can send to its devices in one minute."
+          },
+          "push_per_peer_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Maximum signed wake requests per peer per minute."
           },
           "push_ring_ttl": {
             "type": [
@@ -52671,6 +53271,24 @@
             ],
             "format": "int64",
             "description": "The score for `rating`, 1 to `scale`."
+          }
+        }
+      },
+      "WakeRoute": {
+        "type": "object",
+        "description": "An opaque address the recipient may sign and give to its accepted peers over their encrypted session.",
+        "required": [
+          "target",
+          "site"
+        ],
+        "properties": {
+          "site": {
+            "type": "string",
+            "description": "Site ID the receiving client must verify before advertising this route."
+          },
+          "target": {
+            "type": "string",
+            "description": "Opaque destination for this identity on the recipient's own site."
           }
         }
       },

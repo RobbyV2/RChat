@@ -11,7 +11,6 @@ type Project = {
   targets: Record<string, Target>
   settingGroups: { app: { base: Record<string, string> } }
 }
-const group = 'group.io.github.robbyv2.rchat'
 export function iosShareProject(
   spec: string,
   existing: (path: string) => Record<string, unknown> = () => ({})
@@ -21,6 +20,10 @@ export function iosShareProject(
     t => t.type === 'application' && t.platform === 'iOS'
   )
   if (!app?.entitlements || !app.info) throw Error('No generated iOS app target')
+  const identifier =
+    project.settingGroups?.app?.base?.PRODUCT_BUNDLE_IDENTIFIER || 'io.github.robbyv2.rchat'
+  const group = 'group.' + identifier
+  ;(app.info.properties ??= {}).RChatShareGroup = group
   const props = (app.entitlements.properties = {
     ...existing(app.entitlements.path),
     ...app.entitlements.properties,
@@ -43,7 +46,7 @@ export function iosShareProject(
       groups: ['app'],
       base: {
         PRODUCT_NAME: target,
-        PRODUCT_BUNDLE_IDENTIFIER: 'io.github.robbyv2.rchat.share',
+        PRODUCT_BUNDLE_IDENTIFIER: identifier + '.share',
         SKIP_INSTALL: 'YES',
         APPLICATION_EXTENSION_API_ONLY: 'YES',
         SWIFT_VERSION: '5.0',
@@ -57,6 +60,7 @@ export function iosShareProject(
       path: extInfo,
       properties: {
         CFBundleDisplayName: 'RChat',
+        RChatShareGroup: group,
         CFBundleShortVersionString: app.info.properties?.CFBundleShortVersionString,
         CFBundleVersion: app.info.properties?.CFBundleVersion,
         NSExtension: {

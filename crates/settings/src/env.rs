@@ -320,9 +320,27 @@ pub const BLOCKS: &[&[Line]] = &[
         n("# Admin page: allow accounts to opt in to browser notifications, on or off."),
         shown(&FEATURE_PUSH.setting, "on"),
         n(
+            "# Admin page: allow content-free wake notifications from accepted P2P contacts or room members, on or off.",
+        ),
+        shown(&PUSH_PEER_WAKES.setting, "on"),
+        n("# Admin page: signed notifications allowed per sender per minute, 1 to 1000."),
+        shown(&PUSH_PER_PEER_MINUTE.setting, "4"),
+        n(
             "# Optional base64url P-256 PKCS8 private key. An unset key is generated and saved on first start.",
         ),
         shown(&PUSH_VAPID_KEY.setting, ""),
+        n(
+            "# Admin page: allow opt-in notifications for mobile apps with configured credentials, on or off.",
+        ),
+        shown(&PUSH_MOBILE.setting, "off"),
+        n(
+            "# Optional APNs credential JSON with team_id, key_id, topic, private_key and optional sandbox.",
+        ),
+        shown(&PUSH_APNS_CREDENTIALS.setting, ""),
+        n(
+            "# Optional Firebase service account JSON belonging to this operator's Android application.",
+        ),
+        shown(&PUSH_FCM_CREDENTIALS.setting, ""),
         n(
             "# Admin page: optional mailto or HTTPS operator contact to provide to push services, up to 256 characters.",
         ),

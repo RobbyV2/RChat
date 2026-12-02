@@ -247,9 +247,14 @@ settings! {
     PREVIEW_CACHE_ROWS: Number<i64> = number(20_000, 1, 10_000_000);
     PREVIEW_CACHE_DAYS: Number<i64> = number(7, 1, 3650);
     FEATURE_PUSH: Switch = switch(true).live("push");
+    PUSH_PEER_WAKES: Switch = switch(true).live("push_peer_wakes");
+    PUSH_PER_PEER_MINUTE: Number<u32> = number(4, 1, 1000).live("push_per_peer_minute").private();
     PUSH_ALLOW_PREVIEWS: Switch = switch(true).live("push_allow_previews").private();
     PUSH_SERVICES: Text = text(0, 2000, false, "").live("push_services").private();
     PUSH_VAPID_KEY: Secret = secret();
+    PUSH_MOBILE: Switch = switch(false).live("push_mobile").private();
+    PUSH_APNS_CREDENTIALS: Secret = secret();
+    PUSH_FCM_CREDENTIALS: Secret = secret();
     PUSH_VAPID_SUBJECT: Text = text(0, 256, false, "").live("push_vapid_subject").private();
     PUSH_ALERT_TTL: Number<i64> = number(86400, 0, 604800).live("push_alert_ttl").private();
     PUSH_DELIVERY_POLICIES: Text = text(0, 2000, false, "").live("push_delivery_policies").private();

@@ -154,6 +154,25 @@ function ConfigBody({ config }: { config: AdminConfig }) {
             )}
           </PageGroup>
         )}
+        {push && filter === 'all' && config.mobile_push_applications && (
+          <PageGroup label="Mobile push services">
+            {config.mobile_push_applications.apns && (
+              <p className="text-sm break-all">
+                Apple bundle: {config.mobile_push_applications.apns}
+              </p>
+            )}
+            {config.mobile_push_applications.fcm && (
+              <p className="text-sm break-all">
+                Firebase project: {config.mobile_push_applications.fcm}
+              </p>
+            )}
+            {!config.mobile_push_applications.apns && !config.mobile_push_applications.fcm && (
+              <p className="text-sm text-on-surface-variant">
+                No signed mobile app is configured on this site.
+              </p>
+            )}
+          </PageGroup>
+        )}
         <PageGroup label="Settings">
           {shown.length === 0 && <p className="text-sm text-on-surface-variant">None.</p>}
           {shown.map(c => (

@@ -1713,8 +1713,11 @@ pub struct Settings {
     #[serde(default)]
     pub outgoing_webhooks: bool,
     /// Whether signed-in people may opt into background notifications on their own devices.
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub push: bool,
+    /// Whether the site permits a registered device to receive signed, content-free wake requests from accepted peers.
+    #[serde(default = "yes")]
+    pub push_peer_wakes: bool,
     /// Reports to a server's moderators.
     #[serde(default = "yes")]
     pub server_reports: bool,
@@ -2086,6 +2089,7 @@ impl Settings {
         guests_enabled: false,
         outgoing_webhooks: false,
         push: false,
+        push_peer_wakes: false,
         server_reports: false,
         instance_reports: false,
         widgets: false,
@@ -2198,6 +2202,7 @@ impl Settings {
             guests_enabled: on("guests_enabled"),
             outgoing_webhooks: on("outgoing_webhooks"),
             push: feature(Feature::Push),
+            push_peer_wakes: on("push_peer_wakes"),
             server_reports: feature(Feature::ServerReports),
             instance_reports: feature(Feature::InstanceReports),
             widgets: feature(Feature::Widgets),
@@ -2346,6 +2351,7 @@ impl Settings {
             guests_enabled,
             outgoing_webhooks,
             push,
+            push_peer_wakes,
             server_reports,
             instance_reports,
             widgets,
@@ -2420,6 +2426,7 @@ impl Settings {
             "guests_enabled" => guests_enabled,
             "outgoing_webhooks" => outgoing_webhooks,
             "push" => push,
+            "push_peer_wakes" => push_peer_wakes,
             "server_reports" => server_reports,
             "instance_reports" => instance_reports,
             "widgets" => widgets,
@@ -3047,12 +3054,19 @@ fn api_routes(
         .route("/avatars/{id}/{size}", get(avatars::get_avatar))
         .route("/avatars/{id}/{size}/animated", get(avatars::get_animated))
         .route("/push/config", get(push::config))
+        .route("/me/push/mobile", post(push::register_mobile))
         .route("/me/push/rules", get(push::get_rules).put(push::put_rules))
         .route(
             "/me/push/subscriptions",
             get(push::list_devices).post(push::register_device),
         )
         .route("/me/push/subscriptions/{id}", delete(push::remove_device))
+        .route("/me/push/wakes/{device}", put(push::peer_wake::accept))
+        .route(
+            "/me/push/wakes/{device}/{target}",
+            delete(push::peer_wake::forget),
+        )
+        .route("/push/peer_wake", post(push::peer_wake::request))
         .route("/me/sessions", get(sessions::account_sessions))
         .route("/me/sessions/{id}", delete(sessions::revoke_session))
         .route(
@@ -4207,6 +4221,10 @@ mod tests {
         for f in features::Feature::ALL {
             assert_eq!(old.on(f), f.default_on(), "{f:?}");
         }
+        assert_eq!(
+            old.push_peer_wakes,
+            rchat_settings::items::PUSH_PEER_WAKES.default()
+        );
         assert_eq!(old.registration, features::Registration::Open);
         assert!(old.password_signup());
         let signup = |registration: &str, password_login: bool| {

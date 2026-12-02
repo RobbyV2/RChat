@@ -132,13 +132,15 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
         password_change: _,
         temp_password_hours: _,
         session_addresses: _,
-        push: _,
+        push,
+        push_peer_wakes,
     } = Settings::cached(&state.read()).await;
     let mut info = state.instance.discovery(
         &state.instance.origin(peer, headers),
         Features {
             sessions: true,
             web_push: true,
+            peer_wakes: push && p2p && push_peer_wakes,
             guests: guests_enabled,
             uploads: asset_uploads,
             p2p_attachments,
@@ -1796,6 +1798,7 @@ mod tests {
         let features = Features {
             sessions: true,
             web_push: true,
+            peer_wakes: true,
             guests: true,
             uploads: true,
             p2p_attachments: true,
@@ -1868,6 +1871,7 @@ mod tests {
         let features = Features {
             sessions: true,
             web_push: true,
+            peer_wakes: true,
             guests: true,
             uploads: true,
             p2p_attachments: true,
@@ -2030,6 +2034,7 @@ mod tests {
             Features {
                 sessions: true,
                 web_push: true,
+                peer_wakes: true,
                 guests: true,
                 uploads: true,
                 p2p_attachments: true,
