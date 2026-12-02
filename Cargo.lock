@@ -6819,6 +6819,7 @@ dependencies = [
  "rchat-automation",
  "rchat-avatar",
  "rchat-content",
+ "rchat-e2ee",
  "rchat-notify",
  "rchat-perms",
  "rchat-place",

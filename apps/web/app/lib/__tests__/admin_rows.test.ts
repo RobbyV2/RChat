@@ -37,6 +37,7 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   widget_bridge: true,
   e2ee: true,
   e2ee_compliance: true,
+  e2ee_compliance_key: true,
   backup_phrase: true,
   p2p_backup: true,
   p2p_listings: true,
@@ -91,9 +92,15 @@ const SETTINGS: Record<keyof SiteSettings, true> = {
   encryption_ready: true,
 }
 
-// Settings the server works out from others, or that their own page sets: no settings row
-// sets them.
-const DERIVED = ['guest_servers', 'builtin_server', 'encryption_required', 'encryption_ready']
+// Settings the server works out from others, that their own page sets, or that a service
+// registers: no settings row sets them.
+const DERIVED = [
+  'guest_servers',
+  'builtin_server',
+  'encryption_required',
+  'encryption_ready',
+  'e2ee_compliance_key',
+]
 
 // The env names of the settings the admin page also changes, from the settings registry.
 const registry = JSON.parse(

@@ -68,6 +68,10 @@ export const siteSettings = (wire: PublicSettings | SiteSettings): SiteSettings 
       Number.isInteger(sent.temp_password_hours) && (sent.temp_password_hours as number) >= 0
         ? (sent.temp_password_hours as number)
         : 72,
+    e2ee_compliance_key:
+      typeof sent.e2ee_compliance_key === 'string' && sent.e2ee_compliance_key !== ''
+        ? sent.e2ee_compliance_key
+        : null,
   }
 }
 

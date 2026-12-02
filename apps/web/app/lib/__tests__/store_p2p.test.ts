@@ -258,6 +258,7 @@ describe('attachment settings', () => {
       category_names: true,
     },
     ...DEFAULT_FEATURES,
+    e2ee_compliance_key: null,
   }
   const max = 25 * 1024 * 1024
   const big = max + 1

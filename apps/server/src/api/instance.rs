@@ -163,6 +163,7 @@ async fn info(state: &AppState, peer: Option<IpAddr>, headers: &HeaderMap) -> In
     info.limits.follows_per_server = follows_per_server;
     info.limits.followers_per_channel = followers_per_channel;
     info.limits.follow_deliveries_per_minute = follow_deliveries_per_minute;
+    info.e2ee_ds_key = crate::e2ee::ds_public(&state.db).await;
     if !p2p && !p2p_attachments {
         info.peerjs_url = String::new();
     }
@@ -729,6 +730,22 @@ mod tests {
         .await;
         assert_eq!(info["limits"]["upload_bytes"], 25 * 1024 * 1024);
         assert_eq!(info["limits"]["message_chars"], 4000);
+        assert_eq!(
+            info["limits"]["e2ee"],
+            serde_json::json!({
+                "max_group_leaves": 5000,
+                "guests_per_group": 500,
+                "key_retention_days": 30,
+                "devices_per_account": 20,
+                "keypackages_per_device": 32,
+                "keypackage_days": 56,
+                "backup_max_mib": 64,
+                "small_group_leaves": 50,
+                "catchup_max_mib": 64,
+                "message_chars": 4000
+            })
+        );
+        assert_eq!(info["e2ee_ds_key"], serde_json::Value::Null);
         let timings = |info: &serde_json::Value| {
             [
                 "reconnect_base_ms",
@@ -772,6 +789,7 @@ mod tests {
         .await;
         assert_eq!(info["limits"]["upload_bytes"], 10_485_760);
         assert_eq!(info["limits"]["message_chars"], 500);
+        assert_eq!(info["limits"]["e2ee"]["message_chars"], 500);
         assert_eq!(info["limits"]["name_chars"], 100);
         assert_eq!(
             timings(&info),

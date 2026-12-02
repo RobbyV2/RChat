@@ -2014,6 +2014,12 @@ pub struct PublicSettings {
     /// `updating` (`Not available while this site updates`).
     #[serde(default)]
     pub encryption_ready: String,
+    /// The public key of the compliance service, which it registers when it starts; null while
+    /// none runs. `e2ee_compliance` can only be turned on while it is set. Older servers send
+    /// nothing.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub e2ee_compliance_key: Option<String>,
 }
 
 impl std::ops::Deref for PublicSettings {
@@ -2033,6 +2039,7 @@ impl PublicSettings {
             guest_servers: policy::Policy::cached(db).await.guest_servers.clone(),
             encryption_required: seal::site_floor(db).await > 0,
             encryption_ready: seal::public_readiness(db).await,
+            e2ee_compliance_key: crate::e2ee::read_compliance_key(db).await,
         }
     }
 
@@ -2044,6 +2051,7 @@ impl PublicSettings {
             guest_servers: policy::Policy::load(db).await.guest_servers.clone(),
             encryption_required: seal::site_floor(db).await > 0,
             encryption_ready: seal::public_readiness(db).await,
+            e2ee_compliance_key: crate::e2ee::read_compliance_key(db).await,
         }
     }
 }

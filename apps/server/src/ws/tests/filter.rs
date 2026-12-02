@@ -935,6 +935,7 @@ fn every_event() -> Vec<WsEvent> {
                     ..Settings::DENY
                 },
                 guest_servers: Vec::new(),
+                e2ee_compliance_key: None,
             },
         },
         WsEvent::Error {

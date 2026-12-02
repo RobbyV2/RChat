@@ -147,6 +147,11 @@ describe('feature switches', () => {
     expect(
       siteSettings({ ...older, registration: 5 } as unknown as SiteSettings).registration
     ).toBe('open')
+    const key = (sent: unknown) =>
+      siteSettings({ ...older, e2ee_compliance_key: sent } as unknown as SiteSettings)
+        .e2ee_compliance_key
+    expect(siteSettings(older).e2ee_compliance_key).toBeNull()
+    expect([key('pk'), key(''), key(5), key(null)]).toEqual(['pk', null, null, null])
   })
 
   test('joining reads as an older instance when it is missing', () => {

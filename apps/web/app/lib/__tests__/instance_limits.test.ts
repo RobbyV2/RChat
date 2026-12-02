@@ -49,7 +49,43 @@ describe('instance limits', () => {
       session_max_age_secs: 0,
       session_idle_secs: 0,
       media_retention_secs: 86400,
+      e2ee: {
+        max_group_leaves: 5000,
+        guests_per_group: 500,
+        key_retention_days: 30,
+        devices_per_account: 20,
+        keypackages_per_device: 32,
+        keypackage_days: 56,
+        backup_max_mib: 64,
+        small_group_leaves: 50,
+        catchup_max_mib: 64,
+        message_chars: 4000,
+      },
     })
+  })
+
+  test('older servers give the default e2ee limits', () => {
+    expect(limitsOf(info).e2ee).toEqual(DEFAULT_LIMITS.e2ee)
+    const short = { ...info, limits: { ...info.limits, message_chars: 500 } }
+    expect(limitsOf(short).e2ee).toEqual({ ...DEFAULT_LIMITS.e2ee, message_chars: 500 })
+    const long = { ...info, limits: { ...info.limits, message_chars: 20_000 } }
+    expect(limitsOf(long).e2ee.message_chars).toBe(12_288)
+    const sent = {
+      ...info,
+      limits: {
+        ...info.limits,
+        e2ee: { guests_per_group: 0, backup_max_mib: 0, keypackage_days: -1, message_chars: 'x' },
+      },
+    } as unknown as InstanceInfo
+    expect(limitsOf(sent).e2ee).toEqual({
+      ...DEFAULT_LIMITS.e2ee,
+      guests_per_group: 0,
+      backup_max_mib: 0,
+    })
+    for (const e2ee of [null, 'x', 7, []])
+      expect(
+        limitsOf({ ...info, limits: { ...info.limits, e2ee } } as unknown as InstanceInfo).e2ee
+      ).toEqual(DEFAULT_LIMITS.e2ee)
   })
 
   test('older servers and bad values give the defaults', () => {

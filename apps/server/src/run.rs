@@ -373,6 +373,7 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         bus.spawn_workers(&state);
     }
     crate::api::controls::config_applied(&state).await;
+    crate::e2ee::started(&state.db).await;
     let ticks = state.hub.clone();
     held.spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(1));

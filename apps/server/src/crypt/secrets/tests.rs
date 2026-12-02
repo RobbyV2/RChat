@@ -542,3 +542,140 @@ async fn hook_secret(db: &Db, id: i64) -> ((bool, bool), String) {
         .unwrap();
     (stored, value.to_string())
 }
+
+#[tokio::test]
+async fn a_secret_made_on_use_is_sealed_once_and_kept_by_every_start() {
+    let path = temp_file("secrets_on_use");
+    let db = start(&path, Arc::default()).await.expect("first start");
+    for which in OnUse::ALL {
+        assert!(made(&db, which).await.expect("read").is_none(), "{which:?}");
+        assert_eq!(row(&db, which.key()).await, None);
+        assert_eq!(row(&db, &sealed_name(which.key())).await, None);
+    }
+    let id = header(
+        &URL_SAFE_NO_PAD
+            .decode(row(&db, &sealed_name(PEPPER)).await.expect("pepper"))
+            .expect("record"),
+    )
+    .expect("header")
+    .key_id;
+    let under = settings_under(&db, id).await.expect("count");
+    let mut first = Vec::new();
+    for which in OnUse::ALL {
+        let value = made_once(&db, which).await.expect("made").to_string();
+        assert_eq!(URL_SAFE_NO_PAD.decode(&value).expect("bytes").len(), 32);
+        assert_eq!(made_once(&db, which).await.expect("again").as_str(), value);
+        assert_eq!(
+            row(&db, which.key()).await,
+            None,
+            "{which:?} has no plain row"
+        );
+        let record = row(&db, &sealed_name(which.key())).await.expect("sealed");
+        assert!(!record.contains(value.as_str()));
+        first.push((value, record));
+    }
+    assert_ne!(first[0].0, first[1].0);
+    assert_eq!(settings_under(&db, id).await.expect("count"), under + 2);
+    close(&db).await;
+
+    for _ in 0..2 {
+        let db = start(&path, Arc::default()).await.expect("next start");
+        for (which, (value, record)) in OnUse::ALL.into_iter().zip(&first) {
+            let kept = made(&db, which).await.expect("read").expect("kept");
+            assert_eq!(kept.as_str(), value);
+            assert_eq!(
+                row(&db, &sealed_name(which.key())).await.as_ref(),
+                Some(record)
+            );
+        }
+        close(&db).await;
+    }
+    wipe(&path);
+}
+
+#[tokio::test]
+async fn a_secret_made_on_use_stored_plain_is_sealed_at_the_next_start() {
+    let path = temp_file("secrets_on_use_plain");
+    let db = open(path.to_str()).await.expect("a tool");
+    for which in OnUse::ALL {
+        assert!(
+            made(&db, which).await.expect("read").is_none(),
+            "a tool makes none"
+        );
+    }
+    let plain = URL_SAFE_NO_PAD.encode([7u8; 32]);
+    sqlx::query("INSERT INTO settings(key, value) VALUES($1, $2)")
+        .bind(OnUse::E2eeDsKey.key())
+        .bind(&plain)
+        .execute(&db)
+        .await
+        .unwrap();
+    close(&db).await;
+
+    let db = start(&path, Arc::default()).await.expect("start");
+    assert_eq!(row(&db, OnUse::E2eeDsKey.key()).await, None);
+    let record = row(&db, &sealed_name(OnUse::E2eeDsKey.key()))
+        .await
+        .expect("sealed");
+    assert!(!record.contains(plain.as_str()));
+    let kept = made(&db, OnUse::E2eeDsKey)
+        .await
+        .expect("read")
+        .expect("kept");
+    assert_eq!(kept.as_str(), plain);
+    assert!(
+        made(&db, OnUse::E2eeCommitSecret)
+            .await
+            .expect("read")
+            .is_none(),
+        "not made at a start"
+    );
+    close(&db).await;
+    wipe(&path);
+}
+
+#[tokio::test]
+async fn a_secret_made_on_use_that_does_not_open_is_never_made_again() {
+    let path = temp_file("secrets_on_use_lost");
+    let db = start(&path, Arc::default()).await.expect("first start");
+    let made_first = made_once(&db, OnUse::E2eeDsKey)
+        .await
+        .expect("made")
+        .to_string();
+    let relay = row(&db, &sealed_name(RELAY_SECRET)).await.expect("relay");
+    let name = sealed_name(OnUse::E2eeDsKey.key());
+    sqlx::query("UPDATE settings SET value = $1 WHERE key = $2")
+        .bind(&relay)
+        .bind(&name)
+        .execute(&db)
+        .await
+        .unwrap();
+    close(&db).await;
+
+    let refused = start(&path, Arc::default()).await.unwrap_err().to_string();
+    assert!(
+        refused.contains(&format!(
+            "the stored {} is encrypted and cannot be opened",
+            OnUse::E2eeDsKey.key()
+        )) && refused.contains("ENCRYPTION_ALLOW_LOST=on"),
+        "{refused}"
+    );
+    let db = start(&path, ring(None, true)).await.expect("allowed");
+    assert_eq!(
+        row(&db, &name).await,
+        Some(relay.clone()),
+        "the record stays"
+    );
+    let lost = made_once(&db, OnUse::E2eeDsKey)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(lost.contains("cannot be opened"), "{lost}");
+    assert!(made(&db, OnUse::E2eeDsKey).await.is_err());
+    assert_eq!(row(&db, OnUse::E2eeDsKey.key()).await, None);
+    assert_eq!(row(&db, RESET_SETTING).await, None);
+    assert_ne!(made_first, relay);
+    assert_eq!(row(&db, &name).await, Some(relay));
+    close(&db).await;
+    wipe(&path);
+}

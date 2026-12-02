@@ -13,6 +13,9 @@ const MIB: usize = 1024 * 1024;
 /// Seconds a request waits for a free database connection when the operator sets nothing.
 pub const DEFAULT_ACQUIRE_TIMEOUT_SECS: u64 = 10;
 
+/// The longest text that fits the largest encrypted envelope at 4 bytes a character.
+pub const E2EE_MESSAGE_CHARS_MAX: usize = 12_288;
+
 /// The shortest idle timeout: sessions are marked used once a minute.
 pub const SESSION_IDLE_MIN: i64 = 300;
 
@@ -180,6 +183,33 @@ pub struct Limits {
     pub report_retention_days: u32,
     pub e2ee_guests_per_group: u32,
     pub e2ee_key_retention_days: u32,
+    pub e2ee_max_group_leaves: u32,
+    pub e2ee_viewset_groups_per_server: u32,
+    pub e2ee_small_group_leaves: u32,
+    pub e2ee_remove_batch_secs: u32,
+    pub e2ee_device_changes_per_day: u32,
+    pub e2ee_binds_per_day: u32,
+    pub e2ee_resync_hold_secs: u32,
+    pub e2ee_resyncs_per_day: u32,
+    pub e2ee_rotations_per_day: u32,
+    pub e2ee_group_rotations_per_day: u32,
+    pub e2ee_tree_store_mib: u32,
+    pub e2ee_large_commit_batch_secs: u32,
+    pub e2ee_device_idle_days: u32,
+    pub e2ee_catchup_max_mib: u32,
+    pub e2ee_tree_fetches_per_hour: u32,
+    pub e2ee_problems_per_day: u32,
+    pub e2ee_verify_starts_per_day: u32,
+    pub e2ee_devices_per_account: u32,
+    pub e2ee_keypackages_per_device: u32,
+    pub e2ee_keypackage_days: u32,
+    pub e2ee_commit_batch_ms: u32,
+    pub e2ee_commit_timeout_secs: u32,
+    pub e2ee_handshake_max_mib: u32,
+    pub e2ee_guest_joins_per_minute: u32,
+    pub e2ee_guest_idle_secs: u32,
+    pub e2ee_backup_max_mib: u32,
+    pub e2ee_annotations_per_message: u32,
     pub sfu_enabled: bool,
     pub sfu_max_participants: u32,
     pub sfu_max_streams: u32,
@@ -480,6 +510,33 @@ impl Limits {
             report_retention_days: e.get(&st::REPORT_RETENTION_DAYS)?,
             e2ee_guests_per_group: e.get(&st::E2EE_GUESTS_PER_GROUP)?,
             e2ee_key_retention_days: e.get(&st::E2EE_KEY_RETENTION_DAYS)?,
+            e2ee_max_group_leaves: e.get(&st::E2EE_MAX_GROUP_LEAVES)?,
+            e2ee_viewset_groups_per_server: e.get(&st::E2EE_VIEWSET_GROUPS_PER_SERVER)?,
+            e2ee_small_group_leaves: e.get(&st::E2EE_SMALL_GROUP_LEAVES)?,
+            e2ee_remove_batch_secs: e.get(&st::E2EE_REMOVE_BATCH_SECS)?,
+            e2ee_device_changes_per_day: e.get(&st::E2EE_DEVICE_CHANGES_PER_DAY)?,
+            e2ee_binds_per_day: e.get(&st::E2EE_BINDS_PER_DAY)?,
+            e2ee_resync_hold_secs: e.get(&st::E2EE_RESYNC_HOLD_SECS)?,
+            e2ee_resyncs_per_day: e.get(&st::E2EE_RESYNCS_PER_DAY)?,
+            e2ee_rotations_per_day: e.get(&st::E2EE_ROTATIONS_PER_DAY)?,
+            e2ee_group_rotations_per_day: e.get(&st::E2EE_GROUP_ROTATIONS_PER_DAY)?,
+            e2ee_tree_store_mib: e.get(&st::E2EE_TREE_STORE_MIB)?,
+            e2ee_large_commit_batch_secs: e.get(&st::E2EE_LARGE_COMMIT_BATCH_SECS)?,
+            e2ee_device_idle_days: e.get(&st::E2EE_DEVICE_IDLE_DAYS)?,
+            e2ee_catchup_max_mib: e.get(&st::E2EE_CATCHUP_MAX_MIB)?,
+            e2ee_tree_fetches_per_hour: e.get(&st::E2EE_TREE_FETCHES_PER_HOUR)?,
+            e2ee_problems_per_day: e.get(&st::E2EE_PROBLEMS_PER_DAY)?,
+            e2ee_verify_starts_per_day: e.get(&st::E2EE_VERIFY_STARTS_PER_DAY)?,
+            e2ee_devices_per_account: e.get(&st::E2EE_DEVICES_PER_ACCOUNT)?,
+            e2ee_keypackages_per_device: e.get(&st::E2EE_KEYPACKAGES_PER_DEVICE)?,
+            e2ee_keypackage_days: e.get(&st::E2EE_KEYPACKAGE_DAYS)?,
+            e2ee_commit_batch_ms: e.get(&st::E2EE_COMMIT_BATCH_MS)?,
+            e2ee_commit_timeout_secs: e.get(&st::E2EE_COMMIT_TIMEOUT_SECS)?,
+            e2ee_handshake_max_mib: e.get(&st::E2EE_HANDSHAKE_MAX_MIB)?,
+            e2ee_guest_joins_per_minute: e.get(&st::E2EE_GUEST_JOINS_PER_MINUTE)?,
+            e2ee_guest_idle_secs: e.get(&st::E2EE_GUEST_IDLE_SECS)?,
+            e2ee_backup_max_mib: e.get(&st::E2EE_BACKUP_MAX_MIB)?,
+            e2ee_annotations_per_message: e.get(&st::E2EE_ANNOTATIONS_PER_MESSAGE)?,
             sfu_enabled: e.switch(&st::SFU_ENABLED)?,
             sfu_max_participants: e.get(&st::SFU_MAX_PARTICIPANTS)?,
             sfu_max_streams: e.get(&st::SFU_MAX_STREAMS)?,
@@ -657,6 +714,33 @@ impl Limits {
             report_retention_days,
             e2ee_guests_per_group,
             e2ee_key_retention_days,
+            e2ee_max_group_leaves,
+            e2ee_viewset_groups_per_server,
+            e2ee_small_group_leaves,
+            e2ee_remove_batch_secs,
+            e2ee_device_changes_per_day,
+            e2ee_binds_per_day,
+            e2ee_resync_hold_secs,
+            e2ee_resyncs_per_day,
+            e2ee_rotations_per_day,
+            e2ee_group_rotations_per_day,
+            e2ee_tree_store_mib,
+            e2ee_large_commit_batch_secs,
+            e2ee_device_idle_days,
+            e2ee_catchup_max_mib,
+            e2ee_tree_fetches_per_hour,
+            e2ee_problems_per_day,
+            e2ee_verify_starts_per_day,
+            e2ee_devices_per_account,
+            e2ee_keypackages_per_device,
+            e2ee_keypackage_days,
+            e2ee_commit_batch_ms,
+            e2ee_commit_timeout_secs,
+            e2ee_handshake_max_mib,
+            e2ee_guest_joins_per_minute,
+            e2ee_guest_idle_secs,
+            e2ee_backup_max_mib,
+            e2ee_annotations_per_message,
             sfu_enabled: _,
             sfu_max_participants,
             sfu_max_streams,
@@ -953,6 +1037,90 @@ impl Limits {
                 &st::E2EE_KEY_RETENTION_DAYS.setting,
                 set(e2ee_key_retention_days),
             ),
+            (
+                &st::E2EE_MAX_GROUP_LEAVES.setting,
+                set(e2ee_max_group_leaves),
+            ),
+            (
+                &st::E2EE_VIEWSET_GROUPS_PER_SERVER.setting,
+                set(e2ee_viewset_groups_per_server),
+            ),
+            (
+                &st::E2EE_SMALL_GROUP_LEAVES.setting,
+                set(e2ee_small_group_leaves),
+            ),
+            (
+                &st::E2EE_REMOVE_BATCH_SECS.setting,
+                set(e2ee_remove_batch_secs),
+            ),
+            (
+                &st::E2EE_DEVICE_CHANGES_PER_DAY.setting,
+                set(e2ee_device_changes_per_day),
+            ),
+            (&st::E2EE_BINDS_PER_DAY.setting, set(e2ee_binds_per_day)),
+            (
+                &st::E2EE_RESYNC_HOLD_SECS.setting,
+                set(e2ee_resync_hold_secs),
+            ),
+            (&st::E2EE_RESYNCS_PER_DAY.setting, set(e2ee_resyncs_per_day)),
+            (
+                &st::E2EE_ROTATIONS_PER_DAY.setting,
+                set(e2ee_rotations_per_day),
+            ),
+            (
+                &st::E2EE_GROUP_ROTATIONS_PER_DAY.setting,
+                set(e2ee_group_rotations_per_day),
+            ),
+            (&st::E2EE_TREE_STORE_MIB.setting, set(e2ee_tree_store_mib)),
+            (
+                &st::E2EE_LARGE_COMMIT_BATCH_SECS.setting,
+                set(e2ee_large_commit_batch_secs),
+            ),
+            (
+                &st::E2EE_DEVICE_IDLE_DAYS.setting,
+                set(e2ee_device_idle_days),
+            ),
+            (&st::E2EE_CATCHUP_MAX_MIB.setting, set(e2ee_catchup_max_mib)),
+            (
+                &st::E2EE_TREE_FETCHES_PER_HOUR.setting,
+                set(e2ee_tree_fetches_per_hour),
+            ),
+            (
+                &st::E2EE_PROBLEMS_PER_DAY.setting,
+                set(e2ee_problems_per_day),
+            ),
+            (
+                &st::E2EE_VERIFY_STARTS_PER_DAY.setting,
+                set(e2ee_verify_starts_per_day),
+            ),
+            (
+                &st::E2EE_DEVICES_PER_ACCOUNT.setting,
+                set(e2ee_devices_per_account),
+            ),
+            (
+                &st::E2EE_KEYPACKAGES_PER_DEVICE.setting,
+                set(e2ee_keypackages_per_device),
+            ),
+            (&st::E2EE_KEYPACKAGE_DAYS.setting, set(e2ee_keypackage_days)),
+            (&st::E2EE_COMMIT_BATCH_MS.setting, set(e2ee_commit_batch_ms)),
+            (
+                &st::E2EE_COMMIT_TIMEOUT_SECS.setting,
+                set(e2ee_commit_timeout_secs),
+            ),
+            (
+                &st::E2EE_HANDSHAKE_MAX_MIB.setting,
+                set(e2ee_handshake_max_mib),
+            ),
+            (
+                &st::E2EE_GUEST_JOINS_PER_MINUTE.setting,
+                set(e2ee_guest_joins_per_minute),
+            ),
+            (&st::E2EE_GUEST_IDLE_SECS.setting, set(e2ee_guest_idle_secs)),
+            (&st::E2EE_BACKUP_MAX_MIB.setting, set(e2ee_backup_max_mib)),
+            (
+                &st::E2EE_ANNOTATIONS_PER_MESSAGE.setting,
+                set(e2ee_annotations_per_message),
+            ),
             (&st::SFU_MAX_PARTICIPANTS.setting, set(sfu_max_participants)),
             (&st::SFU_MAX_STREAMS.setting, set(sfu_max_streams)),
             (&st::SFU_USER_KIB_PER_SEC.setting, set(sfu_user_kib_per_sec)),
@@ -1245,6 +1413,13 @@ impl Limits {
                 self.ws_max_write_buffer_kib
             );
         }
+        let keypackage_floor = self.e2ee_key_retention_days + 14;
+        if self.e2ee_keypackage_days < keypackage_floor {
+            anyhow::bail!(
+                "E2EE_KEYPACKAGE_DAYS: expected at least E2EE_KEY_RETENTION_DAYS + 14 ({keypackage_floor}), got {}",
+                self.e2ee_keypackage_days
+            );
+        }
         Ok(())
     }
 
@@ -1319,6 +1494,12 @@ impl Limits {
     /// How long a realtime socket may take to accept a frame (`WS_SEND_TIMEOUT_SECS`).
     pub fn ws_send_timeout(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.ws_send_timeout_secs.max(1))
+    }
+
+    /// The longest text of an encrypted message: `MESSAGE_MAX_CHARS`, at most what fits the
+    /// largest envelope.
+    pub fn e2ee_message_chars(&self) -> usize {
+        self.message_max_chars.min(E2EE_MESSAGE_CHARS_MAX)
     }
 
     /// The largest upload in bytes (`UPLOAD_MAX_MIB`).
@@ -1501,6 +1682,8 @@ mod tests {
             "RECONNECT_BASE_MS" => &[("RECONNECT_FLOOR_MS", "0"), ("RECONNECT_CAP_MS", "3600000")],
             "RECONNECT_CAP_MS" => &[("RECONNECT_FLOOR_MS", "0"), ("RECONNECT_BASE_MS", "100")],
             "WS_WRITE_BUFFER_KIB" => &[("WS_MAX_WRITE_BUFFER_KIB", "0")],
+            "E2EE_KEY_RETENTION_DAYS" => &[("E2EE_KEYPACKAGE_DAYS", "83")],
+            "E2EE_KEYPACKAGE_DAYS" => &[("E2EE_KEY_RETENTION_DAYS", "1")],
             _ => &[],
         };
         pairs.iter().map(|(n, v)| (*n, v.to_string())).collect()
@@ -1532,7 +1715,7 @@ mod tests {
     #[test]
     fn every_range_loads_at_its_edges_and_refuses_past_them() {
         let read = names();
-        assert_eq!(ranges().len(), 164);
+        assert_eq!(ranges().len(), 191);
         for (name, lo, hi) in ranges() {
             let with = |v: i64| {
                 let mut pairs = vec![(name, v.to_string())];
@@ -2008,11 +2191,55 @@ mod tests {
                 vec![("WS_MAX_WRITE_BUFFER_KIB", "128")],
                 "WS_MAX_WRITE_BUFFER_KIB: expected 0 or more than WS_WRITE_BUFFER_KIB (128), got 128",
             ),
+            (
+                vec![
+                    ("E2EE_KEY_RETENTION_DAYS", "43"),
+                    ("E2EE_KEYPACKAGE_DAYS", "56"),
+                ],
+                "E2EE_KEYPACKAGE_DAYS: expected at least E2EE_KEY_RETENTION_DAYS + 14 (57), got 56",
+            ),
         ] {
             let pairs: Vec<(&str, String)> =
                 pairs.into_iter().map(|(k, v)| (k, v.to_string())).collect();
             assert_eq!(load(&pairs).unwrap_err().to_string(), err);
         }
+    }
+
+    #[test]
+    fn encryption_limits_load_and_bound_their_message_text() {
+        let set = load(&[
+            ("E2EE_VIEWSET_GROUPS_PER_SERVER", "0".to_string()),
+            ("E2EE_GUESTS_PER_GROUP", "0".to_string()),
+            ("E2EE_KEY_RETENTION_DAYS", "42".to_string()),
+            ("E2EE_KEYPACKAGE_DAYS", "56".to_string()),
+        ])
+        .expect("loads");
+        assert_eq!(
+            (
+                set.e2ee_viewset_groups_per_server,
+                set.e2ee_guests_per_group,
+                set.e2ee_key_retention_days,
+                set.e2ee_keypackage_days
+            ),
+            (0, 0, 42, 56)
+        );
+        let chars = |n: usize| {
+            Limits {
+                message_max_chars: n,
+                ..Limits::default()
+            }
+            .e2ee_message_chars()
+        };
+        assert_eq!(Limits::default().e2ee_message_chars(), 4000);
+        assert_eq!(
+            [chars(12_288), chars(12_289), chars(100_000), chars(1)],
+            [12_288, 12_288, 12_288, 1]
+        );
+        let big = load(&[("MESSAGE_MAX_CHARS", "20000".to_string())]).expect("loads");
+        assert_eq!(
+            (big.message_max_chars, big.e2ee_message_chars()),
+            (20_000, 12_288)
+        );
     }
 
     #[test]

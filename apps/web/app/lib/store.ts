@@ -535,6 +535,7 @@ export function createChatStore(acct: AccountSession) {
           category_names: true,
         },
         ...DEFAULT_FEATURES,
+        e2ee_compliance_key: null,
       },
 
       instance: null,

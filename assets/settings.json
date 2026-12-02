@@ -4672,6 +4672,249 @@
         "value": "30"
       },
       {
+        "note": "# Devices in one encrypted group, 2 to 20000."
+      },
+      {
+        "env": "E2EE_MAX_GROUP_LEAVES",
+        "name": "E2EE_MAX_GROUP_LEAVES",
+        "set": false,
+        "value": "5000"
+      },
+      {
+        "note": "# Encrypted groups for restricted channels in one server, 0 to 1000. 0 means restricted channels cannot be encrypted."
+      },
+      {
+        "env": "E2EE_VIEWSET_GROUPS_PER_SERVER",
+        "name": "E2EE_VIEWSET_GROUPS_PER_SERVER",
+        "set": false,
+        "value": "100"
+      },
+      {
+        "note": "# Devices up to which a group counts as small and every device renews its own keys, 0 to 500."
+      },
+      {
+        "env": "E2EE_SMALL_GROUP_LEAVES",
+        "name": "E2EE_SMALL_GROUP_LEAVES",
+        "set": false,
+        "value": "50"
+      },
+      {
+        "note": "# Seconds between routine removals from one encrypted group, 60 to 86400."
+      },
+      {
+        "env": "E2EE_REMOVE_BATCH_SECS",
+        "name": "E2EE_REMOVE_BATCH_SECS",
+        "set": false,
+        "value": "3600"
+      },
+      {
+        "note": "# Encryption devices an account can register or rejoin with per day, 1 to 1000."
+      },
+      {
+        "env": "E2EE_DEVICE_CHANGES_PER_DAY",
+        "name": "E2EE_DEVICE_CHANGES_PER_DAY",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Times one encryption device can take over a session per day, 10 to 10000."
+      },
+      {
+        "env": "E2EE_BINDS_PER_DAY",
+        "name": "E2EE_BINDS_PER_DAY",
+        "set": false,
+        "value": "200"
+      },
+      {
+        "note": "# Seconds a rejoining device holds back new additions to its group, 2 to 60."
+      },
+      {
+        "env": "E2EE_RESYNC_HOLD_SECS",
+        "name": "E2EE_RESYNC_HOLD_SECS",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Times one device can rejoin one encrypted group per day, 1 to 100."
+      },
+      {
+        "env": "E2EE_RESYNCS_PER_DAY",
+        "name": "E2EE_RESYNCS_PER_DAY",
+        "set": false,
+        "value": "3"
+      },
+      {
+        "note": "# Manual key rotations per device or account in one group per day, 0 to 100. 0 hides the command in large groups."
+      },
+      {
+        "env": "E2EE_ROTATIONS_PER_DAY",
+        "name": "E2EE_ROTATIONS_PER_DAY",
+        "set": false,
+        "value": "1"
+      },
+      {
+        "note": "# Manual key rotations in one large group per day from everyone, 0 to 1000."
+      },
+      {
+        "env": "E2EE_GROUP_ROTATIONS_PER_DAY",
+        "name": "E2EE_GROUP_ROTATIONS_PER_DAY",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# MiB of stored group trees per encrypted group, 4 to 1024."
+      },
+      {
+        "env": "E2EE_TREE_STORE_MIB",
+        "name": "E2EE_TREE_STORE_MIB",
+        "set": false,
+        "value": "32"
+      },
+      {
+        "note": "# Seconds additions to a large encrypted group wait to go together, 1 to 3600."
+      },
+      {
+        "env": "E2EE_LARGE_COMMIT_BATCH_SECS",
+        "name": "E2EE_LARGE_COMMIT_BATCH_SECS",
+        "set": false,
+        "value": "30"
+      },
+      {
+        "note": "# Days before an encryption device with no session is removed, 7 to 3650."
+      },
+      {
+        "env": "E2EE_DEVICE_IDLE_DAYS",
+        "name": "E2EE_DEVICE_IDLE_DAYS",
+        "set": false,
+        "value": "90"
+      },
+      {
+        "note": "# MiB of group changes a returning device reads before it rejoins instead, 1 to 4096."
+      },
+      {
+        "env": "E2EE_CATCHUP_MAX_MIB",
+        "name": "E2EE_CATCHUP_MAX_MIB",
+        "set": false,
+        "value": "64"
+      },
+      {
+        "note": "# Repeat downloads of one group's tree per device per hour, 1 to 100."
+      },
+      {
+        "env": "E2EE_TREE_FETCHES_PER_HOUR",
+        "name": "E2EE_TREE_FETCHES_PER_HOUR",
+        "set": false,
+        "value": "3"
+      },
+      {
+        "note": "# Encryption problem reports one device can send per day, 1 to 1000."
+      },
+      {
+        "env": "E2EE_PROBLEMS_PER_DAY",
+        "name": "E2EE_PROBLEMS_PER_DAY",
+        "set": false,
+        "value": "10"
+      },
+      {
+        "note": "# Verifications one account can start per day, 1 to 1000."
+      },
+      {
+        "env": "E2EE_VERIFY_STARTS_PER_DAY",
+        "name": "E2EE_VERIFY_STARTS_PER_DAY",
+        "set": false,
+        "value": "20"
+      },
+      {
+        "note": "# Encryption devices per account, 1 to 100."
+      },
+      {
+        "env": "E2EE_DEVICES_PER_ACCOUNT",
+        "name": "E2EE_DEVICES_PER_ACCOUNT",
+        "set": false,
+        "value": "20"
+      },
+      {
+        "note": "# Single-use KeyPackages a device keeps on the server, 4 to 256."
+      },
+      {
+        "env": "E2EE_KEYPACKAGES_PER_DEVICE",
+        "name": "E2EE_KEYPACKAGES_PER_DEVICE",
+        "set": false,
+        "value": "32"
+      },
+      {
+        "note": "# Days a KeyPackage lasts, 15 to 83, at least E2EE_KEY_RETENTION_DAYS + 14."
+      },
+      {
+        "env": "E2EE_KEYPACKAGE_DAYS",
+        "name": "E2EE_KEYPACKAGE_DAYS",
+        "set": false,
+        "value": "56"
+      },
+      {
+        "note": "# Milliseconds additions to a small encrypted group wait to go together, 0 to 60000."
+      },
+      {
+        "env": "E2EE_COMMIT_BATCH_MS",
+        "name": "E2EE_COMMIT_BATCH_MS",
+        "set": false,
+        "value": "2000"
+      },
+      {
+        "note": "# Seconds before another device is asked to make a group change, 2 to 300."
+      },
+      {
+        "env": "E2EE_COMMIT_TIMEOUT_SECS",
+        "name": "E2EE_COMMIT_TIMEOUT_SECS",
+        "set": false,
+        "value": "15"
+      },
+      {
+        "note": "# MiB of the largest group change a device can send, 1 to 64."
+      },
+      {
+        "env": "E2EE_HANDSHAKE_MAX_MIB",
+        "name": "E2EE_HANDSHAKE_MAX_MIB",
+        "set": false,
+        "value": "8"
+      },
+      {
+        "note": "# Guests added to one encrypted group per minute, 1 to 600."
+      },
+      {
+        "env": "E2EE_GUEST_JOINS_PER_MINUTE",
+        "name": "E2EE_GUEST_JOINS_PER_MINUTE",
+        "set": false,
+        "value": "30"
+      },
+      {
+        "note": "# Seconds before an idle guest leaves an encrypted group, 60 to 86400."
+      },
+      {
+        "env": "E2EE_GUEST_IDLE_SECS",
+        "name": "E2EE_GUEST_IDLE_SECS",
+        "set": false,
+        "value": "900"
+      },
+      {
+        "note": "# MiB of key backup per account, 0 to 4096. 0 turns key backup off."
+      },
+      {
+        "env": "E2EE_BACKUP_MAX_MIB",
+        "name": "E2EE_BACKUP_MAX_MIB",
+        "set": false,
+        "value": "64"
+      },
+      {
+        "note": "# Reactions on one encrypted message, 10 to 100000."
+      },
+      {
+        "env": "E2EE_ANNOTATIONS_PER_MESSAGE",
+        "name": "E2EE_ANNOTATIONS_PER_MESSAGE",
+        "set": false,
+        "value": "2000"
+      },
+      {
         "note": "# Admin page: compliance archive in new encrypted spaces, on or off."
       },
       {
@@ -7447,6 +7690,222 @@
       "kind": "number",
       "max": 69,
       "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 5000,
+      "env": "E2EE_MAX_GROUP_LEAVES",
+      "kind": "number",
+      "max": 20000,
+      "min": 2,
+      "scope": "start"
+    },
+    {
+      "default": 100,
+      "env": "E2EE_VIEWSET_GROUPS_PER_SERVER",
+      "kind": "number",
+      "max": 1000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 50,
+      "env": "E2EE_SMALL_GROUP_LEAVES",
+      "kind": "number",
+      "max": 500,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 3600,
+      "env": "E2EE_REMOVE_BATCH_SECS",
+      "kind": "number",
+      "max": 86400,
+      "min": 60,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "E2EE_DEVICE_CHANGES_PER_DAY",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 200,
+      "env": "E2EE_BINDS_PER_DAY",
+      "kind": "number",
+      "max": 10000,
+      "min": 10,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "E2EE_RESYNC_HOLD_SECS",
+      "kind": "number",
+      "max": 60,
+      "min": 2,
+      "scope": "start"
+    },
+    {
+      "default": 3,
+      "env": "E2EE_RESYNCS_PER_DAY",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 1,
+      "env": "E2EE_ROTATIONS_PER_DAY",
+      "kind": "number",
+      "max": 100,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "E2EE_GROUP_ROTATIONS_PER_DAY",
+      "kind": "number",
+      "max": 1000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 32,
+      "env": "E2EE_TREE_STORE_MIB",
+      "kind": "number",
+      "max": 1024,
+      "min": 4,
+      "scope": "start"
+    },
+    {
+      "default": 30,
+      "env": "E2EE_LARGE_COMMIT_BATCH_SECS",
+      "kind": "number",
+      "max": 3600,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 90,
+      "env": "E2EE_DEVICE_IDLE_DAYS",
+      "kind": "number",
+      "max": 3650,
+      "min": 7,
+      "scope": "start"
+    },
+    {
+      "default": 64,
+      "env": "E2EE_CATCHUP_MAX_MIB",
+      "kind": "number",
+      "max": 4096,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 3,
+      "env": "E2EE_TREE_FETCHES_PER_HOUR",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 10,
+      "env": "E2EE_PROBLEMS_PER_DAY",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 20,
+      "env": "E2EE_VERIFY_STARTS_PER_DAY",
+      "kind": "number",
+      "max": 1000,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 20,
+      "env": "E2EE_DEVICES_PER_ACCOUNT",
+      "kind": "number",
+      "max": 100,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 32,
+      "env": "E2EE_KEYPACKAGES_PER_DEVICE",
+      "kind": "number",
+      "max": 256,
+      "min": 4,
+      "scope": "start"
+    },
+    {
+      "default": 56,
+      "env": "E2EE_KEYPACKAGE_DAYS",
+      "kind": "number",
+      "max": 83,
+      "min": 15,
+      "scope": "start"
+    },
+    {
+      "default": 2000,
+      "env": "E2EE_COMMIT_BATCH_MS",
+      "kind": "number",
+      "max": 60000,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 15,
+      "env": "E2EE_COMMIT_TIMEOUT_SECS",
+      "kind": "number",
+      "max": 300,
+      "min": 2,
+      "scope": "start"
+    },
+    {
+      "default": 8,
+      "env": "E2EE_HANDSHAKE_MAX_MIB",
+      "kind": "number",
+      "max": 64,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 30,
+      "env": "E2EE_GUEST_JOINS_PER_MINUTE",
+      "kind": "number",
+      "max": 600,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 900,
+      "env": "E2EE_GUEST_IDLE_SECS",
+      "kind": "number",
+      "max": 86400,
+      "min": 60,
+      "scope": "start"
+    },
+    {
+      "default": 64,
+      "env": "E2EE_BACKUP_MAX_MIB",
+      "kind": "number",
+      "max": 4096,
+      "min": 0,
+      "scope": "start"
+    },
+    {
+      "default": 2000,
+      "env": "E2EE_ANNOTATIONS_PER_MESSAGE",
+      "kind": "number",
+      "max": 100000,
+      "min": 10,
       "scope": "start"
     },
     {

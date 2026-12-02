@@ -447,6 +447,7 @@ impl Instance {
             features,
             limits: Limits::of(limits),
             e2ee: false,
+            e2ee_ds_key: None,
             sfu: limits.sfu_enabled,
             widgets: true,
         }
@@ -586,6 +587,73 @@ pub struct Limits {
     /// (`SESSION_IDLE_SECS`). Requests with an `X-Background: 1` header don't count.
     #[schema(example = 0)]
     pub session_idle_secs: i64,
+    /// Limits of end-to-end encryption. Older servers send none.
+    #[serde(default)]
+    pub e2ee: E2eeLimits,
+}
+
+/// Limits of end-to-end encryption on this instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+pub struct E2eeLimits {
+    /// Most devices in one encrypted group: by default 5000 (`E2EE_MAX_GROUP_LEAVES`).
+    #[schema(example = 5000)]
+    pub max_group_leaves: u32,
+    /// Most guest devices in one encrypted group: by default 500 (`E2EE_GUESTS_PER_GROUP`); 0
+    /// for no guests.
+    #[schema(example = 500)]
+    pub guests_per_group: u32,
+    /// Days group changes, welcomes and history are kept for devices that catch up: by default
+    /// 30 (`E2EE_KEY_RETENTION_DAYS`).
+    #[schema(example = 30)]
+    pub key_retention_days: u32,
+    /// Most live devices per account: by default 20 (`E2EE_DEVICES_PER_ACCOUNT`).
+    #[schema(example = 20)]
+    pub devices_per_account: u32,
+    /// Single-use KeyPackages a device keeps on the server: by default 32
+    /// (`E2EE_KEYPACKAGES_PER_DEVICE`).
+    #[schema(example = 32)]
+    pub keypackages_per_device: u32,
+    /// Days a KeyPackage lasts: by default 56 (`E2EE_KEYPACKAGE_DAYS`).
+    #[schema(example = 56)]
+    pub keypackage_days: u32,
+    /// MiB of key backup per account: by default 64 (`E2EE_BACKUP_MAX_MIB`); 0 when key backup
+    /// is off.
+    #[schema(example = 64)]
+    pub backup_max_mib: u32,
+    /// Devices up to which a group is small and every device renews its own keys: by default
+    /// 50 (`E2EE_SMALL_GROUP_LEAVES`).
+    #[schema(example = 50)]
+    pub small_group_leaves: u32,
+    /// MiB of group changes a returning device reads before it rejoins instead: by default 64
+    /// (`E2EE_CATCHUP_MAX_MIB`).
+    #[schema(example = 64)]
+    pub catchup_max_mib: u32,
+    /// Longest text of an encrypted message, in characters: `message_chars`, at most 12288.
+    #[schema(example = 4000)]
+    pub message_chars: usize,
+}
+
+impl Default for E2eeLimits {
+    fn default() -> E2eeLimits {
+        E2eeLimits::of(&crate::limits::Limits::default())
+    }
+}
+
+impl E2eeLimits {
+    pub fn of(limits: &crate::limits::Limits) -> E2eeLimits {
+        E2eeLimits {
+            max_group_leaves: limits.e2ee_max_group_leaves,
+            guests_per_group: limits.e2ee_guests_per_group,
+            key_retention_days: limits.e2ee_key_retention_days,
+            devices_per_account: limits.e2ee_devices_per_account,
+            keypackages_per_device: limits.e2ee_keypackages_per_device,
+            keypackage_days: limits.e2ee_keypackage_days,
+            backup_max_mib: limits.e2ee_backup_max_mib,
+            small_group_leaves: limits.e2ee_small_group_leaves,
+            catchup_max_mib: limits.e2ee_catchup_max_mib,
+            message_chars: limits.e2ee_message_chars(),
+        }
+    }
 }
 
 impl Limits {
@@ -617,6 +685,7 @@ impl Limits {
             scheduled_per_account: limits.scheduled_per_account,
             session_max_age_secs: limits.session_max_age_secs,
             session_idle_secs: limits.session_idle_secs,
+            e2ee: E2eeLimits::of(limits),
         }
     }
 }
@@ -688,6 +757,12 @@ pub struct InstanceInfo {
     /// Whether this build supports end-to-end encryption. The `e2ee` switch of
     /// `GET /api/v1/settings` says whether it is on.
     pub e2ee: bool,
+    /// The Ed25519 public key of this instance's encryption delivery service, base64url without
+    /// padding: the external sender of every encrypted group. Null until encryption was first
+    /// turned on. Older servers send nothing.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub e2ee_ds_key: Option<String>,
     /// The instance runs its media server for calls (`SFU_ENABLED`, off by default). The `sfu`
     /// switch of `GET /api/v1/settings` says whether calls use it.
     pub sfu: bool,

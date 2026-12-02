@@ -574,8 +574,10 @@ pub(crate) async fn get_settings(State(state): State<AppState>) -> Json<PublicSe
 ///
 /// Changes the switches and choices given and leaves the others as they are. Each change is
 /// noted in the instance audit log and reaches every connection as `settings_changed`. A
-/// setting the server configuration pins is refused. General rate-limit bucket.
-#[utoipa::path(patch, path = "/api/v1/admin/settings", tag = "Admin", operation_id = "admin_patch_settings", request_body = SettingsPatch, responses((status = 200, description = "The settings after the change", body = PublicSettings), (status = 400, description = "A value a setting does not take, a name the profanity filter refuses, a setting the server configuration pins, or malformed JSON (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
+/// setting the server configuration pins is refused. Turning `e2ee` on makes the encryption
+/// delivery keys when they are missing (`e2ee_ds_key` of `GET /api/v1/instance`). General
+/// rate-limit bucket.
+#[utoipa::path(patch, path = "/api/v1/admin/settings", tag = "Admin", operation_id = "admin_patch_settings", request_body = SettingsPatch, responses((status = 200, description = "The settings after the change", body = PublicSettings), (status = 400, description = "A value a setting does not take, a name the profanity filter refuses, a setting the server configuration pins, `e2ee_compliance` turned on while no compliance service runs (`The compliance service is not running`, reason `service`), or malformed JSON (plain-text framework error)", body = crate::api::ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = crate::api::ApiErrorBody), (status = 404, description = "`Not found`: the caller is not a site administrator", body = crate::api::ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = crate::api::ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn patch_settings(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -982,6 +984,7 @@ pub(crate) async fn patch_settings(
             control.key,
         ));
     }
+    crate::e2ee::before_switch(&state.db, e2ee, e2ee_compliance).await?;
     let mut tx = state.db.begin().await?;
     let before = control_rows(&mut tx).await?;
     let mut after = before.clone();
@@ -1022,6 +1025,18 @@ pub(crate) async fn patch_settings(
                 t,
             )
             .await?;
+            let on = control.read(&after).as_deref() == Some("1");
+            if let Some(action) = crate::e2ee::switch_action(control.key, on) {
+                crate::api::instance_audit::record_in(
+                    &mut tx,
+                    &user.username,
+                    action,
+                    None,
+                    serde_json::json!({}),
+                    t,
+                )
+                .await?;
+            }
         }
     }
     if session_addresses.is_some() {
@@ -3904,6 +3919,10 @@ mod tests {
         }
         flipped.insert("registration".to_string(), json!("sso"));
         let flipped = serde_json::Value::Object(flipped);
+        sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee_compliance_key', 'pk')")
+            .execute(&state.db)
+            .await
+            .expect("a compliance service");
         let refused = patch_settings(
             State(state.clone()),
             Authed(crate::api::test_util::mem_user("alice", false)),
@@ -5488,6 +5507,113 @@ mod tests {
                     Some("bob".to_string()),
                     "{}".to_string()
                 ),
+            ]
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn encryption_switches_need_their_keys_and_each_flip_is_audited() {
+        use base64::Engine;
+        let (state, path) = temp_state("e2ee_switches").await;
+        let root = || Authed(crate::api::test_util::mem_user("root", true));
+        let patch = |body: serde_json::Value| -> Json<SettingsPatch> {
+            Json(serde_json::from_value(body).expect("patch"))
+        };
+        let flips = || async {
+            sqlx::query_as::<_, (Option<String>, String, Option<String>, String)>(
+                "SELECT actor, action, target, detail FROM instance_audit WHERE action LIKE 'e2ee%' ORDER BY id",
+            )
+            .fetch_all(&state.db)
+            .await
+            .expect("audit")
+        };
+        let refused = patch_settings(
+            State(state.clone()),
+            root(),
+            patch(json!({"e2ee_compliance": true, "p2p": false})),
+        )
+        .await
+        .err()
+        .expect("no compliance service");
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(refused.error(), "The compliance service is not running");
+        let reason = refused.reason().expect("reason");
+        assert_eq!(
+            (reason.kind, reason.control.as_deref()),
+            (crate::api::ReasonKind::Service, Some("e2ee_compliance"))
+        );
+        Settings::forget(&state.db);
+        let kept = Settings::load(&state.db).await;
+        assert!(
+            !kept.e2ee_compliance && kept.p2p,
+            "a refused patch changes nothing"
+        );
+        assert!(flips().await.is_empty());
+
+        assert_eq!(crate::e2ee::ds_public(&state.db).await, None);
+        let on = patch_settings(State(state.clone()), root(), patch(json!({"e2ee": true})))
+            .await
+            .expect("on")
+            .0;
+        assert!(on.e2ee);
+        let public = crate::e2ee::ds_public(&state.db).await.expect("keys made");
+        let keys = crate::e2ee::ds_keys(&state.db).await.expect("keys");
+        assert_eq!(
+            public,
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(keys.signer.public())
+        );
+
+        sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee_compliance_key', 'pk')")
+            .execute(&state.db)
+            .await
+            .expect("a compliance service");
+        let on = patch_settings(
+            State(state.clone()),
+            root(),
+            patch(json!({"e2ee_compliance": true})),
+        )
+        .await
+        .expect("compliance on")
+        .0;
+        assert!(on.e2ee_compliance);
+        assert_eq!(on.e2ee_compliance_key.as_deref(), Some("pk"));
+        let _ = patch_settings(
+            State(state.clone()),
+            root(),
+            patch(json!({"e2ee": true, "e2ee_compliance": true})),
+        )
+        .await
+        .expect("the same values");
+        let off = patch_settings(
+            State(state.clone()),
+            root(),
+            patch(json!({"e2ee": false, "e2ee_compliance": false})),
+        )
+        .await
+        .expect("both off")
+        .0;
+        assert!(!off.e2ee && !off.e2ee_compliance);
+        assert_eq!(
+            crate::e2ee::ds_public(&state.db).await,
+            Some(public),
+            "the keys stay"
+        );
+        let row = |action: &str| {
+            (
+                Some("root".to_owned()),
+                action.to_owned(),
+                None,
+                "{}".to_owned(),
+            )
+        };
+        assert_eq!(
+            flips().await,
+            [
+                row("e2ee_switch_on"),
+                row("e2ee_compliance_on"),
+                row("e2ee_switch_off"),
+                row("e2ee_compliance_off"),
             ]
         );
         done(state, path).await;

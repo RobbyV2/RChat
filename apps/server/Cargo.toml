@@ -49,6 +49,7 @@ rchat-profanity = { path = "../../crates/profanity" }
 rchat-reports = { path = "../../crates/reports", features = ["schema"] }
 rchat-place = { path = "../../crates/place", features = ["schema"] }
 rchat-settings = { path = "../../crates/settings" }
+rchat-e2ee = { path = "../../crates/e2ee" }
 sha2 = "0.11.1"
 subtle = "2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

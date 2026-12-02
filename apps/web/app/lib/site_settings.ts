@@ -104,6 +104,8 @@ export interface SiteSettings {
   encryption_required?: boolean
   // Whether encrypted storage can be turned on here. Absent on older servers.
   encryption_ready?: 'ready' | 'first_need' | 'keys' | 'updating'
+  // The compliance service's public key while one runs; null otherwise and on older servers.
+  e2ee_compliance_key: string | null
   // Whether the server every instance starts with is still there. Absent on older servers:
   // kept.
   builtin_server?: 'kept' | 'removed'
@@ -122,7 +124,9 @@ export interface SiteSettings {
 // required: the session can only choose a password. encouraged: it is asked to.
 export type PasswordChangeMode = 'required' | 'encouraged'
 
-export type SiteSettingsPatch = Partial<Omit<SiteSettings, 'profanity_targets'>> & {
+export type SiteSettingsPatch = Partial<
+  Omit<SiteSettings, 'profanity_targets' | 'e2ee_compliance_key'>
+> & {
   profanity_targets?: Partial<ProfanityTargets>
   // Lists only the site admin reads, in the config view: who "some" means for creating
   // servers (usernames and server:role entries), and the servers new accounts join.

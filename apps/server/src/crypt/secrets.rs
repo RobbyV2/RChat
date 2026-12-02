@@ -2,6 +2,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rand::Rng;
 use sqlx::{AnyConnection, Row};
 use zeroize::Zeroizing;
 
@@ -25,6 +26,38 @@ pub const SETTINGS: [&str; 6] = [
 ];
 pub const PUSH_VAPID: &str = "push_vapid_key";
 pub const PUSH_DEVICES: &str = "push_devices_key";
+const E2EE_DS_KEY: &str = "e2ee_ds_key";
+const E2EE_COMMIT_SECRET: &str = "e2ee_commit_secret";
+
+/// A `settings` secret made the first time it is needed, never at a start. Stored sealed under
+/// `<key>.sealed` like the `SETTINGS` secrets, and never made again: one that cannot be opened
+/// stays an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnUse {
+    /// The encryption delivery service's Ed25519 secret key, 32 bytes.
+    E2eeDsKey,
+    /// The 32 random bytes the encryption delivery service binds commits with.
+    E2eeCommitSecret,
+}
+
+impl OnUse {
+    pub const ALL: [OnUse; 2] = [OnUse::E2eeDsKey, OnUse::E2eeCommitSecret];
+
+    /// Its key in the `settings` table.
+    pub fn key(self) -> &'static str {
+        match self {
+            OnUse::E2eeDsKey => E2EE_DS_KEY,
+            OnUse::E2eeCommitSecret => E2EE_COMMIT_SECRET,
+        }
+    }
+}
+
+/// Every stored secret of the `settings` table: the `SETTINGS` ones and the `OnUse` ones.
+pub fn every_setting() -> impl Iterator<Item = &'static str> {
+    SETTINGS
+        .into_iter()
+        .chain(OnUse::ALL.into_iter().map(OnUse::key))
+}
 const SETTINGS_TABLE: &str = "settings";
 const SETTINGS_COLUMN: &str = "value";
 /// The table and column of the outgoing webhook secrets, sealed into `secret_sealed`.
@@ -83,6 +116,11 @@ fn fresh(key: &str) -> anyhow::Result<String> {
     Ok(match key {
         PUSH_VAPID => crate::api::push::new_vapid_key()?,
         SIGNING_KEY => crate::identity::new_seed(),
+        E2EE_DS_KEY | E2EE_COMMIT_SECRET => {
+            let mut bytes = Zeroizing::new([0u8; 32]);
+            rand::rng().fill_bytes(bytes.as_mut_slice());
+            URL_SAFE_NO_PAD.encode(bytes.as_slice())
+        }
         _ => crate::api::auth::new_token(),
     })
 }
@@ -278,7 +316,7 @@ async fn seal_plain(
     Ok(())
 }
 
-/// Seals the `SETTINGS` secrets a key of `retiring` sealed again under the active `secrets`
+/// Seals the stored `settings` secrets a key of `retiring` sealed again under the active `secrets`
 /// key, each only while it still holds the record that was read.
 pub(crate) async fn reseal_settings(db: &Db, retiring: &[u32]) -> anyhow::Result<Tally> {
     let ring = crate::db::ring(db);
@@ -286,7 +324,7 @@ pub(crate) async fn reseal_settings(db: &Db, retiring: &[u32]) -> anyhow::Result
     let conn = &mut *conn;
     let mut tally = Tally::default();
     let active = ring.stored_data_key_on(conn, Purpose::Secrets).await?;
-    for key in SETTINGS {
+    for key in every_setting() {
         let name = sealed_name(key);
         let Some(record) = stored(conn, &name).await? else {
             continue;
@@ -391,11 +429,11 @@ async fn reseal(db: &Db, retiring: &[u32], at: &str, col: &Sealed) -> anyhow::Re
     Ok(tally)
 }
 
-/// The `SETTINGS` secrets sealed under the data key `id`.
+/// The stored `settings` secrets sealed under the data key `id`.
 pub async fn settings_under(db: &Db, id: u32) -> anyhow::Result<i64> {
     let mut conn = db.acquire().await?;
     let mut named = 0;
-    for key in SETTINGS {
+    for key in every_setting() {
         let Some(record) = stored(&mut conn, &sealed_name(key)).await? else {
             continue;
         };
@@ -407,6 +445,48 @@ pub async fn settings_under(db: &Db, id: u32) -> anyhow::Result<i64> {
 
 /// One of the `SETTINGS` secrets: its sealed row opened, else its plain row.
 pub async fn secret_setting(db: &Db, key: &str) -> anyhow::Result<Zeroizing<String>> {
+    match stored_secret(db, key).await? {
+        Some(secret) => Ok(secret),
+        None => anyhow::bail!("settings.{key} is missing"),
+    }
+}
+
+/// The `OnUse` secret `which` when it was made, without making it.
+pub async fn made(db: &Db, which: OnUse) -> anyhow::Result<Option<Zeroizing<String>>> {
+    stored_secret(db, which.key()).await
+}
+
+/// The `OnUse` secret `which`, made now when it is missing: sealed when a key seals secrets
+/// here, plain otherwise, and only when no other caller stored one first, so every caller
+/// and every copy of the server ends with the same value. One that cannot be opened is an
+/// error and is never replaced.
+pub async fn made_once(db: &Db, which: OnUse) -> anyhow::Result<Zeroizing<String>> {
+    let key = which.key();
+    if let Some(secret) = stored_secret(db, key).await? {
+        return Ok(secret);
+    }
+    let sealer = Sealer::of(db).await?;
+    let fresh = Zeroizing::new(fresh(key)?);
+    let (name, value) = match &sealer {
+        Sealer(Some((id, dek))) => {
+            let aad = row_aad(SETTINGS_TABLE, SETTINGS_COLUMN, key, *id);
+            (
+                sealed_name(key),
+                Zeroizing::new(URL_SAFE_NO_PAD.encode(seal(*id, dek, &aad, fresh.as_bytes()))),
+            )
+        }
+        Sealer(None) => (key.to_owned(), fresh),
+    };
+    sqlx::query("INSERT INTO settings(key, value) VALUES($1, $2) ON CONFLICT(key) DO NOTHING")
+        .bind(&name)
+        .bind(value.as_str())
+        .execute(db)
+        .await?;
+    secret_setting(db, key).await
+}
+
+/// A stored `settings` secret: its sealed row opened, else its plain row, else `None`.
+async fn stored_secret(db: &Db, key: &str) -> anyhow::Result<Option<Zeroizing<String>>> {
     let mut conn = db.acquire().await?;
     let rows = sqlx::query("SELECT key, value FROM settings WHERE key = $1 OR key = $2")
         .bind(key)
@@ -424,11 +504,12 @@ pub async fn secret_setting(db: &Db, key: &str) -> anyhow::Result<Zeroizing<Stri
     match (sealed, plain) {
         (Some(record), _) => open_setting(&crate::db::ring(db), &mut conn, key, &record)
             .await
+            .map(Some)
             .map_err(|e| {
                 anyhow::anyhow!("the stored {key} is encrypted and cannot be opened: {e}")
             }),
-        (None, Some(plain)) => Ok(Zeroizing::new(plain)),
-        (None, None) => anyhow::bail!("settings.{key} is missing"),
+        (None, Some(plain)) => Ok(Some(Zeroizing::new(plain))),
+        (None, None) => Ok(None),
     }
 }
 
@@ -437,6 +518,8 @@ pub async fn secret_setting(db: &Db, key: &str) -> anyhow::Result<Zeroizing<Stri
 /// keys, then seals every plain secret and removes its plain row, makes missing ones sealed,
 /// and seals the outgoing webhook secrets still stored plain. A sealed secret is never made
 /// again while its record opens.
+///
+/// The `OnUse` secrets are sealed and checked the same way but never made here.
 ///
 /// A sealed pepper or signing key that cannot be opened refuses the start unless the env
 /// supplies that secret. A sealed relay or P2P secret that cannot be opened refuses it too,
@@ -516,6 +599,9 @@ pub async fn settle(
             (None, _, None, None) => store(conn, key, &fresh(key)?).await?,
         }
     }
+    for which in OnUse::ALL {
+        settle_on_use(conn, ring, which, &dek).await?;
+    }
     if !reset.is_empty() {
         let reset = SecretsReset {
             at: crate::db::now(),
@@ -527,6 +613,43 @@ pub async fn settle(
         seal_plain(conn, dek, &HOOKS).await?;
         seal_plain(conn, dek, &LINKS).await?;
         seal_plain(conn, dek, &OUT_HOOKS).await?;
+    }
+    Ok(())
+}
+
+/// Seals an `OnUse` secret stored plain and removes a plain row its sealed one replaced. One
+/// that is missing is not made. One that cannot be opened refuses the start unless
+/// `ENCRYPTION_ALLOW_LOST=on`; it is never made again.
+async fn settle_on_use(
+    conn: &mut AnyConnection,
+    ring: &Ring,
+    which: OnUse,
+    dek: &Option<(u32, Key)>,
+) -> anyhow::Result<()> {
+    let key = which.key();
+    let sealed = stored(conn, &sealed_name(key)).await?;
+    let plain = stored(conn, key).await?.map(Zeroizing::new);
+    let lost = match &sealed {
+        Some(record) => open_setting(ring, conn, key, record).await.err(),
+        None => None,
+    };
+    match (sealed, lost, plain, dek) {
+        (Some(_), None, None, _) | (None, _, None, _) | (None, _, Some(_), None) => {}
+        (Some(_), None, Some(_), _) => {
+            sqlx::query("DELETE FROM settings WHERE key = $1")
+                .bind(key)
+                .execute(&mut *conn)
+                .await?;
+        }
+        (Some(_), Some(e), _, _) => match ring.allow_lost() {
+            true => tracing::error!(
+                "the stored {key} is encrypted and cannot be opened: {e}. End-to-end encryption cannot run until the encryption key is restored"
+            ),
+            false => anyhow::bail!(
+                "the stored {key} is encrypted and cannot be opened: {e}. Restore the encryption key, or set ENCRYPTION_ALLOW_LOST=on to start without end-to-end encryption"
+            ),
+        },
+        (None, _, Some(plain), Some(dek)) => store_sealed(conn, key, dek, &plain).await?,
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
 // An instance's document, read from this and other instances (older ones too).
-import type { AuthInfo, Features } from './api/gen'
+import type { AuthInfo, E2eeLimits, Features } from './api/gen'
 
 // Older sites omit optional capabilities. They default to allowing P2P attachments.
 export type InstanceFeatures = Pick<
@@ -33,6 +33,8 @@ export interface InstanceLimits {
   reconnect_floor_ms?: number
   resync_jitter_ms?: number
   catch_up_delay_ms?: number
+  // End-to-end encryption limits. Not every server sends them.
+  e2ee?: E2eeLimits
 }
 
 // ICE servers the instance offers for P2P connections; absent on instances before API 1.1.
@@ -70,6 +72,8 @@ export interface InstanceInfo {
   limits: InstanceLimits
   // Not every server sends it.
   e2ee?: boolean
+  // The encryption delivery service's public key; null until encryption was first on.
+  e2ee_ds_key?: string | null
   sfu?: boolean
   widgets?: boolean
 }

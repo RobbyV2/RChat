@@ -140,7 +140,7 @@ pub(crate) fn sources(
     }
 }
 
-/// The four stored secrets are named in `crypt/secrets.rs` only, so no other code reads their
+/// The stored secrets are named in `crypt/secrets.rs` only, so no other code reads their
 /// `settings` rows past the sealed ones.
 #[test]
 fn the_stored_secrets_are_read_in_one_place() {
@@ -152,7 +152,7 @@ fn the_stored_secrets_are_read_in_one_place() {
         if path == "crypt/secrets.rs" {
             continue;
         }
-        for key in crate::crypt::secrets::SETTINGS {
+        for key in crate::crypt::secrets::every_setting() {
             for quote in ['"', '\''] {
                 assert!(
                     !code.contains(&format!("{quote}{key}{quote}")),

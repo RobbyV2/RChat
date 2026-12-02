@@ -45,6 +45,7 @@ const KINDS: Record<ReasonKind, true> = {
   confirm: true,
   forced: true,
   keys: true,
+  service: true,
   perm: true,
 }
 

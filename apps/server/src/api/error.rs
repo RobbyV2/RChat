@@ -63,6 +63,9 @@ pub enum ReasonKind {
     Forced,
     /// This site has no encryption key that every copy of it holds.
     Keys,
+    /// A service this needs is not running on this site. `control` is the setting that needs
+    /// it.
+    Service,
 }
 
 /// Why a request was refused, for programs. An error without one is a denial about a server,
@@ -506,6 +509,15 @@ impl ApiError {
         ApiError::because(StatusCode::CONFLICT, error, Reason::of(ReasonKind::Keys))
     }
 
+    /// 400: the setting `control` needs a service that is not running on this site.
+    pub fn service(error: impl Into<String>, control: impl Into<Control>) -> ApiError {
+        ApiError::because(
+            StatusCode::BAD_REQUEST,
+            error,
+            Reason::named(ReasonKind::Service, control.into()),
+        )
+    }
+
     /// Whether the server failed, rather than the request being refused.
     pub fn failed(&self) -> bool {
         self.0.is_server_error()
@@ -766,6 +778,10 @@ mod tests {
             (ApiError::confirm(forbidden, "a", "calls", 7), "confirm"),
             (ApiError::forced("a"), "forced"),
             (ApiError::keys("a"), "keys"),
+            (
+                ApiError::service("a", &rchat_settings::items::FEATURE_CALLS),
+                "service",
+            ),
             (ApiError::ended("a", "calls"), "ended"),
         ];
         let mut kinds = Vec::new();
@@ -787,6 +803,7 @@ mod tests {
                     | ReasonKind::Perm
                     | ReasonKind::Locked
                     | ReasonKind::Ended
+                    | ReasonKind::Service
             );
             assert_eq!(
                 reason.control.as_deref(),
@@ -809,7 +826,7 @@ mod tests {
                 "{kind}"
             );
             let fixed = match reason.kind {
-                ReasonKind::Invalid => Some(StatusCode::BAD_REQUEST),
+                ReasonKind::Invalid | ReasonKind::Service => Some(StatusCode::BAD_REQUEST),
                 ReasonKind::Rate => Some(StatusCode::TOO_MANY_REQUESTS),
                 ReasonKind::SignIn => Some(StatusCode::UNAUTHORIZED),
                 ReasonKind::Unavailable => Some(StatusCode::SERVICE_UNAVAILABLE),
@@ -836,7 +853,7 @@ mod tests {
         }
         kinds.sort();
         kinds.dedup();
-        assert_eq!(kinds.len(), 19);
+        assert_eq!(kinds.len(), 20);
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub mod clock;
 pub mod config;
 pub mod crypt;
 pub mod db;
+pub mod e2ee;
 pub mod env_file;
 pub mod fanout;
 pub mod hub;
