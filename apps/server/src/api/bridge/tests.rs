@@ -1020,3 +1020,467 @@ async fn what_arrives_in_a_room_reaches_its_followers_only_while_it_is_read() {
     );
     done(state, path).await;
 }
+
+mod frames {
+    use super::*;
+    use crate::api::widgets::{self, WidgetViewer};
+
+    const SITE: &str = "https://site.example";
+    const OTHER: &str = "https://other.example";
+
+    /// A published room on a site with widgets and read links on.
+    async fn world(tag: &str) -> (AppState, std::path::PathBuf, Served, Ws, String) {
+        let (state, path, served, link) = linked(tag, None).await;
+        site_sets(
+            &state,
+            json!({"widgets": true, "widget_read_links": true, "guests_enabled": true}),
+        )
+        .await;
+        let id = publish(&state.db, IK, ROOM, "Club", 50, 1)
+            .await
+            .expect("published")
+            .expect("room for one");
+        (state, path, served, link, id)
+    }
+
+    fn frame(id: &str, ch: &str, mode: &str, origins: &[&str], rev: i64) -> Value {
+        json!({"id": id, "ch": ch, "mode": mode, "on": true, "composer": true, "origins": origins, "rev": rev, "later": 1})
+    }
+
+    /// Reports the room's frames and gives what the instance keeps for them, by frame.
+    async fn framed(link: &mut Ws, frames: Value) -> Value {
+        say(
+            link,
+            json!({"op": "frames", "room": ROOM, "frames": frames}),
+        )
+        .await;
+        loop {
+            let got = next(link).await.expect("the kept frames");
+            if got["op"] == "framed" {
+                assert_eq!(got["room"], ROOM);
+                let mut by = serde_json::Map::new();
+                for kept in got["frames"].as_array().expect("a list") {
+                    by.insert(kept["frame"].as_str().expect("frame").into(), kept.clone());
+                }
+                return Value::Object(by);
+            }
+        }
+    }
+
+    fn fail(e: ApiError) -> (StatusCode, String) {
+        (e.status(), e.error().to_string())
+    }
+
+    async fn session(
+        state: &AppState,
+        id: &str,
+        parent: &str,
+        key: Option<&str>,
+    ) -> Result<String, (StatusCode, String)> {
+        let open =
+            serde_json::from_value(json!({"parent": parent, "read_key": key})).expect("open");
+        match widgets::open(
+            State(state.clone()),
+            Path(id.to_string()),
+            HeaderMap::new(),
+            Json(open),
+        )
+        .await
+        {
+            Ok(Json(session)) => Ok(serde_json::to_value(session).expect("json")["ticket"]
+                .as_str()
+                .expect("ticket")
+                .to_string()),
+            Err(e) => Err(fail(e)),
+        }
+    }
+
+    fn scope(ticket: &str, parent: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-widget-session", ticket.parse().expect("ticket"));
+        headers.insert("x-widget-parent", parent.parse().expect("parent"));
+        headers
+    }
+
+    async fn metadata(
+        state: &AppState,
+        id: &str,
+        ticket: &str,
+        parent: &str,
+        viewer: Option<&str>,
+    ) -> Result<Value, (StatusCode, String)> {
+        match widgets::metadata(
+            State(state.clone()),
+            WidgetViewer(viewer.map(|name| mem_user(name, false))),
+            Path(id.to_string()),
+            scope(ticket, parent),
+        )
+        .await
+        {
+            Ok(Json(room)) => Ok(serde_json::to_value(room).expect("json")),
+            Err(e) => Err(fail(e)),
+        }
+    }
+
+    async fn view(
+        state: &AppState,
+        id: &str,
+        ticket: &str,
+        parent: &str,
+    ) -> Result<Value, (StatusCode, String)> {
+        match widgets::view(
+            State(state.clone()),
+            WidgetViewer(None),
+            Path(id.to_string()),
+            scope(ticket, parent),
+        )
+        .await
+        {
+            Ok(Json(view)) => Ok(serde_json::to_value(view).expect("json")),
+            Err(e) => Err(fail(e)),
+        }
+    }
+
+    fn gone<T>() -> Result<T, (StatusCode, String)> {
+        Err((StatusCode::NOT_FOUND, "Not found".to_string()))
+    }
+
+    #[tokio::test]
+    async fn the_instance_keeps_the_frames_a_bridge_reports() {
+        let (state, path, _served, mut link, publication) = world("room_frames_kept").await;
+        let kept = framed(
+            &mut link,
+            json!([
+                frame("f1", "c1", "public_read", &[], 0),
+                frame("f2", "c2", "read_link", &[SITE, "https://SITE.example/"], 0),
+                frame("f3", "c1", "members", &[SITE], 0),
+                frame("f4", "c1", "read_link", &[], 0),
+                frame("f5", "c1", "public_chat", &["not an origin"], 0),
+                frame("f6", "c1", "later", &[], 0),
+                frame("f1", "c9", "voice", &[], 0),
+                {"id": "", "ch": "c1", "mode": "public_read"},
+            ]),
+        )
+        .await;
+        let ids: Vec<&String> = kept.as_object().expect("frames").keys().collect();
+        assert_eq!(
+            ids,
+            ["f1", "f2"],
+            "a members frame, a read link without origins, a bad origin and an unknown mode are not kept"
+        );
+        let id = |kept: &Value, f: &str| kept[f]["id"].as_str().expect("id").to_string();
+        let key = |kept: &Value, f: &str| kept[f]["key"].as_str().map(str::to_string);
+        assert!(id(&kept, "f1").starts_with('r') && id(&kept, "f1").len() == 33);
+        assert_eq!(key(&kept, "f1"), None, "only a read link has a key");
+        let first = key(&kept, "f2").expect("a read key");
+        let row: (String, String, String) =
+            sqlx::query_as("SELECT publication, ch, origins FROM room_widgets WHERE frame = 'f2'")
+                .fetch_one(&state.db)
+                .await
+                .expect("row");
+        assert_eq!(
+            row,
+            (publication.clone(), "c2".into(), format!("[\"{SITE}\"]"))
+        );
+
+        let again = framed(
+            &mut link,
+            json!([
+                frame("f1", "c1", "public_read", &[], 0),
+                frame("f2", "c2", "read_link", &[SITE, OTHER], 0),
+            ]),
+        )
+        .await;
+        assert_eq!(id(&again, "f2"), id(&kept, "f2"));
+        assert_eq!(
+            key(&again, "f2"),
+            Some(first.clone()),
+            "one more origin keeps the key"
+        );
+        let fewer = framed(
+            &mut link,
+            json!([frame("f2", "c2", "read_link", &[OTHER], 0)]),
+        )
+        .await;
+        let second = key(&fewer, "f2").expect("a read key");
+        assert_ne!(second, first, "an origin taken away ends the key");
+        assert!(fewer.get("f1").is_none());
+        let renewed = framed(
+            &mut link,
+            json!([frame("f2", "c2", "read_link", &[OTHER], 1)]),
+        )
+        .await;
+        assert_ne!(
+            key(&renewed, "f2").expect("a read key"),
+            second,
+            "a new rev ends the key"
+        );
+        assert_eq!(id(&renewed, "f2"), id(&kept, "f2"));
+
+        say(
+            &mut link,
+            json!({"op": "frames", "room": "another", "frames": [frame("f1", "c1", "public_read", &[], 0)]}),
+        )
+        .await;
+        report(&state, &mut link, false, &format!("{ROOM} Club 000")).await;
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM room_widgets")
+            .fetch_one(&state.db)
+            .await
+            .expect("count");
+        assert_eq!(rows, 1, "a room that is not published keeps no frames");
+
+        say(&mut link, json!({"op": "rooms", "rooms": []})).await;
+        let end = tokio::time::Instant::now() + CEILING;
+        while !published(&state).await.is_empty() {
+            assert!(tokio::time::Instant::now() < end, "the publication ends");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM room_widgets")
+            .fetch_one(&state.db)
+            .await
+            .expect("count");
+        assert_eq!(rows, 0, "its frames go with the publication");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_room_frame_opens_for_its_origins_and_its_key_only() {
+        let (state, path, _served, mut link, _publication) = world("room_frames_open").await;
+        report(&state, &mut link, true, &format!("{ROOM} Club 100")).await;
+        let kept = framed(
+            &mut link,
+            json!([
+                frame("pub", "c1", "public_read", &[SITE], 0),
+                frame("link", "c2", "read_link", &[SITE], 0),
+            ]),
+        )
+        .await;
+        let public = kept["pub"]["id"].as_str().expect("id").to_string();
+        let private = kept["link"]["id"].as_str().expect("id").to_string();
+        let key = kept["link"]["key"].as_str().expect("key").to_string();
+        let shown = |ch: &str, mode: &str| json!({"ch": ch, "name": "general", "kind": "text", "sensitive": false, "mode": mode, "composer": true});
+
+        assert_eq!(session(&state, &public, OTHER, None).await, gone());
+        assert_eq!(session(&state, "r00", SITE, None).await, gone());
+        let ticket = session(&state, &public, SITE, None)
+            .await
+            .expect("a session");
+        let (room, asked) = tokio::join!(
+            metadata(&state, &public, &ticket, SITE, None),
+            answer(&mut link, Some(shown("c1", "public_read")))
+        );
+        assert_eq!(asked["what"], "frame");
+        assert_eq!(asked["frame"], "pub");
+        assert_eq!(
+            room.expect("the room")["room_channel"],
+            "c1",
+            "the frame names its channel in the P2P server"
+        );
+        assert_eq!(
+            metadata(&state, &public, &ticket, OTHER, None).await,
+            gone(),
+            "a session belongs to the parent it was opened under"
+        );
+        assert_eq!(
+            metadata(&state, &private, &ticket, SITE, None).await,
+            gone(),
+            "and to its frame"
+        );
+
+        assert_eq!(session(&state, &private, SITE, None).await, gone());
+        assert_eq!(
+            session(&state, &private, SITE, Some(&"0".repeat(64))).await,
+            gone()
+        );
+        let linked = session(&state, &private, SITE, Some(&key))
+            .await
+            .expect("a session with the key");
+        let (room, _) = tokio::join!(
+            metadata(&state, &private, &linked, SITE, None),
+            answer(&mut link, Some(shown("c2", "read_link")))
+        );
+        assert!(room.is_ok());
+
+        let renewed = framed(
+            &mut link,
+            json!([
+                frame("pub", "c1", "public_read", &[SITE], 0),
+                frame("link", "c2", "read_link", &[SITE], 1),
+            ]),
+        )
+        .await;
+        assert_eq!(
+            metadata(&state, &private, &linked, SITE, None).await,
+            gone(),
+            "a new rev ends the sessions of the frame"
+        );
+        assert_eq!(
+            session(&state, &private, SITE, Some(&key)).await,
+            gone(),
+            "and its key"
+        );
+        let key = renewed["link"]["key"].as_str().expect("key");
+        assert!(session(&state, &private, SITE, Some(key)).await.is_ok());
+        let (room, _) = tokio::join!(
+            metadata(&state, &public, &ticket, SITE, None),
+            answer(&mut link, Some(shown("c1", "public_read")))
+        );
+        assert!(room.is_ok(), "the other frame keeps its sessions");
+
+        framed(
+            &mut link,
+            json!([{"id": "pub", "ch": "c1", "mode": "public_read", "on": false, "origins": [SITE], "rev": 0}]),
+        )
+        .await;
+        assert_eq!(
+            metadata(&state, &public, &ticket, SITE, None).await,
+            gone(),
+            "a frame that is off opens nothing"
+        );
+        assert_eq!(session(&state, &public, SITE, None).await, gone());
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_room_frame_shows_what_the_room_opens_and_a_read_link_its_channel() {
+        let (state, path, _served, mut link, publication) = world("room_frames_shown").await;
+        site_sets(&state, json!({"profanity_filter": true})).await;
+        let kept = framed(
+            &mut link,
+            json!([
+                frame("pub", "c1", "public_read", &[SITE], 0),
+                frame("link", "c2", "read_link", &[SITE], 0),
+            ]),
+        )
+        .await;
+        let public = kept["pub"]["id"].as_str().expect("id").to_string();
+        let private = kept["link"]["id"].as_str().expect("id").to_string();
+        let key = kept["link"]["key"].as_str().expect("key").to_string();
+        let shown = |ch: &str, mode: &str| json!({"ch": ch, "name": "staff", "kind": "text", "sensitive": true, "mode": mode});
+        let ticket = session(&state, &public, SITE, None)
+            .await
+            .expect("a session");
+        let linked = session(&state, &private, SITE, Some(&key))
+            .await
+            .expect("a session");
+
+        assert_eq!(
+            metadata(&state, &public, &ticket, SITE, None).await,
+            gone(),
+            "a public frame shows nothing of a room that visitors do not read"
+        );
+        let (room, _) = tokio::join!(
+            metadata(&state, &private, &linked, SITE, Some("ann")),
+            answer(&mut link, Some(shown("c2", "read_link")))
+        );
+        assert_eq!(
+            room,
+            Ok(json!({
+                "server": publication,
+                "channel_id": 0,
+                "kind": "text",
+                "sensitive": true,
+                "room_channel": "c2",
+            })),
+            "a read link shows its channel whatever the room opens to everyone"
+        );
+
+        let page = json!({"messages": [
+            {"id": "m1", "author": {"id": "ik1", "name": "damn ann"}, "content": "damn it", "created_at": 5},
+            {"id": "", "author": {"id": "ik1", "name": "ann"}, "content": "nameless", "created_at": 6},
+        ], "next": "k"});
+        let answers = async {
+            let first = answer(&mut link, Some(shown("c2", "read_link"))).await;
+            let second = answer(&mut link, Some(page.clone())).await;
+            (first, second)
+        };
+        let (seen, (_, asked)) = tokio::join!(view(&state, &private, &linked, SITE), answers);
+        assert_eq!(asked["what"], "frame_page");
+        assert_eq!(asked["frame"], "link");
+        let seen = seen.expect("the view");
+        assert_eq!(seen["name"], "staff");
+        assert_eq!(seen["participate"], false);
+        assert_eq!(seen["messages"], json!([]));
+        assert_eq!(
+            seen["room_messages"],
+            json!([{
+                "id": "m1",
+                "author": {"id": "ik1", "name": "damn ann", "hook": false},
+                "content": "damn it",
+                "created_at": 5,
+                "edited_at": null,
+                "reply_to": null,
+            }]),
+            "what the bridge shows, unfiltered"
+        );
+
+        for (what, wrong) in [
+            ("another channel", Some(shown("c9", "read_link"))),
+            ("another mode", Some(shown("c2", "public_read"))),
+            ("nothing", None),
+        ] {
+            let (room, _) = tokio::join!(
+                metadata(&state, &private, &linked, SITE, None),
+                answer(&mut link, wrong)
+            );
+            assert_eq!(room, gone(), "the bridge shows {what}");
+        }
+
+        report(&state, &mut link, true, &format!("{ROOM} Club 100")).await;
+        let (room, _) = tokio::join!(
+            metadata(&state, &public, &ticket, SITE, None),
+            answer(&mut link, Some(shown("c1", "public_read")))
+        );
+        assert!(room.is_ok(), "the room lets visitors read");
+        for off in [
+            "public_reading",
+            "widgets",
+            "widget_bridge",
+            "p2p",
+            "guests_enabled",
+        ] {
+            site_sets(&state, json!({off: false})).await;
+            assert_eq!(
+                metadata(&state, &public, &ticket, SITE, None).await,
+                gone(),
+                "{off} off"
+            );
+            site_sets(&state, json!({off: true})).await;
+        }
+        site_sets(&state, json!({"public_reading": false})).await;
+        let (room, _) = tokio::join!(
+            metadata(&state, &private, &linked, SITE, None),
+            answer(&mut link, Some(shown("c2", "read_link")))
+        );
+        assert!(room.is_ok(), "a read link does not need public reading");
+        site_sets(&state, json!({"widget_read_links": false})).await;
+        assert_eq!(
+            metadata(&state, &private, &linked, SITE, None).await,
+            gone()
+        );
+        site_sets(&state, json!({"widget_read_links": true})).await;
+
+        let text = serde_json::from_value(json!({"content": "hi"})).expect("text");
+        let posted = widgets::post(
+            State(state.clone()),
+            WidgetViewer(None),
+            Path(private.clone()),
+            scope(&linked, SITE),
+            Json(text),
+        );
+        let (posted, _) = tokio::join!(posted, answer(&mut link, Some(shown("c2", "read_link"))));
+        assert_eq!(posted.map(|_| ()).map_err(fail), gone());
+
+        drop(link);
+        let runtime = state.bridge.clone();
+        until("the link is gone", move || runtime.hello().is_none()).await;
+        assert_eq!(
+            metadata(&state, &private, &linked, SITE, None).await,
+            Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Try again later".to_string()
+            ))
+        );
+        done(state, path).await;
+    }
+}

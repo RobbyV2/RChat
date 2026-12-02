@@ -392,13 +392,21 @@ function WidgetChat({ client, rows }: { client: WidgetConnection; rows: Message[
 // The frame serves this origin even when the main app has selected another instance.
 const frameInstance = () => ({ origin: location.origin, scoped: (key: string) => key })
 const viewingTarget = (metadata: WidgetRoomMetadata, account: string | null) =>
-  channelTarget(
-    account,
-    'instance',
-    metadata.server,
-    { id: metadata.channel_id, sensitive: metadata.sensitive },
-    frameInstance()
-  )
+  metadata.room_channel == null
+    ? channelTarget(
+        account,
+        'instance',
+        metadata.server,
+        { id: metadata.channel_id, sensitive: metadata.sensitive },
+        frameInstance()
+      )
+    : channelTarget(
+        account,
+        'p2p',
+        `room:${metadata.server}`,
+        { id: metadata.room_channel, sensitive: metadata.sensitive },
+        frameInstance()
+      )
 
 const copyAccess = (fwd: ForwardRef, client: WidgetConnection) => {
   const target = client.metadata
@@ -522,7 +530,7 @@ export default function WidgetPage() {
                 {room.kind === 'text' ? '# ' : ''}
                 {room.name}
               </h1>
-              {client.mode !== 'read_link' && client.mode !== 'public_read' && (
+              {client.mode !== 'read_link' && client.mode !== 'public_read' && !client.ofRoom && (
                 <AccessForm client={client} />
               )}
             </Row>
@@ -595,9 +603,10 @@ export default function WidgetPage() {
           <Button place="self-start" onClick={() => void requestViewing(target)}>
             Open channel
           </Button>
-          {client && client.mode !== 'public_read' && client.mode !== 'read_link' && (
-            <AccessForm client={client} />
-          )}
+          {client &&
+            client.mode !== 'public_read' &&
+            client.mode !== 'read_link' &&
+            !client.ofRoom && <AccessForm client={client} />}
         </Surface>
       ) : (
         <Surface tone="plain" radius="none" pad="md">
@@ -606,9 +615,9 @@ export default function WidgetPage() {
               ? (client.heldNotice ?? 'This widget is unavailable.')
               : 'Opening channel…'}
           </p>
-          {client?.mode && ['members', 'voice', 'public_chat'].includes(client.mode) && (
-            <AccessForm client={client} />
-          )}
+          {client?.mode &&
+            ['members', 'voice', 'public_chat'].includes(client.mode) &&
+            !client.ofRoom && <AccessForm client={client} />}
         </Surface>
       )}
       {client?.error && room && (

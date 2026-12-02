@@ -7,7 +7,14 @@ import { findMessageLinks } from './message_links'
 import { RtcManager, JoinAborted } from './rtc'
 import { voiceStatus, voiceStatusText, type SeatAudio } from './voice_status'
 import type { MessageLocation, VoiceMsg, WsEvent } from './types'
-import { parentOrigin, type WidgetMode, type WidgetRoom, type WidgetRoomMetadata } from './widgets'
+import {
+  frameChannelKey,
+  parentOrigin,
+  type WidgetMode,
+  type WidgetRoom,
+  type WidgetRoomMetadata,
+} from './widgets'
+import { asVisitMessage } from './visit/room_visits'
 import { sameSecret, Secret, TO_REQUEST } from './secret'
 import { readToken, writeToken } from './client/credentials'
 import { time } from './platform/time'
@@ -42,10 +49,18 @@ const readEvent = (text: string): Parsed<Event> => {
 }
 
 const roomRevision = (room: WidgetRoomMetadata) => ({
-  'X-Widget-Room-Revision': room.channel_id + '.' + (room.sensitive ? '1' : '0'),
+  'X-Widget-Room-Revision': frameChannelKey(room) + '.' + (room.sensitive ? '1' : '0'),
 })
 
 const roomChanged = (error: unknown) => statusOf(error) === 412
+
+const metadataOf = (room: WidgetRoomMetadata): WidgetRoomMetadata => ({
+  server: room.server,
+  channel_id: room.channel_id,
+  kind: room.kind,
+  sensitive: room.sensitive,
+  ...(room.room_channel == null ? {} : { room_channel: room.room_channel }),
+})
 
 const waitRecord = versioned(
   1,
@@ -66,10 +81,10 @@ export class WidgetConnection {
   private readonly storageKey: string
   private token: Secret | null
   private grant: Secret | null
-  private draftChannel: number | null = null
+  private draftChannel: number | string | null = null
   private slow = new Map<string, number>()
   private heldDraft: {
-    channel: number
+    channel: number | string
     account: string | null
     text: string
     expired: boolean
@@ -126,7 +141,7 @@ export class WidgetConnection {
   private get headers() {
     return {
       ...this.scope,
-      ...(!this.token && this.metadata
+      ...(!this.token && this.metadata && this.metadata.room_channel == null
         ? guestSessionHeaders({ api: this.api }, this.metadata.server, this.storageKey)
         : {}),
     }
@@ -134,12 +149,16 @@ export class WidgetConnection {
   get signedIn() {
     return this.account !== null
   }
+  // The frame of a published P2P server: an account holds nothing more in it than a guest.
+  get ofRoom() {
+    return this.id.startsWith('r')
+  }
   private changed() {
     if (!this.stopped) this.redraw()
   }
   async start() {
     try {
-      if (clientOnly() || !this.parent || !/^[a-f0-9]{32}$/.test(this.id)) throw Error()
+      if (clientOnly() || !this.parent || !/^r?[a-f0-9]{32}$/.test(this.id)) throw Error()
       const key = new URLSearchParams(location.hash.slice(1)).get('key')
       const session = await this.api.call(ops.open, {
         path: { id: this.id },
@@ -178,34 +197,37 @@ export class WidgetConnection {
         headers: this.scope,
       })
       if (this.stopped || this.sequence !== seq) return
-      this.metadata = metadata
+      this.metadata = metadataOf(metadata)
       this.loaded = true
-      if (!this.canView(metadata, this.account)) {
+      if (!this.canView(this.metadata, this.account)) {
         this.hideContent()
         return
       }
-      const room = await this.api.call(ops.view, {
+      const { room_messages: shown, ...view } = await this.api.call(ops.view, {
         path: { id: this.id },
         headers: { ...this.headers, ...roomRevision(metadata) },
       })
       if (this.stopped || this.sequence !== seq) return
-      const confirmed = {
-        server: room.server,
-        channel_id: room.channel_id,
-        kind: room.kind,
-        sensitive: room.sensitive,
+      // A P2P server's messages are numbered here, in the order its bridge shows them.
+      const room = {
+        ...view,
+        ...(view.room_channel == null
+          ? {}
+          : { messages: (shown ?? []).map((m, i) => asVisitMessage(m, i + 1)) }),
       }
+      const confirmed = metadataOf(room)
       this.metadata = confirmed
       if (!this.canView(confirmed, this.account)) {
         this.hideContent()
         return
       }
-      if (this.draftChannel !== room.channel_id) this.draft = { text: '' }
-      this.draftChannel = room.channel_id
-      if (this.heldDraft && this.heldDraft.channel !== room.channel_id) this.heldDraft = null
-      if (this.room?.channel_id !== room.channel_id) this.linkCards = new Map()
+      const channel = frameChannelKey(room)
+      if (this.draftChannel !== channel) this.draft = { text: '' }
+      this.draftChannel = channel
+      if (this.heldDraft && this.heldDraft.channel !== channel) this.heldDraft = null
+      if (!this.room || frameChannelKey(this.room) !== channel) this.linkCards = new Map()
       this.room = room
-      this.restoreWait(room.channel_id)
+      this.restoreWait(channel)
       this.rtc.setMediaChoices({
         cameraAllowed: room.video_off !== true,
         screenAllowed: room.screen_share_off !== true,
@@ -254,6 +276,8 @@ export class WidgetConnection {
   ) {
     const token = this.token
     const ids = new Set<number>()
+    // Nothing of a P2P server is previewed.
+    if (room.room_channel != null) return
     for (const message of room.messages) {
       if (message.no_previews) continue
       for (const { id, place } of findMessageLinks(message.content, [location.origin])) {
@@ -519,10 +543,10 @@ export class WidgetConnection {
   get canPost() {
     return this.room?.kind === 'text' && this.room.participate && !this.hideSend
   }
-  private waitKey(channel: number) {
+  private waitKey(channel: number | string) {
     return this.storageKey + ':slow:' + JSON.stringify([this.account, channel])
   }
-  private restoreWait(channel: number) {
+  private restoreWait(channel: number | string) {
     const now = time().now()
     for (const [key, until] of this.slow) if (!activeWait(until, now)) this.slow.delete(key)
     if (!this.storage) return
@@ -535,7 +559,7 @@ export class WidgetConnection {
   }
   get slowUntil() {
     return this.room
-      ? activeWait(this.slow.get(this.waitKey(this.room.channel_id)) ?? 0, time().now())
+      ? activeWait(this.slow.get(this.waitKey(frameChannelKey(this.room))) ?? 0, time().now())
       : 0
   }
   replyTarget(id: number) {
@@ -663,7 +687,8 @@ export class WidgetConnection {
     return (
       this.canPost &&
       this.heldDraft !== null &&
-      this.room?.channel_id === this.heldDraft.channel &&
+      !!this.room &&
+      frameChannelKey(this.room) === this.heldDraft.channel &&
       this.mayRestore(this.account)
     )
   }

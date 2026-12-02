@@ -671,7 +671,7 @@ function Settings({ server, section }: { server: string; section: ServerSettings
         <ServerStorage server={server} />
       </>
     ),
-    widgets: () => <WidgetSettings server={server} channels={detail.channels} />,
+    widgets: () => <WidgetSettings place={HostedServer.open(acct, server)} />,
     profiles: () => <ServerProfilesSetting server={server} />,
     members: () => (
       <>

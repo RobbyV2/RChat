@@ -2790,6 +2790,7 @@ export interface RoomMessage {
 export interface RoomMetadata {
   channel_id: number
   kind: ChannelKind
+  room_channel: string | null
   sensitive?: boolean
   server: string
 }
@@ -3654,6 +3655,7 @@ export type View = RoomMetadata & {
   messages: Message[]
   name: string
   participate: boolean
+  room_messages?: RoomMessage[]
   screen_share_off?: boolean
   users: string[]
   video_off?: boolean
@@ -5171,7 +5173,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoomAuthor: ref((): Schema<RoomAuthor> => obj({ hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
   RoomChannel: ref((): Schema<RoomChannel> => obj({ id: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
   RoomMessage: ref((): Schema<RoomMessage> => obj({ author: ref(() => decode.RoomAuthor), content: str(), created_at: int(), edited_at: orNull(int()), id: str(), reply_to: orNull(ref(() => decode.RoomQuote)) }) as Schema<RoomMessage>),
-  RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
+  RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), room_channel: orNull(str()), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
   RoomPage: ref((): Schema<RoomPage> => obj({ messages: arr(ref(() => decode.RoomMessage)), next: orNull(str()) }) as Schema<RoomPage>),
   RoomQuote: ref((): Schema<RoomQuote> => obj({ author: orNull(str()), content: orNull(str()), id: str() }) as Schema<RoomQuote>),
   RoomView: ref((): Schema<RoomView> => obj({ channels: arr(ref(() => decode.RoomChannel)), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
@@ -5268,7 +5270,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   UserCard: ref((): Schema<UserCard> => obj({ member: orNull(ref(() => decode.MemberFacts)), profile: orNull(ref(() => decode.ProfileFacts)), user: ref(() => decode.UserRef) }) as Schema<UserCard>),
   UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), display_name: str(), username: str() }) as Schema<UserRef>),
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
-  View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), participate: bool, screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
+  View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), participate: bool, room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),
   WakeRoute: ref((): Schema<WakeRoute> => obj({ site: str(), target: str() }) as Schema<WakeRoute>),
   Webhook: ref((): Schema<Webhook> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), created_at: int(), creator: orNull(ref(() => decode.UserRef)), follow: opt(ref(() => decode.HookFollow)), id: int(), kind: opt(ref(() => decode.HookKind)), last_used_at: orNull(int()), mentions: bool, name: str() }) as Schema<Webhook>),

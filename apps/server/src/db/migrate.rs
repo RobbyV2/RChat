@@ -442,7 +442,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 105: outgoing webhooks of P2P rooms and their deliveries (`p2p_out_hooks`,
 /// `p2p_out_deliveries`).
 /// 106: end-to-end encryption tables, `messages.e2ee`, `media.e2ee`.
-pub const SCHEMA_VERSION: i64 = 106;
+/// 107: frames of published P2P rooms (`room_widgets`).
+pub const SCHEMA_VERSION: i64 = 107;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -495,6 +496,9 @@ pub(super) const P2P_LISTINGS_VERSION: i64 = 80;
 /// The schema version that has the rooms published through the widget bridge.
 #[cfg(test)]
 pub(super) const ROOM_PUBLICATIONS_VERSION: i64 = 104;
+/// The schema version that has the frames of published P2P rooms.
+#[cfg(test)]
+pub(super) const ROOM_WIDGETS_VERSION: i64 = 107;
 /// The schema version whose init gives @everyone Create invites where people join by name or
 /// with an invite.
 pub(super) const EVERYONE_INVITES_VERSION: i64 = 81;

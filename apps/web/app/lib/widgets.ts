@@ -7,14 +7,20 @@ export interface WidgetRoomMetadata {
   channel_id: number
   kind: 'text' | 'voice'
   sensitive?: boolean
+  // For a frame of a published P2P server: the channel's id there. `server` is then the
+  // publication's id.
+  room_channel?: string | null
 }
+// What names the frame's channel on this device: its id in a P2P server, else its number.
+export const frameChannelKey = (room: Pick<WidgetRoomMetadata, 'channel_id' | 'room_channel'>) =>
+  room.room_channel ?? room.channel_id
 export interface WidgetRoom extends WidgetRoomMetadata {
   name: string
   participate: boolean
   messages: Message[]
   users: string[]
 }
-export function widgetUrl(origin: string, widget: Widget) {
+export function widgetUrl(origin: string, widget: Pick<Widget, 'id' | 'read_key'>) {
   const url = new URL('/widget/', origin)
   url.searchParams.set('id', widget.id)
   if (widget.read_key) url.hash = new URLSearchParams({ key: widget.read_key }).toString()

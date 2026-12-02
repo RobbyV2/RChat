@@ -1,105 +1,135 @@
 'use client'
-import { ask, sendTo } from '../lib/asks'
-import { useAccount } from '../lib/client/react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { copyText } from '../lib/clipboard'
 import { useStore, errorText } from '../lib/store'
-import type { Channel } from '../lib/types'
+import { featureAt, isUnsupported } from '../lib/place/feature'
 import {
-  embedCode,
-  widgetUrl,
-  type Widget,
-  type WidgetConfig,
-  type WidgetMode,
-} from '../lib/widgets'
+  FRAME_MODE_LABELS,
+  frames,
+  type FrameChannel,
+  type FrameConfig,
+  type FrameFacts,
+  type FrameRow,
+  type PlaceFrames,
+} from '../lib/place/frames'
+import type { HostedServer, P2pRoom } from '../lib/place/place'
+import { useLive } from '../lib/place/react'
+import { embedCode, type WidgetMode } from '../lib/widgets'
 import { Button } from './controls'
-import { Loaded, More, useAccountPages } from './loaded'
+import { Loaded, More, usePages } from './loaded'
 import { Row, Stack } from './layout'
 import { fieldCls } from './ui'
 
-const labels: Record<WidgetMode, string> = {
-  public_read: 'Public read-only',
-  public_chat: 'Public chat',
-  members: 'Members only',
-  read_link: 'Private read link',
-  voice: 'Voice room',
-}
-type WidgetSettingsProps = { server: string; channels: Channel[] }
+const Note = ({ children }: { children: React.ReactNode }) => (
+  <p className="text-sm text-on-surface-variant">{children}</p>
+)
 
-export function WidgetSettings({ server, channels }: WidgetSettingsProps) {
-  const enabled = useStore(s => s.settings.widgets && s.instance?.widgets)
+// The frames of a server or a P2P server: the channels a page outside the app may embed.
+export function WidgetSettings({ place }: { place: HostedServer | P2pRoom }) {
+  const feature = featureAt(frames, place)
   return (
-    <Stack as="section" aria-label="Widgets" gap="sm">
-      {enabled ? (
-        <WidgetPicker key={server} server={server} channels={channels} />
+    <Stack as="section" aria-label="Widgets" gap="sm" data-frames>
+      {isUnsupported(feature) ? (
+        <Note>{feature.line}</Note>
       ) : (
-        <p className="text-sm text-on-surface-variant">Widgets are turned off for this site.</p>
+        <WidgetBody key={place.id} feature={feature} />
       )}
     </Stack>
   )
 }
 
-function WidgetPicker({ server, channels }: WidgetSettingsProps) {
-  const account = useAccount()
+function WidgetBody({ feature }: { feature: PlaceFrames }) {
+  const facts = useLive(feature.facts)
+  if (facts.off !== null) return <Note>{facts.off}</Note>
+  return <WidgetPicker feature={feature} facts={facts} />
+}
+
+function WidgetPicker({ feature, facts }: { feature: PlaceFrames; facts: FrameFacts }) {
   const [selected, setSelected] = useState('')
-  const channelNames = useMemo(() => new Map(channels.map(c => [c.id, c.name])), [channels])
-  const [load, source] = useAccountPages(
-    (cursor, signal) => ask.widgets(server, cursor, signal),
-    (row: Widget) => row.id,
-    [server],
-    { showEmpty: false }
-  )
+  const names = new Map(facts.channels.map(c => [c.key, c.name]))
+  const [load, source] = usePages(feature.page, (row: FrameRow) => row.key, [feature, facts.rev], {
+    showEmpty: false,
+  })
   return (
     <Loaded load={load} what="the widgets">
-      {pages => (
-        <>
-          <label className="block text-sm">
-            Widget
-            <select
-              aria-label="Widget"
-              className={fieldCls + ' w-full cursor-pointer'}
-              value={selected}
-              onChange={e => setSelected(e.target.value)}
-            >
-              <option value="">New widget</option>
-              {pages.items.map(w => (
-                <option key={w.id} value={w.id}>
-                  {channelNames.get(w.channel_id)} · {labels[w.mode]}
-                  {w.enabled ? '' : ' (disabled)'}
-                </option>
-              ))}
-            </select>
-          </label>
-          <More pages={pages} label="Load more widgets" />
-          <WidgetForm
-            key={selected}
-            widget={pages.items.find(w => w.id === selected)}
-            channels={channels}
-            save={async body => {
-              const w = await sendTo(account, ask.saveWidget(server, selected || null, body))
-              source.change(rows => [...rows.filter(row => row.id !== w.id), w])
-              setSelected(w.id)
-            }}
-          />
-        </>
-      )}
+      {pages => {
+        const put = (row: FrameRow) => {
+          source.change(rows => [...rows.filter(r => r.key !== row.key), row])
+          setSelected(row.key)
+        }
+        const full = facts.max !== null && pages.items.length >= facts.max
+        return (
+          <>
+            <label className="block text-sm">
+              Widget
+              <select
+                aria-label="Widget"
+                className={fieldCls + ' w-full cursor-pointer'}
+                value={selected}
+                onChange={e => setSelected(e.target.value)}
+              >
+                <option value="">New widget</option>
+                {pages.items.map(w => (
+                  <option key={w.key} value={w.key}>
+                    {names.get(w.channel) ?? 'Unknown channel'} · {FRAME_MODE_LABELS[w.mode]}
+                    {w.enabled ? '' : ' (disabled)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <More pages={pages} label="Load more widgets" />
+            <WidgetForm
+              key={selected}
+              widget={pages.items.find(w => w.key === selected)}
+              channels={facts.channels}
+              modes={facts.modes}
+              locked={
+                facts.locked ??
+                (full && !selected ? 'This server has the most widgets it can have.' : null)
+              }
+              save={async body => put(await feature.save(selected || null, body))}
+              renew={feature.renew && (async row => put(await feature.renew!(row)))}
+              remove={
+                feature.remove &&
+                (async row => {
+                  await feature.remove!(row)
+                  source.change(rows => rows.filter(r => r.key !== row.key))
+                  setSelected('')
+                })
+              }
+            />
+            {facts.note && <Note>{facts.note}</Note>}
+          </>
+        )
+      }}
     </Loaded>
   )
 }
 
+const modesFor = (modes: readonly WidgetMode[], voice: boolean) =>
+  modes.filter(m => (voice ? m === 'voice' || m === 'members' : m !== 'voice'))
+
 function WidgetForm({
   widget,
   channels,
+  modes,
+  locked,
   save,
+  renew,
+  remove,
 }: {
-  widget?: Widget
-  channels: Channel[]
-  save: (body: WidgetConfig) => Promise<void>
+  widget?: FrameRow
+  channels: FrameChannel[]
+  modes: readonly WidgetMode[]
+  locked: string | null
+  save: (body: FrameConfig) => Promise<void>
+  renew: ((row: FrameRow) => Promise<void>) | null
+  remove: ((row: FrameRow) => Promise<void>) | null
 }) {
-  const { conn: home } = useAccount()
-  const [channel, setChannel] = useState(widget?.channel_id ?? channels[0]?.id ?? 0)
-  const voice = channels.find(c => c.id === channel)?.kind === 'voice'
-  const [mode, setMode] = useState<WidgetMode>(widget?.mode ?? (voice ? 'voice' : 'public_read'))
+  const [channel, setChannel] = useState(widget?.channel ?? channels[0]?.key ?? '')
+  const isVoice = (key: string) => channels.find(c => c.key === key)?.voice === true
+  const voice = isVoice(channel)
+  const [mode, setMode] = useState<WidgetMode>(widget?.mode ?? modesFor(modes, voice)[0])
   const [origins, setOrigins] = useState(widget?.origins.join('\n') ?? '')
   const [composer, setComposer] = useState(widget?.composer ?? true)
   const [enabled, setEnabled] = useState(widget?.enabled ?? true)
@@ -107,9 +137,22 @@ function WidgetForm({
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState(false)
   const streamer = useStore(s => s.streamer)
-  const savedVoice = channels.find(c => c.id === widget?.channel_id)?.kind === 'voice'
-  const url = widget ? widgetUrl(home.origin, widget) : ''
+  const savedVoice = widget ? isVoice(widget.channel) : false
+  const url = widget?.url ?? ''
   const code = embedCode(url, savedVoice)
+  const act = async (run: () => Promise<void>, done: string) => {
+    setBusy(true)
+    setMessage('')
+    setPreview(false)
+    try {
+      await run()
+      setMessage(done)
+    } catch (e) {
+      setMessage(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <Stack gap="md">
       <label className="block text-sm">
@@ -118,14 +161,15 @@ function WidgetForm({
           aria-label="Widget channel"
           className={fieldCls + ' w-full cursor-pointer'}
           value={channel}
+          disabled={locked !== null}
           onChange={e => {
-            const id = Number(e.target.value)
-            setChannel(id)
-            setMode(channels.find(c => c.id === id)?.kind === 'voice' ? 'voice' : 'public_read')
+            const key = e.target.value
+            setChannel(key)
+            setMode(modesFor(modes, isVoice(key))[0])
           }}
         >
           {channels.map(c => (
-            <option key={c.id} value={c.id}>
+            <option key={c.key} value={c.key}>
               {c.name}
             </option>
           ))}
@@ -137,15 +181,14 @@ function WidgetForm({
           aria-label="Widget access"
           className={fieldCls + ' w-full cursor-pointer'}
           value={mode}
+          disabled={locked !== null}
           onChange={e => setMode(e.target.value as WidgetMode)}
         >
-          {(Object.keys(labels) as WidgetMode[])
-            .filter(m => (voice ? m === 'voice' || m === 'members' : m !== 'voice'))
-            .map(m => (
-              <option key={m} value={m}>
-                {labels[m]}
-              </option>
-            ))}
+          {modesFor(modes, voice).map(m => (
+            <option key={m} value={m}>
+              {FRAME_MODE_LABELS[m]}
+            </option>
+          ))}
         </select>
       </label>
       <label className="block text-sm">
@@ -155,6 +198,7 @@ function WidgetForm({
           rows={2}
           placeholder="https://community.example"
           value={origins}
+          disabled={locked !== null}
           onChange={e => setOrigins(e.target.value)}
         />
       </label>
@@ -164,6 +208,7 @@ function WidgetForm({
             className="cursor-pointer"
             type="checkbox"
             checked={enabled}
+            disabled={locked !== null}
             onChange={e => setEnabled(e.target.checked)}
           />{' '}
           Enabled
@@ -174,43 +219,60 @@ function WidgetForm({
               type="checkbox"
               className="cursor-pointer"
               checked={composer}
+              disabled={locked !== null}
               onChange={e => setComposer(e.target.checked)}
             />{' '}
             Show chat composer
           </label>
         )}
       </Row>
-      <Button
-        variant="filled"
-        size="md"
-        disabled={!channel || busy}
-        place="self-start"
-        onClick={async () => {
-          setBusy(true)
-          setMessage('')
-          setPreview(false)
-          try {
-            await save({
-              channel_id: channel,
-              mode,
-              enabled,
-              composer,
-              origins: origins
-                .split('\n')
-                .map(s => s.trim())
-                .filter(Boolean),
-            })
-            setMessage('Saved')
-          } catch (e) {
-            setMessage(errorText(e))
-          } finally {
-            setBusy(false)
+      <Row gap="sm" wrap>
+        <Button
+          variant="filled"
+          size="md"
+          disabled={!channel || busy || locked !== null}
+          onClick={() =>
+            act(
+              () =>
+                save({
+                  channel,
+                  mode,
+                  enabled,
+                  composer,
+                  origins: origins
+                    .split('\n')
+                    .map(s => s.trim())
+                    .filter(Boolean),
+                }),
+              'Saved'
+            )
           }
-        }}
-      >
-        Save widget
-      </Button>
-      {widget?.enabled && (
+        >
+          Save widget
+        </Button>
+        {widget && renew && widget.mode === 'read_link' && (
+          <Button
+            disabled={busy || locked !== null}
+            onClick={() => act(() => renew(widget), 'The old link no longer works')}
+          >
+            New link
+          </Button>
+        )}
+        {widget && remove && (
+          <Button
+            variant="danger"
+            disabled={busy || locked !== null}
+            onClick={() => act(() => remove(widget), 'Removed')}
+          >
+            Remove widget
+          </Button>
+        )}
+      </Row>
+      {locked !== null && <Note>{locked}</Note>}
+      {widget?.enabled && !url && (
+        <Note>The embed code shows once the site that serves this widget has it.</Note>
+      )}
+      {widget?.enabled && url && (
         <>
           <label className="block text-sm">
             Embed code

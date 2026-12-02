@@ -3,7 +3,9 @@ use axum::Json;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header, request::Parts};
 use hmac::{Hmac, KeyInit, Mac};
-use rchat_settings::features::{Calls, ScreenShare, Video, WidgetChat, WidgetReadLinks, Widgets};
+use rchat_settings::features::{
+    Calls, P2pFeature, ScreenShare, Video, WidgetBridge, WidgetChat, WidgetReadLinks, Widgets,
+};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sqlx::Row;
@@ -15,6 +17,7 @@ use super::access::{
     Proof, ResolvedChannel, ServerAccess, Via, grants, not_found, resolve_channel, resolve_reading,
     resolve_server,
 };
+use super::rooms::RoomMessage;
 use super::{
     ApiError, Authed, LIST_PAGE, MaybeAuthed, Message, Paged, Settings, audit, guest_chat,
     messages, require_guest_ok, servers, unauthorized,
@@ -24,6 +27,10 @@ use crate::identity::random_id;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_perms::masks;
+
+pub(crate) mod frames;
+
+use frames::{FrameRoom, RoomFrame};
 
 /// A request without account credentials can use guest access. A presented account
 /// credential must still identify a live session.
@@ -134,31 +141,74 @@ impl Widget {
         }
         self
     }
-    pub(crate) fn valid_ticket(&self, ticket: &str, parent: &str) -> bool {
-        let Some((until, tag)) = ticket.split_once('.') else {
-            return false;
-        };
-        until.parse::<i64>().is_ok_and(|t| t > now())
-            && hex::decode(tag).is_ok_and(|bytes| {
-                signature(
-                    &self.revision,
-                    &format!("widget {} {until} {parent}", self.id),
-                )
-                .verify_slice(&bytes)
-                .is_ok()
-            })
+}
+
+/// Where a widget's channel is: a server of this instance, or a P2P server published here.
+pub(crate) enum WidgetPlace {
+    Server(Widget),
+    Room(RoomFrame),
+}
+
+/// What every widget has, wherever its channel is.
+struct Core<'a> {
+    id: &'a str,
+    mode: Mode,
+    enabled: bool,
+    origins: &'a [String],
+    revision: &'a str,
+}
+
+impl WidgetPlace {
+    fn core(&self) -> Core<'_> {
+        match self {
+            Self::Server(w) => Core {
+                id: &w.id,
+                mode: w.config.mode,
+                enabled: w.config.enabled,
+                origins: &w.config.origins,
+                revision: &w.revision,
+            },
+            Self::Room(f) => Core {
+                id: &f.id,
+                mode: f.mode,
+                enabled: f.enabled,
+                origins: &f.origins,
+                revision: &f.revision,
+            },
+        }
+    }
+
+    fn valid_ticket(&self, ticket: &str, parent: &str) -> bool {
+        let Core { id, revision, .. } = self.core();
+        valid_ticket(id, revision, ticket, parent)
     }
 }
 
-async fn fetch(db: &Db, id: &str) -> Result<Widget, ApiError> {
+fn valid_ticket(id: &str, revision: &str, ticket: &str, parent: &str) -> bool {
+    let Some((until, tag)) = ticket.split_once('.') else {
+        return false;
+    };
+    until.parse::<i64>().is_ok_and(|t| t > now())
+        && hex::decode(tag).is_ok_and(|bytes| {
+            signature(revision, &format!("widget {id} {until} {parent}"))
+                .verify_slice(&bytes)
+                .is_ok()
+        })
+}
+
+/// The widget `id`: ids of frames of published P2P servers start with `r`.
+async fn fetch(db: &Db, id: &str) -> Result<WidgetPlace, ApiError> {
+    if id.starts_with('r') {
+        return Ok(WidgetPlace::Room(frames::fetch(db, id).await?));
+    }
     let sql = format!("SELECT {COLUMNS} FROM widgets WHERE id=$1");
-    from_row(
+    Ok(WidgetPlace::Server(from_row(
         sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(id)
             .fetch_optional(db)
             .await?
             .ok_or_else(not_found)?,
-    )
+    )?))
 }
 
 impl Mode {
@@ -170,20 +220,25 @@ impl Mode {
     }
 }
 
-async fn enabled(db: &Db, id: &str) -> Result<Widget, ApiError> {
+async fn enabled(db: &Db, id: &str) -> Result<WidgetPlace, ApiError> {
     let widget = fetch(db, id).await?;
     let switches = Switches::site(&Settings::cached(db).await);
     let on = widget
-        .config
+        .core()
         .mode
         .available(&switches)
         .ok_or_else(not_found)?;
+    if matches!(widget, WidgetPlace::Room(_))
+        && (switches.part::<P2pFeature>().is_none() || switches.part::<WidgetBridge>().is_none())
+    {
+        return Err(not_found());
+    }
     widget.enabled(&on)
 }
 
-impl Widget {
-    fn enabled(self, _on: &On<'_, Widgets>) -> Result<Widget, ApiError> {
-        if self.config.enabled {
+impl WidgetPlace {
+    fn enabled(self, _on: &On<'_, Widgets>) -> Result<WidgetPlace, ApiError> {
+        if self.core().enabled {
             Ok(self)
         } else {
             Err(not_found())
@@ -200,18 +255,28 @@ pub(crate) async fn framing(
     Path(id): Path<String>,
 ) -> Result<Json<String>, ApiError> {
     let w = enabled(&state.db, &id).await?;
-    if w.config.origins.is_empty() {
-        let channel = resolve_channel(&state.db, w.config.channel_id, None, &Proof::none())
-            .await
-            .map_err(|e| if e.failed() { e } else { not_found() })?;
-        if channel.restricted(&state.db).await? {
-            return Err(not_found());
+    let origins = w.core().origins;
+    if origins.is_empty() {
+        match &w {
+            WidgetPlace::Server(w) => {
+                let channel = resolve_channel(&state.db, w.config.channel_id, None, &Proof::none())
+                    .await
+                    .map_err(|e| if e.failed() { e } else { not_found() })?;
+                if channel.restricted(&state.db).await? {
+                    return Err(not_found());
+                }
+            }
+            WidgetPlace::Room(f) => {
+                if !frames::frames_anywhere(&state.db, f).await? {
+                    return Err(not_found());
+                }
+            }
         }
     }
-    Ok(Json(if w.config.origins.is_empty() {
+    Ok(Json(if origins.is_empty() {
         "*".into()
     } else {
-        format!("'self' {}", w.config.origins.join(" "))
+        format!("'self' {}", origins.join(" "))
     }))
 }
 
@@ -464,29 +529,31 @@ pub(crate) async fn open(
         return Err(not_found());
     }
     let w = enabled(&state.db, &id).await?;
+    let Core {
+        mode,
+        origins,
+        revision,
+        ..
+    } = w.core();
     let parent = origin(&req.parent).map_err(|_| not_found())?;
     let own = state.instance.origin(None, &headers);
-    if !w.config.origins.is_empty() && parent != own && !w.config.origins.contains(&parent) {
+    if !origins.is_empty() && parent != own && !origins.contains(&parent) {
         return Err(not_found());
     }
-    if w.config.mode == Mode::ReadLink
+    if mode == Mode::ReadLink
         && !req
             .read_key
             .and_then(|s| hex::decode(s).ok())
-            .is_some_and(|tag| {
-                signature(&w.revision, "read link")
-                    .verify_slice(&tag)
-                    .is_ok()
-            })
+            .is_some_and(|tag| signature(revision, "read link").verify_slice(&tag).is_ok())
     {
         return Err(not_found());
     }
     let until = state.clock.unix() + 86400;
-    let tag = signature(&w.revision, &format!("widget {id} {until} {parent}"))
+    let tag = signature(revision, &format!("widget {id} {until} {parent}"))
         .finalize()
         .into_bytes();
     Ok(Json(Session {
-        mode: w.config.mode,
+        mode,
         ticket: format!("{until}.{}", hex::encode(tag)),
     }))
 }
@@ -498,12 +565,13 @@ fn header<'a>(headers: &'a HeaderMap, key: &str) -> Result<&'a str, ApiError> {
         .ok_or_else(not_found)
 }
 
+/// The enabled widget `id` for a session opened under `parent`.
 pub(crate) async fn scoped(
     state: &AppState,
     id: &str,
     ticket: &str,
     parent: &str,
-) -> Result<Widget, ApiError> {
+) -> Result<WidgetPlace, ApiError> {
     let w = enabled(&state.db, id).await?;
     if !w.valid_ticket(ticket, parent) {
         return Err(not_found());
@@ -517,16 +585,40 @@ pub(crate) struct Room {
     pub participate: bool,
     pub may_stay: bool,
 }
-async fn authorized_channel(
+
+/// What a widget session opens: a channel of a server here, or the channel a P2P server's
+/// frame shows.
+pub(crate) enum Opened {
+    Server(Box<Room>),
+    Room(Box<FrameRoom>),
+}
+
+/// The room of the widget `id` as `user` may use it under this session.
+pub(crate) async fn opened(
     state: &AppState,
     id: &str,
     ticket: &str,
     parent: &str,
     user: Option<&User>,
     proof: &Proof<'_>,
+) -> Result<Opened, ApiError> {
+    Ok(match scoped(state, id, ticket, parent).await? {
+        WidgetPlace::Server(widget) => {
+            Opened::Server(Box::new(room(state, widget, user, proof).await?))
+        }
+        WidgetPlace::Room(frame) => {
+            Opened::Room(Box::new(frames::frame_room(state, frame, user).await?))
+        }
+    })
+}
+
+async fn authorized_channel(
+    state: &AppState,
+    widget: Widget,
+    user: Option<&User>,
+    proof: &Proof<'_>,
 ) -> Result<(Widget, ResolvedChannel), ApiError> {
     let db = &state.db;
-    let widget = scoped(state, id, ticket, parent).await?;
     require_guest_ok(db, user).await.map_err(|_| not_found())?;
     let config = &widget.config;
     let channel = match config.mode {
@@ -554,16 +646,14 @@ async fn authorized_channel(
     Ok((widget, channel))
 }
 
-pub(crate) async fn room(
+async fn room(
     state: &AppState,
-    id: &str,
-    ticket: &str,
-    parent: &str,
+    widget: Widget,
     user: Option<&User>,
     proof: &Proof<'_>,
 ) -> Result<Room, ApiError> {
     let db = &state.db;
-    let (widget, channel) = authorized_channel(state, id, ticket, parent, user, proof).await?;
+    let (widget, channel) = authorized_channel(state, widget, user, proof).await?;
     let config = &widget.config;
     let settings = Settings::cached(db).await;
     let switches = Switches::site(&settings);
@@ -618,6 +708,10 @@ pub struct RoomMetadata {
     /// The configured channel carries a shared sensitive-content label.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     sensitive: bool,
+    /// For a frame of a published P2P server: the channel's id in that server. `server` is then
+    /// the publication's id and `channel_id` is 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room_channel: Option<String>,
 }
 
 impl RoomMetadata {
@@ -627,13 +721,28 @@ impl RoomMetadata {
             channel_id: channel.id(),
             kind: channel.kind(),
             sensitive: channel.sensitive(),
+            room_channel: None,
+        }
+    }
+
+    fn from_frame(shown: &FrameRoom) -> Self {
+        Self {
+            server: shown.frame.publication.clone(),
+            channel_id: 0,
+            kind: shown.kind,
+            sensitive: shown.sensitive,
+            room_channel: Some(shown.frame.ch.clone()),
         }
     }
 }
 
 fn check_room_revision(headers: &HeaderMap, channel: &ResolvedChannel) -> Result<(), ApiError> {
+    check_revision(headers, &channel.viewing_revision())
+}
+
+fn check_revision(headers: &HeaderMap, revision: &str) -> Result<(), ApiError> {
     if let Some(observed) = headers.get("x-widget-room-revision")
-        && observed.as_bytes() != channel.viewing_revision().as_bytes()
+        && observed.as_bytes() != revision.as_bytes()
     {
         return Err(ApiError::conflict(
             StatusCode::PRECONDITION_FAILED,
@@ -654,16 +763,24 @@ pub(crate) async fn metadata(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<RoomMetadata>, ApiError> {
-    let (_, channel) = authorized_channel(
+    let widget = scoped(
         &state,
         &id,
         header(&headers, "x-widget-session")?,
         header(&headers, "x-widget-parent")?,
-        user.as_ref(),
-        &Proof::headers(&headers, &state.limits),
     )
     .await?;
-    Ok(Json(RoomMetadata::from_channel(&channel)))
+    match widget {
+        WidgetPlace::Server(widget) => {
+            let proof = Proof::headers(&headers, &state.limits);
+            let (_, channel) = authorized_channel(&state, widget, user.as_ref(), &proof).await?;
+            Ok(Json(RoomMetadata::from_channel(&channel)))
+        }
+        WidgetPlace::Room(frame) => {
+            let shown = frames::frame_room(&state, frame, user.as_ref()).await?;
+            Ok(Json(RoomMetadata::from_frame(&shown)))
+        }
+    }
 }
 
 /// The single channel and controls available to this viewer.
@@ -684,6 +801,11 @@ pub struct View {
     screen_share_off: bool,
     /// Readable top-level chat history, oldest first.
     messages: Vec<Message>,
+    /// For a frame of a published P2P server: the newest messages of its channel, oldest
+    /// first, at most 50, as the server's members wrote them. Not filtered. `messages` is then
+    /// empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    room_messages: Vec<RoomMessage>,
     /// Voice participants visible to this viewer.
     users: Vec<String>,
 }
@@ -698,12 +820,7 @@ pub(crate) async fn view(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<View>, ApiError> {
-    let Room {
-        widget,
-        channel,
-        mut participate,
-        ..
-    } = room(
+    let opened = opened(
         &state,
         &id,
         header(&headers, "x-widget-session")?,
@@ -712,6 +829,31 @@ pub(crate) async fn view(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
+    let Room {
+        widget,
+        channel,
+        mut participate,
+        ..
+    } = match opened {
+        Opened::Server(room) => *room,
+        Opened::Room(shown) => {
+            check_revision(&headers, &shown.viewing_revision())?;
+            let room_messages = match shown.kind {
+                ChannelKind::Text => frames::frame_messages(&state, &shown).await?,
+                ChannelKind::Voice => vec![],
+            };
+            return Ok(Json(View {
+                room: RoomMetadata::from_frame(&shown),
+                name: shown.name,
+                participate: shown.participate,
+                video_off: false,
+                screen_share_off: false,
+                messages: vec![],
+                room_messages,
+                users: vec![],
+            }));
+        }
+    };
     check_room_revision(&headers, &channel)?;
     if participate && user.is_none() && channel.kind() == ChannelKind::Text {
         participate = guest_chat::paused_until(&state.db, &widget.server, &headers)
@@ -756,6 +898,7 @@ pub(crate) async fn view(
         video_off,
         screen_share_off,
         messages,
+        room_messages: vec![],
         users,
     }))
 }
@@ -772,15 +915,18 @@ pub(crate) async fn locations(
     Json(req): Json<messages::LocateBatchReq>,
 ) -> Result<Json<Vec<messages::MessageLocation>>, ApiError> {
     let proof = Proof::headers(&headers, &state.limits);
-    let (_, channel) = authorized_channel(
+    let widget = scoped(
         &state,
         &id,
         header(&headers, "x-widget-session")?,
         header(&headers, "x-widget-parent")?,
-        user.as_ref(),
-        &proof,
     )
     .await?;
+    // Nothing of a P2P server is previewed.
+    let WidgetPlace::Server(widget) = widget else {
+        return Err(not_found());
+    };
+    let (_, channel) = authorized_channel(&state, widget, user.as_ref(), &proof).await?;
     check_room_revision(&headers, &channel)?;
     if channel.kind() != ChannelKind::Text {
         return Err(not_found());
@@ -807,7 +953,7 @@ pub(crate) async fn post(
     headers: HeaderMap,
     Json(text): Json<guest_chat::GuestText>,
 ) -> Result<Json<WidgetPost>, ApiError> {
-    let r = room(
+    let opened = opened(
         &state,
         &id,
         header(&headers, "x-widget-session")?,
@@ -816,6 +962,9 @@ pub(crate) async fn post(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
+    let Opened::Server(r) = opened else {
+        return Err(not_found());
+    };
     if !r.participate || r.channel.kind() != ChannelKind::Text || text.thread_root_id.is_some() {
         return Err(not_found());
     }
@@ -860,6 +1009,9 @@ pub(crate) async fn guest_access(
         header(&headers, "x-widget-parent")?,
     )
     .await?;
+    let WidgetPlace::Server(w) = w else {
+        return Err(not_found());
+    };
     if w.config.mode != Mode::Voice {
         return Err(not_found());
     }

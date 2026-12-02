@@ -14,6 +14,7 @@ import type { ServerAbout } from '../../server_about'
 import type { P2pMemberList } from '../../member_list'
 import type { RoomColors } from '../../server_colors'
 import type { RoomVisitors } from '../visitors'
+import type { RoomFrame } from '../room_frames'
 import type { FeatureChoices } from '../../features/state'
 import type { RoomJoin } from '../../join_modes'
 import { INVITES_PAUSED, type RoomPause } from '../../invite_rules'
@@ -436,6 +437,10 @@ export interface ServerView {
   // The bridges the room is published through and what visitors may do (the `visitors`
   // register).
   visitors: RoomVisitors
+  // The bridges of `visitors` that are in the room now.
+  bridgesIn: string[]
+  // The room's frames (the `frame` registers), at most 50.
+  frames: RoomFrame[]
   me: Membership | null
   joining: boolean
   owner: string | null
@@ -574,6 +579,8 @@ export interface ServerDeps {
   // The name this device vouches for in place of the one a member gives themselves (a bridge
   // the device's instance signed for); null for everyone else.
   titled?: (ik: string) => string | null
+  // On a bridge: the links its instance keeps for a room's frames; null when it has none yet.
+  frameLinks?: (room: string) => import('../room_frames').FrameLink[] | null
 }
 
 export const MENTION_EVERYONE = /(^|[^\p{L}\p{N}\p{M}_])@everyone(?![\p{L}\p{N}\p{M}_])/iu
@@ -657,6 +664,7 @@ export const RESIGN_ACL = [
   'fwr',
   'hook',
   'hook_out',
+  'frame',
   'join_mode',
   'joins',
   'files',

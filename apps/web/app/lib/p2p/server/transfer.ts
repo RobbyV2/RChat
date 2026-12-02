@@ -190,6 +190,13 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     has: (cur, id) => !!cur.hooksOut?.[id],
   },
   {
+    type: 'frame',
+    step: id => `frame-${id}`,
+    keys: s => Object.keys(s.frames ?? {}).filter(id => !!s.channels[s.frames![id].ch ?? '']),
+    content: (s, id) => s.frames![id],
+    has: (cur, id) => !!cur.frames?.[id],
+  },
+  {
     type: 'annc',
     step: ch => `annc:${ch}`,
     keys: s => Object.keys(s.annc ?? {}).filter(ch => !!s.channels[ch]),

@@ -47,6 +47,13 @@ export const parseVisitors = (raw: unknown): RoomVisitors =>
       }
     : NO_VISITORS
 
+// The listed bridges that are members of the room now. A bridge that left (its instance ended
+// the publication) stays listed until a manager stops publishing, and serves nothing.
+export const bridgesIn = (
+  visitors: RoomVisitors,
+  members: Readonly<Record<string, { m?: unknown } | undefined>> | undefined
+): string[] => visitors.bridges.filter(ik => members?.[ik]?.m === 'join')
+
 export const VISITORS_FULL_TEXT = `A server is published through at most ${BRIDGES_MAX} bridges`
 
 export type VisitorsChange = Partial<Omit<RoomVisitors, 'bridges'>> & {

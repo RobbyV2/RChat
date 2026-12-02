@@ -384,6 +384,9 @@ class SnapFacts implements Facts {
   get hooksOut() {
     return this.one('hooksOut', () => this.V.outHooksOf())
   }
+  get frames() {
+    return this.one('frames', () => this.V.framesOf())
+  }
   get annc() {
     return this.one('annc', () =>
       lazyMap(

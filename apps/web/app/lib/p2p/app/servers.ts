@@ -32,7 +32,8 @@ import type { ReportAbout } from '../server/reports'
 import { parseRoomPause, pauseUntil } from '../../invite_rules'
 import { parseFileKeep } from '../file_expiry'
 import { roomHooks } from '../hooks'
-import { parseVisitors, type VisitorsChange } from '../visitors'
+import { bridgesIn, parseVisitors, type VisitorsChange } from '../visitors'
+import { roomFrames, type FrameChange } from '../room_frames'
 import { roomOutHooks } from '../out_hooks'
 import type { ReportStatus } from '../../reports'
 import {
@@ -134,6 +135,8 @@ export function createServersPart(
       outHooks: roomOutHooks(sum?.hooksOut),
       hooksManaged: false,
       visitors: parseVisitors(sum?.visitors ?? null),
+      bridgesIn: bridgesIn(parseVisitors(sum?.visitors ?? null), sum?.members),
+      frames: roomFrames(sum?.frames),
       awaitingAcl: !r.legacy && sum?.rules == null,
       rules: rulesOf(sum?.rules),
       me,
@@ -975,6 +978,14 @@ export function createServersPart(
     // Changes the bridges the room is published through or what visitors may do there.
     setVisitors: (room: string, change: VisitorsChange) =>
       tryServers(s => s.setVisitors(room, change)),
+    // Makes a frame of the room (`id` null), or changes or removes one; the frame's id, or null
+    // when the rooms run in another tab. A refusal of the room is thrown.
+    saveFrame: (room: string, id: string | null, change: FrameChange) =>
+      state.servers ? state.servers.saveFrame(room, id, change) : Promise.resolve(null),
+    // The public ids and read keys the bridge's instance keeps for the room's frames; null when
+    // no bridge answers.
+    frameLinks: (room: string) =>
+      state.servers ? state.servers.frameLinks(room).catch(() => null) : Promise.resolve(null),
     setAnnouncement: (
       room: string,
       ch: string,

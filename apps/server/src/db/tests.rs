@@ -10136,6 +10136,7 @@ async fn room_publications_are_added_to_an_old_database() {
     on_each_database("room_publications_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");
         for sql in [
+            "DROP TABLE room_widgets",
             "DROP TABLE room_publications",
             "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', 'fixture', 'text', 'identicon', 1)",
             "INSERT INTO p2p_listings(room, username, ik, name, mode, peers, sig, signed_at, refreshed_at, created_at) VALUES('r', 'alice', 'ik1', 'Club', 'name', '[]', 's', 1, 1, 1)",
@@ -10178,6 +10179,69 @@ async fn room_publications_are_added_to_an_old_database() {
                         .await
                         .is_err(),
                     "a room has one publication"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn room_widgets_are_added_to_an_old_database() {
+    on_each_database("room_widgets_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE room_widgets",
+            "INSERT INTO room_publications(id, room, bridge_ik, read, name, created_at, updated_at) VALUES('p1', 'r', 'ik1', 1, 'Club', 5, 5)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::ROOM_WIDGETS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM room_widgets").await,
+                round,
+                "{round}: the table is there, and keeps what was written"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM room_publications WHERE id = 'p1' AND read = 1 AND name = 'Club'").await,
+                1,
+                "{round}: what the database held stays"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO room_widgets(id, publication, frame, ch, mode, revision) VALUES('r1', 'p1', 'f1', 'c1', 'public_read', 'x')")
+                    .execute(&db)
+                    .await
+                    .expect("frame");
+            } else {
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM room_widgets WHERE id = 'r1' AND enabled = 0 AND composer = 0 AND origins = '[]' AND rev = 0").await,
+                    1,
+                    "{round}: a frame is off until the room turns it on"
+                );
+                assert!(
+                    sqlx::query("INSERT INTO room_widgets(id, publication, frame, ch, mode, revision) VALUES('r2', 'p1', 'f1', 'c2', 'public_read', 'y')")
+                        .execute(&db)
+                        .await
+                        .is_err(),
+                    "a frame id is kept once per publication"
+                );
+                sqlx::query("DELETE FROM room_publications WHERE id = 'p1'")
+                    .execute(&db)
+                    .await
+                    .expect("unpublish");
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM room_widgets").await,
+                    0,
+                    "{round}: frames go with their publication"
                 );
             }
             close(&db).await;

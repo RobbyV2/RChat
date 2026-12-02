@@ -10,6 +10,7 @@ import { composer, type CreatePollTarget } from '../place/composer'
 import { featureAt, isUnsupported } from '../place/feature'
 import { following, openFollowing } from '../place/following'
 import {
+  AppWindow,
   AtSign,
   BarChart3,
   PanelTop,
@@ -505,6 +506,32 @@ export const placeActions: Action[] = [
       signedIn(s) && server !== null && serverAdminPerms(s, server) !== 0n,
     run: ({ acct, server }) => {
       if (server) acct.store.getState().openDialog({ kind: 'server_settings', server })
+    },
+  },
+  {
+    id: 'server_frames',
+    title: 'Widgets',
+    keywords: ['embed', 'frame', 'iframe'],
+    scope: 'server',
+    group: 'settings',
+    icon: AppWindow,
+    targets: ['server'],
+    order: 204,
+    available: ctx => {
+      const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
+      return (
+        signedIn(ctx.s) &&
+        server !== null &&
+        ctx.s.settings.widgets !== false &&
+        hasPerm(serverAdminPerms(ctx.s, server), Perm.ManageServer)
+      )
+    },
+    run: async ctx => {
+      const server = ctx.target.kind === 'server' ? railServer(ctx) : ctx.server
+      if (!server) return
+      const { openServer, openDialog } = ctx.acct.store.getState()
+      if (!ctx.s.servers[server]) await openServer(server)
+      openDialog({ kind: 'server_settings', server, section: 'widgets' })
     },
   },
   {

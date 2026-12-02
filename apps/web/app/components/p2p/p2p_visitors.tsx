@@ -19,6 +19,8 @@ import { Button } from '../controls'
 import { Row, Stack } from '../layout'
 import { Name } from '../name'
 import { ServerVisibilityField } from '../server_visibility_field'
+import { P2pRoom } from '../../lib/place/place'
+import { WidgetSettings } from '../widget_settings'
 import { SettingSwitch } from '../settings_fields'
 import { FieldError } from '../ui'
 
@@ -38,7 +40,7 @@ function VisitorsBody({ v }: { v: ServerView }) {
   const [error, setError] = useState<string | null>(null)
   const siteReads = useStore(s => s.settings.public_reading !== false)
   const edit = manages(v)
-  const published = bridge !== null && v.visitors.bridges.includes(bridge.ik)
+  const published = bridge !== null && v.bridgesIn.includes(bridge.ik)
   const act = (run: () => Promise<string | null>) => {
     if (busy) return
     setBusy(true)
@@ -118,6 +120,12 @@ function VisitorsBody({ v }: { v: ServerView }) {
         />
       )}
       {!edit && <Note>Only members with Manage server can change this.</Note>}
+      {published && (
+        <Stack gap="sm" data-visitors-frames>
+          <p className="text-sm">Frames</p>
+          <WidgetSettings place={P2pRoom.open(app, v.id)} />
+        </Stack>
+      )}
       <FieldError message={error} />
     </Stack>
   )

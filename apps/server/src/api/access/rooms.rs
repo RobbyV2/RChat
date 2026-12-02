@@ -30,6 +30,11 @@ impl ResolvedRoom {
         &self.room
     }
 
+    /// The most the visitor holds anywhere in the room.
+    pub fn caps(&self) -> Mask {
+        self.caps
+    }
+
     /// What the visitor holds in a channel the bridge shows them, with or without what was
     /// said before they came.
     pub fn channel_perms(&self, history: bool) -> Mask {
@@ -82,18 +87,53 @@ fn decided(settings: &Settings, found: Row3, signed_in: bool) -> Option<Resolved
     })
 }
 
+/// What a visitor shows besides who they are.
+pub enum RoomProof<'a> {
+    /// Nothing: they read what the room opens to everyone outside.
+    None,
+    /// The key of a private read link of the room, which `link` holds.
+    ReadLink(&'a ReadLink),
+}
+
+/// A private read link whose key the visitor showed. Only the frames module makes one, for a
+/// frame session that was opened with the link's key.
+pub struct ReadLink {
+    publication: String,
+}
+
+impl ReadLink {
+    pub(in crate::api) fn of(publication: &str) -> Self {
+        Self {
+            publication: publication.to_string(),
+        }
+    }
+}
+
+/// Whether the site serves published rooms through its bridge at all.
+fn site_serves(settings: &Settings) -> bool {
+    let switches = Switches::site(settings);
+    switches.part::<P2pFeature>().is_some() && switches.part::<WidgetBridge>().is_some()
+}
+
 /// The published room `publication` as `viewer` reads it from outside: only while the site
 /// serves P2P rooms through its bridge and lets people outside read, the room is published here
-/// and its members let visitors read. Everything else is the same 404; a guest while guest
-/// access is off gets that refusal.
+/// and its members let visitors read. The holder of a private read link of the room reads
+/// through it whatever the room opens to everyone else, and holds nothing more. Everything else
+/// is the same 404; a guest while guest access is off gets that refusal.
 pub async fn resolve_room(
     db: &Db,
     publication: &str,
     viewer: Option<&User>,
+    proof: &RoomProof<'_>,
 ) -> Result<ResolvedRoom, ApiError> {
     crate::api::require_guest_ok(db, viewer).await?;
     let settings = Settings::cached(db).await;
-    if !site_reads(&settings) {
+    let linked = matches!(proof, RoomProof::ReadLink(link) if link.publication == publication);
+    let open = match linked {
+        true => site_serves(&settings),
+        false => site_reads(&settings),
+    };
+    if !open {
         return Err(not_found());
     }
     let found =
@@ -102,7 +142,15 @@ pub async fn resolve_room(
             .fetch_optional(db)
             .await?
             .ok_or_else(not_found)?;
-    decided(&settings, row(&found)?, viewer.is_some()).ok_or_else(not_found)
+    let found = row(&found)?;
+    if linked {
+        return Ok(ResolvedRoom {
+            publication: found.id,
+            room: found.room,
+            caps: VIEW | HISTORY,
+        });
+    }
+    decided(&settings, found, viewer.is_some()).ok_or_else(not_found)
 }
 
 /// The published room `publication` for a realtime connection that asks to follow it. The

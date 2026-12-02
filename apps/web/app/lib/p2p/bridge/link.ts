@@ -1,6 +1,7 @@
 import { arr, bool, choice, int, obj, opt, parseJson, str, tagged, type Infer } from '../../schema'
 import type { Clock, Pipe } from '../session'
 import { TransportError, type Transport } from '../node'
+import type { FrameLink } from '../room_frames'
 
 // The bridge's one connection to the server of its instance: what the instance allows, requests
 // to join and leave rooms, the rooms the bridge is published in, and the pipes of member devices,
@@ -36,6 +37,18 @@ const FROM_SERVER = tagged('op', {
     room: str({ max: 128 }),
     ch: opt(str({ max: 128 })),
     before: opt(str({ max: 256 })),
+    frame: opt(str({ max: 64 })),
+  }),
+  framed: obj({
+    room: str({ max: 128 }),
+    frames: arr(
+      obj({
+        frame: str({ min: 1, max: 64 }),
+        id: str({ min: 1, max: 64 }),
+        key: opt(str({ max: 128 })),
+      }),
+      { max: 50 }
+    ),
   }),
 })
 
@@ -74,6 +87,8 @@ export interface LinkDeps {
   onUp: () => void
   // What the instance asks about a room for a visitor; null when there is nothing to show.
   onAsk?: (ask: LinkAsk) => Promise<unknown>
+  // The ids and read keys the instance keeps for a room's frames.
+  onFramed?: (room: string, frames: FrameLink[]) => void
 }
 
 // A question of the instance about a published room: how visitors see it (`view`), or a page of
@@ -83,6 +98,7 @@ export interface LinkAsk {
   room: string
   ch?: string
   before?: string
+  frame?: string
 }
 
 interface Open {
@@ -206,6 +222,11 @@ export class BridgeLink {
     if (read.ok) this.say({ op: 'rooms', rooms: read.value })
   }
 
+  // The frames a room we are published in has, all of them.
+  frames(room: string, frames: readonly Record<string, unknown>[]) {
+    this.say({ op: 'frames', room, frames })
+  }
+
   // Something visitors of a room are told: a message that arrived, or that a channel changed.
   // Nothing while the instance does not serve.
   pushed(ev: Record<string, unknown>) {
@@ -232,9 +253,9 @@ export class BridgeLink {
       case 'leave':
         return this.deps.onLeave(msg.room)
       case 'ask': {
-        const { n, what, room, ch, before } = msg
+        const { n, what, room, ch, before, frame } = msg
         const asked = this.serving && this.deps.onAsk ? this.deps.onAsk : null
-        return void (asked ? asked({ what, room, ch, before }) : Promise.resolve(null))
+        return void (asked ? asked({ what, room, ch, before, frame }) : Promise.resolve(null))
           .catch(() => null)
           .then(data => {
             this.say(
@@ -242,6 +263,8 @@ export class BridgeLink {
             )
           })
       }
+      case 'framed':
+        return this.deps.onFramed?.(msg.room, msg.frames)
       case 'open':
         return this.opened(msg.pipe, msg.src, msg.kind, msg.answer)
       case 'close':

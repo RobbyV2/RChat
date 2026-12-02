@@ -7,7 +7,7 @@ export async function proxy(request: NextRequest) {
   let ancestors = "'none'"
   if (['/widget/', '/widget'].includes(request.nextUrl.pathname)) {
     const id = request.nextUrl.searchParams.get('id') ?? ''
-    if (/^[a-f0-9]{32}$/.test(id)) {
+    if (/^r?[a-f0-9]{32}$/.test(id)) {
       const api =
         process.env.NEXT_PUBLIC_API_URL || `http://127.0.0.1:${process.env.SERVER_PORT || '3000'}`
       try {

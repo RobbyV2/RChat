@@ -3,6 +3,7 @@ import { BridgeLink, type BridgeConfig, type LinkSocket } from './link'
 import { startNode, type BridgeNode } from './node'
 import { BridgeRooms } from './rooms'
 import { BridgeVisits } from './visits'
+import type { FrameLink } from '../room_frames'
 
 // The bridge as one piece: its link to the server, its node, and the rooms it is published in.
 
@@ -32,6 +33,8 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
   const clock = deps.clock ?? realClock
   let config: BridgeConfig = { on: false, serversMax: 0 }
   const made: { rooms?: BridgeRooms; parts?: BridgeNode; visits?: BridgeVisits } = {}
+  // The ids and read keys the instance keeps for the frames of each room, as it last said.
+  const links = new Map<string, FrameLink[]>()
   const link: BridgeLink = new BridgeLink({
     open: deps.open,
     clock,
@@ -52,8 +55,11 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
       if (!visits) return null
       if (ask.what === 'view') return visits.view(ask.room)
       if (ask.what === 'page' && ask.ch) return visits.page(ask.room, ask.ch, ask.before)
+      if (ask.what === 'frame' && ask.frame) return visits.frame(ask.room, ask.frame)
+      if (ask.what === 'frame_page' && ask.frame) return visits.framePage(ask.room, ask.frame)
       return null
     },
+    onFramed: (room, frames) => void links.set(room, frames),
     onUp: () => {
       const { parts, rooms } = made
       if (!parts || !rooms) return
@@ -61,7 +67,12 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
       rooms.tell(true)
     },
   })
-  const parts = await startNode({ transport: link.transport(), clock, db: deps.db })
+  const parts = await startNode({
+    transport: link.transport(),
+    clock,
+    db: deps.db,
+    frameLinks: room => links.get(room) ?? null,
+  })
   const rooms = new BridgeRooms({
     servers: parts.servers,
     clock,
@@ -71,6 +82,11 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
     },
     max: () => config.serversMax,
     report: facts => link.rooms(facts),
+    reportFrames: (room, frames) =>
+      link.frames(
+        room,
+        frames.map(f => ({ ...f }))
+      ),
     joinMs: deps.joinMs,
     graceMs: deps.graceMs,
     tickMs: deps.tickMs,

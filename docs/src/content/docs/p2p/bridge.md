@@ -41,6 +41,23 @@ The instance serves visitors through `GET /api/v1/rooms/{publication}` and `GET 
 
 New messages reach visitors as `room_content` events on the realtime connection, after a `room_follow` frame names the publication. One connection follows at most 20 publications.
 
+## Frames
+
+A published server can be embedded in other sites. A member with Manage server adds a frame under Server settings → Guests and frames → Frames, or through Widgets on the server's menu. Each frame names one channel, an access mode, whether it is on, and up to 20 parent origins. A server has at most 50 frames.
+
+| Mode              | Shows                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| Public read-only  | A text channel visitors read, while "Anyone can read this server" is on.                    |
+| Public chat       | The same.                                                                                   |
+| Private read link | Any text channel the bridge views, to whoever has the link. The link needs a parent origin. |
+| Voice room        | A voice channel visitors see.                                                               |
+
+Every frame requires the admin switches `widgets`, `p2p` and `widget_bridge`. The public modes and the voice room also require `public_reading`, and a private read link requires `widget_read_links`. A viewer without an account requires `guests_enabled`. A server has no members-only frame.
+
+The frames are kept in the server's `frame` register, one record per frame: `{id, ch, mode, on, composer, origins, rev}`. The bridge reports them to its instance, which gives each frame an id starting with `r` and a secret for its sessions and its read key. A member with Manage server reads the embed addresses from the bridge with a `wbkey` request. New link raises `rev`, which ends the frame's sessions and its read key. Taking away a parent origin does the same.
+
+A frame page asks the bridge for its channel on every read. The instance filters none of the text and shows no link previews.
+
 ## How members reach the bridge
 
 The bridge has no WebRTC. A member device opens a WebSocket to `GET /api/v1/p2p/pipe` on its own instance, and the server passes the frames to the bridge. Both ends run the same handshake and encryption as any P2P connection. The server reads none of the frames.

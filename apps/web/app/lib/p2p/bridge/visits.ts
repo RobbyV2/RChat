@@ -7,6 +7,7 @@ import type { Clock } from '../session'
 import { shownContent } from '../shown_message'
 import { chanFactsOf, historyOf } from '../state'
 import { parseVisitors } from '../visitors'
+import { roomFrames, type FrameMode, type RoomFrame } from '../room_frames'
 
 // What the bridge shows of a published room to people outside it: the channels a member without
 // roles would view, the messages in them, and what arrives while they look. A room that does not
@@ -42,9 +43,21 @@ export interface VisitMessage {
   reply_to: { id: string; author: string | null; content: string | null } | null
 }
 
+// The channel a frame of the room shows, as the room's own configuration says now.
+export interface VisitFrame {
+  ch: string
+  name: string
+  kind: 'text' | 'voice'
+  sensitive: boolean
+  mode: FrameMode
+  composer: boolean
+}
+
 export type VisitPush =
   | { room: string; ch: string; kind: 'message'; message: VisitMessage }
   | { room: string; ch: string; kind: 'changed' }
+  // Something moved in a channel only a frame shows.
+  | { room: string; ch: string; kind: 'frame' }
   // What visitors see of the room itself changed: its name, its channels, or whether they read.
   | { room: string; kind: 'updated' }
 
@@ -198,6 +211,10 @@ export class BridgeVisits {
     const channel = sum && this.channels(room, sum).find(c => c.id === ch)
     if (!channel) return null
     if (!channel.history) return { messages: [], next: null }
+    return this.pageOf(room, ch, before)
+  }
+
+  private async pageOf(room: string, ch: string, before?: string) {
     const got = await this.deps.servers.loadChannel(room, ch, { before, limit: VISIT_PAGE })
     const messages: VisitMessage[] = []
     let oldest: string | null = null
@@ -210,9 +227,79 @@ export class BridgeVisits {
     return { messages, next: got.more ? oldest : null }
   }
 
+  // The room's summary while this bridge is published in it and the room lists it.
+  private listed(room: string): Summary | null {
+    const { servers, published } = this.deps
+    if (!published(room)) return null
+    const sum = servers.sumOf(room)
+    return parseVisitors(sum.visitors).bridges.includes(servers.me) ? sum : null
+  }
+
+  // The frame `id` of the room while it is on and may show its channel: a public frame shows
+  // what visitors read, a voice frame a voice channel visitors see while the room lets guests
+  // into voice, and a private read link any text channel this bridge views.
+  private live(room: string, id: string): { frame: RoomFrame; shown: VisitFrame } | null {
+    const sum = this.listed(room)
+    const view = sum && this.deps.servers.view(room)
+    if (!sum || !view || view.me !== 'join') return null
+    const frame = roomFrames(sum.frames).find(f => f.id === id)
+    const channel = frame?.on ? view.channels.find(c => c.id === frame.ch) : undefined
+    if (!frame || !channel) return null
+    const kind = channel.kind === 'voice' ? 'voice' : 'text'
+    const visitors = parseVisitors(sum.visitors)
+    const seen = visitors.read && visitorSees(chanFactsOf(sum), channel.id)
+    const ok =
+      frame.mode === 'read_link'
+        ? kind === 'text'
+        : frame.mode === 'voice'
+          ? kind === 'voice' && seen && visitors.voice
+          : kind === 'text' && seen
+    if (!ok) return null
+    return {
+      frame,
+      shown: {
+        ch: channel.id,
+        name: channel.name,
+        kind,
+        sensitive: channel.sensitive === true,
+        mode: frame.mode,
+        composer: frame.composer,
+      },
+    }
+  }
+
+  frame(room: string, id: string): VisitFrame | null {
+    return this.live(room, id)?.shown ?? null
+  }
+
+  // The newest messages of the channel the frame shows, oldest first. A public frame of a
+  // channel without history for visitors has none.
+  async framePage(
+    room: string,
+    id: string
+  ): Promise<{ messages: VisitMessage[]; next: string | null } | null> {
+    const live = this.live(room, id)
+    if (!live || live.shown.kind !== 'text') return null
+    const sum = this.deps.servers.sumOf(room)
+    const history =
+      live.frame.mode === 'read_link' ||
+      visitorReadsHistory(chanFactsOf(sum), live.shown.ch, historyOf(sum) === 'joined')
+    if (!history) return { messages: [], next: null }
+    return this.pageOf(room, live.shown.ch)
+  }
+
+  // Whether a frame that is on shows `ch` now.
+  private framed(room: string, ch: string) {
+    const sum = this.listed(room)
+    return !!sum && roomFrames(sum.frames).some(f => f.ch === ch && this.live(room, f.id) !== null)
+  }
+
   private async arrived(a: ServerArrival) {
     const sum = this.open(a.room)
-    if (!sum || !this.channels(a.room, sum).some(c => c.id === a.ch)) return
+    if (!sum || !this.channels(a.room, sum).some(c => c.id === a.ch)) {
+      if (this.framed(a.room, a.ch)) this.deps.push({ room: a.room, ch: a.ch, kind: 'frame' })
+      return
+    }
     const { servers, push } = this.deps
     const fresh = a.rec.type === 'msg' && a.thread === null
     if (fresh) {

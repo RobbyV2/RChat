@@ -15,7 +15,8 @@ use super::guests::guest_name;
 use super::protocol::{ClientMsg, Refused};
 use crate::api::access::{Proof, not_found};
 use crate::api::budget::Shares;
-use crate::api::widgets::{Room, room};
+use crate::api::widgets::frames::FrameRoom;
+use crate::api::widgets::{Opened, Room, opened};
 use crate::api::{ApiError, user_for_token};
 use crate::db::{User, pool_key};
 use crate::fanout::Topic;
@@ -39,9 +40,9 @@ impl Hello {
             None => Ok(None),
         }
     }
-    async fn room(&self, state: &AppState, id: &str) -> Result<Room, ApiError> {
+    async fn opened(&self, state: &AppState, id: &str) -> Result<Opened, ApiError> {
         let user = self.viewer(state).await?;
-        room(
+        opened(
             state,
             id,
             &self.ticket,
@@ -50,6 +51,18 @@ impl Hello {
             &Proof::grants(self.grant.iter().cloned().collect(), &state.limits),
         )
         .await
+    }
+    async fn room(&self, state: &AppState, id: &str) -> Result<Room, ApiError> {
+        match self.opened(state, id).await? {
+            Opened::Server(room) => Ok(*room),
+            Opened::Room(_) => Err(not_found()),
+        }
+    }
+    async fn frame(&self, state: &AppState, id: &str) -> Result<FrameRoom, ApiError> {
+        match self.opened(state, id).await? {
+            Opened::Room(shown) => Ok(*shown),
+            Opened::Server(_) => Err(not_found()),
+        }
     }
 }
 
@@ -354,7 +367,7 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
     let Ok(hello) = serde_json::from_str::<Hello>(&first) else {
         return;
     };
-    let Ok(initial) = hello.room(&state, &id).await else {
+    let Ok(initial) = hello.opened(&state, &id).await else {
         return;
     };
     let Ok(user) = hello.viewer(&state).await else {
@@ -374,6 +387,10 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
     if guest && !slot.guest() {
         return;
     }
+    let initial = match initial {
+        Opened::Server(room) => *room,
+        Opened::Room(shown) => return watch(&state, &hello, &id, *shown, socket).await,
+    };
     let name = user
         .as_ref()
         .map(|u| u.username.clone())
@@ -467,4 +484,77 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
             finalize_call_log(&state, end, false).await;
         }
     }
+}
+
+/// Serves a frame of a published P2P server: the frame is told to read its room again when
+/// the bridge says something moved in its channel or in the room, and the socket closes once
+/// the frame no longer opens for its viewer.
+async fn watch(state: &AppState, hello: &Hello, id: &str, shown: FrameRoom, mut socket: WebSocket) {
+    let publication = shown.frame.publication.clone();
+    let room = shown.room.room().to_string();
+    let channel = shown.frame.ch.clone();
+    let conn = state.hub.next_conn();
+    let mut inbox = state.hub.open(
+        conn,
+        &HashSet::from([Topic::Room(publication.clone()), Topic::All]),
+    );
+    let mut notices = state.bridge.frame_notices();
+    let wait = state.limits.ws_send_timeout();
+    let mut frames = frame_bucket(Instant::now());
+    let mut check = tokio::time::interval_at(Instant::now() + RECHECK_EVERY, RECHECK_EVERY);
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut heard = Instant::now();
+    let mut refreshed = Instant::now();
+    let mut refresh_at: Option<Instant> = None;
+    if send(&mut socket, json!({"type":"widget_ready","name":""}), wait).await {
+        loop {
+            tokio::select! {
+                frame = socket.recv() => {
+                    heard = Instant::now();
+                    match frame {
+                        Some(Ok(Frame::Text(_))) => {
+                            if admit_frame(&mut frames, heard) != Some(true) { break; }
+                        }
+                        Some(Ok(Frame::Pong(_) | Frame::Ping(_))) => {}
+                        _ => break,
+                    }
+                }
+                event = inbox.rx.recv() => {
+                    let Some(event) = event else { break };
+                    if inbox.lagged() { break; }
+                    let ours = match &event.ev {
+                        WsEvent::SettingsChanged { .. } => true,
+                        WsEvent::RoomUpdated { publication: p } => *p == publication,
+                        _ => false,
+                    };
+                    if ours {
+                        refresh_at.get_or_insert(Instant::now().max(refreshed + SETTLE));
+                    }
+                }
+                notice = notices.recv() => {
+                    let ours = match notice {
+                        Ok((r, ch)) => r == room && ch.is_none_or(|ch| ch == channel),
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                    };
+                    if ours {
+                        refresh_at.get_or_insert(Instant::now().max(refreshed + SETTLE));
+                    }
+                }
+                _ = tokio::time::sleep_until(refresh_at.unwrap_or_else(Instant::now)), if refresh_at.is_some() => {
+                    refresh_at = None;
+                    refreshed = Instant::now();
+                    if !send(&mut socket, json!({"type":"widget_refresh"}), wait).await { break; }
+                }
+                _ = check.tick() => {
+                    if heard.elapsed() > super::SILENT_LIMIT { break; }
+                    // A bridge that does not answer now may answer the frame's next read.
+                    if hello.frame(state, id).await.is_err_and(|e| !e.failed()) { break; }
+                    let ping = socket.send(Frame::Ping(Default::default()));
+                    if !matches!(tokio::time::timeout(wait, ping).await, Ok(Ok(()))) { break; }
+                }
+            }
+        }
+    }
+    state.hub.close(conn);
 }

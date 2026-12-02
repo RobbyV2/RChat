@@ -2,6 +2,7 @@ import type { FollowStamp } from '../follow_records'
 import { keptFollows, validFollow, validFollower } from '../follow_records'
 import { keptHooks, validHook } from '../hooks'
 import { keptOutHooks, validOutHook } from '../out_hooks'
+import { keptFrames, validFrame } from '../room_frames'
 import { validVoiceLimit } from '../../voice_capacity'
 import { readSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
@@ -50,6 +51,7 @@ import {
   joinsOk,
   filesOk,
   visitorsOk,
+  frameOk,
   rulesOf,
   SERVER,
   storeOk,
@@ -163,6 +165,8 @@ export interface Facts extends FactsQ {
   hooks: RMap<string, AclContent>
   // The room's outgoing webhooks by id (`hook_out`, a display register).
   hooksOut: RMap<string, AclContent>
+  // The room's frames by id (`frame`, a display register).
+  frames: RMap<string, AclContent>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -1203,6 +1207,29 @@ export abstract class View {
     }
     return keptOutHooks(writes)
   }
+  // Frames: one register per frame id over the live `frame` writes that are well formed and
+  // whose Authority (an owner, or Manage server) holds in their own admission state and after
+  // the denies concurrent with them, as for RoleMeta. A frame whose latest write removes it, or
+  // whose channel is gone, is none.
+  framesOf(): ReadonlyMap<string, AclContent> {
+    const ix = this.ix
+    const writes = []
+    for (const xs of ix.frameEv.values()) {
+      const ws = xs.filter(
+        x =>
+          validFrame(ix.ev[x].c) &&
+          frameOk(ix.ev[x], ix.rec[x].local.facts) &&
+          !this.metaDenied(x, SERVER)
+      )
+      const r = this.register(ws)
+      const write = r && ix.ev[r.win]
+      const ch = write?.c.ch
+      if (!write || write.c.gone || typeof ch !== 'string') continue
+      const channel = this.channel(ch)
+      if (channel && !channel.gone) writes.push(write)
+    }
+    return keptFrames(writes)
+  }
   // The source proof and the subscription's starting point have to name the very write
   // that the evaluator selected. Raw event fields never supply these stamps.
   followStamps(): ReadonlyMap<string, FollowStamp> {
@@ -1542,6 +1569,7 @@ export function fullFacts(V: View): Facts {
     fwr: V.follows(true),
     hooks: V.hooksOf(),
     hooksOut: V.outHooksOf(),
+    frames: V.framesOf(),
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     files: V.filesOf(),
@@ -1634,6 +1662,7 @@ const EMPTY_FACTS: Facts = {
   fwr: new Map(),
   hooks: new Map(),
   hooksOut: new Map(),
+  frames: new Map(),
   joinMode: undefined,
   joins: undefined,
   files: undefined,

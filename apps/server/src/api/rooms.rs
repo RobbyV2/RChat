@@ -5,7 +5,7 @@ use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 
 use crate::api::access::rooms::readable_room;
-use crate::api::access::{ResolvedRoom, not_found, resolve_room};
+use crate::api::access::{ResolvedRoom, RoomProof, not_found, resolve_room};
 use crate::api::bridge::{Question, Unanswered};
 use crate::api::{ApiError, ApiErrorBody, MaybeAuthed};
 use crate::state::AppState;
@@ -13,16 +13,16 @@ use crate::ws::WsEvent;
 
 /// The most channels of a room a visitor is shown, and the most messages of one page.
 const CHANNELS_MAX: usize = 500;
-const PAGE_MAX: usize = 50;
-const NAME_MAX: usize = 100;
+pub(crate) const PAGE_MAX: usize = 50;
+pub(crate) const NAME_MAX: usize = 100;
 const TOPIC_MAX: usize = 1024;
 const TEXT_MAX: usize = 16 * 1024;
 const QUOTE_MAX: usize = 300;
-const ID_MAX: usize = 128;
+pub(crate) const ID_MAX: usize = 128;
 const CURSOR_MAX: usize = 256;
-const DOWN: &str = "Try again later";
+pub(crate) const DOWN: &str = "Try again later";
 
-fn clip(text: String, max: usize) -> String {
+pub(crate) fn clip(text: String, max: usize) -> String {
     match text.chars().count() > max {
         true => text.chars().take(max).collect(),
         false => text,
@@ -138,14 +138,14 @@ struct ShownRoom {
 }
 
 #[derive(Deserialize)]
-struct ShownPage {
+pub(crate) struct ShownPage {
     #[serde(default)]
-    messages: Vec<Value>,
+    pub(crate) messages: Vec<Value>,
     #[serde(default)]
-    next: Option<String>,
+    pub(crate) next: Option<String>,
 }
 
-fn message(shown: Value) -> Option<RoomMessage> {
+pub(crate) fn message(shown: Value) -> Option<RoomMessage> {
     let RoomMessage {
         id,
         author: RoomAuthor {
@@ -189,7 +189,7 @@ fn message(shown: Value) -> Option<RoomMessage> {
 
 /// What the bridge answered about `room`, or the refusal: 503 while no bridge answers, the
 /// uniform 404 for what it shows nothing of.
-async fn asked(
+pub(crate) async fn asked(
     state: &AppState,
     room: &ResolvedRoom,
     question: Question<'_>,
@@ -216,7 +216,13 @@ pub(crate) async fn room_view(
     MaybeAuthed(viewer): MaybeAuthed,
     Path(publication): Path<String>,
 ) -> Result<Json<RoomView>, ApiError> {
-    let room = resolve_room(&state.read(), &publication, viewer.as_ref()).await?;
+    let room = resolve_room(
+        &state.read(),
+        &publication,
+        viewer.as_ref(),
+        &RoomProof::None,
+    )
+    .await?;
     let ShownRoom {
         name,
         color,
@@ -274,7 +280,13 @@ pub(crate) async fn room_messages(
     Path((publication, channel)): Path<(String, String)>,
     Query(RoomPageQuery { before }): Query<RoomPageQuery>,
 ) -> Result<Json<RoomPage>, ApiError> {
-    let room = resolve_room(&state.read(), &publication, viewer.as_ref()).await?;
+    let room = resolve_room(
+        &state.read(),
+        &publication,
+        viewer.as_ref(),
+        &RoomProof::None,
+    )
+    .await?;
     if channel.is_empty()
         || channel.len() > ID_MAX
         || before.as_ref().is_some_and(|b| b.len() > CURSOR_MAX)

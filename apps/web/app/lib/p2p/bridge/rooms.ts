@@ -5,6 +5,7 @@ import { parseCode } from '../server/types'
 import type { Clock } from '../session'
 import { can, P } from '../state'
 import { parseVisitors } from '../visitors'
+import { roomFrames, type RoomFrame } from '../room_frames'
 import type { JoinReply, RoomFact } from './link'
 
 // The rooms a bridge is published in. It joins a room only with an invite code made by a member
@@ -36,6 +37,8 @@ export interface RoomsDeps {
   // The most rooms the instance lets the bridge be in.
   max: () => number
   report: (rooms: RoomFact[]) => void
+  // The frames of one room we are published in, as its members configured them.
+  reportFrames?: (room: string, frames: RoomFrame[]) => void
   // How long a join may take, how long a room has to list the bridge after it joined, and how
   // often the rooms are looked over.
   joinMs?: number
@@ -59,6 +62,7 @@ export class BridgeRooms {
   private published = new Map<string, Published>()
   private joining = new Set<string>()
   private reported = ''
+  private framesTold = new Map<string, string>()
   private stops: (() => void)[] = []
   private waiters = new Set<() => void>()
   private timer: unknown = null
@@ -191,9 +195,28 @@ export class BridgeRooms {
   tell(again = false) {
     const rooms = this.facts()
     const text = JSON.stringify(rooms)
-    if (!again && text === this.reported) return
-    this.reported = text
-    this.deps.report(rooms)
+    if (again || text !== this.reported) {
+      this.reported = text
+      this.deps.report(rooms)
+    }
+    this.tellFrames(rooms, again)
+  }
+
+  // Reports the frames of each reported room when they differ from what was last reported for
+  // it. A room is reported before its frames, so the instance knows the room by then.
+  private tellFrames(rooms: RoomFact[], again: boolean) {
+    const report = this.deps.reportFrames
+    if (!report) return
+    const live = new Set(rooms.map(r => r.room))
+    for (const room of [...this.framesTold.keys()])
+      if (!live.has(room)) this.framesTold.delete(room)
+    for (const { room } of rooms) {
+      const frames = roomFrames(this.deps.servers.sumOf(room).frames)
+      const text = JSON.stringify(frames)
+      if (!again && text === (this.framesTold.get(room) ?? '[]')) continue
+      this.framesTold.set(room, text)
+      report(room, frames)
+    }
   }
 
   // Waits for the join made from `since` on: an earlier membership of ours, read again while

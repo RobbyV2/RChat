@@ -54679,6 +54679,13 @@
             "$ref": "#/components/schemas/ChannelKind",
             "description": "Text or voice."
           },
+          "room_channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a frame of a published P2P server: the channel's id in that server. `server` is then\nthe publication's id and `channel_id` is 0."
+          },
           "sensitive": {
             "type": "boolean",
             "description": "The configured channel carries a shared sensitive-content label."
@@ -59233,6 +59240,13 @@
               "participate": {
                 "type": "boolean",
                 "description": "Whether the viewer may send text or join voice here."
+              },
+              "room_messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RoomMessage"
+                },
+                "description": "For a frame of a published P2P server: the newest messages of its channel, oldest\nfirst, at most 50, as the server's members wrote them. Not filtered. `messages` is then\nempty."
               },
               "screen_share_off": {
                 "type": "boolean",

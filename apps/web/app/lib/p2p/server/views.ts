@@ -64,7 +64,8 @@ import { resolvedChoices } from '../../features/register'
 import { parseRoomJoin } from '../../join_modes'
 import { parseRoomPause } from '../../invite_rules'
 import { filesExpired, parseFileKeep } from '../file_expiry'
-import { parseVisitors } from '../visitors'
+import { bridgesIn, parseVisitors } from '../visitors'
+import { roomFrames } from '../room_frames'
 import {
   systemRow,
   placeholder,
@@ -284,6 +285,8 @@ export function serverView(
     outHooks: roomOutHooks(s.hooksOut),
     hooksManaged: me === 'join' && can(s, env.me, hookManagerBits(s.rules)),
     visitors: parseVisitors(s.visitors),
+    bridgesIn: bridgesIn(parseVisitors(s.visitors), s.members),
+    frames: roomFrames(s.frames),
     me,
     joining: !!r.joining,
     owner: s.creator,

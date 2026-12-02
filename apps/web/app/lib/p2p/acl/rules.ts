@@ -1004,6 +1004,11 @@ export const filesOk = aboutOk
 // Manage server. Its fields are read one by one at display, a malformed one as unset.
 export const visitorsOk = aboutOk
 
+// frame (a channel a page outside the room may show through a bridge, one register per frame id)
+// follows the same pattern. A write counts when its author, in St(w), is an owner or holds
+// Manage server. A malformed one is not read.
+export const frameOk = aboutOk
+
 const SHORT_ID_MAX = 64
 const shortId = (x: unknown): x is string =>
   typeof x === 'string' && x !== '' && x.length <= SHORT_ID_MAX

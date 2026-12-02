@@ -9,7 +9,7 @@ use axum::http::HeaderMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 
 use crate::limits::bucket::{Policy, Single};
@@ -37,6 +37,9 @@ const CALL_WAIT: Duration = Duration::from_secs(75);
 const ASK_WAIT: Duration = Duration::from_secs(10);
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const ID_MAX: usize = 128;
+/// Notices about published rooms kept for a frame that reads slowly; past it the frame reads
+/// its room again.
+const FRAME_NOTICES: usize = 256;
 
 enum Out {
     Text(String),
@@ -103,6 +106,10 @@ pub(crate) enum Question<'a> {
         ch: &'a str,
         before: Option<&'a str>,
     },
+    /// The channel a frame of the room shows, as the room configured it.
+    Frame { frame: &'a str },
+    /// The newest messages of the channel a frame shows.
+    FramePage { frame: &'a str },
 }
 
 /// What the bridge sends as text over its link. Unknown ops and fields are ignored.
@@ -142,6 +149,11 @@ enum FromBridge {
         ok: bool,
         #[serde(default)]
         data: Value,
+    },
+    Frames {
+        room: String,
+        #[serde(default)]
+        frames: Vec<crate::api::widgets::frames::FrameFact>,
     },
     Content {
         room: String,
@@ -184,11 +196,24 @@ struct Inner {
 /// The instance's side of its widget bridge: the one link the bridge process holds, the pipes of
 /// member devices relayed over it, and the requests waiting for the bridge's answer. It lives in
 /// this process only.
-#[derive(Default)]
 pub struct Runtime {
     inner: Mutex<Inner>,
     secret: OnceLock<Option<Secret>>,
     peers: OnceLock<Option<Peers>>,
+    /// What moved in a published room: the room, and the channel when it was one channel's
+    /// content. Open frames of the room read it again.
+    frames: broadcast::Sender<(String, Option<String>)>,
+}
+
+impl Default for Runtime {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::default(),
+            secret: OnceLock::new(),
+            peers: OnceLock::new(),
+            frames: broadcast::channel(FRAME_NOTICES).0,
+        }
+    }
 }
 
 /// A request that showed the bridge's secret. Only `Runtime::admit` makes one, and the link is
@@ -277,6 +302,11 @@ impl Runtime {
             .strip_prefix("Bearer ")?
             .as_bytes();
         (!secret.is_empty() && bool::from(secret.ct_eq(shown))).then_some(LinkPass(()))
+    }
+
+    /// What moves in published rooms from now on, for the frames open on them.
+    pub(crate) fn frame_notices(&self) -> broadcast::Receiver<(String, Option<String>)> {
+        self.frames.subscribe()
     }
 
     /// The bridge connected now, once it said who it is.
@@ -384,6 +414,14 @@ impl Runtime {
                     if let Some(before) = before {
                         ask["before"] = json!(before);
                     }
+                }
+                Question::Frame { frame } => {
+                    ask["what"] = json!("frame");
+                    ask["frame"] = json!(frame);
+                }
+                Question::FramePage { frame } => {
+                    ask["what"] = json!("frame_page");
+                    ask["frame"] = json!(frame);
                 }
             }
             if !link.say(ask) {
@@ -575,12 +613,28 @@ impl Runtime {
                     let _ = waiting.send(ok.then_some(data));
                 }
             }
+            FromBridge::Frames { room, frames } => {
+                match crate::api::widgets::frames::reconcile(&state.db, &room, frames).await {
+                    Ok(Some(kept)) => {
+                        self.tell(
+                            conn,
+                            json!({"op": "framed", "room": room, "frames": kept.links}),
+                        );
+                        if kept.changed {
+                            let _ = self.frames.send((room, None));
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => tracing::warn!("frames of a published room not recorded: {e}"),
+                }
+            }
             FromBridge::Content {
                 room,
                 ch,
                 kind,
                 message,
             } => {
+                let _ = self.frames.send((room.clone(), ch.clone()));
                 if let Some(ev) = crate::api::rooms::pushed(state, &room, ch, &kind, message).await
                 {
                     state.hub.broadcast(ev);

@@ -141,7 +141,11 @@ export class FakeRelay {
   }
 
   // Asks the bridge what visitors see of a room; null when it shows nothing.
-  ask(what: 'view' | 'page', room: string, more: { ch?: string; before?: string } = {}) {
+  ask(
+    what: 'view' | 'page' | 'frame' | 'frame_page',
+    room: string,
+    more: { ch?: string; before?: string; frame?: string } = {}
+  ) {
     return new Promise<unknown>(resolve => {
       const n = this.nextCall++
       this.answers.set(n, resolve)

@@ -397,6 +397,7 @@ export interface Carried {
   fwr?: Record<string, AclContent>
   hooks?: Record<string, AclContent>
   hooksOut?: Record<string, AclContent>
+  frames?: Record<string, AclContent>
   features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null

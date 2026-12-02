@@ -24,6 +24,7 @@ export const startNode = async (o: {
   transport: Transport
   clock?: Clock
   db?: string
+  frameLinks?: (room: string) => import('../room_frames').FrameLink[] | null
 }): Promise<BridgeNode> => {
   const clock = o.clock ?? realClock
   const rt = runtimeLimits(localDefaults())
@@ -43,6 +44,7 @@ export const startNode = async (o: {
     autoMax: () => 0,
     attachments: () => false,
     letIn: () => 'off',
+    frameLinks: o.frameLinks,
   })
   await dms.start()
   await servers.start()

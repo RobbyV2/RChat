@@ -93,6 +93,8 @@ import { SWEEP_MS } from '../file_expiry'
 import * as hooks from './hooks'
 import type { VisitorsChange } from '../visitors'
 import * as outHooks from './out_hooks'
+import * as frames from './room_frames'
+import type { FrameChange } from '../room_frames'
 import * as emitter from './emit'
 import * as roles from './roles'
 import * as modlog from './modlog'
@@ -347,6 +349,8 @@ export class Servers {
         s.on('gcosigned', m => this.onRedeemed(m, s))
         s.on('greport', m => void reports.onReport(ctx(this), m, s))
         s.on('greported', m => this.onRedeemed(m, s))
+        s.on('wbkey', m => frames.onFrameKeys(ctx(this), m, s))
+        s.on('wbkeyed', m => this.onRedeemed(m, s))
       },
       ready: s => {
         this.gossip.ready(s)
@@ -1510,6 +1514,17 @@ export class Servers {
 
   setVisitors(room: string, change: VisitorsChange) {
     return emitter.setVisitors(ctx(this), room, change)
+  }
+
+  // Makes a frame of the room (`id` null), or changes or removes one. Returns its id.
+  saveFrame(room: string, id: string | null, change: FrameChange) {
+    return frames.saveFrame(ctx(this), room, id, change)
+  }
+
+  // The public ids and read keys a bridge's instance keeps for the room's frames; null when no
+  // bridge answers.
+  frameLinks(room: string) {
+    return frames.frameLinks(ctx(this), room)
   }
 
   // Removes the files the rooms no longer keep, here and now.

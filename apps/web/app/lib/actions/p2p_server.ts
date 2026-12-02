@@ -11,6 +11,7 @@ import { invites as invitesFeature } from '../place/invites'
 import { viewingActions } from './viewing'
 
 import {
+  AppWindow,
   Bell,
   BellOff,
   CheckCheck,
@@ -407,9 +408,7 @@ export const peerServer = identityActions(identity => {
       available: ctx => {
         const t = serverOf(ctx)
         const bridge = identity().useP2p.getState().bridge
-        return (
-          !!t && !!bridge && can(t.v, P.ManageServer) && !t.v.visitors.bridges.includes(bridge.ik)
-        )
+        return !!t && !!bridge && can(t.v, P.ManageServer) && !t.v.bridgesIn.includes(bridge.ik)
       },
       disabled: () => identity().useP2p.getState().bridge?.full === true,
       run: ctx => {
@@ -439,9 +438,7 @@ export const peerServer = identityActions(identity => {
       available: ctx => {
         const t = serverOf(ctx)
         const bridge = identity().useP2p.getState().bridge
-        return (
-          !!t && !!bridge && can(t.v, P.ManageServer) && t.v.visitors.bridges.includes(bridge.ik)
-        )
+        return !!t && !!bridge && can(t.v, P.ManageServer) && t.v.bridgesIn.includes(bridge.ik)
       },
       run: ctx => {
         const t = serverOf(ctx)
@@ -469,7 +466,7 @@ export const peerServer = identityActions(identity => {
       available: ctx => {
         const t = serverOf(ctx)
         const bridge = identity().useP2p.getState().bridge
-        return !!t && !!bridge && t.v.me === 'join' && t.v.visitors.bridges.includes(bridge.ik)
+        return !!t && !!bridge && t.v.me === 'join' && t.v.bridgesIn.includes(bridge.ik)
       },
       run: async ctx => {
         const t = serverOf(ctx)
@@ -478,6 +475,23 @@ export const peerServer = identityActions(identity => {
         const link = await app.p2pBridge.publicLink(t.v.id)
         if (link) await copyText(link, 'Copied', ctx.acct)
         else app.p2pHost.toast(NOT_PUBLISHED_TEXT)
+      },
+    },
+    {
+      id: 'p2p_server_frames',
+      title: 'Widgets',
+      keywords: ['embed', 'frame', 'iframe', 'bridge'],
+      icon: AppWindow,
+      ...onServer,
+      order: 223,
+      available: ctx => {
+        const t = serverOf(ctx)
+        const bridge = identity().useP2p.getState().bridge
+        return !!t && !!bridge && can(t.v, P.ManageServer) && t.v.bridgesIn.includes(bridge.ik)
+      },
+      run: ctx => {
+        const t = serverOf(ctx)
+        if (t) identity().p2p.openDialog({ kind: 'server_settings', room: t.v.id, tab: 'visitors' })
       },
     },
     {
