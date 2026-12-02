@@ -6,6 +6,7 @@ import { P2pRoom } from '../place/place'
 import { pauseActions } from './invite_pause'
 import { featureAt, isUnsupported } from '../place/feature'
 import { webhooks as webhooksFeature, type HookRow } from '../place/webhooks'
+import { outgoingWebhooks as outgoingFeature, type OutRow } from '../place/outgoing_webhooks'
 import { invites as invitesFeature } from '../place/invites'
 import { viewingActions } from './viewing'
 
@@ -1554,6 +1555,93 @@ export const peerServer = identityActions(identity => {
     },
   ]
 
+  // The rows of a room's outgoing webhook list: what needs no form is in their menu.
+  const outHookOf = (ctx: ActionCtx) => {
+    const t = ctx.target
+    if (t.kind !== 'p2p_out_webhook' || !t.v.hooksManaged || t.v.readOnly) return null
+    const hooks = featureAt(outgoingFeature, P2pRoom.open(identity(), t.v.id))
+    if (isUnsupported(hooks)) return null
+    const mine = t.hook.keeper === me()
+    const row: OutRow = {
+      key: t.hook.id,
+      name: t.hook.name,
+      url: '',
+      urlHidden: true,
+      events: t.hook.events,
+      creator: null,
+      by: null,
+      enabled: mine,
+      disabledAt: null,
+      disabledReason: null,
+      mine,
+      takesOver: !mine,
+    }
+    return { hooks, row }
+  }
+  const onOutHook = { scope: 'p2p', targets: ['p2p_out_webhook'] } as const
+
+  const outWebhookActions: Action[] = [
+    {
+      id: 'p2p_out_webhook_test',
+      title: 'Send Test Event',
+      icon: Send,
+      ...onOutHook,
+      order: 100,
+      available: ctx => outHookOf(ctx)?.row.mine === true,
+      run: ctx => {
+        const t = outHookOf(ctx)
+        if (!t) return
+        const queued = ctx.acct.lifetime.inSession(ctx.acct.store.getState().showToast)
+        void t.hooks.test(t.row).then(() => queued('Test event queued'), hookFailed(ctx))
+      },
+    },
+    {
+      id: 'p2p_out_webhook_new_secret',
+      title: 'New Secret',
+      icon: KeyRound,
+      ...onOutHook,
+      order: 110,
+      available: ctx => outHookOf(ctx)?.row.mine === true,
+      run: ctx => {
+        const t = outHookOf(ctx)
+        if (!t) return
+        ctx.acct.store.getState().askConfirm({
+          title: 'New signing secret',
+          body: `Make a new secret for ${t.row.name}? Requests are signed with it from now on.`,
+          confirm: 'Make new secret',
+          action: identity().inIdentity(
+            () =>
+              void t.hooks
+                .newSecret(t.row)
+                .then(
+                  made => void copyText(made.value, 'Copied the new secret', ctx.acct),
+                  hookFailed(ctx)
+                )
+          ),
+        })
+      },
+    },
+    {
+      id: 'p2p_out_webhook_delete',
+      title: 'Delete Outgoing Webhook',
+      icon: Trash2,
+      danger: true,
+      ...onOutHook,
+      order: 200,
+      available: ctx => outHookOf(ctx) !== null,
+      run: ctx => {
+        const t = outHookOf(ctx)
+        if (!t) return
+        ctx.acct.store.getState().askConfirm({
+          title: 'Delete outgoing webhook',
+          body: `Delete ${t.row.name}? Pending deliveries are dropped.`,
+          confirm: 'Delete',
+          action: identity().inIdentity(() => void t.hooks.remove(t.row).catch(hookFailed(ctx))),
+        })
+      },
+    },
+  ]
+
   const p2pServerActions: Action[] = [
     ...serverActions,
     ...pauseActions('p2p_server', 'p2p', ['p2p_server'], ctx => {
@@ -1567,6 +1655,7 @@ export const peerServer = identityActions(identity => {
     ...categoryActions,
     ...separatorActions,
     ...webhookActions,
+    ...outWebhookActions,
   ]
 
   return {

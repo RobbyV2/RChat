@@ -1,3 +1,4 @@
+import { roomOutHooks } from '../out_hooks'
 import { peerPoll } from '../polls'
 import { shownPreviews } from '../sender_previews'
 import { visibleCards } from '../embed_removal'
@@ -280,6 +281,7 @@ export function serverView(
     pause: parseRoomPause(s.joins),
     fileKeep: parseFileKeep(s.files),
     hooks: roomHooks(s.hooks),
+    outHooks: roomOutHooks(s.hooksOut),
     hooksManaged: me === 'join' && can(s, env.me, hookManagerBits(s.rules)),
     visitors: parseVisitors(s.visitors),
     me,

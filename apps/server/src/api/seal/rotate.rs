@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::api::ApiError;
 use crate::crypt::body::{OPTIONS, Opener, POLLS, Parts, SNAPSHOTS, Scope, Writer};
 use crate::crypt::copies::{
-    self, BACKUPS, BIOS, Column, DELIVERIES, HOOK_POSTS, REPORT_EVENTS, REPORTS, SERVER_BIOS,
+    self, BACKUPS, BIOS, Column, DELIVERIES, HOOK_POSTS, OUT_DELIVERIES, REPORT_EVENTS, REPORTS,
+    SERVER_BIOS,
 };
 use crate::crypt::{Purpose, header};
 use crate::db::{Db, is_sqlite, now, pool_key};
@@ -55,9 +56,11 @@ enum Step {
     Pictures,
     Links,
     HookPosts,
+    OutDeliveries,
+    OutHooks,
 }
 
-const STEPS: [Step; 17] = [
+const STEPS: [Step; 19] = [
     Step::Messages,
     Step::Polls,
     Step::Options,
@@ -75,6 +78,8 @@ const STEPS: [Step; 17] = [
     Step::Pictures,
     Step::Links,
     Step::HookPosts,
+    Step::OutDeliveries,
+    Step::OutHooks,
 ];
 
 impl Step {
@@ -91,9 +96,10 @@ impl Step {
             | Step::ServerBios
             | Step::Pictures
             | Step::HookPosts
+            | Step::OutDeliveries
             | Step::Backups => Purpose::Content,
             Step::Files => Purpose::Media,
-            Step::Settings | Step::Hooks | Step::Links => Purpose::Secrets,
+            Step::Settings | Step::Hooks | Step::Links | Step::OutHooks => Purpose::Secrets,
             Step::Grams => Purpose::Search,
         }
     }
@@ -467,9 +473,11 @@ pub async fn names(db: &Db, id: u32, purpose: Purpose) -> Result<i64, ApiError> 
             ("member_onboarding", "sealed"),
             ("p2p_backups", "data_sealed"),
             ("p2p_hook_posts", "body_sealed"),
+            ("p2p_out_deliveries", "payload_sealed"),
         ],
         Purpose::Secrets => &[
             ("outgoing_webhooks", "secret_sealed"),
+            ("p2p_out_hooks", "secret_sealed"),
             ("server_passwords", "link_code_sealed"),
         ],
         Purpose::Media => {
@@ -605,6 +613,10 @@ async fn one(state: &AppState, step: Step, retiring: &[u32], at: &str) -> Result
         Step::ReportLines => numbered_copies(db, retiring, at, REPORT_EVENTS, "id").await,
         Step::Deliveries => numbered_copies(db, retiring, at, DELIVERIES, "id").await,
         Step::HookPosts => numbered_copies(db, retiring, at, HOOK_POSTS, "id").await,
+        Step::OutDeliveries => numbered_copies(db, retiring, at, OUT_DELIVERIES, "id").await,
+        Step::OutHooks => crate::crypt::secrets::reseal_out_hooks(db, retiring, at)
+            .await
+            .map_err(ApiError::internal),
         Step::Bios => bios(db, retiring, at).await,
         Step::ServerBios => server_bios(db, retiring, at).await,
         Step::Backups => backups(db, retiring, at).await,

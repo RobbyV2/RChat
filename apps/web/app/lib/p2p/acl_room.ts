@@ -396,6 +396,7 @@ export interface Carried {
   fol?: Record<string, AclContent>
   fwr?: Record<string, AclContent>
   hooks?: Record<string, AclContent>
+  hooksOut?: Record<string, AclContent>
   features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null

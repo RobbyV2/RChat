@@ -14,6 +14,7 @@ import { createP2pInbox, startP2pPings } from '../p2p/inbox_source'
 import { startP2pIndex } from '../p2p/palette_source'
 import { startP2pListings } from '../p2p/listing_refresh'
 import { startP2pHooks } from '../p2p/hook_keeper'
+import { startP2pOutHooks } from '../p2p/out_hook_keeper'
 import { removeP2pDb } from '../p2p/db'
 import { viewKey } from '../view'
 import type { AccountSession } from './session'
@@ -260,6 +261,7 @@ export class P2pIdentities {
     const stopPings = startP2pPings(account, app)
     const stopListings = startP2pListings(account, app)
     const stopHooks = startP2pHooks(account, app)
+    const stopOutHooks = startP2pOutHooks(account, app)
     const detach = () => {
       attached = false
       offView()
@@ -268,6 +270,7 @@ export class P2pIdentities {
       stopPings()
       stopListings()
       stopHooks()
+      stopOutHooks()
       account.inbox.removeInboxAdapter(inbox.id)
     }
     this.entries.set(localId, { app, manifest: account.keys.local('rchat_p2p_identities'), detach })

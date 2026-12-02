@@ -314,6 +314,10 @@ export interface P2pHost {
   textOnly: () => boolean
   // A timeout of ours started or ended in the voice channel we are in.
   micChanged: () => void
+  // What happened in a room whose outgoing webhooks this identity keeps.
+  roomEvents: (room: string, events: import('../out_hooks').OutEvent[]) => void
+  // The account's instance has other outgoing webhooks of this identity than it had.
+  outHooksChanged: () => void
 }
 export const emptySearch = (): P2pSearch => ({
   hits: [],
@@ -638,6 +642,8 @@ export function createStorePart(scope: IdentityScope) {
     toast: () => {},
     textOnly: () => false,
     micChanged: () => {},
+    roomEvents: () => {},
+    outHooksChanged: () => {},
   }
 
   const readAuto = (username: string | null) => {

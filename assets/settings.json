@@ -3472,6 +3472,15 @@
         "value": "16384"
       },
       {
+        "note": "# Outgoing webhooks of P2P servers one account can keep here, 1 to 10000."
+      },
+      {
+        "env": "P2P_OUT_HOOKS_PER_ACCOUNT",
+        "name": "P2P_OUT_HOOKS_PER_ACCOUNT",
+        "set": false,
+        "value": "50"
+      },
+      {
         "note": "# P2P device limits as JSON in single quotes: \"local.\" and a name from assets/p2p_limits.json, to a number in its range, for example '{\"local.gossip.perRoom\": 16}'. Devices read them when P2P starts."
       },
       {
@@ -6252,6 +6261,14 @@
       "kind": "number",
       "max": 16384,
       "min": 256,
+      "scope": "start"
+    },
+    {
+      "default": 50,
+      "env": "P2P_OUT_HOOKS_PER_ACCOUNT",
+      "kind": "number",
+      "max": 10000,
+      "min": 1,
       "scope": "start"
     },
     {

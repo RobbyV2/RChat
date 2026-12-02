@@ -63,6 +63,7 @@ pub struct Swept {
     pub p2p_listings: u64,
     pub p2p_hook_posts: u64,
     pub member_onboarding: u64,
+    pub p2p_out_deliveries: u64,
     pub member_counts: u64,
     pub avatar_images: u64,
 }
@@ -242,6 +243,8 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
             t - ONBOARDING_LEFT_KEEP,
         )
         .await?,
+        p2p_out_deliveries: crate::api::webhooks::p2p_out::sweep(db, t - limits.webhook_log_secs())
+            .await?,
         member_counts: fix_member_counts(db, COUNT_BATCH).await?,
         avatar_images: crate::api::avatars::sweep(db, t).await?,
     })

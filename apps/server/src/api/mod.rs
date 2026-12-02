@@ -3012,6 +3012,15 @@ pub fn routes(
                 post(webhooks::reset_token),
             )
             .route("/p2p/hooks", post(webhooks::p2p::create_hook))
+            .route("/p2p/out_hooks", post(webhooks::p2p_out::create_out_hook))
+            .route(
+                "/p2p/out_hooks/{id}/secret",
+                post(webhooks::p2p_out::reset_out_secret),
+            )
+            .route(
+                "/p2p/out_hooks/{id}/test",
+                post(webhooks::p2p_out::test_out_hook),
+            )
             .route(
                 "/p2p/hooks/{id}/token",
                 post(webhooks::p2p::reset_hook_token),
@@ -3155,6 +3164,19 @@ fn api_routes(
             get(bridge::bridge_publication),
         )
         .route("/internal/bridge/link", get(bridge::link))
+        .route("/p2p/out_hooks", get(webhooks::p2p_out::list_out_hooks))
+        .route(
+            "/p2p/out_hooks/{id}",
+            patch(webhooks::p2p_out::update_out_hook).delete(webhooks::p2p_out::delete_out_hook),
+        )
+        .route(
+            "/p2p/out_hooks/{id}/deliveries",
+            get(webhooks::p2p_out::list_out_deliveries),
+        )
+        .route(
+            "/p2p/out_hooks/{id}/events",
+            post(webhooks::p2p_out::push_out_events),
+        )
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route(
             "/auth/oidc/{provider}/backchannel_logout",

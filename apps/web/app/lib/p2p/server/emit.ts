@@ -1,3 +1,4 @@
+import { noteStored } from './out_hooks'
 import { roomPauseContent, type RoomPause } from '../../invite_rules'
 import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
 import { VISITORS_FULL_TEXT, visitorsContent, type VisitorsChange } from '../visitors'
@@ -217,6 +218,7 @@ export async function emitOne(
   cx.sync.announce(room)
   cx.changed(room)
   cx.aimed([res.rec])
+  noteStored(cx, room, [res.rec])
   if (t === 'msg' && typeof sound.c?.ch === 'string') cx.deps.onOwnMessage?.(room, sound.c.ch)
   return id
 }

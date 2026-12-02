@@ -886,6 +886,22 @@ export const endpoints = (c: ApiClient) => ({
   adminPublications: (cursor: string | null) =>
     c.call(ops.admin_list_publications, { query: { cursor } }),
   removePublication: (id: string) => c.call(ops.admin_remove_publication, { path: { id } }),
+  listP2pOutHooks: () => c.call(ops.list_out_hooks, {}),
+  createP2pOutHook: (body: {
+    ik: string
+    room: string
+    hook: string
+    url: string
+    events: string[]
+  }) => c.call(ops.create_out_hook, { body }),
+  updateP2pOutHook: (id: number, body: { url?: string; events?: string[]; enabled?: boolean }) =>
+    c.call(ops.update_out_hook, { path: { id }, body }),
+  resetP2pOutSecret: (id: number) => c.call(ops.reset_out_secret, { path: { id } }),
+  deleteP2pOutHook: (id: number) => c.call(ops.delete_out_hook, { path: { id } }),
+  p2pOutDeliveries: (id: number) => c.call(ops.list_out_deliveries, { path: { id } }),
+  testP2pOutHook: (id: number) => c.call(ops.test_out_hook, { path: { id } }),
+  pushP2pOutEvents: (id: number, events: import('./p2p/out_hooks').OutEvent[]) =>
+    c.call(ops.push_out_events, { path: { id }, body: { events } }),
   guestAccess: (name: string, password?: string) =>
     c.call(ops.server_guest_access, { path: { name }, body: { password } }),
   listMembers: (

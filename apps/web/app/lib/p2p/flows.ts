@@ -229,6 +229,7 @@ export const actParts = (t: string, to?: string, ends = false): { act: string; w
     files: 'Change how long files are kept',
     hook: 'Change a webhook',
     visitors: 'Change who can visit',
+    hook_out: 'Change an outgoing webhook',
     profile: 'Change their profile',
     device_add: 'Add a device',
     device_revoke: 'Remove a device',
@@ -360,6 +361,8 @@ export const effectHolds = (
       return typeof c.id === 'string' && (c.gone ? !s.hooks[c.id] : same(s.hooks[c.id], c))
     case 'visitors':
       return same(s.visitors, c)
+    case 'hook_out':
+      return typeof c.id === 'string' && (c.gone ? !s.hooksOut[c.id] : same(s.hooksOut[c.id], c))
     case 'profile':
       return same(s.members[me]?.profile, c)
     default:

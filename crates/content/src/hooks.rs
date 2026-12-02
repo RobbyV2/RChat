@@ -58,6 +58,114 @@ pub fn check_post(
     Ok(())
 }
 
+/// What an outgoing delivery says about its event, whichever place it happened in. `M` is a
+/// message, `U` a person and `I` an id as that place writes them.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug, PartialEq)]
+pub enum Data<M, U, I> {
+    Message(M),
+    Deleted {
+        channel_id: I,
+        thread_root_id: Option<I>,
+        ids: Vec<I>,
+    },
+    Joined(U),
+    Left {
+        username: String,
+        kicked: bool,
+        banned: bool,
+    },
+    Reaction {
+        message_id: I,
+        channel_id: Option<I>,
+        thread_root_id: Option<I>,
+        emoji: String,
+        user: U,
+        count: i64,
+    },
+    Ping {
+        webhook_id: i64,
+    },
+}
+
+/// The `data` object of a delivery.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn data<M, U, I>(of: &Data<M, U, I>) -> serde_json::Value
+where
+    M: serde::Serialize,
+    U: serde::Serialize,
+    I: serde::Serialize,
+{
+    match of {
+        Data::Message(message) => serde_json::json!({ "message": message }),
+        Data::Deleted {
+            channel_id,
+            thread_root_id,
+            ids,
+        } => serde_json::json!({
+            "channel_id": channel_id,
+            "thread_root_id": thread_root_id,
+            "ids": ids,
+        }),
+        Data::Joined(user) => serde_json::json!({ "user": user }),
+        Data::Left {
+            username,
+            kicked,
+            banned,
+        } => serde_json::json!({
+            "username": username,
+            "kicked": kicked,
+            "banned": banned,
+        }),
+        Data::Reaction {
+            message_id,
+            channel_id,
+            thread_root_id,
+            emoji,
+            user,
+            count,
+        } => serde_json::json!({
+            "message_id": message_id,
+            "channel_id": channel_id,
+            "thread_root_id": thread_root_id,
+            "emoji": emoji,
+            "user": user,
+            "count": count,
+        }),
+        Data::Ping { webhook_id } => serde_json::json!({ "webhook_id": webhook_id }),
+    }
+}
+
+/// The JSON body of a delivery. `server` is the server's name, or the id of a P2P room.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn envelope(
+    delivery: i64,
+    hook: i64,
+    server: &str,
+    event: &str,
+    created_at: i64,
+    data: &serde_json::Value,
+) -> String {
+    serde_json::json!({
+        "id": delivery,
+        "webhook_id": hook,
+        "type": event,
+        "server": server,
+        "created_at": created_at,
+        "data": data,
+    })
+    .to_string()
+}
+
+/// The event name as deliveries carry it, for a name a queue stored.
+pub fn known_event(event: &str) -> Option<&'static str> {
+    EVENTS
+        .iter()
+        .chain(&["ping"])
+        .copied()
+        .find(|known| *known == event)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +176,31 @@ mod tests {
         assert_eq!(check_post("", 1, 10, 100), Ok(()));
         assert_eq!(check_post("hi", 0, 100, 100), Ok(()));
         assert_eq!(check_post("hi", 0, 101, 100), Err(PostRefusal::TooLarge));
+    }
+
+    #[test]
+    fn deliveries_keep_one_shape_for_every_place() {
+        let gone: Data<(), (), &str> = Data::Deleted {
+            channel_id: "c",
+            thread_root_id: None,
+            ids: vec!["a", "b"],
+        };
+        let body = envelope(7, 3, "room", "message.deleted", 9, &data(&gone));
+        assert_eq!(
+            body,
+            r#"{"created_at":9,"data":{"channel_id":"c","ids":["a","b"],"thread_root_id":null},"id":7,"server":"room","type":"message.deleted","webhook_id":3}"#
+        );
+        let left: Data<(), (), i64> = Data::Left {
+            username: "ann".to_string(),
+            kicked: true,
+            banned: false,
+        };
+        assert_eq!(
+            data(&left).to_string(),
+            r#"{"banned":false,"kicked":true,"username":"ann"}"#
+        );
+        assert_eq!(known_event("ping"), Some("ping"));
+        assert_eq!(known_event("poll.ended"), Some("poll.ended"));
+        assert_eq!(known_event("other"), None);
     }
 }

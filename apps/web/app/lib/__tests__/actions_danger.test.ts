@@ -142,6 +142,7 @@ test('the actions marked as danger', () => {
     'p2p_category_delete',
     'p2p_channel_separator_delete',
     'p2p_webhook_delete',
+    'p2p_out_webhook_delete',
     'p2p_message_delete',
     'scheduled_delete',
   ])

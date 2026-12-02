@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 use super::{
     HOOK_PACE, hook_pace, new_token, same, site_switches, switched_on, token_hash, unknown,
 };
-use crate::api::access::{not_found, p2p_owned};
+use crate::api::access::{P2pKept, not_found, p2p_owned};
 use crate::api::budget::slow_down;
 use crate::api::features::Feature;
 use crate::api::rich_embeds::{Cards, RichEmbed};
@@ -295,7 +295,7 @@ pub(crate) async fn reset_hook_token(
 ) -> Result<Json<P2pHookSecret>, ApiError> {
     let db = &state.db;
     hooks_on(db).await?;
-    let owned = p2p_owned(db, &user, id).await?;
+    let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);
     sqlx::query("UPDATE p2p_hooks SET token_hash = $1 WHERE id = $2")
@@ -322,7 +322,7 @@ pub(crate) async fn delete_hook(
     Path(id): Path<i64>,
 ) -> Result<Json<OkResp>, ApiError> {
     let db = &state.db;
-    let owned = p2p_owned(db, &user, id).await?;
+    let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
     let mut tx = db.begin().await?;
     sqlx::query("DELETE FROM p2p_hook_posts WHERE hook_id = $1")
         .bind(owned.id())
@@ -504,7 +504,7 @@ pub(crate) async fn list_posts(
 ) -> Result<Json<Vec<P2pHookPost>>, ApiError> {
     let db = &state.db;
     hooks_on(db).await?;
-    let owned = p2p_owned(db, &user, id).await?;
+    let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
     let rows = sqlx::query("SELECT id, body, body_sealed, created_at FROM p2p_hook_posts WHERE hook_id = $1 AND expires_at > $2 ORDER BY id LIMIT $3")
         .bind(owned.id())
         .bind(state.clock.unix())
@@ -545,7 +545,7 @@ pub(crate) async fn ack_posts(
     Json(ack): Json<P2pPostAck>,
 ) -> Result<Json<OkResp>, ApiError> {
     let db = &state.db;
-    let owned = p2p_owned(db, &user, id).await?;
+    let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
     if ack.ids.len() as i64 > PULL_MAX {
         return Err(ApiError::invalid("At most 50 posts at a time", "ids"));
     }

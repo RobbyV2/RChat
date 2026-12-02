@@ -92,6 +92,7 @@ import * as docs from './docs'
 import { SWEEP_MS } from '../file_expiry'
 import * as hooks from './hooks'
 import type { VisitorsChange } from '../visitors'
+import * as outHooks from './out_hooks'
 import * as emitter from './emit'
 import * as roles from './roles'
 import * as modlog from './modlog'
@@ -1487,6 +1488,19 @@ export class Servers {
 
   changeHook(room: string, id: string, change: Parameters<typeof hooks.changeHook>[3]) {
     return hooks.changeHook(ctx(this), room, id, change)
+  }
+
+  // The room's outgoing webhooks, by name.
+  outHooksOf(room: string) {
+    return outHooks.outHooksOf(ctx(this), room)
+  }
+
+  createOutHook(room: string, hook: { name: string; events: string[] }) {
+    return outHooks.createOutHook(ctx(this), room, hook)
+  }
+
+  changeOutHook(room: string, id: string, change: Parameters<typeof outHooks.changeOutHook>[3]) {
+    return outHooks.changeOutHook(ctx(this), room, id, change)
   }
 
   // Signs a waiting post of a webhook we keep into its room.

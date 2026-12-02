@@ -518,6 +518,7 @@ export function createAccountPart(
       voiceUserLimitMax: () => voiceUserLimitMax(account.store.getState().instance),
       voiceFull: () => p2pHost.toast(VOICE_CHANNEL_FULL),
       titled: parts.bridge.bridgeTitle,
+      roomEvents: (room, events) => p2pHost.roomEvents(room, events),
       audio: () => {
         const { muted, deafened } = account.store.getState().selfAudio
         return { muted, deafened }

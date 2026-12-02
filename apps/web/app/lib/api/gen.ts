@@ -1584,6 +1584,14 @@ export interface NewP2pHook {
   room: string
 }
 
+export interface NewP2pOut {
+  events: string[]
+  hook: string
+  ik: string
+  room: string
+  url: string
+}
+
 export interface NewPassword {
   channel_id?: number | null
   expires_at?: number | null
@@ -1832,6 +1840,73 @@ export interface P2pMatch {
   name: string
   peers: string[]
   room: string
+}
+
+export interface P2pOutEvent {
+  banned?: boolean
+  channel_id?: string | null
+  count?: number | null
+  emoji?: string | null
+  id: string
+  ids?: string[]
+  kicked?: boolean
+  message?: P2pOutMessage | null
+  message_id?: string | null
+  thread_root_id?: string | null
+  type: string
+  user?: P2pOutUser | null
+}
+
+export interface P2pOutEvents {
+  events: P2pOutEvent[]
+}
+
+export interface P2pOutHook {
+  created_at: number
+  disabled_at: number | null
+  disabled_reason: string | null
+  enabled: boolean
+  events: string[]
+  failures: number
+  hook: string
+  id: number
+  ik: string
+  room: string
+  url: string
+}
+
+export interface P2pOutList {
+  available: boolean
+  webhooks: P2pOutHook[]
+}
+
+export interface P2pOutMessage {
+  author: P2pOutUser
+  channel_id: string
+  content: string
+  created_at: number
+  edited_at?: number | null
+  id: string
+  thread_root_id?: string | null
+}
+
+export interface P2pOutPatch {
+  enabled?: boolean | null
+  events?: string[] | null
+  url?: string | null
+}
+
+export interface P2pOutQueued {
+  queued: number
+}
+
+export type P2pOutSecret = P2pOutHook & {
+  secret: string
+}
+
+export interface P2pOutUser {
+  display_name: string
+  username: string
 }
 
 export interface P2pPostAck {
@@ -4137,6 +4212,7 @@ export interface Decoded {
   NewFollow: NewFollow
   NewOutgoing: NewOutgoing
   NewP2pHook: NewP2pHook
+  NewP2pOut: NewP2pOut
   NewPassword: NewPassword
   NewSealJob: NewSealJob
   NewSeparatorReq: NewSeparatorReq
@@ -4177,6 +4253,15 @@ export interface Decoded {
   P2pHookSecret: P2pHookSecret
   P2pListing: P2pListing
   P2pMatch: P2pMatch
+  P2pOutEvent: P2pOutEvent
+  P2pOutEvents: P2pOutEvents
+  P2pOutHook: P2pOutHook
+  P2pOutList: P2pOutList
+  P2pOutMessage: P2pOutMessage
+  P2pOutPatch: P2pOutPatch
+  P2pOutQueued: P2pOutQueued
+  P2pOutSecret: P2pOutSecret
+  P2pOutUser: P2pOutUser
   P2pPostAck: P2pPostAck
   P2pPostBody: P2pPostBody
   P2pPostQueued: P2pPostQueued
@@ -4635,6 +4720,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   NewFollow: ref((): Schema<NewFollow> => obj({ channel_id: int() }) as Schema<NewFollow>),
   NewOutgoing: ref((): Schema<NewOutgoing> => obj({ events: arr(str()), name: str(), url: str() }) as Schema<NewOutgoing>),
   NewP2pHook: ref((): Schema<NewP2pHook> => obj({ hook: str(), ik: str(), room: str() }) as Schema<NewP2pHook>),
+  NewP2pOut: ref((): Schema<NewP2pOut> => obj({ events: arr(str()), hook: str(), ik: str(), room: str(), url: str() }) as Schema<NewP2pOut>),
   NewPassword: ref((): Schema<NewPassword> => obj({ channel_id: opt(nullable(int())), expires_at: opt(nullable(int())), expires_in: opt(nullable(int())), guests_only: opt(bool), kind: opt(nullable(ref(() => decode.PasswordKind))), label: opt(nullable(str())), max_uses: opt(nullable(int())), password: opt(nullable(str())) }) as Schema<NewPassword>),
   NewSealJob: ref((): Schema<NewSealJob> => obj({ direction: ref(() => decode.Direction), place: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<NewSealJob>),
   NewSeparatorReq: ref((): Schema<NewSeparatorReq> => obj({ category_id: opt(nullable(int())), label: opt(str()), style: opt(ref(() => decode.SeparatorStyle)) }) as Schema<NewSeparatorReq>),
@@ -4675,6 +4761,15 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   P2pHookSecret: ref((): Schema<P2pHookSecret> => merged(ref(() => decode.P2pHook), obj({ path: str(), token: str() })) as Schema<P2pHookSecret>),
   P2pListing: ref((): Schema<P2pListing> => obj({ about: str(), ik: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), refreshed_at: int(), room: str() }) as Schema<P2pListing>),
   P2pMatch: ref((): Schema<P2pMatch> => obj({ about: str(), listed_by: str(), mode: ref(() => decode.JoinMode), name: str(), peers: arr(str()), room: str() }) as Schema<P2pMatch>),
+  P2pOutEvent: ref((): Schema<P2pOutEvent> => obj({ banned: opt(bool), channel_id: opt(nullable(str())), count: opt(nullable(int())), emoji: opt(nullable(str())), id: str(), ids: opt(arr(str())), kicked: opt(bool), message: opt(nullable(ref(() => decode.P2pOutMessage))), message_id: opt(nullable(str())), thread_root_id: opt(nullable(str())), type: str(), user: opt(nullable(ref(() => decode.P2pOutUser))) }) as Schema<P2pOutEvent>),
+  P2pOutEvents: ref((): Schema<P2pOutEvents> => obj({ events: arr(ref(() => decode.P2pOutEvent)) }) as Schema<P2pOutEvents>),
+  P2pOutHook: ref((): Schema<P2pOutHook> => obj({ created_at: int(), disabled_at: orNull(int()), disabled_reason: orNull(str()), enabled: bool, events: arr(str()), failures: int(), hook: str(), id: int(), ik: str(), room: str(), url: str() }) as Schema<P2pOutHook>),
+  P2pOutList: ref((): Schema<P2pOutList> => obj({ available: bool, webhooks: arr(ref(() => decode.P2pOutHook)) }) as Schema<P2pOutList>),
+  P2pOutMessage: ref((): Schema<P2pOutMessage> => obj({ author: ref(() => decode.P2pOutUser), channel_id: str(), content: str(), created_at: int(), edited_at: opt(nullable(int())), id: str(), thread_root_id: opt(nullable(str())) }) as Schema<P2pOutMessage>),
+  P2pOutPatch: ref((): Schema<P2pOutPatch> => obj({ enabled: opt(nullable(bool)), events: opt(nullable(arr(str()))), url: opt(nullable(str())) }) as Schema<P2pOutPatch>),
+  P2pOutQueued: ref((): Schema<P2pOutQueued> => obj({ queued: int() }) as Schema<P2pOutQueued>),
+  P2pOutSecret: ref((): Schema<P2pOutSecret> => merged(ref(() => decode.P2pOutHook), obj({ secret: str() })) as Schema<P2pOutSecret>),
+  P2pOutUser: ref((): Schema<P2pOutUser> => obj({ display_name: str(), username: str() }) as Schema<P2pOutUser>),
   P2pPostAck: ref((): Schema<P2pPostAck> => obj({ ids: arr(int()) }) as Schema<P2pPostAck>),
   P2pPostBody: ref((): Schema<P2pPostBody> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))) }) as Schema<P2pPostBody>),
   P2pPostQueued: ref((): Schema<P2pPostQueued> => obj({ id: int() }) as Schema<P2pPostQueued>),
@@ -5070,6 +5165,7 @@ export const ops = {
   create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: ref(() => decode.Channel), paged: false }),
   create_follow: op<{ id: number }, never, NewFollow, Follow, false>({ method: 'POST', path: '/channels/{id}/follow', ok: ref(() => decode.Follow), paged: false }),
   create_hook: op<never, never, NewP2pHook, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks', ok: ref(() => decode.P2pHookSecret), paged: false }),
+  create_out_hook: op<never, never, NewP2pOut, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks', ok: ref(() => decode.P2pOutSecret), paged: false }),
   create_outgoing: op<{ name: string }, never, NewOutgoing, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingSecret), paged: false }),
   create_password: op<{ name: string }, never, NewPassword, CreatedPassword, false>({ method: 'POST', path: '/servers/{name}/passwords', ok: ref(() => decode.CreatedPassword), paged: false }),
   create_report: op<never, never, CreateReport, Created, false>({ method: 'POST', path: '/reports', ok: ref(() => decode.Created), paged: false }),
@@ -5091,6 +5187,7 @@ export const ops = {
   delete_media: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/media', ok: ref(() => decode.OkResp), paged: false }),
   delete_message: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_my_avatar: op<never, never, never, MeUpdated, false>({ method: 'DELETE', path: '/me/avatar', ok: ref(() => decode.MeUpdated), paged: false }),
+  delete_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/p2p/out_hooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/outgoing_webhooks/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_profile: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
   delete_profile_avatar: op<{ name: string }, never, never, ServerProfile, false>({ method: 'DELETE', path: '/servers/{name}/profile/avatar', ok: ref(() => decode.ServerProfile), paged: false }),
@@ -5182,6 +5279,8 @@ export const ops = {
   list_members: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null; usernames?: string[] | null; q?: string | null; admins?: boolean | null; suggest?: boolean | null; role?: number | null; top_hoisted?: boolean | null; unhoisted?: boolean | null; channel_id?: number | null }, never, Member[], true>({ method: 'GET', path: '/servers/{name}/members', ok: arr(ref(() => decode.Member)), paged: true }),
   list_mutes: op<{ name: string }, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/servers/{name}/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
   list_my_servers: op<never, { offset?: number | null; limit?: number | null; cursor?: string | null; names?: string[] | null }, never, ServerSummary[], true>({ method: 'GET', path: '/me/servers', ok: arr(ref(() => decode.ServerSummary)), paged: true }),
+  list_out_deliveries: op<{ id: number }, never, never, Delivery[], false>({ method: 'GET', path: '/p2p/out_hooks/{id}/deliveries', ok: arr(ref(() => decode.Delivery)), paged: false }),
+  list_out_hooks: op<never, never, never, P2pOutList, false>({ method: 'GET', path: '/p2p/out_hooks', ok: ref(() => decode.P2pOutList), paged: false }),
   list_outgoing: op<{ name: string }, never, never, OutgoingList, false>({ method: 'GET', path: '/servers/{name}/outgoing_webhooks', ok: ref(() => decode.OutgoingList), paged: false }),
   list_passwords: op<{ name: string }, { created_by?: string | null; before?: number | null; limit?: number | null }, never, ServerPasswords, false>({ method: 'GET', path: '/servers/{name}/passwords', ok: ref(() => decode.ServerPasswords), paged: false }),
   list_posts: op<{ id: number }, never, never, P2pHookPost[], false>({ method: 'GET', path: '/p2p/hooks/{id}/posts', ok: arr(ref(() => decode.P2pHookPost)), paged: false }),
@@ -5226,6 +5325,7 @@ export const ops = {
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),
   publish_message: op<{ id: number }, never, never, Published, false>({ method: 'POST', path: '/messages/{id}/publish', ok: ref(() => decode.Published), paged: false }),
   push_config: op<never, never, never, PushConfig, false>({ method: 'GET', path: '/push/config', ok: ref(() => decode.PushConfig), paged: false }),
+  push_out_events: op<{ id: number }, never, P2pOutEvents, P2pOutQueued, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/events', ok: ref(() => decode.P2pOutQueued), paged: false }),
   push_rules: op<never, never, never, RulesResponse, false>({ method: 'GET', path: '/me/push/rules', ok: ref(() => decode.RulesResponse), paged: false }),
   push_subscriptions: op<never, never, never, PushDevice[], false>({ method: 'GET', path: '/me/push/subscriptions', ok: arr(ref(() => decode.PushDevice)), paged: false }),
   put_backup: op<{ ik: string }, { version: number }, Blob, BackupEntry, false>({ method: 'PUT', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.BackupEntry), paged: false }),
@@ -5259,6 +5359,7 @@ export const ops = {
   request_peer_wake: op<never, never, PeerWake, never, false>({ method: 'POST', path: '/push/peer_wake', ok: null, paged: false }),
   reset_hook_token: op<{ id: number }, never, never, P2pHookSecret, false>({ method: 'POST', path: '/p2p/hooks/{id}/token', ok: ref(() => decode.P2pHookSecret), paged: false }),
   reset_member_profile: op<{ name: string; username: string }, never, ProfileReset, OkResp, false>({ method: 'POST', path: '/servers/{name}/members/{username}/profile/reset', ok: ref(() => decode.OkResp), paged: false }),
+  reset_out_secret: op<{ id: number }, never, never, P2pOutSecret, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/secret', ok: ref(() => decode.P2pOutSecret), paged: false }),
   reset_secret: op<{ name: string; id: number }, never, SecretReset, OutgoingSecret, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/secret', ok: ref(() => decode.OutgoingSecret), paged: false }),
   reset_token: op<{ name: string; id: number }, never, never, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks/{id}/token', ok: ref(() => decode.WebhookSecret), paged: false }),
   resume_invites: op<{ name: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/invites/pause', ok: ref(() => decode.OkResp), paged: false }),
@@ -5300,6 +5401,7 @@ export const ops = {
   suggest_dm_links: op<never, never, DmLinkQuery, DmLink[], false>({ method: 'POST', path: '/places/dms', ok: arr(ref(() => decode.DmLink)), paged: false }),
   summary: op<never, never, never, FriendSummary, false>({ method: 'GET', path: '/friends/summary', ok: ref(() => decode.FriendSummary), paged: false }),
   sync_channel_perms: op<{ id: number }, never, PermSyncReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/perms/sync', ok: ref(() => decode.OkResp), paged: false }),
+  test_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
   test_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
   thread_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/messages/{id}/thread', ok: arr(ref(() => decode.Message)), paged: false }),
   ticket: op<never, never, TicketReq, TicketResp, false>({ method: 'POST', path: '/me/sso/ticket', ok: ref(() => decode.TicketResp), paged: false }),
@@ -5321,6 +5423,7 @@ export const ops = {
   update_channel: op<{ id: number }, never, ChannelPatch, Channel, false>({ method: 'PATCH', path: '/channels/{id}', ok: ref(() => decode.Channel), paged: false }),
   update_channel_features: op<{ id: number }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/channels/{id}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
   update_follow: op<{ id: number }, never, FollowPatch, Follow, false>({ method: 'PATCH', path: '/follows/{id}', ok: ref(() => decode.Follow), paged: false }),
+  update_out_hook: op<{ id: number }, never, P2pOutPatch, P2pOutHook, false>({ method: 'PATCH', path: '/p2p/out_hooks/{id}', ok: ref(() => decode.P2pOutHook), paged: false }),
   update_outgoing: op<{ name: string; id: number }, never, OutgoingPatch, OutgoingWebhook, false>({ method: 'PATCH', path: '/servers/{name}/outgoing_webhooks/{id}', ok: ref(() => decode.OutgoingWebhook), paged: false }),
   update_push_rules: op<never, never, UpdateRules, RulesResponse, false>({ method: 'PUT', path: '/me/push/rules', ok: ref(() => decode.RulesResponse), paged: false }),
   update_role: op<{ name: string; id: number }, never, RolePatch, Role, false>({ method: 'PATCH', path: '/servers/{name}/roles/{id}', ok: ref(() => decode.Role), paged: false }),

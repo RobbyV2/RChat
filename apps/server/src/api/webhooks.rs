@@ -28,7 +28,7 @@ use crate::api::access::{
 };
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
 use crate::api::budget::slow_down;
-use crate::api::hooks::queue::{OUTGOING, Pool};
+use crate::api::hooks::queue::{OUTGOING, PEER_OUTGOING, Pool};
 use crate::api::messages::{
     Place, Quoted, Quotes, SendReq, attach_embeds, cannot_reply, insert_message, load_broadcast,
     load_message, partial_quote, replied,
@@ -58,6 +58,7 @@ use crate::ws::{Updated, WsEvent};
 use rchat_settings::features::{AssetPreviews, Gifs, IncomingWebhooks, OutgoingWebhooks};
 
 pub(crate) mod p2p;
+pub(crate) mod p2p_out;
 
 /// Longest webhook name.
 pub const NAME_MAX: usize = 80;
@@ -105,7 +106,8 @@ const UNKNOWN: &str = "Unknown webhook";
 const UNKNOWN_MESSAGE: &str = "Unknown message";
 pub(super) const MANAGE_BITS: i64 = Perm::ManageWebhooks as i64 | Perm::ManageChannels as i64;
 
-pub use rchat_content::hooks::{EVENTS, author_key, hook_of};
+use rchat_content::hooks::{Data, data, known_event};
+pub use rchat_content::hooks::{EVENTS, author_key, envelope, hook_of};
 
 fn avatar_parts(avatar: Option<&str>) -> (AvatarKind, Option<String>) {
     match avatar {
@@ -2673,8 +2675,21 @@ pub(crate) async fn list_deliveries(
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
     managed_outgoing(db, &access, id).await?;
-    let rows = sqlx::query("SELECT id, event, status, attempts, last_code, last_ms, last_error, created_at, next_at, finished_at FROM webhook_deliveries WHERE hook_id = $1 ORDER BY id DESC LIMIT 50")
-        .bind(id)
+    Ok(Json(delivery_log(db, HOSTED, id).await?))
+}
+
+/// The newest 50 deliveries of the webhook `hook` of one source.
+pub(super) async fn delivery_log(
+    db: &Db,
+    tables: Tables,
+    hook: i64,
+) -> Result<Vec<Delivery>, ApiError> {
+    let sql = format!(
+        "SELECT id, event, status, attempts, last_code, last_ms, last_error, created_at, next_at, finished_at FROM {} WHERE hook_id = $1 ORDER BY id DESC LIMIT 50",
+        tables.deliveries
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(hook)
         .fetch_all(db)
         .await?;
     let out = rows
@@ -2698,7 +2713,7 @@ pub(crate) async fn list_deliveries(
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
-    Ok(Json(out))
+    Ok(out)
 }
 
 /// Send a test event
@@ -2802,7 +2817,7 @@ pub fn spawn(state: &AppState, deliver: bool) -> Vec<tokio::task::JoinHandle<()>
         let pool = Pool::new(state.limits.webhook_workers);
         tasks.push(tokio::spawn(async move {
             loop {
-                OUTGOING.wait().await;
+                OUTGOING.wait_with(&PEER_OUTGOING).await;
                 let policy = outbound_policy();
                 if let Err(e) = dispatch(&worker, &policy, worker.clock.unix(), &pool).await {
                     tracing::warn!("outgoing webhook deliveries failed: {e}");
@@ -3172,36 +3187,37 @@ async fn payload(
         return Ok(None);
     }
     let event = fact.event();
-    let data = match fact {
-        Fact::Created { id, .. } | Fact::Updated { id, .. } => readable_message(db, owner, *id)
-            .await?
-            .map(|m| serde_json::json!({ "message": m })),
+    type Built = Data<Message, UserRef, i64>;
+    let built: Option<Built> = match fact {
+        Fact::Created { id, .. } | Fact::Updated { id, .. } => {
+            readable_message(db, owner, *id).await?.map(Data::Message)
+        }
         Fact::Deleted {
             channel_id,
             thread_root_id,
             ids,
             ..
         } => match can_view(*channel_id).await? {
-            true => Some(serde_json::json!({
-                "channel_id": channel_id,
-                "thread_root_id": thread_root_id,
-                "ids": ids,
-            })),
+            true => Some(Data::Deleted {
+                channel_id: *channel_id,
+                thread_root_id: *thread_root_id,
+                ids: ids.clone(),
+            }),
             false => None,
         },
         Fact::Joined { username, .. } => {
-            Some(serde_json::json!({ "user": crate::api::user_ref(db, username).await }))
+            Some(Data::Joined(crate::api::user_ref(db, username).await))
         }
         Fact::Left {
             username,
             kicked,
             banned,
             ..
-        } => Some(serde_json::json!({
-            "username": username,
-            "kicked": kicked,
-            "banned": banned,
-        })),
+        } => Some(Data::Left {
+            username: username.clone(),
+            kicked: *kicked,
+            banned: *banned,
+        }),
         Fact::Reaction {
             message_id,
             emoji,
@@ -3209,21 +3225,24 @@ async fn payload(
             count,
             ..
         } => match allowed(resolve_message(db, *message_id, Some(owner), &Proof::none()).await)? {
-            Some(m) => Some(serde_json::json!({
-                "message_id": message_id,
-                "channel_id": m.scope().channel_id(),
-                "thread_root_id": m.scope().thread_root_id(),
-                "emoji": emoji,
-                "user": crate::api::user_ref(db, username).await,
-                "count": count,
-            })),
+            Some(m) => Some(Data::Reaction {
+                message_id: *message_id,
+                channel_id: m.scope().channel_id(),
+                thread_root_id: m.scope().thread_root_id(),
+                emoji: emoji.clone(),
+                user: crate::api::user_ref(db, username).await,
+                count: *count,
+            }),
             None => None,
         },
         Fact::PollEnded { message_id, .. } => readable_message(db, owner, *message_id)
             .await?
-            .map(|m| serde_json::json!({ "message": m })),
-        Fact::Ping { webhook_id, .. } => Some(serde_json::json!({ "webhook_id": webhook_id })),
+            .map(Data::Message),
+        Fact::Ping { webhook_id, .. } => Some(Data::Ping {
+            webhook_id: *webhook_id,
+        }),
     };
+    let data = built.as_ref().map(data);
     Ok(data.map(|d| (event, d)))
 }
 
@@ -3422,12 +3441,7 @@ async fn send(
     let Ok(client) = checked.client(left, CONNECT_TIMEOUT.min(left)) else {
         return fail("client error", started);
     };
-    let Some(event) = EVENTS
-        .iter()
-        .chain(&["ping"])
-        .copied()
-        .find(|known| *known == event)
-    else {
+    let Some(event) = known_event(event) else {
         return fail("request failed", started);
     };
     let sent = client
@@ -3470,38 +3484,45 @@ async fn send(
     }
 }
 
-/// The JSON body of a delivery.
-pub fn envelope(
-    delivery: i64,
-    hook: i64,
-    server: &str,
-    event: &str,
-    created_at: i64,
-    data: &serde_json::Value,
-) -> String {
-    serde_json::json!({
-        "id": delivery,
-        "webhook_id": hook,
-        "type": event,
-        "server": server,
-        "created_at": created_at,
-        "data": data,
-    })
-    .to_string()
+/// The tables one source of deliveries keeps its webhooks and its queue in.
+#[derive(Clone, Copy)]
+pub(super) struct Tables {
+    deliveries: &'static str,
+    hooks: &'static str,
 }
 
+const HOSTED: Tables = Tables {
+    deliveries: "webhook_deliveries",
+    hooks: "outgoing_webhooks",
+};
+
+pub(super) const PEER: Tables = Tables {
+    deliveries: "p2p_out_deliveries",
+    hooks: "p2p_out_hooks",
+};
+
+/// Starts the due deliveries of servers and of P2P rooms on the one pool.
 async fn dispatch(
     state: &AppState,
     policy: &Policy,
     at: i64,
     pool: &Pool,
 ) -> Result<Vec<tokio::task::JoinHandle<bool>>, ApiError> {
-    OUTGOING
+    let mut started = OUTGOING
         .dispatch(&state.db, at, pool, |id| {
             let (state, policy) = (state.clone(), policy.clone());
             async move { deliver(&state, &policy, id, at).await }
         })
-        .await
+        .await?;
+    started.extend(
+        PEER_OUTGOING
+            .dispatch(&state.db, at, pool, |id| {
+                let (state, policy) = (state.clone(), policy.clone());
+                async move { p2p_out::deliver(&state, &policy, id, at).await }
+            })
+            .await?,
+    );
+    Ok(started)
 }
 
 /// Sends every delivery due at `at` and waits for them, at most `WEBHOOK_WORKERS` at once and
@@ -3562,6 +3583,7 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
     let give_up = async |why: &str| {
         finish(
             state,
+            HOSTED,
             id,
             hook,
             "failed",
@@ -3626,11 +3648,6 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         .await?;
         return Ok(false);
     };
-    let body = envelope(id, hook, &server, event, created, &data);
-    if body.len() > PAYLOAD_MAX {
-        give_up("Payload too large").await?;
-        return Ok(false);
-    }
     if event != fact.event() {
         sqlx::query("UPDATE webhook_deliveries SET event = $1 WHERE id = $2")
             .bind(event)
@@ -3638,12 +3655,87 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
             .execute(db)
             .await?;
     }
-    let attempt = send(
-        &on,
+    attempt(
+        state,
         policy,
-        DeliveryRequest {
+        &on,
+        HOSTED,
+        Ready {
+            id,
+            hook,
+            attempts,
+            created,
             url: &url,
             secret: &secret,
+            server: &server,
+            event,
+            data: &data,
+        },
+        at,
+    )
+    .await
+}
+
+/// A claimed delivery with everything one try needs.
+pub(super) struct Ready<'a> {
+    pub id: i64,
+    pub hook: i64,
+    pub attempts: i64,
+    pub created: i64,
+    pub url: &'a str,
+    pub secret: &'a str,
+    /// The server's name, or the id of the P2P room.
+    pub server: &'a str,
+    pub event: &'static str,
+    pub data: &'a serde_json::Value,
+}
+
+/// One try of a delivery of either source, and what follows from its outcome: done, another
+/// try after the backoff, or given up. Returns whether a request was sent.
+pub(super) async fn attempt(
+    state: &AppState,
+    policy: &Policy,
+    on: &On<'_, OutgoingWebhooks>,
+    tables: Tables,
+    ready: Ready<'_>,
+    at: i64,
+) -> Result<bool, ApiError> {
+    let db = &state.db;
+    let Ready {
+        id,
+        hook,
+        attempts,
+        created,
+        url,
+        secret,
+        server,
+        event,
+        data,
+    } = ready;
+    let body = envelope(id, hook, server, event, created, data);
+    if body.len() > PAYLOAD_MAX {
+        finish(
+            state,
+            tables,
+            id,
+            hook,
+            "failed",
+            attempts,
+            None,
+            None,
+            Some("Payload too large"),
+            at,
+            false,
+        )
+        .await?;
+        return Ok(false);
+    }
+    let attempt = send(
+        on,
+        policy,
+        DeliveryRequest {
+            url,
+            secret,
             event,
             delivery: id,
             body: body.as_bytes(),
@@ -3658,6 +3750,7 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         (true, _) => {
             finish(
                 state,
+                tables,
                 id,
                 hook,
                 "delivered",
@@ -3673,6 +3766,7 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         (false, true) => {
             finish(
                 state,
+                tables,
                 id,
                 hook,
                 "failed",
@@ -3687,7 +3781,11 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         }
         (false, false) => {
             let wait = BACKOFF[(tries as usize - 1).min(BACKOFF.len() - 1)];
-            sqlx::query("UPDATE webhook_deliveries SET attempts = $1, last_code = $2, last_ms = $3, last_error = $4, next_at = $5, claimed_at = 0 WHERE id = $6")
+            let sql = format!(
+                "UPDATE {} SET attempts = $1, last_code = $2, last_ms = $3, last_error = $4, next_at = $5, claimed_at = 0 WHERE id = $6",
+                tables.deliveries
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(tries)
                 .bind(code)
                 .bind(attempt.ms)
@@ -3702,8 +3800,9 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn finish(
+pub(super) async fn finish(
     state: &AppState,
+    tables: Tables,
     id: i64,
     hook: i64,
     status: &str,
@@ -3715,7 +3814,9 @@ async fn finish(
     counts: bool,
 ) -> Result<(), ApiError> {
     let db = &state.db;
-    sqlx::query("UPDATE webhook_deliveries SET status = $1, attempts = $2, last_code = COALESCE($3, last_code), last_ms = COALESCE($4, last_ms), last_error = $5, payload = NULL, payload_sealed = NULL, finished_at = $6 WHERE id = $7")
+    let Tables { deliveries, hooks } = tables;
+    let run = |sql: String| sqlx::query(sqlx::AssertSqlSafe(sql));
+    run(format!("UPDATE {deliveries} SET status = $1, attempts = $2, last_code = COALESCE($3, last_code), last_ms = COALESCE($4, last_ms), last_error = $5, payload = NULL, payload_sealed = NULL, finished_at = $6 WHERE id = $7"))
         .bind(status)
         .bind(attempts)
         .bind(code)
@@ -3727,13 +3828,13 @@ async fn finish(
         .await?;
     match (status, counts) {
         ("delivered", _) => {
-            sqlx::query("UPDATE outgoing_webhooks SET failures = 0 WHERE id = $1")
+            run(format!("UPDATE {hooks} SET failures = 0 WHERE id = $1"))
                 .bind(hook)
                 .execute(db)
                 .await?;
         }
         (_, true) => {
-            let off = sqlx::query("UPDATE outgoing_webhooks SET failures = failures + 1, enabled = CASE WHEN failures + 1 >= $2 THEN 0 ELSE enabled END, disabled_at = CASE WHEN failures + 1 >= $2 AND enabled <> 0 THEN $3 ELSE disabled_at END, disabled_reason = CASE WHEN failures + 1 >= $2 AND enabled <> 0 THEN $4 ELSE disabled_reason END WHERE id = $1 RETURNING enabled")
+            let off = run(format!("UPDATE {hooks} SET failures = failures + 1, enabled = CASE WHEN failures + 1 >= $2 THEN 0 ELSE enabled END, disabled_at = CASE WHEN failures + 1 >= $2 AND enabled <> 0 THEN $3 ELSE disabled_at END, disabled_reason = CASE WHEN failures + 1 >= $2 AND enabled <> 0 THEN $4 ELSE disabled_reason END WHERE id = $1 RETURNING enabled"))
                 .bind(hook)
                 .bind(DISABLE_AFTER)
                 .bind(at)
@@ -3742,13 +3843,13 @@ async fn finish(
                 .await?;
             if off.is_some_and(|r| r.try_get::<i64, _>(0).is_ok_and(|e| e == 0)) {
                 tracing::info!(
-                    "outgoing webhook {hook} turned off after {DISABLE_AFTER} failed deliveries"
+                    "outgoing webhook {hook} of {hooks} turned off after {DISABLE_AFTER} failed deliveries"
                 );
             }
         }
         (_, false) => {}
     }
-    sqlx::query("DELETE FROM webhook_deliveries WHERE hook_id = $1 AND status <> 'pending' AND id NOT IN (SELECT id FROM webhook_deliveries WHERE hook_id = $1 ORDER BY id DESC LIMIT $2)")
+    run(format!("DELETE FROM {deliveries} WHERE hook_id = $1 AND status <> 'pending' AND id NOT IN (SELECT id FROM {deliveries} WHERE hook_id = $1 ORDER BY id DESC LIMIT $2)"))
         .bind(hook)
         .bind(state.limits.webhook_log_kept)
         .execute(db)
@@ -5230,7 +5331,7 @@ mod tests {
 
     /// A tiny HTTP receiver: answers each request with the next status in `codes` and returns
     /// what it saw (headers lowercase, body).
-    async fn receiver(
+    pub(super) async fn receiver(
         codes: Vec<u16>,
     ) -> (
         u16,
@@ -5287,7 +5388,7 @@ mod tests {
         (port, task)
     }
 
-    fn local_policy() -> Policy {
+    pub(super) fn local_policy() -> Policy {
         Outbound::parse("127.0.0.1", true, Vec::new(), Vec::new())
             .expect("outbound")
             .policy()
@@ -5883,7 +5984,7 @@ mod tests {
         }
     }
 
-    async fn switch_on(db: &Db) {
+    pub(super) async fn switch_on(db: &Db) {
         exec(
             db,
             "UPDATE settings SET value = '1' WHERE key = 'outgoing_webhooks'",

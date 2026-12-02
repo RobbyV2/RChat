@@ -31,6 +31,10 @@ const SETTINGS_COLUMN: &str = "value";
 pub const HOOK_TABLE: &str = "outgoing_webhooks";
 pub const HOOK_COLUMN: &str = "secret";
 const HOOK_BATCH: i64 = 500;
+/// The table and column of the secrets of P2P rooms' outgoing webhooks, sealed into
+/// `secret_sealed`.
+pub const OUT_HOOK_TABLE: &str = "p2p_out_hooks";
+pub const OUT_HOOK_COLUMN: &str = "secret";
 /// The table and column of invite link codes, sealed into `link_code_sealed`.
 pub const LINK_TABLE: &str = "server_passwords";
 pub const LINK_COLUMN: &str = "link_code";
@@ -48,6 +52,13 @@ const HOOKS: Sealed = Sealed {
     plain: HOOK_COLUMN,
     sealed: "secret_sealed",
     what: "outgoing webhooks",
+};
+
+const OUT_HOOKS: Sealed = Sealed {
+    table: OUT_HOOK_TABLE,
+    plain: OUT_HOOK_COLUMN,
+    sealed: "secret_sealed",
+    what: "outgoing webhooks of P2P rooms",
 };
 
 const LINKS: Sealed = Sealed {
@@ -311,6 +322,11 @@ pub(crate) async fn reseal_hooks(db: &Db, retiring: &[u32], at: &str) -> anyhow:
     reseal(db, retiring, at, &HOOKS).await
 }
 
+/// The same for the outgoing webhooks of P2P rooms, after the hook `at`.
+pub(crate) async fn reseal_out_hooks(db: &Db, retiring: &[u32], at: &str) -> anyhow::Result<Tally> {
+    reseal(db, retiring, at, &OUT_HOOKS).await
+}
+
 /// The same for invite link codes, after the row `at`.
 pub(crate) async fn reseal_links(db: &Db, retiring: &[u32], at: &str) -> anyhow::Result<Tally> {
     reseal(db, retiring, at, &LINKS).await
@@ -510,6 +526,7 @@ pub async fn settle(
     if let Some(dek) = &dek {
         seal_plain(conn, dek, &HOOKS).await?;
         seal_plain(conn, dek, &LINKS).await?;
+        seal_plain(conn, dek, &OUT_HOOKS).await?;
     }
     Ok(())
 }

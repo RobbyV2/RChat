@@ -1191,10 +1191,33 @@ impl P2pOwned {
     }
 }
 
-/// The incoming webhook `id` that `owner` keeps here for a P2P room. Anyone else's, and one that
+/// What an account keeps here for a P2P room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum P2pKept {
+    /// An incoming webhook.
+    Hook,
+    /// An outgoing webhook.
+    OutHook,
+}
+
+impl P2pKept {
+    const fn lookup(self) -> &'static str {
+        match self {
+            P2pKept::Hook => "SELECT id FROM p2p_hooks WHERE id = $1 AND username = $2",
+            P2pKept::OutHook => "SELECT id FROM p2p_out_hooks WHERE id = $1 AND username = $2",
+        }
+    }
+}
+
+/// The row `id` of `kept` that `owner` keeps here for a P2P room. Anyone else's, and one that
 /// does not exist, get the same 404.
-pub async fn p2p_owned(db: &Db, owner: &User, id: i64) -> Result<P2pOwned, ApiError> {
-    sqlx::query("SELECT id FROM p2p_hooks WHERE id = $1 AND username = $2")
+pub async fn p2p_owned(
+    db: &Db,
+    owner: &User,
+    kept: P2pKept,
+    id: i64,
+) -> Result<P2pOwned, ApiError> {
+    sqlx::query(kept.lookup())
         .bind(id)
         .bind(&owner.username)
         .fetch_optional(db)

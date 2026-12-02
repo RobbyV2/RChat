@@ -33,6 +33,7 @@ import { parseRoomPause, pauseUntil } from '../../invite_rules'
 import { parseFileKeep } from '../file_expiry'
 import { roomHooks } from '../hooks'
 import { parseVisitors, type VisitorsChange } from '../visitors'
+import { roomOutHooks } from '../out_hooks'
 import type { ReportStatus } from '../../reports'
 import {
   parseCode,
@@ -130,6 +131,7 @@ export function createServersPart(
       pause: parseRoomPause(sum?.joins ?? null),
       fileKeep: parseFileKeep(sum?.files ?? null),
       hooks: roomHooks(sum?.hooks),
+      outHooks: roomOutHooks(sum?.hooksOut),
       hooksManaged: false,
       visitors: parseVisitors(sum?.visitors ?? null),
       awaitingAcl: !r.legacy && sum?.rules == null,
@@ -950,6 +952,17 @@ export function createServersPart(
       change:
         { name: string; ch: string; av?: string | null } | { takeOver: true } | { remove: true }
     ) => tryServers(s => s.changeHook(room, id, change)),
+    // A new outgoing webhook of the room that this identity keeps; null when it could not be made.
+    createOutHook: (room: string, hook: { name: string; events: string[] }) =>
+      withServers(s => s.createOutHook(room, hook)),
+    changeOutHook: (
+      room: string,
+      id: string,
+      change: { name: string; events: string[] } | { takeOver: true } | { remove: true }
+    ) => tryServers(s => s.changeOutHook(room, id, change)),
+    // The room's outgoing webhooks as its records name them now; null when the rooms run in
+    // another tab.
+    outHooksOf: (room: string) => state.servers?.outHooksOf(room) ?? null,
     // Signs a waiting post of a webhook this identity keeps; null when the rooms run in another
     // tab. A refusal of the room is thrown.
     signHookPost: (

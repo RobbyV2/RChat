@@ -3532,6 +3532,7 @@ async fn stale_rows_are_swept() {
             p2p_backups: 0,
             p2p_listings: 0,
             p2p_hook_posts: 0,
+            p2p_out_deliveries: 0,
             member_onboarding: 1,
             member_counts: 0,
             avatar_images: 0,
@@ -11245,6 +11246,57 @@ async fn onboarding_is_added_to_an_old_database_and_every_member_stays_in() {
                     count(&db, "SELECT COUNT(*) FROM member_onboarding WHERE answers = '{}' AND granted = '[]' AND channel_mode = 'all' AND todos = '[]' AND grandfathered = 0 AND approval_required = 0 AND sealed IS NULL").await,
                     1,
                     "the defaults of a member's onboarding"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn p2p_out_hook_tables_are_added_to_an_old_database() {
+    on_each_database("p2p_out_hooks_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE p2p_out_deliveries",
+            "DROP TABLE p2p_out_hooks",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', 'fixture', 'text', 'identicon', 1)",
+            "INSERT INTO p2p_hooks(username, ik, room, hook, token_hash, created_at) VALUES('alice', 'ik1', 'room', 'hook', 'k:x', 3)",
+            "UPDATE settings SET value = '104' WHERE key = 'schema_version'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            for table in ["p2p_out_hooks", "p2p_out_deliveries"] {
+                assert_eq!(
+                    count(&db, &format!("SELECT COUNT(*) FROM {table}")).await,
+                    round,
+                    "{round}: {table} is there, and keeps what was written"
+                );
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM p2p_hooks WHERE username = 'alice' AND ik = 'ik1' AND created_at = 3").await,
+                1,
+                "{round}"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO p2p_out_hooks(username, ik, room, hook, url, events, created_at) VALUES('alice', 'ik1', 'room', 'out', 'https://example.com/in', 'message.created', 3)")
+                    .execute(&db)
+                    .await
+                    .expect("hook");
+                sqlx::query("INSERT INTO p2p_out_deliveries(hook_id, event, event_key, payload, next_at, created_at) SELECT id, 'message.created', 'ev1', '{}', 4, 4 FROM p2p_out_hooks")
+                    .execute(&db)
+                    .await
+                    .expect("delivery");
+            } else {
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM p2p_out_deliveries d JOIN p2p_out_hooks h ON h.id = d.hook_id WHERE h.username = 'alice' AND h.enabled = 1 AND h.failures = 0 AND h.secret = '' AND h.secret_sealed IS NULL AND d.status = 'pending' AND d.attempts = 0 AND d.claimed_at = 0 AND d.payload_sealed IS NULL AND d.next_at = 4").await,
+                    1,
+                    "{round}"
                 );
             }
             close(&db).await;

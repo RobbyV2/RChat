@@ -31,6 +31,7 @@ export const peerServerView = (
   pause: null,
   fileKeep: 0,
   hooks: [],
+  outHooks: [],
   hooksManaged: false,
   visitors: { bridges: [], read: false, chat: false, voice: false },
   me: 'join',

@@ -16643,6 +16643,814 @@
         ]
       }
     },
+    "/api/v1/p2p/out_hooks": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "List the outgoing webhooks of your P2P rooms",
+        "description": "The outgoing webhooks this account keeps here for its P2P rooms, at most\n`P2P_OUT_HOOKS_PER_ACCOUNT`, and whether the instance sends them. They belong to the\naccount: no server, channel or message of this instance is read. Answers 404 while `p2p` is\noff. General rate-limit bucket.",
+        "operationId": "list_out_hooks",
+        "responses": {
+          "200": {
+            "description": "Your outgoing webhooks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pOutList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the `p2p` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Make an outgoing webhook for a P2P room",
+        "description": "The instance will POST the events a device of yours hands over for the webhook `hook` of the\nroom `room` to the URL, signed and retried like a server's outgoing webhook, with the room id\nas `server`. When this account already keeps that webhook, it gets the new URL and events\nand a new secret, and its waiting deliveries are dropped. Only while the instance allows\noutgoing webhooks. At most `P2P_OUT_HOOKS_PER_ACCOUNT` per account. Returns the signing\nsecret once. Answers 404 while `p2p` is off. Strict rate-limit bucket.",
+        "operationId": "create_out_hook",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewP2pOut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The webhook with its secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pOutSecret"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid identity key`, `Invalid room` or `Invalid webhook id`, invalid events or URL (`URL must use https`, `Address not allowed`, `Port not allowed`), or past the webhooks an account may keep (reason `limit`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`Outgoing webhooks are turned off on this instance`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the `p2p` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/out_hooks/{id}": {
+      "delete": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Delete a P2P room's outgoing webhook",
+        "description": "Your webhook `id` and its deliveries go. Someone else's webhook and one that does not exist\nget the same 404. General rate-limit bucket.",
+        "operationId": "delete_out_hook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Non-numeric id (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Change an outgoing webhook of a P2P room",
+        "description": "Changes the URL, the events or the switch of your webhook `id`. Turning it on clears its\nfailure count. Someone else's webhook and one that does not exist get the same 404. General\nrate-limit bucket.",
+        "operationId": "update_out_hook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/P2pOutPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pOutHook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid events or URL, or a non-numeric id (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours, or the `p2p` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/out_hooks/{id}/deliveries": {
+      "get": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Recent deliveries of a P2P room's outgoing webhook",
+        "description": "The newest 50 deliveries of your webhook `id` with their status codes, timings and errors\n(never response bodies), kept like a server's (`WEBHOOK_LOG_DAYS`, `WEBHOOK_LOG_KEPT`).\nSomeone else's webhook and one that does not exist get the same 404. General rate-limit\nbucket.",
+        "operationId": "list_out_deliveries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Delivery"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Non-numeric id (plain-text framework error)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours, or the `p2p` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/out_hooks/{id}/events": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Hand over events of a P2P room",
+        "description": "A device of yours hands over what happened in the room of your webhook `id`, at most 50\nevents a call. Each is queued once per event id when the webhook subscribes to its type, and\ndelivered like a server's event with the room id as `server`. The text is not filtered: this\ninstance can't moderate P2P rooms. Only while the instance allows outgoing webhooks; events\nfor a webhook that is off are dropped. Someone else's webhook and one that does not exist get\nthe same 404. General rate-limit bucket.",
+        "operationId": "push_out_events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/P2pOutEvents"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "How many were queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pOutQueued"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "More than 50 events (`At most 50 events at a time`), an unknown `type`, or an event without the fields its type needs; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`Outgoing webhooks are turned off on this instance`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours, or the `p2p` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/out_hooks/{id}/secret": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Reset the secret of a P2P room's outgoing webhook",
+        "description": "Makes a new signing secret for your webhook `id`, returned once; deliveries are signed with\nit from now on. Someone else's webhook and one that does not exist get the same 404. Strict\nrate-limit bucket.",
+        "operationId": "reset_out_secret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The webhook with its new secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/P2pOutSecret"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Non-numeric id (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours, or the `p2p` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/p2p/out_hooks/{id}/test": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "summary": "Send a test event to a P2P room's outgoing webhook",
+        "description": "Queues a `ping` event to your webhook `id` right away, to check the URL and the signature.\nOnly while the instance allows outgoing webhooks and the webhook is on. Someone else's\nwebhook and one that does not exist get the same 404. Strict rate-limit bucket.",
+        "operationId": "test_out_hook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Webhook id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Non-numeric id (plain-text framework error); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`Outgoing webhooks are turned off on this instance`, or `This webhook is off`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such webhook of yours, or the `p2p` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/p2p/pipe": {
       "get": {
         "tags": [
@@ -40891,6 +41699,42 @@
           }
         }
       },
+      "NewP2pOut": {
+        "type": "object",
+        "description": "Which room record a new outgoing webhook belongs to, and where it sends.",
+        "required": [
+          "ik",
+          "room",
+          "hook",
+          "url",
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "At least one of `message.created`, `message.updated`, `message.deleted`,\n`member.joined`, `member.left`, `reaction.added`, `reaction.removed`, `poll.ended`."
+          },
+          "hook": {
+            "type": "string",
+            "description": "The id the room's own records give the webhook (base64url)."
+          },
+          "ik": {
+            "type": "string",
+            "description": "Your P2P identity key (base64url Ed25519)."
+          },
+          "room": {
+            "type": "string",
+            "description": "The room id (base64url)."
+          },
+          "url": {
+            "type": "string",
+            "description": "`https` URL, checked like the URL of a server's outgoing webhook."
+          }
+        }
+      },
       "NewPassword": {
         "type": "object",
         "description": "Request body for creating an extra server password.",
@@ -42084,6 +42928,339 @@
           "room": {
             "type": "string",
             "description": "The room id."
+          }
+        }
+      },
+      "P2pOutEvent": {
+        "type": "object",
+        "description": "One event of a P2P room, handed over by a device of the webhook's account. Which fields it\nneeds follows from `type`: `message` for `message.created`, `message.updated` and\n`poll.ended`; `channel_id` and `ids` for `message.deleted`; `user` for `member.joined` and\n`member.left` (with `kicked` and `banned`); `message_id`, `emoji`, `user` and `count` for\nthe reaction events.",
+        "required": [
+          "id",
+          "type"
+        ],
+        "properties": {
+          "banned": {
+            "type": "boolean",
+            "description": "Whether the member was banned."
+          },
+          "channel_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel's id in the room."
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many reacted with `emoji` after the change."
+          },
+          "emoji": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reaction."
+          },
+          "id": {
+            "type": "string",
+            "description": "The event's id in the room. The same id is delivered once per webhook."
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The deleted messages, at most 200."
+          },
+          "kicked": {
+            "type": "boolean",
+            "description": "Whether the member was removed."
+          },
+          "message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/P2pOutMessage",
+                "description": "The message the event is about."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message reacted to."
+          },
+          "thread_root_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first message of the thread it happened in; `null` outside threads."
+          },
+          "type": {
+            "type": "string",
+            "description": "One of the event names a webhook subscribes to."
+          },
+          "user": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/P2pOutUser",
+                "description": "Who joined, left or reacted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "P2pOutEvents": {
+        "type": "object",
+        "description": "The events a device hands over.",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/P2pOutEvent"
+            },
+            "description": "At most 50 events."
+          }
+        }
+      },
+      "P2pOutHook": {
+        "type": "object",
+        "description": "An outgoing webhook of one of your P2P rooms. The signing secret is never listed.",
+        "required": [
+          "id",
+          "ik",
+          "room",
+          "hook",
+          "url",
+          "events",
+          "enabled",
+          "failures",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "disabled_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the instance turned it off, Unix seconds; `null` otherwise."
+          },
+          "disabled_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the instance turned it off: `failures`."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Off when you turned it off, or after 10 failed deliveries in a row."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The subscribed events."
+          },
+          "failures": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Failed deliveries in a row."
+          },
+          "hook": {
+            "type": "string",
+            "description": "The id the room's own records give it."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its id on this instance."
+          },
+          "ik": {
+            "type": "string",
+            "description": "Your P2P identity that keeps it."
+          },
+          "room": {
+            "type": "string",
+            "description": "The room id."
+          },
+          "url": {
+            "type": "string",
+            "description": "Where events are POSTed."
+          }
+        }
+      },
+      "P2pOutList": {
+        "type": "object",
+        "description": "The outgoing webhooks you keep for P2P rooms, and whether the instance sends them at all.",
+        "required": [
+          "available",
+          "webhooks"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "The instance switch; while off nothing is sent and new ones cannot be made."
+          },
+          "webhooks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/P2pOutHook"
+            },
+            "description": "The webhooks, oldest first."
+          }
+        }
+      },
+      "P2pOutMessage": {
+        "type": "object",
+        "description": "A message of a P2P room, as the device read it.",
+        "required": [
+          "id",
+          "channel_id",
+          "author",
+          "content",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/P2pOutUser",
+            "description": "Who wrote it."
+          },
+          "channel_id": {
+            "type": "string",
+            "description": "The channel's id in the room."
+          },
+          "content": {
+            "type": "string",
+            "description": "Its text. It is not filtered."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "edited_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds; `null` when it was never edited."
+          },
+          "id": {
+            "type": "string",
+            "description": "The message's id in the room."
+          },
+          "thread_root_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first message of its thread; `null` outside threads."
+          }
+        }
+      },
+      "P2pOutPatch": {
+        "type": "object",
+        "description": "Changes to an outgoing webhook of a P2P room; omitted fields stay. Turning it on clears the\nfailure count.",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turn it on or off."
+          },
+          "events": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The new event list, at least one."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new URL."
+          }
+        }
+      },
+      "P2pOutQueued": {
+        "type": "object",
+        "description": "How many of the events were queued.",
+        "required": [
+          "queued"
+        ],
+        "properties": {
+          "queued": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Events queued now. The rest were known already, not subscribed, or past the queue."
+          }
+        }
+      },
+      "P2pOutSecret": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/P2pOutHook"
+          },
+          {
+            "type": "object",
+            "required": [
+              "secret"
+            ],
+            "properties": {
+              "secret": {
+                "type": "string",
+                "description": "HMAC-SHA256 key: `X-Webhook-Signature` is `sha256=` plus the hex HMAC of\n`<X-Webhook-Timestamp>.<raw body>`."
+              }
+            }
+          }
+        ],
+        "description": "An outgoing webhook with its signing secret, returned once when it is made or the secret is\nreset."
+      },
+      "P2pOutUser": {
+        "type": "object",
+        "description": "Someone in a P2P room, as the device names them.",
+        "required": [
+          "username",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "The name they go by in the room."
+          },
+          "username": {
+            "type": "string",
+            "description": "Their P2P identity key."
           }
         }
       },

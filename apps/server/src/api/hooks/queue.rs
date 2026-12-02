@@ -17,14 +17,27 @@ pub(in crate::api) static OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
         "outgoing webhook",
         "webhook_deliveries",
         "outgoing_webhooks",
+        "server",
+        true,
+    )
+});
+
+/// Deliveries of P2P rooms' outgoing webhooks, which take turns by room.
+pub(in crate::api) static PEER_OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
+    Queue::new(
+        "P2P outgoing webhook",
+        "p2p_out_deliveries",
+        "p2p_out_hooks",
+        "room",
         true,
     )
 });
 
 pub(in crate::api) static FOLLOW: LazyLock<Queue> =
-    LazyLock::new(|| Queue::new("channel follow", "follow_jobs", "webhooks", false));
+    LazyLock::new(|| Queue::new("channel follow", "follow_jobs", "webhooks", "server", false));
 
-/// The hook owns the server key and serializes competing claims across job workers.
+/// The hook owns the key its jobs take turns by (`group`: its server or room) and serializes
+/// competing claims across job workers.
 /// Tables that keep completed deliveries select only their pending rows.
 pub(in crate::api) struct Queue {
     label: &'static str,
@@ -39,6 +52,7 @@ impl Queue {
         label: &'static str,
         jobs: &'static str,
         hooks: &'static str,
+        group: &'static str,
         keeps_history: bool,
     ) -> Self {
         let pending = |alias: &str| {
@@ -58,8 +72,8 @@ impl Queue {
         Self {
             label,
             candidates: format!(
-                "SELECT d.hook_id, MIN(d.id), h.server FROM {jobs} d JOIN {hooks} h ON h.id = d.hook_id
-                 WHERE {}d.next_at <= $1 AND {} GROUP BY d.hook_id, h.server",
+                "SELECT d.hook_id, MIN(d.id), h.{group} FROM {jobs} d JOIN {hooks} h ON h.id = d.hook_id
+                 WHERE {}d.next_at <= $1 AND {} GROUP BY d.hook_id, h.{group}",
                 pending("d."), idle("d.hook_id", "$2")
             ),
             claim: format!(
@@ -78,6 +92,17 @@ impl Queue {
 
     pub(in crate::api) async fn wait(&self) {
         let _ = timeout(Duration::from_secs(2), self.wake.notified()).await;
+    }
+
+    /// Returns when either queue is woken, or after the same pause as `wait`.
+    pub(in crate::api) async fn wait_with(&self, other: &Queue) {
+        let either = async {
+            tokio::select! {
+                () = self.wake.notified() => {}
+                () = other.wake.notified() => {}
+            }
+        };
+        let _ = timeout(Duration::from_secs(2), either).await;
     }
 
     async fn claim_on(
@@ -261,7 +286,7 @@ mod tests {
                     .await
                     .expect("queue data");
             }
-            let queue = Queue::new("follow", "queue_jobs", "queue_hooks", false);
+            let queue = Queue::new("follow", "queue_jobs", "queue_hooks", "server", false);
             let (first, second) =
                 tokio::join!(queue.claim(db, 1, 10, 0), queue.claim(db, 1, 11, 0));
             assert_ne!(first.expect("first claim"), second.expect("second claim"));

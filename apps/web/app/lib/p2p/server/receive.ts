@@ -1,3 +1,4 @@
+import { noteStored } from './out_hooks'
 import { filesExpired, parseFileKeep } from '../file_expiry'
 import { isRecord } from '../../bytes'
 import { checkedUnder, richMessage, RULES_VERSION, textOnlyRules } from '../acl/rules'
@@ -522,7 +523,9 @@ export async function learnFrom(cx: ServerCtx, rec: EventRecord) {
 
 // Counts, pings and alerts for stored messages that show, and files.
 export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
-  cx.aimed(added.flatMap(a => (a.status === 'new' ? [a.rec] : [])))
+  const fresh = added.flatMap(a => (a.status === 'new' ? [a.rec] : []))
+  cx.aimed(fresh)
+  noteStored(cx, room, fresh)
   if (cx.rt(room)?.mods.length) void cx.runMods(room)
   const r = cx.rooms.get(room)
   const s = cx.sumOf(room)

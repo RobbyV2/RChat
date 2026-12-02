@@ -98,6 +98,7 @@ const placeOf = (s: RChatState, t: Target): Place => {
     case 'p2p_category':
     case 'p2p_separator':
     case 'p2p_webhook':
+    case 'p2p_out_webhook':
     case 'widget_message':
     case 'p2p_message':
     case 'p2p_pin_line':
@@ -154,6 +155,7 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'p2p_category':
     case 'p2p_separator':
     case 'p2p_webhook':
+    case 'p2p_out_webhook':
     case 'widget_message':
     case 'p2p_message':
     case 'p2p_pin_line':
@@ -209,6 +211,7 @@ const listOf = (s: RChatState, t: Target) => {
     case 'p2p_category':
     case 'p2p_separator':
     case 'p2p_webhook':
+    case 'p2p_out_webhook':
     case 'widget_message':
     case 'p2p_message':
     case 'p2p_pin_line':
@@ -337,6 +340,7 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'p2p_category':
     case 'p2p_separator':
     case 'p2p_webhook':
+    case 'p2p_out_webhook':
     case 'widget_message':
     case 'p2p_message':
     case 'p2p_pin_line':

@@ -1,6 +1,7 @@
 import type { FollowStamp } from '../follow_records'
 import { keptFollows, validFollow, validFollower } from '../follow_records'
 import { keptHooks, validHook } from '../hooks'
+import { keptOutHooks, validOutHook } from '../out_hooks'
 import { validVoiceLimit } from '../../voice_capacity'
 import { readSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
@@ -160,6 +161,8 @@ export interface Facts extends FactsQ {
   fwr: RMap<string, AclContent>
   // The room's incoming webhooks by id (`hook`, a display register).
   hooks: RMap<string, AclContent>
+  // The room's outgoing webhooks by id (`hook_out`, a display register).
+  hooksOut: RMap<string, AclContent>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -1142,7 +1145,7 @@ export abstract class View {
   // text channel and a member as keeper, and whose Authority (an owner, or who manages webhooks
   // under the room's rules) holds in their own admission state and after the denies concurrent
   // with them. A signed removal closes the id.
-  private hookWrite(xs: readonly number[]) {
+  private hookWrite(xs: readonly number[], outgoing = false) {
     const ix = this.ix
     const valid: number[] = []
     const byTime = (a: number, b: number) =>
@@ -1152,9 +1155,14 @@ export abstract class View {
       const e = ix.ev[x],
         c = e.c,
         facts = ix.rec[x].local.facts
-      if (typeof c.ch !== 'string' || !validHook(c) || !facts.mem.has(e.a)) continue
-      const ch = facts.channels.get(c.ch)
-      if (!ch || ch.gone || (ch.kind !== undefined && ch.kind !== 'text')) continue
+      if (!facts.mem.has(e.a)) continue
+      if (outgoing) {
+        if (!validOutHook(c)) continue
+      } else {
+        if (typeof c.ch !== 'string' || !validHook(c)) continue
+        const ch = facts.channels.get(c.ch)
+        if (!ch || ch.gone || (ch.kind !== undefined && ch.kind !== 'text')) continue
+      }
       if (
         !managesHooks(facts, e.a, facts.rules) ||
         this.metaDenied(x, hookManagerBits(facts.rules))
@@ -1185,6 +1193,15 @@ export abstract class View {
       }
     }
     return keptHooks(writes)
+  }
+  // Outgoing hooks: the same register rule over the `hook_out` writes, which name no channel.
+  outHooksOf(): ReadonlyMap<string, AclContent> {
+    const writes = []
+    for (const xs of this.ix.hookOutEv.values()) {
+      const write = this.hookWrite(xs, true)
+      if (write && !write.c.gone) writes.push(write)
+    }
+    return keptOutHooks(writes)
   }
   // The source proof and the subscription's starting point have to name the very write
   // that the evaluator selected. Raw event fields never supply these stamps.
@@ -1524,6 +1541,7 @@ export function fullFacts(V: View): Facts {
     fol: V.follows(false),
     fwr: V.follows(true),
     hooks: V.hooksOf(),
+    hooksOut: V.outHooksOf(),
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     files: V.filesOf(),
@@ -1615,6 +1633,7 @@ const EMPTY_FACTS: Facts = {
   fol: new Map(),
   fwr: new Map(),
   hooks: new Map(),
+  hooksOut: new Map(),
   joinMode: undefined,
   joins: undefined,
   files: undefined,

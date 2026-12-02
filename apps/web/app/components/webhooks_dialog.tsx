@@ -2,7 +2,6 @@
 import { tooltipText } from '../lib/controls'
 
 import { Covered } from './covered'
-import { ask, sendTo } from '../lib/asks'
 import { asAccount, pictured } from '../lib/people'
 import { instanceName, personCalled, personName, labelWith } from '../lib/names'
 import { Name, useNameLabels } from './name'
@@ -14,6 +13,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Ellipsis,
   KeyRound,
   Pencil,
   Plus,
@@ -28,8 +28,6 @@ import { fullTimeOf, relativeTime } from '../lib/timestamps'
 import type { UserRef } from '../lib/types'
 import {
   OUTGOING_EVENTS,
-  OUTGOING_MAX,
-  OWNER_NOTE,
   deliveryText,
   eventLabel,
   nameProblem,
@@ -37,11 +35,8 @@ import {
   outgoingUrl,
   TAKEOVER_URL,
   takeoverUrlProblem,
-  takesOver,
   urlProblem,
   type Delivery,
-  type OutgoingList,
-  type OutgoingWebhook,
 } from '../lib/webhooks'
 import { AvatarPicker } from './avatar_picker'
 import { UserAvatar } from './user_avatar'
@@ -61,6 +56,14 @@ import {
   type HookRow,
   type PlaceWebhooks,
 } from '../lib/place/webhooks'
+import {
+  outgoingWebhooks,
+  type OutForm,
+  type OutList,
+  type OutRow,
+  type OutSecret,
+  type PlaceOutgoing,
+} from '../lib/place/outgoing_webhooks'
 import { longPress } from './context_menu'
 
 // Who made a webhook, on its own line under its details.
@@ -525,12 +528,6 @@ function IncomingList({ hooks }: { hooks: PlaceWebhooks }) {
   )
 }
 
-interface OutForm {
-  name: string
-  url: string
-  events: string[]
-}
-
 function OutEditor({
   initial,
   urlHidden = false,
@@ -630,16 +627,18 @@ function OutEditor({
 // Taking over someone else's webhook: its owner's URL path is never shown, so the new owner
 // types the whole destination URL.
 function TakeoverForm({
-  hook,
+  row,
   host,
   kind,
+  note,
   busy,
   submit,
   onCancel,
 }: {
-  hook: OutgoingWebhook
+  row: OutRow
   host: string
   kind: 'on' | 'secret'
+  note: string
   busy: boolean
   submit: (url: string) => Promise<string | null>
   onCancel: () => void
@@ -652,12 +651,12 @@ function TakeoverForm({
     setError(await submit(url.trim()))
   }
   return (
-    <Surface role="group" aria-label={`Take over ${hook.name}`} pad="md" gap="md" tone="base">
+    <Surface role="group" aria-label={`Take over ${row.name}`} pad="md" gap="md" tone="base">
       <p className="text-sm text-on-surface">
         {kind === 'on'
-          ? `Turn on ${hook.name}? `
-          : `Make a new secret for ${hook.name}? Requests are signed with it from now on. `}
-        {OWNER_NOTE} It will then send only what you can see.
+          ? `Turn on ${row.name}? `
+          : `Make a new secret for ${row.name}? Requests are signed with it from now on. `}
+        {note}
       </p>
       <Stack as="label" gap="2xs">
         <span className="text-sm text-on-surface-variant">Destination URL</span>
@@ -667,11 +666,13 @@ function TakeoverForm({
           inputMode="url"
           autoFocus
           onChange={e => setUrl(e.target.value)}
-          placeholder={`https://${host}/…`}
+          placeholder={host ? `https://${host}/…` : 'https://example.com/hooks/chat'}
           className={`${fieldCls} text-on-surface`}
         />
         <span className="text-xs text-on-surface-variant">
-          It sends to {host}. Only the owner sees the whole URL, so enter it in full.
+          {host
+            ? `It sends to ${host}. Only the owner sees the whole URL, so enter it in full.`
+            : 'Only its owner sees where it sends, so enter the URL in full.'}
         </span>
       </Stack>
       <FieldError message={error} />
@@ -701,15 +702,15 @@ function DeliveryNote({ children }: { children: ReactNode }) {
   )
 }
 
-function DeliveryLog({ server, hook }: { server: string; hook: number }) {
-  const account = useAccount()
+function DeliveryLog({ hooks, hook }: { hooks: PlaceOutgoing; hook: string }) {
   const [list, setList] = useState<Delivery[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
-    sendTo(account, ask.listDeliveries(server, hook))
+    hooks
+      .deliveries(hook)
       .then(setList)
       .catch((e: unknown) => setError(errorText(e)))
-  }, [server, hook])
+  }, [hooks, hook])
   useEffect(() => {
     load()
     const id = time().every(5000, load)
@@ -746,6 +747,17 @@ function DeliveryLog({ server, hook }: { server: string; hook: number }) {
 }
 
 function Outgoing({ server }: { server: string }) {
+  return <OutgoingSection place={HostedServer.open(useAccount(), server)} />
+}
+
+// The outgoing webhooks of a server or a room.
+export function OutgoingSection({ place }: { place: HostedServer | P2pRoom }) {
+  const hooks = featureAt(outgoingWebhooks, place)
+  if (isUnsupported(hooks)) return null
+  return <OutgoingList hooks={hooks} />
+}
+
+function OutgoingList({ hooks }: { hooks: PlaceOutgoing }) {
   const say = useNameLabels()
   const account = useAccount()
   const {
@@ -754,22 +766,23 @@ function Outgoing({ server }: { server: string }) {
   const { label } = useInstanceLabel()
   const askConfirm = useStore(s => s.askConfirm)
   const showToast = useStore(s => s.showToast)
-  const me = useStore(s => s.me?.username)
-  const [data, setData] = useState<OutgoingList | null>(null)
+  const facts = useLive(hooks.facts)
+  const [data, setData] = useState<OutList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [editing, setEditing] = useState<number | null>(null)
-  const [log, setLog] = useState<number | null>(null)
-  const [secret, setSecret] = useState<{ name: string; value: string } | null>(null)
-  const [taking, setTaking] = useState<{ id: number; kind: 'on' | 'secret' } | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [log, setLog] = useState<string | null>(null)
+  const [secret, setSecret] = useState<OutSecret | null>(null)
+  const [taking, setTaking] = useState<{ key: string; kind: 'on' | 'secret' } | null>(null)
 
   const load = useCallback(() => {
-    sendTo(account, ask.listOutgoing(server))
+    hooks
+      .list()
       .then(setData)
       .catch((e: unknown) => setError(errorText(e)))
-  }, [server])
-  useEffect(load, [load])
+  }, [hooks])
+  useEffect(load, [load, facts.rev])
 
   const run = async (job: () => Promise<unknown>): Promise<string | null> => {
     setBusy(true)
@@ -786,97 +799,79 @@ function Outgoing({ server }: { server: string }) {
 
   const create = (f: OutForm) =>
     run(async () => {
-      const made = await sendTo(
-        account,
-        ask.createOutgoing(server, {
-          name: f.name.trim(),
-          url: f.url.trim(),
-          events: f.events,
-        })
-      )
+      const made = await hooks.create(f)
       setCreating(false)
-      setSecret({ name: made.name, value: made.secret })
+      setSecret(made)
     })
 
-  const save = (hook: OutgoingWebhook, f: OutForm) =>
+  const save = (row: OutRow, f: OutForm) =>
     run(async () => {
-      await sendTo(
-        account,
-        ask.updateOutgoing(server, hook.id, {
-          name: f.name.trim(),
-          url: outgoingUrl(hook, f.url),
-          events: f.events,
-        })
-      )
+      await hooks.update(row, f)
       setEditing(null)
     })
 
-  const update = (hook: OutgoingWebhook) => (f: OutForm) => {
-    if (!outgoingReach(hook, f) || !takesOver(hook.creator, me)) return save(hook, f)
-    if (outgoingUrl(hook, f.url) === undefined) return Promise.resolve(TAKEOVER_URL)
+  const before = (row: OutRow) => ({ url: row.url, events: row.events, url_hidden: row.urlHidden })
+
+  const update = (row: OutRow) => (f: OutForm) => {
+    if (!row.mine || !outgoingReach(before(row), f) || !row.takesOver) return save(row, f)
+    if (outgoingUrl(before(row), f.url) === undefined) return Promise.resolve(TAKEOVER_URL)
     return new Promise<string | null>(resolve =>
       askConfirm({
         title: 'Change outgoing webhook',
-        body: `Change where ${hook.name} sends events? ${OWNER_NOTE} It will then send only what you can see.`,
+        body: `Change where ${row.name} sends events? ${facts.takeNote}`,
         confirm: 'Save',
-        action: () => void save(hook, f).then(resolve),
+        action: () => void save(row, f).then(resolve),
       })
     )
   }
 
-  const flip = (hook: OutgoingWebhook) =>
-    void run(() =>
-      sendTo(account, ask.updateOutgoing(server, hook.id, { enabled: !hook.enabled }))
-    ).then(setError)
+  const flip = (row: OutRow) => void run(() => hooks.enable(row, !row.enabled)).then(setError)
 
-  const toggle = (hook: OutgoingWebhook) =>
-    hook.enabled || !takesOver(hook.creator, me)
-      ? flip(hook)
-      : setTaking({ id: hook.id, kind: 'on' })
+  const toggle = (row: OutRow) =>
+    row.enabled || !row.takesOver ? flip(row) : setTaking({ key: row.key, kind: 'on' })
 
-  const takeOver = (hook: OutgoingWebhook, kind: 'on' | 'secret', url: string) =>
+  const takeOver = (row: OutRow, kind: 'on' | 'secret', url: string) =>
     run(async () => {
-      if (kind === 'on')
-        await sendTo(account, ask.updateOutgoing(server, hook.id, { enabled: true, url }))
-      else {
-        const made = await sendTo(account, ask.resetOutgoingSecret(server, hook.id, url))
-        setSecret({ name: made.name, value: made.secret })
-      }
+      if (kind === 'on') {
+        await hooks.enable(row, true, url)
+      } else setSecret(await hooks.newSecret(row, url))
       setTaking(null)
     })
 
-  const test = (hook: OutgoingWebhook) => {
+  const test = (row: OutRow) => {
     const queued = inSession(showToast)
     void run(async () => {
-      await sendTo(account, ask.testOutgoing(server, hook.id))
-      setLog(hook.id)
+      await hooks.test(row)
+      setLog(row.key)
       queued('Test event queued')
     }).then(setError)
   }
 
-  const newSecret = (hook: OutgoingWebhook) =>
-    takesOver(hook.creator, me)
-      ? setTaking({ id: hook.id, kind: 'secret' })
+  const newSecret = (row: OutRow) =>
+    row.takesOver
+      ? setTaking({ key: row.key, kind: 'secret' })
       : askConfirm({
           title: 'New signing secret',
-          body: `Make a new secret for ${hook.name}? Requests are signed with it from now on.`,
+          body: `Make a new secret for ${row.name}? Requests are signed with it from now on.`,
           confirm: 'Make new secret',
           action: () =>
-            void sendTo(account, ask.resetOutgoingSecret(server, hook.id))
+            void hooks
+              .newSecret(row)
               .then(made => {
-                setSecret({ name: made.name, value: made.secret })
+                setSecret(made)
                 load()
               })
               .catch((e: unknown) => setError(errorText(e))),
         })
 
-  const remove = (hook: OutgoingWebhook) =>
+  const remove = (row: OutRow) =>
     askConfirm({
       title: 'Delete outgoing webhook',
-      body: `Delete ${hook.name}? Pending deliveries are dropped.`,
+      body: `Delete ${row.name}? Pending deliveries are dropped.`,
       confirm: 'Delete',
       action: () =>
-        void sendTo(account, ask.deleteOutgoing(server, hook.id))
+        void hooks
+          .remove(row)
           .then(load)
           .catch((e: unknown) => setError(errorText(e))),
     })
@@ -896,12 +891,16 @@ function Outgoing({ server }: { server: string }) {
       return url
     }
   }
+  const full = data.rows.length >= facts.max
   return (
     <Stack gap="2xl">
       <Stack gap="md">
-        <p className="text-sm text-on-surface-variant">
-          Outgoing webhooks send events from this server to a URL you choose, as signed JSON.
-        </p>
+        <p className="text-sm text-on-surface-variant">{facts.lead}</p>
+        {facts.notes.map(note => (
+          <p key={note} className="text-xs text-on-surface-variant">
+            {note}
+          </p>
+        ))}
         {!data.available && (
           <Surface pad="md" tone="base" radius="lg">
             <p className="text-sm text-on-surface-variant">
@@ -920,6 +919,7 @@ function Outgoing({ server }: { server: string }) {
         )}
         <FieldError message={error} />
         {data.available &&
+          facts.editable &&
           (creating ? (
             <OutEditor
               initial={{ name: '', url: '', events: ['message.created'] }}
@@ -934,8 +934,7 @@ function Outgoing({ server }: { server: string }) {
               size="md"
               icon={Plus}
               onClick={() => setCreating(true)}
-              disabled={data.webhooks.length >= OUTGOING_MAX}
-              title={data.webhooks.length >= OUTGOING_MAX ? 'At most 10 per server' : undefined}
+              disabled={full}
               place="self-start"
             >
               New outgoing webhook
@@ -944,115 +943,167 @@ function Outgoing({ server }: { server: string }) {
       </Stack>
       <section>
         <p className={sectionCls}>Outgoing webhooks</p>
-        {data.webhooks.length === 0 ? (
+        {data.rows.length === 0 ? (
           <Surface pad="sm" inset="bar" tone="plain">
             <p className="text-sm text-on-surface-variant">None yet.</p>
           </Surface>
         ) : (
           <Stack as="ul" gap="2xs">
-            {data.webhooks.map(h => (
-              <li key={h.id} className="rounded-xl hover:bg-surface-container">
-                <Surface pad="sm" gap="sm" tone="plain">
-                  <Row gap="sm">
-                    <span
-                      title={h.enabled ? 'On' : 'Off'}
-                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${h.enabled ? 'bg-status-green' : 'bg-outline'}`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-on-surface">
-                        <Masked text={h.name} by={h.creator?.username} />
-                      </p>
-                      <p
-                        className="truncate text-xs text-on-surface-variant"
-                        title={h.url_hidden ? `${h.url} (path hidden)` : h.url}
+            {data.rows.map(h => {
+              const called = say(personCalled(h.name, h.creator?.username))
+              const on = h.mine && h.enabled
+              return (
+                <li
+                  key={h.key}
+                  data-out-webhook={h.key}
+                  className="rounded-xl hover:bg-surface-container"
+                  onContextMenu={
+                    hooks.menu && facts.editable
+                      ? e => {
+                          e.preventDefault()
+                          hooks.menu?.(h, e.clientX, e.clientY)
+                        }
+                      : undefined
+                  }
+                >
+                  <Surface pad="sm" gap="sm" tone="plain">
+                    <Row gap="sm" wrap>
+                      <span
+                        title={on ? 'On' : 'Off'}
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${on ? 'bg-status-green' : 'bg-outline'}`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-on-surface">
+                          <Masked text={h.name} by={h.creator?.username} />
+                        </p>
+                        <p
+                          className="truncate text-xs text-on-surface-variant"
+                          title={
+                            h.url ? (h.urlHidden ? `${h.url} (path hidden)` : h.url) : undefined
+                          }
+                        >
+                          {[h.url ? hostOf(h.url) : null, h.events.map(eventLabel).join(', ')]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        {h.creator ? (
+                          <CreatorNote creator={h.creator} />
+                        ) : (
+                          h.by && (
+                            <p className="truncate text-xs text-on-surface-variant">
+                              Kept by <Name of={h.by} />
+                            </p>
+                          )
+                        )}
+                      </div>
+                      {facts.editable && (
+                        <>
+                          <IconButton
+                            icon={Power}
+                            label={
+                              on
+                                ? labelWith`Turn off ${called}`
+                                : h.mine
+                                  ? labelWith`Turn on ${called}`
+                                  : labelWith`Take over ${called}`
+                            }
+                            tooltip={on ? 'Turn off' : h.mine ? 'Turn on' : 'Take over'}
+                            pressed={on}
+                            disabled={busy || (!on && !data.available)}
+                            onClick={() => toggle(h)}
+                          />
+                          {h.mine && (
+                            <IconButton
+                              icon={Send}
+                              label={labelWith`Send a test event to ${called}`}
+                              tooltip="Send test event"
+                              disabled={busy || !h.enabled || !data.available}
+                              onClick={() => test(h)}
+                            />
+                          )}
+                          <IconButton
+                            icon={Pencil}
+                            label={labelWith`Edit ${called}`}
+                            tooltip="Edit"
+                            onClick={() => setEditing(editing === h.key ? null : h.key)}
+                          />
+                          {h.mine && (
+                            <IconButton
+                              icon={KeyRound}
+                              label={labelWith`New secret for ${called}`}
+                              tooltip="New secret"
+                              onClick={() => newSecret(h)}
+                            />
+                          )}
+                          <IconButton
+                            icon={Trash2}
+                            label={labelWith`Delete ${called}`}
+                            tooltip="Delete"
+                            tone="danger"
+                            onClick={() => remove(h)}
+                          />
+                          {hooks.menu && (
+                            <IconButton
+                              icon={Ellipsis}
+                              label={labelWith`More for ${called}`}
+                              tooltip="More"
+                              onClick={e => {
+                                const r = e.currentTarget.getBoundingClientRect()
+                                hooks.menu?.(h, r.left, r.bottom)
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
+                    </Row>
+                    {h.disabledAt !== null && !h.enabled && h.mine && (
+                      <Surface pad="sm" tone="error" radius="md">
+                        <p className="text-xs text-on-error-container">
+                          {h.disabledReason === 'owner'
+                            ? `Turned off ${ago(h.disabledAt)}: its owner is no longer in this server. Turning it back on makes you the owner.`
+                            : `Turned off ${ago(h.disabledAt)} after 10 failed deliveries in a row. Check the URL, then turn it back on.`}
+                        </p>
+                      </Surface>
+                    )}
+                    {taking?.key === h.key && (
+                      <TakeoverForm
+                        row={h}
+                        host={h.url ? hostOf(h.url) : ''}
+                        kind={taking.kind}
+                        note={facts.takeNote}
+                        busy={busy}
+                        submit={url => takeOver(h, taking.kind, url)}
+                        onCancel={() => setTaking(null)}
+                      />
+                    )}
+                    {editing === h.key && (
+                      <OutEditor
+                        initial={{ name: h.name, url: h.urlHidden ? '' : h.url, events: h.events }}
+                        urlHidden={h.urlHidden}
+                        busy={busy}
+                        submit={update(h)}
+                        submitLabel="Save"
+                        onCancel={() => setEditing(null)}
+                      />
+                    )}
+                    {h.mine && (
+                      <Button
+                        icon={log === h.key ? ChevronUp : ChevronDown}
+                        onClick={() => setLog(log === h.key ? null : h.key)}
+                        aria-expanded={log === h.key}
+                        place="self-start"
                       >
-                        {hostOf(h.url)} · {h.events.map(eventLabel).join(', ')}
-                      </p>
-                      {h.creator && <CreatorNote creator={h.creator} />}
-                    </div>
-                    <IconButton
-                      icon={Power}
-                      label={
-                        h.enabled
-                          ? labelWith`Turn off ${say(personCalled(h.name, h.creator?.username))}`
-                          : labelWith`Turn on ${say(personCalled(h.name, h.creator?.username))}`
-                      }
-                      tooltip={h.enabled ? 'Turn off' : 'Turn on'}
-                      pressed={h.enabled}
-                      disabled={busy || (!h.enabled && !data.available)}
-                      onClick={() => toggle(h)}
-                    />
-                    <IconButton
-                      icon={Send}
-                      label={labelWith`Send a test event to ${say(personCalled(h.name, h.creator?.username))}`}
-                      tooltip="Send test event"
-                      disabled={busy || !h.enabled || !data.available}
-                      onClick={() => test(h)}
-                    />
-                    <IconButton
-                      icon={Pencil}
-                      label={labelWith`Edit ${say(personCalled(h.name, h.creator?.username))}`}
-                      tooltip="Edit"
-                      onClick={() => setEditing(editing === h.id ? null : h.id)}
-                    />
-                    <IconButton
-                      icon={KeyRound}
-                      label={labelWith`New secret for ${say(personCalled(h.name, h.creator?.username))}`}
-                      tooltip="New secret"
-                      onClick={() => newSecret(h)}
-                    />
-                    <IconButton
-                      icon={Trash2}
-                      label={labelWith`Delete ${say(personCalled(h.name, h.creator?.username))}`}
-                      tooltip="Delete"
-                      tone="danger"
-                      onClick={() => remove(h)}
-                    />
-                  </Row>
-                  {h.disabled_at !== null && !h.enabled && (
-                    <Surface pad="sm" tone="error" radius="md">
-                      <p className="text-xs text-on-error-container">
-                        {h.disabled_reason === 'owner'
-                          ? `Turned off ${ago(h.disabled_at)}: its owner is no longer in this server. Turning it back on makes you the owner.`
-                          : `Turned off ${ago(h.disabled_at)} after 10 failed deliveries in a row. Check the URL, then turn it back on.`}
-                      </p>
-                    </Surface>
-                  )}
-                  {taking?.id === h.id && (
-                    <TakeoverForm
-                      hook={h}
-                      host={hostOf(h.url)}
-                      kind={taking.kind}
-                      busy={busy}
-                      submit={url => takeOver(h, taking.kind, url)}
-                      onCancel={() => setTaking(null)}
-                    />
-                  )}
-                  {editing === h.id && (
-                    <OutEditor
-                      initial={{ name: h.name, url: h.url_hidden ? '' : h.url, events: h.events }}
-                      urlHidden={h.url_hidden}
-                      busy={busy}
-                      submit={update(h)}
-                      submitLabel="Save"
-                      onCancel={() => setEditing(null)}
-                    />
-                  )}
-                  <Button
-                    icon={log === h.id ? ChevronUp : ChevronDown}
-                    onClick={() => setLog(log === h.id ? null : h.id)}
-                    aria-expanded={log === h.id}
-                    place="self-start"
-                  >
-                    Recent deliveries
-                  </Button>
-                  {log === h.id && <DeliveryLog server={server} hook={h.id} />}
-                </Surface>
-              </li>
-            ))}
+                        Recent deliveries
+                      </Button>
+                    )}
+                    {h.mine && log === h.key && <DeliveryLog hooks={hooks} hook={h.key} />}
+                  </Surface>
+                </li>
+              )
+            })}
           </Stack>
         )}
-        {data.webhooks.length > 0 && (
+        {data.rows.length > 0 && (
           <Surface pad="sm" inset="bar" tone="plain">
             <p className="text-xs text-on-surface-variant">
               Failed deliveries are retried 5 times over about 40 minutes. The log keeps status

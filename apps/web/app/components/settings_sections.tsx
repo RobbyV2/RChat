@@ -15,7 +15,7 @@ import { ModerationLogSection } from './moderation_log'
 import { DepartureSection } from './departure_section'
 import { FeaturesSection } from './features_section'
 import { HistoryChoice } from './history_choice'
-import { WebhooksSection } from './webhooks_dialog'
+import { OutgoingSection, WebhooksSection } from './webhooks_dialog'
 import { InviteList } from './invite_dialog'
 import { JoinModeField } from './join_mode_field'
 import { Stack } from './layout'
@@ -106,7 +106,12 @@ const SHARED: Record<string, (place: SettingsPlace) => ReactNode> = {
   features: place => <FeaturesSection place={place} />,
   uploads: place => <FileExpirySection place={place} />,
   files: place => <FileExpirySection place={place} />,
-  webhooks: place => <WebhooksSection place={place} />,
+  webhooks: place => (
+    <Stack gap="2xl">
+      <WebhooksSection place={place} />
+      <OutgoingSection place={place} />
+    </Stack>
+  ),
   delete: place => <DepartureSection place={place} />,
   leave: place => <DepartureSection place={place} />,
 }

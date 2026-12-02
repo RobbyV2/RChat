@@ -437,7 +437,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 103: server onboarding (`server_onboarding`, `member_onboarding`, `member_channels`,
 /// `members.gate`, `servers.raid_until`).
 /// 104: P2P rooms published through the widget bridge (`room_publications`).
-pub const SCHEMA_VERSION: i64 = 104;
+/// 105: outgoing webhooks of P2P rooms and their deliveries (`p2p_out_hooks`,
+/// `p2p_out_deliveries`).
+pub const SCHEMA_VERSION: i64 = 105;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

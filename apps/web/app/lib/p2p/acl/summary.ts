@@ -185,6 +185,7 @@ export interface Summary {
   fol: Record<string, AclContent>
   fwr: Record<string, AclContent>
   hooks: Record<string, AclContent>
+  hooksOut: Record<string, AclContent>
   features: AclContent | null
   joinMode: AclContent | null
   joins: AclContent | null
@@ -219,6 +220,7 @@ type Keyed =
   | 'fol'
   | 'fwr'
   | 'hooks'
+  | 'hooksOut'
   | 'separators'
   | 'codes'
 const KEYED: readonly Keyed[] = [
@@ -235,6 +237,7 @@ const KEYED: readonly Keyed[] = [
   'fol',
   'fwr',
   'hooks',
+  'hooksOut',
   'separators',
   'codes',
 ]
@@ -271,6 +274,7 @@ export const emptySummary = (): Summary => ({
   fol: dict(),
   fwr: dict(),
   hooks: dict(),
+  hooksOut: dict(),
   joinMode: null,
   joins: null,
   files: null,
@@ -603,6 +607,7 @@ export function buildSummary(
       fol: Object.fromEntries(F.fol),
       fwr: Object.fromEntries(F.fwr),
       hooks: Object.fromEntries(F.hooks),
+      hooksOut: Object.fromEntries(F.hooksOut),
       joinMode: F.joinMode ?? null,
       joins: F.joins ?? null,
       files: F.files ?? null,

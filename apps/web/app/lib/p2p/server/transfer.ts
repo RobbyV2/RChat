@@ -183,6 +183,13 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     has: (cur, id) => !!cur.hooks?.[id],
   },
   {
+    type: 'hook_out',
+    step: id => `hook-out-${id}`,
+    keys: s => Object.keys(s.hooksOut ?? {}),
+    content: (s, id) => s.hooksOut![id],
+    has: (cur, id) => !!cur.hooksOut?.[id],
+  },
+  {
     type: 'annc',
     step: ch => `annc:${ch}`,
     keys: s => Object.keys(s.annc ?? {}).filter(ch => !!s.channels[ch]),

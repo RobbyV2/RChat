@@ -199,6 +199,8 @@ async fn the_account_goes_with_its_messages_and_p2p_rows_once_the_wait_is_over()
             "INSERT INTO p2p_identities(username, ik, record, updated_at) VALUES('alice', 'ik', '{}', 0), ('bob', 'ik', '{}', 0)",
             "INSERT INTO p2p_hooks(username, ik, room, hook, token_hash, created_at) VALUES('alice', 'ik', 'room', 'hook', 'k:a', 0), ('bob', 'ik', 'room', 'hook', 'k:b', 0)",
             "INSERT INTO p2p_hook_posts(hook_id, body, created_at, expires_at) SELECT id, '{}', 0, 9999999999 FROM p2p_hooks",
+            "INSERT INTO p2p_out_hooks(username, ik, room, hook, url, events, created_at) VALUES('alice', 'ik', 'room', 'out', 'https://example.com/a', 'message.created', 0), ('bob', 'ik', 'room', 'out', 'https://example.com/b', 'message.created', 0)",
+            "INSERT INTO p2p_out_deliveries(hook_id, event, event_key, payload, next_at, created_at) SELECT id, 'message.created', 'ev', '{}', 0, 0 FROM p2p_out_hooks",
         ] {
             exec(db, sql).await;
         }
@@ -232,11 +234,17 @@ async fn the_account_goes_with_its_messages_and_p2p_rows_once_the_wait_is_over()
             1,
             "only the posts of the other account's webhook stay"
         );
+        assert_eq!(
+            count(db, "SELECT COUNT(*) FROM p2p_out_deliveries").await,
+            1,
+            "only the deliveries of the other account's webhook stay"
+        );
         for table in [
             "p2p_backups",
             "p2p_backup_seq",
             "p2p_identities",
             "p2p_hooks",
+            "p2p_out_hooks",
             "members",
         ] {
             assert_eq!(
@@ -281,6 +289,8 @@ async fn hiding_an_account_removes_its_p2p_rows_and_takes_over_its_own_deletion(
             "INSERT INTO p2p_identities(username, ik, record, updated_at) VALUES('alice', 'ik', '{}', 0), ('bob', 'ik', '{}', 0)",
             "INSERT INTO p2p_hooks(username, ik, room, hook, token_hash, created_at) VALUES('alice', 'ik', 'room', 'hook', 'k:a', 0), ('bob', 'ik', 'room', 'hook', 'k:b', 0)",
             "INSERT INTO p2p_hook_posts(hook_id, body, created_at, expires_at) SELECT id, '{}', 0, 9999999999 FROM p2p_hooks",
+            "INSERT INTO p2p_out_hooks(username, ik, room, hook, url, events, created_at) VALUES('alice', 'ik', 'room', 'out', 'https://example.com/a', 'message.created', 0), ('bob', 'ik', 'room', 'out', 'https://example.com/b', 'message.created', 0)",
+            "INSERT INTO p2p_out_deliveries(hook_id, event, event_key, payload, next_at, created_at) SELECT id, 'message.created', 'ev', '{}', 0, 0 FROM p2p_out_hooks",
         ] {
             exec(db, sql).await;
         }
@@ -303,6 +313,7 @@ async fn hiding_an_account_removes_its_p2p_rows_and_takes_over_its_own_deletion(
             "p2p_backup_seq",
             "p2p_identities",
             "p2p_hooks",
+            "p2p_out_hooks",
         ] {
             assert_eq!(
                 count(

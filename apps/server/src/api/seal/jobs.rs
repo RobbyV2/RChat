@@ -18,7 +18,9 @@ use crate::api::access::{Proof, not_found, resolve_dm, resolve_server};
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, check};
 use crate::api::{ApiError, ApiErrorBody, Authed};
 use crate::crypt::body::{OPTIONS, Opener, POLLS, Parts, SNAPSHOTS, Scope};
-use crate::crypt::copies::{self, BACKUPS, BIOS, DELIVERIES, HOOK_POSTS, SERVER_BIOS};
+use crate::crypt::copies::{
+    self, BACKUPS, BIOS, DELIVERIES, HOOK_POSTS, OUT_DELIVERIES, SERVER_BIOS,
+};
 use crate::db::{Db, User, is_sqlite, now, pool_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -879,6 +881,7 @@ pub(crate) async fn still_sealed(db: &Db, target: &Target) -> Result<i64, ApiErr
                 "SELECT COUNT(*) FROM webhook_deliveries WHERE payload_sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM p2p_backups WHERE data_sealed IS NOT NULL",
                 "SELECT COUNT(*) FROM p2p_hook_posts WHERE body_sealed IS NOT NULL",
+                "SELECT COUNT(*) FROM p2p_out_deliveries WHERE payload_sealed IS NOT NULL",
             ]
             .map(str::to_string),
         ),
@@ -1048,6 +1051,7 @@ async fn extras(state: &AppState, direction: Direction) -> Result<(), ApiError> 
             crate::api::reports::unseal_copies(db, COPIES_BATCH).await?;
             unseal_deliveries(db).await?;
             unseal_hook_posts(db).await?;
+            unseal_out_deliveries(db).await?;
             unseal_backups(db).await
         }
     }
@@ -1157,6 +1161,35 @@ async fn unseal_hook_posts(db: &Db) -> Result<(), ApiError> {
             };
             sqlx::query("UPDATE p2p_hook_posts SET body = $1, body_sealed = NULL WHERE id = $2 AND body_sealed = $3")
                 .bind(body)
+                .bind(id)
+                .bind(record)
+                .execute(db)
+                .await?;
+        }
+        match rows.last() {
+            Some((last, _)) if rows.len() as i64 == COPIES_BATCH => after = *last,
+            _ => return Ok(()),
+        }
+    }
+}
+
+/// Stores the encrypted deliveries waiting for P2P rooms' outgoing webhooks plain again; one
+/// that does not open stays.
+async fn unseal_out_deliveries(db: &Db) -> Result<(), ApiError> {
+    let mut after = 0;
+    loop {
+        let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as("SELECT id, payload_sealed FROM p2p_out_deliveries WHERE payload_sealed IS NOT NULL AND id > $1 ORDER BY id LIMIT $2")
+            .bind(after)
+            .bind(COPIES_BATCH)
+            .fetch_all(db)
+            .await?;
+        let opener = copies::Opener::of(db, rows.iter().map(|(_, r)| r.as_slice())).await?;
+        for (id, record) in &rows {
+            let Some(payload) = opener.text(OUT_DELIVERIES, &id.to_string(), record) else {
+                continue;
+            };
+            sqlx::query("UPDATE p2p_out_deliveries SET payload = $1, payload_sealed = NULL WHERE id = $2 AND payload_sealed = $3")
+                .bind(payload)
                 .bind(id)
                 .bind(record)
                 .execute(db)

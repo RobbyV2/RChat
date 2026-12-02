@@ -1,4 +1,5 @@
 import type { RoomHook } from '../hooks'
+import type { OutEvent, RoomOutHook } from '../out_hooks'
 import type { GroupKind } from '../../types'
 import type { PeerGroups } from '../group_mentions'
 import type { P2pPic } from '../pictures'
@@ -429,6 +430,8 @@ export interface ServerView {
   fileKeep: number
   // The room's incoming webhooks (the `hook` registers), at most 100, and whether we manage them.
   hooks: RoomHook[]
+  // The room's outgoing webhooks (the `hook_out` registers), at most 10.
+  outHooks: RoomOutHook[]
   hooksManaged: boolean
   // The bridges the room is published through and what visitors may do (the `visitors`
   // register).
@@ -533,6 +536,8 @@ export interface Redeemer {
 
 export interface ServerDeps {
   onOwnMessage?: (room: string, channel: string) => void
+  // What happened in a room whose outgoing webhooks we keep, for our own instance to send.
+  roomEvents?: (room: string, events: OutEvent[]) => void
   node: P2pNode
   store: P2pStore
   dms: Dms
@@ -651,6 +656,7 @@ export const RESIGN_ACL = [
   'fol',
   'fwr',
   'hook',
+  'hook_out',
   'join_mode',
   'joins',
   'files',

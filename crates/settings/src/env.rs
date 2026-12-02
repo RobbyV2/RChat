@@ -852,6 +852,8 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&P2P_HOOK_POST_HOURS.setting, "72"),
         n("# Largest P2P webhook post in bytes, 256 to 16384."),
         shown(&P2P_HOOK_POST_BYTES.setting, "16384"),
+        n("# Outgoing webhooks of P2P servers one account can keep here, 1 to 10000."),
+        shown(&P2P_OUT_HOOKS_PER_ACCOUNT.setting, "50"),
         n(
             r##"# P2P device limits as JSON in single quotes: "local." and a name from assets/p2p_limits.json, to a number in its range, for example '{"local.gossip.perRoom": 16}'. Devices read them when P2P starts."##,
         ),
