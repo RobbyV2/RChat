@@ -119,6 +119,7 @@ placeContract(status, (kind, world) => {
       showing: 'always',
       shown: true,
     })
+    expect(await here.set('default')).toBeNull()
   })
 
   test('a place we are not a member of has nothing to choose', () => {

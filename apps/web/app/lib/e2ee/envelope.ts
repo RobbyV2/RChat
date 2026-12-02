@@ -105,14 +105,14 @@ export const plaintext = (inner: Uint8Array, sig: Uint8Array, pad: Pad): Uint8Ar
   return out
 }
 
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+const SURROGATES = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u0008\u000B-\u001F]/g
 
 // Text as it is sealed: control characters other than tab and newline are dropped, and half a
 // surrogate pair becomes U+FFFD.
 export const cleanText = (text: string) =>
-  text.replace(CONTROLS, '').replace(LONE_SURROGATE, '\uFFFD')
+  text.replace(CONTROLS, '').replace(SURROGATES, s => (s.length === 2 ? s : '\uFFFD'))
 
 const innerBytes = (inner: Inner) => utf8(JSON.stringify(inner))
 
