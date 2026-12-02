@@ -1,5 +1,6 @@
 import { roomSwitches } from '../../place/features'
 import type { ShownPerson } from '../../people'
+import type { StatusChoice } from '../../place_presence'
 import {
   allowsAlert,
   followsThread,
@@ -1004,6 +1005,14 @@ export function createServersPart(
     // Whether this account's devices let in people who come with a room's link.
     letIn: () => state.readLetIn(state.useP2p.getState().account),
     setLetIn: (on: LetIn) => state.writeLetIn(state.useP2p.getState().account, on),
+    // How `room` shows us while we are connected: this device's choice, and what it comes to
+    // with the room's rule and the account's setting.
+    statusChoice: (room: string): StatusChoice =>
+      state.readStatus(state.useP2p.getState().account)[room] ?? 'default',
+    setStatusChoice: (room: string, choice: StatusChoice) => {
+      state.writeStatus(state.useP2p.getState().account, room, choice)
+      state.servers?.statusChanged(room)
+    },
     setHistory: (room: string, vis: HistoryVis) => withServers(s => s.setHistory(room, vis)),
     setStore: (room: string, on: boolean, earlier = false) =>
       withServers(s => s.setStore(room, on, earlier)),

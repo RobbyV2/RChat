@@ -20,12 +20,17 @@ import { malformed } from './strike'
 // without links (answered busy, or dropped) is handed back (`idle`) to be closed. Presence and
 // typing travel one hop, only between joined members over links of that room, so they never
 // reach anyone outside it (not even someone only invited), and the presence list names only
-// members linked in that room (never who else we have sessions with). Typing is relayed only
-// when it changes, at most once per `typingRelayMs` per typer, within a per-link budget.
+// members linked in that room (never who else we have sessions with). A member who appears
+// offline in a room says so (`ghide`) to the joined members they have a session with; those show
+// them offline there and leave them out of their presence lists, unless the room shows everyone
+// connected. Typing is relayed only when it changes, at most once per `typingRelayMs` per typer,
+// within a per-link budget.
 
 export const GOSSIP = {
   presenceMax: 64,
   linkRooms: 32,
+  // Rooms one `ghide` may name.
+  hideRooms: 256,
 }
 
 // With limits.ts `gossip`.
@@ -103,6 +108,10 @@ export interface GossipDeps {
   channel?: (room: string, ch: string) => boolean
   sees?: (room: string, ch: string, ik: string) => boolean
   onPresence: (room: string) => void
+  // Whether we appear offline in the room, and whether the room lets its members do that (one
+  // that does not shows everyone connected).
+  hides?: (room: string) => boolean
+  canHide?: (room: string) => boolean
   typingAllowed?: (room: string, ch: string) => boolean
   onTyping: (room: string, ch: string, ik: string, on: boolean) => void
   limits?: Partial<GossipLimits>
@@ -124,6 +133,8 @@ export class Gossip {
   // Until when each needed member counts as needed, per room (never renewed).
   private needed = new Map<string, Map<string, number>>()
   private seen = new Map<string, Map<string, number>>()
+  // The rooms each member we have a session with appears offline in, as they last said.
+  private saidHiding = new Map<string, Set<string>>()
   private typers = new Map<string, { until: number; timer: unknown }>()
   // When we last relayed each typer's state, and frames per link this second.
   private relayed = new Map<string, { at: number; on: boolean }>()
@@ -168,6 +179,7 @@ export class Gossip {
     s.on('grlink_ok', m => this.onLinked(m, s))
     s.on('grlink_drop', m => this.onDrop(m, s))
     s.on('gpresence', m => this.onPresenceMsg(m, s))
+    s.on('ghide', m => this.onHideMsg(m, s))
     s.on('gtyping', m => this.onTypingMsg(m, s))
     s.on('ttyping', m => this.onTypingMsg(m, s))
   }
@@ -181,6 +193,7 @@ export class Gossip {
       this.since.delete(s)
       this.closed(s)
     })
+    this.tellHiding(s)
     const want = this.deps.rooms().filter(room => this.wants(room, ik))
     this.ask(s, want)
   }
@@ -472,6 +485,8 @@ export class Gossip {
     const ik = s.remote?.ik
     if (!ik) return
     for (const set of this.out.values()) if (!this.deps.sessions(ik).length) set.delete(ik)
+    if (!this.deps.sessions(ik).length && this.saidHiding.delete(ik))
+      for (const room of this.deps.rooms()) this.deps.onPresence(room)
   }
 
   private onLink(m: Message, s: Session) {
@@ -537,7 +552,9 @@ export class Gossip {
     for (const room of this.deps.rooms()) {
       const links = this.deps.links(room).filter(l => this.full(room, l.ik))
       if (!links.length) continue
-      const on = this.linkedMembers(room).slice(0, this.limits.presenceMax)
+      const on = this.linkedMembers(room)
+        .filter(ik => !this.hidden(room, ik))
+        .slice(0, this.limits.presenceMax)
       for (const l of links) void l.session.send({ t: 'gpresence', room, on }).catch(() => {})
     }
     this.prune()
@@ -573,8 +590,50 @@ export class Gossip {
       seen = new Map()
       this.seen.set(room, seen)
     }
-    for (const ik of on) if (members.has(ik)) seen.set(ik, now)
+    for (const ik of on) if (members.has(ik) && !this.hidden(room, ik)) seen.set(ik, now)
     this.deps.onPresence(room)
+  }
+
+  // The rooms we appear offline in, told to `only` or to every member we have a session with:
+  // each hears the rooms they are joined in, and an empty list once we show again.
+  tellHiding(only?: Session) {
+    const rooms = this.deps.rooms().filter(room => this.hiding(room))
+    const sessions = only
+      ? [only]
+      : [...new Set(this.deps.rooms().flatMap(room => this.deps.members(room)))].flatMap(ik =>
+          this.deps.sessions(ik)
+        )
+    for (const s of new Set(sessions)) {
+      const ik = s.remote?.ik
+      if (!ik) continue
+      const shared = rooms.filter(room => this.full(room, ik)).slice(0, this.limits.hideRooms)
+      if (shared.length || !only) void s.send({ t: 'ghide', rooms: shared }).catch(() => {})
+    }
+  }
+
+  private onHideMsg(m: Message, s: Session) {
+    const ik = s.remote?.ik
+    const rooms = strings(m.rooms, this.limits.hideRooms, isRoomId)
+    if (!ik || !rooms) return s.strike(malformed('rooms'))
+    const before = this.saidHiding.get(ik) ?? new Set<string>()
+    const now = new Set(rooms.filter(room => this.full(room, ik)))
+    if (now.size) this.saidHiding.set(ik, now)
+    else this.saidHiding.delete(ik)
+    for (const room of new Set([...before, ...now]))
+      if (before.has(room) !== now.has(room)) {
+        if (now.has(room)) this.seen.get(room)?.delete(ik)
+        this.deps.onPresence(room)
+      }
+  }
+
+  // Whether we appear offline in the room.
+  hiding(room: string) {
+    return this.deps.hides?.(room) === true
+  }
+
+  // Whether `ik` appears offline in the room, to us and to those we report presence to.
+  private hidden(room: string, ik: string) {
+    return this.saidHiding.get(ik)?.has(room) === true && this.deps.canHide?.(room) !== false
   }
 
   private prune() {
@@ -591,14 +650,16 @@ export class Gossip {
   }
 
   // Members online as far as we know: us, members we have a session with, and members a session
-  // peer of this room reported in the last minute.
+  // peer of this room reported in the last minute. Not those who appear offline here, us among
+  // them.
   online(room: string): Set<string> {
-    const out = new Set<string>([this.deps.me()])
+    const out = new Set<string>(this.hiding(room) ? [] : [this.deps.me()])
     const members = new Set(this.deps.members(room))
-    for (const ik of this.direct(room)) out.add(ik)
+    for (const ik of this.direct(room)) if (!this.hidden(room, ik)) out.add(ik)
     const now = this.deps.clock.now()
     for (const [ik, at] of this.seen.get(room) ?? [])
-      if (now - at <= this.limits.presenceTtl && members.has(ik)) out.add(ik)
+      if (now - at <= this.limits.presenceTtl && members.has(ik) && !this.hidden(room, ik))
+        out.add(ik)
     return out
   }
 

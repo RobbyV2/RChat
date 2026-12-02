@@ -48,6 +48,7 @@ use perms::{
 };
 use rchat_perms::hier::{self, Rank, Tier};
 use rchat_perms::{Mask, masks, visitor};
+use rchat_place::presence::Choice as PresenceChoice;
 use rules::{
     channel_access, channel_access_of, channel_viewable, channel_viewers, effective_perms,
     grants_open, is_banned, live_grant_servers, maker_state, member_masks, member_perms,
@@ -128,6 +129,23 @@ impl ProfileRight {
     /// The member, named, for their own change.
     pub fn actor(&self) -> Actor {
         Actor::recorded(&self.username, false)
+    }
+
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+}
+
+/// A member's right to choose how a server shows them while they are connected. Only
+/// `ServerAccess::own_presence` makes one.
+pub struct PresenceRight {
+    server: String,
+    username: String,
+}
+
+impl PresenceRight {
+    pub fn server(&self) -> &str {
+        &self.server
     }
 
     pub fn username(&self) -> &str {
@@ -1436,6 +1454,17 @@ impl ServerAccess {
         match self.is_member() {
             true => Ok(()),
             false => Err(ApiError::perm("Not a member", "member")),
+        }
+    }
+
+    /// The viewer's right to choose how this server shows them: any member.
+    pub fn own_presence(&self) -> Result<PresenceRight, ApiError> {
+        match (&self.user, self.is_member()) {
+            (Some(user), true) => Ok(PresenceRight {
+                server: self.name().to_string(),
+                username: user.username.clone(),
+            }),
+            (Some(_), false) | (None, _) => Err(ApiError::perm("Not a member", "member")),
         }
     }
 
@@ -4457,6 +4486,53 @@ pub(crate) async fn presence_mode(db: &Db, user: &str) -> sqlx::Result<Option<(b
         .await?
         .map(|row| Ok((row.try_get::<i64, _>(0)? != 0, row.try_get::<i64, _>(1)?)))
         .transpose()
+}
+
+/// What decides whether `user` shows online in each of their member servers, for the servers
+/// that do not simply follow the account's setting: whether the server lets members appear
+/// offline, and the member's own choice there. `only` reads one server, and answers nothing when
+/// it follows the account's setting or `user` is not a member. Never answers a client.
+pub(crate) async fn ws_presence_rules(
+    _: &crate::ws::Layer,
+    db: &Db,
+    user: &str,
+    only: Option<&str>,
+) -> sqlx::Result<Vec<(String, bool, PresenceChoice)>> {
+    let sql = format!(
+        "SELECT m.server, f.enabled, p.choice FROM members m \
+         LEFT JOIN server_features f ON f.server = m.server AND f.feature = '{}' \
+         LEFT JOIN presence_choices p ON p.server = m.server AND p.username = m.username \
+         WHERE m.username = $1 AND (f.enabled = 0 OR p.choice IS NOT NULL){}",
+        rchat_settings::features::APPEAR_OFFLINE.key,
+        match only {
+            Some(_) => " AND m.server = $2",
+            None => "",
+        }
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(user);
+    if let Some(server) = only {
+        query = query.bind(server);
+    }
+    query
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|row| {
+            let can_hide = row.try_get::<Option<i64>, _>(1)? != Some(0);
+            let choice = row
+                .try_get::<Option<String>, _>(2)?
+                .and_then(|stored| PresenceChoice::parse(&stored))
+                .unwrap_or_default();
+            Ok((row.try_get(0)?, can_hide, choice))
+        })
+        .collect()
+}
+
+/// Whether a server with these explicit feature choices lets its members appear offline.
+pub(crate) fn members_can_hide(features: &[switches::FeatureChoice]) -> bool {
+    !features
+        .iter()
+        .any(|c| c.key == rchat_settings::features::APPEAR_OFFLINE.key && !c.on)
 }
 
 /// `p2p_who` and `p2p_peer`: whether `hoster` appears offline, `None` for no such account.

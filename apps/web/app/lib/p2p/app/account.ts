@@ -78,6 +78,7 @@ export function createAccountPart(
     put,
     readAuto,
     readLetIn,
+    readStatus,
     readHome,
     readOn,
     writeOn,
@@ -452,6 +453,8 @@ export function createAccountPart(
         attachments: () => !p2pHost.textOnly(),
         ownFeatureChoices,
         letIn: () => readLetIn(username),
+        statusChoice: (room: string) => readStatus(username)[room] ?? 'default',
+        appearsOffline: () => owner.store.getState().me?.appear_offline === true,
       },
     }
   }
@@ -658,6 +661,7 @@ export function createAccountPart(
             now.settings.screen_share !== was.settings.screen_share
           )
             parts.calls.refreshMedia()
+          if (now.me?.appear_offline !== was.me?.appear_offline) state.servers?.statusChanged()
           if (!now.settings.typing && was.settings.typing) {
             state.dms?.clearTyping()
             state.servers?.gossip.clearClosedTyping()

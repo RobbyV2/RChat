@@ -211,6 +211,10 @@
     "bus": "{\"type\":\"presence_changed\",\"server\":\"s\",\"username\":\"s\",\"online\":true,\"online_count\":1}",
     "client": "{\"type\":\"presence_changed\",\"server\":\"s\",\"username\":\"s\",\"online\":true,\"online_count\":1}"
   },
+  "presence_choice": {
+    "bus": "{\"type\":\"presence_choice\",\"username\":\"s\",\"server\":\"s\",\"choice\":\"default\"}",
+    "client": "{\"type\":\"presence_choice\",\"username\":\"s\",\"server\":\"s\",\"choice\":\"default\"}"
+  },
   "presence_mode": {
     "bus": "{\"type\":\"presence_mode\",\"username\":\"s\",\"appear_offline\":true,\"seq\":1}",
     "client": "{\"type\":\"presence_mode\",\"username\":\"s\",\"appear_offline\":true}"

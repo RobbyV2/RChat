@@ -54,6 +54,7 @@ pub mod place_features;
 pub mod place_locations;
 pub mod policy;
 pub mod polls;
+pub mod presence;
 pub mod preview_images;
 pub mod profiles;
 pub mod push;
@@ -401,6 +402,10 @@ pub struct ServerSummary {
     pub timed_out_remaining: Option<i64>,
     /// What members may set in their server profile: `all`, `no_names` or `off`.
     pub profiles_mode: profiles::ProfilesMode,
+    /// The server shows every connected member online, whatever their own status setting: its
+    /// `appear_offline` feature is off. Absent otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows_everyone: bool,
 }
 
 /// Public facts about a server, without membership details.
@@ -3068,6 +3073,7 @@ fn api_routes(
             get(push::list_devices).post(push::register_device),
         )
         .route("/me/push/subscriptions/{id}", delete(push::remove_device))
+        .route("/me/presence", get(presence::my_presence))
         .route("/me/push/wakes/{device}", put(push::peer_wake::accept))
         .route(
             "/me/push/wakes/{device}/{target}",
@@ -3199,6 +3205,7 @@ fn api_routes(
             "/servers/{name}/timeouts/{username}",
             put(timeouts::set_timeout).delete(timeouts::remove_timeout),
         )
+        .route("/servers/{name}/presence", put(presence::put_presence))
         .route(
             "/servers/{name}/profile",
             get(profiles::get_profile)

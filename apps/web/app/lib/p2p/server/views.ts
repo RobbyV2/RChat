@@ -89,6 +89,8 @@ export type RtView = Pick<
 export interface ViewEnv {
   me: string
   online(): Set<string>
+  // We appear offline in the room.
+  hiding?(): boolean
   name(ik: string): string
   // The name they give themselves (`name` can be a nickname or our petname).
   profileName?(ik: string): string
@@ -108,6 +110,7 @@ export function view(cx: ServerCtx, room: string): ServerView | null {
   return serverView(room, r, cx.sumOf(room), cx.rt(room), {
     me: cx.me,
     online: () => cx.gossip.online(room),
+    hiding: () => cx.gossip.hiding(room),
     name: ik => cx.nameOf(ik, room),
     profileName: ik => cx.profileName(ik, room),
     contact: ik => cx.deps.node.contact(ik)?.state === 'mutual',
@@ -299,6 +302,7 @@ export function serverView(
     everyone: s.everyone,
     members: readOnly ? [] : members,
     online: joined.filter(m => m.online).length,
+    ...(env.hiding?.() ? { hiding: true as const } : {}),
     joined: joined.length,
     chans: r.chans ?? {},
     seq: r.lastSeq,

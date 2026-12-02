@@ -16,7 +16,6 @@ import {
   groupKindsFor,
   groupNames,
   mergeGroupPings,
-  onlineForHere,
 } from '../group_pings'
 import { groupSuggestions } from '../mention_suggest'
 import {
@@ -429,13 +428,6 @@ describe('live group mentions', () => {
     expect(kinds(43)).toBeUndefined()
     expect(kinds(44)).toEqual(['everyone'])
     expect(allPings(st())).toBe(4)
-  })
-
-  test('onlineForHere ignores the open view', () => {
-    expect(onlineForHere(null)).toBe(false)
-    expect(onlineForHere(undefined)).toBe(false)
-    expect(onlineForHere({ appear_offline: false })).toBe(true)
-    expect(onlineForHere({ appear_offline: true })).toBe(false)
   })
 
   test('every kind suppressed: "All messages" alerts as a plain message', () => {

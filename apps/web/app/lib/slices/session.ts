@@ -105,6 +105,7 @@ import { displayNameError } from '../display_name'
 import { selectionInitial, type selectionSlice } from '../selection_store'
 import { scheduledInitial, type scheduledSlice } from '../scheduled_store'
 import { ownLoadsInitial, ownWork, persistently, revokeOnLeaving } from '../own_loads'
+import { withStoredChoice, type StoredChoices } from '../place_presence'
 import { serverNames } from '../selectors'
 import { endsSession, meRetryIn } from '../session'
 import { signupFailure } from '../signup'
@@ -675,6 +676,23 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     setBlocked(blockedSet(names.filter((n): n is string => typeof n === 'string')))
   }
 
+  const loadPresenceChoices = async () => {
+    if (!get().me || get().guest) return
+    const at = sessionMark()
+    try {
+      const { choices } = await api.presenceChoices()
+      if (at !== sessionMark()) return
+      set({
+        presenceChoices: choices.reduce<StoredChoices>(
+          (all, c) => withStoredChoice(all, c.server, c.choice),
+          {}
+        ),
+      })
+    } catch (e) {
+      if (at === sessionMark()) recorded('status choices')(refused(e))
+    }
+  }
+
   const noteBlocked = (b: BlockedUser) => {
     const name = b.user.username
     if (!get().blocked[name]) setBlocked({ ...get().blocked, [name]: true })
@@ -798,6 +816,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       void get().loadMoreDms()
     if (!same) void syncLayout()
     if (!same) void loadBlocked()
+    if (!same) void loadPresenceChoices()
     if (!same) void friendsHub.loadSummary()
     if (!same) void selectionHub.loadJobs()
     if (!same) void scheduledHub.loadSummary()
@@ -967,6 +986,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         home.ws.resubscribe()
         refreshMe(true)
         void loadBlocked()
+        void loadPresenceChoices()
         void friendsHub.loadSummary()
         friendsHub.reloadOpenLists()
         void selectionHub.loadJobs()
@@ -1685,6 +1705,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'setBio'
     | 'setDisplayName'
     | 'setAppearOffline'
+    | 'setPresenceChoice'
     | 'refreshAccount'
     | 'expireSession'
     | 'deleteAccount'
@@ -1898,6 +1919,20 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         if (mark !== sessionMark()) return
         set(s => (s.me ? { me: { ...s.me, appear_offline: appearOffline } } : {}))
       }),
+
+    setPresenceChoice: async (server, choice) => {
+      const mark = sessionMark()
+      try {
+        const saved = await api.setPresenceChoice(server, choice)
+        if (mark !== sessionMark()) return null
+        set(s => ({
+          presenceChoices: withStoredChoice(s.presenceChoices, saved.server, saved.choice),
+        }))
+        return null
+      } catch (e) {
+        return errorText(e)
+      }
+    },
 
     expireSession,
     deleteAccount: async (reauth, removeP2p) => {
@@ -2277,6 +2312,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         bans: {},
         adminServers: emptyPage<ServerSummaryLite>(),
         blocked: {},
+        presenceChoices: {},
         blockList: emptyPage<BlockedUser>(),
         ...friendsInitial(),
         ...selectionInitial(),

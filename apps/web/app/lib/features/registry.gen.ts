@@ -61,6 +61,7 @@ export const FEATURE_KEYS = [
   "following",
   "follow_out",
   "follow_in",
+  "appear_offline",
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -124,6 +125,7 @@ export const BEFORE_SWITCHES: Record<FeatureKey, boolean> = {
   following: false,
   follow_out: true,
   follow_in: true,
+  appear_offline: true,
 }
 
 export const PLACE_GROUPS = [
@@ -1215,6 +1217,25 @@ export const FEATURES: readonly FeatureItem<FeatureKey>[] = [
     group: "Servers",
     place: "channels",
     keywords: [],
+    p2p: "own_app",
+    p2pSite: false,
+  },
+  {
+    key: "appear_offline",
+    label: "Members can appear offline",
+    subject: "Appearing offline",
+    many: false,
+    line: "Lets members hide that they are online here.",
+    off: "Everyone connected shows as online here, whatever their own status setting.",
+    site: null,
+    server: { default: true, linked: null },
+    channel: null,
+    parent: null,
+    dms: false,
+    textOnly: false,
+    group: "Servers",
+    place: "members",
+    keywords: ["status", "presence", "online", "invisible"],
     p2p: "own_app",
     p2pSite: false,
   },

@@ -1195,6 +1195,27 @@
         "many": "Followed channels"
       },
       "text_only": false
+    },
+    {
+      "before": true,
+      "channel": "no",
+      "dms": false,
+      "group": "Servers",
+      "key": "appear_offline",
+      "keywords": ["status", "presence", "online", "invisible"],
+      "label": "Members can appear offline",
+      "line": "Lets members hide that they are online here.",
+      "off": "Everyone connected shows as online here, whatever their own status setting.",
+      "p2p": "own_app",
+      "p2p_site": false,
+      "place": "members",
+      "server": {
+        "rows": true
+      },
+      "subject": {
+        "one": "Appearing offline"
+      },
+      "text_only": false
     }
   ],
   "file": [

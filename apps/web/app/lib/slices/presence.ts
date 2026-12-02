@@ -1,4 +1,5 @@
 import { draftSwitches, hostedSwitches } from '../place/features'
+import { withStoredChoice } from '../place_presence'
 import type { AccountSession } from '../client/session'
 // Presence and typing: the queued presence changes and their flush, the snapshots and logs that
 // newer member pages are checked against, and who is typing where.
@@ -293,6 +294,13 @@ export const presenceSlice = (set: SetState, get: GetState, { acct }: { acct: Ac
     presence_mode: ev => {
       set(s =>
         s.me?.username === ev.username ? { me: { ...s.me, appear_offline: ev.appear_offline } } : {}
+      )
+    },
+    presence_choice: ev => {
+      set(s =>
+        s.me?.username === ev.username
+          ? { presenceChoices: withStoredChoice(s.presenceChoices, ev.server, ev.choice) }
+          : {}
       )
     },
     typing: ev => {

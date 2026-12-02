@@ -394,6 +394,8 @@ export const ownsP2pServer = (
 ) => !!v && !!me && (v.owner === me || v.owners.includes(me))
 
 export interface ServerView {
+  // We appear offline here: our own row shows offline too.
+  hiding?: true
   // The tab reading this room is still waiting for its resolved ACL on disk.
   awaitingAcl?: boolean
   textOnlyChannels?: boolean
@@ -557,6 +559,9 @@ export interface ServerDeps {
   audio?: () => { muted: boolean; deafened: boolean }
   // Whether we let in people who come with the room's link.
   letIn?: () => LetIn
+  // How we chose to show in a room, and whether the account appears offline everywhere else.
+  statusChoice?: (room: string) => import('../../place_presence').StatusChoice
+  appearsOffline?: () => boolean
 }
 
 export const MENTION_EVERYONE = /(^|[^\p{L}\p{N}\p{M}_])@everyone(?![\p{L}\p{N}\p{M}_])/iu

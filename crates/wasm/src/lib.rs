@@ -46,6 +46,22 @@ pub fn place_join_switch(from: &str, to: &str) -> u8 {
     }
 }
 
+/// How a place shows a connected member: bit 0 set when they show online, and in the next two
+/// bits 0 when their account-wide setting decides, 1 when the place shows them whenever they are
+/// connected, 2 when it never does. `can_hide` is whether the place lets members appear offline;
+/// an unknown `choice` reads as the default.
+#[wasm_bindgen]
+pub fn place_presence(can_hide: bool, choice: &str, appear_offline: bool) -> u8 {
+    use rchat_place::presence::{Choice, Showing, showing, shown};
+    let showing = showing(can_hide, Choice::parse(choice).unwrap_or_default());
+    let how = match showing {
+        Showing::Account => 0,
+        Showing::Always => 1,
+        Showing::Never => 2,
+    };
+    u8::from(shown(showing, appear_offline)) | how << 1
+}
+
 /// Whether a server of `mode` may be listed in search.
 #[wasm_bindgen]
 pub fn place_join_listable(mode: &str) -> bool {

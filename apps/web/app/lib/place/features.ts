@@ -20,6 +20,7 @@ import { viewCan } from '../p2p/roles'
 import type { ServerView } from '../p2p/server/types'
 import { P } from '../p2p/state'
 import { loaded } from '../perms'
+import { placePresence } from '../place_presence'
 import { hasPerm, Perm } from '../perm_bits'
 import { serverAdminPerms } from '../selectors'
 import { errorText } from '../slices/ctx'
@@ -124,6 +125,26 @@ export const hostedViewSwitches = (s: RChatState) =>
     : hostedSwitches(s, null)
 
 // Feature choices at the hosted destination of a draft, including its thread's channel.
+// Whether `server` lets its members appear offline: its switch once the server is loaded, until
+// then what the account's server list says.
+export const membersCanHide = (s: RChatState, server: string): boolean =>
+  s.servers[server] !== undefined
+    ? hostedSwitches(s, server).part('appear_offline') !== null
+    : s.me?.servers.find(x => x.name === server)?.shows_everyone !== true
+
+// Whether this account shows online in `server` while connected: the server's rule, then the
+// account's choice there, else its Appear offline setting. The same rule as the instance's
+// presence, so `@here` reaches the account exactly where others see it online.
+export const shownOnlineIn = (s: RChatState, server: string | null): boolean => {
+  if (!s.me) return false
+  if (server === null || !loaded()) return !s.me.appear_offline
+  return placePresence(
+    membersCanHide(s, server),
+    s.presenceChoices[server] ?? 'default',
+    s.me.appear_offline
+  ).shown
+}
+
 export const draftSwitches = (state: RChatState, key: string | null) => {
   const at = destinationChannel(state, key)
   return hostedSwitches(state, at?.server ?? null, at?.channel.id ?? null)

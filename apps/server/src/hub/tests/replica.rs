@@ -216,6 +216,8 @@ fn presence_is_kept_per_user_and_reads_old_state() {
             user: s("alice"),
             add: vec![s("three")],
             remove: vec![s("one")],
+            always: Vec::new(),
+            never: Vec::new(),
             hidden: None,
             seq: 0,
         },
@@ -380,6 +382,8 @@ fn appear_offline_hides_at_once_even_inside_the_grace() {
                 user: s("bob"),
                 add: vec![],
                 remove: vec![],
+                always: Vec::new(),
+                never: Vec::new(),
                 hidden: Some(true),
                 seq: 0,
             },
@@ -401,6 +405,7 @@ fn appear_offline_hides_at_once_even_inside_the_grace() {
             servers: vec![s("one")],
             hidden: true,
             seq: 0,
+            ..Scope::default()
         }),
         every: 0,
     };
@@ -430,6 +435,7 @@ fn a_stale_appear_offline_value_never_undoes_a_newer_one() {
             servers: vec![s("one")],
             hidden,
             seq,
+            ..Scope::default()
         }),
         every: 0,
     };
@@ -448,6 +454,8 @@ fn a_stale_appear_offline_value_never_undoes_a_newer_one() {
         user: s("bob"),
         add: vec![],
         remove: vec![],
+        always: Vec::new(),
+        never: Vec::new(),
         hidden: Some(false),
         seq: 4,
     };
@@ -475,6 +483,7 @@ fn a_stale_appear_offline_value_never_undoes_a_newer_one() {
             servers: vec![s("one"), s("two")],
             hidden: true,
             seq: 7,
+            ..Scope::default()
         }),
         every: 0,
     };
@@ -502,6 +511,7 @@ fn hidden_users_keep_their_connect_count_after_closing() {
                 servers: vec![s("one")],
                 hidden: true,
                 seq: 1,
+                ..Scope::default()
             }),
             every,
         };
@@ -622,6 +632,8 @@ fn connections_per_user_are_capped_and_the_replica_stays_small() {
             user: "alice".to_string(),
             add: vec![server.to_string()],
             remove: Vec::new(),
+            always: Vec::new(),
+            never: Vec::new(),
             hidden: None,
             seq: 0,
         };
@@ -687,6 +699,7 @@ fn indexes_follow_every_op() {
                 servers: vec![s("one"), s("two")],
                 hidden: false,
                 seq: 0,
+                ..Scope::default()
             }),
             every: 0,
         },
@@ -699,6 +712,7 @@ fn indexes_follow_every_op() {
                 servers: vec![s("two")],
                 hidden: false,
                 seq: 0,
+                ..Scope::default()
             }),
             every: 0,
         },
@@ -714,6 +728,8 @@ fn indexes_follow_every_op() {
             user: s("hal"),
             add: vec![s("one")],
             remove: vec![s("two")],
+            always: Vec::new(),
+            never: Vec::new(),
             hidden: None,
             seq: 0,
         },
@@ -2116,4 +2132,133 @@ fn rooms_without_audio_load() {
         !quiet.contains("muted") && !quiet.contains("deafened"),
         "{quiet}"
     );
+}
+
+#[test]
+fn a_server_shows_a_user_by_its_own_rule_whatever_the_account_says() {
+    let s = |v: &str| v.to_string();
+    let c1 = 1_u64 << 32;
+    let mut replica = Replica::default();
+    let shown = |evs: &[WsEvent]| -> Vec<bool> {
+        evs.iter()
+            .filter_map(|ev| match ev {
+                WsEvent::UserShown {
+                    username: _,
+                    online,
+                } => Some(*online),
+                _ => None,
+            })
+            .collect()
+    };
+    let opened = Op::Online {
+        user: s("bob"),
+        conn: c1,
+        lit: true,
+        cap: 0,
+        scope: Some(Scope {
+            servers: vec![s("always"), s("never"), s("plain")],
+            hidden: true,
+            seq: 1,
+            always: vec![s("always")],
+            never: vec![s("never")],
+        }),
+        every: 0,
+    };
+    let out = replica.apply(1, opened, T0).events;
+    assert_eq!(presence_of(&out), vec![(s("always"), s("bob"), true)]);
+    assert!(shown(&out).is_empty(), "the site still sees bob offline");
+    assert!(replica.index.shown.is_empty());
+    assert_eq!(replica.index, reindexed(&replica));
+    let mode = |hidden: bool, seq: i64| Op::Broadcast {
+        event: WsEvent::PresenceMode {
+            username: s("bob"),
+            appear_offline: hidden,
+            seq,
+        },
+    };
+    let out = replica.apply(1, mode(false, 2), T0 + 1_000).events;
+    assert_eq!(presence_of(&out), vec![(s("plain"), s("bob"), true)]);
+    assert_eq!(shown(&out), vec![true]);
+    assert_eq!(replica.index, reindexed(&replica));
+    let swap = Op::Rescope {
+        user: s("bob"),
+        add: vec![s("never")],
+        remove: vec![],
+        always: vec![],
+        never: vec![s("always"), s("plain")],
+        hidden: None,
+        seq: 0,
+    };
+    let out = replica.apply(1, swap, T0 + 2_000).events;
+    assert_eq!(
+        presence_of(&out),
+        vec![
+            (s("never"), s("bob"), true),
+            (s("always"), s("bob"), false),
+            (s("plain"), s("bob"), false)
+        ]
+    );
+    assert!(shown(&out).is_empty());
+    assert_eq!(replica.index, reindexed(&replica));
+    let out = replica.apply(1, mode(true, 3), T0 + 3_000).events;
+    assert_eq!(presence_of(&out), vec![(s("never"), s("bob"), false)]);
+    assert_eq!(shown(&out), vec![false]);
+    assert!(!replica.seen["bob"].up);
+    let back = Op::Rescope {
+        user: s("bob"),
+        add: vec![],
+        remove: vec![],
+        always: vec![s("plain")],
+        never: vec![],
+        hidden: None,
+        seq: 0,
+    };
+    let out = replica.apply(1, back, T0 + 4_000).events;
+    assert_eq!(presence_of(&out), vec![(s("plain"), s("bob"), true)]);
+    assert!(shown(&out).is_empty());
+    // A hidden user a server shows stays online there through the grace, like anyone else.
+    assert!(presence_of(&replica.apply(1, drop_op("bob", c1), T0 + 5_000).events).is_empty());
+    assert!(replica.index.presence["plain"].contains("bob"));
+    let out = replica
+        .apply(1, Op::Heartbeat, T0 + 5_000 + PRESENCE_GRACE_MS)
+        .events;
+    assert_eq!(presence_of(&out), vec![(s("plain"), s("bob"), false)]);
+    assert!(shown(&out).is_empty());
+    assert_eq!(replica.index, reindexed(&replica));
+}
+
+#[test]
+fn a_renamed_or_deleted_server_keeps_or_drops_how_it_shows_its_members() {
+    let s = |v: &str| v.to_string();
+    let c1 = 1_u64 << 32;
+    let mut replica = Replica::default();
+    let opened = Op::Online {
+        user: s("bob"),
+        conn: c1,
+        lit: true,
+        cap: 0,
+        scope: Some(Scope {
+            servers: vec![s("den"), s("nest")],
+            hidden: true,
+            seq: 1,
+            always: vec![s("den")],
+            never: vec![s("nest")],
+        }),
+        every: 0,
+    };
+    replica.apply(1, opened, T0);
+    replica.apply(1, renamed("den", "lair"), T0 + 1_000);
+    let bob = &replica.seen["bob"];
+    assert!(bob.always.contains("lair") && !bob.always.contains("den"));
+    assert!(replica.index.presence["lair"].contains("bob"));
+    assert_eq!(replica.index, reindexed(&replica));
+    for name in ["lair", "nest"] {
+        let deleted = Op::Broadcast {
+            event: WsEvent::ServerDeleted { name: s(name) },
+        };
+        replica.apply(1, deleted, T0 + 2_000);
+    }
+    let bob = &replica.seen["bob"];
+    assert!(bob.always.is_empty() && bob.never.is_empty() && bob.servers.is_empty());
+    assert_eq!(replica.index, reindexed(&replica));
 }

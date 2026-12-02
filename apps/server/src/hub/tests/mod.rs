@@ -182,6 +182,7 @@ fn online_op(user: &str, conn: u64, cap: usize, servers: Option<&[&str]>) -> Op 
             servers: servers.iter().map(|v| v.to_string()).collect(),
             hidden: false,
             seq: 0,
+            ..Scope::default()
         }),
         every: 0,
     }

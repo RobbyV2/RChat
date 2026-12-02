@@ -15,16 +15,11 @@ import {
 } from './notify'
 import { dmPings, scopePings, serverPings, shownPings, totalPings, type Pings } from './pings'
 import { markTargets } from './reads'
-import {
-  groupBadges,
-  groupHighlights,
-  groupPillKeys,
-  onlineForHere,
-  type GroupPings,
-} from './group_pings'
+import { groupBadges, groupHighlights, groupPillKeys, type GroupPings } from './group_pings'
 import { lockState } from './profile_reset'
 import { CAN_ALL, canOf, hostedMask, type ChannelCan } from './channel_perms'
 import { hasBit, type Rank } from './perms'
+import { shownOnlineIn } from './place/features'
 import { STAFF, memberRank, outranks, outranksKnown, roleRank } from './hierarchy'
 import { canChangeRole, memberPerms, rolePerms, type Order } from './rules'
 import { shownParts } from './server_profile'
@@ -391,7 +386,7 @@ export function unreadMentions(s: RChatState) {
 const groupSelf = (s: RChatState, server: string | null) => ({
   username: s.me?.username ?? '',
   member: !!s.me && server !== null && serverNames(s).includes(server),
-  online: onlineForHere(s.me),
+  online: shownOnlineIn(s, server),
   roleIds: s.me && server !== null ? (memberOf(s, server, s.me.username)?.role_ids ?? null) : null,
 })
 

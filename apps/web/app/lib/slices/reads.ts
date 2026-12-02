@@ -8,10 +8,10 @@ import {
   groupAction,
   groupKindsFor,
   mergeGroupPings,
-  onlineForHere,
   seenGroupMessages,
 } from '../group_pings'
 import { FRIENDS_SCOPE } from '../friends'
+import { shownOnlineIn } from '../place/features'
 import type { friendsSlice } from '../friends_store'
 import type { ReadMark } from '../lists'
 import { mentionsUser } from '../mentions'
@@ -240,7 +240,7 @@ export const readsSlice = (set: SetState, get: GetState, deps: ReadsDeps) => {
     const kinds = groupKindsFor(m, {
       username: me.username,
       member,
-      online: onlineForHere(me),
+      online: shownOnlineIn(s, server),
       roleIds: known?.role_ids ?? null,
     })
     if (!kinds.length) {

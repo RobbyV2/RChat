@@ -58,6 +58,7 @@ import type { AvatarCrop } from './avatar_images'
 import { retrySeconds } from './rate_limit'
 import { TO_REQUEST, type Secret as Sealed } from './secret'
 import type { Privacy } from './friends'
+import type { StatusChoice } from './place_presence'
 import type { Secret } from './password'
 import { time } from './platform/time'
 import { readJson, writeJson } from './api/masks'
@@ -781,6 +782,9 @@ export const endpoints = (c: ApiClient) => ({
   setBio: (bio: string | null) => c.call(ops.patch_me, { body: { bio } }),
   setDisplayName: (display_name: string) => c.call(ops.patch_me, { body: { display_name } }),
   setAppearOffline: (appear_offline: boolean) => c.call(ops.patch_me, { body: { appear_offline } }),
+  presenceChoices: () => c.call(ops.my_presence, {}),
+  setPresenceChoice: (server: string, choice: StatusChoice) =>
+    c.call(ops.put_presence, { path: { name: server }, body: { choice } }),
   createConfigShare: (blob: string, expires_in: number) =>
     c.call(ops.create_share, { body: { blob, expires_in } }),
   configShares: () => c.call(ops.list_shares, {}),

@@ -400,6 +400,11 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             appear_offline: _,
             seq: _,
         }
+        | WsEvent::PresenceChoice {
+            username,
+            server: _,
+            choice: _,
+        }
         | WsEvent::ReadUpdated {
             username,
             scope: _,

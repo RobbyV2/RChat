@@ -1,6 +1,7 @@
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use rchat_place::presence::{Showing, shown};
 use serde::{Deserialize, Serialize};
 
 use super::link::SignalKey;
@@ -169,6 +170,8 @@ pub const COPY_STALE_MS: i64 = 90_000;
 pub(super) struct Index {
     pub(super) presence: BTreeMap<String, BTreeSet<String>>,
     pub(super) scoped: BTreeMap<String, BTreeSet<String>>,
+    // Who is online to the site, outside any server.
+    pub(super) shown: BTreeSet<String>,
     pub(super) lingering: BTreeSet<(i64, String)>,
     pub(super) waking: BTreeSet<(i64, String)>,
     user_rooms: BTreeMap<String, BTreeSet<i64>>,
@@ -248,8 +251,10 @@ pub(super) struct Tab {
 }
 
 // What a signed-in user shows: their member servers and appear-offline flag once, shared by
-// all their open connections. `up` while they are in those servers' presence; `gone` is when
-// they stopped being visible, kept online until the grace ends.
+// all their open connections. `always` and `never` are the member servers that show them
+// whenever they are connected or never, whatever the flag says. `up` while they are in the
+// presence of the servers that show them; `gone` is when they stopped being visible, kept online
+// until the grace ends.
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Seen {
@@ -259,6 +264,10 @@ pub(super) struct Seen {
     // The version (`users.presence_seq`) of `hidden`; an older value never replaces it.
     #[serde(skip_serializing_if = "is_zero_ms")]
     pub(super) mode: i64,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) always: BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) never: BTreeSet<String>,
     pub(super) conns: BTreeMap<u64, Tab>,
     #[serde(skip_serializing_if = "is_false")]
     pub(super) up: bool,
@@ -276,7 +285,25 @@ pub(super) struct Seen {
 
 impl Seen {
     fn visible(&self) -> bool {
-        !self.hidden && self.conns.values().any(|tab| tab.lit)
+        (!self.hidden || !self.always.is_empty()) && self.conns.values().any(|tab| tab.lit)
+    }
+
+    fn showing(&self, server: &str) -> Showing {
+        match (self.always.contains(server), self.never.contains(server)) {
+            (true, _) => Showing::Always,
+            (false, true) => Showing::Never,
+            (false, false) => Showing::Account,
+        }
+    }
+
+    // Whether the server's presence has them now.
+    fn shows_in(&self, server: &str) -> bool {
+        self.up && self.servers.contains(server) && shown(self.showing(server), self.hidden)
+    }
+
+    // Whether they are online to the site, outside any server.
+    pub(super) fn shows(&self) -> bool {
+        self.up && !self.hidden
     }
 
     // Last writer wins by version: a connection that read the setting before a change can not
@@ -299,7 +326,8 @@ fn is_zero_ms(t: &i64) -> bool {
 
 /// What a connection announces for its user: their member servers (the first
 /// `PRESENCE_SERVERS_MAX` by name are kept) and whether they appear offline, with the version
-/// of that setting (`users.presence_seq`) it read.
+/// of that setting (`users.presence_seq`) it read. `always` and `never` name the member servers
+/// that show them whenever they are connected or never, whatever that setting says.
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Scope {
     pub servers: Vec<String>,
@@ -307,6 +335,10 @@ pub struct Scope {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "is_zero_ms")]
     pub seq: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub always: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub never: Vec<String>,
 }
 
 // Older nodes wrote no `seen` map, only `presence` with the connections viewing each server.
@@ -490,6 +522,10 @@ pub enum Op {
         add: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        always: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        never: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hidden: Option<bool>,
         #[serde(default, skip_serializing_if = "is_zero_ms")]
@@ -686,6 +722,8 @@ impl Op {
                 user: _,
                 add: _,
                 remove: _,
+                always: _,
+                never: _,
                 hidden: _,
                 seq: _,
             }
@@ -971,9 +1009,12 @@ impl Replica {
         for (user, seen) in &self.seen {
             for server in &seen.servers {
                 link(&mut index.scoped, server.clone(), user.clone());
-                if seen.up {
+                if seen.shows_in(server) {
                     link(&mut index.presence, server.clone(), user.clone());
                 }
+            }
+            if seen.shows() {
+                index.shown.insert(user.clone());
             }
             if seen.gone > 0 {
                 index.lingering.insert((seen.gone, user.clone()));
@@ -1435,10 +1476,57 @@ impl Replica {
             return;
         };
         seen.servers.insert(server.to_string());
-        let shown = seen.up && !seen.hidden;
+        let shown = seen.shows_in(server);
         link(&mut self.index.scoped, server.to_string(), user.to_string());
         if shown {
             self.show_in(server, user, evs);
+        }
+    }
+
+    // Puts a member server in the scope, shown as `showing`.
+    fn scope_show(&mut self, user: &str, server: &str, showing: Showing, evs: &mut Vec<WsEvent>) {
+        self.scope_add(user, server, evs);
+        let Some(seen) = self.seen.get_mut(user) else {
+            return;
+        };
+        if !seen.servers.contains(server) || seen.showing(server) == showing {
+            return;
+        }
+        seen.always.remove(server);
+        seen.never.remove(server);
+        match showing {
+            Showing::Always => seen.always.insert(server.to_string()),
+            Showing::Never => seen.never.insert(server.to_string()),
+            Showing::Account => false,
+        };
+        match seen.shows_in(server) {
+            true => self.show_in(server, user, evs),
+            false => self.unshow(server, user, evs),
+        }
+    }
+
+    // Brings the site's and each member server's presence in line with what the user shows.
+    fn place(&mut self, user: &str, evs: &mut Vec<WsEvent>) {
+        let Some(seen) = self.seen.get(user) else {
+            return;
+        };
+        let site = seen.shows();
+        let servers: Vec<(String, bool)> = seen
+            .servers
+            .iter()
+            .map(|server| (server.clone(), seen.shows_in(server)))
+            .collect();
+        if site && self.index.shown.insert(user.to_string()) {
+            evs.push(shown_ev(user, true));
+        }
+        for (server, on) in servers {
+            match on {
+                true => self.show_in(&server, user, evs),
+                false => self.unshow(&server, user, evs),
+            }
+        }
+        if !site && self.index.shown.remove(user) {
+            evs.push(shown_ev(user, false));
         }
     }
 
@@ -1449,6 +1537,8 @@ impl Replica {
         if !seen.servers.remove(server) {
             return;
         }
+        seen.always.remove(server);
+        seen.never.remove(server);
         unlink(&mut self.index.scoped, server, user);
         self.unshow(server, user, evs);
     }
@@ -1458,6 +1548,8 @@ impl Replica {
             mut servers,
             hidden,
             seq,
+            always,
+            never,
         } = scope;
         servers.sort_unstable();
         servers.dedup();
@@ -1465,15 +1557,34 @@ impl Replica {
         let Some(seen) = self.seen.get_mut(user) else {
             return;
         };
+        let was = seen.hidden;
         seen.take_mode(hidden, seq);
+        let flipped = was != seen.hidden;
         let want: BTreeSet<String> = servers.into_iter().collect();
+        let always: BTreeSet<String> = always.into_iter().collect();
+        let never: BTreeSet<String> = never.into_iter().collect();
+        let showing = |server: &String| match (always.contains(server), never.contains(server)) {
+            (true, _) => Showing::Always,
+            (false, true) => Showing::Never,
+            (false, false) => Showing::Account,
+        };
         let stale: Vec<String> = seen.servers.difference(&want).cloned().collect();
-        let fresh: Vec<String> = want.difference(&seen.servers).cloned().collect();
+        let moved: Vec<(String, Showing)> = want
+            .iter()
+            .map(|server| (server, showing(server)))
+            .filter(|(server, showing)| {
+                !seen.servers.contains(*server) || seen.showing(server) != *showing
+            })
+            .map(|(server, showing)| (server.clone(), showing))
+            .collect();
         for server in stale {
             self.scope_remove(user, &server, evs);
         }
-        for server in fresh {
-            self.scope_add(user, &server, evs);
+        for (server, showing) in moved {
+            self.scope_show(user, &server, showing, evs);
+        }
+        if flipped {
+            self.place(user, evs);
         }
     }
 
@@ -1498,14 +1609,10 @@ impl Replica {
                 }
                 seen.shows = seen.shows.max(t).saturating_add(SHOW_EVERY_MS);
                 seen.up = true;
-                let servers: Vec<String> = seen.servers.iter().cloned().collect();
                 self.set_wake(user, 0);
-                evs.push(shown_ev(user, true));
-                for server in servers {
-                    self.show_in(&server, user, evs);
-                }
+                self.place(user, evs);
             }
-            (false, true) if seen.hidden => self.hide_now(user, t, evs),
+            (false, true) if seen.hidden && seen.always.is_empty() => self.hide_now(user, t, evs),
             (false, true) if seen.gone == 0 => self.set_gone(user, t.max(1)),
             (false, true) => {}
             (false, false) if seen.conns.is_empty() => self.retire(user, t, evs),
@@ -1521,11 +1628,7 @@ impl Replica {
         let was_up = std::mem::take(&mut seen.up);
         let empty = seen.conns.is_empty();
         if was_up {
-            let servers: Vec<String> = seen.servers.iter().cloned().collect();
-            for server in servers {
-                self.unshow(&server, user, evs);
-            }
-            evs.push(shown_ev(user, false));
+            self.place(user, evs);
         }
         if empty {
             self.retire(user, t, evs);
@@ -1562,11 +1665,9 @@ impl Replica {
         };
         for server in &seen.servers {
             unlink(&mut self.index.scoped, server.as_str(), user);
-            if seen.up {
-                self.unshow(server, user, evs);
-            }
+            self.unshow(server, user, evs);
         }
-        if seen.up {
+        if self.index.shown.remove(user) {
             evs.push(shown_ev(user, false));
         }
     }
@@ -1684,6 +1785,11 @@ impl Replica {
                 if let Some(seen) = self.seen.get_mut(user) {
                     seen.servers.remove(old_name);
                     seen.servers.insert(new_name.to_string());
+                    for set in [&mut seen.always, &mut seen.never] {
+                        if set.remove(old_name) {
+                            set.insert(new_name.to_string());
+                        }
+                    }
                 }
             }
             self.index
@@ -1745,6 +1851,8 @@ impl Replica {
                 for user in self.index.scoped.remove(name).unwrap_or_default() {
                     if let Some(seen) = self.seen.get_mut(&user) {
                         seen.servers.remove(name);
+                        seen.always.remove(name);
+                        seen.never.remove(name);
                     }
                 }
                 self.index.presence.remove(name);
@@ -1803,6 +1911,7 @@ impl Replica {
                     seen.take_mode(*appear_offline, *seq);
                 }
                 self.settle_user(username, t_ms, extra);
+                self.place(username, extra);
             }
             WsEvent::Banned { username } => {
                 self.hide_now(username, t_ms, extra);
@@ -2042,19 +2151,30 @@ impl Replica {
                 user,
                 add,
                 remove,
+                always,
+                never,
                 hidden,
                 seq,
             } => {
                 for server in &remove {
                     self.scope_remove(&user, server, &mut evs);
                 }
-                for server in &add {
-                    self.scope_add(&user, server, &mut evs);
+                for (servers, showing) in [
+                    (&add, Showing::Account),
+                    (&always, Showing::Always),
+                    (&never, Showing::Never),
+                ] {
+                    for server in servers {
+                        self.scope_show(&user, server, showing, &mut evs);
+                    }
                 }
                 if let (Some(hidden), Some(seen)) = (hidden, self.seen.get_mut(&user)) {
                     seen.take_mode(hidden, seq);
                 }
                 self.settle_user(&user, t_ms, &mut evs);
+                if hidden.is_some() {
+                    self.place(&user, &mut evs);
+                }
                 Outcome::Done
             }
             Op::Reannounce => Outcome::Done,

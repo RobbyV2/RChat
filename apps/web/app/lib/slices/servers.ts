@@ -214,6 +214,9 @@ export const applyServerChange = (
     members,
     memberInfo,
     interacted,
+    presenceChoices: renamed
+      ? renameKey(s.presenceChoices, old_name, server.name)
+      : s.presenceChoices,
     reads,
     pings,
     groupPings,
@@ -238,6 +241,9 @@ export const applyServerChange = (
                   icon_image: Object.hasOwn(server, 'icon_image')
                     ? (server.icon_image ?? null)
                     : x.icon_image,
+                  shows_everyone: (server.features ?? []).some(
+                    f => f.key === 'appear_offline' && !f.on
+                  ),
                 }
               : x
           ),

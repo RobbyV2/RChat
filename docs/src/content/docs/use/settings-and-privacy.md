@@ -20,7 +20,7 @@ Settings opens from the gear in the server rail, and a search finds any row. App
 
 ## What some rows do
 
-- Appear offline (General): you never appear online to others.
+- Appear offline (General): others see you offline. Status per server, under it, sets one server to Default, Online or Appear offline. Each server's menu has the same choice as Your status in this server. A server whose managers turned off Members can appear offline shows every connected member online.
 - Typing indicators (General): off hides when others type and stops sending yours.
 - Filter profanity (General): masks profanity in the messages and names you see, P2P chats included. It changes only what you see, never what is stored or sent.
 - Links (Privacy): a warning before outside links open, removal of tracking parameters, and domains you trust.

@@ -24,6 +24,13 @@ import type { IdentityScope } from './scope'
 import type { DeviceSchedule } from '../scheduled'
 import type { ScheduledItem } from '../../scheduled'
 import { jsonObject, jsonOr } from '../../schema'
+import {
+  parseStoredChoices,
+  storedChoicesDoc,
+  withStoredChoice,
+  type StatusChoice,
+  type StoredChoices,
+} from '../../place_presence'
 
 // The P2P view model. IndexedDB (through the node) is the source of truth; this store only
 // mirrors what the UI shows. One node per signed-in account; guests never get one.
@@ -370,6 +377,10 @@ export const parseLetIn = (raw: string | null): LetIn => {
   return v?.v === 1 && (v.on === 'on' || v.on === 'off' || v.on === 'auto') ? v.on : 'auto'
 }
 
+// How each P2P server shows this account's identity while it is connected, per account (see
+// `place_presence.ts`).
+export const statusKey = (username: string) => `rchat_p2p_status:${username}`
+
 export const autoDefaults = (l: Readonly<Local> = LOCAL) => ({
   dm: l.files.autoDm,
   server: l.files.autoServer,
@@ -648,6 +659,23 @@ export function createStorePart(scope: IdentityScope) {
     writeLocal(scope.scoped(letInKey(username)), JSON.stringify({ v: 1, on }))
   }
 
+  const readStatus = (username: string | null): StoredChoices => {
+    if (!username) return {}
+    try {
+      return parseStoredChoices(readLocal(scope.scoped(statusKey(username))))
+    } catch {
+      return {}
+    }
+  }
+
+  const writeStatus = (username: string | null, room: string, choice: StatusChoice) => {
+    if (!username || !scope.current(username)) return
+    writeLocal(
+      scope.scoped(statusKey(username)),
+      storedChoicesDoc(withStoredChoice(readStatus(username), room, choice))
+    )
+  }
+
   // The open P2P home survives a reload of this tab.
   const HOME_KEY = 'rchat_p2p_home'
 
@@ -683,6 +711,8 @@ export function createStorePart(scope: IdentityScope) {
     readAuto,
     readLetIn,
     writeLetIn,
+    readStatus,
+    writeStatus,
     chatScope,
     threadScope,
     readHome,

@@ -138,6 +138,7 @@ export interface PermsModule {
   place_join_admits(mode: string, proof: string): boolean
   place_join_switch(from: string, to: string): number
   place_join_listable(mode: string): boolean
+  place_presence(can_hide: boolean, choice: string, appear_offline: boolean): number
   place_listing_check(
     room: string,
     name: string,

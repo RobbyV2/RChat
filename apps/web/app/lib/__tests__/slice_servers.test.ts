@@ -124,6 +124,13 @@ describe('servers reducers', () => {
       })
       expect(read.servers!.s.public_read).toBe(public_read)
     }
+    for (const on of [true, false]) {
+      const ruled = applyServerChange(s, {
+        type: 'server_updated',
+        server: { ...lite(), features: [{ key: 'appear_offline', on }] },
+      })
+      expect(ruled.me!.servers[0].shows_everyone).toBe(!on)
+    }
     for (const members_visible of [true, false]) {
       const seen = applyServerChange(s, {
         type: 'server_updated',
@@ -145,6 +152,7 @@ describe('servers reducers', () => {
         is_admin: true,
         banner_color: '#222222',
         name_color: '#333333',
+        shows_everyone: false,
       } as ServerSummary,
       s.me!.servers[1],
     ])
@@ -190,6 +198,7 @@ describe('servers reducers', () => {
         is_admin: true,
         banner_color: '#222222',
         name_color: '#333333',
+        shows_everyone: false,
       } as ServerSummary,
       t,
     ])

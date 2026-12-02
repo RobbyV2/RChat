@@ -380,6 +380,7 @@ export async function applyDelta(cx: ServerCtx, room: string, delta: SumDelta) {
   if (before.features !== rt.sum.features || before.channelFeatures !== rt.sum.channelFeatures) {
     cx.gossip.clearClosedTyping(room)
     cx.voice.refreshMedia(room)
+    cx.gossip.tellHiding()
   }
 
   if (delta.top && 'store' in delta.top) await followStore(cx, room)

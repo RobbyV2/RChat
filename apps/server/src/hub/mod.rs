@@ -1,5 +1,6 @@
 use crate::api::access::switches::On;
 use crate::ws::calls::CallRight;
+use rchat_place::presence::Showing;
 use rchat_settings::features::Calls;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
@@ -289,7 +290,7 @@ impl Hub {
     /// Whether `user` is shown online on the site: connected anywhere (or inside the offline
     /// grace) and not appearing offline. Friends see this.
     pub fn shown_anywhere(&self, user: &str) -> bool {
-        self.replica(|r| r.seen.get(user).is_some_and(|seen| seen.up && !seen.hidden))
+        self.replica(|r| r.seen.get(user).is_some_and(|seen| seen.shows()))
     }
 
     /// Delivers `ev` to this instance's connections only. Each instance sends it itself, for
@@ -1498,20 +1499,30 @@ impl Hub {
     }
 
     /// Changes the member servers or appear-offline flag (with its version) of `user` by a
-    /// delta.
+    /// delta: the servers of `shown` join the scope or change how they show the user, those of
+    /// `remove` leave it.
     pub fn rescope(
         &self,
         user: &str,
-        add: Vec<String>,
+        shown: Vec<(String, Showing)>,
         remove: Vec<String>,
         hidden: Option<(bool, i64)>,
     ) {
-        if add.is_empty() && remove.is_empty() && hidden.is_none() {
+        if shown.is_empty() && remove.is_empty() && hidden.is_none() {
             return;
         }
+        let pick = |showing: Showing| -> Vec<String> {
+            shown
+                .iter()
+                .filter(|(_, s)| *s == showing)
+                .map(|(server, _)| server.clone())
+                .collect()
+        };
         self.post(Op::Rescope {
             user: user.to_string(),
-            add,
+            add: pick(Showing::Account),
+            always: pick(Showing::Always),
+            never: pick(Showing::Never),
             remove,
             hidden: hidden.map(|(hidden, _)| hidden),
             seq: hidden.map_or(0, |(_, seq)| seq),

@@ -20,7 +20,7 @@ use crate::api::access::members::ws_rosterless;
 use crate::api::access::{
     ViewRules, is_membership_notice, presence_mode, ws_channel_now, ws_channel_policy,
     ws_channel_seen, ws_closed_servers, ws_grant_deadline, ws_is_member, ws_member_servers,
-    ws_server_password_hash, ws_thread_start, ws_view_under,
+    ws_presence_rules, ws_server_password_hash, ws_thread_start, ws_view_under,
 };
 use crate::api::policy::{ServerJoining, TempChange};
 use crate::api::{Settings, restricted, socket_session};
@@ -30,6 +30,7 @@ use crate::hub::{Epoch, Hub, PRESENCE_SERVERS_MAX, Scope};
 use crate::limits::Limits;
 use crate::limits::bucket::{Policy, Single};
 use crate::state::AppState;
+use rchat_place::presence::{Choice, Showing, showing, shown};
 
 struct Gate {
     last: Option<Instant>,
@@ -354,6 +355,11 @@ pub(super) struct Access {
     pub(super) peek: Option<String>,
     pub(super) hidden: bool,
     mode: i64,
+    /// Member servers that show everyone connected, and this user's own choices by server.
+    forcing: HashSet<String>,
+    choices: HashMap<String, Choice>,
+    /// Member servers whose rule and choice are read again before the next announcement.
+    pub(super) unread_rules: Vec<String>,
     pub(super) announced: bool,
     pub(super) moved: Vec<String>,
     hidden_moved: bool,
@@ -408,6 +414,9 @@ impl Access {
             peek: None,
             hidden: false,
             mode: 0,
+            forcing: HashSet::new(),
+            choices: HashMap::new(),
+            unread_rules: Vec::new(),
             announced: false,
             moved: Vec::new(),
             hidden_moved: false,
@@ -490,15 +499,104 @@ impl Access {
         let mut servers: Vec<String> = self.member_servers.iter().cloned().collect();
         servers.sort_unstable();
         servers.truncate(PRESENCE_SERVERS_MAX);
+        let pick = |showing: Showing| -> Vec<String> {
+            servers
+                .iter()
+                .filter(|server| self.showing(server) == showing)
+                .cloned()
+                .collect()
+        };
         Scope {
+            always: pick(Showing::Always),
+            never: pick(Showing::Never),
             servers,
             hidden: self.hidden,
             seq: self.mode,
         }
     }
 
+    // How `server` shows this user: its own rule, then their choice there.
+    fn showing(&self, server: &str) -> Showing {
+        showing(
+            !self.forcing.contains(server),
+            self.choices.get(server).copied().unwrap_or_default(),
+        )
+    }
+
     pub(super) fn shows(&self, server: &str) -> bool {
-        self.announced && !self.dark && !self.hidden && self.member_servers.contains(server)
+        self.announced
+            && !self.dark
+            && self.member_servers.contains(server)
+            && shown(self.showing(server), self.hidden)
+    }
+
+    /// Takes every member server's rule and this user's choices as the database has them.
+    pub(super) fn take_rules(&mut self, rules: Vec<(String, bool, Choice)>) {
+        self.forcing.clear();
+        self.choices.clear();
+        for (server, can_hide, choice) in rules {
+            self.take_rule(server, can_hide, choice);
+        }
+    }
+
+    fn take_rule(&mut self, server: String, can_hide: bool, choice: Choice) {
+        match can_hide {
+            true => self.forcing.remove(&server),
+            false => self.forcing.insert(server.clone()),
+        };
+        match choice {
+            Choice::Default => self.choices.remove(&server),
+            Choice::Online | Choice::Offline => self.choices.insert(server, choice),
+        };
+    }
+
+    /// A member server said whether its members can appear offline.
+    pub(super) fn note_can_hide(&mut self, server: &str, can_hide: bool) {
+        if !self.member_servers.contains(server) || can_hide != self.forcing.contains(server) {
+            return;
+        }
+        match can_hide {
+            true => self.forcing.remove(server),
+            false => self.forcing.insert(server.to_string()),
+        };
+        self.moved.push(server.to_string());
+    }
+
+    pub(super) fn rename_rules(&mut self, old_name: &str, new_name: &str) {
+        if self.forcing.remove(old_name) {
+            self.forcing.insert(new_name.to_string());
+        }
+        if let Some(choice) = self.choices.remove(old_name) {
+            self.choices.insert(new_name.to_string(), choice);
+        }
+    }
+
+    pub(super) fn forget_rules(&mut self, server: &str) {
+        self.forcing.remove(server);
+        self.choices.remove(server);
+    }
+
+    /// Reads again the rule and choice of the servers that asked for it (one just joined, or one
+    /// where this user chose anew), and announces what changed.
+    pub(super) async fn read_rules(&mut self, state: &AppState) {
+        let Some(user) = self.user.clone() else {
+            return;
+        };
+        for server in std::mem::take(&mut self.unread_rules) {
+            let Ok(rules) =
+                ws_presence_rules(&crate::ws::LAYER, &state.db, &user, Some(&server)).await
+            else {
+                continue;
+            };
+            let (can_hide, choice) = rules
+                .into_iter()
+                .next()
+                .map_or((true, Choice::Default), |(_, can_hide, choice)| {
+                    (can_hide, choice)
+                });
+            self.take_rule(server.clone(), can_hide, choice);
+            self.moved.push(server);
+        }
     }
 
     // The first call announces the connection with the user's full scope. Later membership
@@ -523,11 +621,18 @@ impl Access {
         let mut moved = std::mem::take(&mut self.moved);
         moved.sort_unstable();
         moved.dedup();
-        let (add, remove) = moved
+        let (kept, remove): (Vec<String>, Vec<String>) = moved
             .into_iter()
             .partition(|s| self.member_servers.contains(s));
+        let shown = kept
+            .into_iter()
+            .map(|server| {
+                let showing = self.showing(&server);
+                (server, showing)
+            })
+            .collect();
         let hidden = std::mem::take(&mut self.hidden_moved).then_some((self.hidden, self.mode));
-        hub.rescope(user, add, remove, hidden);
+        hub.rescope(user, shown, remove, hidden);
     }
 
     pub(super) fn view(&mut self, hub: &Hub, conn: u64, target: Option<String>) {
@@ -1042,7 +1147,7 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
     {
         return Ok(false);
     }
-    let (servers, mode) = match &access.user {
+    let (servers, mode, rules) = match &access.user {
         Some(user) => {
             let Some(mode) = presence_mode(&state.db, user).await? else {
                 return Ok(false);
@@ -1050,13 +1155,14 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
             (
                 ws_member_servers(&crate::ws::LAYER, db, user).await?,
                 Some(mode),
+                ws_presence_rules(&crate::ws::LAYER, &state.db, user, None).await?,
             )
         }
         None => {
             if !setting_on(db, "guests_enabled").await? {
                 return Ok(false);
             }
-            (HashSet::new(), None)
+            (HashSet::new(), None, Vec::new())
         }
     };
     let mut kept = HashSet::new();
@@ -1079,6 +1185,8 @@ pub(super) async fn reauthorize(state: &AppState, access: &mut Access) -> sqlx::
         access.hosted_scope = None;
     }
     access.member_servers = servers;
+    access.take_rules(rules);
+    access.unread_rules.clear();
     if let Some(mode) = mode {
         access.take_mode(mode);
     }

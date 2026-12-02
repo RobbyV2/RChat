@@ -328,6 +328,8 @@ impl Modify for Bearer {
         super::servers::kick_member,
         super::timeouts::set_timeout,
         super::timeouts::remove_timeout,
+        super::presence::my_presence,
+        super::presence::put_presence,
         super::profiles::get_profile,
         super::profiles::patch_profile,
         super::profiles::delete_profile,

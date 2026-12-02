@@ -832,6 +832,20 @@ features! {
         before: true,
         ..site(&st::FEATURE_FOLLOWING, "Servers")
     };
+    AppearOffline APPEAR_OFFLINE = FeatureSwitch {
+        key: "appear_offline",
+        label: "Members can appear offline",
+        subject: Subject::One("Appearing offline"),
+        line: "Lets members hide that they are online here.",
+        off_line: Some("Everyone connected shows as online here, whatever their own status setting."),
+        site: None,
+        server: Level::Rows { default_on: true },
+        place_group: Some(PlaceGroup::Members),
+        keywords: &["status", "presence", "online", "invisible"],
+        p2p: P2p::OwnApp,
+        before: true,
+        ..site(&st::FEATURE_FRIEND_REQUESTS, "Servers")
+    };
 }
 
 /// The refusal's text while `f` is off at `at`: "Threads are turned off in this server".

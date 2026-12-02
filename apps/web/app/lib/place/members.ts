@@ -396,7 +396,7 @@ const peer = ({
     if (why !== null) return { ...plain('hidden', room, why), byIdentity: true }
     const now = time().now()
     const sees = viewCan(v, P.TimeoutMembers)
-    const paged = pageGroups(memberGroups(v.members, v.roles, me), count)
+    const paged = pageGroups(memberGroups(v.members, v.roles, me, v.hiding === true), count)
     const items: MemberItem[] = []
     for (const g of paged.groups) {
       items.push({
@@ -417,7 +417,7 @@ const peer = ({
             face: { kind: 'key', ik: m.ik, of: v.members },
             name: m.name,
             own,
-            online: m.online || own,
+            online: m.online || (own && !v.hiding),
             dot: m.m === 'join',
             faded: false,
             look: lookOfMember(m, v.roles),

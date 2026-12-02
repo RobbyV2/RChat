@@ -10,6 +10,7 @@ import type { LoginRequest, PollReq, RegisterRequest, SendOpts } from './api'
 import type { PollTarget } from './polls_store'
 import type { HostedScheduled } from './scheduled_store'
 import type { RefusedLoads } from './own_loads'
+import type { StatusChoice, StoredChoices } from './place_presence'
 import type { PickKey, Selection } from './selection'
 import type { PendingUpload } from './attachments'
 import type { Decision, RelayChoice, RelayPrefs } from './relays'
@@ -516,6 +517,10 @@ export interface RChatState {
     banner_color?: string | null
   ) => Promise<void>
   setAppearOffline: (appearOffline: boolean) => Promise<void>
+  // How each server shows this account while it is connected, where that is not the default.
+  presenceChoices: StoredChoices
+  // Chooses it for `server`; the text of what went wrong, or null.
+  setPresenceChoice: (server: string, choice: StatusChoice) => Promise<string | null>
   // Sets or removes the account's uploaded picture; the text of what went wrong, or null.
   uploadAvatar: (file: Blob, crop: AvatarCrop | null) => Promise<string | null>
   removeAvatar: () => Promise<string | null>

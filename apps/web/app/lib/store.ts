@@ -417,6 +417,7 @@ export function createChatStore(acct: AccountSession) {
       bans: {},
       adminServers: emptyPage<ServerSummaryLite>(),
       blocked: {},
+      presenceChoices: {},
       blockList: emptyPage<BlockedUser>(),
       ...friendsInitial(),
       ...selectionInitial(),

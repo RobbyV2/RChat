@@ -306,6 +306,15 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
                 join(access, server.name.clone());
             }
         }
+        WsEvent::PresenceChoice {
+            username,
+            server,
+            choice: _,
+        } => {
+            if Some(username.as_str()) == me && access.member_servers.contains(server) {
+                access.unread_rules.push(server.clone());
+            }
+        }
         WsEvent::AdminChanged {
             server,
             username,
@@ -349,6 +358,7 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
             access.topics_dirty |= access.held(old_name);
             if access.member_servers.remove(old_name) {
                 access.member_servers.insert(server.name.clone());
+                access.rename_rules(old_name, &server.name);
                 access.moved.extend([old_name.clone(), server.name.clone()]);
                 access.hosted_scope = None;
             }
@@ -372,6 +382,10 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
         }
         WsEvent::ServerUpdated { server } => {
             access.note_option(&server.name, server.members_visible);
+            access.note_can_hide(
+                &server.name,
+                crate::api::access::members_can_hide(&server.features),
+            );
             forget_server(access, &server.name);
         }
         WsEvent::StaffViewOpened {
@@ -390,6 +404,7 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
                 access.moved.push(name.clone());
                 access.hosted_scope = None;
             }
+            access.forget_rules(name);
             access.subs.remove(name);
             access.closed.remove(name);
             if access.viewing.as_deref() == Some(name.as_str()) {
@@ -760,6 +775,11 @@ pub(super) fn wants(
             username,
             appear_offline: _,
             seq: _,
+        }
+        | WsEvent::PresenceChoice {
+            username,
+            server: _,
+            choice: _,
         }
         | WsEvent::ReadUpdated {
             username,

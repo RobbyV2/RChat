@@ -4,6 +4,8 @@ import type { PollAction } from '../polls'
 import type { SenderPreview } from '../sender_previews'
 import * as subscriptions from './channel_subscriptions'
 import { callMediaChoices } from '../../features/switches'
+import { registeredSwitches } from '../../features/parts'
+import { placePresence } from '../../place_presence'
 import type { RichEmbed } from '../../types'
 import { knownRules } from '../acl/rules'
 import { emptySummary, type SumDelta, type Summary } from '../acl/summary'
@@ -286,6 +288,8 @@ export class Servers {
       settled: (room, ik) =>
         this.myMembership(room) === 'join' && membershipOf(this.sumOf(room), ik) === 'join',
       onPresence: room => this.changed(room),
+      hides: room => !this.presence(room).shown,
+      canHide: room => this.canHide(room),
       onTyping: room => this.typingChanged(room),
       limits: { ...this.local.gossip, ...deps.gossip },
     })
@@ -538,6 +542,27 @@ export class Servers {
         Math.min(next * 1000 - now + 1000, 2 ** 31 - 1)
       )
     )
+  }
+
+  // Whether the room lets its members appear offline.
+  canHide(room: string) {
+    return registeredSwitches(this.sumOf(room).features).part('appear_offline') !== null
+  }
+
+  // How the room shows us while we are connected.
+  presence(room: string) {
+    return placePresence(
+      this.canHide(room),
+      this.deps.statusChoice?.(room) ?? 'default',
+      this.deps.appearsOffline?.() ?? false
+    )
+  }
+
+  // Our choice for `room`, the account's setting or a room's rule changed: members we have a
+  // session with hear where we appear offline now.
+  statusChanged(room?: string) {
+    this.gossip.tellHiding()
+    for (const r of room === undefined ? this.activeRooms() : [room]) this.changed(r)
   }
 
   private typingChanged(room: string) {

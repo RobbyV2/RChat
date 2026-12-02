@@ -198,9 +198,14 @@ export interface MemberGroup {
 
 // The member list: the members of each role shown separately (display order, online first),
 // then the rest online and offline, then the invited; each by name.
-export function memberGroups(members: MemberView[], roles: RoleView[], me: string | null) {
+export function memberGroups(
+  members: MemberView[],
+  roles: RoleView[],
+  me: string | null,
+  hiding = false
+) {
   const byName = (a: MemberView, b: MemberView) => a.name.localeCompare(b.name)
-  const on = (m: MemberView) => m.online || m.ik === me
+  const on = (m: MemberView) => m.online || (m.ik === me && !hiding)
   const joined = members.filter(m => m.m === 'join')
   const shown = hoistGroups(p2pShown(roles))
   const groups: MemberGroup[] = []

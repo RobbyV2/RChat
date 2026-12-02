@@ -17,6 +17,7 @@ import { openReport, openReports } from '../place/moderation'
 import { HostedServer } from '../place/place'
 import { pauseActions } from './invite_pause'
 import { muteStep, muteUntil, notifySettings } from './notify'
+import { statusAction } from './status'
 import type { Action, ActionCtx } from './types'
 import { time } from '../platform/time'
 
@@ -70,6 +71,10 @@ export const serverActions: Action[] = [
   notifySettings('server_notify', 'server', ['server'], ctx => {
     const server = railServer(ctx)
     return server === null ? null : { kind: 'server', name: server }
+  }),
+  statusAction('server_status', 'server', ['server'], ctx => {
+    const server = railServer(ctx)
+    return server ? HostedServer.open(ctx.acct, server) : null
   }),
   {
     id: 'server_create_category',

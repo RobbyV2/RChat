@@ -151,7 +151,7 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
     {
       id: 'user_status',
       label: 'Appear offline',
-      line: 'You never appear online to others.',
+      line: 'Others see you offline. Each server can have its own choice.',
       keywords: ['status', 'invisible', 'online'],
       account: true,
     },

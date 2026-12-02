@@ -107,16 +107,11 @@ export const groupBadges = (
   return out
 }
 
-// Online for `@here`: signed in (so connected) and not appearing offline. Which server or page
-// is open does not matter, the same rule as the server's presence.
-export const onlineForHere = (me: { appear_offline: boolean } | null | undefined): boolean =>
-  !!me && !me.appear_offline
-
 export interface GroupSelf<I extends string | number = number> {
   username: string
   // a member of the message's server (guests and previewers are never pinged)
   member: boolean
-  // shown as online anywhere on the site (not "appear offline")
+  // shown as online in the server while connected, whatever server or page is open
   online: boolean
   // your roles there, when known
   roleIds: readonly I[] | null

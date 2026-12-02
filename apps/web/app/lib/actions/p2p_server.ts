@@ -63,6 +63,7 @@ import { copyText } from '../clipboard'
 import { maskOf } from '../store'
 import type { ConfirmRequest } from '../store_types'
 import { muteStep, muteUntil, notifySettings } from './notify'
+import { statusAction } from './status'
 import type { Action, ActionCtx, ArgChoice, Target } from './types'
 import { labelsOf, markedLabelsOf } from './ctx'
 import { identityActions } from './identity'
@@ -314,6 +315,10 @@ export const peerServer = identityActions(identity => {
     },
     ...muteActions('server', 'Server', ['p2p_server'], tileScope),
     notifySettings('p2p_server_notify', 'p2p', ['p2p_server'], tileScope),
+    statusAction('p2p_server_status', 'p2p', ['p2p_server'], ctx => {
+      const t = serverOf(ctx)
+      return t ? P2pRoom.open(identity(), t.v.id) : null
+    }),
     {
       id: 'p2p_server_invite',
       title: 'Invite People',

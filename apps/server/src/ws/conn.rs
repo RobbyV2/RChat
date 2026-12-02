@@ -34,7 +34,9 @@ use super::{
     guest_sub_ok,
 };
 
-use crate::api::access::{ws_banned, ws_is_member, ws_live_hosted, ws_member_servers};
+use crate::api::access::{
+    ws_banned, ws_is_member, ws_live_hosted, ws_member_servers, ws_presence_rules,
+};
 use crate::api::{Settings, socket_session};
 use crate::db::setting_on;
 use crate::fanout::Topic;
@@ -356,6 +358,12 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
     if let Some(mode) = mode {
         access.take_mode(mode);
     }
+    if let Some(user) = &access.user {
+        match ws_presence_rules(&crate::ws::LAYER, &state.db, user, None).await {
+            Ok(rules) => access.take_rules(rules),
+            Err(e) => return refuse(e),
+        }
+    }
     access.since = since;
     access.password_expires = password_expires;
     access.reading = Some((settings.server_joining, settings.public_reading));
@@ -462,7 +470,10 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                         WsEvent::PresenceMode { username: user, appear_offline, seq } if Some(user.as_str()) == access.user.as_deref() => {
                             access.set_hidden(&state.hub, conn, *appear_offline, *seq);
                         }
-                        _ => access.sync(&state.hub, conn),
+                        _ => {
+                            access.read_rules(&state).await;
+                            access.sync(&state.hub, conn);
+                        }
                     }
                 }
             }
@@ -799,6 +810,7 @@ pub(super) async fn look(
 
 pub(super) fn join(access: &mut Access, server: String) {
     access.roster_dirty = true;
+    access.unread_rules.push(server.clone());
     access.moved.push(server.clone());
     access.member_servers.insert(server);
     access.hosted_scope = None;
@@ -820,6 +832,7 @@ pub(super) fn leave(access: &mut Access, server: &str) {
     access.roster_dirty = true;
     access.moved.push(server.to_string());
     access.member_servers.remove(server);
+    access.forget_rules(server);
     access.hosted_scope = None;
     access.viewable.clear();
     access.floors.clear();

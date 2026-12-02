@@ -10160,6 +10160,63 @@
         ]
       }
     },
+    "/api/v1/me/presence": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List your status choices per server",
+        "description": "Returns the servers where the caller chose to show online or to appear offline, whatever\ntheir account's Appear offline setting says. Servers left on the default are not listed, nor\nare servers the caller is no longer a member of. A server whose `appear_offline` feature is\noff shows every connected member and ignores the choice. General rate-limit bucket.",
+        "operationId": "my_presence",
+        "responses": {
+          "200": {
+            "description": "The caller's choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresenceChoices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/privacy": {
       "get": {
         "tags": [
@@ -25549,6 +25606,133 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/presence": {
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Choose your status in a server",
+        "description": "Sets how this server shows the caller while they are connected: `default` follows their\naccount's Appear offline setting, `online` shows them, `offline` hides them. Nothing changes\noutside this server. Only for signed-in members. While the server's `appear_offline` feature\nis off it shows every connected member; the choice is kept and applies once the feature is\non again. Emits `presence_choice` to the caller's connections, and `presence_changed` to the\nserver when the caller starts or stops showing online there. General rate-limit bucket.",
+        "operationId": "put_presence",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresencePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The caller's choice in the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerPresence"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`Not a member`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Server not found or wrong password`: no such server, or one you have no access to (identical responses)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not valid for this schema (plain-text framework error)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -41689,6 +41873,44 @@
           }
         }
       },
+      "PresenceChoice": {
+        "type": "string",
+        "description": "A member's choice for one place: `default` follows their account-wide Appear offline setting,\n`online` shows them while connected, `offline` hides them.",
+        "enum": [
+          "default",
+          "online",
+          "offline"
+        ]
+      },
+      "PresenceChoices": {
+        "type": "object",
+        "description": "The caller's choices in the servers they are a member of.",
+        "required": [
+          "choices"
+        ],
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerPresence"
+            },
+            "description": "One entry per server with a choice other than `default`, by server name."
+          }
+        }
+      },
+      "PresencePatch": {
+        "type": "object",
+        "description": "The caller's new choice for one server.",
+        "required": [
+          "choice"
+        ],
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/PresenceChoice",
+            "description": "`default`, `online` or `offline`."
+          }
+        }
+      },
       "PreviewKind": {
         "type": "string",
         "description": "What a link preview shows when its link leads straight to a picture.",
@@ -45390,6 +45612,24 @@
           }
         }
       },
+      "ServerPresence": {
+        "type": "object",
+        "description": "How one server shows the caller.",
+        "required": [
+          "server",
+          "choice"
+        ],
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/PresenceChoice",
+            "description": "`default` follows the account's Appear offline setting, `online` shows the caller while\nthey are connected, `offline` hides them there."
+          },
+          "server": {
+            "type": "string",
+            "description": "The server's name."
+          }
+        }
+      },
       "ServerProfile": {
         "type": "object",
         "description": "The caller's profile in one server.",
@@ -45557,6 +45797,10 @@
           "profiles_mode": {
             "$ref": "#/components/schemas/ProfilesMode",
             "description": "What members may set in their server profile: `all`, `no_names` or `off`."
+          },
+          "shows_everyone": {
+            "type": "boolean",
+            "description": "The server shows every connected member online, whatever their own status setting: its\n`appear_offline` feature is off. Absent otherwise."
           },
           "timed_out_remaining": {
             "type": [

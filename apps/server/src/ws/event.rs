@@ -408,6 +408,14 @@ pub enum WsEvent {
         #[schema(ignore)]
         seq: i64,
     },
+    /// `username` chose how `server` shows them while they are connected: `default` (as their
+    /// account's Appear offline setting says), `online` or `offline`. Only to that user's own
+    /// connections.
+    PresenceChoice {
+        username: String,
+        server: String,
+        choice: rchat_place::presence::Choice,
+    },
     PresenceSnapshot {
         server: String,
         online: Vec<String>,

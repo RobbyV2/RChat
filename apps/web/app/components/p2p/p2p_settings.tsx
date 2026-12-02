@@ -31,6 +31,8 @@ import { Button } from '../controls'
 import { Row, Stack, Surface } from '../layout'
 import { fieldCls, sectionCls } from '../ui'
 import { ServerProfileList, ServerProfileRow } from '../server_profile_list'
+import { ServerStatusList, ServerStatusRow } from '../server_status'
+import { useP2pRoom } from '../../lib/place/react'
 import { editsRoomProfile } from '../../lib/server_profile_editor'
 import { ownsP2pServer } from '../../lib/p2p/server/types'
 import { DevicesSection } from './p2p_server_flows'
@@ -139,6 +141,34 @@ function P2pServerProfiles() {
           <P2pProfileRow key={room} room={room} />
         ))}
       </ServerProfileList>
+    </Surface>
+  )
+}
+
+function P2pStatusRow({ room }: { room: string }) {
+  const place = useP2pRoom(room)
+  const v = useP2p(s => s.servers[room])
+  const own = useP2p(s => ownsP2pServer(v, s.me))
+  return place && v ? <ServerStatusRow place={place} name={roomName(v.name, own)} /> : null
+}
+
+// Your P2P servers, each with how it shows you while you are connected.
+function P2pServerStatuses() {
+  const rooms = useP2p(
+    useShallow(s =>
+      Object.values(s.servers)
+        .filter(v => v.me === 'join')
+        .map(v => v.id)
+    )
+  )
+  if (!rooms.length) return null
+  return (
+    <Surface pad="sm" inset="bar" tone="plain" radius="none">
+      <ServerStatusList>
+        {rooms.map(room => (
+          <P2pStatusRow key={room} room={room} />
+        ))}
+      </ServerStatusList>
     </Surface>
   )
 }
@@ -602,6 +632,7 @@ function P2pSectionBody() {
             <PictureRow />
           </Surface>
           <P2pServerProfiles />
+          <P2pServerStatuses />
           <BadgeSetting />
           <Stack gap="none">
             <SettingSwitch

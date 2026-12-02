@@ -69,6 +69,8 @@ import type { AvatarKind, ServerSummary } from '../lib/types'
 import { AvatarPicker } from './avatar_picker'
 import { PictureField } from './avatar_upload'
 import { ServerProfileList, ServerProfileRow } from './server_profile_list'
+import { ServerStatusList, ServerStatusRow } from './server_status'
+import { useHostedServer } from '../lib/place/react'
 import { DisplayNameField } from './display_name'
 import { canEditDisplayName } from '../lib/display_name'
 import { ColorField } from './color_field'
@@ -758,6 +760,26 @@ function SignInSection() {
   )
 }
 
+function HostedStatusRow({ server }: { server: ServerSummary }) {
+  const place = useHostedServer(server.name)
+  return place && <ServerStatusRow place={place} name={serverName(server)} />
+}
+
+// Your servers, each with how it shows you while you are connected.
+function ServerStatuses() {
+  const servers = useStore(useShallow(s => s.me?.servers ?? []))
+  const more = useStore(s => s.serversMore)
+  const loadMore = useStore(s => s.loadMoreServers)
+  if (!servers.length && !more) return null
+  return (
+    <ServerStatusList more={more ? () => void loadMore() : null}>
+      {servers.map(s => (
+        <HostedStatusRow key={s.name} server={s} />
+      ))}
+    </ServerStatusList>
+  )
+}
+
 function StatusSection() {
   const appearOffline = useStore(s => s.me?.appear_offline)
   const setAppearOffline = useStore(s => s.setAppearOffline)
@@ -773,8 +795,9 @@ function StatusSection() {
         />
         <SettingNotes>
           <p className="text-xs text-on-surface-variant">
-            You will never appear online to others. You can still chat normally.
+            Others see you offline. You can still chat normally.
           </p>
+          <ServerStatuses />
         </SettingNotes>
       </section>
     </PageRow>

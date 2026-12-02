@@ -431,7 +431,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 100: the Manage automations permission, given to everyone who holds Manage server settings
 /// (admin masks, roles and stored @everyone permissions).
 /// 101: incoming webhooks of P2P rooms and their waiting posts (`p2p_hooks`, `p2p_hook_posts`).
-pub const SCHEMA_VERSION: i64 = 101;
+/// 102: a member's choice to show online or appear offline in one server (`presence_choices`).
+pub const SCHEMA_VERSION: i64 = 102;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

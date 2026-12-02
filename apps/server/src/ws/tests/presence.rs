@@ -213,7 +213,7 @@ async fn membership_changes_post_deltas_not_full_lists() {
     alice.sync(&hub, 1);
     assert!(matches!(
         ops().as_slice(),
-        [Op::Online { lit: true, cap: 20, scope: Some(Scope { servers, hidden: false, seq: 0 }), .. }]
+        [Op::Online { lit: true, cap: 20, scope: Some(Scope { servers, hidden: false, seq: 0, .. }), .. }]
             if servers.len() == PRESENCE_SERVERS_MAX && servers[0] == "s0000"
     ));
     let mut step = |ev: WsEvent| {
@@ -531,4 +531,201 @@ async fn pending_epoch_stays_dark_until_recovered() {
     }
     assert_eq!(hosted, 1);
     crate::api::test_util::done(state, path).await;
+}
+
+fn hiding_rule(name: &str, can_hide: bool) -> WsEvent {
+    let mut server = lite(name);
+    if !can_hide {
+        server.features = vec![crate::api::access::switches::FeatureChoice {
+            key: s("appear_offline"),
+            on: false,
+        }];
+    }
+    WsEvent::ServerUpdated { server }
+}
+
+#[tokio::test]
+async fn a_server_that_shows_everyone_shows_a_member_who_appears_offline() {
+    let hub = Hub::new();
+    let mut rx = hub.subscribe();
+    let mut alice = viewer("alice", true);
+    alice.sync(&hub, 1);
+    assert!(!hub.is_online("rchat", "alice") && !hub.is_online("other", "alice"));
+    let step = |ev: WsEvent, alice: &mut Access| {
+        track(&ev, alice);
+        alice.sync(&hub, 1);
+    };
+    step(hiding_rule("other", false), &mut alice);
+    assert!(hub.is_online("other", "alice") && !hub.is_online("rchat", "alice"));
+    assert!(alice.shows("other") && !alice.shows("rchat"));
+    assert!(!hub.shown_anywhere("alice"));
+    assert_eq!(
+        presence_counts(&mut rx),
+        vec![(s("other"), s("alice"), true, 1)]
+    );
+    step(hiding_rule("other", false), &mut alice);
+    step(hiding_rule("elsewhere", false), &mut alice);
+    assert!(presence_counts(&mut rx).is_empty());
+    step(renamed("other", "else"), &mut alice);
+    assert!(hub.is_online("else", "alice") && alice.shows("else"));
+    step(hiding_rule("else", true), &mut alice);
+    assert!(!hub.is_online("else", "alice") && !alice.shows("else"));
+    assert_eq!(
+        presence_counts(&mut rx),
+        vec![
+            (s("other"), s("alice"), false, 0),
+            (s("else"), s("alice"), true, 1),
+            (s("else"), s("alice"), false, 0)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_members_choice_decides_in_that_server_alone() {
+    use rchat_place::presence::Choice;
+    let hub = Hub::new();
+    let mut rx = hub.subscribe();
+    let mut alice = viewer("alice", false);
+    alice.take_rules(vec![(s("other"), true, Choice::Offline)]);
+    alice.sync(&hub, 1);
+    assert!(hub.is_online("rchat", "alice") && !hub.is_online("other", "alice"));
+    assert!(hub.shown_anywhere("alice"));
+    assert_eq!(
+        presence_counts(&mut rx),
+        vec![(s("rchat"), s("alice"), true, 1)]
+    );
+    let mut bob = viewer("bob", true);
+    bob.take_rules(vec![(s("other"), true, Choice::Online)]);
+    bob.sync(&hub, 2);
+    assert!(hub.is_online("other", "bob") && !hub.is_online("rchat", "bob"));
+    assert!(!hub.shown_anywhere("bob"));
+    assert_eq!(
+        presence_counts(&mut rx),
+        vec![(s("other"), s("bob"), true, 1)]
+    );
+    alice.set_hidden(&hub, 1, true, 1);
+    bob.set_hidden(&hub, 2, false, 1);
+    assert!(!hub.is_online("rchat", "alice") && !hub.is_online("other", "alice"));
+    assert!(hub.is_online("rchat", "bob") && hub.is_online("other", "bob"));
+    assert_eq!(
+        presence_counts(&mut rx),
+        vec![
+            (s("rchat"), s("alice"), false, 0),
+            (s("rchat"), s("bob"), true, 1)
+        ]
+    );
+    track(&hiding_rule("other", false), &mut alice);
+    alice.sync(&hub, 1);
+    assert!(hub.is_online("other", "alice") && !hub.is_online("rchat", "alice"));
+    assert_eq!(hub.online_count("other"), 2);
+}
+
+#[tokio::test]
+async fn showing_changes_post_deltas() {
+    use rchat_place::presence::Choice;
+    let (hub, mut out) = Hub::replicated();
+    let mut ops =
+        || -> Vec<Op> { std::iter::from_fn(|| out.try_recv().ok().map(|e| e.op)).collect() };
+    let mut alice = viewer("alice", false);
+    alice.take_rules(vec![
+        (s("other"), false, Choice::Default),
+        (s("rchat"), true, Choice::Offline),
+    ]);
+    alice.sync(&hub, 1);
+    assert!(matches!(
+        ops().as_slice(),
+        [Op::Online { scope: Some(Scope { servers, always, never, .. }), .. }]
+            if servers.len() == 2 && *always == [s("other")] && *never == [s("rchat")]
+    ));
+    track(&hiding_rule("other", true), &mut alice);
+    track(&hiding_rule("rchat", false), &mut alice);
+    alice.sync(&hub, 1);
+    assert!(matches!(
+        ops().as_slice(),
+        [Op::Rescope { add, always, never, remove, hidden: None, .. }]
+            if *add == [s("other")] && *always == [s("rchat")] && never.is_empty() && remove.is_empty()
+    ));
+}
+
+#[tokio::test]
+async fn a_choice_and_a_joined_servers_rule_are_read_before_announcing() {
+    let (state, path) = lagged_presence_state("presence_rules").await;
+    add_user(&state.db, "bob").await;
+    for sql in [
+        "INSERT INTO servers(name, display_name, created_at) VALUES('den', 'den', 1)",
+        "INSERT INTO server_features(server, feature, enabled) VALUES('den', 'appear_offline', 0)",
+        "INSERT INTO members(server, username, joined_at) VALUES('den', 'bob', 1)",
+        "INSERT INTO presence_choices(server, username, choice) VALUES('chat', 'alice', 'offline')",
+        "INSERT INTO presence_choices(server, username, choice) VALUES('den', 'alice', 'offline')",
+    ] {
+        exec(&state.db, sql).await;
+    }
+    let hub = &state.hub;
+    let rules = crate::api::access::ws_presence_rules(&crate::ws::LAYER, &state.db, "alice", None)
+        .await
+        .expect("rules");
+    assert_eq!(
+        rules,
+        vec![(s("chat"), true, rchat_place::presence::Choice::Offline)],
+        "a choice in a server the user is not in is not read"
+    );
+    let bob = crate::api::access::ws_presence_rules(&crate::ws::LAYER, &state.db, "bob", None)
+        .await
+        .expect("rules");
+    assert_eq!(
+        bob,
+        vec![(s("den"), false, rchat_place::presence::Choice::Default)]
+    );
+    let mut alice = Access::new(Some(s("alice")), false, set(&["chat"]));
+    alice.take_rules(rules);
+    alice.sync(hub, 1);
+    assert!(!hub.is_online("chat", "alice") && hub.shown_anywhere("alice"));
+    exec(
+        &state.db,
+        "UPDATE presence_choices SET choice = 'online' WHERE server = 'chat'",
+    )
+    .await;
+    alice.set_hidden(hub, 1, true, 1);
+    let chose = WsEvent::PresenceChoice {
+        username: s("alice"),
+        server: s("chat"),
+        choice: rchat_place::presence::Choice::Online,
+    };
+    track(&chose, &mut alice);
+    alice.read_rules(&state).await;
+    alice.sync(hub, 1);
+    assert!(hub.is_online("chat", "alice") && !hub.shown_anywhere("alice"));
+    let other = WsEvent::PresenceChoice {
+        username: s("bob"),
+        server: s("chat"),
+        choice: rchat_place::presence::Choice::Offline,
+    };
+    track(&other, &mut alice);
+    assert!(alice.unread_rules.is_empty());
+    exec(
+        &state.db,
+        "INSERT INTO members(server, username, joined_at) VALUES('den', 'alice', 2)",
+    )
+    .await;
+    track(&joined("den", "alice"), &mut alice);
+    alice.read_rules(&state).await;
+    alice.sync(hub, 1);
+    assert!(
+        hub.is_online("den", "alice"),
+        "a server that shows everyone ignores the choice to appear offline there"
+    );
+    crate::api::test_util::done(state, path).await;
+}
+
+#[test]
+fn a_presence_choice_reaches_only_its_user() {
+    let ev = WsEvent::PresenceChoice {
+        username: s("alice"),
+        server: s("rchat"),
+        choice: rchat_place::presence::Choice::Offline,
+    };
+    let none = HashSet::new();
+    assert!(wants(&ev, Some("alice"), false, &none, &none));
+    assert!(!wants(&ev, Some("bob"), true, &none, &none));
+    assert!(!wants(&ev, None, false, &none, &none));
 }

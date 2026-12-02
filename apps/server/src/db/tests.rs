@@ -11018,3 +11018,80 @@ async fn p2p_hook_tables_are_added_to_an_old_database() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn presence_choices_arrive_and_old_members_keep_following_their_account() {
+    on_each_database("presence_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, appear_offline, created_at) VALUES('wren', 'Wren', 'hash', 'text', 'identicon', 1, 100)",
+            "INSERT INTO servers(name, display_name, created_at) VALUES('aviary', 'Aviary', 100)",
+            "INSERT INTO members(server, username, joined_at) VALUES('aviary', 'wren', 100)",
+            "INSERT INTO server_features(server, feature, enabled) VALUES('aviary', 'calls', 0)",
+            "DROP TABLE presence_choices",
+            "UPDATE settings SET value='101' WHERE key='schema_version'",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&db)
+                .await
+                .expect("old schema");
+        }
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION);
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT appear_offline FROM users WHERE username = 'wren'"
+                )
+                .await,
+                1
+            );
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM server_features WHERE server = 'aviary' AND feature = 'calls' AND enabled = 0"
+                )
+                .await,
+                1
+            );
+            assert_eq!(
+                count(
+                    &db,
+                    "SELECT COUNT(*) FROM server_features WHERE feature = 'appear_offline'"
+                )
+                .await,
+                0
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM presence_choices").await,
+                round
+            );
+            let sql = match is_sqlite(&db) {
+                true => {
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_presence_choices_user'"
+                }
+                false => {
+                    "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_presence_choices_user'"
+                }
+            };
+            assert_eq!(count(&db, sql).await, 1);
+            if round == 0 {
+                sqlx::query("INSERT INTO presence_choices(server, username, choice) VALUES('aviary', 'wren', 'online')")
+                    .execute(&db)
+                    .await
+                    .expect("a choice");
+                assert!(
+                    sqlx::query("INSERT INTO presence_choices(server, username, choice) VALUES('aviary', 'jay', 'away')")
+                        .execute(&db)
+                        .await
+                        .is_err(),
+                    "only online and offline are stored"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
