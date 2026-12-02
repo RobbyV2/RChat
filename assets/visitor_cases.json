@@ -1,0 +1,398 @@
+[
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": false, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 101318656
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 101318656
+  },
+  {
+    "site": { "guests": true, "chat": false, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 917504
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 917504
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": false },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": false,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": false,
+    "caps": 101318656
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": false, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": false,
+    "caps": 917504
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": false },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 101580800
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": true, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 655360
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": false, "chat": true, "voice": true },
+    "signed_in": false,
+    "caps": 0
+  },
+  {
+    "site": { "guests": true, "chat": true, "voice": true },
+    "place": { "read": false, "chat": true, "voice": true },
+    "signed_in": true,
+    "caps": 0
+  }
+]

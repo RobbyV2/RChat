@@ -579,6 +579,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn visitors_hold_what_the_recorded_cases_say() {
+        let (state, path, _) = open_world("visitor_cases").await;
+        let db = &state.db;
+        crate::db::NewUser::plain("outsider")
+            .hash("x")
+            .add(db)
+            .await;
+        let outsider = crate::db::get_user(db, "outsider")
+            .await
+            .expect("read")
+            .expect("outsider");
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../assets/visitor_cases.json"))
+                .expect("cases");
+        let on = |v: &serde_json::Value| v.as_bool().expect("flag");
+        let mut seen = 0;
+        for c in cases.as_array().expect("list") {
+            let (site, place) = (&c["site"], &c["place"]);
+            if !on(&place["read"]) {
+                continue;
+            }
+            switches(
+                &state,
+                on(&site["guests"]),
+                on(&site["chat"]),
+                on(&site["voice"]),
+            )
+            .await;
+            opt_in(db, "rchat", on(&place["chat"]), on(&place["voice"])).await;
+            let viewer = on(&c["signed_in"]).then_some(&outsider);
+            let access = crate::api::access::resolve_server(
+                db,
+                "rchat",
+                viewer,
+                &crate::api::access::Proof::none(),
+            )
+            .await
+            .expect("public server");
+            assert_eq!(
+                access.visitor_caps(db).await.expect("caps") as i64,
+                c["caps"].as_i64().expect("caps"),
+                "{c}"
+            );
+            seen += 1;
+        }
+        assert_eq!(seen, 64);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn guest_text_needs_both_the_site_and_the_server() {
         let (state, path, general) = open_world("guest_text_switches").await;
         let db = &state.db;

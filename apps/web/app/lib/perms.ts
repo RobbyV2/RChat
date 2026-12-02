@@ -133,6 +133,7 @@ export interface PermsModule {
     inChannel: boolean,
     flags: number
   ): number
+  perms_visitor_caps(flags: number): number
   place_color(color: string): string | undefined
   place_join_admits(mode: string, proof: string): boolean
   place_join_switch(from: string, to: string): number

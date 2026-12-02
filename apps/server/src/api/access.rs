@@ -45,7 +45,7 @@ use perms::{
     channel_mask, everyone_mask, held, perm_columns, perm_row,
 };
 use rchat_perms::hier::{self, Rank, Tier};
-use rchat_perms::{Mask, masks};
+use rchat_perms::{Mask, masks, visitor};
 use rules::{
     channel_access, channel_access_of, channel_viewable, channel_viewers, effective_perms,
     grants_open, is_banned, live_grant_servers, maker_state, member_masks, member_perms,
@@ -1606,9 +1606,14 @@ impl ServerAccess {
     /// What a visitor may hold in this server right now: viewing and reading, and for a guest
     /// the sending and voice the site and the server have both turned on for guests.
     pub(crate) async fn visitor_caps(&self, db: &Db) -> Result<Mask, ApiError> {
-        let (guest_chat, guest_voice) = (self.lite.guest_chat, self.lite.guest_voice);
-        if self.user.is_some() || !(guest_chat || guest_voice) {
-            return Ok(masks::READ_LINK);
+        let place = visitor::PlaceOptIn {
+            read: true,
+            chat: self.lite.guest_chat,
+            voice: self.lite.guest_voice,
+        };
+        let signed_in = self.user.is_some();
+        if signed_in || !(place.chat || place.voice) {
+            return Ok(visitor::caps(visitor::Site::default(), place, signed_in));
         }
         let on: HashSet<String> = sqlx::query("SELECT key FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled', 'guest_voice_enabled') AND value = '1'")
             .fetch_all(db)
@@ -1616,16 +1621,12 @@ impl ServerAccess {
             .iter()
             .filter_map(|r| r.try_get(0).ok())
             .collect();
-        let cap = |opted_in: bool, control: &str, bits: Mask| match opted_in
-            && on.contains("guests_enabled")
-            && on.contains(control)
-        {
-            true => bits,
-            false => 0,
+        let site = visitor::Site {
+            guests: on.contains("guests_enabled"),
+            chat: on.contains("guest_chat_enabled"),
+            voice: on.contains("guest_voice_enabled"),
         };
-        Ok(masks::READ_LINK
-            | cap(guest_chat, "guest_chat_enabled", masks::GUEST_CHAT)
-            | cap(guest_voice, "guest_voice_enabled", masks::GUEST_VOICE))
+        Ok(visitor::caps(site, place, signed_in))
     }
 
     /// Who the viewer is in this server for channel permissions.

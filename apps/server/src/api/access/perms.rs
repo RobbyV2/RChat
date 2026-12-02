@@ -223,7 +223,7 @@ pub const ROLE_BITS: i64 = ALL_PERMS | EVERYONE_BITS;
 
 /// What someone who is not a member may hold at most in a channel. Whether a guest may send or
 /// join voice at all is `ResolvedChannel::guest_send` and `guest_seat`.
-pub const VISITOR_CAPS: Mask = masks::READ_LINK | masks::GUEST_CHAT | masks::GUEST_VOICE;
+pub const VISITOR_CAPS: Mask = rchat_perms::visitor::MAX;
 
 /// The @everyone mask of a server from its stored `everyone_perms`.
 pub fn everyone_mask(stored: Option<i64>) -> Mask {

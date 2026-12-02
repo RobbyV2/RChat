@@ -3,30 +3,13 @@ import type { Api } from './api'
 import { apiOriginOf, operation, sendTo } from './asks'
 import { ops } from './api/gen'
 import { device } from './platform'
-import { hasBit } from './perms'
-import { ChannelPermBit, type ServerDetail, type SiteSettings, type Message } from './types'
+import { type SiteSettings, type Message } from './types'
+import { guestCanPost } from './visitors'
 import { refusalOf, statusOf } from './api_errors'
 
 const sessions = new Map<string, string>()
 
 const acquiring = new Map<string, Promise<Message>>()
-
-export function guestCanPost(
-  settings: SiteSettings,
-  detail: ServerDetail | undefined,
-  channel: number | null
-) {
-  const room = detail?.channels.find(c => c.id === channel)
-  return (
-    settings.guests_enabled &&
-    settings.guest_chat_enabled === true &&
-    detail?.guest_chat === true &&
-    room?.kind === 'text' &&
-    (room.my_perms == null
-      ? !room.restrict_send && !room.restrict_view && !detail.read_only?.includes(room.id)
-      : hasBit(room.my_perms, ChannelPermBit.SendMessages))
-  )
-}
 
 type GuestSwitches = Pick<
   SiteSettings,

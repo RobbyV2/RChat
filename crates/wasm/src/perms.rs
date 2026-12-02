@@ -757,3 +757,23 @@ pub fn perms_member_list(seer: u8, bits: f64, here: f64, in_channel: bool, flags
         Err(Hidden::Outside) => 4,
     }
 }
+
+/// The most a visitor holds in a place. `flags` holds the site's guest switch (1), its guest
+/// chat (2) and guest voice (4), the place being read by visitors (8), its guest chat (16) and
+/// guest voice (32), and a signed-in viewer (64).
+#[wasm_bindgen]
+pub fn perms_visitor_caps(flags: u32) -> f64 {
+    use rchat_perms::visitor::{PlaceOptIn, Site, caps};
+    let on = |bit: u32| flags & bit != 0;
+    let site = Site {
+        guests: on(1),
+        chat: on(2),
+        voice: on(4),
+    };
+    let place = PlaceOptIn {
+        read: on(8),
+        chat: on(16),
+        voice: on(32),
+    };
+    caps(site, place, on(64)) as f64
+}

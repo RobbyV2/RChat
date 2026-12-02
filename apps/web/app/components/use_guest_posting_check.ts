@@ -1,6 +1,7 @@
 import { useAccount } from '../lib/client/react'
 import { useEffect } from 'react'
-import { guestCanPost, guestPostingUntil } from '../lib/guest_chat'
+import { guestPostingUntil } from '../lib/guest_chat'
+import { guestCanPost } from '../lib/visitors'
 import { keyed } from '../lib/lists'
 import { useStore } from '../lib/store'
 import { time } from '../lib/platform/time'
