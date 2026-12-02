@@ -13,7 +13,19 @@ cargo +1.99.1 build -p rchat-pow-wasm --release --target wasm32-unknown-unknown 
   --config 'profile.release.debug=false' \
   --config 'profile.release.debug-assertions=false' \
   --config 'profile.release.overflow-checks=false' \
-  --config 'profile.release.incremental=false'
+  --config 'profile.release.incremental=false' \
+  --config 'profile.release.package.rchat-e2ee.opt-level=3' \
+  --config 'profile.release.package.rchat-e2ee-wasm.opt-level=3' \
+  --config 'profile.release.package.openmls.opt-level=3' \
+  --config 'profile.release.package.openmls_rust_crypto.opt-level=3' \
+  --config 'profile.release.package.hpke-rs.opt-level=3' \
+  --config 'profile.release.package.hpke-rs-rust-crypto.opt-level=3' \
+  --config 'profile.release.package.ed25519-dalek.opt-level=3' \
+  --config 'profile.release.package.x25519-dalek.opt-level=3' \
+  --config 'profile.release.package.curve25519-dalek.opt-level=3' \
+  --config 'profile.release.package.aes-gcm.opt-level=3' \
+  --config 'profile.release.package.aes.opt-level=3' \
+  --config 'profile.release.package.sha2.opt-level=3'
 mkdir -p apps/web/public/pow
 install -m 644 "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/rchat_pow_wasm.wasm" \
   apps/web/public/pow/rchat_pow.wasm
