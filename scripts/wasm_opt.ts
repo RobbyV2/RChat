@@ -1,6 +1,7 @@
-// Optimizes the encryption module for speed with the pinned binaryen, in place. Runs after
-// wasm-pack (`bun run build:wasm`), which leaves its modules as rustc wrote them. The modules
-// to optimize are the arguments, or the one in apps/web/public/wasm.
+// Optimizes the wasm modules with the pinned binaryen, in place: the encryption module and the
+// picture codec for speed, the rules modules for size. Runs after wasm-pack (`bun run
+// build:wasm`), which leaves its modules as rustc wrote them. The modules to optimize are the
+// arguments (for speed), or the ones in apps/web/public/wasm.
 import { $ } from 'bun'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,14 +9,20 @@ import { join, resolve } from 'node:path'
 import { writeWasmOutput } from './wasm_js'
 
 const root = resolve(import.meta.dir, '..')
-export const OPTIMIZED = ['rchat_e2ee_wasm'] as const
 export const OPT_FLAGS = ['-O3', '--strip-debug', '--strip-producers'] as const
+export const SIZE_FLAGS = ['-Oz', '--strip-debug', '--strip-producers'] as const
+export const OPTIMIZED = {
+  rchat_e2ee_wasm: OPT_FLAGS,
+  rchat_picture_wasm: OPT_FLAGS,
+  rust_next_wasm: SIZE_FLAGS,
+  rchat_automation_wasm: SIZE_FLAGS,
+} as const
 
-export const optimize = async (file: string) => {
+export const optimize = async (file: string, flags: readonly string[] = OPT_FLAGS) => {
   const work = mkdtempSync(join(tmpdir(), 'wasm-opt-'))
   try {
     const out = join(work, 'out.wasm')
-    await $`${join(root, 'node_modules', '.bin', 'wasm-opt')} ${OPT_FLAGS} ${file} -o ${out}`
+    await $`${join(root, 'node_modules', '.bin', 'wasm-opt')} ${flags} ${file} -o ${out}`
     await writeWasmOutput(file, readFileSync(out))
   } finally {
     rmSync(work, { recursive: true, force: true })
@@ -24,11 +31,14 @@ export const optimize = async (file: string) => {
 
 if (import.meta.main) {
   const given = process.argv.slice(2)
-  const files = given.length
-    ? given
-    : OPTIMIZED.map(name => join(root, 'apps', 'web', 'public', 'wasm', `${name}_bg.wasm`))
-  for (const file of files) {
-    await optimize(file)
+  const jobs: [string, readonly string[]][] = given.length
+    ? given.map(file => [file, OPT_FLAGS])
+    : Object.entries(OPTIMIZED).map(([name, flags]) => [
+        join(root, 'apps', 'web', 'public', 'wasm', `${name}_bg.wasm`),
+        flags,
+      ])
+  for (const [file, flags] of jobs) {
+    await optimize(file, flags)
     console.log(`optimized ${file}`)
   }
 }

@@ -129,13 +129,16 @@ printf damaged > "$2"`
     expect(read('jfiles/src/justfile')).toContain('bash scripts/install-wasm-tools.sh')
   })
 
-  test('the encryption module is optimized for speed by the one pinned binaryen', () => {
+  test('every module is optimized by the one pinned binaryen, encryption for speed', () => {
     const pkg = JSON.parse(read('package.json'))
     expect(pkg.devDependencies.binaryen).toMatch(/^\d+\.\d+\.\d+$/)
     const script = read('scripts/wasm_opt.ts')
     expect(script).toContain("join(root, 'node_modules', '.bin', 'wasm-opt')")
     expect(script).toContain("['-O3', '--strip-debug', '--strip-producers']")
-    expect(script).toContain("['rchat_e2ee_wasm']")
+    expect(script).toContain("['-Oz', '--strip-debug', '--strip-producers']")
+    expect(script).toContain('rchat_e2ee_wasm: OPT_FLAGS')
+    for (const name of ['rust_next_wasm', 'rchat_picture_wasm', 'rchat_automation_wasm'])
+      expect(script).toContain(`${name}:`)
     const profiles = read('Cargo.toml')
     for (const crate of ['rchat-e2ee', 'rchat-e2ee-wasm', 'openmls', 'openmls_rust_crypto'])
       expect(profiles).toContain(`[profile.release.package.${crate}]\nopt-level = 3\n`)
