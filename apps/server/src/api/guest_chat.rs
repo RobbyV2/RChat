@@ -243,6 +243,7 @@ pub(crate) async fn post(
     let mid = Stored {
         channel: id,
         server,
+        settings: &settings,
         thread_root_id,
         author: &author,
         content: &content,
@@ -272,6 +273,7 @@ pub(crate) async fn post(
 struct Stored<'a> {
     channel: i64,
     server: &'a str,
+    settings: &'a Settings,
     thread_root_id: Option<i64>,
     author: &'a str,
     content: &'a str,
@@ -304,6 +306,8 @@ impl Stored<'_> {
         let threads_on = feature_on(rchat_settings::features::THREADS.key);
         let replies_on = feature_on(rchat_settings::features::REPLIES.key);
         let embed = overwrite_sql(held::EMBED, None);
+        let room =
+            super::access::joining::visiting_room_sql(&mut *tx, self.server, self.settings).await?;
         let scope = Scope::Channel(self.channel);
         let (_, writer) = super::messages::place_writer(
             db,
@@ -330,7 +334,7 @@ impl Stored<'_> {
             None => "",
         };
         let insert = format!(
-            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} THEN 1 ELSE 0 END{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {view} AND {send} AND ($2 IS NULL OR (({threads_on}) AND ({threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2)))) AND ($5 IS NULL OR ({replies_on})) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
+            "INSERT INTO messages(channel_id, thread_root_id, author, content, reply_to, created_at, no_previews{columns}){overriding} SELECT $1, $2, $3, $4, $5, $6, CASE WHEN c.text_only <> 0 OR NOT {embed} THEN 1 ELSE 0 END{values} FROM channels c JOIN servers s ON s.name = c.server WHERE c.id = $1 AND s.name = $7 AND ($8 = 1 OR ({public})) AND COALESCE(s.password_hash, '') <> '!purging' AND c.kind = 'text' AND {room} AND {view} AND {send} AND ($2 IS NULL OR (({threads_on}) AND ({threads} OR EXISTS(SELECT 1 FROM messages tm WHERE tm.thread_root_id = $2)))) AND ($5 IS NULL OR ({replies_on})) AND s.guest_chat_opt_in = 1 AND (SELECT COUNT(*) FROM settings WHERE key IN ('guests_enabled', 'guest_chat_enabled') AND value = '1') = 2 RETURNING id"
         );
         let query = sqlx::query(sqlx::AssertSqlSafe(insert))
             .bind(self.channel)
@@ -1170,10 +1174,12 @@ mod tests {
         let vault = channel(db, "vault", "general", "text").await;
         let voice = channel(db, "rchat", "lounge", "voice").await;
         let insert = |channel: i64, server: &'static str, granted: bool, thread_root_id| async move {
+            let settings = Settings::cached(db).await;
             let mut tx = db.begin().await.expect("begin");
             let id = Stored {
                 channel,
                 server,
+                settings: &settings,
                 thread_root_id,
                 author: "@guest:00000000000000aa",
                 content: "hello",
@@ -1221,6 +1227,12 @@ mod tests {
         }
 
         assert!(stored(general, "rchat", false).await, "an open channel");
+        exec(db, "INSERT INTO server_onboarding(server, enabled, pending_view, config, updated_at) VALUES('rchat', 1, 'waiting_room', '{\"enabled\":true,\"pending_view\":\"waiting_room\",\"waiting_room\":[]}', 0)").await;
+        assert!(
+            !stored(general, "rchat", false).await,
+            "a channel outside the waiting room"
+        );
+        exec(db, "DELETE FROM server_onboarding").await;
         for (change, undo) in [
             (
                 "UPDATE servers SET guest_chat_opt_in = 0 WHERE name = 'rchat'",

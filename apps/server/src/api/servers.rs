@@ -6100,8 +6100,16 @@ async fn channel_limits(
     }
     let standing = access.standing(db).await?;
     let everyone = access.everyone(db).await?;
-    for (rules, restrict, voice) in channels.values() {
-        let have = channel_mask(rules, &standing, everyone, *restrict, *voice, false);
+    for (id, (rules, restrict, voice)) in &channels {
+        let have = channel_mask(
+            rules,
+            &standing,
+            Some(*id),
+            everyone,
+            *restrict,
+            *voice,
+            false,
+        );
         for rule in rules.iter().filter(|rule| named(rule)) {
             let Some(id) = rule
                 .subject
@@ -7306,7 +7314,15 @@ async fn guard_category_rule(
             send: false,
         };
         let standing = a.standing(db).await?;
-        Ok(channel_mask([], &standing, a.everyone(db).await?, none, false, false) as i64)
+        Ok(channel_mask(
+            [],
+            &standing,
+            None,
+            a.everyone(db).await?,
+            none,
+            false,
+            false,
+        ) as i64)
     };
     let member = match access.as_member() {
         Some(member) => {

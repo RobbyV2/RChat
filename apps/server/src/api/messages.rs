@@ -4900,11 +4900,15 @@ async fn scope_for(
                 }
                 bypass.push_str(&format!("c.id IN ({}) OR ", opened.join(", ")));
             }
+            let viewer = crate::api::access::overwrite_sql::SqlViewer::of(
+                "$1",
+                &crate::api::Settings::cached(db).await,
+            );
             place.push(format!(
                 "({bypass}{})",
-                overwrite_sql(masks::VIEW, Some("$1"))
+                overwrite_sql(masks::VIEW, Some(&viewer))
             ));
-            let history = format!("{bypass}{}", overwrite_sql(masks::HISTORY, Some("$1")));
+            let history = format!("{bypass}{}", overwrite_sql(masks::HISTORY, Some(&viewer)));
             let joined = "(SELECT joined_at FROM members mm WHERE mm.server = c.server AND mm.username = $1)";
             row.push(format!(
                 "({history} OR (m.created_at >= {joined} AND COALESCE((SELECT rt.created_at FROM messages rt WHERE rt.id = m.thread_root_id), m.created_at) >= {joined}))"
@@ -4913,6 +4917,9 @@ async fn scope_for(
             since = Some(format!("CASE WHEN {history} THEN NULL ELSE {joined} END"));
         }
         None => {
+            place.push(crate::api::access::joining::visiting_sql(
+                &crate::api::Settings::cached(db).await,
+            ));
             place.push(overwrite_sql(masks::VIEW, None));
             if matches!(purpose, SearchUse::History) {
                 place.push(overwrite_sql(masks::HISTORY, None));

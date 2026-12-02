@@ -2859,13 +2859,13 @@ async fn channel_restrictions_are_added_to_an_old_database() {
                 send: false,
             };
             let access = |name: &str| {
-                let member = Standing {
-                    who: rchat_perms::eval::Who::Member { roles: 0 },
-                    subjects: vec![format!("u:{name}")],
-                };
+                let member = Standing::of(
+                    rchat_perms::eval::Who::Member { roles: 0 },
+                    vec![format!("u:{name}")],
+                );
                 let everyone = rchat_perms::eval::DEFAULT_EVERYONE;
                 ChannelAccess::fixture(channel_mask(
-                    &rows, &member, everyone, restrict, false, false,
+                    &rows, &member, None, everyone, restrict, false, false,
                 ))
             };
             let (carol, bob) = (access("carol"), access("bob"));

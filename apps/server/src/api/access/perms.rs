@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::any::AnyRow;
 
+use super::joining::Room;
 use crate::db::Db;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -240,17 +241,49 @@ pub fn everyone_mask(stored: Option<i64>) -> Mask {
 pub struct Standing {
     pub who: Who,
     pub subjects: Vec<String>,
+    /// The waiting room a member who waits, or a visitor, is limited to.
+    pub(in crate::api::access) only: Option<Room>,
 }
 
 impl Standing {
+    /// `who` with the channel rules of `subjects`.
+    pub fn of(who: Who, subjects: Vec<String>) -> Standing {
+        Standing {
+            who,
+            subjects,
+            only: None,
+        }
+    }
+
     /// Someone who is not a member: a guest, or the account `user`.
     pub fn visitor(user: Option<&str>, caps: Mask) -> Standing {
-        Standing {
-            who: Who::Visitor {
+        Standing::of(
+            Who::Visitor {
                 signed_in: user.is_some(),
                 caps,
             },
-            subjects: user.map(|name| format!("u:{name}")).into_iter().collect(),
+            user.map(|name| format!("u:{name}")).into_iter().collect(),
+        )
+    }
+
+    /// A member who waits to be let in: no rule names them, and they read what the server
+    /// shows people who are not members, or only its waiting room.
+    pub(in crate::api::access) fn waiting(room: Option<Room>) -> Standing {
+        Standing {
+            who: Who::Visitor {
+                signed_in: false,
+                caps: masks::READ_LINK,
+            },
+            subjects: Vec::new(),
+            only: room,
+        }
+    }
+
+    /// This visitor limited to `room`, where the server has one.
+    pub(in crate::api::access) fn within(self, room: Option<Room>) -> Standing {
+        Standing {
+            only: room.map(Room::visiting),
+            ..self
         }
     }
 
@@ -447,9 +480,25 @@ fn channel_of<'a>(
     (everyone, roles, member)
 }
 
-/// What `standing` holds in a channel with these rules. `timed_out` is for acting while timed
-/// out; reads pass false.
+/// What `standing` holds in channel `channel` with these rules; `None` is a channel that does
+/// not exist yet. `timed_out` is for acting while timed out; reads pass false.
 pub fn channel_mask<'a>(
+    rows: impl IntoIterator<Item = &'a PermRow>,
+    standing: &Standing,
+    channel: Option<i64>,
+    everyone: Mask,
+    restrict: Restrict,
+    voice: bool,
+    timed_out: bool,
+) -> Mask {
+    let mask = rules_mask(rows, standing, everyone, restrict, voice, timed_out);
+    match &standing.only {
+        Some(room) => room.mask(channel, mask),
+        None => mask,
+    }
+}
+
+fn rules_mask<'a>(
     rows: impl IntoIterator<Item = &'a PermRow>,
     standing: &Standing,
     everyone: Mask,
@@ -636,15 +685,13 @@ mod tests {
                             .map(|i| names[i].to_string()),
                     );
                     let standing = match member {
-                        true => Standing {
-                            who: Who::Member { roles: 0 },
-                            subjects: subjects.clone(),
-                        },
+                        true => Standing::of(Who::Member { roles: 0 }, subjects.clone()),
                         false => Standing::visitor(Some("a"), open),
                     };
                     let mask = channel_mask(
                         &rows,
                         &standing,
+                        None,
                         eval::DEFAULT_EVERYONE,
                         restrict,
                         false,
@@ -668,18 +715,26 @@ mod tests {
             }
         }
         assert_eq!(evaluations, 236_196);
-        let manager = Standing {
-            who: Who::Member {
+        let manager = Standing::of(
+            Who::Member {
                 roles: masks::MANAGE_CHANNELS,
             },
-            subjects: vec!["u:a".to_string()],
-        };
+            vec!["u:a".to_string()],
+        );
         let shut = Restrict {
             view: true,
             send: true,
         };
         let rows = [flag_row("u:a", 0)];
-        let mask = channel_mask(&rows, &manager, eval::DEFAULT_EVERYONE, shut, false, false);
+        let mask = channel_mask(
+            &rows,
+            &manager,
+            None,
+            eval::DEFAULT_EVERYONE,
+            shut,
+            false,
+            false,
+        );
         assert_eq!(mask, masks::MANAGER_PASS);
         assert_eq!(allow_lists(&rows, &manager.subjects, true, shut), [true; 3]);
     }

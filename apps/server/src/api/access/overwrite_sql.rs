@@ -5,7 +5,47 @@
 use rchat_perms::masks::{BASE, HISTORY, SEND_GROUP, VIEW};
 use rchat_perms::{Mask, eval};
 
+use super::joining::{Joined, ROOM_SQL, Room};
 use super::perms::EVERYONE;
+use crate::api::Settings;
+use crate::api::features::Feature;
+
+/// The signed-in viewer of a statement: the SQL expression of their lowercase username, with
+/// which stored gates make a member wait under the site's settings.
+pub struct SqlViewer<'a> {
+    name: &'a str,
+    waiting: &'static str,
+    /// What a waiting member views, as SQL about the `channels` row `c`, where it is known;
+    /// else whether servers show waiting rooms at all.
+    seen: Result<String, bool>,
+}
+
+impl<'a> SqlViewer<'a> {
+    /// The viewer of a statement about one server, whose gate there is `joined` and who is
+    /// limited to `room` while they wait.
+    pub(super) fn member(name: &'a str, joined: Joined, room: Option<&Room>) -> SqlViewer<'a> {
+        SqlViewer {
+            name,
+            waiting: match joined.waits() {
+                true => "(0, 1, 2, 3)",
+                false => "(-1)",
+            },
+            seen: match room {
+                Some(room) => Ok(room.sql()),
+                None => Err(false),
+            },
+        }
+    }
+
+    /// The viewer of a statement over many servers.
+    pub fn of(name: &'a str, settings: &Settings) -> SqlViewer<'a> {
+        SqlViewer {
+            name,
+            waiting: Joined::waiting_sql(settings),
+            seen: Err(settings.on(Feature::ServerOnboarding)),
+        }
+    }
+}
 
 /// The flag column a rule stored with flags only answers `bit` from.
 fn flag(bit: Mask) -> Option<&'static str> {
@@ -83,11 +123,18 @@ pub fn private_sql() -> String {
     )
 }
 
-/// Whether the account whose lowercase username is the SQL expression `viewer` holds `bit` in the
-/// channel, as SQL. For someone who does not manage channels: the caller lets managers pass.
-/// `None` is a guest. Bits other than View still need View, which the caller tests.
-pub fn overwrite_sql(bit: Mask, viewer: Option<&str>) -> String {
-    let Some(name) = viewer else {
+/// Whether the account `viewer` holds `bit` in the channel, as SQL. For someone who does not
+/// manage channels: the caller lets managers pass. `None` is a guest. Bits other than View
+/// still need View, which the caller tests. A member who waits to be let in reads what a guest
+/// would, or their server's waiting room; a statement over many servers shows them, and anyone
+/// who is not a member, nothing of a server with a waiting room.
+pub fn overwrite_sql(bit: Mask, viewer: Option<&SqlViewer<'_>>) -> String {
+    let Some(SqlViewer {
+        name,
+        waiting,
+        seen,
+    }) = viewer
+    else {
         return everyone_stage_sql(bit);
     };
     debug_assert!(bit & BASE != 0);
@@ -101,8 +148,22 @@ pub fn overwrite_sql(bit: Mask, viewer: Option<&str>) -> String {
         everyone_bits()
     );
     let (allow, deny) = (allows(bit), denies(bit));
+    let waits = format!(
+        "EXISTS(SELECT 1 FROM members gm WHERE gm.server = c.server AND gm.username = {name} AND gm.gate IN {waiting})"
+    );
+    let waiting_sees = match seen {
+        Ok(room) => room.clone(),
+        Err(true) => format!("NOT {ROOM_SQL} AND {}", everyone_stage_sql(bit)),
+        Err(false) => everyone_stage_sql(bit),
+    };
+    let visits = match seen {
+        Err(true) => format!(
+            "NOT EXISTS(SELECT 1 FROM members vm WHERE vm.server = c.server AND vm.username = {name}) AND {ROOM_SQL}"
+        ),
+        Ok(_) | Err(false) => "1 = 0".to_string(),
+    };
     format!(
-        "(CASE WHEN {} THEN 1 WHEN {} THEN 0 WHEN {} THEN 1 WHEN {} THEN 0 WHEN {} THEN 1 ELSE 0 END = 1)",
+        "(CASE WHEN {waits} THEN CASE WHEN {waiting_sees} THEN 1 ELSE 0 END WHEN {visits} THEN 0 WHEN {} THEN 1 WHEN {} THEN 0 WHEN {} THEN 1 WHEN {} THEN 0 WHEN {} THEN 1 ELSE 0 END = 1)",
         any(&format!("{own} AND {overrides} AND {allow}")),
         any(&format!("{own} AND {overrides} AND {deny}")),
         any(&format!("{union} AND {allow}")),

@@ -24,7 +24,7 @@
     "client": "{\"type\":\"channel_created\",\"server\":\"s\",\"channel\":{\"id\":1,\"name\":\"s\",\"kind\":\"text\",\"slowmode_seconds\":1,\"user_limit\":1,\"member_posts\":true,\"announcement\":true,\"auto_publish\":true,\"follows_max\":1,\"follows\":{\"live\":1,\"paused\":1,\"ended\":1},\"followers\":1,\"restrict_view\":true,\"restrict_send\":true,\"sensitive\":true,\"text_only\":true,\"features\":[{\"key\":\"s\",\"on\":true}],\"my_perms\":1,\"topic\":\"s\",\"category_id\":1,\"position\":1,\"perm_sync\":true}}"
   },
   "channel_deleted": {
-    "bus": "{\"type\":\"channel_deleted\",\"server\":\"s\",\"channel_id\":1,\"rules\":{\"restrict\":{\"view\":true,\"send\":true},\"rules\":[],\"everyone\":1}}",
+    "bus": "{\"type\":\"channel_deleted\",\"server\":\"s\",\"channel_id\":1,\"rules\":{\"restrict\":{\"view\":true,\"send\":true},\"rules\":[],\"everyone\":1,\"channel\":null}}",
     "client": "{\"type\":\"channel_deleted\",\"server\":\"s\",\"channel_id\":1}"
   },
   "channel_perms_changed": {
@@ -108,7 +108,7 @@
     "client": "{\"type\":\"guest_name\",\"name\":\"s\"}"
   },
   "layout_changed": {
-    "bus": "{\"type\":\"layout_changed\",\"server\":\"s\",\"layout\":{\"version\":1,\"uncategorized\":[1],\"categories\":[{\"id\":1,\"name\":\"s\",\"style\":\"default\",\"channels\":[1]}],\"separators\":[{\"id\":1,\"label\":\"s\",\"style\":\"dots\",\"category_id\":1,\"after\":1}]},\"created\":1,\"deleted\":{\"restrict\":{\"view\":true,\"send\":true},\"rules\":[],\"everyone\":1},\"before\":null}",
+    "bus": "{\"type\":\"layout_changed\",\"server\":\"s\",\"layout\":{\"version\":1,\"uncategorized\":[1],\"categories\":[{\"id\":1,\"name\":\"s\",\"style\":\"default\",\"channels\":[1]}],\"separators\":[{\"id\":1,\"label\":\"s\",\"style\":\"dots\",\"category_id\":1,\"after\":1}]},\"created\":1,\"deleted\":{\"restrict\":{\"view\":true,\"send\":true},\"rules\":[],\"everyone\":1,\"channel\":null},\"before\":null}",
     "client": "{\"type\":\"layout_changed\",\"server\":\"s\",\"layout\":{\"version\":1,\"uncategorized\":[1],\"categories\":[{\"id\":1,\"name\":\"s\",\"style\":\"default\",\"channels\":[1]}],\"separators\":[{\"id\":1,\"label\":\"s\",\"style\":\"dots\",\"category_id\":1,\"after\":1}]}}"
   },
   "media_removed": {

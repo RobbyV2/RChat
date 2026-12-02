@@ -277,7 +277,7 @@ pub(super) async fn voice_msg(
                 return Err(Refused::AfterJoin(Box::new(refusal.into())));
             }
             if !rights.holds(held::SPEAK)
-                || crate::api::access::timed_out(&state.db, &server, user)
+                || crate::api::access::acting_refusal(&state.db, &server, user)
                     .await?
                     .is_some()
             {
@@ -474,11 +474,10 @@ pub(super) async fn relay_signal(
         let switches = match channel_id {
             Some(cid) => {
                 let server = state.hub.room_server(cid).ok_or(Refused::NoSharedVoice)?;
-                if crate::api::access::timed_out(&state.db, &server, user)
-                    .await?
-                    .is_some()
+                if let Some(refused) =
+                    crate::api::access::acting_refusal(&state.db, &server, user).await?
                 {
-                    return Err(crate::api::access::timed_out_error().into());
+                    return Err(refused.into());
                 }
                 if !ws_voice_rights(&crate::ws::LAYER, &state.db, &server, cid, user)
                     .await

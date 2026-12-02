@@ -974,9 +974,12 @@ impl Channels {
                 server: _,
             } => self.forget_server(old_name),
             WsEvent::ServerUpdated { server } => self.forget_server(&server.name),
-            WsEvent::ServerDeleted { name } | WsEvent::RolesChanged { server: name } => {
-                self.forget_server(name)
-            }
+            WsEvent::ServerDeleted { name }
+            | WsEvent::RolesChanged { server: name }
+            | WsEvent::OnboardingChanged {
+                server: name,
+                version: _,
+            } => self.forget_server(name),
             _ => {}
         }
     }

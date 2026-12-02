@@ -330,7 +330,9 @@ pub(super) fn track(ev: &WsEvent, access: &mut Access) {
                 forget_server(access, server);
             }
         }
-        WsEvent::RolesChanged { server } => forget_server(access, server),
+        WsEvent::RolesChanged { server } | WsEvent::OnboardingChanged { server, version: _ } => {
+            forget_server(access, server)
+        }
         WsEvent::ChannelPermsChanged {
             server: _,
             channel_id,

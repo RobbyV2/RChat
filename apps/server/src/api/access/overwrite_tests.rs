@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::Row;
 
-use super::overwrite_sql::overwrite_sql;
+use super::overwrite_sql::{SqlViewer, overwrite_sql};
 use super::perms::VISITOR_CAPS;
 use super::perms::{
     ChannelAccess, EVERYONE, PermRow, Restrict, Standing, allow_lists, channel_mask, everyone_mask,
@@ -406,9 +406,10 @@ fn vsh(mask: Mask) -> [bool; 3] {
 
 /// One SQL condition of the generator per channel of the server, for the viewer bound as `$2`.
 async fn holds(db: &Db, bit: Mask, viewer: Option<&str>) -> HashMap<i64, bool> {
+    let settings = crate::api::Settings::cached(db).await;
     let sql = format!(
         "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END FROM channels c WHERE c.server = $1",
-        overwrite_sql(bit, viewer.map(|_| "$2"))
+        overwrite_sql(bit, viewer.map(|_| SqlViewer::of("$2", &settings)).as_ref())
     );
     let query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(SERVER);
     let query = match viewer {
@@ -656,16 +657,26 @@ async fn paths_agree(db: &Db, w: &World, stored: Option<i64>, model: bool) {
             }
         }
         for row in rows.iter().filter(|r| r.subject.starts_with("r:")) {
-            let alone = Standing {
-                who: Who::Member { roles: 0 },
-                subjects: vec![row.subject.clone()],
-            };
-            let none = Standing {
-                who: Who::Member { roles: 0 },
-                subjects: Vec::new(),
-            };
-            let with = channel_mask(&rows, &alone, everyone, place.restrict, place.voice, false);
-            let without = channel_mask(&rows, &none, everyone, place.restrict, place.voice, false);
+            let alone = Standing::of(Who::Member { roles: 0 }, vec![row.subject.clone()]);
+            let none = Standing::of(Who::Member { roles: 0 }, Vec::new());
+            let with = channel_mask(
+                &rows,
+                &alone,
+                None,
+                everyone,
+                place.restrict,
+                place.voice,
+                false,
+            );
+            let without = channel_mask(
+                &rows,
+                &none,
+                None,
+                everyone,
+                place.restrict,
+                place.voice,
+                false,
+            );
             let narrows = rule_narrows(row, &rows, everyone, place.restrict);
             let widens = without & !with != 0;
             assert!(!widens || narrows, "rule_narrows: {what}");
@@ -895,6 +906,7 @@ async fn hosted_cases_hold_through_the_gate() {
                     channel_mask(
                         &rules.rules,
                         &stand,
+                        rules.channel,
                         everyone_mask(rules.everyone),
                         rules.restrict,
                         *voice,

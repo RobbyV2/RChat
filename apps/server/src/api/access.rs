@@ -25,6 +25,9 @@ use crate::ws::UserScope;
 mod bit_gates_tests;
 mod floor;
 pub mod grants;
+pub mod joining;
+#[cfg(test)]
+mod joining_tests;
 pub mod keys;
 pub mod members;
 #[cfg(test)]
@@ -42,6 +45,7 @@ pub(crate) mod subjects_walk;
 pub mod switches;
 
 pub use floor::HistoryFloor;
+use joining::Joined;
 use overwrite_sql::{denied_to_some_sql, everyone_stage_sql, overwrite_sql, private_sql};
 use perms::{
     ChannelAccess, Perm, PermRow, Restrict, Standing, VISITOR_CAPS, bit_name, can_grant,
@@ -176,6 +180,26 @@ pub async fn timed_out<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
     .await?
     .map(|r| r.try_get(0))
     .transpose()?)
+}
+
+/// Why `username` can't act in `server` right now: they wait to be let in, are locked until
+/// they agree to the rules, or are timed out. `None` for someone who acts freely, and for
+/// anyone who is not a member.
+pub(crate) async fn acting_refusal(
+    db: &Db,
+    server: &str,
+    username: &str,
+) -> Result<Option<ApiError>, ApiError> {
+    let settings = crate::api::Settings::cached(db).await;
+    if let Some(refused) = rules::joined(db, server, username, &settings)
+        .await?
+        .refusal()
+    {
+        return Ok(Some(refused));
+    }
+    Ok(timed_out(db, server, username)
+        .await?
+        .map(|_| timed_out_error()))
 }
 
 fn banned() -> ApiError {
@@ -673,6 +697,8 @@ struct Gate {
     via: Via,
     banned: bool,
     ticket: Option<Ticket>,
+    joined: Joined,
+    room: Option<joining::Room>,
 }
 
 async fn exists(db: &Db, sql: &'static str, server: &str, username: &str) -> sqlx::Result<bool> {
@@ -1078,6 +1104,11 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
     .bind(&key)
     .fetch_optional(db)
     .await?;
+    let settings = crate::api::Settings::cached(db).await;
+    let joined = match who.username {
+        Some(u) => rules::joined(db, &key, u, &settings).await?,
+        None => Joined::IN,
+    };
     let (member, banned, history) = match who.username {
         Some(u) => (
             is_member(db, &key, u).await?,
@@ -1091,6 +1122,10 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
             .await?,
         ),
         None => (false, false, false),
+    };
+    let room = match joined.waits() || !(member || who.site_admin) {
+        true => joining::waiting_room(db, &key, &settings).await?,
+        false => None,
     };
     let granted = match who.username {
         None => grants_open(db, &proof.grants, &key, proof.grant_ttl).await?,
@@ -1178,6 +1213,8 @@ async fn gate(db: &Db, name: &str, who: Who<'_>, proof: &Proof<'_>) -> Result<Ga
         via,
         banned,
         ticket,
+        joined,
+        room,
     })
 }
 
@@ -1233,6 +1270,11 @@ pub struct ServerAccess {
     via: Via,
     user: Option<User>,
     ticket: Option<Ticket>,
+    /// How the viewer's gate applies: in for anyone who is not a member.
+    joined: Joined,
+    /// The waiting room a viewer who waits, or who is not a member, is limited to; none where
+    /// the server shows them everything read-only.
+    room: Option<joining::Room>,
 }
 
 pub async fn resolve_server(
@@ -1287,6 +1329,8 @@ pub async fn resolve_invite(
         via,
         banned,
         ticket,
+        joined,
+        room,
     } = gate(db, name, Who::of(viewer), proof).await?;
     if let (Via::Staff, Some(admin)) = (via, viewer.and_then(User::staff)) {
         staff_audit::view_server(db, admin, &lite.name).await?;
@@ -1298,6 +1342,8 @@ pub async fn resolve_invite(
             via,
             user: viewer.cloned(),
             ticket,
+            joined,
+            room,
         }))),
     }
 }
@@ -1314,6 +1360,8 @@ pub async fn resolve_reading(
         via,
         banned,
         ticket,
+        joined,
+        room,
     } = match gate(db, name, Who::of(viewer), &Proof::none()).await {
         Ok(gate) => gate,
         Err(e) if e.failed() => return Err(e),
@@ -1326,6 +1374,8 @@ pub async fn resolve_reading(
             via,
             user: viewer.cloned(),
             ticket,
+            joined,
+            room,
         })))),
         (
             Via::Member | Via::Password | Via::Grant | Via::Staff | Via::Joinable | Via::Managed,
@@ -1374,6 +1424,11 @@ impl ServerAccess {
 
     pub fn is_member(&self) -> bool {
         self.via == Via::Member
+    }
+
+    /// How the viewer's gate applies in this server.
+    pub fn joined(&self) -> Joined {
+        self.joined
     }
 
     /// The extra password that opened the server, when one did (not the permanent password).
@@ -1499,6 +1554,7 @@ impl ServerAccess {
         let (Some(user), true) = (&self.user, self.is_member()) else {
             return Err(ApiError::perm("Not a member", "member"));
         };
+        self.joined.check()?;
         if timed_out(db, self.name(), &user.username).await?.is_some() {
             return Err(timed_out_error());
         }
@@ -1515,13 +1571,15 @@ impl ServerAccess {
     }
 
     /// The viewer's permissions for acting. A member who is timed out keeps only the read
-    /// rights (`TIMED_OUT_KEEP`) until the timeout ends. That holds for a site admin who is a
+    /// rights (`TIMED_OUT_KEEP`) until the timeout ends, and so does one locked until they
+    /// agree to the rules; one who waits to be let in holds none. That holds for a site admin who is a
     /// member too: acting normally while timed out would show what they are. Only a site
     /// admin reaching the server as staff (not a member, so never timed out here) is not
     /// limited.
     pub async fn perms(&self, db: &Db) -> Result<i64, ApiError> {
         let bits = self.view_perms(db).await?;
         match &self.user {
+            Some(_) if self.joined.locked() => Ok(bits & TIMED_OUT_KEEP),
             Some(user)
                 if self.via != Via::Staff
                     && bits & !TIMED_OUT_KEEP != 0
@@ -1561,6 +1619,7 @@ impl ServerAccess {
         let user = self
             .viewer()
             .ok_or_else(|| ApiError::perm("Missing permission", perm.name()))?;
+        self.joined.check()?;
         if self.via != Via::Staff
             && timed_out(&mut *conn, self.name(), &user.username)
                 .await?
@@ -1600,6 +1659,7 @@ impl ServerAccess {
         perm: Perm,
     ) -> Result<(), ApiError> {
         let bit = perm as i64;
+        self.joined.check()?;
         match (self.perms(db).await?, self.view_perms(db).await?) {
             (p, _) if p & bit != 0 => Ok(()),
             (_, v) if v & bit != 0 => Err(timed_out_error()),
@@ -1656,6 +1716,8 @@ impl ServerAccess {
                 via: self.via,
                 user: Some(user.plain()),
                 ticket: self.ticket,
+                joined: self.joined,
+                room: self.room.clone(),
             }),
             _ => None,
         }
@@ -1748,6 +1810,7 @@ impl ServerAccess {
             let mask = channel_mask(
                 list,
                 &standing,
+                Some(id),
                 everyone,
                 Restrict::read(r, 1)?,
                 voice,
@@ -1767,10 +1830,14 @@ impl ServerAccess {
     /// binds of `TextReading::bind` start at `$next`.
     pub fn text_reading(&self, next: usize) -> TextReading {
         let now = now();
+        let room = match &self.room {
+            Some(room) => room.sql(),
+            None => "1 = 1".to_string(),
+        };
         match &self.user {
             None => TextReading {
                 sql: format!(
-                    "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, ${next} AS since FROM channels c WHERE c.server = $1 AND c.kind = 'text' AND {}",
+                    "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, ${next} AS since FROM channels c WHERE c.server = $1 AND c.kind = 'text' AND {room} AND {}",
                     overwrite_sql(masks::HISTORY, None),
                     overwrite_sql(masks::VIEW, None)
                 ),
@@ -1780,9 +1847,11 @@ impl ServerAccess {
             Some(user) => {
                 let (name, at) = (next, next + 1);
                 let viewer = format!("${name}");
+                let viewer =
+                    overwrite_sql::SqlViewer::member(&viewer, self.joined, self.room.as_ref());
                 TextReading {
                     sql: format!(
-                        "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, COALESCE((SELECT mm.joined_at FROM members mm WHERE mm.server = $1 AND mm.username = ${name}), ${at}) AS since FROM channels c WHERE c.server = $1 AND c.kind = 'text' AND {}",
+                        "SELECT c.id, CASE WHEN {} THEN 1 ELSE 0 END AS whole, COALESCE((SELECT mm.joined_at FROM members mm WHERE mm.server = $1 AND mm.username = ${name}), ${at}) AS since FROM channels c WHERE c.server = $1 AND c.kind = 'text' AND {room} AND {}",
                         overwrite_sql(masks::HISTORY, Some(&viewer)),
                         overwrite_sql(masks::VIEW, Some(&viewer))
                     ),
@@ -1925,6 +1994,7 @@ impl ServerAccess {
     ) -> Result<Mask, ApiError> {
         let bits = self.server_bits(db).await?;
         match &self.user {
+            Some(_) if self.joined.locked() => Ok(bits & TIMED_OUT_KEEP as Mask),
             Some(user)
                 if self.via != Via::Staff
                     && timed_out(db, self.name(), &user.username).await?.is_some() =>
@@ -2228,6 +2298,8 @@ async fn configured_channel(
             via: Via::Public,
             user: None,
             ticket: None,
+            joined: Joined::IN,
+            room: None,
         },
         staff: false,
         id,
@@ -2292,7 +2364,7 @@ async fn channel_list_part(
         .map_err(hidden)?;
     match access.manages_channels(db).await? {
         true if access.perms(db).await? & Perm::ManageChannels as i64 != 0 => Ok(access),
-        true => Err(timed_out_error()),
+        true => Err(access.joined.refusal().unwrap_or_else(timed_out_error)),
         false => Err(not_found()),
     }
 }
@@ -2454,7 +2526,18 @@ impl ResolvedChannel {
         self.rights
     }
 
-    /// Refuses a viewer who is timed out in this channel's server. Every write in a server
+    /// Refuses a write by a viewer who waits to be let in, unless this is a waiting room they
+    /// may talk in, and by one locked until they agree to the rules.
+    fn joining(&self) -> Result<(), ApiError> {
+        match self.server.joined {
+            waiting if waiting.waits() && self.rights.send() => Ok(()),
+            joined => joined.check(),
+        }
+    }
+
+    /// Refuses a viewer who is timed out in this channel's server, who is locked until they
+    /// agree to its rules, or who waits to be let in, unless this is a waiting room they may
+    /// talk in. Every write in a server
     /// channel (sending, replies, threads, forwards, edits, reactions, pins, typing, voice and
     /// polls) goes through this; reading never does. Site admins are not exempt, so a timeout
     /// never shows who is one.
@@ -2462,6 +2545,7 @@ impl ResolvedChannel {
         let Some(user) = &self.server.user else {
             return Ok(());
         };
+        self.joining()?;
         match timed_out(db, self.server.name(), &user.username).await? {
             Some(_) => Err(timed_out_error()),
             None => Ok(()),
@@ -2531,6 +2615,7 @@ impl ResolvedChannel {
             return Err(ApiError::perm("Not a member", "member"));
         };
         self.server.require_member()?;
+        self.joining()?;
         self.check_member_posts(rchat_content::follows::Writer::Member)?;
         if self.kind == ChannelKind::Voice {
             return Err(ApiError::invalid(
@@ -2602,11 +2687,10 @@ impl ResolvedChannel {
             return Ok(false);
         }
         match &self.server.user {
-            Some(user) if self.server.via != Via::Staff => {
-                Ok(timed_out(db, self.server.name(), &user.username)
+            Some(user) if self.server.via != Via::Staff => Ok(self.server.joined.acts()
+                && timed_out(db, self.server.name(), &user.username)
                     .await?
-                    .is_none())
-            }
+                    .is_none()),
             Some(_) | None => Ok(true),
         }
     }
@@ -2670,12 +2754,13 @@ fn rules_by_channel(rows: &[AnyRow]) -> sqlx::Result<HashMap<i64, Vec<PermRow>>>
     Ok(rules)
 }
 
-/// A signed-in member of the channel's server, paced.
+/// A signed-in member of the channel's server whom the gate lets act there, paced.
 fn channel_actor(db: &Db, channel: &ResolvedChannel) -> Result<(), ApiError> {
     if channel.server.user.is_none() {
         return Err(ApiError::perm("Not a member", "member"));
     }
     channel.server.require_member()?;
+    channel.joining()?;
     pace(db, channel.server.user.as_ref())
 }
 
@@ -3416,6 +3501,7 @@ impl ResolvedMessage {
         match (&self.channel, self.scope.dm_id) {
             (Some(channel), _) => {
                 channel.server.require_member()?;
+                channel.joining()?;
                 pace(db, self.user.as_ref())?;
                 if !channel.member_rights(db).await?.send {
                     return Err(ApiError::perm(
@@ -3489,8 +3575,8 @@ pub(crate) async fn may_delete_in(
 
 /// The text-channel rights of `user` across the servers it is a member of (unread counts, the
 /// inbox), for the channels where they are not simply the rights of everyone: channels with rules
-/// or restrictions, and every channel of a server whose @everyone lacks View, Send or Read
-/// history. Membership is the proof: rows of servers the user has not joined never load. A site
+/// or restrictions, every channel of a server whose @everyone lacks View, Send or Read history,
+/// and every channel of a server where the gate stops them. Membership is the proof: rows of servers the user has not joined never load. A site
 /// admin counts as a plain member, except in the channels they have open as staff
 /// (`staff_audit::open_channels`), which give them every right.
 pub(crate) async fn member_channel_rights(
@@ -3499,7 +3585,7 @@ pub(crate) async fn member_channel_rights(
 ) -> Result<HashMap<i64, ChannelAccess>, ApiError> {
     let open = (masks::VIEW | masks::SEND | masks::HISTORY) as i64;
     let channels = sqlx::query(
-        "SELECT c.id, c.server, c.restrict_view, c.restrict_send, s.everyone_perms FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 JOIN servers s ON s.name = c.server WHERE c.kind = 'text' AND (c.restrict_view <> 0 OR c.restrict_send <> 0 OR (s.everyone_perms IS NOT NULL AND (s.everyone_perms & $2) <> $2) OR EXISTS(SELECT 1 FROM channel_perms cp WHERE cp.channel_id = c.id))",
+        "SELECT c.id, c.server, c.restrict_view, c.restrict_send, s.everyone_perms FROM channels c JOIN members mem ON mem.server = c.server AND mem.username = $1 JOIN servers s ON s.name = c.server WHERE c.kind = 'text' AND (mem.gate <> 0 OR c.restrict_view <> 0 OR c.restrict_send <> 0 OR (s.everyone_perms IS NOT NULL AND (s.everyone_perms & $2) <> $2) OR EXISTS(SELECT 1 FROM channel_perms cp WHERE cp.channel_id = c.id))",
     )
     .bind(&user.username)
     .bind(open)
@@ -3521,10 +3607,10 @@ pub(crate) async fn member_channel_rights(
         true => staff_audit::open_channels(db, &user.username).await?,
         false => Vec::new(),
     };
-    let staff = Standing {
-        who: rchat_perms::eval::Who::Staff,
-        subjects: vec![format!("u:{}", user.username)],
-    };
+    let staff = Standing::of(
+        rchat_perms::eval::Who::Staff,
+        vec![format!("u:{}", user.username)],
+    );
     let mut standings: HashMap<String, Standing> = HashMap::new();
     let mut out = HashMap::with_capacity(channels.len());
     for r in &channels {
@@ -3540,7 +3626,7 @@ pub(crate) async fn member_channel_rights(
             true => &staff,
             false => &standings[&server],
         };
-        let mask = channel_mask(list, viewer, everyone, restrict, false, false);
+        let mask = channel_mask(list, viewer, Some(id), everyone, restrict, false, false);
         out.insert(id, ChannelAccess::of(mask));
     }
     Ok(out)
@@ -3602,6 +3688,10 @@ pub struct ViewRules {
     /// default.
     #[serde(default)]
     pub everyone: Option<i64>,
+    /// The channel; a node that does not send it shows the channel to nobody who is limited to
+    /// a waiting room.
+    #[serde(default)]
+    pub channel: Option<i64>,
 }
 
 /// The current view rules of channel `cid`, for `ws_view_under` once it is gone.
@@ -3839,7 +3929,10 @@ pub(crate) async fn ws_voice_silenced(
                 .await
                 .holds(held::SPEAK),
         };
-        if !speaks || timed_out.contains_key(name) {
+        if !speaks
+            || timed_out.contains_key(name)
+            || acting_refusal(db, server, name).await?.is_some()
+        {
             silenced.insert(name.clone());
         }
     }
@@ -4401,8 +4494,9 @@ pub struct ChannelPolicy {
     pub limits_history: bool,
 }
 
-/// Channel rules shared by every connection: whether everyone in the server may view it,
-/// and whether someone who views it can lack read history.
+/// Channel rules shared by every connection: whether everyone in the server may view it (never
+/// where the server limits some to a waiting room), and whether someone who views it can lack
+/// read history.
 pub(crate) async fn ws_channel_policy(
     _: &crate::ws::Layer,
     db: &Db,
@@ -4413,8 +4507,9 @@ pub(crate) async fn ws_channel_policy(
 
 async fn channel_policy_now(db: &Db, cid: i64) -> sqlx::Result<Option<ChannelPolicy>> {
     let sql = format!(
-        "SELECT c.server, CASE WHEN {} THEN 0 ELSE 1 END, CASE WHEN NOT {} OR {} THEN 1 ELSE 0 END FROM channels c WHERE c.id = $1",
+        "SELECT c.server, CASE WHEN {} OR {} THEN 0 ELSE 1 END, CASE WHEN NOT {} OR {} THEN 1 ELSE 0 END FROM channels c WHERE c.id = $1",
         private_sql(),
+        joining::ROOM_SQL,
         everyone_stage_sql(masks::HISTORY),
         denied_to_some_sql(masks::HISTORY),
     );

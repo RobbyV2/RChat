@@ -3,6 +3,7 @@ use sqlx::Row;
 use rchat_perms::eval::Who;
 use rchat_perms::{Mask, masks};
 
+use super::joining::{Joined, waiting_room};
 use super::perms::{
     ALL_PERMS, ChannelAccess, Perm, PermRow, Restrict, Standing, VISITOR_CAPS, channel_mask,
     everyone_mask, member_who, perm_bits, perm_columns, perm_row,
@@ -10,7 +11,34 @@ use super::perms::{
 use super::{ViewRules, member_role};
 use crate::db::{Db, GRANT_TOUCH_SECS, User, get_user, now, queue_grant_touches, secret_key};
 
+/// How the gate of `username` in `server` applies now; someone who is not a member is in.
+pub(super) async fn joined<'e, E>(
+    ex: E,
+    server: &str,
+    username: &str,
+    settings: &crate::api::Settings,
+) -> sqlx::Result<Joined>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Any>,
+{
+    let stored = sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+        .bind(server)
+        .bind(username)
+        .fetch_optional(ex)
+        .await?;
+    Ok(match stored {
+        Some(r) => Joined::applied(r.try_get(0)?, settings),
+        None => Joined::IN,
+    })
+}
+
+/// The server permissions of `user` for seeing things. A member who waits to be let in holds
+/// none, a site admin among them like anyone else.
 pub(super) async fn effective_perms(db: &Db, server: &str, user: &User) -> sqlx::Result<i64> {
+    let settings = crate::api::Settings::cached(db).await;
+    if joined(db, server, &user.username, &settings).await?.waits() {
+        return Ok(0);
+    }
     match user.staff().is_some() {
         true => Ok(ALL_PERMS),
         false => member_perms(db, server, &user.username).await,
@@ -113,31 +141,40 @@ async fn channel_rules(db: &Db, channel_id: i64) -> sqlx::Result<Vec<PermRow>> {
     .collect()
 }
 
-/// Who `user` is in `server`: staff, an admin or a member with their roles, or a visitor
-/// holding at most `caps`.
+/// Who `user` is in `server`: staff, an admin or a member with their roles, a member who waits
+/// to be let in (a site admin among them like anyone else), or a visitor holding at most `caps`
+/// and limited to the server's waiting room where it has one.
 pub(super) async fn standing(
     db: &Db,
     server: &str,
     user: Option<&User>,
     caps: Mask,
 ) -> sqlx::Result<Standing> {
+    let settings = crate::api::Settings::cached(db).await;
     let Some(user) = user else {
-        return Ok(Standing::visitor(None, caps));
+        return Ok(Standing::visitor(None, caps).within(waiting_room(db, server, &settings).await?));
     };
-    if user.staff().is_some() {
-        return Ok(Standing {
-            who: Who::Staff,
-            subjects: vec![format!("u:{}", user.username)],
-        });
-    }
-    let rows = sqlx::query("SELECT m.is_admin, m.perms, ur.role_id, r.perms FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
+    let staff = || Standing::of(Who::Staff, vec![format!("u:{}", user.username)]);
+    let rows = sqlx::query("SELECT m.is_admin, m.perms, ur.role_id, r.perms, m.gate FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
         .bind(server)
         .bind(&user.username)
         .fetch_all(db)
         .await?;
     let Some(first) = rows.first() else {
-        return Ok(Standing::visitor(Some(&user.username), caps));
+        return Ok(match user.staff().is_some() {
+            true => staff(),
+            false => Standing::visitor(Some(&user.username), caps)
+                .within(waiting_room(db, server, &settings).await?),
+        });
     };
+    if Joined::applied(first.try_get(4)?, &settings).waits() {
+        return Ok(Standing::waiting(
+            waiting_room(db, server, &settings).await?,
+        ));
+    }
+    if user.staff().is_some() {
+        return Ok(staff());
+    }
     let (is_admin, perms): (bool, i64) = (first.try_get::<i64, _>(0)? != 0, first.try_get(1)?);
     let mut subjects = vec![format!("u:{}", user.username)];
     let mut roles = 0i64;
@@ -150,21 +187,19 @@ pub(super) async fn standing(
             roles |= bits;
         }
     }
-    Ok(Standing {
-        who: member_who(is_admin, perms, roles),
-        subjects,
-    })
+    Ok(Standing::of(member_who(is_admin, perms, roles), subjects))
 }
 
 /// Where the maker of an invite link stands in `server`: a member, and whether they may make
-/// links now (a timeout keeps only the read rights), or gone.
+/// links now (a timeout or a rules lock keeps only the read rights, and a member who waits to
+/// be let in holds none), or gone.
 pub(super) async fn maker_state(
     db: &Db,
     server: &str,
     username: &str,
 ) -> Result<rchat_place::invites::MakerState, crate::api::ApiError> {
     use rchat_place::invites::MakerState;
-    let rows = sqlx::query("SELECT m.is_admin, m.perms, r.perms FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
+    let rows = sqlx::query("SELECT m.is_admin, m.perms, r.perms, m.gate FROM members m LEFT JOIN user_roles ur ON ur.server = m.server AND ur.username = m.username LEFT JOIN roles r ON r.id = ur.role_id WHERE m.server = $1 AND m.username = $2")
         .bind(server)
         .bind(username)
         .fetch_all(db)
@@ -172,6 +207,7 @@ pub(super) async fn maker_state(
     let Some(first) = rows.first() else {
         return Ok(MakerState::Gone);
     };
+    let gate = Joined::applied(first.try_get(3)?, &crate::api::Settings::cached(db).await);
     let (is_admin, perms): (bool, i64) = (first.try_get::<i64, _>(0)? != 0, first.try_get(1)?);
     let mut roles = 0i64;
     for r in &rows {
@@ -180,7 +216,10 @@ pub(super) async fn maker_state(
     let everyone = server_everyone(db, server).await?;
     let who = member_who(is_admin, perms, roles);
     let mut bits = rchat_perms::eval::server_bits(&who, everyone, &rchat_perms::rules::HOSTED);
-    if super::timed_out(db, server, username).await?.is_some() {
+    if gate.waits() {
+        bits = 0;
+    }
+    if gate.locked() || super::timed_out(db, server, username).await?.is_some() {
         bits &= masks::TIMED_OUT_KEEP as Mask;
     }
     Ok(MakerState::Member {
@@ -198,14 +237,13 @@ pub(super) async fn new_member_views(db: &Db, channel_id: i64) -> sqlx::Result<b
         restrict,
         rules,
         everyone,
+        channel: _,
     } = view_rules(db, channel_id).await?;
-    let standing = Standing {
-        who: member_who(false, 0, 0),
-        subjects: Vec::new(),
-    };
+    let standing = Standing::of(member_who(false, 0, 0), Vec::new());
     let mask = channel_mask(
         &rules,
         &standing,
+        Some(channel_id),
         everyone_mask(everyone),
         restrict,
         false,
@@ -220,6 +258,7 @@ pub(super) async fn view_rules(db: &Db, channel_id: i64) -> sqlx::Result<ViewRul
         restrict,
         rules: channel_rules(db, channel_id).await?,
         everyone: Some(everyone as i64),
+        channel: Some(channel_id),
     })
 }
 
@@ -233,11 +272,13 @@ pub(super) async fn view_under(
         restrict,
         rules,
         everyone,
+        channel,
     } = rules;
     let standing = standing(db, server, user, VISITOR_CAPS).await?;
     let mask = channel_mask(
         rules,
         &standing,
+        *channel,
         everyone_mask(*everyone),
         *restrict,
         false,
@@ -269,7 +310,13 @@ async fn channel_access_under(
     let rows = channel_rules(db, channel_id).await?;
     let standing = standing(db, server, user, caps).await?;
     Ok(ChannelAccess::of(channel_mask(
-        &rows, &standing, everyone, restrict, voice, false,
+        &rows,
+        &standing,
+        Some(channel_id),
+        everyone,
+        restrict,
+        voice,
+        false,
     )))
 }
 
@@ -284,8 +331,9 @@ pub(super) async fn channel_access(
     channel_access_under(db, server, channel_id, user, VISITOR_CAPS).await
 }
 
-/// A member row as the batch evaluators read it: admin, admin permissions and join.
-type Seat = (bool, i64, i64);
+/// A member row as the batch evaluators read it: admin, admin permissions, join, and how their
+/// gate applies now.
+type Seat = (bool, i64, i64, Joined);
 
 /// The live members of `server` among `usernames`.
 async fn seats(
@@ -294,23 +342,26 @@ async fn seats(
     usernames: &[String],
 ) -> sqlx::Result<std::collections::HashMap<String, Seat>> {
     let sql = format!(
-        "SELECT m.username, m.is_admin, m.perms, m.joined_at FROM members m JOIN users u ON u.username = m.username WHERE m.server = $1 AND u.password_hash <> '!purging' AND m.username IN ({})",
+        "SELECT m.username, m.is_admin, m.perms, m.joined_at, m.gate FROM members m JOIN users u ON u.username = m.username WHERE m.server = $1 AND u.password_hash <> '!purging' AND m.username IN ({})",
         crate::api::placeholders(2, usernames.len())
     );
     let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(server);
     for name in usernames {
         query = query.bind(name);
     }
+    let settings = crate::api::Settings::cached(db).await;
     let mut members = std::collections::HashMap::new();
     for r in query.fetch_all(db).await? {
         let (name, is_admin, perms, joined_at): (String, i64, i64, i64) =
             (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?, r.try_get(3)?);
-        members.insert(name, (is_admin != 0, perms, joined_at));
+        let gate = Joined::applied(r.try_get(4)?, &settings);
+        members.insert(name, (is_admin != 0, perms, joined_at, gate));
     }
     Ok(members)
 }
 
-/// Who each of `members` is in `server`, a site admin counting as a plain member.
+/// Who each of `members` is in `server`, a site admin counting as a plain member and a member
+/// who waits to be let in as one.
 async fn standings(
     db: &Db,
     server: &str,
@@ -333,14 +384,21 @@ async fn standings(
         entry.0.push(format!("r:{role}"));
         entry.1 |= perms;
     }
+    let room = match members.values().any(|(_, _, _, gate)| gate.waits()) {
+        true => waiting_room(db, server, &crate::api::Settings::cached(db).await).await?,
+        false => None,
+    };
     Ok(members
         .iter()
-        .map(|(name, (is_admin, perms, _))| {
+        .map(|(name, (is_admin, perms, _, gate))| {
             let (role_subjects, role_perms) = roles.remove(name).unwrap_or_default();
+            if gate.waits() {
+                return (name.clone(), Standing::waiting(room.clone()));
+            }
             let mut subjects = vec![format!("u:{name}")];
             subjects.extend(role_subjects);
             let who = member_who(*is_admin, *perms, role_perms);
-            (name.clone(), Standing { who, subjects })
+            (name.clone(), Standing::of(who, subjects))
         })
         .collect())
 }
@@ -370,16 +428,18 @@ pub(super) async fn channel_viewers(
     if overrides.is_empty()
         && restrict == Restrict::default()
         && everyone & (masks::VIEW | masks::HISTORY) == masks::VIEW | masks::HISTORY
+        && !members.values().any(|(_, _, _, gate)| gate.waits())
     {
         return Ok(listed.cloned().collect());
     }
     let standings = standings(db, server, &members).await?;
     Ok(listed
         .filter(|name| {
-            let (_, _, joined_at) = members[*name];
+            let (_, _, joined_at, _) = members[*name];
             let access = ChannelAccess::of(channel_mask(
                 &overrides,
                 &standings[*name],
+                Some(channel_id),
                 everyone,
                 restrict,
                 voice,
@@ -412,7 +472,15 @@ pub(super) async fn member_masks(
         .await?
         .into_iter()
         .map(|(name, standing)| {
-            let mask = channel_mask(&overrides, &standing, everyone, restrict, voice, false);
+            let mask = channel_mask(
+                &overrides,
+                &standing,
+                Some(channel_id),
+                everyone,
+                restrict,
+                voice,
+                false,
+            );
             (name, mask)
         })
         .collect())
