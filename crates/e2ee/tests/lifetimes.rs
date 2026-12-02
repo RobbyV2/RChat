@@ -273,7 +273,10 @@ fn profile_is_the_spec_profile() {
 
     let caps = capabilities();
     assert_eq!(caps.ciphersuites(), &[SUITE.into()]);
-    assert_eq!(caps.extensions(), &[ExtensionType::Unknown(RCHAT_EXT)]);
+    assert_eq!(
+        caps.extensions(),
+        &[ExtensionType::Unknown(RCHAT_EXT), ExtensionType::LastResort]
+    );
     assert_eq!(caps.credentials(), &[CredentialType::Basic]);
     assert!(caps.proposals().is_empty());
 

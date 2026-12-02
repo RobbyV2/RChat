@@ -1,10 +1,13 @@
 //! The end-to-end encryption protocol shared by the server and the client.
 
+pub mod client;
 pub mod codec;
+pub mod ds;
 pub mod envelope;
 pub mod ephemeral;
 pub mod notice;
 pub mod profile;
+mod store;
 
 use std::fmt;
 
@@ -27,6 +30,18 @@ pub enum Error {
     Envelope,
     /// Content that does not open under its key in its place.
     Decrypt,
+    /// An MLS step the library refused.
+    Mls,
+    /// Bytes that are not the MLS message expected.
+    Message,
+    /// A group this device is not in.
+    NoGroup,
+    /// A commit that removed this device from its group.
+    Removed,
+    /// Stored state that does not read back.
+    Stored,
+    /// A KeyPackage outside the profile.
+    KeyPackage,
 }
 
 impl fmt::Display for Error {
@@ -40,6 +55,12 @@ impl fmt::Display for Error {
             Error::Notice => "Invalid notice",
             Error::Envelope => "Invalid envelope",
             Error::Decrypt => "Could not decrypt",
+            Error::Mls => "Group operation refused",
+            Error::Message => "Invalid group message",
+            Error::NoGroup => "Unknown group",
+            Error::Removed => "Removed from the group",
+            Error::Stored => "Invalid stored state",
+            Error::KeyPackage => "Invalid KeyPackage",
         })
     }
 }

@@ -6365,6 +6365,7 @@ dependencies = [
  "hmac 0.12.1",
  "openmls",
  "openmls_basic_credential",
+ "openmls_memory_storage",
  "openmls_rust_crypto",
  "openmls_traits",
  "serde",
@@ -6379,6 +6380,7 @@ version = "0.3.0"
 dependencies = [
  "console_error_panic_hook",
  "rchat-e2ee",
+ "serde_json",
  "wasm-bindgen",
 ]
 

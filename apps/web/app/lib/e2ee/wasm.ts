@@ -7,9 +7,53 @@ import { rulesBase } from '../perms_load'
 export const E2EE_MODULE = 'rchat_e2ee_wasm'
 export const NO_E2EE = 'Encryption unavailable on this device'
 
+// A commit a device made, and what goes to the delivery service with it. `staged` is JSON.
+export interface MlsCommit {
+  readonly commit: Uint8Array
+  readonly groupInfo: Uint8Array
+  readonly welcome: Uint8Array | undefined
+  readonly staged: string
+  free(): void
+}
+
+// One device's MLS engine. Group ids are 16 bytes. Compound answers are JSON, with the bytes
+// inside them as lowercase hex. A step the protocol refuses throws.
+export interface MlsDevice {
+  signerSecret(): Uint8Array
+  signaturePub(): Uint8Array
+  sign(msg: Uint8Array): Uint8Array
+  keyPackage(lastResort: boolean, now: number, days: number): Uint8Array
+  exportPackages(): Uint8Array
+  importPackages(blob: Uint8Array): void
+  createGroup(
+    gid: Uint8Array,
+    ext: Uint8Array,
+    dsPub: Uint8Array
+  ): { readonly groupInfo: Uint8Array; readonly tree: Uint8Array; free(): void }
+  joinWelcome(welcome: Uint8Array, tree: Uint8Array): string
+  externalJoin(groupInfo: Uint8Array, tree: Uint8Array): MlsCommit
+  stage(gid: Uint8Array, msg: Uint8Array): string
+  merge(gid: Uint8Array): string
+  discard(gid: Uint8Array): void
+  commitRefs(gid: Uint8Array, refsJson: string, path: boolean): MlsCommit
+  selfUpdate(gid: Uint8Array, refsJson: string): MlsCommit
+  confirm(gid: Uint8Array): string
+  exports(gid: Uint8Array): string
+  epoch(gid: Uint8Array): number | undefined
+  ownLeaf(gid: Uint8Array): number | undefined
+  members(gid: Uint8Array): string
+  binding(gid: Uint8Array): string
+  pending(gid: Uint8Array): string
+  exportGroup(gid: Uint8Array): Uint8Array
+  importGroup(blob: Uint8Array): Uint8Array
+  forget(gid: Uint8Array): void
+  free(): void
+}
+
 export interface E2eeWasm {
   default: (init: { module_or_path: string }) => Promise<unknown>
   e2ee_version: () => string
+  MlsDevice: new (username: string, deviceId: string, signer?: Uint8Array) => MlsDevice
 }
 
 // The built module under `from`, started.

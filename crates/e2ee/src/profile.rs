@@ -26,7 +26,7 @@ pub fn capabilities() -> Capabilities {
     Capabilities::new(
         Some(&[ProtocolVersion::Mls10]),
         Some(&[SUITE]),
-        Some(&[ExtensionType::Unknown(RCHAT_EXT)]),
+        Some(&[ExtensionType::Unknown(RCHAT_EXT), ExtensionType::LastResort]),
         Some(&[]),
         Some(&[CredentialType::Basic]),
     )
