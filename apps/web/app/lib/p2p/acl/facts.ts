@@ -44,6 +44,7 @@ import {
   featuresOk,
   joinModeOk,
   joinsOk,
+  filesOk,
   rulesOf,
   SERVER,
   storeOk,
@@ -158,6 +159,8 @@ export interface Facts extends FactsQ {
   joinMode: AclContent | undefined
   // Whether invites are paused (`joins`, a display register).
   joins: AclContent | undefined
+  // How long the room keeps its files (`files`, a display register).
+  files: AclContent | undefined
   // Categories by id, the category of each channel and the separators of the channel list by
   // id (`category`, `chcat`, `chsep`, registers).
   categories: RMap<string, AclContent>
@@ -955,6 +958,17 @@ export abstract class View {
     const r = this.register(ws)
     return r && ix.ev[r.win].c
   }
+
+  // Files: the register over the live `files` writes whose Authority holds in their own
+  // admission state and after the denies concurrent with them, as for RoleMeta.
+  filesOf(): AclContent | undefined {
+    const ix = this.ix
+    const ws = ix.filesEv.filter(
+      x => filesOk(ix.ev[x], ix.rec[x].local.facts) && !this.metaDenied(x, SERVER)
+    )
+    const r = this.register(ws)
+    return r && ix.ev[r.win].c
+  }
   // Features: the register over the live `features` writes that are well formed and whose
   // Authority holds in their own admission state and after the denies concurrent with them, as
   // for RoleMeta. Concurrent latest writes are read together, `false` winning per key.
@@ -1444,6 +1458,7 @@ export function fullFacts(V: View): Facts {
     fwr: V.follows(true),
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
+    files: V.filesOf(),
     categories,
     chcats,
     store: V.storeOf(),
@@ -1532,6 +1547,7 @@ const EMPTY_FACTS: Facts = {
   fwr: new Map(),
   joinMode: undefined,
   joins: undefined,
+  files: undefined,
   categories: new Map(),
   chcats: new Map(),
   store: undefined,

@@ -85,6 +85,7 @@ import * as loader from './load'
 import * as storage from './storage'
 import * as receive from './receive'
 import * as serve from './serve'
+import { SWEEP_MS } from '../file_expiry'
 import * as emitter from './emit'
 import * as roles from './roles'
 import * as modlog from './modlog'
@@ -159,6 +160,8 @@ export class Servers {
   private rts = new Map<string, RtParts>()
   private idents = new Map<string, IdentRecord>()
   private rooms = new Map<string, RoomRecord>()
+  // When the rooms' files were last looked over for ones past their time.
+  private filesSweptAt = -Infinity
   private changeFns = new Set<(room: string) => void>()
   private deliveredFns = new Set<() => void>()
   private arriveFns = new Set<(a: ServerArrival) => void>()
@@ -358,6 +361,7 @@ export class Servers {
     })
     deps.dms.moreEntitled = (ik, h) => this.entitled(ik, h)
     deps.dms.moreHolders = h => this.holdersOf(h)
+    deps.dms.moreExpired = (ik, h) => serve.expiredFor(ctx(this), ik, h)
   }
 
   get me() {
@@ -450,6 +454,10 @@ export class Servers {
   // used, and bans that stood long enough for what the banned member wrote to be purged.
   private tick() {
     const now = this.clock.now()
+    if (now - this.filesSweptAt >= SWEEP_MS) {
+      this.filesSweptAt = now
+      void this.sweepFiles().catch(() => {})
+    }
     for (const r of this.rooms.values()) {
       if (r.joining) this.maybeJoin(r.id)
       for (const ik of r.joining?.from ?? []) this.prefer(r.id, ik)
@@ -1425,6 +1433,15 @@ export class Servers {
 
   setJoinsPause(room: string, pause: RoomPause | null) {
     return emitter.setJoinsPause(ctx(this), room, pause)
+  }
+
+  setFileKeep(room: string, keep: number) {
+    return emitter.setFileKeep(ctx(this), room, keep)
+  }
+
+  // Removes the files the rooms no longer keep, here and now.
+  sweepFiles() {
+    return serve.sweepFiles(ctx(this))
   }
 
   followingLists(room: string, ch: string) {

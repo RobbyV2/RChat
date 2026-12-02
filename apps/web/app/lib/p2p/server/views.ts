@@ -59,6 +59,7 @@ import { parseRoomColors } from '../../server_colors'
 import { resolvedChoices } from '../../features/register'
 import { parseRoomJoin } from '../../join_modes'
 import { parseRoomPause } from '../../invite_rules'
+import { filesExpired, parseFileKeep } from '../file_expiry'
 import {
   systemRow,
   placeholder,
@@ -270,6 +271,7 @@ export function serverView(
     features: resolvedChoices(s.features) ?? {},
     join: parseRoomJoin(s.joinMode),
     pause: parseRoomPause(s.joins),
+    fileKeep: parseFileKeep(s.files),
     me,
     joining: !!r.joining,
     owner: s.creator,
@@ -909,6 +911,9 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       mentions: c.fwd ? [] : (c.mentions ?? []),
       fwd: c.fwd ?? null,
       att: withAlts(c.att ?? [], alt ? serverWire(alt).c : null),
+      ...(filesExpired(parseFileKeep(cx.sumOf(room).files), r.effTs, cx.clock.now())
+        ? { filesExpired: true }
+        : {}),
       edited:
         bodyEdit && alt
           ? Math.max(bodyEdit.effTs, alt.effTs)

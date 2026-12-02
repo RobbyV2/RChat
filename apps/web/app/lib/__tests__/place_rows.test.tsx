@@ -119,6 +119,7 @@ const seat = (world: ContractWorld, list: ComposerList, pinned = false) => {
                 features: {},
                 join: { mode: 'invite', listed: false, pw: null },
                 pause: null,
+                fileKeep: 0,
                 channels: [{ id: 'c1', name: 'deck', kind: 'text', perms: 2n ** 31n - 1n }],
                 owners: [],
                 owner: null,

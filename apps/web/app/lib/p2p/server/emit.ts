@@ -1,4 +1,5 @@
 import { roomPauseContent, type RoomPause } from '../../invite_rules'
+import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
 import { reasonField } from '../../audit_format'
 import { isRecord } from '../../bytes'
 import { deviceCertOk, genesisBundle, genesisSrv } from '../acl/binding'
@@ -451,6 +452,16 @@ export async function setJoinsPause(cx: ServerCtx, room: string, pause: RoomPaus
   if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
   await cx.emit(room, 'joins', () =>
     roomPauseContent(cx.sumOf(room).joins as Record<string, unknown> | null, pause)
+  )
+}
+
+// How long the room keeps its files: `keep` seconds after a message is posted, 0 until removed.
+export async function setFileKeep(cx: ServerCtx, room: string, keep: number) {
+  const s = cx.sumOf(room)
+  if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
+  if (!fileKeepOk(keep)) throw new ServerError(FILE_KEEP_TEXT)
+  await cx.emit(room, 'files', () =>
+    fileKeepContent(cx.sumOf(room).files as Record<string, unknown> | null, keep)
   )
 }
 

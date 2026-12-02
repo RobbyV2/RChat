@@ -1,3 +1,4 @@
+import { filesExpired, parseFileKeep } from '../file_expiry'
 import { isRecord } from '../../bytes'
 import { checkedUnder, richMessage, RULES_VERSION, textOnlyRules } from '../acl/rules'
 import { applySummary, type SumDelta } from '../acl/summary'
@@ -675,6 +676,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
 export function autoFetch(cx: ServerCtx, rec: EventRecord, files: Attachment[]) {
   const max = cx.deps.autoMax?.() ?? 0
   if (max <= 0 || cx.deps.attachments?.() === false) return
+  if (filesExpired(parseFileKeep(cx.sumOf(rec.room).files), rec.effTs, cx.clock.now())) return
   const seen = new Set<string>()
   for (const f of files) {
     if (f.size > max || !f.mime.startsWith('image/') || seen.has(f.h)) continue

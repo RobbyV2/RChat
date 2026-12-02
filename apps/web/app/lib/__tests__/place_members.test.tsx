@@ -82,6 +82,7 @@ const seat = (world: ContractWorld, o: Seeded) => {
       features: {},
       join: { mode: 'invite', listed: false, pw: null },
       pause: null,
+      fileKeep: 0,
       roles: [],
       channels: [],
       members: [

@@ -29,6 +29,7 @@ import { slowChanged } from '../roles'
 import type { RoleMetaPatch } from '../server/roles'
 import type { ReportAbout } from '../server/reports'
 import { parseRoomPause, pauseUntil } from '../../invite_rules'
+import { parseFileKeep } from '../file_expiry'
 import type { ReportStatus } from '../../reports'
 import {
   parseCode,
@@ -124,6 +125,7 @@ export function createServersPart(
       features: resolvedChoices(sum?.features ?? null) ?? {},
       join: parseRoomJoin(sum?.joinMode ?? null),
       pause: parseRoomPause(sum?.joins ?? null),
+      fileKeep: parseFileKeep(sum?.files ?? null),
       awaitingAcl: !r.legacy && sum?.rules == null,
       rules: rulesOf(sum?.rules),
       me,
@@ -933,6 +935,8 @@ export function createServersPart(
       return tryServers(s => s.setJoinsPause(room, { until: until === null ? null : until * 1000 }))
     },
     resumeInvites: (room: string) => tryServers(s => s.setJoinsPause(room, null)),
+    // Keeps the room's files `keep` seconds after they are posted, 0 until removed.
+    setFileKeep: (room: string, keep: number) => tryServers(s => s.setFileKeep(room, keep)),
     setAnnouncement: (
       room: string,
       ch: string,

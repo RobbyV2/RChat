@@ -17,6 +17,7 @@ import { fmtSize } from '../../lib/bytes'
 import { downloadName, kindOf } from '../../lib/sniff'
 import { type FileView } from '../../lib/p2p/app'
 import type { Attachment } from '../../lib/p2p/content'
+import { FILE_EXPIRED_TEXT } from '../../lib/p2p/file_expiry'
 import { AUTO_PAUSED_TEXT } from '../../lib/p2p/dm'
 import { SpoilerCover } from '../markdown_message'
 import { FileCard } from '../file_card'
@@ -351,13 +352,30 @@ export function AttachmentList({
   canFetch,
   own = false,
   message,
+  expired = false,
 }: {
   att: Attachment[]
   canFetch: boolean
   own?: boolean
   message?: string
+  // The room no longer keeps the files of this message.
+  expired?: boolean
 }) {
   if (!att.length) return null
+  if (expired)
+    return (
+      <Stack gap="2xs">
+        {att.map(a => (
+          <p
+            key={a.h}
+            data-file-expired
+            className="msg-part text-xs text-on-surface-variant italic"
+          >
+            {FILE_EXPIRED_TEXT}
+          </p>
+        ))}
+      </Stack>
+    )
   return (
     <Stack gap="2xs">
       {att.map((a, i) => (

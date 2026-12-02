@@ -49,7 +49,6 @@ import { ServerColorsField } from './server_colors_field'
 import { PlaceProvider } from '../lib/place/react'
 import { ProfilesModeField } from './server_profile_dialog'
 import { useShownMembers } from './shown_user'
-import { ServerUploadExpiry } from './upload_expiry'
 import { TopicEditor } from './channel_topic'
 import { Row, Stack, Surface, Inset } from './layout'
 import { serverCalled } from '../lib/names'
@@ -673,7 +672,6 @@ function Settings({ server, section }: { server: string; section: ServerSettings
       </>
     ),
     widgets: () => <WidgetSettings server={server} channels={detail.channels} />,
-    uploads: () => <ServerUploadExpiry server={server} />,
     profiles: () => <ServerProfilesSetting server={server} />,
     members: () => (
       <>

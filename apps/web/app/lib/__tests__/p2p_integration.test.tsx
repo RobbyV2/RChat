@@ -2647,6 +2647,7 @@ describe('server settings in the settings dialog', () => {
       'invites',
       'access',
       'features',
+      'files',
       'system',
       'members',
       'bans',

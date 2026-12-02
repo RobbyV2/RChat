@@ -124,6 +124,7 @@ export function carried(cx: RoomCtx, up: string): Carried | null {
     fwr: Object.fromEntries(F.fwr),
     joinMode: F.joinMode ?? null,
     joins: F.joins ?? null,
+    files: F.files ?? null,
     profileMode: F.profileMode ?? null,
     about: F.about ?? null,
     store: F.store ?? null,

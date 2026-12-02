@@ -27,6 +27,7 @@ function ListFiles({
       canFetch={canFetch}
       own={!p.fwd && p.sender === shown.me}
       message={p.id}
+      expired={p.filesExpired === true}
     />
   )
 }

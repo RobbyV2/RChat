@@ -226,6 +226,7 @@ export const actParts = (t: string, to?: string, ends = false): { act: string; w
     features: 'Turn features on or off',
     join_mode: 'Change how people join',
     joins: 'Pause or resume invites',
+    files: 'Change how long files are kept',
     profile: 'Change their profile',
     device_add: 'Add a device',
     device_revoke: 'Remove a device',
@@ -351,6 +352,8 @@ export const effectHolds = (
       return same(s.joinMode, c)
     case 'joins':
       return same(s.joins, c)
+    case 'files':
+      return same(s.files, c)
     case 'profile':
       return same(s.members[me]?.profile, c)
     default:

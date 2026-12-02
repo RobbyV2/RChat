@@ -187,6 +187,7 @@ export const ROOM_SECTIONS = [
   'invites',
   'access',
   'features',
+  'files',
   'system',
   'members',
   'bans',
@@ -205,6 +206,7 @@ export const ROOM_SECTION_TEXT: Record<RoomSettingsSection, { label: string; key
     channels: { label: 'Channels', keywords: ['category', 'topic', 'slowmode', 'voice'] },
     invites: { label: 'Invites', keywords: ['invite', 'code', 'link'] },
     features: { label: 'Features', keywords: ['switch', 'turn off', 'disable'] },
+    files: { label: 'Files', keywords: ['file expiry', 'uploads', 'attachments', 'expire'] },
     system: { label: 'System messages', keywords: ['welcome', 'join', 'leave'] },
     access: {
       label: 'Access',

@@ -130,6 +130,8 @@ export interface P2pMessage extends PeerEmbeds {
   publishedAt?: number
   publicationEvent?: string
   follow?: import('./follow_projection').FollowLabel
+  // P2P servers: its files are past the time the room keeps files.
+  filesExpired?: boolean
   // Shown more than a minute before it arrived.
   late: boolean
   // Ours: waiting in the outbox, or delivered to the other side.
@@ -919,6 +921,7 @@ export class Dms {
   // P2P servers add their own serving gate and holders (server.ts).
   moreEntitled: ((ik: string, h: string) => Promise<boolean>) | null = null
   moreHolders: ((h: string) => Promise<string[]>) | null = null
+  moreExpired: ((ik: string, h: string) => Promise<boolean>) | null = null
   private autoChain: Promise<unknown> = Promise.resolve()
   // The browser refused to store more (quota exceeded). Pulls pause for a minute after that.
   storageFull = false
@@ -963,6 +966,7 @@ export class Dms {
           ...(deps.pictures?.holders(h) ?? []),
         ]),
       ],
+      expired: async (ik, h) => (await this.moreExpired?.(ik, h)) ?? false,
       enabled: deps.attachments,
       label: deps.label,
       room: deps.room,

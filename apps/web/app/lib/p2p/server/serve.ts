@@ -2,6 +2,7 @@ import { getEvents } from '../dag'
 import { serverWire, type EventRecord } from '../db'
 import type { Wire } from '../event_v1'
 import type { WireV2 } from '../event_v2'
+import { filesExpired, parseFileKeep } from '../file_expiry'
 import { cutOut } from '../flows'
 import { historyOf, membershipOf } from '../state'
 import type { Link, Walked } from '../sync'
@@ -168,8 +169,9 @@ export async function fillViews(cx: ServerCtx, room: string, ch: string | null) 
 // the file and shows in a channel they may view, and (history `joined`) belongs to their
 // history.
 export async function entitled(cx: ServerCtx, ik: string, h: string) {
+  const now = cx.clock.now()
   for (const r of await cx.db.getAllFromIndex('events', 'att', h)) {
-    if (r.redacted || r.sender === ik || !cx.rooms.has(r.room)) continue
+    if (r.redacted || r.sender === ik || !cx.rooms.has(r.room) || pastKeep(cx, r, now)) continue
     const g = cx.gate(r.room, ik)
     if (g !== 'all' && g !== 'joined') continue
     const [sh] = await cx.host.display(r.room, [r.id])
@@ -183,11 +185,50 @@ export async function entitled(cx: ServerCtx, ik: string, h: string) {
   return false
 }
 
+// Whether a room's message is past the time its room keeps files (the `files` register).
+const pastKeep = (cx: ServerCtx, r: EventRecord, now: number) =>
+  cx.rooms.has(r.room) && filesExpired(parseFileKeep(cx.sumOf(r.room).files), r.effTs, now)
+
+// Whether `ik` asks for a file their room no longer keeps: a member of a room where a message
+// in a channel they may view carried it, past the room's time. Such a file is gone for everyone,
+// which is no fault of the asker.
+export async function expiredFor(cx: ServerCtx, ik: string, h: string) {
+  const now = cx.clock.now()
+  for (const r of await cx.db.getAllFromIndex('events', 'att', h)) {
+    if (r.redacted || !pastKeep(cx, r, now)) continue
+    const g = cx.gate(r.room, ik)
+    if (g !== 'all' && g !== 'joined') continue
+    const [see] = await cx.viewable(r.room, ik, [r])
+    if (see) return true
+  }
+  return false
+}
+
+// Removes the files whose every message is past the time its room keeps files, our own copies
+// too. A file a direct conversation or a room that keeps its files still carries stays. Returns
+// how many went.
+export async function sweepFiles(cx: ServerCtx) {
+  const now = cx.clock.now()
+  const rooms = [...cx.rooms.keys()].filter(id => parseFileKeep(cx.sumOf(id).files) > 0)
+  if (!rooms.length) return 0
+  let gone = 0
+  for (const b of await cx.db.getAll('blobs')) {
+    if (b.pic?.length) continue
+    const carried = (await cx.db.getAllFromIndex('events', 'att', b.h)).filter(r => !r.redacted)
+    if (!carried.length || !carried.every(r => pastKeep(cx, r, now))) continue
+    await cx.deps.dms.blobs.remove(b.h)
+    gone += 1
+  }
+  for (const id of rooms) cx.changed(id)
+  return gone
+}
+
 // Who may have a file: joined members of the rooms where someone else's message carries it.
 export async function holdersOf(cx: ServerCtx, h: string) {
   const out = new Set<string>()
+  const now = cx.clock.now()
   for (const r of await cx.db.getAllFromIndex('events', 'att', h)) {
-    if (r.redacted || r.sender === cx.me || !cx.rooms.has(r.room)) continue
+    if (r.redacted || r.sender === cx.me || !cx.rooms.has(r.room) || pastKeep(cx, r, now)) continue
     for (const ik of cx.joinedOthers(r.room)) out.add(ik)
   }
   return [...out]

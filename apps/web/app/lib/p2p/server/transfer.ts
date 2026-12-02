@@ -202,6 +202,12 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     s => s.joins,
     cur => cur.joins !== null
   ),
+  once(
+    'files',
+    'fk',
+    s => s.files,
+    cur => cur.files !== null
+  ),
   {
     // Its roles are named as the new copy has them.
     ...once(

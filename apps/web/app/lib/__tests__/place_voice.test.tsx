@@ -69,6 +69,7 @@ const seat = (
       features: {},
       join: { mode: 'invite', listed: false, pw: null },
       pause: null,
+      fileKeep: 0,
       channels: [
         {
           id: 'c3',

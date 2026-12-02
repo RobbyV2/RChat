@@ -926,6 +926,12 @@ export const joinModeOk = aboutOk
 // paused.
 export const joinsOk = aboutOk
 
+// files (how long the room keeps its files) is a register on the role_meta pattern: admitted,
+// cut and live by the generic rule, with its Authority read only at display. A write counts when
+// its author, in St(w), is an owner or holds Manage server. Read at display, a malformed one as
+// kept until removed.
+export const filesOk = aboutOk
+
 const SHORT_ID_MAX = 64
 const shortId = (x: unknown): x is string =>
   typeof x === 'string' && x !== '' && x.length <= SHORT_ID_MAX

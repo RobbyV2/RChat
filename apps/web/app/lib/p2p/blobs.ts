@@ -705,6 +705,9 @@ export interface BlobsDeps {
   entitled: (ik: string, h: string) => Promise<boolean>
   // Who may hold `h`: the other members of the conversations whose live messages carry it.
   members: (h: string) => Promise<string[]>
+  // Whether `h` is a file `ik` could have had and that its room no longer keeps: it is answered
+  // as missing, at no cost to the asker.
+  expired?: (ik: string, h: string) => Promise<boolean>
   // Attachments are off (the instance is text only).
   enabled?: () => boolean
   // What the copy calls the instance.
@@ -909,7 +912,9 @@ export class Blobs {
   private async gate(link: BulkLink, h: string): Promise<Gate> {
     if (!this.enabled() || this.stopped) return 'off'
     const ik = link.ik
-    return ik && link.session.state === 'ready' && (await this.deps.entitled(ik, h)) ? 'yes' : 'no'
+    if (!ik || link.session.state !== 'ready') return 'no'
+    if (await this.deps.entitled(ik, h)) return 'yes'
+    return (await this.deps.expired?.(ik, h)) ? 'off' : 'no'
   }
 
   private serving(link: BulkLink) {

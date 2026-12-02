@@ -164,6 +164,7 @@ const view: ServerView = {
   features: {},
   join: { mode: 'invite', listed: false, pw: null },
   pause: null,
+  fileKeep: 0,
   me: 'join',
   joining: false,
   owner: 'owner-key',

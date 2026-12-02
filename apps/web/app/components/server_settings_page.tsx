@@ -33,6 +33,7 @@ const ICONS: Record<ServerSettingsSection | RoomSettingsSection, LucideIcon> = {
   messages: MessageSquare,
   system: MessageSquare,
   uploads: Paperclip,
+  files: Paperclip,
   features: ToggleRight,
   profiles: IdCard,
   access: KeyRound,

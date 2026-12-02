@@ -421,6 +421,8 @@ export interface ServerView {
   join: RoomJoin
   // Invites paused (the `joins` register), with when it ends.
   pause: RoomPause | null
+  // Seconds the room keeps a file after it is posted (the `files` register); 0 until removed.
+  fileKeep: number
   me: Membership | null
   joining: boolean
   owner: string | null
@@ -634,6 +636,7 @@ export const RESIGN_ACL = [
   'fwr',
   'join_mode',
   'joins',
+  'files',
   'category',
   'chcat',
   'chsep',
