@@ -1,0 +1,1118 @@
+//! Encryption accounts, devices, session binding and KeyPackages.
+
+use std::sync::LazyLock;
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rand::Rng;
+use rchat_e2ee::codec::{Kind, account_bytes, bind_bytes, cert_bytes, replace_bytes, rotate_bytes};
+use serde::{Deserialize, Serialize};
+use sqlx::any::AnyRow;
+use sqlx::{AnyConnection, Row};
+use utoipa::{IntoParams, ToSchema};
+
+use super::{device_id_ok, key32, sig64};
+use crate::api::access::resolve_e2ee_peer;
+use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check};
+use crate::api::{ApiError, ApiErrorBody, Authed, NEXT_CURSOR, decode_cursor, encode_cursor};
+use crate::db::{Db, secret_key};
+use crate::e2ee::keypackages::{self, Owner};
+use crate::limits::bucket::Policy;
+use crate::limits::shared::Rate;
+use crate::state::AppState;
+use crate::ws::WsEvent;
+use rchat_settings::items as st;
+
+const PAGE: i64 = 50;
+/// Most KeyPackages one request uploads.
+pub const UPLOAD_MAX: usize = 32;
+/// Seconds a bind challenge lasts.
+pub const CHALLENGE_SECS: i64 = 300;
+/// Most characters of a device label.
+pub const LABEL_MAX: usize = 64;
+const DAY: f64 = 86_400.0;
+
+const IDENTITY_CHANGED: &str = "Identity changed. Try again.";
+const DEVICE_TAKEN: &str = "Device already registered";
+const TOO_MANY_DEVICES: &str = "Too many devices";
+const TOO_MANY_CHANGES: &str = "Too many device changes today. Try again tomorrow.";
+const TOO_MANY_BINDS: &str = "Too many sign-ins on this device today. Try again tomorrow.";
+const BAD_SIG: &str = "That signature doesn't verify";
+const BAD_CHALLENGE: &str = "That challenge expired. Try again.";
+const UNKNOWN_DEVICE: &str = "Unknown device";
+const NOT_FIRST: &str = "Approve this device from one of your devices";
+const NOT_APPROVED: &str = "Approve this device first";
+const OLDER_RECORD: &str = "That record is older than the stored one";
+const TOO_MANY_PACKAGES: &str = "Too many KeyPackages";
+
+static CHANGES: LazyLock<Rate> = LazyLock::new(|| Rate::new("e2ee_device_changes", 100_000));
+static BINDS: LazyLock<Rate> = LazyLock::new(|| Rate::new("e2ee_binds", 100_000));
+
+fn per_day(n: u32) -> Policy {
+    Policy::Tokens {
+        burst: f64::from(n),
+        per_sec: f64::from(n) / DAY,
+    }
+}
+
+/// A device certificate: the account identity key's Ed25519 signature over
+/// `lp("rchat device cert v1") || u8 kind || lp(username) || lp(device_id) || signature_pub ||
+/// history_pub || u64 issued_at || u32 identity_seq`, where `lp` is a big-endian u16 length
+/// and the bytes, `kind` is `d` for an account device, and integers are big-endian.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct Cert {
+    /// Unix seconds when it was signed.
+    pub issued_at: i64,
+    /// The `identity_seq` of the key that signed it.
+    pub identity_seq: i64,
+    /// The Ed25519 signature, base64url without padding.
+    pub sig: String,
+}
+
+/// An encryption device.
+#[derive(Serialize, ToSchema)]
+pub struct Device {
+    /// 32 lowercase hex characters.
+    #[schema(example = "6f1c0e3a9b2d4f5a8c7e1d0b3a2f4e5d")]
+    pub id: String,
+    /// The account's username; `-` for guests and the compliance member.
+    pub username: String,
+    /// `device`, `guest` or `compliance`.
+    pub kind: String,
+    /// The device's MLS signature key (Ed25519), base64url without padding.
+    pub signature_pub: String,
+    /// The device's history key (X25519), base64url without padding.
+    pub history_pub: String,
+    /// Its certificate by the account identity key; `null` while it is pending.
+    pub cert: Option<Cert>,
+    /// Its name, shown only to its own account; `null` for others.
+    pub label: Option<String>,
+    /// `pending`, `active` or `revoked`.
+    pub state: String,
+    /// Why it was revoked: `signout`, `lost`, `retired`, `idle`, `deleted` or `replaced`.
+    pub revoked_reason: Option<String>,
+    /// Unix seconds when it was registered.
+    pub created_at: i64,
+    /// Unix seconds when it was approved.
+    pub approved_at: Option<i64>,
+    /// Unix seconds when it was revoked.
+    pub revoked_at: Option<i64>,
+}
+
+const DEVICE_COLS: &str = "id, username, kind, signature_pub, history_pub, cert, label, state, revoked_reason, created_at, approved_at, revoked_at";
+
+fn device_of(r: &AnyRow, own: bool) -> Result<Device, ApiError> {
+    let cert = r
+        .try_get::<Option<String>, _>(5)?
+        .and_then(|text| serde_json::from_str(&text).ok());
+    Ok(Device {
+        id: r.try_get(0)?,
+        username: r.try_get(1)?,
+        kind: r.try_get(2)?,
+        signature_pub: r.try_get(3)?,
+        history_pub: r.try_get(4)?,
+        cert,
+        label: match own {
+            true => r.try_get(6)?,
+            false => None,
+        },
+        state: r.try_get(7)?,
+        revoked_reason: r.try_get(8)?,
+        created_at: r.try_get(9)?,
+        approved_at: r.try_get(10)?,
+        revoked_at: r.try_get(11)?,
+    })
+}
+
+async fn device_row(
+    conn: &mut AnyConnection,
+    id: &str,
+    own: bool,
+) -> Result<Option<Device>, ApiError> {
+    let sql = format!("SELECT {DEVICE_COLS} FROM e2ee_devices WHERE id = $1");
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(|r| device_of(&r, own))
+        .transpose()
+}
+
+/// The account record: the identity key's Ed25519 signature over
+/// `lp("rchat account v1") || lp(username) || u8 approved_only || u64 at`.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct AccountRecord {
+    /// Only approved devices are added to groups.
+    pub approved_only: bool,
+    /// Unix seconds when it was signed; each new record must be later.
+    pub at: i64,
+    /// The Ed25519 signature by the account identity key, base64url without padding.
+    pub sig: String,
+}
+
+/// An account's encryption identity.
+#[derive(Serialize, ToSchema)]
+pub struct Account {
+    /// The account identity key (Ed25519), base64url without padding.
+    pub identity_pub: String,
+    /// How many identity keys the account has had.
+    pub identity_seq: i64,
+    /// Only approved devices are added to groups.
+    pub approved_only: bool,
+    /// The account record's signature by the identity key.
+    pub account_sig: String,
+    /// Unix seconds when the account record was signed.
+    pub account_at: i64,
+}
+
+/// This session's device.
+#[derive(Serialize, ToSchema)]
+pub struct DeviceState {
+    /// Device id.
+    pub id: String,
+    /// `pending` or `active`.
+    pub state: String,
+}
+
+/// The account's key backup.
+#[derive(Serialize, ToSchema)]
+pub struct BackupState {
+    /// The backup header's version.
+    pub version: i64,
+    /// Unix seconds of its last change.
+    pub updated_at: i64,
+    /// Bytes of backed-up items.
+    pub bytes: i64,
+}
+
+/// Your encryption state.
+#[derive(Serialize, ToSchema)]
+pub struct E2eeMe {
+    /// `null` until the account set an identity key.
+    pub account: Option<Account>,
+    /// The device this session is bound to; `null` without one.
+    pub device: Option<DeviceState>,
+    /// `null` without a key backup.
+    pub backup: Option<BackupState>,
+}
+
+async fn me_of(db: &Db, username: &str, token: &str) -> Result<E2eeMe, ApiError> {
+    let account = sqlx::query("SELECT identity_pub, identity_seq, approved_only, account_sig, account_at FROM e2ee_accounts WHERE username = $1")
+        .bind(username)
+        .fetch_optional(db)
+        .await?
+        .map(|r| -> Result<Account, ApiError> {
+            Ok(Account {
+                identity_pub: r.try_get(0)?,
+                identity_seq: r.try_get(1)?,
+                approved_only: r.try_get::<i64, _>(2)? != 0,
+                account_sig: r.try_get(3)?,
+                account_at: r.try_get(4)?,
+            })
+        })
+        .transpose()?;
+    let device = super::bound_device(db, token)
+        .await?
+        .filter(|d| d.username == username)
+        .map(|d| DeviceState {
+            id: d.id,
+            state: d.state,
+        });
+    let backup =
+        sqlx::query("SELECT version, updated_at, bytes FROM e2ee_backups WHERE username = $1")
+            .bind(username)
+            .fetch_optional(db)
+            .await?
+            .map(|r| -> Result<BackupState, ApiError> {
+                Ok(BackupState {
+                    version: r.try_get(0)?,
+                    updated_at: r.try_get(1)?,
+                    bytes: r.try_get(2)?,
+                })
+            })
+            .transpose()?;
+    Ok(E2eeMe {
+        account,
+        device,
+        backup,
+    })
+}
+
+/// The people who share an encrypted DM with `username`, who get its device and identity
+/// events.
+async fn peers(db: &Db, username: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT DISTINCT CASE WHEN d.user_a = $1 THEN d.user_b ELSE d.user_a END FROM dms d JOIN e2ee_spaces s ON s.dm_id = d.id WHERE (d.user_a = $1 OR d.user_b = $1) AND d.user_a <> d.user_b")
+        .bind(username)
+        .fetch_all(db)
+        .await
+}
+
+async fn announce_device(state: &AppState, username: &str, device_id: &str, device_state: &str) {
+    let peers = peers(&state.db, username).await.unwrap_or_default();
+    state.hub.broadcast(WsEvent::E2eeDevice {
+        username: username.to_string(),
+        device_id: device_id.to_string(),
+        state: device_state.to_string(),
+        peers,
+    });
+}
+
+/// Your encryption state
+///
+/// The account's encryption identity, the device this session is bound to and the key backup.
+/// Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/e2ee/me", tag = "End-to-end encryption", operation_id = "e2ee_me", responses((status = 200, description = "The account's encryption state", body = E2eeMe), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn get_me(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+) -> Result<Json<E2eeMe>, ApiError> {
+    Ok(Json(
+        me_of(&state.db, &session.user.username, &session.token).await?,
+    ))
+}
+
+/// A device certificate under a new identity key.
+#[derive(Deserialize, ToSchema)]
+pub struct DeviceCert {
+    /// A live device of the account.
+    pub device_id: String,
+    /// Its certificate under the new key.
+    pub cert: Cert,
+}
+
+/// The old identity key handing over to the new one.
+#[derive(Deserialize, ToSchema)]
+pub struct IdentityRotation {
+    /// The identity key being replaced; it must be the current one.
+    pub old_pub: String,
+    /// The old key's signature over `lp("rchat identity rotate v1") || lp(username) || old_pub ||
+    /// new_pub || u32 new_seq`, when the device holds the old key.
+    #[serde(default)]
+    pub sig: Option<String>,
+}
+
+/// Setting or replacing the account identity key.
+#[derive(Deserialize, ToSchema)]
+pub struct IdentityPut {
+    /// The new identity key (Ed25519), base64url without padding.
+    pub identity_pub: String,
+    /// The account record signed by the new key.
+    pub account: AccountRecord,
+    /// Replacing the current key; left out for the account's first one.
+    #[serde(default)]
+    pub rotation: Option<IdentityRotation>,
+    /// New certificates of the account's devices under the new key.
+    #[serde(default)]
+    pub certs: Vec<DeviceCert>,
+    /// How you confirm it: purpose `rotate_e2ee_identity`, the new key as context.
+    pub reauth: ReAuthBody,
+}
+
+/// An identity key as stored.
+#[derive(Serialize, ToSchema)]
+pub struct IdentityOut {
+    /// The identity key, base64url without padding.
+    pub identity_pub: String,
+    /// How many identity keys the account has had.
+    pub identity_seq: i64,
+}
+
+fn account_ok(username: &str, key: &[u8; 32], record: &AccountRecord) -> Result<(), ApiError> {
+    let at = u64::try_from(record.at).map_err(|_| ApiError::invalid(BAD_SIG, "account"))?;
+    let bytes = account_bytes(username, record.approved_only, at)
+        .map_err(|_| ApiError::invalid(BAD_SIG, "account"))?;
+    match rchat_e2ee::codec::verify(key, &bytes, &sig64(&record.sig, "account")?) {
+        true => Ok(()),
+        false => Err(ApiError::invalid(BAD_SIG, "account")),
+    }
+}
+
+/// Whether `cert` is the identity key `key` (`identity_seq` `seq`) certifying the device.
+fn cert_ok(
+    username: &str,
+    device_id: &str,
+    signature_pub: &str,
+    history_pub: &str,
+    key: &[u8; 32],
+    seq: i64,
+    cert: &Cert,
+) -> Result<(), ApiError> {
+    let bad = || ApiError::invalid(BAD_SIG, "cert");
+    let (Ok(issued_at), Ok(identity_seq)) = (
+        u64::try_from(cert.issued_at),
+        u32::try_from(cert.identity_seq),
+    ) else {
+        return Err(bad());
+    };
+    if cert.identity_seq != seq {
+        return Err(bad());
+    }
+    let bytes = cert_bytes(
+        Kind::Device,
+        username,
+        device_id,
+        &key32(signature_pub, "signature_pub")?,
+        &key32(history_pub, "history_pub")?,
+        issued_at,
+        identity_seq,
+    )
+    .map_err(|_| bad())?;
+    match rchat_e2ee::codec::verify(key, &bytes, &sig64(&cert.sig, "cert")?) {
+        true => Ok(()),
+        false => Err(bad()),
+    }
+}
+
+fn changed() -> ApiError {
+    ApiError::conflict(StatusCode::CONFLICT, IDENTITY_CHANGED)
+}
+
+/// Set your encryption identity key
+///
+/// Sets the account identity key, or replaces it with `rotation`. A first key fails with 409
+/// `Identity changed. Try again.` when the account already has one; a replacement does when
+/// `rotation.old_pub` is not the current key. `certs` re-certify the account's devices under
+/// the new key; devices left out keep a certificate the new key did not sign. Always needs
+/// `reauth` (purpose `rotate_e2ee_identity`, the new key as context; `fresh_session` within 15
+/// minutes of sign-in counts). Emits `e2ee_identity`. Requires a bearer token. Strict and
+/// general rate-limit buckets.
+#[utoipa::path(put, path = "/api/v1/e2ee/me/identity", tag = "End-to-end encryption", operation_id = "e2ee_put_identity", request_body = IdentityPut, responses((status = 200, description = "The key as stored", body = IdentityOut), (status = 400, description = "A malformed key, `That signature doesn't verify` (the account record, a certificate or the rotation), `Unknown device` in `certs`, or not exactly one way to confirm in `reauth`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`", body = ApiErrorBody), (status = 409, description = "`Identity changed. Try again.`: the account's key is not the one this change starts from", body = ApiErrorBody), (status = 423, description = "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn put_identity(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Json(req): Json<IdentityPut>,
+) -> Result<Json<IdentityOut>, ApiError> {
+    let IdentityPut {
+        identity_pub,
+        account,
+        rotation,
+        certs,
+        reauth,
+    } = req;
+    let username = session.user.username.clone();
+    let key = key32(&identity_pub, "identity_pub")?;
+    account_ok(&username, &key, &account)?;
+    if certs.len() > state.limits.e2ee_devices_per_account as usize {
+        return Err(ApiError::invalid(TOO_MANY_DEVICES, "certs"));
+    }
+    check(
+        &state,
+        &session,
+        ReAuth::try_from(reauth)?,
+        Purpose::RotateE2eeIdentity {
+            key: identity_pub.clone(),
+        },
+    )
+    .await?;
+    let t = state.clock.unix();
+    let device = super::device_of_token(&state.db, &session.token).await?;
+    let mut tx = state.db.begin().await?;
+    let current =
+        sqlx::query("SELECT identity_pub, identity_seq FROM e2ee_accounts WHERE username = $1")
+            .bind(&username)
+            .fetch_optional(&mut *tx)
+            .await?
+            .map(|r| -> sqlx::Result<(String, i64)> { Ok((r.try_get(0)?, r.try_get(1)?)) })
+            .transpose()?;
+    let (seq, old_pub, sig) = match (current, rotation) {
+        (None, None) => {
+            let added = sqlx::query("INSERT INTO e2ee_accounts(username, identity_pub, identity_seq, approved_only, account_sig, account_at, created_at) VALUES($1, $2, 1, $3, $4, $5, $6) ON CONFLICT(username) DO NOTHING")
+                .bind(&username)
+                .bind(&identity_pub)
+                .bind(i64::from(account.approved_only))
+                .bind(&account.sig)
+                .bind(account.at)
+                .bind(t)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            if added != 1 {
+                return Err(changed());
+            }
+            (1, None, None)
+        }
+        (Some((current, seq)), Some(IdentityRotation { old_pub, sig })) if current == old_pub => {
+            let seq = seq + 1;
+            if let Some(sig) = &sig {
+                let old = key32(&old_pub, "rotation")?;
+                let new_seq = u32::try_from(seq).map_err(|_| changed())?;
+                let bytes = rotate_bytes(&username, &old, &key, new_seq)
+                    .map_err(|_| ApiError::invalid(BAD_SIG, "rotation"))?;
+                if !rchat_e2ee::codec::verify(&old, &bytes, &sig64(sig, "rotation")?) {
+                    return Err(ApiError::invalid(BAD_SIG, "rotation"));
+                }
+            }
+            let moved = sqlx::query("UPDATE e2ee_accounts SET identity_pub = $2, identity_seq = $3, approved_only = $4, account_sig = $5, account_at = $6, rotated_at = $7 WHERE username = $1 AND identity_pub = $8 AND identity_seq = $9")
+                .bind(&username)
+                .bind(&identity_pub)
+                .bind(seq)
+                .bind(i64::from(account.approved_only))
+                .bind(&account.sig)
+                .bind(account.at)
+                .bind(t)
+                .bind(&old_pub)
+                .bind(seq - 1)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            if moved != 1 {
+                return Err(changed());
+            }
+            (seq, Some(old_pub), sig)
+        }
+        (Some(_), _) | (None, Some(_)) => return Err(changed()),
+    };
+    for DeviceCert { device_id, cert } in &certs {
+        let row = sqlx::query("SELECT signature_pub, history_pub FROM e2ee_devices WHERE id = $1 AND username = $2 AND kind = 'device' AND state <> 'revoked'")
+            .bind(device_id)
+            .bind(&username)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| ApiError::invalid(UNKNOWN_DEVICE, "certs"))?;
+        let (signature_pub, history_pub): (String, String) = (row.try_get(0)?, row.try_get(1)?);
+        cert_ok(
+            &username,
+            device_id,
+            &signature_pub,
+            &history_pub,
+            &key,
+            seq,
+            cert,
+        )?;
+        sqlx::query("UPDATE e2ee_devices SET cert = $2 WHERE id = $1")
+            .bind(device_id)
+            .bind(serde_json::to_string(cert).map_err(ApiError::internal)?)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("INSERT INTO e2ee_identity_rotations(username, seq, old_pub, new_pub, sig, device_id, at) VALUES($1, $2, $3, $4, $5, $6, $7)")
+        .bind(&username)
+        .bind(seq)
+        .bind(old_pub)
+        .bind(&identity_pub)
+        .bind(sig)
+        .bind(device)
+        .bind(t)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    let peers = peers(&state.db, &username).await.unwrap_or_default();
+    state.hub.broadcast(WsEvent::E2eeIdentity {
+        username,
+        identity_seq: seq,
+        peers,
+    });
+    Ok(Json(IdentityOut {
+        identity_pub,
+        identity_seq: seq,
+    }))
+}
+
+/// Replace your account record
+///
+/// Stores a new account record signed by the account identity key. Its `at` must be later than
+/// the stored one's. Only an active device's session may. Requires a bearer token. General
+/// rate-limit bucket.
+#[utoipa::path(put, path = "/api/v1/e2ee/me/account", tag = "End-to-end encryption", operation_id = "e2ee_put_account", request_body = AccountRecord, responses((status = 200, description = "The account's encryption state", body = E2eeMe), (status = 400, description = "`Register this device first`, `Approve this device first`, `That signature doesn't verify`, or `That record is older than the stored one`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: the account has no identity key", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn put_account(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    device: super::E2eeDevice,
+    Json(record): Json<AccountRecord>,
+) -> Result<Json<E2eeMe>, ApiError> {
+    let username = &session.user.username;
+    if device.username != *username || device.state != "active" {
+        return Err(ApiError::invalid(NOT_APPROVED, "device"));
+    }
+    let row = sqlx::query("SELECT identity_pub, account_at FROM e2ee_accounts WHERE username = $1")
+        .bind(username)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
+    let (identity_pub, at): (String, i64) = (row.try_get(0)?, row.try_get(1)?);
+    account_ok(username, &key32(&identity_pub, "identity_pub")?, &record)?;
+    let stored = sqlx::query("UPDATE e2ee_accounts SET approved_only = $2, account_sig = $3, account_at = $4 WHERE username = $1 AND identity_pub = $5 AND account_at < $4")
+        .bind(username)
+        .bind(i64::from(record.approved_only))
+        .bind(&record.sig)
+        .bind(record.at)
+        .bind(&identity_pub)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    if stored != 1 || record.at <= at {
+        return Err(ApiError::invalid(OLDER_RECORD, "at"));
+    }
+    Ok(Json(me_of(&state.db, username, &session.token).await?))
+}
+
+/// The device a new one replaces, with that device's signature.
+#[derive(Deserialize, ToSchema)]
+pub struct Replaces {
+    /// The replaced device, one of the account's.
+    pub device_id: String,
+    /// The replaced device's signature over `lp("rchat device replace v1") || lp(username) ||
+    /// lp(old_id) || lp(new_id)`.
+    pub sig: String,
+}
+
+/// Registering this session's encryption device.
+#[derive(Deserialize, ToSchema)]
+pub struct DeviceNew {
+    /// 32 lowercase hex characters the device chose.
+    pub device_id: String,
+    /// The device's MLS signature key (Ed25519), base64url without padding.
+    pub signature_pub: String,
+    /// The device's history key (X25519), base64url without padding.
+    pub history_pub: String,
+    /// The device's name, 1 to 64 characters, shown only to its account.
+    pub label: String,
+    /// A shared computer: its keys open only with `share`, which the server deletes when the
+    /// session ends.
+    #[serde(default)]
+    pub shared: bool,
+    /// 32 random bytes, base64url without padding; only with `shared`.
+    #[serde(default)]
+    pub share: Option<String>,
+    /// The certificate of the account's first device, signed by the identity key just set.
+    #[serde(default)]
+    pub cert: Option<Cert>,
+    /// A device of the account this one replaces; it is revoked as `replaced`.
+    #[serde(default)]
+    pub replaces: Option<Replaces>,
+    /// 1 to 32 single-use KeyPackages, base64url without padding.
+    pub keypackages: Vec<String>,
+    /// The last-resort KeyPackage.
+    pub last_resort: String,
+}
+
+/// A registered device.
+#[derive(Serialize, ToSchema)]
+pub struct DeviceOut {
+    /// The device as stored.
+    pub device: Device,
+}
+
+fn label_of(raw: &str) -> Result<String, ApiError> {
+    let label = raw.trim().to_string();
+    let n = label.chars().count();
+    match (1..=LABEL_MAX).contains(&n) && !label.chars().any(crate::api::names::hidden_char) {
+        true => Ok(label),
+        false => Err(ApiError::invalid(
+            format!("A device name is 1 to {LABEL_MAX} visible characters"),
+            "label",
+        )),
+    }
+}
+
+fn pace_wait(wait: std::time::Duration, text: &str) -> ApiError {
+    ApiError::rate(text, Some(wait.as_secs().max(1)))
+}
+
+/// Register this device
+///
+/// Registers the device of this session, with its KeyPackages. The account's first device
+/// sends `cert`, signed by the identity key just set, and starts `active`; any other starts
+/// `pending` until an approved device or the backup phrase approves it. `replaces` revokes
+/// another device of the account as `replaced`. One device per session; at most
+/// `E2EE_DEVICES_PER_ACCOUNT` (20) live devices and `E2EE_DEVICE_CHANGES_PER_DAY` (10)
+/// registrations a day per account by default. Emits `e2ee_device`. Requires a bearer token.
+/// Strict and general rate-limit buckets.
+#[utoipa::path(post, path = "/api/v1/e2ee/devices", tag = "End-to-end encryption", operation_id = "e2ee_register_device", request_body = DeviceNew, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "A malformed id, key or name, `That KeyPackage isn't valid for this device`, `That signature doesn't verify` (the certificate or `replaces`), `Unknown device` in `replaces`, `Approve this device from one of your devices` (a certificate on a device that isn't the account's first), or `Too many devices`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 409, description = "`Device already registered`: this session has a device, or the id or key is taken", body = ApiErrorBody), (status = 429, description = "`Too many device changes today. Try again tomorrow.` (with `Retry-After`), or too many requests in the strict or general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn register_device(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Json(req): Json<DeviceNew>,
+) -> Result<Json<DeviceOut>, ApiError> {
+    let DeviceNew {
+        device_id,
+        signature_pub,
+        history_pub,
+        label,
+        shared,
+        share,
+        cert,
+        replaces,
+        keypackages: packages,
+        last_resort,
+    } = req;
+    let username = session.user.username.clone();
+    if !device_id_ok(&device_id) {
+        return Err(ApiError::invalid(
+            "device_id must be 32 lowercase hex characters",
+            "device_id",
+        ));
+    }
+    let signing = key32(&signature_pub, "signature_pub")?;
+    key32(&history_pub, "history_pub")?;
+    let label = label_of(&label)?;
+    let share = match (shared, share) {
+        (true, Some(share)) => {
+            key32(&share, "share")?;
+            Some(share)
+        }
+        (false, None) => None,
+        (true, None) | (false, Some(_)) => {
+            return Err(ApiError::invalid("A share comes only with shared", "share"));
+        }
+    };
+    let stock = (state.limits.e2ee_keypackages_per_device as usize).min(UPLOAD_MAX);
+    if packages.is_empty() || packages.len() > stock {
+        return Err(ApiError::invalid(
+            format!("Send 1 to {stock} KeyPackages"),
+            "keypackages",
+        ));
+    }
+    let t = state.clock.unix();
+    let owner = Owner {
+        kind: Kind::Device,
+        username: &username,
+        device_id: &device_id,
+        signature_pub: &signing,
+    };
+    let mut checked = packages
+        .iter()
+        .map(|kp| keypackages::check(kp, &owner, false, t, "keypackages"))
+        .collect::<Result<Vec<_>, _>>()?;
+    checked.push(keypackages::check(
+        &last_resort,
+        &owner,
+        true,
+        t,
+        "last_resort",
+    )?);
+    CHANGES
+        .take(
+            &state,
+            &username,
+            per_day(state.limits.e2ee_device_changes_per_day),
+            1.0,
+        )
+        .await
+        .map_err(|wait| pace_wait(wait, TOO_MANY_CHANGES))?;
+    let key = secret_key(&session.token);
+    let mut tx = state.db.begin().await?;
+    let bound = sqlx::query("SELECT 1 FROM e2ee_devices WHERE (session = $1 AND state <> 'revoked') OR id = $2 OR signature_pub = $3")
+        .bind(&key)
+        .bind(&device_id)
+        .bind(&signature_pub)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if bound.is_some() {
+        return Err(ApiError::conflict(StatusCode::CONFLICT, DEVICE_TAKEN));
+    }
+    let replaced = match &replaces {
+        Some(Replaces {
+            device_id: old,
+            sig,
+        }) => {
+            let row = sqlx::query("SELECT signature_pub FROM e2ee_devices WHERE id = $1 AND username = $2 AND kind = 'device' AND state <> 'revoked'")
+                .bind(old)
+                .bind(&username)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or_else(|| ApiError::invalid(UNKNOWN_DEVICE, "replaces"))?;
+            let old_key = key32(&row.try_get::<String, _>(0)?, "replaces")?;
+            let bytes = replace_bytes(&username, old, &device_id)
+                .map_err(|_| ApiError::invalid(BAD_SIG, "replaces"))?;
+            if !rchat_e2ee::codec::verify(&old_key, &bytes, &sig64(sig, "replaces")?) {
+                return Err(ApiError::invalid(BAD_SIG, "replaces"));
+            }
+            sqlx::query("UPDATE e2ee_devices SET state = 'revoked', revoked_reason = 'replaced', revoked_at = $2, session = NULL, share = NULL WHERE id = $1")
+                .bind(old)
+                .bind(t)
+                .execute(&mut *tx)
+                .await?;
+            Some(old.clone())
+        }
+        None => None,
+    };
+    let live: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM e2ee_devices WHERE username = $1 AND kind = 'device' AND state <> 'revoked'")
+        .bind(&username)
+        .fetch_one(&mut *tx)
+        .await?;
+    if live >= i64::from(state.limits.e2ee_devices_per_account) {
+        return Err(ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            TOO_MANY_DEVICES,
+            &st::E2EE_DEVICES_PER_ACCOUNT,
+        ));
+    }
+    let (device_state, approved_at, cert_text) = match &cert {
+        Some(cert) => {
+            let account = sqlx::query(
+                "SELECT identity_pub, identity_seq FROM e2ee_accounts WHERE username = $1",
+            )
+            .bind(&username)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| ApiError::invalid(NOT_FIRST, "cert"))?;
+            if live > 0 {
+                return Err(ApiError::invalid(NOT_FIRST, "cert"));
+            }
+            let (identity_pub, seq): (String, i64) = (account.try_get(0)?, account.try_get(1)?);
+            cert_ok(
+                &username,
+                &device_id,
+                &signature_pub,
+                &history_pub,
+                &key32(&identity_pub, "identity_pub")?,
+                seq,
+                cert,
+            )?;
+            (
+                "active",
+                Some(t),
+                Some(serde_json::to_string(cert).map_err(ApiError::internal)?),
+            )
+        }
+        None => ("pending", None, None),
+    };
+    sqlx::query("INSERT INTO e2ee_devices(id, username, kind, session, signature_pub, history_pub, cert, label, state, shared, share, created_at, approved_at, last_seen_at) VALUES($1, $2, 'device', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $11)")
+        .bind(&device_id)
+        .bind(&username)
+        .bind(&key)
+        .bind(&signature_pub)
+        .bind(&history_pub)
+        .bind(cert_text)
+        .bind(&label)
+        .bind(device_state)
+        .bind(i64::from(shared))
+        .bind(share)
+        .bind(t)
+        .bind(approved_at)
+        .execute(&mut *tx)
+        .await?;
+    keypackages::store(&mut tx, &device_id, checked, t).await?;
+    let device = device_row(&mut tx, &device_id, true)
+        .await?
+        .ok_or_else(|| ApiError::internal("the new device is missing"))?;
+    tx.commit().await?;
+    if let Some(old) = replaced {
+        announce_device(&state, &username, &old, "revoked").await;
+    }
+    announce_device(&state, &username, &device_id, device_state).await;
+    keypackages::warn_low(&state, &username, &device_id, t).await?;
+    Ok(Json(DeviceOut { device }))
+}
+
+/// A device of the caller's account that is not revoked.
+async fn own_device(db: &Db, session: &Session, id: &str) -> Result<(String, String), ApiError> {
+    sqlx::query("SELECT signature_pub, state FROM e2ee_devices WHERE id = $1 AND username = $2 AND kind = 'device' AND state <> 'revoked'")
+        .bind(id)
+        .bind(&session.user.username)
+        .fetch_optional(db)
+        .await?
+        .map(|r| -> sqlx::Result<(String, String)> { Ok((r.try_get(0)?, r.try_get(1)?)) })
+        .transpose()?
+        .ok_or_else(crate::api::access::not_found)
+}
+
+/// A bind challenge.
+#[derive(Serialize, ToSchema)]
+pub struct BindChallenge {
+    /// Sign `lp("rchat device bind v1") || lp(username) || lp(device_id) || lp(nonce)` with the
+    /// device key.
+    pub nonce: String,
+    /// Unix seconds when it stops being accepted.
+    pub expires_at: i64,
+}
+
+/// Get a challenge to bind this session to a device
+///
+/// A single-use nonce for `POST /api/v1/e2ee/devices/{id}/bind`, valid for 5 minutes. The
+/// device must be one of the account's, not revoked. Requires a bearer token. General rate-limit
+/// bucket.
+#[utoipa::path(get, path = "/api/v1/e2ee/devices/{id}/bind", tag = "End-to-end encryption", operation_id = "e2ee_bind_challenge", params(("id" = String, Path, description = "Device id")), responses((status = 200, description = "The challenge", body = BindChallenge), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn bind_challenge(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+) -> Result<Json<BindChallenge>, ApiError> {
+    own_device(&state.db, &session, &id).await?;
+    let mut bytes = [0u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    let nonce = URL_SAFE_NO_PAD.encode(bytes);
+    let expires_at = state.clock.unix() + CHALLENGE_SECS;
+    sqlx::query("INSERT INTO e2ee_challenges(nonce, device_id, expires_at) VALUES($1, $2, $3)")
+        .bind(&nonce)
+        .bind(&id)
+        .bind(expires_at)
+        .execute(&state.db)
+        .await?;
+    Ok(Json(BindChallenge { nonce, expires_at }))
+}
+
+/// Binding this session to a device.
+#[derive(Deserialize, ToSchema)]
+pub struct BindReq {
+    /// A nonce from `GET /api/v1/e2ee/devices/{id}/bind`.
+    pub nonce: String,
+    /// The device key's signature over the bind bytes of the challenge, base64url without
+    /// padding.
+    pub sig: String,
+}
+
+/// Bind this session to a device
+///
+/// Proves this browser holds the device's key and binds the session to it: a session that was
+/// bound to it before is unbound, and this session leaves any other device. The nonce works
+/// once. At most `E2EE_BINDS_PER_DAY` (200) binds a day per device by default. Requires a bearer
+/// token. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/bind", tag = "End-to-end encryption", operation_id = "e2ee_bind", params(("id" = String, Path, description = "Device id")), request_body = BindReq, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "`That challenge expired. Try again.` (used, expired or for another device) or `That signature doesn't verify`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account", body = ApiErrorBody), (status = 429, description = "`Too many sign-ins on this device today. Try again tomorrow.` (with `Retry-After`), or too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn bind(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+    Json(req): Json<BindReq>,
+) -> Result<Json<DeviceOut>, ApiError> {
+    let (signature_pub, _) = own_device(&state.db, &session, &id).await?;
+    let t = state.clock.unix();
+    let taken = sqlx::query(
+        "DELETE FROM e2ee_challenges WHERE nonce = $1 AND device_id = $2 AND expires_at >= $3",
+    )
+    .bind(&req.nonce)
+    .bind(&id)
+    .bind(t)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    if taken != 1 {
+        return Err(ApiError::invalid(BAD_CHALLENGE, "nonce"));
+    }
+    let bytes = bind_bytes(&session.user.username, &id, &req.nonce)
+        .map_err(|_| ApiError::invalid(BAD_SIG, "sig"))?;
+    if !rchat_e2ee::codec::verify(
+        &key32(&signature_pub, "signature_pub")?,
+        &bytes,
+        &sig64(&req.sig, "sig")?,
+    ) {
+        return Err(ApiError::invalid(BAD_SIG, "sig"));
+    }
+    BINDS
+        .take(&state, &id, per_day(state.limits.e2ee_binds_per_day), 1.0)
+        .await
+        .map_err(|wait| pace_wait(wait, TOO_MANY_BINDS))?;
+    let key = secret_key(&session.token);
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE e2ee_devices SET session = NULL WHERE session = $1 AND id <> $2")
+        .bind(&key)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE e2ee_devices SET session = $2, last_seen_at = $3 WHERE id = $1 AND state <> 'revoked'")
+        .bind(&id)
+        .bind(&key)
+        .bind(t)
+        .execute(&mut *tx)
+        .await?;
+    let device = device_row(&mut tx, &id, true)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
+    tx.commit().await?;
+    Ok(Json(DeviceOut { device }))
+}
+
+/// A page of a directory.
+#[derive(Deserialize, IntoParams)]
+pub struct DirectoryQuery {
+    /// `X-Next-Cursor` of the page before.
+    #[serde(default)]
+    pub cursor: Option<String>,
+}
+
+/// One identity key change of an account.
+#[derive(Serialize, ToSchema)]
+pub struct RotationRecord {
+    /// The `identity_seq` the change set.
+    pub seq: i64,
+    /// The key it replaced; `null` for the account's first key.
+    pub old_pub: Option<String>,
+    /// The key it set.
+    pub new_pub: String,
+    /// The old key's signature over `rotate_bytes`, when the rotating device held it.
+    pub sig: Option<String>,
+    /// The device that made the change, when it had one.
+    pub device_id: Option<String>,
+    /// Unix seconds of the change.
+    pub at: i64,
+}
+
+/// An account's encryption directory entry.
+#[derive(Serialize, ToSchema)]
+pub struct Directory {
+    /// The identity key; `null` while the account has none.
+    pub identity_pub: Option<String>,
+    /// How many identity keys the account has had; `null` while it has none.
+    pub identity_seq: Option<i64>,
+    /// The account record; `null` while the account has no identity key.
+    pub account: Option<AccountRecord>,
+    /// The newest 50 identity key changes, newest first, on the first page; empty after it.
+    pub rotations: Vec<RotationRecord>,
+    /// The account's devices, 50 a page, revoked ones included.
+    pub devices: Vec<Device>,
+}
+
+/// List a person's encryption devices
+///
+/// The account's identity key, account record, key changes and devices, 50 devices a page with
+/// `X-Next-Cursor`. Readable for your own account and for people you share a server or a DM
+/// with; anyone else answers the same 404 as an account that doesn't exist. Device labels are
+/// shown only for your own. Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/e2ee/users/{username}/devices", tag = "End-to-end encryption", operation_id = "e2ee_user_devices", params(("username" = String, Path, description = "Username"), DirectoryQuery), responses((status = 200, description = "The directory page; `X-Next-Cursor` when there are more devices", body = Directory), (status = 400, description = "`Invalid cursor`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such account, or one you share no server or DM with; identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn user_devices(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(username): Path<String>,
+    Query(q): Query<DirectoryQuery>,
+) -> Result<Response, ApiError> {
+    let db = &state.read();
+    let peer = resolve_e2ee_peer(db, &user, &username).await?;
+    let after = match &q.cursor {
+        Some(raw) => Some(decode_cursor(raw, 1)?.remove(0)),
+        None => None,
+    };
+    let account = sqlx::query("SELECT identity_pub, identity_seq, approved_only, account_sig, account_at FROM e2ee_accounts WHERE username = $1")
+        .bind(peer.username())
+        .fetch_optional(db)
+        .await?;
+    let (identity_pub, identity_seq, record) = match account {
+        Some(r) => (
+            Some(r.try_get::<String, _>(0)?),
+            Some(r.try_get::<i64, _>(1)?),
+            Some(AccountRecord {
+                approved_only: r.try_get::<i64, _>(2)? != 0,
+                sig: r.try_get(3)?,
+                at: r.try_get(4)?,
+            }),
+        ),
+        None => (None, None, None),
+    };
+    let rotations = match after {
+        Some(_) => Vec::new(),
+        None => sqlx::query("SELECT seq, old_pub, new_pub, sig, device_id, at FROM e2ee_identity_rotations WHERE username = $1 ORDER BY seq DESC LIMIT $2")
+            .bind(peer.username())
+            .bind(PAGE)
+            .fetch_all(db)
+            .await?
+            .iter()
+            .map(|r| -> sqlx::Result<RotationRecord> {
+                Ok(RotationRecord {
+                    seq: r.try_get(0)?,
+                    old_pub: r.try_get(1)?,
+                    new_pub: r.try_get(2)?,
+                    sig: r.try_get(3)?,
+                    device_id: r.try_get(4)?,
+                    at: r.try_get(5)?,
+                })
+            })
+            .collect::<sqlx::Result<Vec<_>>>()?,
+    };
+    let sql = format!(
+        "SELECT {DEVICE_COLS} FROM e2ee_devices WHERE username = $1 AND kind = 'device' AND id > $2 ORDER BY id LIMIT $3"
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(peer.username())
+        .bind(after.unwrap_or_default())
+        .bind(PAGE + 1)
+        .fetch_all(db)
+        .await?;
+    let more = rows.len() as i64 > PAGE;
+    let devices = rows
+        .iter()
+        .take(PAGE as usize)
+        .map(|r| device_of(r, peer.own()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let next = match (more, devices.last()) {
+        (true, Some(last)) => Some(encode_cursor(&[&last.id])),
+        (_, _) => None,
+    };
+    let mut res = Json(Directory {
+        identity_pub,
+        identity_seq,
+        account: record,
+        rotations,
+        devices,
+    })
+    .into_response();
+    if let Some(cursor) = next
+        && let Ok(value) = HeaderValue::from_str(&cursor)
+    {
+        res.headers_mut().insert(NEXT_CURSOR, value);
+    }
+    Ok(res)
+}
+
+/// Uploading KeyPackages.
+#[derive(Deserialize, ToSchema)]
+pub struct KeyPackagesUp {
+    /// 1 to 32 single-use KeyPackages, base64url without padding.
+    pub keypackages: Vec<String>,
+    /// A new last-resort KeyPackage, which replaces the device's.
+    #[serde(default)]
+    pub last_resort: Option<String>,
+}
+
+/// A device's KeyPackage stock.
+#[derive(Serialize, ToSchema)]
+pub struct KeyPackageCount {
+    /// Single-use KeyPackages the device holds on the server.
+    pub count: i64,
+}
+
+/// Upload KeyPackages
+///
+/// Adds single-use KeyPackages to one of your devices, up to `E2EE_KEYPACKAGES_PER_DEVICE` (32)
+/// held by default, and optionally replaces its last-resort one. Each is checked as at
+/// registration. Emits `e2ee_keypackages_low` when fewer than half the stock stays usable.
+/// Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/e2ee/devices/{id}/keypackages", tag = "End-to-end encryption", operation_id = "e2ee_upload_keypackages", params(("id" = String, Path, description = "Device id")), request_body = KeyPackagesUp, responses((status = 200, description = "The device's stock", body = KeyPackageCount), (status = 400, description = "`That KeyPackage isn't valid for this device`, a wrong count, or `Too many KeyPackages`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: not a live device of your account", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn upload_keypackages(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+    Json(req): Json<KeyPackagesUp>,
+) -> Result<Json<KeyPackageCount>, ApiError> {
+    let (signature_pub, _) = own_device(&state.db, &session, &id).await?;
+    let stock = state.limits.e2ee_keypackages_per_device as usize;
+    if req.keypackages.is_empty() || req.keypackages.len() > stock.min(UPLOAD_MAX) {
+        return Err(ApiError::invalid(
+            format!("Send 1 to {} KeyPackages", stock.min(UPLOAD_MAX)),
+            "keypackages",
+        ));
+    }
+    let t = state.clock.unix();
+    let signing = key32(&signature_pub, "signature_pub")?;
+    let owner = Owner {
+        kind: Kind::Device,
+        username: &session.user.username,
+        device_id: &id,
+        signature_pub: &signing,
+    };
+    let mut checked = req
+        .keypackages
+        .iter()
+        .map(|kp| keypackages::check(kp, &owner, false, t, "keypackages"))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(kp) = &req.last_resort {
+        checked.push(keypackages::check(kp, &owner, true, t, "last_resort")?);
+    }
+    let mut tx = state.db.begin().await?;
+    let held = keypackages::stocked(&mut tx, &id, t).await?;
+    if held as usize + req.keypackages.len() > stock {
+        return Err(ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            TOO_MANY_PACKAGES,
+            &st::E2EE_KEYPACKAGES_PER_DEVICE,
+        ));
+    }
+    keypackages::store(&mut tx, &id, checked, t).await?;
+    let count = keypackages::stocked(&mut tx, &id, t).await?;
+    tx.commit().await?;
+    keypackages::warn_low(&state, &session.user.username, &id, t).await?;
+    Ok(Json(KeyPackageCount { count }))
+}

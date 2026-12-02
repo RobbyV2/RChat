@@ -3536,6 +3536,8 @@ async fn stale_rows_are_swept() {
             member_onboarding: 1,
             member_counts: 0,
             avatar_images: 0,
+            e2ee_keypackages: 0,
+            e2ee_challenges: 0,
         }
     );
     assert_eq!(

@@ -272,15 +272,16 @@ async fn handle_voice(
 
 async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
     let conn = state.hub.next_conn();
-    let token = match tokio::time::timeout(state.hub.auth_wait(), first_frame(&mut socket)).await {
-        Ok(Some(token)) => token,
-        Ok(None) => return,
-        Err(_) => {
-            debug!("closed a realtime connection that sent no auth frame in time");
-            let _ = socket.send(close_frame(CLOSE_NO_AUTH)).await;
-            return;
-        }
-    };
+    let (token, caps) =
+        match tokio::time::timeout(state.hub.auth_wait(), first_frame(&mut socket)).await {
+            Ok(Some(first)) => first,
+            Ok(None) => return,
+            Err(_) => {
+                debug!("closed a realtime connection that sent no auth frame in time");
+                let _ = socket.send(close_frame(CLOSE_NO_AUTH)).await;
+                return;
+            }
+        };
     let mut inbox = state.hub.open(conn, &HashSet::from([Topic::All]));
     let _listening = Listening {
         hub: state.hub.clone(),
@@ -375,6 +376,7 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
     access.member_lists = Some(settings.member_lists);
     access.password_change = Some(settings.password_change);
     access.token = token.filter(|_| access.user.is_some());
+    access.e2ee = caps.e2ee && access.user.is_some();
     access.note_closed(&state.read()).await;
     state.hub.reconcile(conn, &access.topics(), 0);
     let (sink, mut stream) = socket.split();
@@ -544,7 +546,7 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                         }
                         Ok(ClientMsg::Typing { scope }) => type_in(&state, &access, &mut typer, scope, true).await,
                         Ok(ClientMsg::TypingStop { scope }) => type_in(&state, &access, &mut typer, scope, false).await,
-                        Ok(ClientMsg::Auth { token: _ }) | Err(_) => {}
+                        Ok(ClientMsg::Auth { token: _, caps: _ }) | Err(_) => {}
                         Ok(other) => {
                             let now = Instant::now();
                             let ready = match (access.voice_name(), &other) {

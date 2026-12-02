@@ -1953,3 +1953,38 @@ async fn dm_thread_events_reach_only_the_two_participants() {
     assert_eq!(on_event(&state, conn, &mut guest, &ev).await, Some(false));
     crate::api::test_util::done(state, path).await;
 }
+
+#[test]
+fn encryption_events_reach_only_apps_that_announced_them() {
+    let ev = |username: &str, peers: &[&str]| WsEvent::E2eeDevice {
+        username: username.to_string(),
+        device_id: "ab".repeat(16),
+        state: "pending".to_string(),
+        peers: peers.iter().map(|p| p.to_string()).collect(),
+    };
+    let low = WsEvent::E2eeKeypackagesLow {
+        device_id: "ab".repeat(16),
+        count: 3,
+        username: "ann".to_string(),
+    };
+    let access = |name: &str, e2ee: bool| {
+        let mut access = Access::new(Some(name.to_string()), false, HashSet::new());
+        access.e2ee = e2ee;
+        access
+    };
+    let (ann, old_ann, ben, cleo) = (
+        access("ann", true),
+        access("ann", false),
+        access("ben", true),
+        access("cleo", true),
+    );
+    assert!(ann.wants(&ev("ann", &[])) && ann.wants(&low));
+    assert!(!old_ann.wants(&ev("ann", &[])) && !old_ann.wants(&low));
+    assert!(ben.wants(&ev("ann", &["ben"])) && !ben.wants(&low));
+    assert!(!cleo.wants(&ev("ann", &["ben"])));
+    let client = serde_json::to_value(ev("ann", &["ben"])).expect("json");
+    assert_eq!(
+        client,
+        serde_json::json!({"type": "e2ee_device", "username": "ann", "device_id": "ab".repeat(16), "state": "pending"})
+    );
+}

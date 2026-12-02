@@ -17,6 +17,7 @@ use crate::crypt::secrets::{self, OnUse};
 use crate::db::{Db, pool_key};
 
 pub mod content;
+pub mod keypackages;
 
 /// The settings key the compliance service writes its public key to when it starts.
 const COMPLIANCE_KEY: &str = "e2ee_compliance_key";

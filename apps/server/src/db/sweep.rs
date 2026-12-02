@@ -66,6 +66,8 @@ pub struct Swept {
     pub p2p_out_deliveries: u64,
     pub member_counts: u64,
     pub avatar_images: u64,
+    pub e2ee_keypackages: u64,
+    pub e2ee_challenges: u64,
 }
 
 pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> sqlx::Result<u64> {
@@ -247,6 +249,18 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
             .await?,
         member_counts: fix_member_counts(db, COUNT_BATCH).await?,
         avatar_images: crate::api::avatars::sweep(db, t).await?,
+        e2ee_keypackages: delete_batched(
+            db,
+            "DELETE FROM e2ee_keypackages WHERE ref IN (SELECT k.ref FROM e2ee_devices d CROSS JOIN e2ee_keypackages k WHERE k.device_id = d.id AND k.last_resort IN (0, 1) AND k.expires_at < $1 LIMIT $2)",
+            t,
+        )
+        .await?,
+        e2ee_challenges: delete_batched(
+            db,
+            "DELETE FROM e2ee_challenges WHERE nonce IN (SELECT nonce FROM e2ee_challenges WHERE expires_at < $1 LIMIT $2)",
+            t,
+        )
+        .await?,
     })
 }
 

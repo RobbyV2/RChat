@@ -733,6 +733,35 @@ pub enum WsEvent {
     TokensRevoked {
         username: String,
     },
+    /// An encryption device of `username` was registered or changed `state` (`pending`,
+    /// `active` or `revoked`). To the account's connections and those of people it shares an
+    /// encrypted DM with, when they announced `e2ee1`.
+    E2eeDevice {
+        username: String,
+        device_id: String,
+        state: String,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        peers: Vec<String>,
+    },
+    /// The encryption identity key of `username` was set or replaced; `identity_seq` counts
+    /// them. To the same connections as `e2ee_device`.
+    E2eeIdentity {
+        username: String,
+        identity_seq: i64,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        peers: Vec<String>,
+    },
+    /// The encryption device `device_id` holds `count` usable KeyPackages, under half its
+    /// stock: it uploads more. To the account's connections that announced `e2ee1`.
+    E2eeKeypackagesLow {
+        device_id: String,
+        count: i64,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        username: String,
+    },
     /// Answer to `p2p_hosting`, to that connection only: which of the `checked` ids are still
     /// live P2P attachments of the sender, so its app stops serving removed ones.
     P2pHosted {
@@ -771,6 +800,18 @@ pub enum WsEvent {
         display_name: String,
         until: i64,
     },
+}
+
+impl WsEvent {
+    /// Only connections that announced `e2ee1` get it.
+    pub fn needs_e2ee(&self) -> bool {
+        matches!(
+            self,
+            WsEvent::E2eeDevice { .. }
+                | WsEvent::E2eeIdentity { .. }
+                | WsEvent::E2eeKeypackagesLow { .. }
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]

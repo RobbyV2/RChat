@@ -270,6 +270,9 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         WsEvent::SettingsChanged { .. } => Audience::Routed,
         WsEvent::BrandChanged { .. } => Audience::Routed,
         WsEvent::SessionsChanged { .. } | WsEvent::TokensRevoked { .. } => Audience::Routed,
+        WsEvent::E2eeDevice { .. }
+        | WsEvent::E2eeIdentity { .. }
+        | WsEvent::E2eeKeypackagesLow { .. } => Audience::Routed,
         WsEvent::P2pHosted { .. } => Audience::Routed,
         WsEvent::P2pPeer { .. } => Audience::Routed,
         WsEvent::Resync => Audience::Routed,

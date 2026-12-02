@@ -59,6 +59,18 @@
     "bus": "{\"type\":\"dm_updated\",\"dm_id\":1,\"dm_users\":[\"s\"],\"seal\":{\"on\":true,\"forced\":true,\"own\":true,\"server_forced\":true}}",
     "client": "{\"type\":\"dm_updated\",\"dm_id\":1,\"dm_users\":[\"s\"],\"seal\":{\"on\":true,\"forced\":true,\"own\":true,\"server_forced\":true}}"
   },
+  "e2ee_device": {
+    "bus": "{\"type\":\"e2ee_device\",\"username\":\"s\",\"device_id\":\"s\",\"state\":\"s\",\"peers\":[\"s\"]}",
+    "client": "{\"type\":\"e2ee_device\",\"username\":\"s\",\"device_id\":\"s\",\"state\":\"s\"}"
+  },
+  "e2ee_identity": {
+    "bus": "{\"type\":\"e2ee_identity\",\"username\":\"s\",\"identity_seq\":1,\"peers\":[\"s\"]}",
+    "client": "{\"type\":\"e2ee_identity\",\"username\":\"s\",\"identity_seq\":1}"
+  },
+  "e2ee_keypackages_low": {
+    "bus": "{\"type\":\"e2ee_keypackages_low\",\"device_id\":\"s\",\"count\":1,\"username\":\"s\"}",
+    "client": "{\"type\":\"e2ee_keypackages_low\",\"device_id\":\"s\",\"count\":1}"
+  },
   "embeds_removed": {
     "bus": "{\"type\":\"embeds_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"ord\":1,\"banner\":true}",
     "client": "{\"type\":\"embeds_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"ord\":1,\"banner\":true}"

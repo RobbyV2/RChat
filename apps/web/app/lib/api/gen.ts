@@ -35,9 +35,23 @@ export type AcceptWake = {
   ts: number
 }
 
+export interface Account {
+  account_at: number
+  account_sig: string
+  approved_only: boolean
+  identity_pub: string
+  identity_seq: number
+}
+
 export interface AccountPassword {
   password?: string | null
   words?: string[] | null
+}
+
+export interface AccountRecord {
+  approved_only: boolean
+  at: number
+  sig: string
 }
 
 export interface AccountSession {
@@ -235,6 +249,12 @@ export interface BackupEntry {
   version: number
 }
 
+export interface BackupState {
+  bytes: number
+  updated_at: number
+  version: number
+}
+
 export interface BackupVersion {
   size: number
   updated_at: number
@@ -257,6 +277,16 @@ export interface BanResp {
 }
 
 export type Base = 'user' | 'server' | 'message' | 'none'
+
+export interface BindChallenge {
+  expires_at: number
+  nonce: string
+}
+
+export interface BindReq {
+  nonce: string
+  sig: string
+}
 
 export interface Binding {
   expires_at: number
@@ -407,6 +437,12 @@ export interface CategoryReq {
 
 export type CategoryStyle = 'default' | 'dots' | 'line'
 
+export interface Cert {
+  identity_seq: number
+  issued_at: number
+  sig: string
+}
+
 export interface Challenge {
   expires_at: number
   nonce: string
@@ -507,6 +543,7 @@ export interface Choice {
 }
 
 export type ClientMsg = {
+  caps?: string[]
   token: string | null
   type: 'auth'
 } | {
@@ -716,7 +753,57 @@ export interface Delivery {
   status: string
 }
 
+export interface Device {
+  approved_at: number | null
+  cert: Cert | null
+  created_at: number
+  history_pub: string
+  id: string
+  kind: string
+  label: string | null
+  revoked_at: number | null
+  revoked_reason: string | null
+  signature_pub: string
+  state: string
+  username: string
+}
+
+export interface DeviceCert {
+  cert: Cert
+  device_id: string
+}
+
+export interface DeviceNew {
+  cert?: Cert | null
+  device_id: string
+  history_pub: string
+  keypackages: string[]
+  label: string
+  last_resort: string
+  replaces?: Replaces | null
+  share?: string | null
+  shared?: boolean
+  signature_pub: string
+}
+
+export interface DeviceOut {
+  device: Device
+}
+
+export interface DeviceState {
+  id: string
+  state: string
+}
+
 export type Direction = 'seal' | 'unseal'
+
+export interface Directory {
+  account: AccountRecord | null
+  devices: Device[]
+  identity_pub: string | null
+  identity_seq: number | null
+  rotations: RotationRecord[]
+}
 
 export interface DismissSessionNotice {
   id: string
@@ -758,6 +845,12 @@ export interface E2eeLimits {
   max_group_leaves: number
   message_chars: number
   small_group_leaves: number
+}
+
+export interface E2eeMe {
+  account: Account | null
+  backup: BackupState | null
+  device: DeviceState | null
 }
 
 export interface EditReq {
@@ -1108,10 +1201,17 @@ export interface IdentityDelete {
   reauth: ReAuthBody
 }
 
+export interface IdentityOut {
+  identity_pub: string
+  identity_seq: number
+}
+
 export interface IdentityPut {
-  chain: Record<string, unknown>[]
-  cr: Record<string, unknown>
-  reauth?: ReAuthBody | null
+  account: AccountRecord
+  certs?: DeviceCert[]
+  identity_pub: string
+  reauth: ReAuthBody
+  rotation?: IdentityRotation | null
 }
 
 export interface IdentityRecord {
@@ -1119,6 +1219,11 @@ export interface IdentityRecord {
   cr: Record<string, unknown>
   ik: string
   updated_at: number
+}
+
+export interface IdentityRotation {
+  old_pub: string
+  sig?: string | null
 }
 
 export interface IdpCode {
@@ -1270,6 +1375,15 @@ export interface KeptSpace {
   bytes: number
   full: boolean
   limit: number
+}
+
+export interface KeyPackageCount {
+  count: number
+}
+
+export interface KeyPackagesUp {
+  keypackages: string[]
+  last_resort?: string | null
 }
 
 export interface Landing {
@@ -2435,6 +2549,11 @@ export interface RelayStatus {
   turn: boolean
 }
 
+export interface Replaces {
+  device_id: string
+  sig: string
+}
+
 export interface ReplicaStatus {
   healthy: boolean
   host: string
@@ -2709,6 +2828,15 @@ export interface Rotation {
   purposes: string[]
   started_at: number
   step: number
+}
+
+export interface RotationRecord {
+  at: number
+  device_id: string | null
+  new_pub: string
+  old_pub: string | null
+  seq: number
+  sig: string | null
 }
 
 export interface RotationView {
@@ -4055,6 +4183,19 @@ export type WsEvent = {
   type: 'tokens_revoked'
   username: string
 } | {
+  device_id: string
+  state: string
+  type: 'e2ee_device'
+  username: string
+} | {
+  identity_seq: number
+  type: 'e2ee_identity'
+  username: string
+} | {
+  count: number
+  device_id: string
+  type: 'e2ee_keypackages_low'
+} | {
   checked: string[]
   key: string
   live: string[]
@@ -4086,7 +4227,9 @@ export type WsEvent = {
 // Every schema by name.
 export interface Decoded {
   AcceptWake: AcceptWake
+  Account: Account
   AccountPassword: AccountPassword
+  AccountRecord: AccountRecord
   AccountSession: AccountSession
   AddOptionReq: AddOptionReq
   AddToServerReq: AddToServerReq
@@ -4115,10 +4258,13 @@ export interface Decoded {
   BackedUpView: BackedUpView
   BackupDelete: BackupDelete
   BackupEntry: BackupEntry
+  BackupState: BackupState
   BackupVersion: BackupVersion
   BanReq: BanReq
   BanResp: BanResp
   Base: Base
+  BindChallenge: BindChallenge
+  BindReq: BindReq
   Binding: Binding
   BindingRequest: BindingRequest
   BlockReq: BlockReq
@@ -4142,6 +4288,7 @@ export interface Decoded {
   CategoryPermSet: CategoryPermSet
   CategoryReq: CategoryReq
   CategoryStyle: CategoryStyle
+  Cert: Cert
   Challenge: Challenge
   ChallengeReq: ChallengeReq
   Channel: Channel
@@ -4176,7 +4323,13 @@ export interface Decoded {
   DeleteAccount: DeleteAccount
   DeletionPending: DeletionPending
   Delivery: Delivery
+  Device: Device
+  DeviceCert: DeviceCert
+  DeviceNew: DeviceNew
+  DeviceOut: DeviceOut
+  DeviceState: DeviceState
   Direction: Direction
+  Directory: Directory
   DismissSessionNotice: DismissSessionNotice
   DmCreation: DmCreation
   DmLink: DmLink
@@ -4184,6 +4337,7 @@ export interface Decoded {
   DmPolicy: DmPolicy
   DmSummary: DmSummary
   E2eeLimits: E2eeLimits
+  E2eeMe: E2eeMe
   EditReq: EditReq
   EditStub: EditStub
   Embed: Embed
@@ -4241,8 +4395,10 @@ export interface Decoded {
   IceServers: IceServers
   IconKind: IconKind
   IdentityDelete: IdentityDelete
+  IdentityOut: IdentityOut
   IdentityPut: IdentityPut
   IdentityRecord: IdentityRecord
+  IdentityRotation: IdentityRotation
   IdpCode: IdpCode
   InboxFilter: InboxFilter
   InboxItem: InboxItem
@@ -4266,6 +4422,8 @@ export interface Decoded {
   JoinReq: JoinReq
   JoinedVia: JoinedVia
   KeptSpace: KeptSpace
+  KeyPackageCount: KeyPackageCount
+  KeyPackagesUp: KeyPackagesUp
   Landing: Landing
   LayoutCategory: LayoutCategory
   LayoutReq: LayoutReq
@@ -4437,6 +4595,7 @@ export interface Decoded {
   Relation: Relation
   RelaySet: RelaySet
   RelayStatus: RelayStatus
+  Replaces: Replaces
   ReplicaStatus: ReplicaStatus
   ReplyRef: ReplyRef
   ReportDetail: ReportDetail
@@ -4477,6 +4636,7 @@ export interface Decoded {
   RoomView: RoomView
   RotateReq: RotateReq
   Rotation: Rotation
+  RotationRecord: RotationRecord
   RotationView: RotationView
   RulesResponse: RulesResponse
   RunoffRound: RunoffRound
@@ -4586,7 +4746,9 @@ export interface Decoded {
 // The decoder of every schema, by name.
 export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AcceptWake: ref((): Schema<AcceptWake> => obj({ account: str(), append_to: opt(nullable(int())), ik: str(), proof: str(), senders: arr(str()), site: str(), ts: int() }) as Schema<AcceptWake>),
+  Account: ref((): Schema<Account> => obj({ account_at: int(), account_sig: str(), approved_only: bool, identity_pub: str(), identity_seq: int() }) as Schema<Account>),
   AccountPassword: ref((): Schema<AccountPassword> => obj({ password: opt(nullable(str())), words: opt(nullable(arr(str()))) }) as Schema<AccountPassword>),
+  AccountRecord: ref((): Schema<AccountRecord> => obj({ approved_only: bool, at: int(), sig: str() }) as Schema<AccountRecord>),
   AccountSession: ref((): Schema<AccountSession> => obj({ client: str(), created_at: int(), current: bool, first_address: orNull(str()), first_location: orNull(str()), id: str(), last_active_at: int(), last_address: orNull(str()), last_location: orNull(str()), method: ref(() => decode.SessionMethod), provider: orNull(str()) }) as Schema<AccountSession>),
   AddOptionReq: ref((): Schema<AddOptionReq> => obj({ emoji: opt(nullable(str())), text: str() }) as Schema<AddOptionReq>),
   AddToServerReq: ref((): Schema<AddToServerReq> => obj({ roles: opt(arr(int())), server: str() }) as Schema<AddToServerReq>),
@@ -4615,10 +4777,13 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   BackedUpView: ref((): Schema<BackedUpView> => obj({ backed_up_at: int() }) as Schema<BackedUpView>),
   BackupDelete: ref((): Schema<BackupDelete> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<BackupDelete>),
   BackupEntry: ref((): Schema<BackupEntry> => obj({ ik: str(), size: int(), updated_at: int(), version: int() }) as Schema<BackupEntry>),
+  BackupState: ref((): Schema<BackupState> => obj({ bytes: int(), updated_at: int(), version: int() }) as Schema<BackupState>),
   BackupVersion: ref((): Schema<BackupVersion> => obj({ size: int(), updated_at: int(), version: int() }) as Schema<BackupVersion>),
   BanReq: ref((): Schema<BanReq> => obj({ duration_secs: opt(nullable(int())), purge_hours: opt(nullable(int())), reason: opt(nullable(str())), username: str() }) as Schema<BanReq>),
   BanResp: ref((): Schema<BanResp> => obj({ expires_at: orNull(int()), ok: bool, purge_busy: int(), purge_places: int(), purge_skipped: int() }) as Schema<BanResp>),
   Base: ref((): Schema<Base> => choice('user', 'server', 'message', 'none') as Schema<Base>),
+  BindChallenge: ref((): Schema<BindChallenge> => obj({ expires_at: int(), nonce: str() }) as Schema<BindChallenge>),
+  BindReq: ref((): Schema<BindReq> => obj({ nonce: str(), sig: str() }) as Schema<BindReq>),
   Binding: ref((): Schema<Binding> => obj({ expires_at: int(), head: orNull(ref(() => decode.Head)), ik: str(), iss: str(), sub: str(), token: str() }) as Schema<Binding>),
   BindingRequest: ref((): Schema<BindingRequest> => obj({ chain: opt(nullable(arr(jsonObject))), cr: opt(nullable(jsonObject)), ik: str(), proof: str(), ts: int() }) as Schema<BindingRequest>),
   BlockReq: ref((): Schema<BlockReq> => obj({ username: str() }) as Schema<BlockReq>),
@@ -4642,6 +4807,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   CategoryPermSet: ref((): Schema<CategoryPermSet> => obj({ allow: mask, deny: mask, mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<CategoryPermSet>),
   CategoryReq: ref((): Schema<CategoryReq> => obj({ name: str(), style: opt(nullable(ref(() => decode.CategoryStyle))) }) as Schema<CategoryReq>),
   CategoryStyle: ref((): Schema<CategoryStyle> => choice('default', 'dots', 'line') as Schema<CategoryStyle>),
+  Cert: ref((): Schema<Cert> => obj({ identity_seq: int(), issued_at: int(), sig: str() }) as Schema<Cert>),
   Challenge: ref((): Schema<Challenge> => obj({ expires_at: int(), nonce: str(), username: str() }) as Schema<Challenge>),
   ChallengeReq: ref((): Schema<ChallengeReq> => obj({ username: str() }) as Schema<ChallengeReq>),
   Channel: ref((): Schema<Channel> => obj({ announcement: opt(bool), auto_publish: opt(bool), category_id: orNull(int()), features: opt(arr(ref(() => decode.FeatureChoice))), followers: opt(int()), follows: opt(ref(() => decode.FollowCounts)), follows_max: opt(int()), id: int(), kind: ref(() => decode.ChannelKind), member_posts: opt(bool), my_perms: orNull(mask), name: str(), perm_sync: opt(bool), position: opt(int()), restrict_send: opt(bool), restrict_view: opt(bool), sensitive: opt(bool), slowmode_seconds: int(), text_only: opt(bool), topic: orNull(str()), user_limit: opt(int()) }) as Schema<Channel>),
@@ -4654,7 +4820,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ChannelPermSet: ref((): Schema<ChannelPermSet> => obj({ allow: opt(nullable(mask)), can_read_history: opt(nullable(bool)), can_send: opt(nullable(bool)), can_view: opt(nullable(bool)), deny: opt(nullable(mask)), mode: opt(nullable(ref(() => decode.PermMode))), subject: str() }) as Schema<ChannelPermSet>),
   Choice: ref((): Schema<Choice> => obj({ id: str(), label: str() }) as Schema<Choice>),
   ClientMsg: ref((): Schema<ClientMsg> => tagged('type', {
-    auth: obj({ token: orNull(str()), type: choice('auth') }),
+    auth: obj({ caps: opt(arr(str())), token: orNull(str()), type: choice('auth') }),
     viewing: obj({ server: orNull(str()), type: choice('viewing') }),
     subscribe: obj({ grants: opt(record(str())), servers: arr(str()), type: choice('subscribe') }),
     voice_join: obj({ channel_id: int(), deafened: opt(bool), muted: opt(bool), type: choice('voice_join') }),
@@ -4694,7 +4860,13 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DeleteAccount: ref((): Schema<DeleteAccount> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<DeleteAccount>),
   DeletionPending: ref((): Schema<DeletionPending> => obj({ delete_at: int() }) as Schema<DeletionPending>),
   Delivery: ref((): Schema<Delivery> => obj({ attempts: int(), created_at: int(), event: str(), finished_at: orNull(int()), id: int(), last_code: orNull(int()), last_error: orNull(str()), last_ms: orNull(int()), next_at: orNull(int()), status: str() }) as Schema<Delivery>),
+  Device: ref((): Schema<Device> => obj({ approved_at: orNull(int()), cert: orNull(ref(() => decode.Cert)), created_at: int(), history_pub: str(), id: str(), kind: str(), label: orNull(str()), revoked_at: orNull(int()), revoked_reason: orNull(str()), signature_pub: str(), state: str(), username: str() }) as Schema<Device>),
+  DeviceCert: ref((): Schema<DeviceCert> => obj({ cert: ref(() => decode.Cert), device_id: str() }) as Schema<DeviceCert>),
+  DeviceNew: ref((): Schema<DeviceNew> => obj({ cert: opt(nullable(ref(() => decode.Cert))), device_id: str(), history_pub: str(), keypackages: arr(str()), label: str(), last_resort: str(), replaces: opt(nullable(ref(() => decode.Replaces))), share: opt(nullable(str())), shared: opt(bool), signature_pub: str() }) as Schema<DeviceNew>),
+  DeviceOut: ref((): Schema<DeviceOut> => obj({ device: ref(() => decode.Device) }) as Schema<DeviceOut>),
+  DeviceState: ref((): Schema<DeviceState> => obj({ id: str(), state: str() }) as Schema<DeviceState>),
   Direction: ref((): Schema<Direction> => choice('seal', 'unseal') as Schema<Direction>),
+  Directory: ref((): Schema<Directory> => obj({ account: orNull(ref(() => decode.AccountRecord)), devices: arr(ref(() => decode.Device)), identity_pub: orNull(str()), identity_seq: orNull(int()), rotations: arr(ref(() => decode.RotationRecord)) }) as Schema<Directory>),
   DismissSessionNotice: ref((): Schema<DismissSessionNotice> => obj({ id: str() }) as Schema<DismissSessionNotice>),
   DmCreation: ref((): Schema<DmCreation> => choice('everyone', 'friends', 'nobody') as Schema<DmCreation>),
   DmLink: ref((): Schema<DmLink> => obj({ display_name: str(), dm_id: int(), username: str() }) as Schema<DmLink>),
@@ -4702,6 +4874,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DmPolicy: ref((): Schema<DmPolicy> => choice('everyone', 'friends') as Schema<DmPolicy>),
   DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: ref(() => decode.UserRef), seal: ref(() => decode.SealView) }) as Schema<DmSummary>),
   E2eeLimits: ref((): Schema<E2eeLimits> => obj({ backup_max_mib: int(), catchup_max_mib: int(), devices_per_account: int(), guests_per_group: int(), key_retention_days: int(), keypackage_days: int(), keypackages_per_device: int(), max_group_leaves: int(), message_chars: int(), small_group_leaves: int() }) as Schema<E2eeLimits>),
+  E2eeMe: ref((): Schema<E2eeMe> => obj({ account: orNull(ref(() => decode.Account)), backup: orNull(ref(() => decode.BackupState)), device: orNull(ref(() => decode.DeviceState)) }) as Schema<E2eeMe>),
   EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
   EditStub: ref((): Schema<EditStub> => obj({ edited_at: orNull(int()), id: int(), stub: bool, thread_root_id: orNull(int()) }) as Schema<EditStub>),
   Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(ref(() => decode.PreviewKind)), ord: int(), placeholder: orNull(ref(() => decode.FilePlaceholder)), site_name: orNull(str()), title: orNull(str()), url: str(), video: orNull(ref(() => decode.PreviewVideo)) }) as Schema<Embed>),
@@ -4759,8 +4932,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   IceServers: ref((): Schema<IceServers> => obj({ expires_at: int(), ice_servers: arr(ref(() => decode.IceServer)) }) as Schema<IceServers>),
   IconKind: ref((): Schema<IconKind> => choice('letter', 'identicon') as Schema<IconKind>),
   IdentityDelete: ref((): Schema<IdentityDelete> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<IdentityDelete>),
-  IdentityPut: ref((): Schema<IdentityPut> => obj({ chain: arr(jsonObject), cr: jsonObject, reauth: opt(nullable(ref(() => decode.ReAuthBody))) }) as Schema<IdentityPut>),
+  IdentityOut: ref((): Schema<IdentityOut> => obj({ identity_pub: str(), identity_seq: int() }) as Schema<IdentityOut>),
+  IdentityPut: ref((): Schema<IdentityPut> => obj({ account: ref(() => decode.AccountRecord), certs: opt(arr(ref(() => decode.DeviceCert))), identity_pub: str(), reauth: ref(() => decode.ReAuthBody), rotation: opt(nullable(ref(() => decode.IdentityRotation))) }) as Schema<IdentityPut>),
   IdentityRecord: ref((): Schema<IdentityRecord> => obj({ chain: arr(jsonObject), cr: jsonObject, ik: str(), updated_at: int() }) as Schema<IdentityRecord>),
+  IdentityRotation: ref((): Schema<IdentityRotation> => obj({ old_pub: str(), sig: opt(nullable(str())) }) as Schema<IdentityRotation>),
   IdpCode: ref((): Schema<IdpCode> => obj({ code: str(), provider: str() }) as Schema<IdpCode>),
   InboxFilter: ref((): Schema<InboxFilter> => choice('mentions', 'replies', 'reactions', 'friends') as Schema<InboxFilter>),
   InboxItem: ref((): Schema<InboxItem> => obj({ actor: ref(() => decode.UserRef), channel_name: orNull(str()), content: orNull(str()), created_at: int(), emoji: orNull(str()), group_kinds: opt(arr(ref(() => decode.GroupKind))), id: int(), kind: ref(() => decode.InboxKind), media_filename: orNull(str()), media_spoiler: opt(bool), message_id: orNull(int()), role: orNull(str()), scope: orNull(str()), server: orNull(str()), server_name: orNull(str()), source: ref(() => decode.InboxSource), thread_root_id: orNull(int()), unread: bool }) as Schema<InboxItem>),
@@ -4784,6 +4959,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   JoinReq: ref((): Schema<JoinReq> => obj({ password: opt(nullable(str())) }) as Schema<JoinReq>),
   JoinedVia: ref((): Schema<JoinedVia> => obj({ id: int(), label: orNull(str()) }) as Schema<JoinedVia>),
   KeptSpace: ref((): Schema<KeptSpace> => obj({ bytes: int(), full: bool, limit: int() }) as Schema<KeptSpace>),
+  KeyPackageCount: ref((): Schema<KeyPackageCount> => obj({ count: int() }) as Schema<KeyPackageCount>),
+  KeyPackagesUp: ref((): Schema<KeyPackagesUp> => obj({ keypackages: arr(str()), last_resort: opt(nullable(str())) }) as Schema<KeyPackagesUp>),
   Landing: ref((): Schema<Landing> => obj({ id: int(), name: str(), sensitive: bool }) as Schema<Landing>),
   LayoutCategory: ref((): Schema<LayoutCategory> => obj({ channels: arr(int()), id: int(), name: str(), style: opt(ref(() => decode.CategoryStyle)) }) as Schema<LayoutCategory>),
   LayoutReq: ref((): Schema<LayoutReq> => obj({ categories: arr(ref(() => decode.CategoryOrder)), separators: opt(nullable(arr(ref(() => decode.SeparatorPlace)))), uncategorized: arr(int()), version: int() }) as Schema<LayoutReq>),
@@ -4959,6 +5136,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Relation: ref((): Schema<Relation> => choice('none', 'friend', 'incoming', 'outgoing') as Schema<Relation>),
   RelaySet: ref((): Schema<RelaySet> => obj({ hosts: arr(str()), ids: arr(str()) }) as Schema<RelaySet>),
   RelayStatus: ref((): Schema<RelayStatus> => obj({ allocations: orNull(int()), enabled: bool, port: orNull(int()), turn: bool }) as Schema<RelayStatus>),
+  Replaces: ref((): Schema<Replaces> => obj({ device_id: str(), sig: str() }) as Schema<Replaces>),
   ReplicaStatus: ref((): Schema<ReplicaStatus> => obj({ healthy: bool, host: str(), lag_ms: orNull(int()) }) as Schema<ReplicaStatus>),
   ReplyRef: ref((): Schema<ReplyRef> => obj({ author: orNull(ref(() => decode.UserRef)), content: str(), deleted: bool, forward: orNull(ref(() => decode.ForwardRef)), forwarded: opt(bool), has_media: bool, id: int(), mention: bool, partial: opt(bool) }) as Schema<ReplyRef>),
   ReportDetail: ref((): Schema<ReportDetail> => obj({ answers: arr(ref(() => decode.StoredAnswer)), events: arr(ref(() => decode.ReportEvent)), events_cursor: orNull(str()), franked: bool, note: orNull(str()), related: arr(ref(() => decode.ReportRow)), report: ref(() => decode.ReportRow), snapshot: ref(() => decode.Snapshot) }) as Schema<ReportDetail>),
@@ -4999,6 +5177,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoomView: ref((): Schema<RoomView> => obj({ channels: arr(ref(() => decode.RoomChannel)), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
   RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateReq>),
   Rotation: ref((): Schema<Rotation> => obj({ at: str(), ended: bool, left: int(), lost: opt(int()), moved: opt(int()), pass_at: opt(int()), purposes: arr(str()), started_at: int(), step: int() }) as Schema<Rotation>),
+  RotationRecord: ref((): Schema<RotationRecord> => obj({ at: int(), device_id: orNull(str()), new_pub: str(), old_pub: orNull(str()), seq: int(), sig: orNull(str()) }) as Schema<RotationRecord>),
   RotationView: ref((): Schema<RotationView> => obj({ done: int(), ended: bool, left: int(), purposes: arr(str()), steps: int(), waiting: bool }) as Schema<RotationView>),
   RulesResponse: ref((): Schema<RulesResponse> => obj({ revision: int(), rules: ref(() => decode.PushDocument) }) as Schema<RulesResponse>),
   RunoffRound: ref((): Schema<RunoffRound> => obj({ counts: arr(ref(() => decode.OptionCount)), eliminated: orNull(int()), exhausted: int() }) as Schema<RunoffRound>),
@@ -5191,6 +5370,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     settings_changed: obj({ settings: ref(() => decode.PublicSettings), type: choice('settings_changed') }),
     brand_changed: obj({ brand: ref(() => decode.Brand), type: choice('brand_changed') }),
     tokens_revoked: obj({ type: choice('tokens_revoked'), username: str() }),
+    e2ee_device: obj({ device_id: str(), state: str(), type: choice('e2ee_device'), username: str() }),
+    e2ee_identity: obj({ identity_seq: int(), type: choice('e2ee_identity'), username: str() }),
+    e2ee_keypackages_low: obj({ count: int(), device_id: str(), type: choice('e2ee_keypackages_low') }),
     p2p_hosted: obj({ checked: arr(str()), key: str(), live: arr(str()), now: int(), peer_id: str(), type: choice('p2p_hosted') }),
     p2p_peer: obj({ error: orNull(str()), expires_at: orNull(int()), message_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), token: orNull(str()), type: choice('p2p_peer') }),
     resync: obj({ type: choice('resync') }),
@@ -5328,6 +5510,14 @@ export const ops = {
   dm_pins: op<{ id: number }, never, never, Message[], false>({ method: 'GET', path: '/dms/{id}/pins', ok: arr(ref(() => decode.Message)), paged: false }),
   dm_threads: op<{ id: number }, { q?: string | null; cursor?: string | null }, never, ThreadItem[], true>({ method: 'GET', path: '/dms/{id}/threads', ok: arr(ref(() => decode.ThreadItem)), paged: true }),
   download_media: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/media/{id}', ok: null, paged: false }),
+  e2ee_bind: op<{ id: string }, never, BindReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.DeviceOut), paged: false }),
+  e2ee_bind_challenge: op<{ id: string }, never, never, BindChallenge, false>({ method: 'GET', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.BindChallenge), paged: false }),
+  e2ee_me: op<never, never, never, E2eeMe, false>({ method: 'GET', path: '/e2ee/me', ok: ref(() => decode.E2eeMe), paged: false }),
+  e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: ref(() => decode.E2eeMe), paged: false }),
+  e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),
+  e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
+  e2ee_upload_keypackages: op<{ id: string }, never, KeyPackagesUp, KeyPackageCount, false>({ method: 'POST', path: '/e2ee/devices/{id}/keypackages', ok: ref(() => decode.KeyPackageCount), paged: false }),
+  e2ee_user_devices: op<{ username: string }, { cursor?: string | null }, never, Directory, false>({ method: 'GET', path: '/e2ee/users/{username}/devices', ok: ref(() => decode.Directory), paged: false }),
   edit_hook_message: op<{ id: string; token: string; message_id: string }, never, WebhookEdit, Message, false>({ method: 'PATCH', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: ref(() => decode.Message), paged: false }),
   edit_message: op<{ id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/messages/{id}', ok: ref(() => decode.Message), paged: false }),
   end_peer_wakes: op<{ device: string; target: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/wakes/{device}/{target}', ok: ref(() => decode.OkResp), paged: false }),

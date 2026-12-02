@@ -23,8 +23,10 @@ The view opens one realtime connection as the account, which counts toward its `
 The first frame authenticates:
 
 ```json
-{ "type": "auth", "token": "<session token>" }
+{ "type": "auth", "token": "<session token>", "caps": ["e2ee1"] }
 ```
+
+`caps` is optional. With `e2ee1` the connection also gets the `e2ee_*` events.
 
 Without a token, or with an unknown one, the connection becomes a guest connection, which works only while the instance has guest access on. A connection that sends no `auth` frame within 10 seconds closes with code 4001. Guests get `guest_name` first (`{name}`): `@guest:` and 16 hex digits, new for each connection.
 
@@ -70,6 +72,7 @@ Most events about a channel carry `server` and `channel_id`, and most events abo
 | P2P files               | `p2p_availability`, `p2p_hosted`, `p2p_peer`                                                                                                                                                                                                                                                                                      |
 | Published P2P servers   | `room_content`, `room_updated`                                                                                                                                                                                                                                                                                                    |
 | Instance                | `settings_changed`, `brand_changed`                                                                                                                                                                                                                                                                                               |
+| End-to-end encryption   | `e2ee_device`, `e2ee_identity`, `e2ee_keypackages_low`                                                                                                                                                                                                                                                                            |
 | Your account            | `bulk_delete_progress`, `scheduled_updated`, `scheduled_removed`, `seal_job_progress`, `staff_view_opened`, `sessions_changed`, `p2p_hook_queued`                                                                                                                                                                                 |
 | Connection              | `guest_name`, `error`, `resync`                                                                                                                                                                                                                                                                                                   |
 

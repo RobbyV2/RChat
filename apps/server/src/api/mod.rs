@@ -18,6 +18,7 @@ pub mod categories;
 pub mod config_shares;
 pub mod controls;
 pub mod dms;
+pub mod e2ee;
 pub mod embeds;
 pub mod encryption;
 pub mod error;
@@ -2986,6 +2987,8 @@ pub fn routes(
                 "/me/p2p_identity/{ik}",
                 put(p2p_identity::put_identity).delete(p2p_identity::delete_identity),
             )
+            .route("/e2ee/me/identity", put(e2ee::devices::put_identity))
+            .route("/e2ee/devices", post(e2ee::devices::register_device))
             .route("/servers/{name}/guest_access", post(servers::guest_access))
             .route("/widgets/{id}/guest-access", post(widgets::guest_access))
             .route("/servers", post(servers::create_server))
@@ -3207,6 +3210,20 @@ fn api_routes(
             get(rooms::room_messages),
         )
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
+        .route("/e2ee/me", get(e2ee::devices::get_me))
+        .route("/e2ee/me/account", put(e2ee::devices::put_account))
+        .route(
+            "/e2ee/devices/{id}/bind",
+            get(e2ee::devices::bind_challenge).post(e2ee::devices::bind),
+        )
+        .route(
+            "/e2ee/devices/{id}/keypackages",
+            post(e2ee::devices::upload_keypackages),
+        )
+        .route(
+            "/e2ee/users/{username}/devices",
+            get(e2ee::devices::user_devices),
+        )
         .route(
             "/auth/oidc/{provider}/backchannel_logout",
             post(oidc::backchannel_logout).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),

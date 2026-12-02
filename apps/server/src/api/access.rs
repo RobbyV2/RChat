@@ -3016,6 +3016,53 @@ fn not_root() -> ApiError {
     ApiError::invalid("Threads only start on top-level messages", "thread_root_id")
 }
 
+/// The viewer may read an account's encryption devices: it is the viewer's own, or the two
+/// share a server or a DM. Only `resolve_e2ee_peer` makes one.
+pub struct E2eePeer {
+    username: String,
+    own: bool,
+}
+
+impl E2eePeer {
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+
+    /// The account is the viewer's own.
+    pub fn own(&self) -> bool {
+        self.own
+    }
+}
+
+/// `username` as the viewer may see its encryption devices; the uniform 404 for an account
+/// that is missing, being deleted, or shares no server or DM with the viewer.
+pub async fn resolve_e2ee_peer(
+    db: &Db,
+    viewer: &User,
+    username: &str,
+) -> Result<E2eePeer, ApiError> {
+    if username == viewer.username {
+        return Ok(E2eePeer {
+            username: viewer.username.clone(),
+            own: true,
+        });
+    }
+    let shared = sqlx::query(
+        "SELECT 1 FROM users u WHERE u.username = $2 AND u.password_hash <> '!purging' AND (EXISTS(SELECT 1 FROM dms d WHERE (d.user_a = $1 AND d.user_b = $2) OR (d.user_a = $2 AND d.user_b = $1)) OR EXISTS(SELECT 1 FROM members a JOIN members b ON b.server = a.server WHERE a.username = $1 AND b.username = $2))",
+    )
+    .bind(&viewer.username)
+    .bind(username)
+    .fetch_optional(db)
+    .await?;
+    match shared {
+        Some(_) => Ok(E2eePeer {
+            username: username.to_string(),
+            own: false,
+        }),
+        None => Err(not_found()),
+    }
+}
+
 pub async fn resolve_dm(db: &Db, id: i64, user: &User) -> Result<DmAccess, ApiError> {
     match crate::db::dms::pair(db, id, true).await? {
         Some(users) if users.contains(&user.username) => Ok(DmAccess {

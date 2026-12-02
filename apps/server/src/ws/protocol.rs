@@ -96,6 +96,9 @@ pub(super) enum ClientMsg {
     Auth {
         #[serde(default)]
         token: Option<String>,
+        /// What the app supports: `e2ee1` for end-to-end encryption.
+        #[serde(default)]
+        caps: Vec<String>,
     },
     Viewing {
         server: Option<String>,
@@ -238,13 +241,30 @@ pub(super) fn refuse(e: sqlx::Error) {
     }
 }
 
-pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<Option<String>> {
+/// The connection's announced app support.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Caps {
+    pub(super) e2ee: bool,
+}
+
+impl Caps {
+    fn of(names: &[String]) -> Caps {
+        Caps {
+            e2ee: names.iter().any(|c| c == E2EE_CAP),
+        }
+    }
+}
+
+/// The cap of apps that take part in end-to-end encryption.
+pub const E2EE_CAP: &str = "e2ee1";
+
+pub(super) async fn first_frame(socket: &mut WebSocket) -> Option<(Option<String>, Caps)> {
     loop {
         match socket.recv().await {
             Some(Ok(Frame::Text(text))) => {
                 return match serde_json::from_str::<ClientMsg>(&text) {
-                    Ok(ClientMsg::Auth { token }) => Some(token),
-                    Ok(_) | Err(_) => Some(None),
+                    Ok(ClientMsg::Auth { token, caps }) => Some((token, Caps::of(&caps))),
+                    Ok(_) | Err(_) => Some((None, Caps::default())),
                 };
             }
             Some(Ok(Frame::Close(_))) | Some(Err(_)) | None => return None,

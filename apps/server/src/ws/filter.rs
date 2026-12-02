@@ -960,6 +960,22 @@ pub(super) fn wants(
             dm_id: _,
             payload: _,
         } => Some(to.as_str()) == me,
+        WsEvent::E2eeDevice {
+            username,
+            device_id: _,
+            state: _,
+            peers,
+        }
+        | WsEvent::E2eeIdentity {
+            username,
+            identity_seq: _,
+            peers,
+        } => me.is_some_and(|user| user == username || peers.iter().any(|u| u == user)),
+        WsEvent::E2eeKeypackagesLow {
+            device_id: _,
+            count: _,
+            username,
+        } => Some(username.as_str()) == me,
         WsEvent::VoiceEnded {
             server,
             channel_id: _,

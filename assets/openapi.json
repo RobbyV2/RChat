@@ -10770,6 +10770,757 @@
         ]
       }
     },
+    "/api/v1/e2ee/devices": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Register this device",
+        "description": "Registers the device of this session, with its KeyPackages. The account's first device\nsends `cert`, signed by the identity key just set, and starts `active`; any other starts\n`pending` until an approved device or the backup phrase approves it. `replaces` revokes\nanother device of the account as `replaced`. One device per session; at most\n`E2EE_DEVICES_PER_ACCOUNT` (20) live devices and `E2EE_DEVICE_CHANGES_PER_DAY` (10)\nregistrations a day per account by default. Emits `e2ee_device`. Requires a bearer token.\nStrict and general rate-limit buckets.",
+        "operationId": "e2ee_register_device",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceNew"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed id, key or name, `That KeyPackage isn't valid for this device`, `That signature doesn't verify` (the certificate or `replaces`), `Unknown device` in `replaces`, `Approve this device from one of your devices` (a certificate on a device that isn't the account's first), or `Too many devices`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`Device already registered`: this session has a device, or the id or key is taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many device changes today. Try again tomorrow.` (with `Retry-After`), or too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/devices/{id}/bind": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Get a challenge to bind this session to a device",
+        "description": "A single-use nonce for `POST /api/v1/e2ee/devices/{id}/bind`, valid for 5 minutes. The\ndevice must be one of the account's, not revoked. Requires a bearer token. General rate-limit\nbucket.",
+        "operationId": "e2ee_bind_challenge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: not a live device of your account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Bind this session to a device",
+        "description": "Proves this browser holds the device's key and binds the session to it: a session that was\nbound to it before is unbound, and this session leaves any other device. The nonce works\nonce. At most `E2EE_BINDS_PER_DAY` (200) binds a day per device by default. Requires a bearer\ntoken. General rate-limit bucket.",
+        "operationId": "e2ee_bind",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`That challenge expired. Try again.` (used, expired or for another device) or `That signature doesn't verify`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: not a live device of your account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many sign-ins on this device today. Try again tomorrow.` (with `Retry-After`), or too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/devices/{id}/keypackages": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Upload KeyPackages",
+        "description": "Adds single-use KeyPackages to one of your devices, up to `E2EE_KEYPACKAGES_PER_DEVICE` (32)\nheld by default, and optionally replaces its last-resort one. Each is checked as at\nregistration. Emits `e2ee_keypackages_low` when fewer than half the stock stays usable.\nRequires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_upload_keypackages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyPackagesUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The device's stock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyPackageCount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`That KeyPackage isn't valid for this device`, a wrong count, or `Too many KeyPackages`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: not a live device of your account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/me": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Your encryption state",
+        "description": "The account's encryption identity, the device this session is bound to and the key backup.\nRequires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_me",
+        "responses": {
+          "200": {
+            "description": "The account's encryption state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/E2eeMe"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/me/account": {
+      "put": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Replace your account record",
+        "description": "Stores a new account record signed by the account identity key. Its `at` must be later than\nthe stored one's. Only an active device's session may. Requires a bearer token. General\nrate-limit bucket.",
+        "operationId": "e2ee_put_account",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The account's encryption state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/E2eeMe"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`, `Approve this device first`, `That signature doesn't verify`, or `That record is older than the stored one`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the account has no identity key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/me/identity": {
+      "put": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Set your encryption identity key",
+        "description": "Sets the account identity key, or replaces it with `rotation`. A first key fails with 409\n`Identity changed. Try again.` when the account already has one; a replacement does when\n`rotation.old_pub` is not the current key. `certs` re-certify the account's devices under\nthe new key; devices left out keep a certificate the new key did not sign. Always needs\n`reauth` (purpose `rotate_e2ee_identity`, the new key as context; `fresh_session` within 15\nminutes of sign-in counts). Emits `e2ee_identity`. Requires a bearer token. Strict and\ngeneral rate-limit buckets.",
+        "operationId": "e2ee_put_identity",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The key as stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed key, `That signature doesn't verify` (the account record, a certificate or the rotation), `Unknown device` in `certs`, or not exactly one way to confirm in `reauth`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`Identity changed. Try again.`: the account's key is not the one this change starts from",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/users/{username}/devices": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "List a person's encryption devices",
+        "description": "The account's identity key, account record, key changes and devices, 50 devices a page with\n`X-Next-Cursor`. Readable for your own account and for people you share a server or a DM\nwith; anyone else answers the same 404 as an account that doesn't exist. Device labels are\nshown only for your own. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_user_devices",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Username",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`X-Next-Cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The directory page; `X-Next-Cursor` when there are more devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Directory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid cursor`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such account, or one you share no server or DM with; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/follows/{id}": {
       "delete": {
         "tags": [
@@ -40122,6 +40873,41 @@
         },
         "additionalProperties": false
       },
+      "Account": {
+        "type": "object",
+        "description": "An account's encryption identity.",
+        "required": [
+          "identity_pub",
+          "identity_seq",
+          "approved_only",
+          "account_sig",
+          "account_at"
+        ],
+        "properties": {
+          "account_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when the account record was signed."
+          },
+          "account_sig": {
+            "type": "string",
+            "description": "The account record's signature by the identity key."
+          },
+          "approved_only": {
+            "type": "boolean",
+            "description": "Only approved devices are added to groups."
+          },
+          "identity_pub": {
+            "type": "string",
+            "description": "The account identity key (Ed25519), base64url without padding."
+          },
+          "identity_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many identity keys the account has had."
+          }
+        }
+      },
       "AccountPassword": {
         "type": "object",
         "description": "A password: exactly one of `password` or `words`.",
@@ -40142,6 +40928,30 @@
               "type": "string"
             },
             "description": "7 words, case-insensitive and in order. For a new password they must come from\n`GET /api/v1/auth/words/{username}`. Omit when using `password`."
+          }
+        }
+      },
+      "AccountRecord": {
+        "type": "object",
+        "description": "The account record: the identity key's Ed25519 signature over\n`lp(\"rchat account v1\") || lp(username) || u8 approved_only || u64 at`.",
+        "required": [
+          "approved_only",
+          "at",
+          "sig"
+        ],
+        "properties": {
+          "approved_only": {
+            "type": "boolean",
+            "description": "Only approved devices are added to groups."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it was signed; each new record must be later."
+          },
+          "sig": {
+            "type": "string",
+            "description": "The Ed25519 signature by the account identity key, base64url without padding."
           }
         }
       },
@@ -41074,6 +41884,32 @@
           }
         }
       },
+      "BackupState": {
+        "type": "object",
+        "description": "The account's key backup.",
+        "required": [
+          "version",
+          "updated_at",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes of backed-up items."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds of its last change."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The backup header's version."
+          }
+        }
+      },
       "BackupVersion": {
         "type": "object",
         "description": "One kept version of a P2P backup.",
@@ -41188,6 +42024,43 @@
           "message",
           "none"
         ]
+      },
+      "BindChallenge": {
+        "type": "object",
+        "description": "A bind challenge.",
+        "required": [
+          "nonce",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it stops being accepted."
+          },
+          "nonce": {
+            "type": "string",
+            "description": "Sign `lp(\"rchat device bind v1\") || lp(username) || lp(device_id) || lp(nonce)` with the\ndevice key."
+          }
+        }
+      },
+      "BindReq": {
+        "type": "object",
+        "description": "Binding this session to a device.",
+        "required": [
+          "nonce",
+          "sig"
+        ],
+        "properties": {
+          "nonce": {
+            "type": "string",
+            "description": "A nonce from `GET /api/v1/e2ee/devices/{id}/bind`."
+          },
+          "sig": {
+            "type": "string",
+            "description": "The device key's signature over the bind bytes of the challenge, base64url without\npadding."
+          }
+        }
       },
       "Binding": {
         "type": "object",
@@ -41912,6 +42785,31 @@
           "line"
         ]
       },
+      "Cert": {
+        "type": "object",
+        "description": "A device certificate: the account identity key's Ed25519 signature over\n`lp(\"rchat device cert v1\") || u8 kind || lp(username) || lp(device_id) || signature_pub ||\nhistory_pub || u64 issued_at || u32 identity_seq`, where `lp` is a big-endian u16 length\nand the bytes, `kind` is `d` for an account device, and integers are big-endian.",
+        "required": [
+          "issued_at",
+          "identity_seq",
+          "sig"
+        ],
+        "properties": {
+          "identity_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `identity_seq` of the key that signed it."
+          },
+          "issued_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it was signed."
+          },
+          "sig": {
+            "type": "string",
+            "description": "The Ed25519 signature, base64url without padding."
+          }
+        }
+      },
       "Challenge": {
         "type": "object",
         "description": "A single-use challenge to sign with a backup phrase.",
@@ -42414,6 +43312,13 @@
               "type"
             ],
             "properties": {
+              "caps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What the app supports: `e2ee1` for end-to-end encryption."
+              },
               "token": {
                 "type": [
                   "string",
@@ -43513,6 +44418,215 @@
           }
         }
       },
+      "Device": {
+        "type": "object",
+        "description": "An encryption device.",
+        "required": [
+          "id",
+          "username",
+          "kind",
+          "signature_pub",
+          "history_pub",
+          "state",
+          "created_at"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when it was approved."
+          },
+          "cert": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cert",
+                "description": "Its certificate by the account identity key; `null` while it is pending."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds when it was registered."
+          },
+          "history_pub": {
+            "type": "string",
+            "description": "The device's history key (X25519), base64url without padding."
+          },
+          "id": {
+            "type": "string",
+            "description": "32 lowercase hex characters.",
+            "example": "6f1c0e3a9b2d4f5a8c7e1d0b3a2f4e5d"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`device`, `guest` or `compliance`."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its name, shown only to its own account; `null` for others."
+          },
+          "revoked_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Unix seconds when it was revoked."
+          },
+          "revoked_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was revoked: `signout`, `lost`, `retired`, `idle`, `deleted` or `replaced`."
+          },
+          "signature_pub": {
+            "type": "string",
+            "description": "The device's MLS signature key (Ed25519), base64url without padding."
+          },
+          "state": {
+            "type": "string",
+            "description": "`pending`, `active` or `revoked`."
+          },
+          "username": {
+            "type": "string",
+            "description": "The account's username; `-` for guests and the compliance member."
+          }
+        }
+      },
+      "DeviceCert": {
+        "type": "object",
+        "description": "A device certificate under a new identity key.",
+        "required": [
+          "device_id",
+          "cert"
+        ],
+        "properties": {
+          "cert": {
+            "$ref": "#/components/schemas/Cert",
+            "description": "Its certificate under the new key."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "A live device of the account."
+          }
+        }
+      },
+      "DeviceNew": {
+        "type": "object",
+        "description": "Registering this session's encryption device.",
+        "required": [
+          "device_id",
+          "signature_pub",
+          "history_pub",
+          "label",
+          "keypackages",
+          "last_resort"
+        ],
+        "properties": {
+          "cert": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cert",
+                "description": "The certificate of the account's first device, signed by the identity key just set."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "device_id": {
+            "type": "string",
+            "description": "32 lowercase hex characters the device chose."
+          },
+          "history_pub": {
+            "type": "string",
+            "description": "The device's history key (X25519), base64url without padding."
+          },
+          "keypackages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1 to 32 single-use KeyPackages, base64url without padding."
+          },
+          "label": {
+            "type": "string",
+            "description": "The device's name, 1 to 64 characters, shown only to its account."
+          },
+          "last_resort": {
+            "type": "string",
+            "description": "The last-resort KeyPackage."
+          },
+          "replaces": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Replaces",
+                "description": "A device of the account this one replaces; it is revoked as `replaced`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "share": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "32 random bytes, base64url without padding; only with `shared`."
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "A shared computer: its keys open only with `share`, which the server deletes when the\nsession ends."
+          },
+          "signature_pub": {
+            "type": "string",
+            "description": "The device's MLS signature key (Ed25519), base64url without padding."
+          }
+        }
+      },
+      "DeviceOut": {
+        "type": "object",
+        "description": "A registered device.",
+        "required": [
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/Device",
+            "description": "The device as stored."
+          }
+        }
+      },
+      "DeviceState": {
+        "type": "object",
+        "description": "This session's device.",
+        "required": [
+          "id",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "state": {
+            "type": "string",
+            "description": "`pending` or `active`."
+          }
+        }
+      },
       "Direction": {
         "type": "string",
         "description": "What a job does to the stored messages of its place.",
@@ -43520,6 +44634,56 @@
           "seal",
           "unseal"
         ]
+      },
+      "Directory": {
+        "type": "object",
+        "description": "An account's encryption directory entry.",
+        "required": [
+          "rotations",
+          "devices"
+        ],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountRecord",
+                "description": "The account record; `null` while the account has no identity key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            },
+            "description": "The account's devices, 50 a page, revoked ones included."
+          },
+          "identity_pub": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity key; `null` while the account has none."
+          },
+          "identity_seq": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many identity keys the account has had; `null` while it has none."
+          },
+          "rotations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RotationRecord"
+            },
+            "description": "The newest 50 identity key changes, newest first, on the first page; empty after it."
+          }
+        }
       },
       "DismissSessionNotice": {
         "type": "object",
@@ -43727,6 +44891,45 @@
             "description": "Devices up to which a group is small and every device renews its own keys: by default\n50 (`E2EE_SMALL_GROUP_LEAVES`).",
             "example": 50,
             "minimum": 0
+          }
+        }
+      },
+      "E2eeMe": {
+        "type": "object",
+        "description": "Your encryption state.",
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account",
+                "description": "`null` until the account set an identity key."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "backup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupState",
+                "description": "`null` without a key backup."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeviceState",
+                "description": "The device this session is bound to; `null` without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -45382,30 +46585,58 @@
           }
         }
       },
-      "IdentityPut": {
+      "IdentityOut": {
         "type": "object",
-        "description": "Storing a P2P identity record.",
+        "description": "An identity key as stored.",
         "required": [
-          "cr",
-          "chain"
+          "identity_pub",
+          "identity_seq"
         ],
         "properties": {
-          "chain": {
+          "identity_pub": {
+            "type": "string",
+            "description": "The identity key, base64url without padding."
+          },
+          "identity_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many identity keys the account has had."
+          }
+        }
+      },
+      "IdentityPut": {
+        "type": "object",
+        "description": "Setting or replacing the account identity key.",
+        "required": [
+          "identity_pub",
+          "account",
+          "reauth"
+        ],
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountRecord",
+            "description": "The account record signed by the new key."
+          },
+          "certs": {
             "type": "array",
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/DeviceCert"
             },
-            "description": "Every chain record of the identity, in any order."
+            "description": "New certificates of the account's devices under the new key."
           },
-          "cr": {
-            "type": "object",
-            "description": "The creation record of the identity `ik`."
+          "identity_pub": {
+            "type": "string",
+            "description": "The new identity key (Ed25519), base64url without padding."
           },
           "reauth": {
+            "$ref": "#/components/schemas/ReAuthBody",
+            "description": "How you confirm it: purpose `rotate_e2ee_identity`, the new key as context."
+          },
+          "rotation": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReAuthBody",
-                "description": "Needed only to replace the stored record with one that lacks some of it: the password or\nwords, or a `phrase` proof with purpose `p2p-data` and the `ik` as context.\n`fresh_session` is refused. Checked whenever it is given."
+                "$ref": "#/components/schemas/IdentityRotation",
+                "description": "Replacing the current key; left out for the account's first one."
               },
               {
                 "type": "null"
@@ -45444,6 +46675,26 @@
             "type": "integer",
             "format": "int64",
             "description": "When it was last stored."
+          }
+        }
+      },
+      "IdentityRotation": {
+        "type": "object",
+        "description": "The old identity key handing over to the new one.",
+        "required": [
+          "old_pub"
+        ],
+        "properties": {
+          "old_pub": {
+            "type": "string",
+            "description": "The identity key being replaced; it must be the current one."
+          },
+          "sig": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The old key's signature over `lp(\"rchat identity rotate v1\") || lp(username) || old_pub ||\nnew_pub || u32 new_seq`, when the device holds the old key."
           }
         }
       },
@@ -46209,6 +47460,43 @@
             "type": "integer",
             "format": "int64",
             "description": "Most bytes one server may keep that way (`UPLOAD_SERVER_KEPT_MIB`); 0 for no limit."
+          }
+        }
+      },
+      "KeyPackageCount": {
+        "type": "object",
+        "description": "A device's KeyPackage stock.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Single-use KeyPackages the device holds on the server."
+          }
+        }
+      },
+      "KeyPackagesUp": {
+        "type": "object",
+        "description": "Uploading KeyPackages.",
+        "required": [
+          "keypackages"
+        ],
+        "properties": {
+          "keypackages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1 to 32 single-use KeyPackages, base64url without padding."
+          },
+          "last_resort": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new last-resort KeyPackage, which replaces the device's."
           }
         }
       },
@@ -52178,6 +53466,24 @@
           }
         }
       },
+      "Replaces": {
+        "type": "object",
+        "description": "The device a new one replaces, with that device's signature.",
+        "required": [
+          "device_id",
+          "sig"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "The replaced device, one of the account's."
+          },
+          "sig": {
+            "type": "string",
+            "description": "The replaced device's signature over `lp(\"rchat device replace v1\") || lp(username) ||\nlp(old_id) || lp(new_id)`."
+          }
+        }
+      },
       "ReplicaStatus": {
         "type": "object",
         "description": "A read replica.",
@@ -53557,6 +54863,52 @@
             "type": "integer",
             "description": "The index of the step it is at, of every step of those purposes.",
             "minimum": 0
+          }
+        }
+      },
+      "RotationRecord": {
+        "type": "object",
+        "description": "One identity key change of an account.",
+        "required": [
+          "seq",
+          "new_pub",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds of the change."
+          },
+          "device_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The device that made the change, when it had one."
+          },
+          "new_pub": {
+            "type": "string",
+            "description": "The key it set."
+          },
+          "old_pub": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key it replaced; `null` for the account's first key."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `identity_seq` the change set."
+          },
+          "sig": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The old key's signature over `rotate_bytes`, when the rotating device held it."
           }
         }
       },
@@ -60972,6 +62324,81 @@
           },
           {
             "type": "object",
+            "description": "An encryption device of `username` was registered or changed `state` (`pending`,\n`active` or `revoked`). To the account's connections and those of people it shares an\nencrypted DM with, when they announced `e2ee1`.",
+            "required": [
+              "username",
+              "device_id",
+              "state",
+              "type"
+            ],
+            "properties": {
+              "device_id": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_device"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The encryption identity key of `username` was set or replaced; `identity_seq` counts\nthem. To the same connections as `e2ee_device`.",
+            "required": [
+              "username",
+              "identity_seq",
+              "type"
+            ],
+            "properties": {
+              "identity_seq": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_identity"
+                ]
+              },
+              "username": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The encryption device `device_id` holds `count` usable KeyPackages, under half its\nstock: it uploads more. To the account's connections that announced `e2ee1`.",
+            "required": [
+              "device_id",
+              "count",
+              "type"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "device_id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_keypackages_low"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Answer to `p2p_hosting`, to that connection only: which of the `checked` ids are still\nlive P2P attachments of the sender, so its app stops serving removed ones.",
             "required": [
               "live",
@@ -61245,6 +62672,10 @@
     {
       "name": "Encryption",
       "description": "Jobs that store a place's earlier messages encrypted, or its encrypted messages plain again."
+    },
+    {
+      "name": "End-to-end encryption",
+      "description": "Encryption identities, devices and KeyPackages of accounts that encrypt their DMs end to end."
     },
     {
       "name": "Search",

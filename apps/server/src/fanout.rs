@@ -491,7 +491,27 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             privacy: _,
         }
         | WsEvent::SessionsChanged { username }
-        | WsEvent::TokensRevoked { username } => to(vec![Target::User(username)]),
+        | WsEvent::TokensRevoked { username }
+        | WsEvent::E2eeKeypackagesLow {
+            device_id: _,
+            count: _,
+            username,
+        } => to(vec![Target::User(username)]),
+        WsEvent::E2eeDevice {
+            username,
+            device_id: _,
+            state: _,
+            peers,
+        }
+        | WsEvent::E2eeIdentity {
+            username,
+            identity_seq: _,
+            peers,
+        } => {
+            let mut targets = vec![Target::User(username)];
+            targets.extend(users(peers));
+            to(targets)
+        }
         WsEvent::RtcSignal {
             to: user,
             from: _,

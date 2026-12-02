@@ -165,6 +165,22 @@ pub enum Purpose {
     KeysSaved,
     /// Rotating data keys.
     RotateKeys,
+    /// Approving an encryption device: `<device id>:<signature_pub>`.
+    ApproveDevice {
+        device: String,
+    },
+    /// Revoking an encryption device of the account.
+    RevokeDevice {
+        device: String,
+    },
+    /// Setting or replacing the account's encryption identity key (its public key).
+    RotateE2eeIdentity {
+        key: String,
+    },
+    /// Setting the key the encryption key backup is sealed to (its public key).
+    SetE2eeBackup {
+        key: String,
+    },
 }
 
 impl Purpose {
@@ -181,6 +197,10 @@ impl Purpose {
             Purpose::SealData { .. } => "seal-data",
             Purpose::KeysSaved => "keys-saved",
             Purpose::RotateKeys => "rotate-keys",
+            Purpose::ApproveDevice { .. } => "approve_device",
+            Purpose::RevokeDevice { .. } => "revoke_device",
+            Purpose::RotateE2eeIdentity { .. } => "rotate_e2ee_identity",
+            Purpose::SetE2eeBackup { .. } => "set_e2ee_backup",
         }
     }
 
@@ -197,6 +217,8 @@ impl Purpose {
             Purpose::P2pData { ik } => ik,
             Purpose::StaffView { channel } => channel,
             Purpose::SealData { place } => place,
+            Purpose::ApproveDevice { device } | Purpose::RevokeDevice { device } => device,
+            Purpose::RotateE2eeIdentity { key } | Purpose::SetE2eeBackup { key } => key,
         }
     }
 
@@ -212,7 +234,30 @@ impl Purpose {
             | Purpose::StaffView { .. }
             | Purpose::DeleteAccount
             | Purpose::SignOutSessions { .. }
-            | Purpose::SetPassword => false,
+            | Purpose::SetPassword
+            | Purpose::ApproveDevice { .. }
+            | Purpose::SetE2eeBackup { .. } => false,
+            Purpose::RevokeDevice { .. } | Purpose::RotateE2eeIdentity { .. } => true,
+        }
+    }
+
+    /// Only a backup phrase proves it: what it confirms is held by whoever has the phrase.
+    pub fn phrase_only(&self) -> bool {
+        match self {
+            Purpose::ApproveDevice { .. } | Purpose::SetE2eeBackup { .. } => true,
+            Purpose::SetPhrase { .. }
+            | Purpose::RemovePhrase
+            | Purpose::LinkIdp { .. }
+            | Purpose::SetPassword
+            | Purpose::P2pData { .. }
+            | Purpose::StaffView { .. }
+            | Purpose::DeleteAccount
+            | Purpose::SignOutSessions { .. }
+            | Purpose::SealData { .. }
+            | Purpose::KeysSaved
+            | Purpose::RotateKeys
+            | Purpose::RevokeDevice { .. }
+            | Purpose::RotateE2eeIdentity { .. } => false,
         }
     }
 }
@@ -266,6 +311,11 @@ pub(crate) async fn check_at(
     };
     if known_to_others {
         return Err(refused(CHANGE_TEMPORARY));
+    }
+    if purpose.phrase_only() && !matches!(reauth, ReAuth::Phrase { nonce: _, sig: _ }) {
+        let pace = session_key(token);
+        throttle_change(&state.db, &pace, t).await?;
+        return counted(state, &pace, "Wrong backup phrase").await;
     }
     match reauth {
         ReAuth::Password(secret) => {

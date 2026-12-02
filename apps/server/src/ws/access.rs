@@ -421,6 +421,8 @@ pub(super) struct Access {
     pub(super) password_change: Option<TempChange>,
     pub(super) password_expires: Option<i64>,
     pub(super) restricted: bool,
+    /// The app announced `e2ee1`: it gets the `e2ee_*` events.
+    pub(super) e2ee: bool,
 }
 
 impl Access {
@@ -474,6 +476,7 @@ impl Access {
             password_change: None,
             password_expires: None,
             restricted: false,
+            e2ee: false,
         }
     }
 
@@ -1007,7 +1010,7 @@ impl Access {
     }
 
     pub(super) fn wants(&self, ev: &WsEvent) -> bool {
-        if self.hides_members(ev) {
+        if self.hides_members(ev) || (ev.needs_e2ee() && !self.e2ee) {
             return false;
         }
         let me = self.user.as_deref();
