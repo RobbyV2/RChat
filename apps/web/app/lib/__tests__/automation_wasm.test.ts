@@ -94,7 +94,7 @@ for (const [name, build] of builds)
         ).toBe(c.out as string)
     })
 
-    test('what a member still has to do', async () => {
+    test('what a member has left to do', async () => {
       await load()
       const cases = file('onboarding').cases
       expect(cases.length).toBe(25)
