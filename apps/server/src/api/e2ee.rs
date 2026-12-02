@@ -12,6 +12,7 @@ use crate::state::AppState;
 
 pub mod devices;
 pub mod groups;
+pub mod welcomes;
 
 #[cfg(test)]
 mod commit_tests;
@@ -19,6 +20,8 @@ mod commit_tests;
 mod group_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod welcome_tests;
 
 const REGISTER_FIRST: &str = "Register this device first";
 

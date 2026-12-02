@@ -168,6 +168,25 @@ impl View {
         Ok((View { mem, gid, group }, created))
     }
 
+    /// Starts tracking a group at any epoch from its info and its tree, as a checkpoint keeps
+    /// them.
+    pub fn from_group_info(group_info: &[u8], tree: &[u8]) -> Result<View, Error> {
+        let MlsMessageBodyIn::GroupInfo(info) = message(group_info)?.extract() else {
+            return Err(Error::Message);
+        };
+        let mem = Mem::default();
+        let (group, _) = PublicGroup::from_external(
+            mem.crypto(),
+            mem.storage(),
+            tree_in(tree)?,
+            info,
+            ProposalStore::new(),
+        )
+        .map_err(refused)?;
+        let gid = gid_of(group.group_id())?;
+        Ok(View { mem, gid, group })
+    }
+
     pub fn load(blob: &[u8]) -> Result<View, Error> {
         let (tag, mem) = Mem::from_blob(blob)?;
         let gid: Gid = tag.as_slice().try_into().map_err(|_| Error::Stored)?;

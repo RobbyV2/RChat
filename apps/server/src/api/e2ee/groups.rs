@@ -49,7 +49,11 @@ pub struct GroupView {
 
 /// Whether `device` may see group `gid`: it holds a leaf, waits to be added, or was asked to
 /// create it.
-async fn in_group(db: &Db, group: &GroupRow, device: &str) -> Result<(bool, bool), ApiError> {
+pub(crate) async fn in_group(
+    db: &Db,
+    group: &GroupRow,
+    device: &str,
+) -> Result<(bool, bool), ApiError> {
     let leaf = sqlx::query("SELECT 1 FROM e2ee_leaves WHERE group_id = $1 AND device_id = $2")
         .bind(&group.id)
         .bind(device)
@@ -429,19 +433,30 @@ async fn issued(
     Ok((bytes(refs), bytes(must)))
 }
 
-/// The KeyPackage refs (hex) of the Adds among `refs` the service issued.
-async fn added_packages(db: &Db, gid: &str, refs: &[String]) -> sqlx::Result<Vec<String>> {
+/// An Add the service issued: the KeyPackage ref (hex) it consumed, and its device and account.
+struct Invited {
+    kp_ref: String,
+    device: String,
+    username: String,
+}
+
+/// The Adds among `refs` the service issued.
+async fn added_packages(db: &Db, gid: &str, refs: &[String]) -> sqlx::Result<Vec<Invited>> {
     let mut out = Vec::new();
     for r in refs {
-        let kp: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT kp_ref FROM e2ee_pending WHERE group_id = $1 AND op = 'add' AND proposal_ref = $2",
+        let row = sqlx::query(
+            "SELECT p.kp_ref, p.device_id, d.username FROM e2ee_pending p JOIN e2ee_devices d ON d.id = p.device_id WHERE p.group_id = $1 AND p.op = 'add' AND p.proposal_ref = $2 AND p.kp_ref IS NOT NULL",
         )
         .bind(gid)
         .bind(r)
         .fetch_optional(db)
         .await?;
-        if let Some(Some(kp)) = kp {
-            out.push(kp);
+        if let Some(row) = row {
+            out.push(Invited {
+                kp_ref: row.try_get(0)?,
+                device: row.try_get(1)?,
+                username: row.try_get(2)?,
+            });
         }
     }
     Ok(out)
@@ -552,27 +567,37 @@ pub(crate) async fn accept_commit(
     .map_err(|why| ApiError::invalid(why, "commit"))?;
     view.check_group_info(&group_info, &checked)
         .map_err(|_| invalid())?;
-    let packages = added_packages(db, gid, &req.refs).await?;
-    let mut welcomed: Vec<String> = match (&welcome, staged.added.is_empty()) {
+    let invited = added_packages(db, gid, &req.refs).await?;
+    let incomplete = || ApiError::invalid(WELCOME_INCOMPLETE, "welcome");
+    let parts = match (&welcome, staged.added.is_empty()) {
         (None, true) => Vec::new(),
-        (Some(w), false) => rchat_e2ee::ds::trim_welcome(w)
-            .map_err(|_| ApiError::invalid(WELCOME_INCOMPLETE, "welcome"))?
-            .iter()
-            .map(|p| hex::encode(&p.key_package))
-            .collect(),
-        (None, false) | (Some(_), true) => {
-            return Err(ApiError::invalid(WELCOME_INCOMPLETE, "welcome").into());
-        }
+        (Some(w), false) => rchat_e2ee::ds::trim_welcome(w).map_err(|_| incomplete())?,
+        (None, false) | (Some(_), true) => return Err(incomplete().into()),
     };
-    let mut wanted = packages.clone();
+    let mut welcomed: Vec<String> = parts.iter().map(|p| hex::encode(&p.key_package)).collect();
+    let mut wanted: Vec<String> = invited.iter().map(|i| i.kp_ref.clone()).collect();
     welcomed.sort();
     wanted.sort();
     if welcomed != wanted || wanted.len() != staged.added.len() {
-        return Err(ApiError::invalid(WELCOME_INCOMPLETE, "welcome").into());
+        return Err(incomplete().into());
     }
+    let parts: Vec<(String, Vec<u8>)> = parts
+        .into_iter()
+        .filter_map(|p| {
+            let kp = hex::encode(&p.key_package);
+            invited
+                .iter()
+                .find(|i| i.kp_ref == kp)
+                .map(|i| (i.device.clone(), p.welcome))
+        })
+        .collect();
     view.merge(checked).map_err(|_| invalid())?;
     let merged = view.leaves().map_err(|_| invalid())?;
     let blob = view.save();
+    let tree = match parts.is_empty() {
+        true => Vec::new(),
+        false => view.tree().map_err(|_| invalid())?,
+    };
     let new_epoch = req.epoch + 1;
     let mut tx = db.begin().await?;
     let pending_removes: Vec<(String, i64)> = sqlx::query_as("SELECT p.proposal_ref, h.id FROM e2ee_pending p JOIN e2ee_handshakes h ON h.group_id = p.group_id AND h.epoch = p.epoch AND h.proposal_ref = p.proposal_ref WHERE p.group_id = $1 AND p.op = 'remove' AND p.urgent = 1 AND p.epoch = $2 AND h.id > $3")
@@ -681,9 +706,31 @@ pub(crate) async fn accept_commit(
         .bind(req.epoch)
         .execute(&mut *tx)
         .await?;
+    let queued = match parts.is_empty() {
+        true => Vec::new(),
+        false => {
+            crate::e2ee::trees::keep(&mut tx, gid, new_epoch, &tree, &group_info, now).await?;
+            crate::e2ee::trees::queue(&mut tx, gid, new_epoch, &parts, now).await?
+        }
+    };
     tx.commit().await?;
     Views::shared().wrote(db, gid, new_epoch, blob);
     announce(state, gid, id, req.epoch, "commit", &commit).await;
+    for (welcome, device) in queued {
+        if let Some(who) = invited.iter().find(|i| i.device == device) {
+            state.hub.broadcast(crate::ws::WsEvent::E2eeWelcome {
+                id: welcome,
+                group: gid.to_string(),
+                epoch: new_epoch,
+                device_id: device.clone(),
+                username: who.username.clone(),
+            });
+        }
+    }
+    if !parts.is_empty() {
+        let budget = i64::from(state.limits.e2ee_tree_store_mib) * 1024 * 1024;
+        crate::e2ee::trees::prune(db, gid, budget).await?;
+    }
     Ok(Accepted {
         epoch: new_epoch,
         id,

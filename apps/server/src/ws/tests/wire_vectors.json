@@ -75,6 +75,10 @@
     "bus": "{\"type\":\"e2ee_keypackages_low\",\"device_id\":\"s\",\"count\":1,\"username\":\"s\"}",
     "client": "{\"type\":\"e2ee_keypackages_low\",\"device_id\":\"s\",\"count\":1}"
   },
+  "e2ee_welcome": {
+    "bus": "{\"type\":\"e2ee_welcome\",\"id\":1,\"group\":\"s\",\"epoch\":1,\"device_id\":\"s\",\"username\":\"s\"}",
+    "client": "{\"type\":\"e2ee_welcome\",\"id\":1,\"group\":\"s\",\"epoch\":1,\"device_id\":\"s\"}"
+  },
   "embeds_removed": {
     "bus": "{\"type\":\"embeds_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"ord\":1,\"banner\":true}",
     "client": "{\"type\":\"embeds_removed\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"ord\":1,\"banner\":true}"

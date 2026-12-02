@@ -975,6 +975,13 @@ pub(super) fn wants(
             device_id: _,
             count: _,
             username,
+        }
+        | WsEvent::E2eeWelcome {
+            id: _,
+            group: _,
+            epoch: _,
+            device_id: _,
+            username,
         } => Some(username.as_str()) == me,
         WsEvent::E2eeHandshake {
             group: _,

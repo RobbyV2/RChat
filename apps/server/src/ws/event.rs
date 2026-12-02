@@ -768,6 +768,17 @@ pub enum WsEvent {
         #[schema(ignore)]
         users: Vec<String>,
     },
+    /// A Welcome `id` to encryption group `group` at `epoch` waits for the device `device_id`.
+    /// To the apps of its account that announced `e2ee1`.
+    E2eeWelcome {
+        id: i64,
+        group: String,
+        epoch: i64,
+        device_id: String,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        username: String,
+    },
     /// The encryption device `device_id` holds `count` usable KeyPackages, under half its
     /// stock: it uploads more. To the account's connections that announced `e2ee1`.
     E2eeKeypackagesLow {
@@ -826,6 +837,7 @@ impl WsEvent {
                 | WsEvent::E2eeIdentity { .. }
                 | WsEvent::E2eeKeypackagesLow { .. }
                 | WsEvent::E2eeHandshake { .. }
+                | WsEvent::E2eeWelcome { .. }
         )
     }
 }

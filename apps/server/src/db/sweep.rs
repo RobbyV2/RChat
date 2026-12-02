@@ -69,6 +69,7 @@ pub struct Swept {
     pub e2ee_keypackages: u64,
     pub e2ee_challenges: u64,
     pub e2ee_handshakes: u64,
+    pub e2ee_welcomes: u64,
 }
 
 pub(crate) async fn delete_batched(db: &Db, sql: &'static str, cutoff: i64) -> sqlx::Result<u64> {
@@ -263,6 +264,11 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
         )
         .await?,
         e2ee_handshakes: crate::e2ee::log::sweep(
+            db,
+            t - i64::from(limits.e2ee_key_retention_days) * 86_400,
+        )
+        .await?,
+        e2ee_welcomes: crate::api::e2ee::welcomes::sweep(
             db,
             t - i64::from(limits.e2ee_key_retention_days) * 86_400,
         )

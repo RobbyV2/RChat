@@ -17,13 +17,13 @@ use crate::state::AppState;
 use crate::ws::WsEvent;
 
 /// A proposal the delivery service issued, as the driver logs it.
-struct Issued {
-    message: Vec<u8>,
-    r#ref: String,
-    id: i64,
+pub(super) struct Issued {
+    pub(super) message: Vec<u8>,
+    pub(super) r#ref: String,
+    pub(super) id: i64,
 }
 
-async fn issue_add(state: &AppState, gid: &str, epoch: i64, dev: &mut Dev) -> Issued {
+pub(super) async fn issue_add(state: &AppState, gid: &str, epoch: i64, dev: &mut Dev) -> Issued {
     let kp = URL_SAFE_NO_PAD
         .decode(dev.packages(1, false, state.clock.unix(), 56).remove(0))
         .expect("package");
@@ -89,7 +89,7 @@ async fn logged(
     }
 }
 
-fn req(epoch: i64, after: i64, refs: &[&Issued], made: &Made) -> CommitReq {
+pub(super) fn req(epoch: i64, after: i64, refs: &[&Issued], made: &Made) -> CommitReq {
     CommitReq {
         epoch,
         after,
@@ -100,7 +100,7 @@ fn req(epoch: i64, after: i64, refs: &[&Issued], made: &Made) -> CommitReq {
     }
 }
 
-async fn send(
+pub(super) async fn send(
     state: &AppState,
     dev: &Dev,
     name: &str,
@@ -128,7 +128,7 @@ async fn body(r: Refused) -> (StatusCode, Value) {
 }
 
 /// A live DM group Alice's device made, the device holding it, and Bob's device.
-async fn live(tag: &str) -> (AppState, std::path::PathBuf, Dev, Dev, String, MlsDevice) {
+pub(super) async fn live(tag: &str) -> (AppState, std::path::PathBuf, Dev, Dev, String, MlsDevice) {
     let (state, path, alice, bob, gid) = world(tag).await;
     let ds = crate::e2ee::ds_keys(&state.db)
         .await
@@ -149,7 +149,7 @@ async fn live(tag: &str) -> (AppState, std::path::PathBuf, Dev, Dev, String, Mls
     (state, path, alice, bob, gid, mls)
 }
 
-fn copy(mls: &MlsDevice, gid: &[u8; 16]) -> MlsDevice {
+pub(super) fn copy(mls: &MlsDevice, gid: &[u8; 16]) -> MlsDevice {
     let mut other =
         MlsDevice::new(mls.identity().clone(), Some(mls.signer_secret())).expect("device");
     other

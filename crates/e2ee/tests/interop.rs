@@ -523,3 +523,19 @@ mod foreign {
         build(SUITE, capabilities(), b"someone")
     }
 }
+
+#[test]
+fn a_view_starts_again_from_a_group_info_and_its_tree() {
+    let mut w = world();
+    let (_, refs, _) = propose_adds(&mut w, 2);
+    let out = w.alice.commit_refs(&GID, &refs, false).unwrap();
+    accept(&mut w.view, &out);
+    w.alice.confirm(&GID).unwrap();
+    let again = View::from_group_info(&out.group_info, &w.view.tree().unwrap()).unwrap();
+    assert_eq!(again.gid(), GID);
+    assert_eq!(again.epoch(), w.view.epoch());
+    assert_eq!(again.leaves().unwrap(), w.view.leaves().unwrap());
+    let other = w.alice.self_update(&GID, &[]).unwrap();
+    assert!(again.check_commit(&other.commit).is_ok());
+    assert!(View::from_group_info(&out.commit, &w.view.tree().unwrap()).is_err());
+}

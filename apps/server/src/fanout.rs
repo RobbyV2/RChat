@@ -496,6 +496,13 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             device_id: _,
             count: _,
             username,
+        }
+        | WsEvent::E2eeWelcome {
+            id: _,
+            group: _,
+            epoch: _,
+            device_id: _,
+            username,
         } => to(vec![Target::User(username)]),
         WsEvent::E2eeDevice {
             username,

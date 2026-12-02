@@ -1153,6 +1153,12 @@ export interface GifPage {
 
 export type GroupBy = 'server' | 'member' | 'reporter' | 'role' | 'channel' | 'reason' | 'status' | 'assignee' | 'day' | 'form'
 
+export interface GroupInfoOut {
+  epoch: number
+  group_info: string
+  tree: string
+}
+
 export type GroupKind = 'everyone' | 'here' | 'role'
 
 export interface GroupMention {
@@ -3756,6 +3762,13 @@ export type WebhookSecret = Webhook & {
   token: string
 }
 
+export interface Welcome {
+  data: string
+  epoch: number
+  group_id: string
+  id: number
+}
+
 export type Widget = WidgetConfig & {
   id: string
   read_key: string | null
@@ -4248,6 +4261,12 @@ export type WsEvent = {
   kind: string
   type: 'e2ee_handshake'
 } | {
+  device_id: string
+  epoch: number
+  group: string
+  id: number
+  type: 'e2ee_welcome'
+} | {
   count: number
   device_id: string
   type: 'e2ee_keypackages_low'
@@ -4439,6 +4458,7 @@ export interface Decoded {
   Gif: Gif
   GifPage: GifPage
   GroupBy: GroupBy
+  GroupInfoOut: GroupInfoOut
   GroupKind: GroupKind
   GroupMention: GroupMention
   GroupPing: GroupPing
@@ -4797,6 +4817,7 @@ export interface Decoded {
   WebhookInfo: WebhookInfo
   WebhookPatch: WebhookPatch
   WebhookSecret: WebhookSecret
+  Welcome: Welcome
   Widget: Widget
   WidgetConfig: WidgetConfig
   WidgetOpen: WidgetOpen
@@ -4982,6 +5003,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Gif: ref((): Schema<Gif> => obj({ height: int(), id: str(), preview: str(), title: str(), url: str(), width: int() }) as Schema<Gif>),
   GifPage: ref((): Schema<GifPage> => obj({ items: arr(ref(() => decode.Gif)), next: orNull(str()) }) as Schema<GifPage>),
   GroupBy: ref((): Schema<GroupBy> => choice('server', 'member', 'reporter', 'role', 'channel', 'reason', 'status', 'assignee', 'day', 'form') as Schema<GroupBy>),
+  GroupInfoOut: ref((): Schema<GroupInfoOut> => obj({ epoch: int(), group_info: str(), tree: str() }) as Schema<GroupInfoOut>),
   GroupKind: ref((): Schema<GroupKind> => choice('everyone', 'here', 'role') as Schema<GroupKind>),
   GroupMention: ref((): Schema<GroupMention> => obj({ kind: ref(() => decode.GroupKind), role_id: orNull(int()) }) as Schema<GroupMention>),
   GroupPing: ref((): Schema<GroupPing> => obj({ kinds: arr(ref(() => decode.GroupKind)), message_id: int() }) as Schema<GroupPing>),
@@ -5344,6 +5366,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   WebhookInfo: ref((): Schema<WebhookInfo> => obj({ avatar_color: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), channel_id: int(), id: int(), name: str() }) as Schema<WebhookInfo>),
   WebhookPatch: ref((): Schema<WebhookPatch> => obj({ avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), channel_id: opt(nullable(int())), name: opt(nullable(str())) }) as Schema<WebhookPatch>),
   WebhookSecret: ref((): Schema<WebhookSecret> => merged(ref(() => decode.Webhook), obj({ path: str(), token: str() })) as Schema<WebhookSecret>),
+  Welcome: ref((): Schema<Welcome> => obj({ data: str(), epoch: int(), group_id: str(), id: int() }) as Schema<Welcome>),
   Widget: ref((): Schema<Widget> => merged(ref(() => decode.WidgetConfig), obj({ id: str(), read_key: orNull(str()), server: str() })) as Schema<Widget>),
   WidgetConfig: ref((): Schema<WidgetConfig> => obj({ channel_id: int(), composer: bool, enabled: bool, mode: ref(() => decode.Mode), origins: arr(str()) }) as Schema<WidgetConfig>),
   WidgetOpen: ref((): Schema<WidgetOpen> => obj({ parent: str(), read_key: opt(nullable(str())) }) as Schema<WidgetOpen>),
@@ -5441,6 +5464,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     e2ee_device: obj({ device_id: str(), state: str(), type: choice('e2ee_device'), username: str() }),
     e2ee_identity: obj({ identity_seq: int(), type: choice('e2ee_identity'), username: str() }),
     e2ee_handshake: obj({ bytes: int(), data: orNull(str()), epoch: int(), group: str(), id: int(), kind: str(), type: choice('e2ee_handshake') }),
+    e2ee_welcome: obj({ device_id: str(), epoch: int(), group: str(), id: int(), type: choice('e2ee_welcome') }),
     e2ee_keypackages_low: obj({ count: int(), device_id: str(), type: choice('e2ee_keypackages_low') }),
     p2p_hosted: obj({ checked: arr(str()), key: str(), live: arr(str()), now: int(), peer_id: str(), type: choice('p2p_hosted') }),
     p2p_peer: obj({ error: orNull(str()), expires_at: orNull(int()), message_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), token: orNull(str()), type: choice('p2p_peer') }),
@@ -5583,14 +5607,18 @@ export const ops = {
   e2ee_bind_challenge: op<{ id: string }, never, never, BindChallenge, false>({ method: 'GET', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.BindChallenge), paged: false }),
   e2ee_commit: op<{ gid: string }, never, CommitReq, CommitOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/commit', ok: ref(() => decode.CommitOut), paged: false }),
   e2ee_create_group: op<{ gid: string }, never, GroupPut, EpochOut, false>({ method: 'PUT', path: '/e2ee/groups/{gid}', ok: ref(() => decode.EpochOut), paged: false }),
+  e2ee_delete_welcome: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/e2ee/welcomes/{id}', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
+  e2ee_group_info: op<{ gid: string }, never, never, GroupInfoOut, false>({ method: 'GET', path: '/e2ee/groups/{gid}/group_info', ok: ref(() => decode.GroupInfoOut), paged: false }),
   e2ee_handshakes: op<{ gid: string }, { after?: number | null; limit?: number | null }, never, Handshake[], false>({ method: 'GET', path: '/e2ee/groups/{gid}/handshakes', ok: arr(ref(() => decode.Handshake)), paged: false }),
   e2ee_me: op<never, never, never, E2eeMe, false>({ method: 'GET', path: '/e2ee/me', ok: ref(() => decode.E2eeMe), paged: false }),
   e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: ref(() => decode.E2eeMe), paged: false }),
   e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),
   e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
+  e2ee_tree: op<{ gid: string }, { epoch: number }, never, never, false>({ method: 'GET', path: '/e2ee/groups/{gid}/tree', ok: null, paged: false }),
   e2ee_upload_keypackages: op<{ id: string }, never, KeyPackagesUp, KeyPackageCount, false>({ method: 'POST', path: '/e2ee/devices/{id}/keypackages', ok: ref(() => decode.KeyPackageCount), paged: false }),
   e2ee_user_devices: op<{ username: string }, { cursor?: string | null }, never, Directory, false>({ method: 'GET', path: '/e2ee/users/{username}/devices', ok: ref(() => decode.Directory), paged: false }),
+  e2ee_welcomes: op<never, { after?: number | null }, never, Welcome[], false>({ method: 'GET', path: '/e2ee/welcomes', ok: arr(ref(() => decode.Welcome)), paged: false }),
   edit_hook_message: op<{ id: string; token: string; message_id: string }, never, WebhookEdit, Message, false>({ method: 'PATCH', path: '/webhooks/{id}/{token}/messages/{message_id}', ok: ref(() => decode.Message), paged: false }),
   edit_message: op<{ id: number }, never, EditReq, Message, false>({ method: 'PATCH', path: '/messages/{id}', ok: ref(() => decode.Message), paged: false }),
   end_peer_wakes: op<{ device: string; target: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/me/push/wakes/{device}/{target}', ok: ref(() => decode.OkResp), paged: false }),

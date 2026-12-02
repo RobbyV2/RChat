@@ -11488,6 +11488,94 @@
         ]
       }
     },
+    "/api/v1/e2ee/groups/{gid}/group_info": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Get what joining a group by commit needs",
+        "description": "The group's current GroupInfo and tree, for a device that holds a leaf in it or waits to be\nadded; anyone else gets the same 404 as a missing group. Fetches count against\n`E2EE_TREE_FETCHES_PER_HOUR` (3) per device and group by default. Requires a bearer token\nand a registered device. General rate-limit bucket.",
+        "operationId": "e2ee_group_info",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The GroupInfo and tree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupInfoOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many attempts. Try again later` (with `Retry-After`), or too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/e2ee/groups/{gid}/handshakes": {
       "get": {
         "tags": [
@@ -11586,6 +11674,119 @@
           },
           "429": {
             "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/groups/{gid}/tree": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Get the tree a Welcome joins with",
+        "description": "The group's ratchet tree at `epoch` (`application/octet-stream`), for a device with a\nWelcome to that epoch waiting. The first fetch for each Welcome is free; later ones count\nagainst `E2EE_TREE_FETCHES_PER_HOUR` (3) per device and group by default. 410 when the tree\nis no longer kept: the device joins by commit instead. Requires a bearer token and a\nregistered device. General rate-limit bucket.",
+        "operationId": "e2ee_tree",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "epoch",
+            "in": "query",
+            "description": "The epoch of a Welcome waiting for this device.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tree's TLS bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no Welcome for this device at that epoch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`This tree is no longer kept. Join again.`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many attempts. Try again later` (with `Retry-After`), or too many requests in the general bucket",
             "content": {
               "application/json": {
                 "schema": {
@@ -11939,6 +12140,186 @@
           },
           "404": {
             "description": "`Not found`: no such account, or one you share no server or DM with; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/welcomes": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "List the Welcomes waiting for this device",
+        "description": "The Welcomes the server keeps for this session's device, oldest first, 50 a page with\n`X-Next-Cursor`. A device joins each with the tree of its epoch, then deletes it. They are\nkept for `E2EE_KEY_RETENTION_DAYS`. Requires a bearer token and a registered device. General\nrate-limit bucket.",
+        "operationId": "e2ee_welcomes",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The last Welcome id read.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Welcome"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/welcomes/{id}": {
+      "delete": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Delete a Welcome",
+        "description": "The device joined with it, or gave up on it. Only this session's device deletes its own.\nRequires a bearer token and a registered device. General rate-limit bucket.",
+        "operationId": "e2ee_delete_welcome",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Welcome id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such Welcome for this device",
             "content": {
               "application/json": {
                 "schema": {
@@ -46839,6 +47220,30 @@
           "form"
         ]
       },
+      "GroupInfoOut": {
+        "type": "object",
+        "description": "What a device joins a group by commit with.",
+        "required": [
+          "epoch",
+          "group_info",
+          "tree"
+        ],
+        "properties": {
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The group's epoch."
+          },
+          "group_info": {
+            "type": "string",
+            "description": "The GroupInfo of that epoch, with its external key, base64url without padding."
+          },
+          "tree": {
+            "type": "string",
+            "description": "The group's ratchet tree, base64url without padding."
+          }
+        }
+      },
       "GroupKind": {
         "type": "string",
         "description": "Who a group mention addresses.",
@@ -60166,6 +60571,36 @@
         ],
         "description": "A webhook with its token, returned once when it is created or its token is reset."
       },
+      "Welcome": {
+        "type": "object",
+        "description": "A Welcome waiting for this device.",
+        "required": [
+          "id",
+          "group_id",
+          "epoch",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "The Welcome message for this device alone, base64url without padding."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The epoch the device joins at."
+          },
+          "group_id": {
+            "type": "string",
+            "description": "The group it invites the device to."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Increasing over time."
+          }
+        }
+      },
       "Widget": {
         "allOf": [
           {
@@ -63086,6 +63521,39 @@
                 "type": "string",
                 "enum": [
                   "e2ee_handshake"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A Welcome `id` to encryption group `group` at `epoch` waits for the device `device_id`.\nTo the apps of its account that announced `e2ee1`.",
+            "required": [
+              "id",
+              "group",
+              "epoch",
+              "device_id",
+              "type"
+            ],
+            "properties": {
+              "device_id": {
+                "type": "string"
+              },
+              "epoch": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "group": {
+                "type": "string"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_welcome"
                 ]
               }
             }

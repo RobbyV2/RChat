@@ -83,6 +83,7 @@ export const IGNORED = [
   'e2ee_identity',
   'e2ee_keypackages_low',
   'e2ee_handshake',
+  'e2ee_welcome',
 ] as const satisfies readonly WsEvent['type'][]
 type Ignored = (typeof IGNORED)[number]
 

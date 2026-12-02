@@ -21,6 +21,7 @@ pub mod keypackages;
 pub mod log;
 pub mod policy;
 pub mod store;
+pub mod trees;
 
 /// The settings key the compliance service writes its public key to when it starts.
 const COMPLIANCE_KEY: &str = "e2ee_compliance_key";
