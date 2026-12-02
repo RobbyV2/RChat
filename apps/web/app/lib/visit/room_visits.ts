@@ -66,6 +66,10 @@ export const parseRoomPath = (href: string): { id: string; ch: string | null } |
 export const readsHistory = (c: Pick<RoomChannel, 'my_perms'>) =>
   hasBit(c.my_perms, ChannelPermBit.ReadHistory)
 
+// Whether the viewer, a guest, may send text in the channel.
+export const sendsHere = (c: Pick<RoomChannel, 'my_perms'>) =>
+  hasBit(c.my_perms, ChannelPermBit.SendMessages)
+
 // A message that arrived, in its place: a message already listed takes the new copy.
 export const withArrival = (list: RoomMessage[], m: RoomMessage): RoomMessage[] => {
   const at = list.findIndex(x => x.id === m.id)
@@ -123,6 +127,8 @@ export interface RoomVisitDeps {
     requestViewing: (t: ViewingTarget) => Promise<ViewPass | null>
   }
   target: (id: string, c: RoomChannel) => ViewingTarget
+  // Posts a guest's text in a channel.
+  post: (id: string, ch: string, content: string) => Promise<RoomMessage>
 }
 
 type RoomEvent = Extract<WsEvent, { type: 'room_content' | 'room_updated' }>
@@ -227,6 +233,15 @@ export function createRoomVisits(deps: RoomVisitDeps) {
         messages: withOlder(page.messages, got.messages),
         next: got.next ?? null,
       }))
+    },
+
+    // Sends a guest's text in a channel; the message shows once the bridge posted it.
+    async post(id: string, ch: string, content: string) {
+      const m = await deps.post(id, ch, content)
+      pages
+        .get(pageKey(id, ch))
+        ?.change(page => ({ ...page, messages: withArrival(page.messages, m) }))
+      return m
     },
 
     // Everything loaded is read again (the connection came back).

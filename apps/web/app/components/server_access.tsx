@@ -64,7 +64,7 @@ import type {
 } from '../lib/types'
 import { WITH_OPTION, keepGuestsChoices } from './server_settings'
 import { SettingSwitch } from './settings_fields'
-import { GUEST_VOICE_OFF, GUEST_VOICE_ON } from '../lib/guest_voice'
+import { GuestChatSwitch, GuestVoiceSwitch } from './guest_switches'
 import { Button, IconButton } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
 import { Chips, Dialog, FieldError, fieldCls, sectionCls } from './ui'
@@ -588,28 +588,16 @@ export function GuestParticipation({ server }: { server: string }) {
   return (
     <div>
       <div>
-        <SettingSwitch
-          label="Guests can send messages"
-          hint={
-            site.guest_chat_enabled
-              ? 'Allows text and replies in writable text channels.'
-              : 'Guest text chat is turned off for this site.'
-          }
-          value={detail?.guest_chat === true}
-          disabled={busy || !detail || (!detail.guest_chat && !site.guest_chat_enabled)}
+        <GuestChatSwitch
+          on={detail?.guest_chat === true}
+          site={site.guest_chat_enabled}
+          disabled={busy || !detail}
           onChange={on => pick({ guest_chat_opt_in: on })}
         />
-        <SettingSwitch
-          label="Guests can use voice"
-          hint={
-            !site.guest_voice_enabled
-              ? 'Guest voice is turned off for this site.'
-              : detail?.guest_voice
-                ? GUEST_VOICE_ON
-                : GUEST_VOICE_OFF
-          }
-          value={detail?.guest_voice === true}
-          disabled={busy || !detail || (!detail.guest_voice && !site.guest_voice_enabled)}
+        <GuestVoiceSwitch
+          on={detail?.guest_voice === true}
+          site={site.guest_voice_enabled}
+          disabled={busy || !detail}
           onChange={on => pick({ guest_voice_opt_in: on })}
         />
       </div>

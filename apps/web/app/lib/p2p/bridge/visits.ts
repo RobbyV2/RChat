@@ -1,5 +1,8 @@
 import type { Summary } from '../acl/summary'
-import { visitorReadsHistory, visitorSees } from '../acl/rules'
+import { visitorReadsHistory, visitorSees, visitorSends } from '../acl/rules'
+import { guestPausedUntil, isGuestId } from '../guest_mod'
+import { SlowModeError } from '../server/types'
+import { guestLabel } from '../../guest_voice'
 import type { P2pMessage } from '../dm'
 import { plainLine } from '../../replies'
 import type { ServerArrival, ServerView } from '../server/types'
@@ -16,6 +19,9 @@ import { roomFrames, type FrameMode, type RoomFrame } from '../room_frames'
 export const VISIT_PAGE = 50
 const TEXT_MAX = 16_384
 const QUOTE_MAX = 300
+// The guests' last posts the bridge keeps for slow mode before it forgets those an hour old.
+const POSTS_KEPT = 10_000
+const HOUR = 3_600_000
 
 export interface VisitChannel {
   id: string
@@ -24,6 +30,8 @@ export interface VisitChannel {
   sensitive: boolean
   // Visitors are shown what was said before they came.
   history: boolean
+  // Guests may send text there.
+  send: boolean
 }
 
 export interface VisitRoom {
@@ -36,7 +44,7 @@ export interface VisitRoom {
 
 export interface VisitMessage {
   id: string
-  author: { id: string; name: string; hook: boolean }
+  author: { id: string; name: string; hook: boolean; guest?: boolean }
   content: string
   created_at: number
   edited_at: number | null
@@ -51,7 +59,13 @@ export interface VisitFrame {
   sensitive: boolean
   mode: FrameMode
   composer: boolean
+  // Guests may send text in the channel.
+  send: boolean
 }
+
+// What the bridge answers to a guest's text: the message it posted, or why it did not (`slow`
+// and `paused` with the Unix second the guest may send again).
+export type VisitPost = { message: VisitMessage } | { refused: 'slow' | 'paused'; until: number }
 
 export type VisitPush =
   | { room: string; ch: string; kind: 'message'; message: VisitMessage }
@@ -75,6 +89,14 @@ export interface VisitServers {
   onChange: (fn: (room: string) => void) => () => void
 }
 
+// Sending a guest's text needs no more than this of the bridge's node.
+export interface VisitSend {
+  send: (
+    room: string,
+    msg: { ch: string; body: string; reply?: string; guest: string }
+  ) => Promise<string>
+}
+
 export interface VisitsDeps {
   servers: VisitServers
   // The rooms the bridge is published in.
@@ -83,6 +105,8 @@ export interface VisitsDeps {
   clock: Clock
   // How long changes of a room are gathered before its visitors are told.
   settleMs?: number
+  // Posts guests' text.
+  sender?: VisitSend
 }
 
 const seconds = (ms: number) => Math.floor(ms / 1000)
@@ -97,6 +121,8 @@ export class BridgeVisits {
   private fresh = new Set<string>()
   private dirty = new Set<string>()
   private timer: unknown = null
+  // When each guest last posted in a channel, by room, channel and guest.
+  private lastPost = new Map<string, number>()
 
   constructor(private deps: VisitsDeps) {}
 
@@ -150,6 +176,7 @@ export class BridgeVisits {
     if (!view || view.me !== 'join') return []
     const F = chanFactsOf(sum)
     const joined = historyOf(sum) === 'joined'
+    const chat = parseVisitors(sum.visitors).chat
     return view.channels
       .filter(c => c.kind === 'text' && visitorSees(F, c.id))
       .map(c => ({
@@ -158,6 +185,7 @@ export class BridgeVisits {
         topic: c.topic ?? '',
         sensitive: c.sensitive === true,
         history: visitorReadsHistory(F, c.id, joined),
+        send: chat && visitorSends(F, c.id),
       }))
   }
 
@@ -182,7 +210,14 @@ export class BridgeVisits {
       ? { id: m.follow.author, name: m.follow.name, hook: false }
       : m.hook
         ? { id: `hook:${m.hook.id}`, name: m.hook.name, hook: true }
-        : { id: m.sender, name: servers.nameOf(m.sender, room), hook: false }
+        : m.guest
+          ? {
+              id: `guest:${m.guest}`,
+              name: guestLabel(`@guest:${m.guest}`),
+              hook: false,
+              guest: true,
+            }
+          : { id: m.sender, name: servers.nameOf(m.sender, room), hook: false }
     return {
       id: m.id,
       author,
@@ -264,6 +299,7 @@ export class BridgeVisits {
         sensitive: channel.sensitive === true,
         mode: frame.mode,
         composer: frame.composer,
+        send: kind === 'text' && visitors.chat && visitorSends(chanFactsOf(sum), channel.id),
       },
     }
   }
@@ -286,6 +322,49 @@ export class BridgeVisits {
       visitorReadsHistory(chanFactsOf(sum), live.shown.ch, historyOf(sum) === 'joined')
     if (!history) return { messages: [], next: null }
     return this.pageOf(room, live.shown.ch)
+  }
+
+  // Posts guest `g`'s text in a channel where visitors read and guests may send, at most once
+  // per the channel's slow mode for each guest, unless the room's moderators paused the guest.
+  // Null where the guest may not send.
+  async post(
+    room: string,
+    ch: string,
+    body: string,
+    reply: string | undefined,
+    g: string
+  ): Promise<VisitPost | null> {
+    const sender = this.deps.sender
+    const sum = this.open(room)
+    const channel = sum && this.channels(room, sum).find(c => c.id === ch)
+    if (!sender || !sum || !channel?.send || !isGuestId(g) || !body.trim()) return null
+    const now = this.deps.clock.now()
+    const paused = guestPausedUntil(sum.guestMods, g, now)
+    if (paused) return { refused: 'paused', until: Math.ceil(paused / 1000) }
+    const slow = sum.channels[ch]?.slow
+    const key = `${room}\u0001${ch}\u0001${g}`
+    const last = this.lastPost.get(key)
+    if (Number.isSafeInteger(slow) && (slow as number) > 0 && last !== undefined) {
+      const until = last + (slow as number) * 1000
+      if (until > now) return { refused: 'slow', until: Math.ceil(until / 1000) }
+    }
+    if (this.lastPost.size >= POSTS_KEPT)
+      for (const [k, at] of this.lastPost) if (now - at > HOUR) this.lastPost.delete(k)
+    this.lastPost.set(key, now)
+    let id: string
+    try {
+      id = await sender.send(room, { ch, body, ...(reply ? { reply } : {}), guest: g })
+    } catch (e) {
+      if (e instanceof SlowModeError)
+        return { refused: 'slow', until: Math.ceil((now + e.waitMs) / 1000) }
+      this.lastPost.delete(key)
+      return null
+    }
+    const got = await this.deps.servers.loadChannel(room, ch, { limit: 5 })
+    const m = got.messages.find(x => x.id === id)
+    // Members' devices show it as the guest's, or not at all.
+    const shown = m?.guest === g ? this.message(room, m) : null
+    return shown ? { message: shown } : null
   }
 
   // Whether a frame that is on shows `ch` now.

@@ -57,6 +57,8 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
       if (ask.what === 'page' && ask.ch) return visits.page(ask.room, ask.ch, ask.before)
       if (ask.what === 'frame' && ask.frame) return visits.frame(ask.room, ask.frame)
       if (ask.what === 'frame_page' && ask.frame) return visits.framePage(ask.room, ask.frame)
+      if (ask.what === 'post' && ask.ch && ask.body !== undefined && ask.g)
+        return visits.post(ask.room, ask.ch, ask.body, ask.reply, ask.g)
       return null
     },
     onFramed: (room, frames) => void links.set(room, frames),
@@ -87,6 +89,7 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
         room,
         frames.map(f => ({ ...f }))
       ),
+    reportPaused: (room, guests) => link.paused(room, guests),
     joinMs: deps.joinMs,
     graceMs: deps.graceMs,
     tickMs: deps.tickMs,
@@ -96,6 +99,7 @@ export const startBridge = async (deps: BridgeDeps): Promise<Bridge> => {
     published: room => rooms.has(room),
     clock,
     push: ev => link.pushed({ ...ev }),
+    sender: { send: (room, msg) => parts.servers.send(room, msg) },
   })
   made.parts = parts
   made.rooms = rooms

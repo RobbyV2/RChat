@@ -115,7 +115,13 @@ pub(crate) async fn sweep_stale_at(db: &Db, limits: &Limits, t: i64) -> sqlx::Re
     delete_batched(
         db,
         "DELETE FROM guest_chat_sessions WHERE secret IN (SELECT secret FROM guest_chat_sessions WHERE last_used < $1 LIMIT $2)",
-        t - crate::api::guest_chat::SESSION_TTL,
+        t - crate::api::visitors::SESSION_TTL,
+    )
+    .await?;
+    delete_batched(
+        db,
+        "DELETE FROM room_guest_sessions WHERE secret IN (SELECT secret FROM room_guest_sessions WHERE last_used < $1 LIMIT $2)",
+        t - crate::api::visitors::SESSION_TTL,
     )
     .await?;
     let stale_grants = delete_batched(

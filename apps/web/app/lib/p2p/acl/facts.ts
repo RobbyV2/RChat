@@ -3,6 +3,7 @@ import { keptFollows, validFollow, validFollower } from '../follow_records'
 import { keptHooks, validHook } from '../hooks'
 import { keptOutHooks, validOutHook } from '../out_hooks'
 import { keptFrames, validFrame } from '../room_frames'
+import { keptGuestMods, validGuestMod } from '../guest_mod'
 import { validVoiceLimit } from '../../voice_capacity'
 import { readSwitches, switchMap } from '../../features/register'
 import { addS, EMPTY, firstTrue, Ix, type BitW } from './reach'
@@ -52,6 +53,10 @@ import {
   filesOk,
   visitorsOk,
   frameOk,
+  guestModBits,
+  guestModOk,
+  KICK,
+  TIMEOUT,
   rulesOf,
   SERVER,
   storeOk,
@@ -167,6 +172,8 @@ export interface Facts extends FactsQ {
   hooksOut: RMap<string, AclContent>
   // The room's frames by id (`frame`, a display register).
   frames: RMap<string, AclContent>
+  // The moderation of the room's guests by guest id (`guest_mod`, a display register).
+  guestMods: RMap<string, AclContent>
   channelFeatures: RMap<string, AclContent>
   // How people join (`join_mode`, a display register).
   joinMode: AclContent | undefined
@@ -1230,6 +1237,37 @@ export abstract class View {
     }
     return keptFrames(writes)
   }
+  // Guest moderation: one register per guest id over the live `guest_mod` writes that are well
+  // formed and whose Authority (an owner, Timeout members or Kick) holds in their own admission
+  // state and after the denies concurrent with them. A pause or mute counts only from a write
+  // whose author held Timeout members, a voice ban only from one whose author held Kick.
+  guestModsOf(): ReadonlyMap<string, AclContent> {
+    const ix = this.ix
+    const writes = []
+    for (const xs of ix.guestModEv.values()) {
+      const ws = xs.filter(
+        x =>
+          validGuestMod(ix.ev[x].c) &&
+          guestModOk(ix.ev[x], ix.rec[x].local.facts) &&
+          !this.metaDenied(x, TIMEOUT | KICK)
+      )
+      const r = this.register(ws)
+      if (!r) continue
+      const write = ix.ev[r.win]
+      const held = guestModBits(write, ix.rec[r.win].local.facts)
+      const { chat_until, muted_until, voice_until, ...rest } = write.c
+      writes.push({
+        id: write.id,
+        ts: write.ts,
+        c: {
+          ...rest,
+          ...(held & TIMEOUT ? { chat_until, muted_until } : {}),
+          ...(held & KICK ? { voice_until } : {}),
+        } as AclContent,
+      })
+    }
+    return keptGuestMods(writes)
+  }
   // The source proof and the subscription's starting point have to name the very write
   // that the evaluator selected. Raw event fields never supply these stamps.
   followStamps(): ReadonlyMap<string, FollowStamp> {
@@ -1570,6 +1608,7 @@ export function fullFacts(V: View): Facts {
     hooks: V.hooksOf(),
     hooksOut: V.outHooksOf(),
     frames: V.framesOf(),
+    guestMods: V.guestModsOf(),
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     files: V.filesOf(),
@@ -1663,6 +1702,7 @@ const EMPTY_FACTS: Facts = {
   hooks: new Map(),
   hooksOut: new Map(),
   frames: new Map(),
+  guestMods: new Map(),
   joinMode: undefined,
   joins: undefined,
   files: undefined,

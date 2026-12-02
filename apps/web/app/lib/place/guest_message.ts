@@ -17,6 +17,7 @@ export async function postGuestMessage(
       postGuest(account, server, { channel }, { content, reply_to: reply, thread_root_id: thread })
     )
   )
+  if (!message) throw new Error('Message not sent')
   account.store.getState().applyWsEvent({
     type: 'message',
     server,

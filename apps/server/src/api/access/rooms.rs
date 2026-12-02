@@ -1,12 +1,12 @@
 //! P2P rooms published through the instance's bridge, as people outside them read them.
 
-use rchat_perms::masks::{HISTORY, VIEW};
+use rchat_perms::masks::{GUEST_CHAT, HISTORY, VIEW};
 use rchat_perms::{Mask, visitor};
-use rchat_settings::features::{P2pFeature, PublicReading, WidgetBridge};
+use rchat_settings::features::{GuestChat, P2pFeature, PublicReading, WidgetBridge};
 use sqlx::Row;
 
 use super::not_found;
-use super::switches::Switches;
+use super::switches::{On, Switches};
 use crate::api::{ApiError, Settings, User};
 use crate::db::Db;
 
@@ -35,14 +35,38 @@ impl ResolvedRoom {
         self.caps
     }
 
+    /// A guest's text in this room, while the site's guest chat switch is on and the room lets
+    /// guests send. Which channels take it is the bridge's decision.
+    pub fn guest_send(&self, _: &On<'_, GuestChat>) -> Result<RoomSend<'_>, ApiError> {
+        match self.caps & GUEST_CHAT == GUEST_CHAT {
+            true => Ok(RoomSend { room: self }),
+            false => Err(not_found()),
+        }
+    }
+
     /// What the visitor holds in a channel the bridge shows them, with or without what was
-    /// said before they came.
-    pub fn channel_perms(&self, history: bool) -> Mask {
+    /// said before they came, and with or without guest text there.
+    pub fn channel_perms(&self, history: bool, send: bool) -> Mask {
         let shown = match history {
             true => VIEW | HISTORY,
             false => VIEW,
         };
-        self.caps & (shown | !(VIEW | HISTORY))
+        let sent = match send {
+            true => GUEST_CHAT,
+            false => 0,
+        };
+        self.caps & (shown | sent | !(VIEW | HISTORY | GUEST_CHAT))
+    }
+}
+
+/// A guest may send text in this published room. Only `ResolvedRoom::guest_send` makes one.
+pub struct RoomSend<'a> {
+    room: &'a ResolvedRoom,
+}
+
+impl RoomSend<'_> {
+    pub fn room(&self) -> &ResolvedRoom {
+        self.room
     }
 }
 

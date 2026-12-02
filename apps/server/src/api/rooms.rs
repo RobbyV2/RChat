@@ -40,8 +40,9 @@ pub struct RoomChannel {
     pub topic: String,
     /// Whether it is marked sensitive: the viewer is asked before it opens.
     pub sensitive: bool,
-    /// What the viewer holds in it, as a permission mask: View channels, and Read history when
-    /// the P2P server shows visitors what was said before they came.
+    /// What the viewer holds in it, as a permission mask: View channels, Read history when the
+    /// P2P server shows visitors what was said before they came, and Send messages when a guest
+    /// may write there.
     pub my_perms: i64,
 }
 
@@ -70,6 +71,9 @@ pub struct RoomAuthor {
     /// Whether a webhook of the P2P server posted it.
     #[serde(default)]
     pub hook: bool,
+    /// Whether a guest posted it through the bridge. `id` is then `guest:` and the guest's id.
+    #[serde(default)]
+    pub guest: bool,
 }
 
 /// The message a message of a published P2P server answers.
@@ -124,6 +128,8 @@ struct ShownChannel {
     sensitive: bool,
     #[serde(default)]
     history: bool,
+    #[serde(default)]
+    send: bool,
 }
 
 #[derive(Deserialize)]
@@ -148,11 +154,13 @@ pub(crate) struct ShownPage {
 pub(crate) fn message(shown: Value) -> Option<RoomMessage> {
     let RoomMessage {
         id,
-        author: RoomAuthor {
-            id: author,
-            name,
-            hook,
-        },
+        author:
+            RoomAuthor {
+                id: author,
+                name,
+                hook,
+                guest,
+            },
         content,
         created_at,
         edited_at,
@@ -167,6 +175,7 @@ pub(crate) fn message(shown: Value) -> Option<RoomMessage> {
             id: author,
             name: clip(name, NAME_MAX),
             hook,
+            guest,
         },
         content: clip(content, TEXT_MAX),
         created_at,
@@ -246,12 +255,13 @@ pub(crate) async fn room_view(
                      topic,
                      sensitive,
                      history,
+                     send,
                  }| RoomChannel {
                     id,
                     name: clip(name, NAME_MAX),
                     topic: clip(topic, TOPIC_MAX),
                     sensitive,
-                    my_perms: room.channel_perms(history) as i64,
+                    my_perms: room.channel_perms(history, send) as i64,
                 },
             )
             .collect(),

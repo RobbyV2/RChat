@@ -110,6 +110,13 @@ pub(crate) enum Question<'a> {
     Frame { frame: &'a str },
     /// The newest messages of the channel a frame shows.
     FramePage { frame: &'a str },
+    /// Guest `g`'s text for a channel, to post in the room.
+    Post {
+        ch: &'a str,
+        body: &'a str,
+        reply: Option<&'a str>,
+        g: &'a str,
+    },
 }
 
 /// What the bridge sends as text over its link. Unknown ops and fields are ignored.
@@ -155,6 +162,11 @@ enum FromBridge {
         #[serde(default)]
         frames: Vec<crate::api::widgets::frames::FrameFact>,
     },
+    Paused {
+        room: String,
+        #[serde(default)]
+        guests: Vec<PausedGuest>,
+    },
     Content {
         room: String,
         #[serde(default)]
@@ -182,6 +194,32 @@ impl Link {
     fn say(&self, value: Value) -> bool {
         self.out.try_send(Out::Text(value.to_string())).is_ok()
     }
+}
+
+/// A guest whose text the room's moderators paused, until a Unix time.
+#[derive(Deserialize)]
+struct PausedGuest {
+    g: String,
+    until: i64,
+}
+
+/// The most paused guests of one room the instance records at a time.
+const PAUSED_MAX: usize = 100;
+
+/// Records the pauses the room's moderators gave its guests on their sessions here, and through
+/// them on their addresses.
+async fn paused(db: &crate::db::Db, room: &str, guests: Vec<PausedGuest>) -> sqlx::Result<()> {
+    let Some(publication) = super::publication_of(db, room).await else {
+        return Ok(());
+    };
+    let place = crate::api::visitors::GuestPlace::Room(&publication);
+    let mut tx = db.begin().await?;
+    for PausedGuest { g, until } in guests.into_iter().take(PAUSED_MAX) {
+        if g.len() == 16 && g.bytes().all(|b| b.is_ascii_hexdigit()) {
+            crate::api::visitors::pause(&mut tx, &place, &g, until).await?;
+        }
+    }
+    tx.commit().await
 }
 
 #[derive(Default)]
@@ -423,6 +461,15 @@ impl Runtime {
                     ask["what"] = json!("frame_page");
                     ask["frame"] = json!(frame);
                 }
+                Question::Post { ch, body, reply, g } => {
+                    ask["what"] = json!("post");
+                    ask["ch"] = json!(ch);
+                    ask["body"] = json!(body);
+                    ask["g"] = json!(g);
+                    if let Some(reply) = reply {
+                        ask["reply"] = json!(reply);
+                    }
+                }
             }
             if !link.say(ask) {
                 return Err(Unanswered::Down);
@@ -626,6 +673,11 @@ impl Runtime {
                     }
                     Ok(None) => {}
                     Err(e) => tracing::warn!("frames of a published room not recorded: {e}"),
+                }
+            }
+            FromBridge::Paused { room, guests } => {
+                if let Err(e) = paused(&state.db, &room, guests).await {
+                    tracing::warn!("guest pauses of a published room not recorded: {e}");
                 }
             }
             FromBridge::Content {

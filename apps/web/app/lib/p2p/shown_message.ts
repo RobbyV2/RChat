@@ -3,6 +3,7 @@ import { readFwdSrc } from './content'
 import { shownBody } from '../rich_embeds'
 import type { P2pMessage } from './dm'
 import type { RoomHook } from './hooks'
+import { guestRef } from '../guest_voice'
 import { plainLine } from '../replies'
 import { UNREADABLE_TEXT } from '../sealing'
 import type { CallLog, Message, UserRef } from '../types'
@@ -79,7 +80,9 @@ export const asMessage = (
       }
     : m.hook
       ? hookAuthor(m.hook)
-      : user(m.sender),
+      : m.guest
+        ? guestRef(`@guest:${m.guest}`)
+        : user(m.sender),
   content: shownContent(m),
   ...(m.unreadable ? { unreadable: true } : {}),
   created_at: seconds(m.ts),

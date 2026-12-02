@@ -147,6 +147,8 @@ export interface P2pMessage extends PeerEmbeds {
   follow?: import('./follow_projection').FollowLabel
   // P2P servers: the webhook the message posts as.
   hook?: import('./hooks').RoomHook
+  // P2P servers: the guest the message posts for, through a bridge the room is published on.
+  guest?: string
   // P2P servers: its files are past the time the room keeps files.
   filesExpired?: boolean
   // Shown more than a minute before it arrived.

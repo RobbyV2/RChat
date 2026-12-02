@@ -9,6 +9,7 @@ import {
   parseFollows,
   parseRoomPath,
   readsHistory,
+  sendsHere,
   roomPath,
   ROOM_FOLLOWS_MAX,
   withArrival,
@@ -80,6 +81,10 @@ describe('published rooms a profile follows', () => {
     expect(shown.author).toMatchObject({ username: 'ik-ann', display_name: 'Ann' })
     expect(readsHistory(channel('c1'))).toBe(true)
     expect(readsHistory({ my_perms: ChannelPermBit.ViewChannels })).toBe(false)
+    expect(sendsHere({ my_perms: ChannelPermBit.ViewChannels | ChannelPermBit.SendMessages })).toBe(
+      true
+    )
+    expect(sendsHere(channel('c1'))).toBe(false)
   })
 })
 
@@ -107,6 +112,14 @@ describe('the room visits of a profile', () => {
         key: `${id}/${c.id}`,
         name: c.name,
         sensitive: c.sensitive,
+      }),
+      post: async (_id, _ch, content) => ({
+        id: `m-${content}`,
+        author: { id: 'guest:0123456789abcdef', name: 'Guest 0123', hook: false, guest: true },
+        content,
+        created_at: 5,
+        edited_at: null,
+        reply_to: null,
       }),
     })
   // A pass as the viewing consent gives one.
@@ -173,5 +186,10 @@ describe('the room visits of a profile', () => {
     expect(v.useRooms.getState().open).toEqual({ id: 'p1', ch: null, want: null })
     v.leave()
     expect(v.useRooms.getState().open).toBeNull()
+  })
+  test("a guest's text is posted through the instance and comes back as the bridge posted it", async () => {
+    const v = visits()
+    const m = await v.post('p1', 'c1', 'hello')
+    expect([m.content, m.author.guest, m.author.name]).toEqual(['hello', true, 'Guest 0123'])
   })
 })

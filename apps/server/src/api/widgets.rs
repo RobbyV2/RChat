@@ -842,10 +842,15 @@ pub(crate) async fn view(
                 ChannelKind::Text => frames::frame_messages(&state, &shown).await?,
                 ChannelKind::Voice => vec![],
             };
+            let place = super::visitors::GuestPlace::Room(&shown.frame.publication);
+            let participate = shown.participate
+                && super::visitors::paused_until(&state.db, &place, &headers)
+                    .await?
+                    .is_none();
             return Ok(Json(View {
                 room: RoomMetadata::from_frame(&shown),
                 name: shown.name,
-                participate: shown.participate,
+                participate,
                 video_off: false,
                 screen_share_off: false,
                 messages: vec![],
@@ -962,8 +967,9 @@ pub(crate) async fn post(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
-    let Opened::Server(r) = opened else {
-        return Err(not_found());
+    let r = match opened {
+        Opened::Server(r) => r,
+        Opened::Room(shown) => return frame_post(&state, *shown, text, &headers).await,
     };
     if !r.participate || r.channel.kind() != ChannelKind::Text || text.thread_root_id.is_some() {
         return Err(not_found());
@@ -980,14 +986,45 @@ pub(crate) async fn post(
             (message, None)
         }
     };
-    Ok(Json(WidgetPost { message, session }))
+    Ok(Json(WidgetPost {
+        message: Some(message),
+        session,
+    }))
+}
+
+/// A guest's text through a frame of a published P2P server, in the frame's channel, as the
+/// P2P server's guest text.
+async fn frame_post(
+    state: &AppState,
+    shown: FrameRoom,
+    text: guest_chat::GuestText,
+    headers: &HeaderMap,
+) -> Result<Json<WidgetPost>, ApiError> {
+    let guest_chat::GuestText {
+        content,
+        reply_to,
+        thread_root_id,
+    } = text;
+    if !shown.participate || reply_to.is_some() || thread_root_id.is_some() {
+        return Err(not_found());
+    }
+    let settings = Settings::cached(&state.db).await;
+    let on = settings.guest_chat().ok_or_else(not_found)?;
+    let right = shown.room.guest_send(&on)?;
+    let posted =
+        super::room_guests::send(state, right, &shown.frame.ch, &content, None, headers).await?;
+    Ok(Json(WidgetPost {
+        message: None,
+        session: Some(posted.session),
+    }))
 }
 
 /// Result of sending text from the widget.
 #[derive(Serialize, ToSchema)]
 pub struct WidgetPost {
-    /// Posted channel message.
-    message: Message,
+    /// Posted channel message; null for a frame of a published P2P server, whose frame reads its
+    /// channel again.
+    message: Option<Message>,
     /// Server-scoped guest credential for later sends, absent for accounts.
     session: Option<String>,
 }
@@ -1872,9 +1909,14 @@ mod tests {
         )
         .await
         .expect("again");
-        assert_eq!(again.message.author.username, first.message.author.username);
-        assert!(crate::ws::is_guest(&first.message.author.username));
-        let root = first.message.id;
+        assert_eq!(
+            again.message.as_ref().expect("message").author.username,
+            first.message.as_ref().expect("message").author.username
+        );
+        assert!(crate::ws::is_guest(
+            &first.message.as_ref().expect("message").author.username
+        ));
+        let root = first.message.as_ref().expect("message").id;
         assert_eq!(
             code(
                 &post_as(
@@ -1898,7 +1940,10 @@ mod tests {
         )
         .await
         .expect("member");
-        assert_eq!(account.message.author.username, "member");
+        assert_eq!(
+            account.message.as_ref().expect("message").author.username,
+            "member"
+        );
         assert!(account.session.is_none());
         exec(
             db,
@@ -1928,7 +1973,7 @@ mod tests {
         let Json(_) = guest_chat::pause(
             State(state.clone()),
             Authed(mem_user("manager", false)),
-            Path(first.message.id),
+            Path(first.message.as_ref().expect("message").id),
         )
         .await
         .expect("pause");
@@ -1974,7 +2019,10 @@ mod tests {
         )
         .await
         .expect("member");
-        assert_eq!(sent.message.author.username, "member");
+        assert_eq!(
+            sent.message.as_ref().expect("message").author.username,
+            "member"
+        );
         assert_eq!(
             code(&post_as(&state, &members, scope(&mt, HOST, &[]), None, say("x")).await),
             404,

@@ -94,6 +94,7 @@ import * as hooks from './hooks'
 import type { VisitorsChange } from '../visitors'
 import * as outHooks from './out_hooks'
 import * as frames from './room_frames'
+import * as guestMods from './guest_mods'
 import type { FrameChange } from '../room_frames'
 import * as emitter from './emit'
 import * as roles from './roles'
@@ -1527,6 +1528,11 @@ export class Servers {
     return frames.frameLinks(ctx(this), room)
   }
 
+  // Pauses the text of guest `g` in the room for ten minutes.
+  pauseGuest(room: string, g: string) {
+    return guestMods.pauseGuest(ctx(this), room, g)
+  }
+
   // Removes the files the rooms no longer keep, here and now.
   sweepFiles() {
     return serve.sweepFiles(ctx(this))
@@ -2151,6 +2157,7 @@ export class Servers {
       poll?: PollReq
       thread?: string
       post?: { hook: string; hp: string }
+      guest?: string
     }
   ) {
     return messages.send(ctx(this), room, msg)

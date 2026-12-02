@@ -67,6 +67,7 @@ pub mod reauth;
 pub mod recovery;
 pub mod reports;
 pub mod rich_embeds;
+pub mod room_guests;
 pub mod rooms;
 pub mod scheduled;
 pub mod scim;
@@ -85,6 +86,7 @@ pub mod threads;
 pub mod timeouts;
 pub mod upload_expiry;
 pub mod users;
+pub(crate) mod visitors;
 pub mod webhooks;
 pub mod widgets;
 
@@ -3453,6 +3455,10 @@ fn api_routes(
             get(guest_chat::status).post(guest_chat::post),
         )
         .route("/messages/{id}/pause-guest", post(guest_chat::pause))
+        .route(
+            "/rooms/{publication}/channels/{channel}/guest-messages",
+            get(room_guests::status).post(room_guests::post),
+        )
         .route("/channels/{id}/follow", post(follows::create_follow))
         .route("/channels/{id}/follows", get(follows::list_follows))
         .route("/channels/{id}/followers", get(follows::list_followers))

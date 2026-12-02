@@ -927,6 +927,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       id: r.id,
       ...(poll ? { poll } : {}),
       ...(sh.hook && !c.fwd ? { hook: sh.hook } : {}),
+      ...(sh.guest && !c.fwd ? { guest: sh.guest } : {}),
       sender: r.sender,
       ts: r.effTs,
       sentTs: serverWire(r).ev.ts,

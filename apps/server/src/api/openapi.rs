@@ -412,6 +412,8 @@ impl Modify for Bearer {
         super::guest_chat::status,
         super::guest_chat::post,
         super::guest_chat::pause,
+        super::room_guests::status,
+        super::room_guests::post,
         super::widgets::list,
         super::widgets::create,
         super::widgets::update,

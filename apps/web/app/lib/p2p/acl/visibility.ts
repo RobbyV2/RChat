@@ -8,6 +8,8 @@ import { latestPreview, previewChoice, type PreviewChoice } from '../preview_vis
 import { previewHidden, removedCardKey } from '../content'
 import { purgeNames, readPurge, type Purge } from '../purge'
 import { hookOf, postMark, type RoomHook } from '../hooks'
+import { isGuestId } from '../guest_mod'
+import { parseVisitors } from '../visitors'
 import type { ProofHeader } from './admit'
 import { offParts, partsOf, roomSwitches } from '../../features/parts'
 import { resolvedChoices } from '../../features/register'
@@ -35,6 +37,7 @@ import {
   rank,
   skipsSlowMode,
   textOnlyChannel,
+  visitorSends,
   type AclContent,
   type AclEv,
   type Rank,
@@ -73,6 +76,8 @@ export type Hidden =
   | { why: 'follow' }
   | { why: 'intake' }
   | { why: 'off'; key: string }
+  // A bridge's post for a guest where guests may not send.
+  | { why: 'guest' }
 
 // An evidence pair against one device, across both layers (E1, E2, E3), with the fork point
 // it gives (`f`), as a proof carries it.
@@ -427,6 +432,7 @@ export class ContentView {
     if (b) return b
     const r = this.redactedBy(m)
     if (r) return { why: 'redacted', by: r.id }
+    if (this.guestRefused(m)) return { why: 'guest' }
     if (this.slowed(m)) return { why: 'slow' }
     if (this.repeatedPost(m)) return { why: 'dup' }
     const off = this.offPart(m)
@@ -445,6 +451,24 @@ export class ContentView {
     return hook && hook.keeper === m.a && hook.ch === chOf(m) && managesHooks(F, m.a, F.rules)
       ? hook
       : null
+  }
+
+  // The guest a message posts for: its `g`, when its author is a bridge the room lists in St(m),
+  // the room lets guests send there, and a member without roles may send in its channel. Any
+  // other message that names a guest shows as its author's own.
+  guestOf(m: ContentEv): string | null {
+    const g = m.t === 'msg' ? m.c?.g : undefined
+    if (!isGuestId(g)) return null
+    const F = this.stateOf(m).facts
+    const v = parseVisitors(F.visitors ?? null)
+    return v.bridges.includes(m.a) && v.chat && visitorSends(F, chOf(m)) ? g : null
+  }
+
+  // A post of a listed bridge that names a guest the room does not take text from shows nowhere.
+  private guestRefused(m: ContentEv): boolean {
+    if (m.t !== 'msg' || m.c?.g === undefined) return false
+    const v = parseVisitors(this.stateOf(m).facts.visitors ?? null)
+    return v.bridges.includes(m.a) && this.guestOf(m) === null
   }
 
   // A webhook post two devices of its keeper both signed shows once: the first by (ts, id) of
@@ -614,10 +638,13 @@ export class ContentView {
     const F = this.stateOf(m).facts
     const slow = F.channels.get(ch)?.slow
     if (!Number.isSafeInteger(slow) || (slow as number) <= 0) return false
-    if (skipsSlowMode(F, m.a, ch)) return false
+    // A bridge's guests each keep the channel's pace on their own.
+    const g = this.guestOf(m)
+    if (g === null && skipsSlowMode(F, m.a, ch)) return false
     const l = this.msgs.get(msgKey(m)!) ?? []
     let prev: ContentEv | undefined
-    for (let i = slot(l, m) - 1; i >= 0 && !prev; i--) if (!this.base(l[i])) prev = l[i]
+    for (let i = slot(l, m) - 1; i >= 0 && !prev; i--)
+      if (!this.base(l[i]) && (g === null || l[i].c?.g === g)) prev = l[i]
     return prev !== undefined && m.ts - prev.ts < (slow as number) * 1000
   }
 

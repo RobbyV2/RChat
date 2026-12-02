@@ -982,6 +982,8 @@ export function createServersPart(
     // when the rooms run in another tab. A refusal of the room is thrown.
     saveFrame: (room: string, id: string | null, change: FrameChange) =>
       state.servers ? state.servers.saveFrame(room, id, change) : Promise.resolve(null),
+    // Pauses the text of guest `g` in the room for ten minutes.
+    pauseGuest: (room: string, g: string) => tryServers(s => s.pauseGuest(room, g)),
     // The public ids and read keys the bridge's instance keeps for the room's frames; null when
     // no bridge answers.
     frameLinks: (room: string) =>

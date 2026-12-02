@@ -72,7 +72,14 @@ describe('what the bridge shows visitors', () => {
     expect(shown.name).toBe('Book club')
     expect(shown.members).toBe(1)
     expect(shown.channels).toEqual([
-      { id: ch, name: 'general', topic: 'Chapter talk', sensitive: true, history: true },
+      {
+        id: ch,
+        name: 'general',
+        topic: 'Chapter talk',
+        sensitive: true,
+        history: true,
+        send: false,
+      },
     ])
     for (const id of [staff, voice, hidden]) expect(await page(id as string)).toBeNull()
 

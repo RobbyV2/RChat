@@ -22,6 +22,7 @@ import { ServerVisibilityField } from '../server_visibility_field'
 import { P2pRoom } from '../../lib/place/place'
 import { WidgetSettings } from '../widget_settings'
 import { SettingSwitch } from '../settings_fields'
+import { GuestChatSwitch } from '../guest_switches'
 import { FieldError } from '../ui'
 
 const manages = (v: ServerView) => v.me === 'join' && (v.perms & P.ManageServer) !== 0
@@ -39,6 +40,7 @@ function VisitorsBody({ v }: { v: ServerView }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const siteReads = useStore(s => s.settings.public_reading !== false)
+  const siteChat = useStore(s => s.settings.guests_enabled && s.settings.guest_chat_enabled)
   const edit = manages(v)
   const published = bridge !== null && v.bridgesIn.includes(bridge.ik)
   const act = (run: () => Promise<string | null>) => {
@@ -108,6 +110,16 @@ function VisitorsBody({ v }: { v: ServerView }) {
             value={v.visitors.read}
             disabled={busy || !edit || (!v.visitors.read && !siteReads)}
             onChange={read => act(() => app.p2pServer.setVisitors(v.id, { read }))}
+          />
+        </div>
+      )}
+      {published && (
+        <div data-visitors-chat>
+          <GuestChatSwitch
+            on={v.visitors.chat}
+            site={siteChat}
+            disabled={busy || !edit || !v.visitors.read}
+            onChange={chat => act(() => app.p2pServer.setVisitors(v.id, { chat }))}
           />
         </div>
       )}

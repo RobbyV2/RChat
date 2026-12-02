@@ -17,7 +17,7 @@ use crate::api::bridge::Question;
 use crate::api::rooms::{
     DOWN, ID_MAX, NAME_MAX, PAGE_MAX, RoomMessage, ShownPage, asked, clip, message,
 };
-use crate::api::{ApiError, User, require_guest_ok};
+use crate::api::{ApiError, Settings, User, require_guest_ok};
 use crate::db::{ChannelKind, Db};
 use crate::identity::random_id;
 use crate::state::AppState;
@@ -305,6 +305,10 @@ struct ShownFrame {
     sensitive: bool,
     #[serde(default)]
     mode: String,
+    #[serde(default)]
+    composer: bool,
+    #[serde(default)]
+    send: bool,
 }
 
 /// The channel a room's frame shows to one viewer right now.
@@ -314,6 +318,7 @@ pub(crate) struct FrameRoom {
     pub name: String,
     pub kind: ChannelKind,
     pub sensitive: bool,
+    /// Whether the viewer, a guest, may send text through the frame.
     pub participate: bool,
 }
 
@@ -349,6 +354,8 @@ pub(super) async fn frame_room(
         kind,
         sensitive,
         mode,
+        composer,
+        send,
     } = serde_json::from_value(asked(state, &room, question).await?)
         .map_err(|_| ApiError::unavailable(DOWN, Some(30)))?;
     let kind = match kind.as_str() {
@@ -359,13 +366,23 @@ pub(super) async fn frame_room(
     if ch != frame.ch || room_mode(&mode) != Some(frame.mode) {
         return Err(not_found());
     }
+    let settings = Settings::cached(db).await;
+    let guest_text = settings
+        .guest_chat()
+        .is_some_and(|on| room.guest_send(&on).is_ok());
+    let participate = frame.mode == Mode::PublicChat
+        && composer
+        && send
+        && kind == ChannelKind::Text
+        && user.is_none()
+        && guest_text;
     Ok(FrameRoom {
         frame,
         room,
         name: clip(name, NAME_MAX),
         kind,
         sensitive,
-        participate: false,
+        participate,
     })
 }
 

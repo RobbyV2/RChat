@@ -38,6 +38,9 @@ const FROM_SERVER = tagged('op', {
     ch: opt(str({ max: 128 })),
     before: opt(str({ max: 256 })),
     frame: opt(str({ max: 64 })),
+    body: opt(str({ max: 16_384 })),
+    reply: opt(str({ max: 128 })),
+    g: opt(str({ max: 16 })),
   }),
   framed: obj({
     room: str({ max: 128 }),
@@ -99,6 +102,10 @@ export interface LinkAsk {
   ch?: string
   before?: string
   frame?: string
+  // A guest's text (`post`): the text, the message it answers and the guest's id.
+  body?: string
+  reply?: string
+  g?: string
 }
 
 interface Open {
@@ -227,6 +234,11 @@ export class BridgeLink {
     this.say({ op: 'frames', room, frames })
   }
 
+  // The guests of a room whose text its moderators paused, until when (Unix seconds).
+  paused(room: string, guests: readonly { g: string; until: number }[]) {
+    this.say({ op: 'paused', room, guests })
+  }
+
   // Something visitors of a room are told: a message that arrived, or that a channel changed.
   // Nothing while the instance does not serve.
   pushed(ev: Record<string, unknown>) {
@@ -253,9 +265,11 @@ export class BridgeLink {
       case 'leave':
         return this.deps.onLeave(msg.room)
       case 'ask': {
-        const { n, what, room, ch, before, frame } = msg
+        const { n, what, room, ch, before, frame, body, reply, g } = msg
         const asked = this.serving && this.deps.onAsk ? this.deps.onAsk : null
-        return void (asked ? asked({ what, room, ch, before, frame }) : Promise.resolve(null))
+        return void (
+          asked ? asked({ what, room, ch, before, frame, body, reply, g }) : Promise.resolve(null)
+        )
           .catch(() => null)
           .then(data => {
             this.say(

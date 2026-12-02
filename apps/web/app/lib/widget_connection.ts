@@ -141,7 +141,7 @@ export class WidgetConnection {
   private get headers() {
     return {
       ...this.scope,
-      ...(!this.token && this.metadata && this.metadata.room_channel == null
+      ...(!this.token && this.metadata
         ? guestSessionHeaders({ api: this.api }, this.metadata.server, this.storageKey)
         : {}),
     }

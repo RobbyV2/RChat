@@ -17,6 +17,7 @@ import { sessionStore, type StorageLike } from '../instances'
 import { createInviteCache } from '../remote_invite'
 import { createRtc } from '../rtc'
 import { sendTo } from '../asks'
+import { postRoomGuest } from '../guest_chat'
 import { createViewing } from '../viewing'
 import { createRoomVisits, roomTarget, type RoomVisits } from '../visit/room_visits'
 import { createChatStore } from '../store'
@@ -115,6 +116,7 @@ export class AccountSession {
       storageKey: () => conn.scoped(`rchat_room_follows:${this.username ?? '~guest'}`),
       viewing: this.viewing,
       target: (id, c) => roomTarget(this.username, id, c, conn),
+      post: (id, ch, content) => postRoomGuest(this, id, ch, { content }),
     })
     this.store = createChatStore(this)
     this.stopPushRules = accountPushRules(this)

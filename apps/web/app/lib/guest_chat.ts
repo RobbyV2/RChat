@@ -9,7 +9,7 @@ import { refusalOf, statusOf } from './api_errors'
 
 const sessions = new Map<string, string>()
 
-const acquiring = new Map<string, Promise<Message>>()
+const acquiring = new Map<string, Promise<unknown>>()
 
 type GuestSwitches = Pick<
   SiteSettings,
@@ -55,14 +55,21 @@ const sessionKey = (client: Posting, server: string, widget?: string) =>
     ? widget + ':guest_session:' + server
     : 'rchat_guest_session:' + apiOriginOf(client) + ':' + server
 
+// A guest's session in a P2P server published on the instance, by the publication's id.
+const roomKey = (client: Posting, publication: string) =>
+  'rchat_guest_session:' + apiOriginOf(client) + ':room:' + publication
+
+const presented = (key: string): Record<string, string> => {
+  const secret = sessions.get(key) ?? device().read(key)
+  return secret ? { 'X-Guest-Session': secret } : {}
+}
+
 export function guestSessionHeaders(
   client: Posting,
   server: string,
   widget?: string
 ): Record<string, string> {
-  const key = sessionKey(client, server, widget)
-  const secret = sessions.get(key) ?? device().read(key)
-  return secret ? { 'X-Guest-Session': secret } : {}
+  return presented(sessionKey(client, server, widget))
 }
 
 // Until when this guest may not post in `channel` (null: they may now).
@@ -75,40 +82,37 @@ export const guestPostingUntil = (session: Posting, server: string, channel: num
     })
   )
 
+// Until when this guest may not post in a channel of a published P2P server (null: they may
+// now).
+export const roomGuestUntil = (session: Posting, publication: string, channel: string) =>
+  sendTo(
+    session,
+    operation(ops.room_guest_status, {
+      path: { publication, channel },
+      headers: presented(roomKey(session, publication)),
+    })
+  )
+
 // Where a guest posts: a channel, or the channel of a widget.
 export type GuestTarget = { channel: number } | { widget: string }
 
-export async function postGuest(
-  client: Posting,
-  server: string,
-  to: GuestTarget,
-  body: { content: string; reply_to?: number; thread_root_id?: number },
-  headers: Record<string, string> = {},
-  widget?: string
-) {
-  const key = sessionKey(client, server, widget)
+// Sends under the guest session kept at `key`. Only the first send acquires an identity. Once
+// acquired, channels and threads can post concurrently. A failed acquisition leaves the next
+// caller free to make its own attempt.
+async function asGuest<T>(
+  key: string,
+  post: (secret: string | null) => Promise<{ session: string | null; out: T }>
+): Promise<T> {
   const current = () => sessions.get(key) ?? device().read(key)
   const send = async (secret?: string | null) => {
-    const sent = secret ? { ...headers, 'X-Guest-Session': secret } : headers
-    const result =
-      'channel' in to
-        ? await sendTo(
-            client,
-            operation(ops.guest_chat_post, { path: { id: to.channel }, body, headers: sent })
-          )
-        : await sendTo(
-            client,
-            operation(ops.widget_post, { path: { id: to.widget }, body, headers: sent })
-          )
+    const result = await post(secret ?? null)
     if (result.session !== null) {
       sessions.set(key, result.session)
       device().write(key, result.session)
     }
-    return result.message
+    return result.out
   }
-  // Only the first send acquires an identity. Once acquired, channels and threads can post
-  // concurrently. A failed acquisition leaves the next caller free to make its own attempt.
-  const acquire = async (expired?: string): Promise<Message> => {
+  const acquire = async (expired?: string): Promise<T> => {
     const pending = acquiring.get(key)
     if (pending) {
       await pending.catch(() => {})
@@ -147,4 +151,52 @@ export async function postGuest(
       return acquire(session)
     throw e
   }
+}
+
+const withSecret = (headers: Record<string, string>, secret: string | null) =>
+  secret ? { ...headers, 'X-Guest-Session': secret } : headers
+
+export function postGuest(
+  client: Posting,
+  server: string,
+  to: GuestTarget,
+  body: { content: string; reply_to?: number; thread_root_id?: number },
+  headers: Record<string, string> = {},
+  widget?: string
+): Promise<Message | null> {
+  return asGuest(sessionKey(client, server, widget), async secret => {
+    const sent = withSecret(headers, secret)
+    if ('channel' in to) {
+      const { message, session } = await sendTo(
+        client,
+        operation(ops.guest_chat_post, { path: { id: to.channel }, body, headers: sent })
+      )
+      return { session, out: message }
+    }
+    const { message, session } = await sendTo(
+      client,
+      operation(ops.widget_post, { path: { id: to.widget }, body, headers: sent })
+    )
+    return { session, out: message ?? null }
+  })
+}
+
+// A guest's text in a channel of a published P2P server.
+export function postRoomGuest(
+  client: Posting,
+  publication: string,
+  channel: string,
+  body: { content: string; reply_to?: string }
+) {
+  return asGuest(roomKey(client, publication), async secret => {
+    const { message, session } = await sendTo(
+      client,
+      operation(ops.room_guest_post, {
+        path: { publication, channel },
+        body,
+        headers: withSecret({}, secret),
+      })
+    )
+    return { session, out: message }
+  })
 }

@@ -145,6 +145,7 @@ export class Ix {
   hookEv = new Map<string, number[]>()
   hookOutEv = new Map<string, number[]>()
   frameEv = new Map<string, number[]>()
+  guestModEv = new Map<string, number[]>()
   channelFeaturesEv = new Map<string, number[]>()
   joinModeEv: number[] = []
   joinsEv: number[] = []
@@ -292,6 +293,9 @@ export class Ix {
         break
       case 'frame':
         if (typeof c.id === 'string') pushM(this.frameEv, c.id, i)
+        break
+      case 'guest_mod':
+        if (typeof c.g === 'string') pushM(this.guestModEv, c.g, i)
         break
       case 'annc':
         if (typeof c.ch === 'string') pushM(this.anncEv, c.ch, i)

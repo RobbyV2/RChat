@@ -146,6 +146,8 @@ export interface Shown {
   pollEffects?: string[]
   // The webhook the message posts as.
   hook?: RoomHook
+  // The guest the message posts for, through a bridge the room is published on.
+  guest?: string
   follow?: import('./follow_projection').FollowLabel
   followStatus?: { id: string; version: string; state: import('../channel_follows').DeliveryState }
   groups?: GroupRights
@@ -215,6 +217,8 @@ export const trimContent = (m: ContentEv): ContentEv => {
     if (post) Object.assign(t, post)
     if (c.poll !== undefined) t.poll = true
     if (c.here === true) t.here = true
+    // The guest a bridge posts for; a value that is no guest id is kept only as present.
+    if (c.g !== undefined) t.g = typeof c.g === 'string' && c.g.length <= 16 ? c.g : true
     const ids = signedRoles(c.roles)
     if (ids.length) t.roles = ids
   }
@@ -398,6 +402,7 @@ export interface Carried {
   hooks?: Record<string, AclContent>
   hooksOut?: Record<string, AclContent>
   frames?: Record<string, AclContent>
+  guestMods?: Record<string, AclContent>
   features?: AclContent | null
   joinMode?: AclContent | null
   joins?: AclContent | null
@@ -1072,6 +1077,8 @@ export class AclRoom {
       if (pollEffects.length) out.pollEffects = pollEffects
       const hook = v.hookOf(m)
       if (hook) out.hook = hook
+      const guest = v.guestOf(m)
+      if (guest) out.guest = guest
       if (m.t === 'fcopy') out.follow = v.followLabel(m) ?? undefined
       if (m.t === 'fstate') out.followStatus = v.followStatus(m) ?? undefined
       const publication = v.publication(m)

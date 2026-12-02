@@ -5,7 +5,7 @@ import { useAccount } from '../../lib/client/react'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { useStore } from '../../lib/store'
-import { asVisitMessage, readsHistory } from '../../lib/visit/room_visits'
+import { asVisitMessage, readsHistory, sendsHere } from '../../lib/visit/room_visits'
 import type { ViewPass } from '../../lib/viewing'
 import { Button } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
@@ -14,7 +14,8 @@ import { MarkdownMessage } from '../markdown_message'
 import { Name } from '../name'
 import { KeyAvatar } from '../p2p/key_avatar'
 import { ShortTime } from '../timestamp'
-import { Chips, Dialog } from '../ui'
+import { errorText } from '../../lib/store'
+import { Chips, Dialog, FieldError, fieldCls } from '../ui'
 
 export const VISIT_NOTE =
   'You are reading this P2P server from outside, through a device this site runs. Its members may see more.'
@@ -97,6 +98,53 @@ function VisitMessages({
   )
 }
 
+// A guest's text box in a channel where guests may send. The P2P server's members see the text
+// under the guest's id, posted by the device this site runs.
+function GuestComposer({ id, channel }: { id: string; channel: RoomChannel }) {
+  const acct = useAccount()
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const send = () => {
+    const content = text.trim()
+    if (!content || busy) return
+    setBusy(true)
+    setError(null)
+    void acct.rooms
+      .post(id, channel.id, content)
+      .then(
+        () => setText(''),
+        (e: unknown) => setError(errorText(e))
+      )
+      .finally(() => setBusy(false))
+  }
+  return (
+    <Stack gap="xs" data-visit-composer>
+      <Row gap="sm" align="end">
+        <textarea
+          aria-label={`Message #${channel.name} as a guest`}
+          placeholder={`Message #${channel.name} as a guest`}
+          className={fieldCls + ' min-w-0 flex-1'}
+          rows={2}
+          value={text}
+          disabled={busy}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              send()
+            }
+          }}
+        />
+        <Button variant="filled" disabled={busy || !text.trim()} busy={busy} onClick={send}>
+          Send
+        </Button>
+      </Row>
+      <FieldError message={error} />
+    </Stack>
+  )
+}
+
 function VisitChannel({ id, channel }: { id: string; channel: RoomChannel }) {
   const acct = useAccount()
   const show = useStore(s => s.showRoomChannel)
@@ -110,7 +158,12 @@ function VisitChannel({ id, channel }: { id: string; channel: RoomChannel }) {
         <Button onClick={() => show(channel)}>Open channel</Button>
       </Stack>
     )
-  return <VisitMessages id={id} channel={channel} pass={pass} />
+  return (
+    <Stack gap="md">
+      <VisitMessages id={id} channel={channel} pass={pass} />
+      {sendsHere(channel) && <GuestComposer id={id} channel={channel} />}
+    </Stack>
+  )
 }
 
 function VisitBody({ view, ch, want }: { view: RoomView; ch: string | null; want: string | null }) {

@@ -6,6 +6,7 @@ import type { Clock } from '../session'
 import { can, P } from '../state'
 import { parseVisitors } from '../visitors'
 import { roomFrames, type RoomFrame } from '../room_frames'
+import { pausedGuests } from '../guest_mod'
 import type { JoinReply, RoomFact } from './link'
 
 // The rooms a bridge is published in. It joins a room only with an invite code made by a member
@@ -39,6 +40,8 @@ export interface RoomsDeps {
   report: (rooms: RoomFact[]) => void
   // The frames of one room we are published in, as its members configured them.
   reportFrames?: (room: string, frames: RoomFrame[]) => void
+  // The guests of one room whose text is paused now, until when (Unix seconds).
+  reportPaused?: (room: string, guests: { g: string; until: number }[]) => void
   // How long a join may take, how long a room has to list the bridge after it joined, and how
   // often the rooms are looked over.
   joinMs?: number
@@ -63,6 +66,7 @@ export class BridgeRooms {
   private joining = new Set<string>()
   private reported = ''
   private framesTold = new Map<string, string>()
+  private pausesTold = new Map<string, string>()
   private stops: (() => void)[] = []
   private waiters = new Set<() => void>()
   private timer: unknown = null
@@ -200,6 +204,26 @@ export class BridgeRooms {
       this.deps.report(rooms)
     }
     this.tellFrames(rooms, again)
+    this.tellPaused(rooms, again)
+  }
+
+  // Reports the guests each reported room paused when they differ from what was last reported.
+  private tellPaused(rooms: RoomFact[], again: boolean) {
+    const report = this.deps.reportPaused
+    if (!report) return
+    const live = new Set(rooms.map(r => r.room))
+    for (const room of [...this.pausesTold.keys()])
+      if (!live.has(room)) this.pausesTold.delete(room)
+    const now = this.deps.clock.now()
+    for (const { room } of rooms) {
+      const guests = pausedGuests(this.deps.servers.sumOf(room).guestMods, now)
+        .map(({ g, until }) => ({ g, until: Math.ceil(until / 1000) }))
+        .sort((a, b) => (a.g < b.g ? -1 : 1))
+      const text = JSON.stringify(guests)
+      if (!again && text === (this.pausesTold.get(room) ?? '[]')) continue
+      this.pausesTold.set(room, text)
+      report(room, guests)
+    }
   }
 
   // Reports the frames of each reported room when they differ from what was last reported for

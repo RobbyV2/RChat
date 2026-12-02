@@ -2817,6 +2817,7 @@ export interface RoleReq {
 }
 
 export interface RoomAuthor {
+  guest?: boolean
   hook?: boolean
   id: string
   name: string
@@ -2828,6 +2829,11 @@ export interface RoomChannel {
   name: string
   sensitive: boolean
   topic: string
+}
+
+export type RoomGuestText = {
+  content: string
+  reply_to?: string | null
 }
 
 export interface RoomMessage {
@@ -2850,6 +2856,11 @@ export interface RoomMetadata {
 export interface RoomPage {
   messages: RoomMessage[]
   next: string | null
+}
+
+export interface RoomPosted {
+  message: RoomMessage
+  session: string
 }
 
 export interface RoomQuote {
@@ -3789,7 +3800,7 @@ export interface WidgetOpen {
 }
 
 export interface WidgetPost {
-  message: Message
+  message: Message | null
   session: string | null
 }
 
@@ -4711,9 +4722,11 @@ export interface Decoded {
   RoleReq: RoleReq
   RoomAuthor: RoomAuthor
   RoomChannel: RoomChannel
+  RoomGuestText: RoomGuestText
   RoomMessage: RoomMessage
   RoomMetadata: RoomMetadata
   RoomPage: RoomPage
+  RoomPosted: RoomPosted
   RoomQuote: RoomQuote
   RoomView: RoomView
   RotateReq: RotateReq
@@ -5258,11 +5271,13 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoleOrderReq: ref((): Schema<RoleOrderReq> => obj({ order: arr(int()), version: int() }) as Schema<RoleOrderReq>),
   RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(mask)), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)) }) as Schema<RolePatch>),
   RoleReq: ref((): Schema<RoleReq> => obj({ color: str(), mentionable: opt(bool), name: str(), perms: mask }) as Schema<RoleReq>),
-  RoomAuthor: ref((): Schema<RoomAuthor> => obj({ hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
+  RoomAuthor: ref((): Schema<RoomAuthor> => obj({ guest: opt(bool), hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
   RoomChannel: ref((): Schema<RoomChannel> => obj({ id: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
+  RoomGuestText: ref((): Schema<RoomGuestText> => obj({ content: str(), reply_to: opt(nullable(str())) }) as Schema<RoomGuestText>),
   RoomMessage: ref((): Schema<RoomMessage> => obj({ author: ref(() => decode.RoomAuthor), content: str(), created_at: int(), edited_at: orNull(int()), id: str(), reply_to: orNull(ref(() => decode.RoomQuote)) }) as Schema<RoomMessage>),
   RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), room_channel: orNull(str()), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
   RoomPage: ref((): Schema<RoomPage> => obj({ messages: arr(ref(() => decode.RoomMessage)), next: orNull(str()) }) as Schema<RoomPage>),
+  RoomPosted: ref((): Schema<RoomPosted> => obj({ message: ref(() => decode.RoomMessage), session: str() }) as Schema<RoomPosted>),
   RoomQuote: ref((): Schema<RoomQuote> => obj({ author: orNull(str()), content: orNull(str()), id: str() }) as Schema<RoomQuote>),
   RoomView: ref((): Schema<RoomView> => obj({ channels: arr(ref(() => decode.RoomChannel)), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
   RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateReq>),
@@ -5370,7 +5385,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Widget: ref((): Schema<Widget> => merged(ref(() => decode.WidgetConfig), obj({ id: str(), read_key: orNull(str()), server: str() })) as Schema<Widget>),
   WidgetConfig: ref((): Schema<WidgetConfig> => obj({ channel_id: int(), composer: bool, enabled: bool, mode: ref(() => decode.Mode), origins: arr(str()) }) as Schema<WidgetConfig>),
   WidgetOpen: ref((): Schema<WidgetOpen> => obj({ parent: str(), read_key: opt(nullable(str())) }) as Schema<WidgetOpen>),
-  WidgetPost: ref((): Schema<WidgetPost> => obj({ message: ref(() => decode.Message), session: orNull(str()) }) as Schema<WidgetPost>),
+  WidgetPost: ref((): Schema<WidgetPost> => obj({ message: orNull(ref(() => decode.Message)), session: orNull(str()) }) as Schema<WidgetPost>),
   WordsResp: ref((): Schema<WordsResp> => obj({ words: arr(str()) }) as Schema<WordsResp>),
   WsEvent: ref((): Schema<WsEvent> => tagged('type', {
     message: obj({ channel_id: orNull(int()), dm_id: orNull(int()), dm_users: orNull(arr(str())), message: ref(() => decode.Message), server: orNull(str()), type: choice('message') }),
@@ -5777,6 +5792,8 @@ export const ops = {
   revoke_links_of: op<{ name: string }, never, RevokeLinks, RevokedLinks, false>({ method: 'POST', path: '/servers/{name}/passwords/revoke', ok: ref(() => decode.RevokedLinks), paged: false }),
   revoke_password: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/passwords/{id}', ok: ref(() => decode.OkResp), paged: false }),
   revoke_session: op<{ id: string }, never, RevokeSession, OkResp, false>({ method: 'DELETE', path: '/me/sessions/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  room_guest_post: op<{ publication: string; channel: string }, never, RoomGuestText, RoomPosted, false>({ method: 'POST', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: ref(() => decode.RoomPosted), paged: false }),
+  room_guest_status: op<{ publication: string; channel: string }, never, never, number | null, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/guest-messages', ok: nullable(int()), paged: false }),
   room_messages: op<{ publication: string; channel: string }, { before?: string | null }, never, RoomPage, false>({ method: 'GET', path: '/rooms/{publication}/channels/{channel}/messages', ok: ref(() => decode.RoomPage), paged: false }),
   room_view: op<{ publication: string }, never, never, RoomView, false>({ method: 'GET', path: '/rooms/{publication}', ok: ref(() => decode.RoomView), paged: false }),
   search_gifs: op<never, { q: string; next?: string | null }, never, GifPage, false>({ method: 'GET', path: '/gifs/search', ok: ref(() => decode.GifPage), paged: false }),

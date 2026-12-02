@@ -1,46 +1,22 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
-use std::sync::LazyLock;
-use std::time::Duration;
-use tokio::time::Instant;
 use utoipa::ToSchema;
 
 use super::access::overwrite_sql::overwrite_sql;
 use super::access::perms::held;
 use super::access::{Proof, grants, not_found, resolve_channel, resolve_message};
 use super::audit::{self, Action, Details, Entry, Target};
-use super::budget;
 use super::messages::{Quotes, cannot_reply, load_message, partial_quote};
-use super::{
-    ApiError, Authed, Message, OkResp, ProfanityTarget, Settings, check_len, check_profanity, ok,
-};
+use super::visitors::{self, GuestPlace};
+use super::{ApiError, Authed, Message, OkResp, Settings, check_len, ok};
 use crate::crypt::body::{Parts, Scope};
-use crate::db::{Db, lock_server, now, pool_key, secret_key};
-use crate::identity::random_id;
-use crate::limits::bucket::{Keyed, Policy};
+use crate::db::{Db, lock_server};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_perms::masks;
-
-static NEW_SESSIONS: LazyLock<Keyed> = LazyLock::new(|| {
-    Keyed::new(
-        Policy::Window {
-            limit: 20,
-            window: Duration::from_secs(3600),
-        },
-        100_000,
-    )
-});
-pub(crate) const SESSION_TTL: i64 = 30 * 86400;
-const PAUSE: i64 = 600;
-const PAUSED_UNTIL: &str = "SELECT MAX(blocked_until) FROM guest_chat_sessions WHERE server = $1 AND (address = $2 OR secret = $3) AND blocked_until > $4";
-const RENEW_SESSION: &str = "UPDATE guest_chat_sessions SET last_used = $3 WHERE secret = $1 AND server = $2 AND last_used > $4 RETURNING author, blocked_until";
-const NEW_SESSION: &str = "INSERT INTO guest_chat_sessions(secret, server, author, address, last_used) VALUES($1, $2, $3, $4, $5)";
-const ADDRESS_PAUSED: &str = "SELECT 1 FROM guest_chat_sessions WHERE server = $1 AND address = $2 AND blocked_until > $3 LIMIT 1";
 
 /// Ordinary guest text in a server channel.
 #[derive(Deserialize, ToSchema)]
@@ -63,46 +39,13 @@ pub struct Posted {
     pub session: String,
 }
 
-async fn address(db: &Db, server: &str) -> Result<String, ApiError> {
-    let addr = budget::client()
-        .map(budget::group)
-        .map(|ip| ip.to_string())
-        .unwrap_or_default();
-    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(&crate::db::pepper(db).await?)
-        .expect("HMAC accepts any key length");
-    mac.update(b"guest chat address\0");
-    mac.update(server.as_bytes());
-    mac.update(&[0]);
-    mac.update(addr.as_bytes());
-    Ok(hex::encode(mac.finalize().into_bytes()))
-}
-
-fn paused() -> ApiError {
-    ApiError::locked_by(
-        "Guest posting is paused by a moderator for up to 10 minutes",
-        "pause",
-        None,
-    )
-}
-
 /// Whether a moderator pause applies to this guest in the given server.
 pub(crate) async fn paused_until(
     db: &Db,
     server: &str,
     headers: &HeaderMap,
 ) -> Result<Option<i64>, ApiError> {
-    let secret = headers
-        .get("x-guest-session")
-        .and_then(|v| v.to_str().ok())
-        .map(secret_key);
-    let row = sqlx::query(PAUSED_UNTIL)
-        .bind(server)
-        .bind(address(db, server).await?)
-        .bind(secret)
-        .bind(now())
-        .fetch_one(db)
-        .await?;
-    Ok(row.try_get(0)?)
+    visitors::paused_until(db, &GuestPlace::Server(server), headers).await
 }
 
 /// Check this guest's posting pause in a writable channel
@@ -161,7 +104,9 @@ pub(crate) async fn post(
     if content.trim().is_empty() {
         return Err(ApiError::invalid("Message is empty", "content"));
     }
-    check_profanity(db, ProfanityTarget::Messages, &content).await?;
+    GuestPlace::Server(channel.server().name())
+        .check_text(db, &content)
+        .await?;
     let switches = channel.switches(&settings);
     if let Some(root) = thread_root_id {
         let root = resolve_message(db, root, None, &proof).await?;
@@ -184,60 +129,13 @@ pub(crate) async fn post(
 
     super::messages::guest_message_rate(&state).await?;
     let server = channel.server().name();
-    let addr = address(db, server).await?;
+    let place = GuestPlace::Server(server);
+    let addr = visitors::address(db, &place).await?;
     let t = state.clock.unix();
     let reading = super::access::Reading::now(db).await;
     let mut tx = db.begin().await?;
     lock_server(&mut tx, server).await?;
-    let expired = || crate::api::access::refused_login("Guest session expired");
-    let (session, author) = match headers.get("x-guest-session") {
-        Some(raw) => {
-            let raw = raw.to_str().map_err(|_| expired())?;
-            let row = sqlx::query(RENEW_SESSION)
-                .bind(secret_key(raw))
-                .bind(server)
-                .bind(t)
-                .bind(t - SESSION_TTL)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or_else(expired)?;
-            if row.try_get::<i64, _>(1)? > t {
-                return Err(paused());
-            }
-            (raw.to_owned(), row.try_get::<String, _>(0)?)
-        }
-        None => {
-            if !NEW_SESSIONS.take(&format!("{}:{addr}", pool_key(db)), 1.0, Instant::now()) {
-                return Err(budget::slow_down());
-            }
-            let raw = random_id();
-            let author = format!("@guest:{}", &random_id()[..16]);
-            sqlx::query(NEW_SESSION)
-                .bind(secret_key(&raw))
-                .bind(server)
-                .bind(&author)
-                .bind(&addr)
-                .bind(t)
-                .execute(&mut *tx)
-                .await?;
-            (raw, author)
-        }
-    };
-    if sqlx::query(ADDRESS_PAUSED)
-        .bind(server)
-        .bind(&addr)
-        .bind(t)
-        .fetch_optional(&mut *tx)
-        .await?
-        .is_some()
-    {
-        return Err(paused());
-    }
-    sqlx::query("UPDATE guest_chat_sessions SET address = $2 WHERE secret = $1 AND address <> $2")
-        .bind(secret_key(&session))
-        .bind(&addr)
-        .execute(&mut *tx)
-        .await?;
+    let (session, author) = visitors::acquire(db, &mut tx, &place, &headers, &addr, t).await?;
     channel.slowmode_for(&mut *tx, &author).await?;
     let granted = proof.grants_server(db, &mut tx, server).await?;
     let mid = Stored {
@@ -389,19 +287,9 @@ pub(crate) async fn pause(
         .await?
         .actor()
         .clone();
-    let until = state.clock.unix() + PAUSE;
+    let until = state.clock.unix() + visitors::PAUSE;
     let mut tx = db.begin().await?;
-    if sqlx::query(
-        "UPDATE guest_chat_sessions SET blocked_until = $3 WHERE server = $1 AND author = $2",
-    )
-    .bind(server.name())
-    .bind(author)
-    .bind(until)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 0
-    {
+    if visitors::pause(&mut tx, &GuestPlace::Server(server.name()), author, until).await? == 0 {
         return Err(not_found());
     }
     audit::record(
@@ -422,6 +310,8 @@ pub(crate) async fn pause(
 
 #[cfg(test)]
 mod tests {
+    use crate::api::visitors::SESSION_TTL;
+    use crate::db::now;
     use std::net::{IpAddr, Ipv4Addr};
     use std::path::PathBuf;
 

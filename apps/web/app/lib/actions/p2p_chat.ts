@@ -58,6 +58,8 @@ import { p2pPill } from '../forward_pill'
 import { isEventId, readFwdSrc, type Attachment, type Fwd } from '../p2p/content'
 import { displayName } from '../p2p/contacts'
 import { messageActs, type P2pMessage } from '../p2p/dm'
+import { viewCan } from '../p2p/roles'
+import { P } from '../p2p/state'
 import { copyText } from '../clipboard'
 import { displayHost, hostOf, manualRelays } from '../relays'
 import { plainLine } from '../replies'
@@ -307,6 +309,14 @@ export const peerChat = identityActions(identity => {
     if (!t || !chat?.ch || st.servers[chat.room]?.me !== 'join' || t.p.sender === st.me) return null
     return { room: chat.room, ch: chat.ch, id: t.p.id }
   }
+  // A guest's message in a room where we may pause guests (Timeout members).
+  const guestIn = (ctx: ActionCtx) => {
+    const t = rowOf(ctx)
+    const room = t?.chat.place?.room
+    const v = room ? identity().useP2p.getState().servers[room] : undefined
+    if (!t?.p.guest || !room || !v || v.me !== 'join' || !viewCan(v, P.TimeoutMembers)) return null
+    return { room, g: t.p.guest }
+  }
   const onShown = { scope: 'p2p', targets: ['p2p_message', 'p2p_pin_line'] } as const
   const onPinLine = { scope: 'p2p', targets: ['p2p_pin_line'] } as const
 
@@ -547,6 +557,31 @@ export const peerChat = identityActions(identity => {
       run: ctx => {
         const t = rowOf(ctx)
         if (t) confirmDelete(t.p.id, undefined, ctx.acct)
+      },
+    },
+    {
+      id: 'p2p_message_pause_guest',
+      title: 'Pause guest posting',
+      icon: Clock,
+      danger: true,
+      ...onMessage,
+      order: 515,
+      available: ctx => guestIn(ctx) !== null,
+      run: ctx => {
+        const at = guestIn(ctx)
+        if (!at) return
+        ctx.acct.store.getState().askConfirm({
+          title: 'Pause guest posting?',
+          body: 'Stops this guest and new guest sessions from their address from posting here for 10 minutes.',
+          confirm: 'Pause posting',
+          action: () => {
+            void identity()
+              .p2pServer.pauseGuest(at.room, at.g)
+              .then(why => {
+                if (why) identity().p2pHost.toast(why)
+              })
+          },
+        })
       },
     },
     {

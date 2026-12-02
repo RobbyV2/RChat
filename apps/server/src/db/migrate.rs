@@ -443,7 +443,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// `p2p_out_deliveries`).
 /// 106: end-to-end encryption tables, `messages.e2ee`, `media.e2ee`.
 /// 107: frames of published P2P rooms (`room_widgets`).
-pub const SCHEMA_VERSION: i64 = 107;
+/// 108: guest sessions of published P2P rooms (`room_guest_sessions`).
+pub const SCHEMA_VERSION: i64 = 108;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -499,6 +500,9 @@ pub(super) const ROOM_PUBLICATIONS_VERSION: i64 = 104;
 /// The schema version that has the frames of published P2P rooms.
 #[cfg(test)]
 pub(super) const ROOM_WIDGETS_VERSION: i64 = 107;
+/// The schema version that has the guest sessions of published P2P rooms.
+#[cfg(test)]
+pub(super) const ROOM_GUEST_SESSIONS_VERSION: i64 = 108;
 /// The schema version whose init gives @everyone Create invites where people join by name or
 /// with an invite.
 pub(super) const EVERYONE_INVITES_VERSION: i64 = 81;

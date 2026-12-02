@@ -665,6 +665,7 @@ export const RESIGN_ACL = [
   'hook',
   'hook_out',
   'frame',
+  'guest_mod',
   'join_mode',
   'joins',
   'files',

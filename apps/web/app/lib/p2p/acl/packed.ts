@@ -387,6 +387,9 @@ class SnapFacts implements Facts {
   get frames() {
     return this.one('frames', () => this.V.framesOf())
   }
+  get guestMods() {
+    return this.one('guestMods', () => this.V.guestModsOf())
+  }
   get annc() {
     return this.one('annc', () =>
       lazyMap(

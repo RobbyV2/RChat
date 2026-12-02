@@ -1405,7 +1405,7 @@ mod frames {
             seen["room_messages"],
             json!([{
                 "id": "m1",
-                "author": {"id": "ik1", "name": "damn ann", "hook": false},
+                "author": {"id": "ik1", "name": "damn ann", "hook": false, "guest": false},
                 "content": "damn it",
                 "created_at": 5,
                 "edited_at": null,
@@ -1482,5 +1482,379 @@ mod frames {
             ))
         );
         done(state, path).await;
+    }
+}
+
+mod guests {
+    use std::net::{IpAddr, Ipv4Addr};
+
+    use super::*;
+    use crate::api::budget::as_client;
+    use crate::api::room_guests::{self, RoomGuestText};
+    use crate::api::widgets::{self, WidgetViewer};
+
+    const SITE: &str = "https://site.example";
+    const ADDRESS: IpAddr = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7));
+    const OTHER: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 9));
+
+    /// A published room on a site with guest chat on, which lets visitors read and guests send.
+    async fn world(tag: &str) -> (AppState, std::path::PathBuf, Served, Ws, String) {
+        let (state, path, served, mut link) = linked(tag, None).await;
+        site_sets(
+            &state,
+            json!({"guests_enabled": true, "guest_chat_enabled": true, "widgets": true}),
+        )
+        .await;
+        let id = publish(&state.db, IK, ROOM, "Club", 50, 1)
+            .await
+            .expect("published")
+            .expect("room for one");
+        chat(&state, &mut link, true).await;
+        (state, path, served, link, id)
+    }
+
+    async fn chat(state: &AppState, link: &mut Ws, on: bool) {
+        say(
+            link,
+            json!({"op": "rooms", "rooms": [{"room": ROOM, "name": "Club", "read": true, "chat": on, "voice": false}]}),
+        )
+        .await;
+        let want = format!("{ROOM} Club 1{}0", u8::from(on));
+        let end = tokio::time::Instant::now() + CEILING;
+        while published(state).await != [want.clone()] {
+            assert!(tokio::time::Instant::now() < end, "the report is recorded");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn fail(e: ApiError) -> (StatusCode, String) {
+        (e.status(), e.error().to_string())
+    }
+
+    fn with_session(session: Option<&str>) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        if let Some(session) = session {
+            headers.insert("x-guest-session", session.parse().expect("session"));
+        }
+        headers
+    }
+
+    async fn post(
+        state: &AppState,
+        id: &str,
+        content: &str,
+        session: Option<&str>,
+        from: IpAddr,
+    ) -> Result<Value, (StatusCode, String)> {
+        let text: RoomGuestText =
+            serde_json::from_value(json!({"content": content})).expect("text");
+        as_client(
+            from,
+            room_guests::post(
+                State(state.clone()),
+                Path((id.to_string(), "c1".to_string())),
+                with_session(session),
+                Json(text),
+            ),
+        )
+        .await
+        .map(|Json(posted)| serde_json::to_value(posted).expect("json"))
+        .map_err(fail)
+    }
+
+    fn shown(content: &str, g: &str) -> Value {
+        json!({"message": {"id": "m1", "author": {"id": format!("guest:{g}"), "name": format!("Guest {}", &g[..4]), "hook": false, "guest": true}, "content": content, "created_at": 5}})
+    }
+
+    #[tokio::test]
+    async fn room_guest_text_skips_the_instance_filter() {
+        let (state, path, _served, mut link, id) = world("room_guest_text").await;
+        site_sets(&state, json!({"profanity_filter": true})).await;
+        let (sent, asked) = tokio::join!(post(&state, &id, "damn it", None, ADDRESS), async {
+            let frame = loop {
+                let frame = next(&mut link).await.expect("a question");
+                if frame["op"] == "ask" {
+                    break frame;
+                }
+            };
+            let g = frame["g"].as_str().expect("guest id").to_string();
+            say(
+                &mut link,
+                json!({"op": "answer", "n": frame["n"], "ok": true, "data": shown("damn it", &g)}),
+            )
+            .await;
+            frame
+        });
+        assert_eq!(asked["what"], "post");
+        assert_eq!(asked["ch"], "c1");
+        assert_eq!(
+            asked["body"], "damn it",
+            "the bridge gets the text as written"
+        );
+        let g = asked["g"].as_str().expect("g").to_string();
+        assert!(g.len() == 16 && g.bytes().all(|b| b.is_ascii_hexdigit()));
+        let sent = sent.expect("posted");
+        assert_eq!(sent["message"]["content"], "damn it");
+        assert_eq!(sent["message"]["author"]["guest"], true);
+        let session = sent["session"].as_str().expect("session").to_string();
+
+        let (again, asked) = tokio::join!(
+            post(&state, &id, "again", Some(&session), ADDRESS),
+            answer(&mut link, Some(shown("again", &g)))
+        );
+        assert!(again.is_ok());
+        assert_eq!(asked["g"], g.as_str(), "the session keeps the guest's id");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn guests_send_only_while_the_site_and_the_room_let_them() {
+        let (state, path, _served, mut link, id) = world("room_guest_switches").await;
+        let gone = Err((StatusCode::NOT_FOUND, "Not found".to_string()));
+        for off in [
+            "guest_chat_enabled",
+            "widget_bridge",
+            "p2p",
+            "public_reading",
+        ] {
+            site_sets(&state, json!({off: false})).await;
+            assert_eq!(
+                post(&state, &id, "hi", None, ADDRESS).await,
+                gone,
+                "{off} off"
+            );
+            site_sets(&state, json!({off: true})).await;
+        }
+        site_sets(&state, json!({"guests_enabled": false})).await;
+        assert_eq!(
+            post(&state, &id, "hi", None, ADDRESS)
+                .await
+                .map_err(|e| e.0),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+        site_sets(&state, json!({"guests_enabled": true})).await;
+        chat(&state, &mut link, false).await;
+        assert_eq!(
+            post(&state, &id, "hi", None, ADDRESS).await,
+            gone,
+            "room chat off"
+        );
+        chat(&state, &mut link, true).await;
+
+        let mut signed = HeaderMap::new();
+        signed.insert("authorization", "Bearer x".parse().expect("header"));
+        let text: RoomGuestText = serde_json::from_value(json!({"content": "hi"})).expect("text");
+        let account = room_guests::post(
+            State(state.clone()),
+            Path((id.clone(), "c1".to_string())),
+            signed,
+            Json(text),
+        )
+        .await;
+        assert_eq!(
+            account.map(|_| ()).map_err(fail).map_err(|e| e.0),
+            Err(StatusCode::BAD_REQUEST)
+        );
+
+        let (refused, _) = tokio::join!(
+            post(&state, &id, "hi", None, ADDRESS),
+            answer(&mut link, None)
+        );
+        assert_eq!(refused, gone, "the bridge takes no text in that channel");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_paused_guest_and_their_address_wait_and_slow_mode_answers_429() {
+        let (state, path, _served, mut link, id) = world("room_guest_pause").await;
+        let until = state.clock.unix() + 600;
+        let (first, asked) = tokio::join!(
+            post(&state, &id, "one", None, ADDRESS),
+            answer(
+                &mut link,
+                Some(json!({"refused": "slow", "until": state.clock.unix() + 30}))
+            )
+        );
+        assert_eq!(first.map_err(|e| e.0), Err(StatusCode::TOO_MANY_REQUESTS));
+        let g = asked["g"].as_str().expect("g").to_string();
+
+        say(
+            &mut link,
+            json!({"op": "paused", "room": ROOM, "guests": [{"g": g, "until": until}, {"g": "not a guest", "until": until}]}),
+        )
+        .await;
+        let place = crate::api::visitors::GuestPlace::Room(&id);
+        let end = tokio::time::Instant::now() + CEILING;
+        loop {
+            let paused = as_client(
+                OTHER,
+                crate::api::visitors::paused_until(&state.db, &place, &HeaderMap::new()),
+            )
+            .await
+            .expect("status");
+            let mine = as_client(
+                ADDRESS,
+                crate::api::visitors::paused_until(&state.db, &place, &HeaderMap::new()),
+            )
+            .await
+            .expect("status");
+            if mine == Some(until) {
+                assert_eq!(paused, None, "another address is not paused");
+                break;
+            }
+            assert!(tokio::time::Instant::now() < end, "the pause is recorded");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            post(&state, &id, "new session", None, ADDRESS)
+                .await
+                .map_err(|e| e.0),
+            Err(StatusCode::FORBIDDEN),
+            "a new session from the paused address waits too"
+        );
+        let status = as_client(
+            ADDRESS,
+            room_guests::status(
+                State(state.clone()),
+                Path((id.clone(), "c1".to_string())),
+                HeaderMap::new(),
+            ),
+        )
+        .await
+        .map(|Json(until)| until)
+        .map_err(fail);
+        assert_eq!(status, Ok(Some(until)));
+
+        let (other, asked) = tokio::join!(
+            post(&state, &id, "elsewhere", None, OTHER),
+            answer(
+                &mut link,
+                Some(json!({"refused": "paused", "until": until}))
+            )
+        );
+        assert_eq!(other.map_err(|e| e.0), Err(StatusCode::FORBIDDEN));
+        let h = asked["g"].as_str().expect("g").to_string();
+        let blocked: i64 = sqlx::query_scalar(
+            "SELECT blocked_until FROM room_guest_sessions WHERE publication = $1 AND author = $2",
+        )
+        .bind(&id)
+        .bind(&h)
+        .fetch_one(&state.db)
+        .await
+        .expect("session");
+        assert_eq!(blocked, until, "a pause the bridge answers is recorded");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_chat_frame_posts_as_the_rooms_guest_text() {
+        let (state, path, _served, mut link, _id) = world("room_guest_frame").await;
+        say(
+            &mut link,
+            json!({"op": "frames", "room": ROOM, "frames": [
+                {"id": "chat", "ch": "c1", "mode": "public_chat", "on": true, "composer": true, "origins": [SITE], "rev": 0},
+                {"id": "read", "ch": "c1", "mode": "public_read", "on": true, "composer": true, "origins": [SITE], "rev": 0},
+            ]}),
+        )
+        .await;
+        let kept = loop {
+            let got = next(&mut link).await.expect("kept frames");
+            if got["op"] == "framed" {
+                break got;
+            }
+        };
+        let id_of = |f: &str| {
+            kept["frames"]
+                .as_array()
+                .expect("list")
+                .iter()
+                .find(|k| k["frame"] == f)
+                .expect("kept")["id"]
+                .as_str()
+                .expect("id")
+                .to_string()
+        };
+        let (chat, read) = (id_of("chat"), id_of("read"));
+        let shown = |mode: &str| json!({"ch": "c1", "name": "general", "kind": "text", "sensitive": false, "mode": mode, "composer": true, "send": true});
+        let ticket = |id: String| {
+            let state = state.clone();
+            async move {
+                let open = serde_json::from_value(json!({"parent": SITE})).expect("open");
+                let Json(session) =
+                    widgets::open(State(state), Path(id), HeaderMap::new(), Json(open))
+                        .await
+                        .expect("session");
+                serde_json::to_value(session).expect("json")["ticket"]
+                    .as_str()
+                    .expect("ticket")
+                    .to_string()
+            }
+        };
+        let scope = |ticket: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-widget-session", ticket.parse().expect("ticket"));
+            headers.insert("x-widget-parent", SITE.parse().expect("parent"));
+            headers
+        };
+        let chat_ticket = ticket(chat.clone()).await;
+        let text = || serde_json::from_value(json!({"content": "from the frame"})).expect("text");
+        let (posted, asked) = tokio::join!(
+            async {
+                as_client(
+                    ADDRESS,
+                    widgets::post(
+                        State(state.clone()),
+                        WidgetViewer(None),
+                        Path(chat.clone()),
+                        scope(&chat_ticket),
+                        Json(text()),
+                    ),
+                )
+                .await
+            },
+            async {
+                answer(&mut link, Some(shown("public_chat"))).await;
+                let frame = loop {
+                    let frame = next(&mut link).await.expect("a question");
+                    if frame["op"] == "ask" {
+                        break frame;
+                    }
+                };
+                let g = frame["g"].as_str().expect("g").to_string();
+                say(
+                    &mut link,
+                    json!({"op": "answer", "n": frame["n"], "ok": true, "data": shown_post(&g)}),
+                )
+                .await;
+                frame
+            }
+        );
+        let posted = serde_json::to_value(posted.map(|Json(p)| p).expect("posted")).expect("json");
+        assert!(posted["session"].is_string());
+        assert!(posted["message"].is_null());
+        assert_eq!(asked["what"], "post");
+        assert_eq!(asked["ch"], "c1", "the frame posts in its own channel");
+
+        let read_ticket = ticket(read.clone()).await;
+        let (refused, _) = tokio::join!(
+            widgets::post(
+                State(state.clone()),
+                WidgetViewer(None),
+                Path(read.clone()),
+                scope(&read_ticket),
+                Json(text()),
+            ),
+            answer(&mut link, Some(shown("public_read")))
+        );
+        assert_eq!(
+            refused.map(|_| ()).map_err(fail).map_err(|e| e.0),
+            Err(StatusCode::NOT_FOUND),
+            "a read-only frame takes no text"
+        );
+        done(state, path).await;
+    }
+
+    fn shown_post(g: &str) -> Value {
+        shown("from the frame", g)
     }
 }

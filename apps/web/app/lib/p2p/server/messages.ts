@@ -157,6 +157,7 @@ export function content(
         !c.fwd &&
         !c.thread &&
         c.hook === undefined &&
+        c.g === undefined &&
         typeof c.body === 'string' &&
         c.body.includes('@')
       ) {
@@ -186,7 +187,8 @@ export function content(
       const fitted = fitContent(body)
       if (!fitted) throw new ServerError(TOO_BIG_TEXT)
       body = fitted
-      const wait = await cx.slowLeft(room, ch)
+      // A bridge keeps the pace of each guest it posts for on its own.
+      const wait = c.g === undefined ? await cx.slowLeft(room, ch) : 0
       if (wait > 0) throw new SlowModeError(wait)
     }
     return cx.emitNow(
@@ -213,6 +215,8 @@ export async function send(
     thread?: string
     // A post of one of the room's webhooks that we keep.
     post?: { hook: string; hp: string }
+    // On a bridge: the guest the text is posted for. It mentions nobody.
+    guest?: string
   }
 ) {
   const poll = msg.poll && !msg.fwd ? preparePoll(msg.poll, 0) : null
@@ -242,13 +246,15 @@ export async function send(
     if (msg.prev?.length && !poll && embedsShow(F, cx.me, msg.ch))
       Object.assign(content, prevField(shownPreviews(content.body, msg.prev)))
     if (msg.post) Object.assign(content, msg.post)
-    const mentions = msg.post
-      ? []
-      : cx
-          .mentionables(room)
-          .filter(m => mentionsIn(content.body, m.names))
-          .map(m => m.ik)
-          .slice(0, EV.mentions)
+    if (msg.guest) Object.assign(content, { g: msg.guest })
+    const mentions =
+      msg.post || msg.guest
+        ? []
+        : cx
+            .mentionables(room)
+            .filter(m => mentionsIn(content.body, m.names))
+            .map(m => m.ik)
+            .slice(0, EV.mentions)
     if (mentions.length) content.mentions = mentions
   }
   requireHeld(cx, room, msg.ch, 'msg', content as unknown as Record<string, unknown>)

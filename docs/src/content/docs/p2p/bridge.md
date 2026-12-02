@@ -41,6 +41,18 @@ The instance serves visitors through `GET /api/v1/rooms/{publication}` and `GET 
 
 New messages reach visitors as `room_content` events on the realtime connection, after a `room_follow` frame names the publication. One connection follows at most 20 publications.
 
+## Guest chat
+
+"Guests can send messages" in Guests and frames writes `chat`. While it and reading are on, a guest without an account can send text in the channels where a member without roles may send, from the public link or a Public chat frame.
+
+Guest chat requires the admin switches of reading plus `guests_enabled` and `guest_chat_enabled`. Signed-in accounts that are no members only read.
+
+The guest posts through `POST /api/v1/rooms/{publication}/channels/{channel}/guest-messages`. The instance keeps a session per guest and asks the bridge to post. The bridge posts the text under its own identity with the guest's 16-character id in the message's `g` field. Member devices show it as "Guest" and the first four characters of the id. A post naming a guest shows only while its author is a bridge the server lists and guests may send in that channel. A message from anyone else that names a guest shows as its author's own.
+
+The instance filters none of the text. Slow mode applies to each guest on their own. There are no files, reactions, edits or replies in threads for guests.
+
+Pause guest posting on a guest's message (Timeout members) writes the `guest_mod` register: `{g, chat_until, voice_until, muted_until, reason}`, times in Unix milliseconds. A pause lasts 10 minutes. The bridge refuses the guest's text and reports the pause to its instance, which also refuses new guest sessions from the guest's address until then.
+
 ## Frames
 
 A published server can be embedded in other sites. A member with Manage server adds a frame under Server settings → Guests and frames → Frames, or through Widgets on the server's menu. Each frame names one channel, an access mode, whether it is on, and up to 20 parent origins. A server has at most 50 frames.
@@ -48,7 +60,7 @@ A published server can be embedded in other sites. A member with Manage server a
 | Mode              | Shows                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------- |
 | Public read-only  | A text channel visitors read, while "Anyone can read this server" is on.                    |
-| Public chat       | The same.                                                                                   |
+| Public chat       | The same, with a text box for guests while guest chat is on and the frame shows it.         |
 | Private read link | Any text channel the bridge views, to whoever has the link. The link needs a parent origin. |
 | Voice room        | A voice channel visitors see.                                                               |
 

@@ -885,6 +885,8 @@ export const everyoneSees = (F: ChanFacts, ch: string) =>
 // without roles holds there (@everyone, its overwrite and the channel's restrictions; never a
 // role's or a member's overwrite).
 export const visitorSees = (F: ChanFacts, ch: string) => canView(F, '', ch)
+// Whether a guest may send in channel `ch`: a member without roles may.
+export const visitorSends = (F: ChanFacts, ch: string) => canSend(F, '', ch)
 // Whether a visitor is shown what was said in `ch` before they came.
 export const visitorReadsHistory = (F: ChanFacts, ch: string, joined: boolean) =>
   readsHistory(F, '', ch, joined)
@@ -1008,6 +1010,13 @@ export const visitorsOk = aboutOk
 // follows the same pattern. A write counts when its author, in St(w), is an owner or holds
 // Manage server. A malformed one is not read.
 export const frameOk = aboutOk
+
+// guest_mod (moderation of one guest of the room, one register per guest id) follows the same
+// pattern. A write counts when its author, in St(w), is an owner or holds Timeout members or
+// Kick; its pause and mute count with Timeout members, its voice ban with Kick.
+export const guestModBits = (e: AclEv, St: FactsQ) =>
+  St.owners.has(e.a) ? TIMEOUT | KICK : St.mem.has(e.a) ? permsQ(St, e.a) & (TIMEOUT | KICK) : 0
+export const guestModOk = (e: AclEv, St: FactsQ) => guestModBits(e, St) !== 0
 
 const SHORT_ID_MAX = 64
 const shortId = (x: unknown): x is string =>

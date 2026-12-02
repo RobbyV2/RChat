@@ -359,6 +359,7 @@ describe('frames through the bridge', () => {
       sensitive: false,
       mode: 'read_link',
       composer: false,
+      send: false,
     })
     await owner.servers.send(room, { ch: staff, body: 'staff only, damn' })
     await pump(
