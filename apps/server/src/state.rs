@@ -23,6 +23,7 @@ pub struct AppState {
     pub crypt: Arc<crate::crypt::ring::Ring>,
     pub(crate) push: Arc<crate::api::push::Runtime>,
     pub(crate) follows: Arc<crate::api::follows::Runtime>,
+    pub(crate) bridge: Arc<crate::api::bridge::Runtime>,
     pub clock: crate::clock::Clock,
 }
 
@@ -51,6 +52,7 @@ impl AppState {
             crypt,
             push: Arc::default(),
             follows: Arc::default(),
+            bridge: Arc::default(),
             clock: crate::clock::Clock::system(),
         }
         .with_limits(limits)

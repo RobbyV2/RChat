@@ -20,6 +20,7 @@ pub const ASSERTION_TTL_SECS: i64 = 300;
 pub const BINDING_AUD: &str = "rchat-p2p-bind";
 pub const BINDING_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 pub const BINDING_SKEW_SECS: u64 = 300;
+pub const BRIDGE_AUD: &str = "rchat-p2p-bridge";
 const BINDING_TAG: &[u8] = b"rchat-p2p-bind1\0";
 const BINDING2_TAG: &[u8] = b"rchat-p2p-bind2\0";
 pub const JWKS_PATH: &str = "/.well-known/jwks.json";
@@ -262,6 +263,20 @@ pub struct BindingClaims {
     /// without a chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<Head>,
+}
+
+/// What the instance signs about its widget bridge: `ik` is the P2P identity of the bridge this
+/// instance runs, `peer` the peer id members reach it under, `sub` is `bridge@` and the
+/// instance's host.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BridgeClaims {
+    pub iss: String,
+    pub sub: String,
+    pub aud: String,
+    pub ik: String,
+    pub peer: String,
+    pub iat: i64,
+    pub exp: i64,
 }
 
 /// What a binding proof signs: the domain tag, the account, a zero byte and the time in decimal.

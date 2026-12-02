@@ -18,6 +18,8 @@ import { time } from '../platform/time'
 
 export const LABEL = 'rcp1'
 export const BULK_LABEL = 'rcp1b'
+// The signaling message a bridge asks for a pipe with. PeerJS itself ignores the type.
+export const PIPE_ASK = 'PIPE'
 // limits.ts `transport`: a bulk sender waits once `lowMark` is queued in the data channel; a dial
 // gives up after `dialMs`; offers held while the user decides about a relay host they don't know,
 // in all and per peer, and the proofs of such offers checked a minute.
@@ -170,6 +172,7 @@ export class PeerTransport implements Transport {
   private limits: TransportLimits
   private gate: OfferGate
   private listenMs: number
+  private asks: ((src: string, payload: unknown) => void) | null = null
 
   constructor(
     limits: Partial<TransportLimits> = {},
@@ -186,6 +189,11 @@ export class PeerTransport implements Transport {
 
   guard(g: OfferGuard) {
     this.offers = g
+  }
+
+  // Hears a peer ask, through signaling, for a pipe to it (pipe.ts decides whom to answer).
+  onPipeAsk(fn: (src: string, payload: unknown) => void) {
+    this.asks = fn
   }
 
   listen(id: string, onPipe: (pipe: Pipe) => void, onLost: () => void): Promise<Listener> {
@@ -268,6 +276,7 @@ export class PeerTransport implements Transport {
     if (typeof handle !== 'function') return false
     p._handleMessage = (msg: unknown) => {
       const m = msg as Offer | null
+      if (m?.type === PIPE_ASK) return void this.asks?.(String(m.src), m.payload)
       const label = m?.payload?.label
       if (m?.type !== 'OFFER' || (label !== LABEL && label !== BULK_LABEL))
         return handle.call(peer, msg)

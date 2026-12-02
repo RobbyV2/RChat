@@ -10129,6 +10129,61 @@ async fn p2p_listings_are_added_to_an_old_database() {
 }
 
 #[tokio::test]
+async fn room_publications_are_added_to_an_old_database() {
+    on_each_database("room_publications_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE room_publications",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, created_at) VALUES('alice', 'alice', 'fixture', 'text', 'identicon', 1)",
+            "INSERT INTO p2p_listings(room, username, ik, name, mode, peers, sig, signed_at, refreshed_at, created_at) VALUES('r', 'alice', 'ik1', 'Club', 'name', '[]', 's', 1, 1, 1)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::ROOM_PUBLICATIONS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM room_publications").await,
+                round,
+                "{round}: the table is there, and keeps what was written"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM p2p_listings WHERE room = 'r' AND username = 'alice' AND name = 'Club'").await,
+                1,
+                "{round}: what the database held stays"
+            );
+            if round == 0 {
+                sqlx::query("INSERT INTO room_publications(id, room, bridge_ik, name, created_at, updated_at) VALUES('p1', 'r', 'ik1', 'Club', 5, 5)")
+                    .execute(&db)
+                    .await
+                    .expect("publication");
+            } else {
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM room_publications WHERE id = 'p1' AND read = 0 AND chat = 0 AND voice = 0 AND created_at = 5").await,
+                    1,
+                    "{round}: nothing is open to visitors unless a room says so"
+                );
+                assert!(
+                    sqlx::query("INSERT INTO room_publications(id, room, bridge_ik, name, created_at, updated_at) VALUES('p2', 'r', 'ik1', 'Club', 6, 6)")
+                        .execute(&db)
+                        .await
+                        .is_err(),
+                    "a room has one publication"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn ban_is_given_to_every_holder_of_kick() {
     use crate::api::access::perms::Perm;
     on_each_database("ban_members_upgrade", |url| async move {

@@ -38,6 +38,7 @@ import { sharedSection } from '../settings_sections'
 import { OverviewSection } from '../overview_section'
 import { MemberSearchSection } from '../member_search_section'
 import { P2pMemberListSettings } from './p2p_member_list'
+import { P2pVisitorsSection } from './p2p_visitors'
 
 // Settings of a P2P server. Every change is a signed state event that members check against
 // the server's rules; what someone may not change shows read-only.
@@ -223,6 +224,7 @@ function TabBody({ v, room, tab }: { v: ServerView; room: string; tab: string })
         <>
           {tab === 'overview' && <Overview key={v.name} v={v} />}
           {tab === 'members' && <MemberSearchSection place={place} />}
+          {tab === 'visitors' && <P2pVisitorsSection v={v} />}
         </>
       )}
     </Surface>

@@ -436,7 +436,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 102: a member's choice to show online or appear offline in one server (`presence_choices`).
 /// 103: server onboarding (`server_onboarding`, `member_onboarding`, `member_channels`,
 /// `members.gate`, `servers.raid_until`).
-pub const SCHEMA_VERSION: i64 = 103;
+/// 104: P2P rooms published through the widget bridge (`room_publications`).
+pub const SCHEMA_VERSION: i64 = 104;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -486,6 +487,9 @@ pub(super) const CREATE_INVITES_VERSION: i64 = 79;
 /// The schema version that adds P2P listings.
 #[cfg(test)]
 pub(super) const P2P_LISTINGS_VERSION: i64 = 80;
+/// The schema version that has the rooms published through the widget bridge.
+#[cfg(test)]
+pub(super) const ROOM_PUBLICATIONS_VERSION: i64 = 104;
 /// The schema version whose init gives @everyone Create invites where people join by name or
 /// with an invite.
 pub(super) const EVERYONE_INVITES_VERSION: i64 = 81;

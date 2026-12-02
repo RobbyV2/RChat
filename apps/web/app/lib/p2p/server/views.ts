@@ -63,6 +63,7 @@ import { resolvedChoices } from '../../features/register'
 import { parseRoomJoin } from '../../join_modes'
 import { parseRoomPause } from '../../invite_rules'
 import { filesExpired, parseFileKeep } from '../file_expiry'
+import { parseVisitors } from '../visitors'
 import {
   systemRow,
   placeholder,
@@ -280,6 +281,7 @@ export function serverView(
     fileKeep: parseFileKeep(s.files),
     hooks: roomHooks(s.hooks),
     hooksManaged: me === 'join' && can(s, env.me, hookManagerBits(s.rules)),
+    visitors: parseVisitors(s.visitors),
     me,
     joining: !!r.joining,
     owner: s.creator,

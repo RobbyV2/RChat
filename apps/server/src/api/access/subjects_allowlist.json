@@ -144,6 +144,10 @@
     "reason": "serves the API document itself"
   },
   {
+    "route": "get /api/v1/internal/bridge/link",
+    "reason": "the link of the instance's own bridge process, opened only with the bridge's secret; it names no subject"
+  },
+  {
     "route": "get /api/v1/admin/users/{username}",
     "reason": "site-admin only and left out of the API document (the hidden admin)"
   },

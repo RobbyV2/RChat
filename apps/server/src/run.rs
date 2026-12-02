@@ -405,6 +405,9 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         Some(Frontend::Service(_)) | None => None,
     };
     let peers = config.peerjs().map(Peers::new);
+    state
+        .bridge
+        .configure(config.secrets.bridge_secret.clone(), peers.clone());
     if let Some(warning) = config.peerjs_warning() {
         tracing::warn!("{warning}");
     }

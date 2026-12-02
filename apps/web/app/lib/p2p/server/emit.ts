@@ -1,5 +1,6 @@
 import { roomPauseContent, type RoomPause } from '../../invite_rules'
 import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
+import { VISITORS_FULL_TEXT, visitorsContent, type VisitorsChange } from '../visitors'
 import { reasonField } from '../../audit_format'
 import { isRecord } from '../../bytes'
 import { deviceCertOk, genesisBundle, genesisSrv } from '../acl/binding'
@@ -462,6 +463,20 @@ export async function setFileKeep(cx: ServerCtx, room: string, keep: number) {
   if (!fileKeepOk(keep)) throw new ServerError(FILE_KEEP_TEXT)
   await cx.emit(room, 'files', () =>
     fileKeepContent(cx.sumOf(room).files as Record<string, unknown> | null, keep)
+  )
+}
+
+// The bridges the room is published through and what visitors may do there (`visitors`): the
+// admitted content with only our change, so fields a newer version wrote stay.
+export async function setVisitors(cx: ServerCtx, room: string, change: VisitorsChange) {
+  const s = cx.sumOf(room)
+  if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
+  if (visitorsContent(s.visitors as Record<string, unknown> | null, change) === null)
+    throw new ServerError(VISITORS_FULL_TEXT)
+  await cx.emit(
+    room,
+    'visitors',
+    () => visitorsContent(cx.sumOf(room).visitors as Record<string, unknown> | null, change) ?? {}
   )
 }
 

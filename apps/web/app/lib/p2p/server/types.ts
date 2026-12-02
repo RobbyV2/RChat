@@ -12,6 +12,7 @@ import type { CategoryStyle, ProfilesMode, SeparatorStyle } from '../../types'
 import type { ServerAbout } from '../../server_about'
 import type { P2pMemberList } from '../../member_list'
 import type { RoomColors } from '../../server_colors'
+import type { RoomVisitors } from '../visitors'
 import type { FeatureChoices } from '../../features/state'
 import type { RoomJoin } from '../../join_modes'
 import { INVITES_PAUSED, type RoomPause } from '../../invite_rules'
@@ -429,6 +430,9 @@ export interface ServerView {
   // The room's incoming webhooks (the `hook` registers), at most 100, and whether we manage them.
   hooks: RoomHook[]
   hooksManaged: boolean
+  // The bridges the room is published through and what visitors may do (the `visitors`
+  // register).
+  visitors: RoomVisitors
   me: Membership | null
   joining: boolean
   owner: string | null
@@ -562,6 +566,9 @@ export interface ServerDeps {
   // How we chose to show in a room, and whether the account appears offline everywhere else.
   statusChoice?: (room: string) => import('../../place_presence').StatusChoice
   appearsOffline?: () => boolean
+  // The name this device vouches for in place of the one a member gives themselves (a bridge
+  // the device's instance signed for); null for everyone else.
+  titled?: (ik: string) => string | null
 }
 
 export const MENTION_EVERYONE = /(^|[^\p{L}\p{N}\p{M}_])@everyone(?![\p{L}\p{N}\p{M}_])/iu
@@ -647,6 +654,7 @@ export const RESIGN_ACL = [
   'join_mode',
   'joins',
   'files',
+  'visitors',
   'category',
   'chcat',
   'chsep',

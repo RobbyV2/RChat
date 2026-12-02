@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import {
   Ban,
+  Globe,
   Hash,
   IdCard,
   KeyRound,
@@ -35,6 +36,7 @@ const ICONS: Record<ServerSettingsSection | RoomSettingsSection, LucideIcon> = {
   uploads: Paperclip,
   files: Paperclip,
   webhooks: Webhook,
+  visitors: Globe,
   features: ToggleRight,
   profiles: IdCard,
   access: KeyRound,

@@ -11,6 +11,7 @@ pub mod avatars;
 pub mod bans;
 pub mod blocks;
 pub mod brand;
+pub mod bridge;
 pub mod budget;
 pub mod bulk_delete;
 pub mod categories;
@@ -2975,6 +2976,7 @@ pub fn routes(
             )
             .route("/admin/reports/export", get(admin::export_reports))
             .route("/identity/p2p_binding", post(instance::p2p_binding))
+            .route("/bridge/join", post(bridge::bridge_join))
             .route(
                 "/config_shares",
                 get(config_shares::list_shares).post(config_shares::create_share),
@@ -3027,6 +3029,10 @@ pub fn routes(
             invite_routes,
             swagger_ui,
         ));
+        router = router.route(
+            "/p2p/pipe",
+            get(bridge::pipe).layer(axum::Extension(key.clone())),
+        );
     }
     if roles.gateway {
         router = router.route(
@@ -3122,6 +3128,12 @@ fn api_routes(
         .route("/p2p/hooks/{id}", delete(webhooks::p2p::delete_hook))
         .route("/p2p/hooks/{id}/posts", get(webhooks::p2p::list_posts))
         .route("/p2p/hooks/{id}/posts/ack", post(webhooks::p2p::ack_posts))
+        .route("/bridge", get(bridge::bridge_card))
+        .route(
+            "/bridge/publications/{room}",
+            get(bridge::bridge_publication),
+        )
+        .route("/internal/bridge/link", get(bridge::link))
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route(
             "/auth/oidc/{provider}/backchannel_logout",
@@ -3540,6 +3552,11 @@ fn api_routes(
             put(seal::put_server_forced),
         )
         .route("/admin/overview", get(admin::overview))
+        .route("/admin/publications", get(bridge::list_publications))
+        .route(
+            "/admin/publications/{id}",
+            delete(bridge::remove_publication),
+        )
         .route("/admin/users", get(admin::list_users))
         .route("/admin/servers", get(admin::list_servers))
         .route(

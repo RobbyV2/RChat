@@ -342,6 +342,10 @@ settings! {
     WIDGET_VIEWERS_MAX: Number<u32> = number(5000, 0, 1_000_000);
     WIDGET_BRIDGE: Switch = switch(false).live("widget_bridge");
     WIDGET_BRIDGE_SERVERS_MAX: Number<u32> = number(50, 1, 10_000);
+    BRIDGE_ENABLED: Switch = switch(false).build();
+    BRIDGE_SECRET: Secret = secret();
+    BRIDGE_API_URL: Value = value_picked("http://127.0.0.1 on SERVER_PORT").build();
+    BRIDGE_DATA_DIR: Value = value_or("/data/bridge").build();
     SWAGGER_UI: Value = value();
     RUST_LOG: Value = value_or("info");
 }

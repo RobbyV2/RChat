@@ -385,6 +385,20 @@ pub(crate) async fn p2p_purge_in(
     }
 }
 
+/// `admin` listed the P2P rooms published on the instance, or removed the publication
+/// `removed`.
+pub(crate) async fn publications(
+    db: &Db,
+    admin: &crate::api::admin::SiteAdmin,
+    removed: Option<&str>,
+) -> Result<(), ApiError> {
+    let detail = match removed {
+        Some(id) => json!({"op": "unpublish", "publication": id}),
+        None => json!({"op": "publications"}),
+    };
+    write(db, &admin.user().username, P2P_DATA, None, detail).await
+}
+
 /// Request body of `POST /api/v1/admin/channels/{id}/staff_view`.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct StaffViewReq {

@@ -62,6 +62,7 @@ export type ServerTab =
   | 'invites'
   | 'system'
   | 'access'
+  | 'visitors'
   | 'members'
   | 'bans'
   | 'modlog'
@@ -266,6 +267,9 @@ export interface P2pState {
   layout: Layout
   // Account badges of contacts and server members, by identity key, and our own.
   badges: Record<string, BadgeSlot>
+  // The bridge of this device's instance, once its signed statement checked out: its identity,
+  // the instance's host, and whether it is in as many servers as it may be.
+  bridge: { ik: string; host: string; full: boolean } | null
   badge: OwnBadge | null
   badgeBusy: boolean
   badgeError: string | null
@@ -485,6 +489,7 @@ export const initialPeerState = (): P2pState => ({
   serverTyping: {},
   layout: structuredClone(emptyLayout),
   badges: {},
+  bridge: null,
   badge: null,
   badgeBusy: false,
   badgeError: null,

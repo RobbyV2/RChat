@@ -377,6 +377,12 @@ export class InstanceConnection {
     return versionedUrl(this.ends.probe(), this.api.prefix)
   }
 
+  // A socket to the instance's pipe relay, which carries one P2P connection to its bridge.
+  pipe(query: string): WebSocket {
+    const gateway = versionedUrl(this.ends.url(), this.api.prefix)
+    return this.api.socket(`${gateway.replace(/\/ws$/, '/p2p/pipe')}?${query}`)
+  }
+
   // Where a realtime connection to this instance goes, for another client than `ws`.
   get socketEndpoints(): WsEndpoints {
     return this.pinned

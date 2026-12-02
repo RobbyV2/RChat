@@ -40,6 +40,9 @@ const route = (loc: Location | null): Route => ({
   limit: loc?.body.match(/limit_req zone=(\w+)/)?.[1] ?? null,
 })
 
+// Whether a location answers 404 itself and passes nothing on.
+const refused = (loc: Location | null) => /^\s*return 404;\s*$/m.test(loc?.body ?? '')
+
 // One request path each location answers, without the API prefix.
 const sample = (loc: Location) => {
   const path = loc.path
@@ -83,8 +86,27 @@ describe('deploy routing of both API prefixes', () => {
     for (const tail of tails) {
       const latest = route(pick(nginx, `/api${tail}`))
       expect({ tail, route: route(pick(nginx, `/api/v1${tail}`)) }).toEqual({ tail, route: latest })
+      if (refused(pick(nginx, `/api${tail}`))) continue
       expect({ tail, upstream: latest.upstream }).not.toEqual({ tail, upstream: null })
     }
+  })
+
+  test('nginx never forwards the paths of the bridge process', () => {
+    for (const path of [
+      '/api/internal/bridge/link',
+      '/api/v1/internal/bridge/link',
+      '/api/internal/',
+      '/api/v1/internal/anything/else',
+    ]) {
+      const loc = pick(nginx, path)
+      expect({ path, refused: refused(loc), upstream: route(loc).upstream }).toEqual({
+        path,
+        refused: true,
+        upstream: null,
+      })
+    }
+    for (const prefix of ['/api', '/api/v1'])
+      expect(route(pick(nginx, `${prefix}/p2p/pipe`))).toEqual({ upstream: 'api', limit: null })
   })
 
   test('nginx keeps each role and limit', () => {

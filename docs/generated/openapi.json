@@ -1781,6 +1781,249 @@
         ]
       }
     },
+    "/api/v1/bridge": {
+      "get": {
+        "tags": [
+          "Instance"
+        ],
+        "summary": "Describe the widget bridge",
+        "description": "The P2P member device this instance runs so that P2P servers can be published here: its\nidentity, the peer id members of this instance reach it under, and the instance's signed\nstatement that both are its bridge. A member device shows a member as the bridge only after\nchecking that statement against this instance's keys. Requires a bearer token; guests can't\ncall it. Answers 404 while the `p2p` or `widget_bridge` switch of `GET /api/v1/settings` is\noff or no bridge is connected. General rate-limit bucket.",
+        "operationId": "bridge_card",
+        "responses": {
+          "200": {
+            "description": "The bridge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeCard"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the bridge is off or not connected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/bridge/join": {
+      "post": {
+        "tags": [
+          "Instance"
+        ],
+        "summary": "Publish a P2P server",
+        "description": "Hands the instance's bridge an invite code of a P2P server. The bridge joins with it and\nstays only when the code was made by a member who holds Manage server there; otherwise it\nleaves and forgets the server. From then on the bridge is a member device of the server and\nkeeps what the server holds. The code is passed on as it is and never read here. Requires a\nbearer token; guests can't call it. Answers 404 while the `p2p` or `widget_bridge` switch is\noff. Strict rate-limit bucket.",
+        "operationId": "bridge_join",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BridgeJoin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgePublication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`That invite didn't work` (reason `invalid`, field `code`), or `The widget bridge is full on this instance` (reason `limit`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: the bridge is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Try again later`: no bridge is connected, or it did not answer in time. Also `Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/bridge/publications/{room}": {
+      "get": {
+        "tags": [
+          "Instance"
+        ],
+        "summary": "Look up the publication of a P2P server",
+        "description": "The publication of the P2P server `room` on this instance, for whoever knows the room id.\nRequires a bearer token; guests can't call it. A room that is not published here, and every\nroom while the `p2p` or `widget_bridge` switch is off, is the same 404. General rate-limit\nbucket.",
+        "operationId": "bridge_publication",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "The room id (base64url, 32 bytes)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgePublication"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/categories/{id}": {
       "delete": {
         "tags": [
@@ -16397,6 +16640,94 @@
           {
             "bearer": []
           }
+        ]
+      }
+    },
+    "/api/v1/p2p/pipe": {
+      "get": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Open a pipe to the widget bridge",
+        "description": "A WebSocket that carries the frames of one P2P connection between a member device and the\ninstance's bridge, in place of a WebRTC data channel. The two ends run the same end-to-end\nhandshake and encryption as any P2P connection; the instance relays the binary frames as they\nare and reads none of them. No authentication, like PeerJS signaling.\n\nThe bridge reaches a device by a `PIPE` message on the device's PeerJS signaling connection\n(`src` the bridge's peer id, `payload.n` the request's number, `payload.kind` `bulk` for\nfiles); the device then opens this pipe with `answer` set to that number. Clients that do not\nknow `PIPE` ignore it.\n\nFrames are at most 64 KiB. A pipe relays 1000 frames at once and then 200 a second; one that\npasses that, reads too slowly (256 frames queued) or stays silent for 2 minutes is closed. One\nclient address holds at most `PEERJS_PEERS_PER_IP` pipes and all addresses together\n`PEERJS_CONCURRENT_LIMIT` (an IPv6 /64 counts as one address; forwarded headers count only\nfrom trusted proxies). Answers 404 while the `p2p` or `widget_bridge` switch is off, no bridge\nis connected, or `to` is not its peer id. Pipes of one process reach the bridge linked to\nthat process.",
+        "operationId": "pipe",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "description": "The peer id of the device that opens the pipe, at most 128 bytes.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The bridge's peer id, from `GET /api/v1/bridge`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`bulk` for a pipe that carries files.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "answer",
+            "in": "query",
+            "description": "The number of the `PIPE` request this pipe answers.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "WebSocket upgrade"
+          },
+          "404": {
+            "description": "`Not found`: the bridge is off or not connected, or `to` is not its peer id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many connections` from this address or in all, or too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
         ]
       }
     },
@@ -34808,6 +35139,91 @@
           "suggestions": {
             "$ref": "#/components/schemas/Suggestions",
             "description": "The instances the app suggests when someone adds one."
+          }
+        }
+      },
+      "BridgeCard": {
+        "type": "object",
+        "description": "The instance's widget bridge.",
+        "required": [
+          "ik",
+          "peer",
+          "host",
+          "proof",
+          "servers",
+          "full"
+        ],
+        "properties": {
+          "full": {
+            "type": "boolean",
+            "description": "Whether it is in as many as it may be (`WIDGET_BRIDGE_SERVERS_MAX`)."
+          },
+          "host": {
+            "type": "string",
+            "description": "The instance's host."
+          },
+          "ik": {
+            "type": "string",
+            "description": "The bridge's P2P identity key (base64url Ed25519)."
+          },
+          "peer": {
+            "type": "string",
+            "description": "The peer id its devices of this instance reach it under, through `GET /api/v1/p2p/pipe`."
+          },
+          "proof": {
+            "type": "string",
+            "description": "EdDSA JWT by the instance key with audience `rchat-p2p-bridge`: `ik` and `peer` are this\ninstance's bridge, `sub` is `bridge@` and the instance's host. Valid for 7 days."
+          },
+          "servers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "P2P servers published here now."
+          }
+        }
+      },
+      "BridgeJoin": {
+        "type": "object",
+        "description": "Request body of `POST /api/v1/bridge/join`.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "An invite code of the P2P server, made by a member who holds Manage server there."
+          }
+        }
+      },
+      "BridgePublication": {
+        "type": "object",
+        "description": "A P2P server published on this instance.",
+        "required": [
+          "room",
+          "id",
+          "read",
+          "chat",
+          "voice"
+        ],
+        "properties": {
+          "chat": {
+            "type": "boolean",
+            "description": "Whether the room lets guests send text."
+          },
+          "id": {
+            "type": "string",
+            "description": "The publication's id on this instance."
+          },
+          "read": {
+            "type": "boolean",
+            "description": "Whether the room lets visitors read, as its members set it."
+          },
+          "room": {
+            "type": "string",
+            "description": "The room id."
+          },
+          "voice": {
+            "type": "boolean",
+            "description": "Whether the room lets guests join voice channels."
           }
         }
       },

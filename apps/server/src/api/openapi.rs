@@ -255,6 +255,10 @@ impl Modify for Bearer {
         super::webhooks::p2p::execute_hook,
         super::webhooks::p2p::list_posts,
         super::webhooks::p2p::ack_posts,
+        super::bridge::bridge_card,
+        super::bridge::bridge_join,
+        super::bridge::bridge_publication,
+        super::bridge::pipe,
         super::p2p_identity::get_identity,
         super::p2p_identity::put_identity,
         super::p2p_identity::delete_identity,
@@ -622,6 +626,8 @@ pub struct ApiDoc;
         super::admin::unmute_reporter,
         super::admin::create_server_for,
         super::admin::overview,
+        super::bridge::list_publications,
+        super::bridge::remove_publication,
         super::admin::list_users,
         super::passwords::codes::admin_set_invite_code,
         super::admin::list_servers,
@@ -755,11 +761,18 @@ pub(crate) mod tests {
         ),
     ];
 
-    const UNDOCUMENTED: [(&str, &str, &str); 1] = [(
-        "get",
-        "/api/v1/openapi.json",
-        "serves this document itself, next to Swagger UI",
-    )];
+    const UNDOCUMENTED: [(&str, &str, &str); 2] = [
+        (
+            "get",
+            "/api/v1/openapi.json",
+            "serves this document itself, next to Swagger UI",
+        ),
+        (
+            "get",
+            "/api/v1/internal/bridge/link",
+            "the link of the instance's own bridge process, which the reverse proxy never forwards",
+        ),
+    ];
 
     const ADMIN_REASON: &str =
         "site-admin only; site admins must stay hidden, so the public document leaves these out";

@@ -111,7 +111,11 @@ describe('the account limits', () => {
       const store = await P2pStore.create(`limits-${Math.random()}`)
       const n = (await openNode(d, store, { name: 'Ann' })) as P2pNode
       const { transport } = (n as unknown as { deps: NodeDeps }).deps
-      expect((transport as unknown as { limits: TransportLimits }).limits.dialMs).toBe(20_000)
+      const { inner, pipes } = transport as unknown as {
+        inner: { limits: TransportLimits }
+        pipes: { limits: TransportLimits }
+      }
+      expect([inner.limits.dialMs, pipes.limits.dialMs]).toEqual([20_000, 20_000])
       const p = startParts(d, store, n, Servers)
       expect(p.calls.limits.ringMs).toBe(45_000)
       expect(p.badges.limits.tickMs).toBe(20 * MIN)

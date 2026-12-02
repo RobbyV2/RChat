@@ -8,7 +8,8 @@ import { usePersonalNote } from './personal_note'
 import { labelWith, personName, p2pName, type NameLabel } from '../lib/names'
 import type { Cancel } from '../lib/clock'
 import { useEffect, useMemo, useState } from 'react'
-import { Crown } from 'lucide-react'
+import { Crown, Globe } from 'lucide-react'
+import { BRIDGE_TAG } from '../lib/p2p/bridge_label'
 import { openActionMenu } from '../lib/actions/menu'
 import { useAccount } from '../lib/client/react'
 import { isUnsupported } from '../lib/place/feature'
@@ -213,6 +214,16 @@ ${say.covered(note.text, 'Personal note', true)}`
       {entry.tags.includes('owner') && (
         <span title="Owner" aria-label="Owner" role="img" className="flex shrink-0 text-tertiary">
           <Crown size={14} />
+        </span>
+      )}
+      {entry.tags.includes('bridge') && (
+        <span
+          title={BRIDGE_TAG}
+          aria-label={BRIDGE_TAG}
+          role="img"
+          className="flex shrink-0 text-on-surface-variant"
+        >
+          <Globe size={14} />
         </span>
       )}
       {entry.shield && <ContactShield kind={entry.shield} size={14} />}

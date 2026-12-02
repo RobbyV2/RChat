@@ -24,6 +24,7 @@ import type { Member, UserRef } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { derived, fromStore, type Live } from './live'
 import { time } from '../platform/time'
+import { bridgeLabel } from '../p2p/bridge_label'
 
 type Shield = ReturnType<typeof shieldOf> | 'unverified'
 
@@ -40,7 +41,8 @@ export interface MemberEntry {
   dot: boolean
   faded: boolean
   look: Look
-  tags: ('creator' | 'admin' | 'owner')[]
+  // `bridge`: the device the place's site runs, which its own site signed for.
+  tags: ('creator' | 'admin' | 'owner' | 'bridge')[]
   // The timeout set for them, where you may see it; it may have ended.
   timeout: Timeout | null
   // The identity whose linked account shows under the name.
@@ -383,11 +385,12 @@ const peer = ({
         s.server?.room === room && serversLoading(s),
         s.server?.room === room ? (s.server.ch ?? null) : null,
         rulesLoaded(),
+        s.bridge,
       ] as const,
     sameParts
   )
   const build = (count: number): MemberList => {
-    const [v, me, contacts, badges, loading, ch, rules] = parts.get()
+    const [v, me, contacts, badges, loading, ch, rules, bridge] = parts.get()
     if (!v) return { ...plain(loading ? 'loading' : 'none', room), byIdentity: true }
     if (!rules) return { ...plain('loading', room), byIdentity: true }
     const why = me
@@ -415,13 +418,13 @@ const peer = ({
           entry: {
             who: m.ik,
             face: { kind: 'key', ik: m.ik, of: v.members },
-            name: m.name,
+            name: bridge?.ik === m.ik ? bridgeLabel(bridge.host) : m.name,
             own,
             online: m.online || (own && !v.hiding),
             dot: m.m === 'join',
             faded: false,
             look: lookOfMember(m, v.roles),
-            tags: m.owner ? ['owner'] : [],
+            tags: m.owner ? ['owner'] : bridge?.ik === m.ik ? ['bridge'] : [],
             timeout:
               (own || sees) && m.timeoutUntil !== undefined
                 ? { ends: m.timeoutUntil, reason: m.timeoutReason ?? null }

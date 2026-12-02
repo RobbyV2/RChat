@@ -125,6 +125,7 @@ test('the actions marked as danger', () => {
     'voice_guest_disconnect',
     'p2p_contact_block',
     'p2p_contact_remove',
+    'p2p_server_unpublish',
     'p2p_server_leave',
     'p2p_server_remove',
     'p2p_server_pause_invites',

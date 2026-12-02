@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS p2p_hooks(id INTEGER PRIMARY KEY AUTOINCREMENT, usern
 CREATE TABLE IF NOT EXISTS p2p_hook_posts(id INTEGER PRIMARY KEY AUTOINCREMENT, hook_id INTEGER NOT NULL REFERENCES p2p_hooks(id) ON DELETE CASCADE, body TEXT, body_sealed BLOB, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_hook ON p2p_hook_posts(hook_id, id);
 CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_expiry ON p2p_hook_posts(expires_at);
+CREATE TABLE IF NOT EXISTS room_publications(id TEXT PRIMARY KEY, room TEXT NOT NULL UNIQUE, bridge_ik TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, chat INTEGER NOT NULL DEFAULT 0, voice INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_room_publications_created ON room_publications(created_at);
 CREATE TABLE IF NOT EXISTS instance_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS temp_passwords(username TEXT PRIMARY KEY, issued_at INTEGER NOT NULL, expires_at INTEGER, issued_by TEXT);
 CREATE TABLE IF NOT EXISTS brand_assets(kind TEXT PRIMARY KEY, bytes BLOB NOT NULL, etag TEXT NOT NULL, updated_at INTEGER NOT NULL);
@@ -290,6 +292,8 @@ CREATE TABLE IF NOT EXISTS p2p_hooks(id BIGINT GENERATED ALWAYS AS IDENTITY PRIM
 CREATE TABLE IF NOT EXISTS p2p_hook_posts(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, hook_id BIGINT NOT NULL REFERENCES p2p_hooks(id) ON DELETE CASCADE, body TEXT, body_sealed BYTEA, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_hook ON p2p_hook_posts(hook_id, id);
 CREATE INDEX IF NOT EXISTS idx_p2p_hook_posts_expiry ON p2p_hook_posts(expires_at);
+CREATE TABLE IF NOT EXISTS room_publications(id TEXT PRIMARY KEY, room TEXT NOT NULL UNIQUE, bridge_ik TEXT NOT NULL, read BIGINT NOT NULL DEFAULT 0, chat BIGINT NOT NULL DEFAULT 0, voice BIGINT NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_room_publications_created ON room_publications(created_at);
 CREATE TABLE IF NOT EXISTS instance_audit(id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at BIGINT NOT NULL, actor TEXT, action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL DEFAULT '{}');
 CREATE TABLE IF NOT EXISTS temp_passwords(username TEXT PRIMARY KEY, issued_at BIGINT NOT NULL, expires_at BIGINT, issued_by TEXT);
 CREATE TABLE IF NOT EXISTS brand_assets(kind TEXT PRIMARY KEY, bytes BYTEA NOT NULL, etag TEXT NOT NULL, updated_at BIGINT NOT NULL);

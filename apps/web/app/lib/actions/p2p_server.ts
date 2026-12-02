@@ -17,9 +17,12 @@ import {
   Crown,
   Eraser,
   Flag,
+  Globe,
+  GlobeLock,
   IdCard,
   Inbox,
   KeyRound,
+  Link2,
   LockOpen,
   LogOut,
   Send,
@@ -60,6 +63,7 @@ import {
   syncConfirmText,
 } from '../categories'
 import { copyText } from '../clipboard'
+import { NOT_PUBLISHED_TEXT, PUBLISH_WARNING } from '../p2p/bridge_label'
 import { maskOf } from '../store'
 import type { ConfirmRequest } from '../store_types'
 import { muteStep, muteUntil, notifySettings } from './notify'
@@ -70,7 +74,15 @@ import { identityActions } from './identity'
 import { time } from '../platform/time'
 import { VOICE_CHANNEL_FULL } from '../voice_capacity'
 import { systemChannelAction } from './system_channel'
-import { unnamed, labelWith, p2pName, type Label, type Said, notAName } from '../names'
+import {
+  instanceAddress,
+  unnamed,
+  labelWith,
+  p2pName,
+  type Label,
+  type Said,
+  notAName,
+} from '../names'
 export const peerServer = identityActions(identity => {
   const can = (v: ServerView, bit: number) => v.me === 'join' && (v.perms & bit) !== 0
 
@@ -372,6 +384,99 @@ export const peerServer = identityActions(identity => {
       run: ctx => {
         const room = profileRoom(ctx)
         if (room) identity().p2p.openDialog({ kind: 'server_profile', room })
+      },
+    },
+    {
+      id: 'p2p_server_publish',
+      title: 'Publish on this site',
+      keywords: ['bridge', 'guests', 'widget', 'public'],
+      icon: Globe,
+      ...onServer,
+      order: 220,
+      label: ctx => {
+        const say = labelsOf(ctx)
+        const host = identity().useP2p.getState().bridge?.host
+        return host
+          ? say.line(
+              'Publish on this site',
+              () => labelWith`${unnamed('Publish on')} ${say(instanceAddress(host))}`
+            )
+          : unnamed('Publish on this site')
+      },
+      available: ctx => {
+        const t = serverOf(ctx)
+        const bridge = identity().useP2p.getState().bridge
+        return (
+          !!t && !!bridge && can(t.v, P.ManageServer) && !t.v.visitors.bridges.includes(bridge.ik)
+        )
+      },
+      disabled: () => identity().useP2p.getState().bridge?.full === true,
+      run: ctx => {
+        const t = serverOf(ctx)
+        if (!t) return
+        const app = identity()
+        ctx.acct.store.getState().askConfirm({
+          title: 'Publish Server',
+          body: PUBLISH_WARNING,
+          confirm: 'Publish',
+          action: app.inIdentity(() => {
+            void app.p2pBridge.publish(t.v.id).then(failed => {
+              app.p2pHost.toast(failed ?? 'Published')
+            })
+          }),
+        })
+      },
+    },
+    {
+      id: 'p2p_server_unpublish',
+      title: 'Stop publishing',
+      keywords: ['bridge', 'guests', 'widget', 'public'],
+      icon: GlobeLock,
+      danger: true,
+      ...onServer,
+      order: 221,
+      available: ctx => {
+        const t = serverOf(ctx)
+        const bridge = identity().useP2p.getState().bridge
+        return (
+          !!t && !!bridge && can(t.v, P.ManageServer) && t.v.visitors.bridges.includes(bridge.ik)
+        )
+      },
+      run: ctx => {
+        const t = serverOf(ctx)
+        if (!t) return
+        const app = identity()
+        ctx.acct.store.getState().askConfirm({
+          title: 'Stop publishing',
+          body: 'The bridge leaves this server and deletes what it kept. Guests and frames stop working.',
+          confirm: 'Stop publishing',
+          action: app.inIdentity(() => {
+            void app.p2pBridge.unpublish(t.v.id).then(failed => {
+              if (failed) app.p2pHost.toast(failed)
+            })
+          }),
+        })
+      },
+    },
+    {
+      id: 'p2p_server_copy_public_link',
+      title: 'Copy public link',
+      keywords: ['bridge', 'guests', 'share'],
+      icon: Link2,
+      ...onServer,
+      order: 222,
+      available: ctx => {
+        const t = serverOf(ctx)
+        const bridge = identity().useP2p.getState().bridge
+        return !!t && !!bridge && t.v.me === 'join' && t.v.visitors.bridges.includes(bridge.ik)
+      },
+      run: async ctx => {
+        const t = serverOf(ctx)
+        if (!t) return
+        const app = identity()
+        const link = await app.p2pBridge.publicLink(t.v.id)
+        if (link) await copyText(link, 'Copied', ctx.acct)
+        else app.p2pHost.toast(NOT_PUBLISHED_TEXT)
       },
     },
     {

@@ -32,6 +32,7 @@ import { deviceKeys, pausesHidden } from '../../platform'
 import { TabLeader, webLeaderDeps } from '../leader'
 import { P2pNode, squatted, type Visibility } from '../node'
 import { PeerTransport } from '../transport'
+import { PipeDialer, withPipes, type PipeSocket } from '../pipe'
 import { hidesIp } from '../../relays'
 import { Calls, type PendingCall } from '../calls'
 import { RELAY_DENIED_TEXT } from '../voice'
@@ -65,7 +66,16 @@ const pause = (ms: number) => sleep(time(), ms)
 export function createAccountPart(
   parts: Pick<
     P2pParts,
-    'store' | 'badge' | 'calls' | 'dms' | 'servers' | 'inbox' | 'attachments' | 'rail' | 'scheduled'
+    | 'store'
+    | 'badge'
+    | 'bridge'
+    | 'calls'
+    | 'dms'
+    | 'servers'
+    | 'inbox'
+    | 'attachments'
+    | 'rail'
+    | 'scheduled'
   >,
   scope: IdentityScope
 ) {
@@ -469,7 +479,14 @@ export function createAccountPart(
         store: s,
         transport:
           scope.options.transport?.(deps.transport, deps.account) ??
-          new PeerTransport(deps.transport, undefined, undefined, deps.account),
+          withPipes(
+            new PeerTransport(deps.transport, undefined, undefined, deps.account),
+            new PipeDialer(
+              query => deps.account.conn.pipe(query) as unknown as PipeSocket,
+              deps.transport
+            ),
+            parts.bridge.bridgePeers
+          ),
       },
       create
     )
@@ -500,6 +517,7 @@ export function createAccountPart(
       },
       voiceUserLimitMax: () => voiceUserLimitMax(account.store.getState().instance),
       voiceFull: () => p2pHost.toast(VOICE_CHANNEL_FULL),
+      titled: parts.bridge.bridgeTitle,
       audio: () => {
         const { muted, deafened } = account.store.getState().selfAudio
         return { muted, deafened }
@@ -533,6 +551,7 @@ export function createAccountPart(
       scope.localId
     )
     n.use(wakes)
+    void parts.bridge.p2pBridge.refresh()
     const summaries = new Map<string, ReturnType<typeof sv.sumOf>>()
     sv.onChange(room => {
       const current = sv.sumOf(room)

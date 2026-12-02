@@ -2649,6 +2649,7 @@ describe('server settings in the settings dialog', () => {
       'features',
       'files',
       'webhooks',
+      'visitors',
       'system',
       'members',
       'bans',

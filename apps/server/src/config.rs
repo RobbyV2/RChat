@@ -208,6 +208,7 @@ pub struct Secrets {
     pub password_pepper: Option<Secret>,
     pub relay_secret: Option<Secret>,
     pub p2p_secret: Option<Secret>,
+    pub bridge_secret: Option<Secret>,
 }
 
 impl std::fmt::Debug for Secrets {
@@ -388,6 +389,7 @@ impl AppConfig {
                 password_pepper: secret(&e, &st::PASSWORD_PEPPER),
                 relay_secret: secret(&e, &st::RELAY_SECRET),
                 p2p_secret: secret(&e, &st::P2P_SECRET),
+                bridge_secret: secret(&e, &st::BRIDGE_SECRET),
             },
             encryption: crate::crypt::ring::KeyConfig::load(lookup)?,
             backup_recipients: e
@@ -1756,6 +1758,7 @@ mod tests {
             password_pepper,
             relay_secret,
             p2p_secret,
+            bridge_secret: _,
         } = &config.secrets;
         assert_eq!(
             password_pepper.as_ref().map(|s| s.expose().as_str()),

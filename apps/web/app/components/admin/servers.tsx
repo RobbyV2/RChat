@@ -1,4 +1,5 @@
 'use client'
+import { PublishedServers } from './publications'
 import { ask, sendTo } from '../../lib/asks'
 import { Name, NameInput } from '../name'
 import { serverCalled, serverName } from '../../lib/names'
@@ -339,6 +340,7 @@ export function ServersSection() {
   const loadAdminOverview = useStore(s => s.loadAdminOverview)
   const openAdmin = useStore(s => s.openAdmin)
   const builtin = useStore(s => isBuiltin(BUILTIN_SERVER, s.settings))
+  const bridgeOn = useStore(s => s.settings.widget_bridge === true)
   const [q, setQ] = useState('')
   useEffect(() => {
     void loadAdminOverview()
@@ -398,6 +400,7 @@ export function ServersSection() {
           </Stack>
         </Stack>
       </PageGroup>
+      {bridgeOn && <PublishedServers />}
     </div>
   )
 }

@@ -32,6 +32,7 @@ import type { ReportAbout } from '../server/reports'
 import { parseRoomPause, pauseUntil } from '../../invite_rules'
 import { parseFileKeep } from '../file_expiry'
 import { roomHooks } from '../hooks'
+import { parseVisitors, type VisitorsChange } from '../visitors'
 import type { ReportStatus } from '../../reports'
 import {
   parseCode,
@@ -130,6 +131,7 @@ export function createServersPart(
       fileKeep: parseFileKeep(sum?.files ?? null),
       hooks: roomHooks(sum?.hooks),
       hooksManaged: false,
+      visitors: parseVisitors(sum?.visitors ?? null),
       awaitingAcl: !r.legacy && sum?.rules == null,
       rules: rulesOf(sum?.rules),
       me,
@@ -957,6 +959,9 @@ export function createServersPart(
     ) => (state.servers ? state.servers.signHookPost(room, id, post) : Promise.resolve(null)),
     // Keeps the room's files `keep` seconds after they are posted, 0 until removed.
     setFileKeep: (room: string, keep: number) => tryServers(s => s.setFileKeep(room, keep)),
+    // Changes the bridges the room is published through or what visitors may do there.
+    setVisitors: (room: string, change: VisitorsChange) =>
+      tryServers(s => s.setVisitors(room, change)),
     setAnnouncement: (
       room: string,
       ch: string,

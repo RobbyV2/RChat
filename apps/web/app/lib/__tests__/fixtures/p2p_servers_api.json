@@ -197,6 +197,7 @@
     "setRoomProfile",
     "setStore",
     "setSystem",
+    "setVisitors",
     "signHookPost",
     "signedListing",
     "slowLeft",

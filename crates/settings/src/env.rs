@@ -1219,6 +1219,18 @@ pub const BLOCKS: &[&[Line]] = &[
         shown(&WIDGET_BRIDGE.setting, "off"),
         n("# P2P servers the bridge belongs to, 1 to 10000."),
         shown(&WIDGET_BRIDGE_SERVERS_MAX.setting, "50"),
+        n(
+            "# Optional: run the bridge process, on or off. It is a member device of the P2P servers published here and keeps what they hold. It runs next to a single server process with PEERJS_BUILTIN on.",
+        ),
+        shown(&BRIDGE_ENABLED.setting, "false"),
+        n(
+            "# The secret the bridge and the server share. The start script makes one per start when unset. Set the same value on both when they run apart.",
+        ),
+        shown(&BRIDGE_SECRET.setting, ""),
+        n("# Where the bridge reaches the server. Loopback or a private network only."),
+        shown(&BRIDGE_API_URL.setting, "http://127.0.0.1:3000"),
+        n("# Where the bridge keeps its identity and the servers it joined."),
+        shown(&BRIDGE_DATA_DIR.setting, "/data/bridge"),
     ],
     &[
         n("# Logs"),

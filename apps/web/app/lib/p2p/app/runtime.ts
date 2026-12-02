@@ -9,6 +9,7 @@ import { createRailPart } from './rail'
 import { createDmsPart } from './dms'
 import { createAttachmentsPart } from './attachments'
 import { createBadgePart } from './badge'
+import { createBridgePart } from './bridge'
 import { createCallsPart } from './calls'
 import { createInboxPart } from './inbox'
 import { createServersPart } from './servers'
@@ -26,6 +27,7 @@ function makeParts(scope: IdentityScope): P2pParts {
   parts.dms = createDmsPart(parts, scope)
   parts.attachments = createAttachmentsPart(parts, scope)
   parts.badge = createBadgePart(parts, scope)
+  parts.bridge = createBridgePart(parts, scope)
   parts.calls = createCallsPart(parts, scope)
   parts.inbox = createInboxPart(parts)
   parts.servers = createServersPart(parts, scope)
@@ -43,6 +45,7 @@ function application(parts: P2pParts, scope: IdentityScope, cleanup: () => void)
     ...parts.dms,
     ...parts.attachments,
     ...parts.badge,
+    ...parts.bridge,
     ...parts.calls,
     ...parts.inbox,
     ...parts.servers,

@@ -116,6 +116,16 @@ export interface AdminOverview {
   user_count: number
 }
 
+export interface AdminPublication {
+  chat: boolean
+  created_at: number
+  id: string
+  name: string
+  read: boolean
+  updated_at: number
+  voice: boolean
+}
+
 export type AdminServerReq = ServerOptions & {
   name: string
   owner: string
@@ -270,6 +280,27 @@ export interface Brand {
   login_note: string
   short_name: string
   suggestions: Suggestions
+}
+
+export interface BridgeCard {
+  full: boolean
+  host: string
+  ik: string
+  peer: string
+  proof: string
+  servers: number
+}
+
+export interface BridgeJoin {
+  code: string
+}
+
+export interface BridgePublication {
+  chat: boolean
+  id: string
+  read: boolean
+  room: string
+  voice: boolean
 }
 
 export type Builtin = 'kept' | 'removed'
@@ -3888,6 +3919,7 @@ export interface Decoded {
   AdminDataKey: AdminDataKey
   AdminEncryption: AdminEncryption
   AdminOverview: AdminOverview
+  AdminPublication: AdminPublication
   AdminServerReq: AdminServerReq
   AllowedMentions: AllowedMentions
   Announcement: Announcement
@@ -3913,6 +3945,9 @@ export interface Decoded {
   BlockReq: BlockReq
   BlockedUser: BlockedUser
   Brand: Brand
+  BridgeCard: BridgeCard
+  BridgeJoin: BridgeJoin
+  BridgePublication: BridgePublication
   Builtin: Builtin
   BulkDeleteReq: BulkDeleteReq
   BulkDeleteResp: BulkDeleteResp
@@ -4365,6 +4400,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AdminDataKey: ref((): Schema<AdminDataKey> => obj({ generation: int(), held: bool, id: int(), kek: str(), mismatch: bool, purpose: str(), state: str() }) as Schema<AdminDataKey>),
   AdminEncryption: ref((): Schema<AdminEncryption> => merged(ref(() => decode.RingStatus), obj({ copies_confirmed: orNull(bool), jobs: arr(ref(() => decode.SealJob)), needs_backup: bool, places: ref(() => decode.SealedPlaces), readiness: str(), required: ref(() => decode.RequiredView), rotation: orNull(ref(() => decode.RotationView)), unreadable: int() })) as Schema<AdminEncryption>),
   AdminOverview: ref((): Schema<AdminOverview> => obj({ relay: ref(() => decode.RelayStatus), server_count: int(), temporary_count: int(), user_count: int() }) as Schema<AdminOverview>),
+  AdminPublication: ref((): Schema<AdminPublication> => obj({ chat: bool, created_at: int(), id: str(), name: str(), read: bool, updated_at: int(), voice: bool }) as Schema<AdminPublication>),
   AdminServerReq: ref((): Schema<AdminServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), owner: str(), password: opt(nullable(str())) })) as Schema<AdminServerReq>),
   AllowedMentions: ref((): Schema<AllowedMentions> => obj({ parse: opt(arr(ref(() => decode.MentionKind))), replied_user: opt(bool), roles: opt(arr(int())), users: opt(arr(str())) }) as Schema<AllowedMentions>),
   Announcement: ref((): Schema<Announcement> => obj({ ends_at: int(), id: str(), message: str(), starts_at: int() }) as Schema<Announcement>),
@@ -4390,6 +4426,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   BlockReq: ref((): Schema<BlockReq> => obj({ username: str() }) as Schema<BlockReq>),
   BlockedUser: ref((): Schema<BlockedUser> => obj({ blocked_at: int(), user: ref(() => decode.UserRef) }) as Schema<BlockedUser>),
   Brand: ref((): Schema<Brand> => obj({ about: str(), app_name: str(), assets: record(str()), instance_name: str(), links: arr(ref(() => decode.Link)), login_note: str(), short_name: str(), suggestions: ref(() => decode.Suggestions) }) as Schema<Brand>),
+  BridgeCard: ref((): Schema<BridgeCard> => obj({ full: bool, host: str(), ik: str(), peer: str(), proof: str(), servers: int() }) as Schema<BridgeCard>),
+  BridgeJoin: ref((): Schema<BridgeJoin> => obj({ code: str() }) as Schema<BridgeJoin>),
+  BridgePublication: ref((): Schema<BridgePublication> => obj({ chat: bool, id: str(), read: bool, room: str(), voice: bool }) as Schema<BridgePublication>),
   Builtin: ref((): Schema<Builtin> => choice('kept', 'removed') as Schema<Builtin>),
   BulkDeleteReq: ref((): Schema<BulkDeleteReq> => obj({ after: opt(nullable(int())), all: opt(bool), author: opt(nullable(str())), before: opt(nullable(int())), dry_run: opt(bool), except: opt(arr(int())), ids: opt(nullable(arr(int()))), scope: str() }) as Schema<BulkDeleteReq>),
   BulkDeleteResp: ref((): Schema<BulkDeleteResp> => obj({ deletable: int(), deleted: int(), ids: arr(int()), job: orNull(ref(() => decode.BulkJob)), missing: int(), others: int(), total: int(), upto: orNull(int()) }) as Schema<BulkDeleteResp>),
@@ -4967,6 +5006,7 @@ export const ops = {
   admin_get_report_forms: op<never, never, never, ReportForms, false>({ method: 'GET', path: '/admin/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
   admin_keys_backed_up: op<never, never, BackedUpReq, BackedUpView, false>({ method: 'PUT', path: '/admin/encryption/backed_up', ok: ref(() => decode.BackedUpView), paged: false }),
   admin_list_announcements: op<never, never, never, Announcement[], false>({ method: 'GET', path: '/admin/announcements', ok: arr(ref(() => decode.Announcement)), paged: false }),
+  admin_list_publications: op<never, { cursor?: string | null }, never, AdminPublication[], true>({ method: 'GET', path: '/admin/publications', ok: arr(ref(() => decode.AdminPublication)), paged: true }),
   admin_list_report_mutes: op<never, { cursor?: string | null }, never, MutedReporter[], true>({ method: 'GET', path: '/admin/report_mutes', ok: arr(ref(() => decode.MutedReporter)), paged: true }),
   admin_list_reports: op<never, { scope?: string | null; server?: string | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportRow[], true>({ method: 'GET', path: '/admin/reports', ok: arr(ref(() => decode.ReportRow)), paged: true }),
   admin_list_servers: op<never, { offset?: number | null; limit?: number | null; q?: string | null; cursor?: string | null; filter?: string | null }, never, ServerSummaryLite[], true>({ method: 'GET', path: '/admin/servers', ok: arr(ref(() => decode.ServerSummaryLite)), paged: true }),
@@ -4978,6 +5018,7 @@ export const ops = {
   admin_put_report_forms: op<never, never, ReportFormsReq, ReportForms, false>({ method: 'PUT', path: '/admin/report_forms', ok: ref(() => decode.ReportForms), paged: false }),
   admin_remove_announcement: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/announcements/{id}', ok: ref(() => decode.OkResp), paged: false }),
   admin_remove_phrase: op<{ username: string }, never, never, PhraseRemoved, false>({ method: 'DELETE', path: '/admin/users/{username}/recovery', ok: ref(() => decode.PhraseRemoved), paged: false }),
+  admin_remove_publication: op<{ id: string }, never, never, OkResp, false>({ method: 'DELETE', path: '/admin/publications/{id}', ok: ref(() => decode.OkResp), paged: false }),
   admin_report_groups: op<never, { scope?: string | null; server?: string | null; status?: Status | null; reason?: string | null; form?: string | null; from?: number | null; to?: number | null; by?: GroupBy | null; key?: string | null; tz?: number | null; oldest?: boolean | null; cursor?: string | null; limit?: number | null }, never, ReportGroup[], true>({ method: 'GET', path: '/admin/reports/groups', ok: arr(ref(() => decode.ReportGroup)), paged: true }),
   admin_reports_open: op<never, { scope?: string | null; server?: string | null }, never, Open, false>({ method: 'GET', path: '/admin/reports/open', ok: ref(() => decode.Open), paged: false }),
   admin_require_encryption: op<never, never, RequireReq, RequiredView, false>({ method: 'PUT', path: '/admin/encryption/required', ok: ref(() => decode.RequiredView), paged: false }),
@@ -4997,6 +5038,9 @@ export const ops = {
   ban_member: op<{ name: string }, never, BanReq, BanResp, false>({ method: 'POST', path: '/servers/{name}/bans', ok: ref(() => decode.BanResp), paged: false }),
   block_user: op<never, never, BlockReq, BlockedUser, false>({ method: 'POST', path: '/blocks', ok: ref(() => decode.BlockedUser), paged: false }),
   blocked_usernames: op<never, never, never, string[], false>({ method: 'GET', path: '/blocks/usernames', ok: arr(str()), paged: false }),
+  bridge_card: op<never, never, never, BridgeCard, false>({ method: 'GET', path: '/bridge', ok: ref(() => decode.BridgeCard), paged: false }),
+  bridge_join: op<never, never, BridgeJoin, BridgePublication, false>({ method: 'POST', path: '/bridge/join', ok: ref(() => decode.BridgePublication), paged: false }),
+  bridge_publication: op<{ room: string }, never, never, BridgePublication, false>({ method: 'GET', path: '/bridge/publications/{room}', ok: ref(() => decode.BridgePublication), paged: false }),
   bulk_delete: op<never, never, BulkDeleteReq, BulkDeleteResp, false>({ method: 'POST', path: '/messages/bulk_delete', ok: ref(() => decode.BulkDeleteResp), paged: false }),
   bulk_resolve: op<{ name: string }, never, BulkResolve, Resolved, false>({ method: 'POST', path: '/servers/{name}/reports/resolve', ok: ref(() => decode.Resolved), paged: false }),
   callback: op<{ provider: string }, { state: string; code?: string | null; error?: string | null; iss?: string | null }, never, never, false>({ method: 'GET', path: '/auth/oidc/{provider}/callback', ok: null, paged: false }),
@@ -5170,6 +5214,7 @@ export const ops = {
   pause: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/pause-guest', ok: ref(() => decode.OkResp), paged: false }),
   pause_invites: op<{ name: string }, never, PauseInvites, JoinPause, false>({ method: 'PUT', path: '/servers/{name}/invites/pause', ok: ref(() => decode.JoinPause), paged: false }),
   pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
+  pipe: op<never, { id: string; to: string; kind?: string | null; answer?: number | null }, never, never, false>({ method: 'GET', path: '/p2p/pipe', ok: null, paged: false }),
   place_locations: op<never, never, PlaceAddress[], (PlaceLocation | null)[], false>({ method: 'POST', path: '/places/locations', ok: arr(nullable(ref(() => decode.PlaceLocation))), paged: false }),
   preview_image: op<{ id: number; ord: number }, never, never, never, false>({ method: 'GET', path: '/messages/{id}/embeds/{ord}/image', ok: null, paged: false }),
   profile: op<{ username: string }, { server?: string | null }, never, Profile, false>({ method: 'GET', path: '/users/{username}/profile', ok: ref(() => decode.Profile), paged: false }),

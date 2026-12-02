@@ -65,6 +65,8 @@ const ANSWER: &str = "ANSWER";
 const CANDIDATE: &str = "CANDIDATE";
 const LEAVE: &str = "LEAVE";
 const EXPIRE: &str = "EXPIRE";
+/// Asks a peer to open a pipe to `src` through this instance. Clients that do not know it ignore it.
+const PIPE: &str = "PIPE";
 
 fn error(msg: &str) -> String {
     format!(r#"{{"type":"ERROR","payload":{{"msg":"{msg}"}}}}"#)
@@ -604,6 +606,25 @@ impl Peers {
         if !on {
             realm.clear();
         }
+    }
+
+    /// Asks the connected peer `dst` to open a pipe to `src`, with `payload` saying which. False
+    /// when `dst` is not connected here or its queue is full; nothing is kept for later.
+    pub fn ask_pipe(&self, dst: &str, src: &str, payload: &Value) -> bool {
+        let relayed = Relayed {
+            kind: PIPE,
+            src,
+            dst,
+            payload: Some(payload),
+        };
+        let Ok(frame) = serde_json::to_string(&relayed) else {
+            return false;
+        };
+        let realm = self.realm();
+        realm
+            .peers
+            .get(dst)
+            .is_some_and(|peer| peer.send(frame).is_ok())
     }
 
     /// Peers connected now.

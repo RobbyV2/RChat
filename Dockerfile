@@ -56,6 +56,8 @@ RUN bun run build
 # The documentation site the server serves at /docs; --build-arg DOCS_BUILD=off leaves it out.
 ARG DOCS_BUILD=on
 RUN mkdir -p docs/dist && if [ "$DOCS_BUILD" != off ]; then bun run build:docs; fi
+# The bridge process (BRIDGE_ENABLED), one directory with the shared rules module beside it.
+RUN bun scripts/build_bridge.ts /bridge
 COPY deploy/peer/package.json deploy/peer/bun.lock deploy/peer/server.mjs /peer/
 RUN cd /peer && bun install --frozen-lockfile --production
 
@@ -94,6 +96,7 @@ COPY --from=js-builder /app/apps/web/.next/static ./.next/static
 COPY --from=js-builder /app/apps/web/public ./public
 COPY --from=js-builder /app/docs/dist ./docs/dist
 COPY --from=js-builder /peer /app/peer
+COPY --from=js-builder /bridge /app/bridge
 COPY --from=rust-builder /app/target/release/server /app/server
 COPY --chmod=755 deploy/start.sh /app/start.sh
 

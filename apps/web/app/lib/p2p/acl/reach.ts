@@ -147,6 +147,7 @@ export class Ix {
   joinModeEv: number[] = []
   joinsEv: number[] = []
   filesEv: number[] = []
+  visitorsEv: number[] = []
   upgradeEv: number[] = []
   channelEv = new Map<string, number[]>()
   chpermEv = new Map<string, number[]>()
@@ -301,6 +302,9 @@ export class Ix {
         break
       case 'files':
         this.filesEv.push(i)
+        break
+      case 'visitors':
+        this.visitorsEv.push(i)
         break
       case 'category':
         if (typeof c.id === 'string') pushM(this.categoryEv, c.id, i)

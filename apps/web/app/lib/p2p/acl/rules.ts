@@ -991,6 +991,12 @@ export const joinsOk = aboutOk
 // kept until removed.
 export const filesOk = aboutOk
 
+// visitors (the bridges a room is published through, and what visitors may do there) is a
+// register on the role_meta pattern: admitted, cut and live by the generic rule, with its
+// Authority read only at display. A write counts when its author, in St(w), is an owner or holds
+// Manage server. Its fields are read one by one at display, a malformed one as unset.
+export const visitorsOk = aboutOk
+
 const SHORT_ID_MAX = 64
 const shortId = (x: unknown): x is string =>
   typeof x === 'string' && x !== '' && x.length <= SHORT_ID_MAX

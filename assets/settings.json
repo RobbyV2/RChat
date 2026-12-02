@@ -4465,6 +4465,42 @@
         "name": "WIDGET_BRIDGE_SERVERS_MAX",
         "set": false,
         "value": "50"
+      },
+      {
+        "note": "# Optional: run the bridge process, on or off. It is a member device of the P2P servers published here and keeps what they hold. It runs next to a single server process with PEERJS_BUILTIN on."
+      },
+      {
+        "env": "BRIDGE_ENABLED",
+        "name": "BRIDGE_ENABLED",
+        "set": false,
+        "value": "false"
+      },
+      {
+        "note": "# The secret the bridge and the server share. The start script makes one per start when unset. Set the same value on both when they run apart."
+      },
+      {
+        "env": "BRIDGE_SECRET",
+        "name": "BRIDGE_SECRET",
+        "set": false,
+        "value": ""
+      },
+      {
+        "note": "# Where the bridge reaches the server. Loopback or a private network only."
+      },
+      {
+        "env": "BRIDGE_API_URL",
+        "name": "BRIDGE_API_URL",
+        "set": false,
+        "value": "http://127.0.0.1:3000"
+      },
+      {
+        "note": "# Where the bridge keeps its identity and the servers it joined."
+      },
+      {
+        "env": "BRIDGE_DATA_DIR",
+        "name": "BRIDGE_DATA_DIR",
+        "set": false,
+        "value": "/data/bridge"
       }
     ],
     [
@@ -6962,6 +6998,29 @@
       "max": 10000,
       "min": 1,
       "scope": "start"
+    },
+    {
+      "default": "off",
+      "env": "BRIDGE_ENABLED",
+      "kind": "switch",
+      "scope": "build"
+    },
+    {
+      "env": "BRIDGE_SECRET",
+      "kind": "secret",
+      "scope": "start"
+    },
+    {
+      "env": "BRIDGE_API_URL",
+      "kind": "value",
+      "picked": "http://127.0.0.1 on SERVER_PORT",
+      "scope": "build"
+    },
+    {
+      "default": "/data/bridge",
+      "env": "BRIDGE_DATA_DIR",
+      "kind": "value",
+      "scope": "build"
     },
     {
       "env": "SWAGGER_UI",

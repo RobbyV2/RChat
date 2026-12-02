@@ -286,3 +286,57 @@ export async function verifyBinding(
   if (!onIssuerHost(claims.sub, issuer)) throw new AssertionError('subject')
   return { ...claims, iss: issuer.origin }
 }
+
+// The instance's statement about its widget bridge (GET /api/v1/bridge): `ik` and `peer` are the
+// P2P identity and peer id of the bridge it runs. The same issuer rules and key handling as
+// bindings, its own audience, a lifetime of at most 7 days.
+export const BRIDGE_AUD = 'rchat-p2p-bridge'
+
+export interface BridgeClaims {
+  iss: string
+  sub: string
+  aud: string
+  ik: string
+  peer: string
+  iat: number
+  exp: number
+}
+
+export interface BridgeProofOptions {
+  // The only issuer host accepted: this client's instance.
+  host: string
+  keys?: JSONWebKeySet | JWTVerifyGetKey
+  now?: Date
+  allowLocal?: boolean
+}
+
+export async function verifyBridgeProof(
+  token: string,
+  { host, keys, now, allowLocal = false }: BridgeProofOptions
+): Promise<BridgeClaims> {
+  const issuer = Issuer.accept(issuerOf(token), allowLocal || keys !== undefined)
+  if (normalizeHost(issuer.host) !== normalizeHost(host)) throw new AssertionError('issuer')
+  const getKey = keysFor(issuer, keys, BINDING_KEYS_TTL_MS)
+  let claims: BridgeClaims
+  try {
+    const { payload } = await jwtVerify(token, getKey, {
+      issuer: issuer.iss,
+      audience: BRIDGE_AUD,
+      algorithms: ['EdDSA'],
+      requiredClaims: ['exp', 'iat', 'sub', 'ik', 'peer'],
+      clockTolerance: LEEWAY,
+      currentDate: now,
+    })
+    claims = payload as unknown as BridgeClaims
+  } catch (e) {
+    throw new AssertionError(failure(e))
+  }
+  const at = Math.floor((now ?? new Date(time().now())).getTime() / 1000)
+  if (claims.iat > at + LEEWAY || claims.exp - claims.iat > BINDING_MAX_TTL)
+    throw new AssertionError('lifetime')
+  if (claims.aud !== BRIDGE_AUD) throw new AssertionError('audience')
+  if (typeof claims.ik !== 'string' || typeof claims.peer !== 'string')
+    throw new AssertionError('malformed')
+  if (!onIssuerHost(claims.sub, issuer)) throw new AssertionError('subject')
+  return { ...claims, iss: issuer.origin }
+}

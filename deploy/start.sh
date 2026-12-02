@@ -18,6 +18,18 @@ peer() {
     cd /app/peer && bun server.mjs
 }
 
+bridge() {
+    cd /app/bridge && bun main.js
+}
+
+if [ "$1" = "bridge" ]; then
+    bridge &
+    BRIDGE_PID=$!
+    trap 'kill $BRIDGE_PID 2>/dev/null; exit 0' TERM INT
+    wait $BRIDGE_PID
+    exit
+fi
+
 if [ "$1" = "peer" ]; then
     peer &
     PEER_PID=$!
@@ -50,7 +62,23 @@ case "${RCHAT_PEERJS:-}" in
     *) ;;
 esac
 
-if [ "$with_peer" = off ] && [ "$web" = off ]; then
+# The bridge runs next to a single process that also answers /peerjs, with a secret the two
+# share: the one set, or one made for this start.
+with_bridge=off
+case "${BRIDGE_ENABLED:-}" in
+    1 | true | on | yes)
+        if [ "$single" = on ] && [ "$with_peer" = off ]; then
+            with_bridge=on
+        fi
+        ;;
+    *) ;;
+esac
+if [ "$with_bridge" = on ] && [ -z "${BRIDGE_SECRET:-}" ] && [ -z "${BRIDGE_SECRET_FILE:-}" ]; then
+    BRIDGE_SECRET=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+    export BRIDGE_SECRET
+fi
+
+if [ "$with_peer" = off ] && [ "$web" = off ] && [ "$with_bridge" = off ]; then
     exec ./server
 fi
 
@@ -63,6 +91,10 @@ if [ "$web" = on ]; then
     bun server.js &
     set -- "$@" "$!"
     sleep 1
+fi
+if [ "$with_bridge" = on ]; then
+    bridge &
+    set -- "$@" "$!"
 fi
 ./server &
 SERVER_PID=$!

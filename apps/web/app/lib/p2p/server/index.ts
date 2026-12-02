@@ -91,6 +91,7 @@ import * as serve from './serve'
 import * as docs from './docs'
 import { SWEEP_MS } from '../file_expiry'
 import * as hooks from './hooks'
+import type { VisitorsChange } from '../visitors'
 import * as emitter from './emit'
 import * as roles from './roles'
 import * as modlog from './modlog'
@@ -1026,6 +1027,8 @@ export class Servers {
   // What we know a member calls themselves (our petname for contacts first).
   nameOf(ik: string, room?: string) {
     if (ik === this.me) return this.deps.node.name
+    const titled = this.deps.titled?.(ik)
+    if (titled) return titled
     const c = this.deps.node.contact(ik)
     if (c && (c.petname || c.name)) return displayName(c)
     if (room) {
@@ -1489,6 +1492,10 @@ export class Servers {
   // Signs a waiting post of a webhook we keep into its room.
   signHookPost(room: string, id: string, post: Parameters<typeof hooks.signPost>[3]) {
     return hooks.signPost(ctx(this), room, id, post)
+  }
+
+  setVisitors(room: string, change: VisitorsChange) {
+    return emitter.setVisitors(ctx(this), room, change)
   }
 
   // Removes the files the rooms no longer keep, here and now.

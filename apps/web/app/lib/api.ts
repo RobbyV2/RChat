@@ -880,6 +880,12 @@ export const endpoints = (c: ApiClient) => ({
   p2pHookPosts: (id: number) => c.call(ops.list_posts, { path: { id } }),
   ackP2pHookPosts: (id: number, ids: number[]) =>
     c.call(ops.ack_posts, { path: { id }, body: { ids } }),
+  bridgeCard: () => c.call(ops.bridge_card, { headers: BACKGROUND }),
+  bridgeJoin: (code: string) => c.call(ops.bridge_join, { body: { code }, timeoutMs: 90_000 }),
+  bridgePublication: (room: string) => c.call(ops.bridge_publication, { path: { room } }),
+  adminPublications: (cursor: string | null) =>
+    c.call(ops.admin_list_publications, { query: { cursor } }),
+  removePublication: (id: string) => c.call(ops.admin_remove_publication, { path: { id } }),
   guestAccess: (name: string, password?: string) =>
     c.call(ops.server_guest_access, { path: { name }, body: { password } }),
   listMembers: (

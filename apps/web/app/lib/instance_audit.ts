@@ -173,6 +173,8 @@ const reportViewLine = (e: InstanceAuditEntry): AuditPart[] => [
 // P2P backups and synced identities the instance held for an account: counts only.
 const p2pDataLine = (e: InstanceAuditEntry): AuditPart[] => {
   const { op, backups, identities } = detailOf(e)
+  if (op === 'publications') return [{ text: ' viewed the published P2P servers' }]
+  if (op === 'unpublish') return [{ text: ' removed a published P2P server' }]
   const who: AuditPart =
     e.target === null ? { text: 'a deleted user' } : { text: e.target, name: true }
   const verb = op === 'purge' ? ' removed' : ' viewed'

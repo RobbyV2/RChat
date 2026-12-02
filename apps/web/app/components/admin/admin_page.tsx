@@ -112,6 +112,12 @@ function Page() {
                     label: 'Built-in server',
                     line: 'Rename or delete the server every instance starts with.',
                   },
+                  {
+                    section: 'servers',
+                    id: 'published_p2p',
+                    label: 'Published P2P servers',
+                    line: 'P2P servers that members published here through the bridge.',
+                  },
                 ]
               : id === 'config'
                 ? [

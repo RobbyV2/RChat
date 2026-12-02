@@ -1,0 +1,32 @@
+import { cpSync, mkdirSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+// Builds the bridge process into one directory: `main.js` and the shared rules module beside it.
+// Usage: bun scripts/build_bridge.ts <outdir>. Run `bun run build:wasm` first.
+
+const root = resolve(import.meta.dir, '..')
+const out = resolve(process.argv[2] ?? join(root, 'apps/web/.bridge'))
+const lib = join(root, 'apps/web/app/lib/p2p/bridge')
+
+rmSync(out, { recursive: true, force: true })
+mkdirSync(join(out, 'wasm'), { recursive: true })
+const built = await Bun.build({
+  entrypoints: [join(root, 'deploy/bridge/main.ts')],
+  outdir: out,
+  target: 'bun',
+  plugins: [
+    {
+      name: 'bridge-sqlite',
+      setup(build) {
+        build.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: join(lib, 'sqlite.ts') }))
+      },
+    },
+  ],
+})
+if (!built.success) {
+  for (const log of built.logs) console.error(log)
+  process.exit(1)
+}
+for (const file of ['rust_next_wasm.js', 'rust_next_wasm_bg.wasm', 'rust_next_wasm_js.js'])
+  cpSync(join(root, 'apps/web/public/wasm', file), join(out, 'wasm', file))
+console.log(out)
