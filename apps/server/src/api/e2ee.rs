@@ -11,11 +11,14 @@ use crate::db::{Db, secret_key};
 use crate::state::AppState;
 
 pub mod devices;
+pub mod external;
 pub mod groups;
 pub mod welcomes;
 
 #[cfg(test)]
 mod commit_tests;
+#[cfg(test)]
+mod external_tests;
 #[cfg(test)]
 mod group_tests;
 #[cfg(test)]

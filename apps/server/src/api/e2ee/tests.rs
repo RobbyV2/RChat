@@ -759,6 +759,7 @@ fn every_e2ee_route_is_documented() {
         ("/api/v1/e2ee/welcomes/{id}", "delete"),
         ("/api/v1/e2ee/groups/{gid}/tree", "get"),
         ("/api/v1/e2ee/groups/{gid}/group_info", "get"),
+        ("/api/v1/e2ee/groups/{gid}/external_commit", "post"),
     ] {
         let op = &doc["paths"][path][method];
         assert_eq!(

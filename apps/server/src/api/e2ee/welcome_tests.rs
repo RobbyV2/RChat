@@ -124,6 +124,7 @@ async fn welcomes_are_trimmed_per_device_and_join() {
         State(state.clone()),
         device(&stranger, "carol"),
         Path(gid.clone()),
+        Query(super::welcomes::GroupInfoQuery { resync: None }),
     )
     .await;
     assert_eq!(
@@ -134,6 +135,7 @@ async fn welcomes_are_trimmed_per_device_and_join() {
         State(state.clone()),
         device(&alice, "alice"),
         Path(gid.clone()),
+        Query(super::welcomes::GroupInfoQuery { resync: None }),
     )
     .await
     .expect("info")
@@ -143,7 +145,7 @@ async fn welcomes_are_trimmed_per_device_and_join() {
 }
 
 #[tokio::test]
-async fn a_tree_no_longer_kept_is_rebuilt_from_a_checkpoint() {
+async fn a_dropped_tree_is_rebuilt_from_a_checkpoint() {
     let (state, path, alice, mut bob, gid, mut mls) = live("e2ee_tree_rebuild").await;
     let g = gid_bytes(&gid);
     let first = issue_add(&state, &gid, 0, &mut bob).await;

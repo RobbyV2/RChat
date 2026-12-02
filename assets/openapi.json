@@ -11488,13 +11488,140 @@
         ]
       }
     },
+    "/api/v1/e2ee/groups/{gid}/external_commit": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Join a group by commit",
+        "description": "The device's own commit, made from `GET /api/v1/e2ee/groups/{gid}/group_info`. A device\nholding a leaf rejoins with it (a resync), and the commit removes only its old leaf; at most\n`E2EE_RESYNCS_PER_DAY` (3) accepted resyncs per device and group by default. A device whose\nAdd waits longer than `E2EE_COMMIT_TIMEOUT_SECS` (15) in a group of at most\n`E2EE_SMALL_GROUP_LEAVES` (50) devices joins with it. While a removal is pending it answers\n409 `Try again`; races with other commits answer 409 `Stale epoch`. Guests never join this\nway. Emits `e2ee_handshake`. Requires a bearer token and a registered device. General\nrate-limit bucket.",
+        "operationId": "e2ee_external_commit",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The device is in the group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid commit`, `Commit not allowed` or `Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such group, or one this device has no part in; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`Try again`, `Stale epoch` (with `epoch` and `after`) or `Group closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`Too large`: a body over `E2EE_HANDSHAKE_MAX_MIB`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`Too many key updates. Try again later.` (with `Retry-After`), or too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/e2ee/groups/{gid}/group_info": {
       "get": {
         "tags": [
           "End-to-end encryption"
         ],
         "summary": "Get what joining a group by commit needs",
-        "description": "The group's current GroupInfo and tree, for a device that holds a leaf in it or waits to be\nadded; anyone else gets the same 404 as a missing group. Fetches count against\n`E2EE_TREE_FETCHES_PER_HOUR` (3) per device and group by default. Requires a bearer token\nand a registered device. General rate-limit bucket.",
+        "description": "The group's current GroupInfo and tree, for a device that holds a leaf in it or waits to be\nadded; anyone else gets the same 404 as a missing group. Fetches count against\n`E2EE_TREE_FETCHES_PER_HOUR` (3) per device and group by default. With `resync=1`, up to\ntwice `E2EE_RESYNCS_PER_DAY` fetches a day per device and group cost no tree fetch, and\neach may hold new Adds and housekeeping removals of the group for `E2EE_RESYNC_HOLD_SECS`\n(10) so the rejoin isn't lost to a race; a group is held at most half the time, and never\nagainst a security removal. Requires a bearer token and a registered device. General\nrate-limit bucket.",
         "operationId": "e2ee_group_info",
         "parameters": [
           {
@@ -11504,6 +11631,20 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "resync",
+            "in": "query",
+            "description": "`1` when the device is about to rejoin by commit.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
@@ -46972,6 +47113,57 @@
             "type": "integer",
             "format": "int64",
             "description": "Files left at the instance default because the kept space of the server or of the\naccount charged for its choice is full."
+          }
+        }
+      },
+      "ExternalOut": {
+        "type": "object",
+        "description": "An accepted join.",
+        "required": [
+          "epoch",
+          "id",
+          "leaf"
+        ],
+        "properties": {
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The group's epoch now."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The commit's handshake id."
+          },
+          "leaf": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The device's new leaf.",
+            "minimum": 0
+          }
+        }
+      },
+      "ExternalReq": {
+        "type": "object",
+        "description": "A device's own commit that joins it to a group.",
+        "required": [
+          "epoch",
+          "commit",
+          "group_info"
+        ],
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "The commit message, base64url without padding."
+          },
+          "epoch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The epoch of the GroupInfo it was made from."
+          },
+          "group_info": {
+            "type": "string",
+            "description": "The GroupInfo of the new epoch, with its external key and without its tree."
           }
         }
       },

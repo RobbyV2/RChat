@@ -17,6 +17,7 @@ use crate::crypt::secrets::{self, OnUse};
 use crate::db::{Db, pool_key};
 
 pub mod content;
+pub mod holds;
 pub mod keypackages;
 pub mod log;
 pub mod policy;

@@ -30,7 +30,7 @@ const TOO_OFTEN: &str = "Too many attempts. Try again later";
 const TREE_GONE: &str = "This tree is no longer kept. Join again.";
 
 static FETCHES: LazyLock<Rate> = LazyLock::new(|| Rate::new("e2ee_tree_fetches", 100_000));
-static FIRSTS: LazyLock<Mutex<HashSet<(String, i64)>>> = LazyLock::new(Default::default);
+static FIRSTS: LazyLock<Mutex<HashSet<(String, String, i64)>>> = LazyLock::new(Default::default);
 
 /// Counts a fetch of a tree or GroupInfo of `gid` by `device` past its free ones.
 async fn paced(state: &AppState, device: &str, gid: &str) -> Result<(), ApiError> {
@@ -161,7 +161,7 @@ pub(crate) async fn tree(
         if seen.len() >= FIRSTS_MAX {
             seen.clear();
         }
-        seen.insert((device.id.clone(), welcome))
+        seen.insert((crate::db::pool_key(&state.db), device.id.clone(), welcome))
     });
     if !first {
         paced(&state, &device.id, &gid).await?;
@@ -183,24 +183,47 @@ pub struct GroupInfoOut {
     pub tree: String,
 }
 
+/// Whether a GroupInfo fetch is for a resync.
+#[derive(Deserialize, IntoParams)]
+pub struct GroupInfoQuery {
+    /// `1` when the device is about to rejoin by commit.
+    #[serde(default)]
+    pub resync: Option<u8>,
+}
+
 /// Get what joining a group by commit needs
 ///
 /// The group's current GroupInfo and tree, for a device that holds a leaf in it or waits to be
 /// added; anyone else gets the same 404 as a missing group. Fetches count against
-/// `E2EE_TREE_FETCHES_PER_HOUR` (3) per device and group by default. Requires a bearer token
-/// and a registered device. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/e2ee/groups/{gid}/group_info", tag = "End-to-end encryption", operation_id = "e2ee_group_info", params(("gid" = String, Path, description = "Group id")), responses((status = 200, description = "The GroupInfo and tree", body = GroupInfoOut), (status = 400, description = "`Register this device first`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such group, or one this device has no part in; identical responses", body = ApiErrorBody), (status = 429, description = "`Too many attempts. Try again later` (with `Retry-After`), or too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+/// `E2EE_TREE_FETCHES_PER_HOUR` (3) per device and group by default. With `resync=1`, up to
+/// twice `E2EE_RESYNCS_PER_DAY` fetches a day per device and group cost no tree fetch, and
+/// each may hold new Adds and housekeeping removals of the group for `E2EE_RESYNC_HOLD_SECS`
+/// (10) so the rejoin isn't lost to a race; a group is held at most half the time, and never
+/// against a security removal. Requires a bearer token and a registered device. General
+/// rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/e2ee/groups/{gid}/group_info", tag = "End-to-end encryption", operation_id = "e2ee_group_info", params(("gid" = String, Path, description = "Group id"), GroupInfoQuery), responses((status = 200, description = "The GroupInfo and tree", body = GroupInfoOut), (status = 400, description = "`Register this device first`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no such group, or one this device has no part in; identical responses", body = ApiErrorBody), (status = 429, description = "`Too many attempts. Try again later` (with `Retry-After`), or too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn group_info(
     State(state): State<AppState>,
     device: E2eeDevice,
     Path(gid): Path<String>,
+    Query(q): Query<GroupInfoQuery>,
 ) -> Result<Json<GroupInfoOut>, ApiError> {
     let db = &state.db;
     let group = group_row(db, &gid).await?.ok_or_else(not_found)?;
     if group.state != "live" || !super::groups::in_group(db, &group, &device.id).await?.0 {
         return Err(not_found());
     }
-    paced(&state, &device.id, &gid).await?;
+    let free = match q.resync {
+        Some(1) => {
+            super::external::resync_fetch(&state, &device.id, &gid)
+                .await
+                .0
+        }
+        Some(_) | None => false,
+    };
+    if !free {
+        paced(&state, &device.id, &gid).await?;
+    }
     let (epoch, view) = crate::e2ee::store::Views::shared().load(db, &gid).await?;
     let info: Vec<u8> = sqlx::query_scalar("SELECT group_info FROM e2ee_groups WHERE id = $1")
         .bind(&gid)

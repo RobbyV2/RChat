@@ -378,11 +378,15 @@ impl axum::response::IntoResponse for Refused {
 
 const STALE: &str = "Stale epoch";
 const CHANGED: &str = "Proposals changed";
-const CLOSED: &str = "Group closed";
-const INVALID_COMMIT: &str = "Invalid commit";
+pub(super) const CLOSED: &str = "Group closed";
+pub(super) const INVALID_COMMIT: &str = "Invalid commit";
 const WELCOME_INCOMPLETE: &str = "Welcome incomplete";
 
-fn handshake_bytes(state: &AppState, text: &str, field: &str) -> Result<Vec<u8>, ApiError> {
+pub(super) fn handshake_bytes(
+    state: &AppState,
+    text: &str,
+    field: &str,
+) -> Result<Vec<u8>, ApiError> {
     let data = URL_SAFE_NO_PAD
         .decode(text)
         .map_err(|_| ApiError::invalid(INVALID_COMMIT, field))?;
@@ -490,6 +494,68 @@ pub(crate) async fn announce(
         data: (data.len() <= crate::e2ee::log::INLINE_BYTES).then(|| URL_SAFE_NO_PAD.encode(data)),
         users,
     });
+}
+
+/// Brings the group's leaf rows from `was` to `merged` after a commit to `epoch`: the devices
+/// it added (with their leaves) and the devices it removed.
+pub(super) async fn sync_leaves(
+    conn: &mut sqlx::AnyConnection,
+    gid: &str,
+    was: &[rchat_e2ee::client::Leaf],
+    merged: &[rchat_e2ee::client::Leaf],
+    epoch: i64,
+) -> sqlx::Result<(Vec<(String, u32)>, Vec<String>)> {
+    let before: std::collections::HashMap<u32, &str> = was
+        .iter()
+        .map(|l| (l.index, l.identity.device_id.as_str()))
+        .collect();
+    let after: std::collections::HashMap<u32, &str> = merged
+        .iter()
+        .map(|l| (l.index, l.identity.device_id.as_str()))
+        .collect();
+    let mut removed = Vec::new();
+    for (index, dev) in &before {
+        if after.get(index) != Some(dev) {
+            sqlx::query("DELETE FROM e2ee_leaves WHERE group_id = $1 AND leaf = $2")
+                .bind(gid)
+                .bind(i64::from(*index))
+                .execute(&mut *conn)
+                .await?;
+            removed.push(dev.to_string());
+        }
+    }
+    let mut added = Vec::new();
+    for leaf in merged {
+        if before.get(&leaf.index) == Some(&leaf.identity.device_id.as_str()) {
+            continue;
+        }
+        let kind = match leaf.identity.kind {
+            Kind::Device => "device",
+            Kind::Guest => "guest",
+            Kind::Compliance => "compliance",
+        };
+        sqlx::query("INSERT INTO e2ee_leaves(group_id, leaf, device_id, username, kind, added_epoch) VALUES($1, $2, $3, $4, $5, $6)")
+            .bind(gid)
+            .bind(i64::from(leaf.index))
+            .bind(&leaf.identity.device_id)
+            .bind(&leaf.identity.username)
+            .bind(kind)
+            .bind(epoch)
+            .execute(&mut *conn)
+            .await?;
+        added.push((leaf.identity.device_id.clone(), leaf.index));
+    }
+    let guests = merged
+        .iter()
+        .filter(|l| l.identity.kind == Kind::Guest)
+        .count() as i64;
+    sqlx::query("UPDATE e2ee_groups SET leaves = $2, guests = $3 WHERE id = $1")
+        .bind(gid)
+        .bind(merged.len() as i64)
+        .bind(guests)
+        .execute(&mut *conn)
+        .await?;
+    Ok((added, removed))
 }
 
 /// Checks and logs a member commit of `device`: every check runs before any write, and the
@@ -636,56 +702,7 @@ pub(crate) async fn accept_commit(
         &mut tx, gid, req.epoch, "commit", &device.id, None, &commit, now,
     )
     .await?;
-    let was: std::collections::HashMap<u32, String> = leaves
-        .iter()
-        .map(|l| (l.index, l.identity.device_id.clone()))
-        .collect();
-    let now_at: std::collections::HashMap<u32, String> = merged
-        .iter()
-        .map(|l| (l.index, l.identity.device_id.clone()))
-        .collect();
-    let mut removed = Vec::new();
-    for (index, dev) in &was {
-        if now_at.get(index) != Some(dev) {
-            sqlx::query("DELETE FROM e2ee_leaves WHERE group_id = $1 AND leaf = $2")
-                .bind(gid)
-                .bind(i64::from(*index))
-                .execute(&mut *tx)
-                .await?;
-            removed.push(dev.clone());
-        }
-    }
-    let mut added = Vec::new();
-    for leaf in &merged {
-        if was.get(&leaf.index) == Some(&leaf.identity.device_id) {
-            continue;
-        }
-        let kind = match leaf.identity.kind {
-            Kind::Device => "device",
-            Kind::Guest => "guest",
-            Kind::Compliance => "compliance",
-        };
-        sqlx::query("INSERT INTO e2ee_leaves(group_id, leaf, device_id, username, kind, added_epoch) VALUES($1, $2, $3, $4, $5, $6)")
-            .bind(gid)
-            .bind(i64::from(leaf.index))
-            .bind(&leaf.identity.device_id)
-            .bind(&leaf.identity.username)
-            .bind(kind)
-            .bind(new_epoch)
-            .execute(&mut *tx)
-            .await?;
-        added.push((leaf.identity.device_id.clone(), leaf.index));
-    }
-    let guests = merged
-        .iter()
-        .filter(|l| l.identity.kind == Kind::Guest)
-        .count() as i64;
-    sqlx::query("UPDATE e2ee_groups SET leaves = $2, guests = $3 WHERE id = $1")
-        .bind(gid)
-        .bind(merged.len() as i64)
-        .bind(guests)
-        .execute(&mut *tx)
-        .await?;
+    let (added, removed) = sync_leaves(&mut tx, gid, &leaves, &merged, new_epoch).await?;
     sqlx::query(
         "UPDATE e2ee_leaves SET last_commit_at = $3 WHERE group_id = $1 AND device_id = $2",
     )

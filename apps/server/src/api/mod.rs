@@ -3236,6 +3236,10 @@ fn api_routes(
             get(e2ee::groups::get_group).put(e2ee::groups::put_group),
         )
         .route("/e2ee/groups/{gid}/commit", post(e2ee::groups::commit))
+        .route(
+            "/e2ee/groups/{gid}/external_commit",
+            post(e2ee::external::external_commit),
+        )
         .route("/e2ee/welcomes", get(e2ee::welcomes::list_welcomes))
         .route(
             "/e2ee/welcomes/{id}",
