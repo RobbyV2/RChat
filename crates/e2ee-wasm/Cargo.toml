@@ -1,0 +1,18 @@
+[package]
+name = "rchat-e2ee-wasm"
+version = "0.3.0"
+edition.workspace = true
+license = "MIT"
+repository = "https://github.com/RobbyV2/RChat"
+description = "The end-to-end encryption protocol as its own wasm module, loaded when a device first needs it"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+console_error_panic_hook = "0.1"
+rchat-e2ee = { path = "../e2ee" }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

@@ -12,6 +12,8 @@ members = [
   "crates/automation-wasm",
   "crates/avatar",
   "crates/content",
+  "crates/e2ee",
+  "crates/e2ee-wasm",
   "crates/fed",
   "crates/identity",
   "crates/notify",
@@ -39,3 +41,41 @@ tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
 opt-level = "z"
 lto = true
 codegen-units = 1
+
+# The encryption protocol runs group operations over thousands of leaves, where speed matters
+# more than size. An override does not reach dependencies, so its crypto crates are named too.
+[profile.release.package.rchat-e2ee]
+opt-level = 3
+
+[profile.release.package.rchat-e2ee-wasm]
+opt-level = 3
+
+[profile.release.package.openmls]
+opt-level = 3
+
+[profile.release.package.openmls_rust_crypto]
+opt-level = 3
+
+[profile.release.package.hpke-rs]
+opt-level = 3
+
+[profile.release.package.hpke-rs-rust-crypto]
+opt-level = 3
+
+[profile.release.package.ed25519-dalek]
+opt-level = 3
+
+[profile.release.package.x25519-dalek]
+opt-level = 3
+
+[profile.release.package.curve25519-dalek]
+opt-level = 3
+
+[profile.release.package.aes-gcm]
+opt-level = 3
+
+[profile.release.package.aes]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3

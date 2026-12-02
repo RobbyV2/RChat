@@ -143,7 +143,7 @@ describe('app builds', () => {
       'bun run build:desktop',
       'bun scripts/bundle_docs.ts',
     ])
-    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm'])
+    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'e2ee-wasm'])
       expect(scripts['build:wasm']).toContain(
         `wasm-pack build crates/${crate} --mode no-install --target web --out-dir ../../apps/web/public/wasm --release`
       )

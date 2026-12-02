@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Connection;
 use zeroize::Zeroizing;
 
-use super::{DATABASE, KEYS, SMALL, backup, identities, is_age, open, recipients};
+use super::{DATABASE, KEYS, Recipient, SMALL, backup, identities, is_age, open, recipients};
 use crate::api::controls::ControlSeeds;
 use crate::config::AppConfig;
 use crate::crypt::Purpose;
@@ -15,8 +15,9 @@ use crate::db::{Db, DbOptions};
 
 const K1: &str = "k1:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU";
 
-fn pair() -> (String, age::x25519::Recipient) {
+fn pair() -> (String, Recipient) {
     use age::secrecy::ExposeSecret;
+    #[allow(deprecated)]
     let identity = age::x25519::Identity::generate();
     (
         identity.to_string().expose_secret().to_owned(),
@@ -346,7 +347,7 @@ fn manifest(format: u32, files: &[(&str, &[u8])]) -> Vec<u8> {
 type Entry<'a> = (&'a [u8], &'a [u8], bool);
 
 /// An age file for `recipient` holding a tar+zstd archive of `entries`, each named as given.
-fn craft(out: &Path, recipient: &age::x25519::Recipient, entries: &[Entry]) {
+fn craft(out: &Path, recipient: &Recipient, entries: &[Entry]) {
     let encryptor =
         age::Encryptor::with_recipients(std::iter::once(recipient as &dyn age::Recipient))
             .expect("encryptor");

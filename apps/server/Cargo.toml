@@ -55,7 +55,7 @@ chrono-tz = "0.10"
 time = { version = "0.3", features = ["formatting"] }
 hmac = "0.13"
 hex = "0.4.3"
-age = "0.12.1"
+age = "0.13.0"
 tar = "0.4"
 zstd = "0.13"
 rand = "0.10.3"

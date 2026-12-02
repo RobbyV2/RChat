@@ -14,7 +14,12 @@ export async function buildDevBindings(root: string, output: string) {
       copyFileSync(join(output, file), join(work, file))
     }
     if (existsSync(join(output, 'snippets'))) mkdirSync(join(work, 'snippets'))
-    for (const crate of ['crates/wasm', 'crates/picture-wasm', 'crates/automation-wasm']) {
+    for (const crate of [
+      'crates/wasm',
+      'crates/picture-wasm',
+      'crates/automation-wasm',
+      'crates/e2ee-wasm',
+    ]) {
       await $`wasm-pack build ${crate} --mode no-install --target web --out-dir ${work} --dev`.cwd(
         root
       )

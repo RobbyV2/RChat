@@ -48,15 +48,19 @@ pub struct Sealed {
     pub key_ids: Vec<String>,
 }
 
+/// A backup recipient: an age X25519 key, the kind operators' recipient lists hold.
+#[allow(deprecated)]
+pub type Recipient = age::x25519::Recipient;
+
 /// The age recipients `texts` name (`age1...`).
-pub fn recipients(texts: &[String]) -> anyhow::Result<Vec<age::x25519::Recipient>> {
+pub fn recipients(texts: &[String]) -> anyhow::Result<Vec<Recipient>> {
     texts
         .iter()
         .flat_map(|t| t.split([',', ' ', '\n']))
         .map(str::trim)
         .filter(|t| !t.is_empty())
         .map(|t| {
-            t.parse::<age::x25519::Recipient>()
+            t.parse::<Recipient>()
                 .map_err(|_| anyhow::anyhow!("{t} is not an age X25519 recipient (age1...)"))
         })
         .collect()
@@ -202,7 +206,7 @@ async fn facts(copy: &Path) -> anyhow::Result<(i64, String, Vec<String>)> {
 pub async fn backup(
     file: &Path,
     out: &Path,
-    recipients: &[age::x25519::Recipient],
+    recipients: &[Recipient],
     keys: Option<&str>,
 ) -> anyhow::Result<Manifest> {
     if recipients.is_empty() {

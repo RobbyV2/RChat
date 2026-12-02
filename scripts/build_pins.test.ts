@@ -38,7 +38,7 @@ describe('wasm builds', () => {
 
   test('every WebAssembly package ships the project license', () => {
     const license = read('LICENSE')
-    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm'])
+    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'e2ee-wasm'])
       expect(read(`crates/${crate}/LICENSE`)).toBe(license)
   })
 
@@ -121,10 +121,40 @@ printf damaged > "$2"`
     }
   })
 
-  test('no build runs wasm-opt, and local setups install the pinned wasm-bindgen', () => {
-    expect(read('crates/wasm/Cargo.toml')).toContain(
-      '[package.metadata.wasm-pack.profile.release]\nwasm-opt = false\n'
-    )
+  test('wasm-pack runs no wasm-opt, and local setups install the pinned wasm-bindgen', () => {
+    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'e2ee-wasm'])
+      expect(read(`crates/${crate}/Cargo.toml`)).toContain(
+        '[package.metadata.wasm-pack.profile.release]\nwasm-opt = false\n'
+      )
     expect(read('jfiles/src/justfile')).toContain('bash scripts/install-wasm-tools.sh')
+  })
+
+  test('the encryption module is optimized for speed by the one pinned binaryen', () => {
+    const pkg = JSON.parse(read('package.json'))
+    expect(pkg.devDependencies.binaryen).toMatch(/^\d+\.\d+\.\d+$/)
+    const script = read('scripts/wasm_opt.ts')
+    expect(script).toContain("join(root, 'node_modules', '.bin', 'wasm-opt')")
+    expect(script).toContain("['-O3', '--strip-debug', '--strip-producers']")
+    expect(script).toContain("['rchat_e2ee_wasm']")
+    const profiles = read('Cargo.toml')
+    for (const crate of ['rchat-e2ee', 'rchat-e2ee-wasm', 'openmls', 'openmls_rust_crypto'])
+      expect(profiles).toContain(`[profile.release.package.${crate}]\nopt-level = 3\n`)
+  })
+
+  test('every build of the wasm modules builds and optimizes the encryption module', () => {
+    const pack =
+      'wasm-pack build crates/e2ee-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release'
+    for (const file of ['package.json', 'jfiles/src/build.just']) {
+      const line = read(file)
+        .split('\n')
+        .find(l => l.includes('wasm-pack build crates/wasm '))
+      expect(line).toContain(`${pack} && bun scripts/wasm_opt.ts && bun scripts/wasm_js.ts`)
+    }
+    const image = read('Dockerfile')
+    expect(image).toContain(`RUN ${pack}\n`)
+    expect(image.indexOf('RUN bun scripts/wasm_opt.ts\n')).toBeGreaterThan(
+      image.indexOf('COPY --from=rust-builder /app/apps/web/public/wasm ./apps/web/public/wasm')
+    )
+    expect(read('scripts/wasm_dev.ts')).toContain("'crates/e2ee-wasm'")
   })
 })
