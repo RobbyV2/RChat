@@ -232,8 +232,8 @@
     "label": "Read history",
     "name": "ReadHistory",
     "p2p": {
-      "since": 5,
-      "state": "reserved",
+      "since": 6,
+      "state": "live",
       "value": 33554432
     },
     "scope": "channel",

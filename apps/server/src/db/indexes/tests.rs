@@ -803,9 +803,10 @@ async fn the_member_join_index_is_built_online_on_a_big_table() {
 /// The thread list query of a channel or DM, with its parameters written in.
 fn thread_list(col: &str, key: i64, search: bool) -> String {
     crate::api::threads::list_sql(col, search)
-        .replace("$5", "'%topic%'")
-        .replace("$4", "51")
-        .replace("$3", &i64::MAX.to_string())
+        .replace("$6", "'%topic%'")
+        .replace("$5", "51")
+        .replace("$4", &i64::MAX.to_string())
+        .replace("$3", "''")
         .replace("$2", "0")
         .replace("$1", &key.to_string())
 }

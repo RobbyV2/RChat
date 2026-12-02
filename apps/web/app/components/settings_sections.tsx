@@ -14,23 +14,24 @@ import { ChannelsSection } from './channels_section'
 import { ModerationLogSection } from './moderation_log'
 import { DepartureSection } from './departure_section'
 import { FeaturesSection } from './features_section'
-import { FileExpirySection } from './upload_expiry'
+import { HistoryChoice } from './history_choice'
 import { InviteList } from './invite_dialog'
 import { JoinModeField } from './join_mode_field'
 import { Stack } from './layout'
-import { P2pHistory } from './p2p/p2p_history'
 import { HostedAccess, HostedInviteLinks } from './server_access'
 import { SystemMessagesSection } from './system_messages'
+import { FileExpirySection } from './upload_expiry'
 
 export type SettingsPlace = HostedServer | P2pRoom
 
-// Who joins and how: the join mode, then what the place adds of its own (a hosted server's
-// passwords, public reading, member privacy and guests; a P2P server's history for new members).
+// Who joins and how: the join mode, what new members read of earlier messages, then what a
+// hosted server adds of its own (passwords, public reading, member privacy and guests).
 function AccessSection({ place }: { place: SettingsPlace }) {
   return (
     <Stack gap="xl" data-access-section>
       <JoinModeField place={place} />
-      {isHosted(place) ? <HostedAccess server={place.server} /> : <P2pHistory room={place.room} />}
+      <HistoryChoice place={place} />
+      {isHosted(place) && <HostedAccess server={place.server} />}
     </Stack>
   )
 }

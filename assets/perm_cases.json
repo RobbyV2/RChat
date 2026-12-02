@@ -15035,5 +15035,82 @@
         "out": 0
       }
     ]
+  },
+  "p2p6": {
+    "channel": [
+      {
+        "name": "a member holding the base bits reads history",
+        "who": "member",
+        "roles": ["OPEN"],
+        "out": ["OPEN"]
+      },
+      {
+        "name": "without Read history a member keeps the rest",
+        "who": "member",
+        "roles": ["OPEN", "-ReadHistory"],
+        "out": ["OPEN", "-ReadHistory"]
+      },
+      {
+        "name": "a role overwrite allows Read history",
+        "who": "member",
+        "roles": ["OPEN", "-ReadHistory"],
+        "rows": [{ "allow": ["ReadHistory"] }],
+        "out": ["OPEN"]
+      },
+      {
+        "name": "an everyone overwrite denies Read history in one channel",
+        "who": "member",
+        "roles": ["OPEN"],
+        "ev": { "deny": ["ReadHistory"] },
+        "out": ["OPEN", "-ReadHistory"]
+      },
+      {
+        "name": "a role allow beats the everyone deny of Read history",
+        "who": "member",
+        "roles": ["OPEN"],
+        "ev": { "deny": ["ReadHistory"] },
+        "rows": [{ "allow": ["ReadHistory"] }],
+        "out": ["OPEN"]
+      },
+      {
+        "name": "the member overwrite takes Read history away",
+        "who": "member",
+        "roles": ["OPEN"],
+        "own": { "deny": ["ReadHistory"] },
+        "out": ["OPEN", "-ReadHistory"]
+      },
+      {
+        "name": "Manage channels passes Read history",
+        "who": "member",
+        "roles": ["ManageChannels", "ViewChannels"],
+        "ev": { "deny": ["ReadHistory"] },
+        "out": ["OPEN", "BypassSlowmode"]
+      },
+      {
+        "name": "an owner reads history whatever the channel says",
+        "who": "owner",
+        "ev": { "deny": ["ReadHistory"] },
+        "out": [
+          "OPEN",
+          "DeleteMessages",
+          "MentionEveryone",
+          "MoveMembers",
+          "PinMessages",
+          "BypassSlowmode"
+        ]
+      },
+      {
+        "name": "Read history without View is nothing",
+        "who": "member",
+        "roles": ["ReadHistory"],
+        "out": []
+      },
+      {
+        "name": "Create polls is a bit of its own",
+        "who": "member",
+        "roles": ["ViewChannels", "SendMessages"],
+        "out": ["ViewChannels", "SendMessages"]
+      }
+    ]
   }
 }

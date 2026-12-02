@@ -110,11 +110,15 @@ async fn post_message(db: &Db, channel_id: i64, content: &str) -> Message {
         .unwrap()
         .try_get(0)
         .unwrap();
-    load_message(db, id, Quotes::Since(None))
-        .await
-        .ok()
-        .flatten()
-        .unwrap()
+    load_message(
+        db,
+        id,
+        Quotes::Since(&crate::api::access::HistoryFloor::NONE),
+    )
+    .await
+    .ok()
+    .flatten()
+    .unwrap()
 }
 
 async fn general(db: &Db) -> i64 {

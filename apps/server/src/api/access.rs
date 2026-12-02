@@ -23,6 +23,7 @@ use crate::ws::UserScope;
 
 #[cfg(test)]
 mod bit_gates_tests;
+mod floor;
 pub mod grants;
 pub mod keys;
 pub mod members;
@@ -39,6 +40,7 @@ pub mod subjects;
 pub(crate) mod subjects_walk;
 pub mod switches;
 
+pub use floor::HistoryFloor;
 use overwrite_sql::{denied_to_some_sql, everyone_stage_sql, overwrite_sql, private_sql};
 use perms::{
     ChannelAccess, Perm, PermRow, Restrict, Standing, VISITOR_CAPS, bit_name, can_grant,
@@ -2312,28 +2314,31 @@ impl ResolvedChannel {
         subjects::lists_members(&self.server)
     }
 
-    pub async fn read_since(&self, db: &Db) -> Result<Option<i64>, ApiError> {
+    /// From when the viewer reads this channel: all of it with Read history, else what was
+    /// sent since they joined (now for someone who is no member) and what they wrote.
+    pub async fn history_floor(&self, db: &Db) -> Result<HistoryFloor, ApiError> {
         if self.rights.history {
-            return Ok(None);
+            return Ok(HistoryFloor::NONE);
         }
         let Some(user) = &self.server.user else {
-            return Ok(Some(now()));
+            return Ok(HistoryFloor::decided(Some(now()), None));
         };
         let row = sqlx::query("SELECT joined_at FROM members WHERE server = $1 AND username = $2")
             .bind(self.server.name())
             .bind(&user.username)
             .fetch_optional(db)
             .await?;
-        match &row {
-            Some(r) => Ok(Some(r.try_get(0)?)),
-            None => Ok(Some(now())),
-        }
+        let since = match &row {
+            Some(r) => r.try_get(0)?,
+            None => now(),
+        };
+        Ok(HistoryFloor::decided(Some(since), Some(&user.username)))
     }
 
     /// Which of `usernames` (lowercase) may be pinged in this channel: members of its server
     /// whose account is not being deleted and who can view the channel right now, in the given
     /// order. With `root` (a thread root in this channel), only those who can also read the root
-    /// under the `read_since` rule of `resolve_message`, so a thread ping can be cleared by
+    /// under the `history_floor` rule of `resolve_message`, so a thread ping can be cleared by
     /// reading the thread. Batched (a fixed number of queries for any number of names). For
     /// pings only; never send the result to the caller, so it cannot probe who can see a channel.
     pub async fn viewers_among(
@@ -2950,21 +2955,22 @@ impl ResolvedChannel {
         if scope.channel_id != Some(self.id()) {
             return Err(not_found());
         }
-        if let Some(since) = self.read_since(db).await? {
-            if created_at < since {
+        let floor = self.history_floor(db).await?;
+        if !floor.admits(created_at, &scope.author) {
+            return Err(not_found());
+        }
+        if let (Some(root), true) = (
+            scope.thread_root_id,
+            floor.since().is_some() && !floor.admits(i64::MIN, &scope.author),
+        ) {
+            let row = sqlx::query("SELECT created_at, author FROM messages WHERE id = $1")
+                .bind(root)
+                .fetch_optional(db)
+                .await?;
+            if let Some(r) = row
+                && !floor.admits(r.try_get(0)?, &r.try_get::<String, _>(1)?)
+            {
                 return Err(not_found());
-            }
-            if let Some(root) = scope.thread_root_id {
-                let root_at: Option<i64> =
-                    sqlx::query("SELECT created_at FROM messages WHERE id = $1")
-                        .bind(root)
-                        .fetch_optional(db)
-                        .await?
-                        .map(|r| r.try_get(0))
-                        .transpose()?;
-                if root_at.is_some_and(|at| at < since) {
-                    return Err(not_found());
-                }
             }
         }
         if is_membership_notice(&scope.kind) && !self.shows_membership_notices() {
@@ -3569,7 +3575,7 @@ pub(crate) async fn ws_manages_channels(
 }
 
 /// `p2p_who`: from when `username` may read channel `cid` of `server`, under the same rule as
-/// `ResolvedChannel::read_since`, also for a site admin: what only instance powers show them
+/// `ResolvedChannel::history_floor`, also for a site admin: what only instance powers show them
 /// stays shut (the channel) or reads as for members (its history) while it is not open to
 /// them as staff. `None` when they can't view it (or on any error), `Some(None)` with read
 /// history, otherwise `Some(Some(joined_at))` (now for non-members). Never answers a client
@@ -3613,7 +3619,7 @@ pub(crate) async fn ws_channel_read_since(
 }
 
 /// Poll updates: from when `username` (or a guest) may read channel `cid` of `server`, under
-/// the rule of `ResolvedChannel::read_since`. `None` when they can't view it (or on any
+/// the rule of `ResolvedChannel::history_floor`. `None` when they can't view it (or on any
 /// error), `Some(None)` with read history. Never answers a client with target data.
 pub(crate) async fn ws_read_floor(
     layer: &crate::ws::Layer,

@@ -2978,9 +2978,9 @@ async fn invite_preview(
         messages: Vec::new(),
     };
     if contents && revision.is_none_or(|r| r == channel.viewing_revision()) {
-        let floor = channel.read_since(db).await?;
+        let floor = channel.history_floor(db).await?;
         preview.messages = recent_channel_messages(db, channel.key(), INVITE_PREVIEW).await?;
-        if let Some(floor) = floor {
+        if let Some(floor) = floor.since() {
             preview.messages.retain(|m| m.created_at >= floor);
         }
     }

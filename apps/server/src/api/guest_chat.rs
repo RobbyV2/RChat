@@ -253,7 +253,8 @@ pub(crate) async fn post(
     .await?
     .ok_or_else(not_found)?;
     tx.commit().await?;
-    let message = load_message(db, mid, Quotes::Since(channel.read_since(db).await?))
+    let floor = channel.history_floor(db).await?;
+    let message = load_message(db, mid, Quotes::Since(&floor))
         .await?
         .ok_or_else(not_found)?;
     state.hub.broadcast(WsEvent::Message {

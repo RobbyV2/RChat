@@ -23,8 +23,8 @@ use crate::api::access::members::Roster;
 use crate::api::access::subjects::{Caller, resolve_user};
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
-    Proof, ReportMode, ReportScope, Via, denied, not_found, report_scope, report_servers,
-    resolve_message, resolve_server,
+    HistoryFloor, Proof, ReportMode, ReportScope, Via, denied, not_found, report_scope,
+    report_servers, resolve_message, resolve_server,
 };
 use crate::api::features::Feature;
 use crate::api::policy::Policy;
@@ -334,7 +334,7 @@ async fn place(
             match (resolved.channel(), scope.dm_id()) {
                 (Some(channel), _) => {
                     let server = channel.server();
-                    let since = channel.read_since(db).await?;
+                    let since = channel.history_floor(db).await?;
                     let spot = match scope.thread_root_id() {
                         Some(root) => Place::Thread(root),
                         None => Place::Channel(channel.id()),
@@ -351,7 +351,7 @@ async fn place(
                         channel_private: private,
                         role: first_role(db, server.name(), scope.author()).await?,
                         snapshot: Snapshot {
-                            context: snapshot::context(db, id, spot, since, context).await?,
+                            context: snapshot::context(db, id, spot, &since, context).await?,
                             message: Some(message),
                             channel: Some(channel.name().to_string()),
                             ..Snapshot::default()
@@ -369,7 +369,8 @@ async fn place(
                     };
                     Ok(Placed {
                         snapshot: Snapshot {
-                            context: snapshot::context(db, id, spot, None, context).await?,
+                            context: snapshot::context(db, id, spot, &HistoryFloor::NONE, context)
+                                .await?,
                             message: Some(message),
                             ..Snapshot::default()
                         },

@@ -100,6 +100,7 @@ interface Cases {
     configured: { webhook: MaskList; read_link: MaskList }
   }
   p2p5: { channel: ChannelCase[]; edits: EditCase[] }
+  p2p6: { channel: ChannelCase[] }
   p2p4: {
     channel_bits: { bit: number; out: string }[]
     channel_worlds: string[]
@@ -256,6 +257,7 @@ const editCase = (c: EditCase, fit: Fit) =>
 
 // What a device does with a rules-5 mask: over the wire and back.
 const wire5: Fit = m => fromWire(toWire(m, 5), 5)
+const wire6: Fit = m => fromWire(toWire(m, 6), 6)
 
 // A rules-5 case as P2P facts: the member is 'p', the channel 'v'.
 const factsOf5 = (c: ChannelCase): ChanFacts => {
@@ -413,6 +415,15 @@ for (const [name, build] of builds)
         if (c.timed_out !== true)
           expect([c.name, channelPerms(factsOf5(c), 'p', 'v')]).toEqual([c.name, want])
       }
+    })
+
+    test('rules-6 channel cases', async () => {
+      await load()
+      for (const c of cases.p2p6.channel)
+        expect([c.name, toWire(channelCase(c, 6, 0n, wire6), 6)]).toEqual([
+          c.name,
+          toWire(maskList(c.out), 6),
+        ])
     })
 
     test('rules-5 edit cases', async () => {

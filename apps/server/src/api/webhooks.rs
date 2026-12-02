@@ -1778,9 +1778,13 @@ pub(crate) async fn edit_hook_message(
     } else {
         tx.commit().await?;
     }
-    let message = load_message(db, mid, Quotes::Since(None))
-        .await?
-        .ok_or_else(unknown_message)?;
+    let message = load_message(
+        db,
+        mid,
+        Quotes::Since(&crate::api::access::HistoryFloor::NONE),
+    )
+    .await?
+    .ok_or_else(unknown_message)?;
     let mut msgs = [message];
     attach_embeds(db, &mut msgs).await?;
     let [message] = msgs;

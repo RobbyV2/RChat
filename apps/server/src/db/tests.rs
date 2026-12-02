@@ -3117,11 +3117,14 @@ async fn reply_columns_are_added_to_an_old_database() {
             .expect("old")
             .try_get(0)
             .expect("id");
-        let loaded =
-            crate::api::messages::load_message(&db, old, crate::api::messages::Quotes::Since(None))
-                .await
-                .expect("load")
-                .expect("old message");
+        let loaded = crate::api::messages::load_message(
+            &db,
+            old,
+            crate::api::messages::Quotes::Since(&crate::api::access::HistoryFloor::NONE),
+        )
+        .await
+        .expect("load")
+        .expect("old message");
         assert!(loaded.reply_to.is_none());
         sqlx::query("INSERT INTO messages(channel_id, author, content, reply_to, created_at) VALUES((SELECT id FROM channels WHERE server = 'rchat'), 'bob', 'new reply', $1, 8)")
             .bind(old)
@@ -3137,7 +3140,7 @@ async fn reply_columns_are_added_to_an_old_database() {
         let quoted = crate::api::messages::load_message(
             &db,
             reply,
-            crate::api::messages::Quotes::Since(None),
+            crate::api::messages::Quotes::Since(&crate::api::access::HistoryFloor::NONE),
         )
         .await
         .expect("load")

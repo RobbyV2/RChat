@@ -18,7 +18,9 @@ const seat = (world: ContractWorld) => {
   const { place, account } = world.ann
   if (place.kind === 'hostedServer') {
     account.store.setState({
-      servers: { [world.server]: serverDetail(world.server, { everyone_perms: 0n }) },
+      servers: {
+        [world.server]: serverDetail(world.server, { everyone_perms: 0n, roles_version: 1 }),
+      },
       me: { ...user('ann'), servers: [{ name: world.server, is_admin: true, creator: 'ann' }] },
     } as unknown as Partial<RChatState>)
   } else if (place.kind === 'p2pRoom') {
@@ -61,11 +63,12 @@ placeContract(settings, (kind, world) => {
     expect(html).toContain('data-invites-section')
   })
 
-  test('the access section draws the join mode, then what the place adds of its own', () => {
+  test('the access section draws the join mode and the history choice on either side', () => {
     seat(world())
     const html = draw(world(), 'access')
     expect(html).toContain('data-access-section')
-    if (!hosted) expect(html).toContain('From when they joined')
+    expect(html).toContain('From when they joined')
+    expect(html).toContain(hosted ? 'data-history="joined"' : 'data-history="shared"')
   })
 
   test('a section each side draws itself has no shared body', () => {

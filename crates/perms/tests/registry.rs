@@ -1,5 +1,5 @@
-use rchat_perms::registry::{ALL_HOSTED, BITS, json, p2p_known};
-use rchat_perms::rules::{HOSTED, P2P_V2, P2P_V4, P2P_V5, from_wire, p2p, to_wire};
+use rchat_perms::registry::{ALL_HOSTED, BITS, json, p2p_known, value};
+use rchat_perms::rules::{HOSTED, P2P_V2, P2P_V4, P2P_V5, P2P_V6, from_wire, p2p, to_wire};
 use rchat_perms::{Mask, masks};
 
 const FIXTURE: &str = "../../assets/perm_bits.json";
@@ -60,7 +60,12 @@ fn rulesets_follow_the_rules_version() {
     assert_eq!(p2p(4), Some(&P2P_V4));
     assert_eq!(p2p(5), Some(&P2P_V5));
     assert_eq!(p2p(3), None);
-    assert_eq!(p2p(6), None);
+    assert_eq!(p2p(6), Some(&P2P_V6));
+    assert_eq!(p2p(7), None);
+    assert_eq!(
+        P2P_V6.known & !P2P_V5.known,
+        masks::HISTORY | value("CreatePolls")
+    );
     assert_eq!((P2P_V2.text_only, P2P_V4.text_only), (false, true));
     assert_eq!(P2P_V2.known, P2P_V4.known);
     assert_eq!(HOSTED.known, masks::ALL);

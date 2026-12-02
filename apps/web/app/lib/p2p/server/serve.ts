@@ -4,12 +4,13 @@ import type { Wire } from '../event_v1'
 import type { WireV2 } from '../event_v2'
 import { filesExpired, parseFileKeep } from '../file_expiry'
 import { cutOut } from '../flows'
-import { historyOf, membershipOf } from '../state'
+import { historyFor, membershipOf } from '../state'
 import type { Link, Walked } from '../sync'
 import type { ServerCtx } from './context'
 
-// What we serve a member: everything, only what belongs to their history (history `joined`),
-// only the ACL DAG (invited, or redeeming a code with us), or nothing.
+// What we serve a member: everything, only what belongs to their history (history `joined`, or
+// a channel they hold no Read history in), only the ACL DAG (invited, or redeeming a code with
+// us), or nothing.
 export function gate(cx: ServerCtx, room: string, ik: string): 'all' | 'joined' | 'acl' | 'none' {
   const s = cx.sumOf(room)
   const m = membershipOf(s, ik)
@@ -19,7 +20,7 @@ export function gate(cx: ServerCtx, room: string, ik: string): 'all' | 'joined' 
       (cx.redeeming(room, ik) || cutOut(s, ik, cx.clock.now(), cx.local.misc))
       ? 'acl'
       : 'none'
-  return historyOf(s) === 'joined' ? 'joined' : 'all'
+  return historyFor(s, ik) === 'joined' ? 'joined' : 'all'
 }
 
 export async function walk(

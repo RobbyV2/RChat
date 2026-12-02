@@ -8071,7 +8071,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Up to `limit` (default 50, max 100) top-level messages, oldest first: the newest ones before `before` (or the latest), or with `after` the oldest ones after that id, or with `around` a window of `limit / 2` messages before that id followed by the message itself and newer ones (`around` wins over `after`, which wins over `before`); without read-history access only messages since joining are returned",
+            "description": "Up to `limit` (default 50, max 100) top-level messages, oldest first: the newest ones before `before` (or the latest), or with `after` the oldest ones after that id, or with `around` a window of `limit / 2` messages before that id followed by the message itself and newer ones (`around` wins over `after`, which wins over `before`); without read-history access only messages since joining and your own are returned",
             "content": {
               "application/json": {
                 "schema": {
@@ -19465,7 +19465,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Up to `limit` (default 50, max 100) thread replies, oldest first, paged with `before`, `after` or `around` like channel messages; without read-history access only replies since joining are returned",
+            "description": "Up to `limit` (default 50, max 100) thread replies, oldest first, paged with `before`, `after` or `around` like channel messages; without read-history access only replies since joining and your own are returned",
             "content": {
               "application/json": {
                 "schema": {

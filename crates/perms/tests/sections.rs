@@ -3,7 +3,7 @@ use rchat_perms::delta::{Refusal, check_bits_edit, check_overwrite_edit};
 use rchat_perms::eval::{Channel, DEFAULT_EVERYONE, Mode, Ow, Who, channel_mask, derived_row};
 use rchat_perms::masks::{BASE, CHANNEL, READ_LINK, SEND_GROUP, WEBHOOK};
 use rchat_perms::registry::BITS;
-use rchat_perms::rules::{HOSTED, P2P_V5, Ruleset, from_wire, to_wire};
+use rchat_perms::rules::{HOSTED, P2P_V5, P2P_V6, Ruleset, from_wire, to_wire};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -11,6 +11,7 @@ use serde_json::Value;
 struct Cases {
     hosted: Hosted,
     p2p5: P2p5,
+    p2p6: P2p6,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +26,11 @@ struct Hosted {
 struct P2p5 {
     channel: Vec<ChannelCase>,
     edits: Vec<EditCase>,
+}
+
+#[derive(Deserialize)]
+struct P2p6 {
+    channel: Vec<ChannelCase>,
 }
 
 #[derive(Deserialize)]
@@ -289,4 +295,38 @@ fn rules_5_edit_cases() {
     for c in cases().p2p5.edits {
         assert_eq!(edit_case(&c, &wire5), c.out, "{}", c.name);
     }
+}
+
+/// What a device does with a rules-6 mask: over the wire and back.
+fn wire6(m: Mask) -> Mask {
+    from_wire(to_wire(m, 6, 0), 6)
+}
+
+#[test]
+fn rules_6_channel_cases() {
+    for c in cases().p2p6.channel {
+        let c = ChannelCase {
+            everyone: Some(Vec::new()),
+            ..c
+        };
+        let got = channel_case(&c, &P2P_V6, &wire6);
+        assert_eq!(
+            to_wire(got, 6, 0),
+            to_wire(mask(&c.out), 6, 0),
+            "{}",
+            c.name
+        );
+        assert_eq!(got, wire6(got), "{}", c.name);
+    }
+}
+
+#[test]
+fn read_history_reaches_the_wire_from_rules_6() {
+    let history = rchat_perms::masks::HISTORY;
+    assert_eq!(to_wire(history, 5, 0), 0);
+    assert_eq!(to_wire(history, 6, 0), 1 << 25);
+    assert_eq!(from_wire(1 << 25, 5), 0);
+    assert_eq!(from_wire(1 << 25, 6), history);
+    assert_ne!(P2P_V6.manager_pass & history, 0);
+    assert_eq!(P2P_V5.known & history, 0);
 }

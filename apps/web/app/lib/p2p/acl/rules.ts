@@ -77,6 +77,8 @@ export const RULES_TEXT_ONLY = 4
 export const RULES_NEXT = 5
 // Admission for polls begins with the next owner-signed room upgrade.
 export const RULES_POLLS = 6
+// The rules version from which reading a channel's earlier messages is a permission of its own.
+export const RULES_HISTORY = 6
 export const knownRules = (rules: unknown) =>
   rules === 2 || rules === RULES_TEXT_ONLY || rules === RULES_VERSION
 // The rules version permissions are decided under: a room's own, or the current one.
@@ -815,6 +817,47 @@ export function channelPerms(
   const every = rules < RULES_NEXT && (F.owners.has(P) || (permsQ(F, P) & CHANNELS) !== 0)
   return every ? ALL : toWire(mask, rules)
 }
+// Whether P is sent everything of channel `ch`, also what was said before they joined. Up to
+// rules 5 the room's history setting decides for everyone (`joined`: nobody is). From
+// RULES_HISTORY on it is Read history in the channel, which @everyone holds only while the
+// setting is shared; a role or an overwrite gives it back.
+export function readsHistory(
+  F: ChanFacts,
+  P: string,
+  ch: string,
+  joined: boolean,
+  rules = rulesOf(F.rules)
+): boolean {
+  if (rules < RULES_HISTORY) return !joined
+  if (F.owners.has(P)) return true
+  const history = toWire(bit('ReadHistory'), rules)
+  let bits = (F.bits.get(EVERYONE) ?? 0) & (joined ? ~history : ALL)
+  for (const R of F.holds.get(P) ?? []) bits |= F.bits.get(R) ?? 0
+  const chan = readerOf(F)
+  const c = chan.channel(ch)
+  const mask = maskUnder(
+    bits,
+    false,
+    {
+      everyone: chan.overwrite(ch, `r:${EVERYONE}`),
+      roles: [...(F.holds.get(P) ?? [])].flatMap(R => chan.overwrite(ch, `r:${R}`) ?? []),
+      member: chan.overwrite(ch, `u:${P}`),
+    },
+    { restrictView: c?.restrict_view === true, restrictSend: c?.restrict_send === true },
+    rules
+  )
+  return (toWire(mask, rules) & history) !== 0
+}
+// Whether P is sent everything of every live channel.
+export const readsAllHistory = (
+  F: ChanFacts,
+  P: string,
+  joined: boolean,
+  rules = rulesOf(F.rules)
+) =>
+  rules < RULES_HISTORY
+    ? !joined
+    : [...F.channels].every(([id, c]) => c.gone === true || readsHistory(F, P, id, joined, rules))
 export const canView = (F: ChanFacts, P: string, ch: string, rules = rulesOf(F.rules)) =>
   (channelPerms(F, P, ch, rules) & VIEW) !== 0
 // Whether everyone in the server sees channel `ch`: a member without roles may view it (no key

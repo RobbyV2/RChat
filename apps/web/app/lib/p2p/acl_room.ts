@@ -32,6 +32,9 @@ import {
   poster,
   rkey,
   knownRules,
+  readsHistory,
+  rulesOf,
+  RULES_HISTORY,
   aclContentOk,
   type AclContent,
   type AclEv,
@@ -1079,10 +1082,21 @@ export class AclRoom {
   // Which of `ids` belong to X's history under history `joined`: content whose position
   // holds the live join that starts X's membership (and, for an edit, reaction or pin, its
   // target too), and ACL events (join and leave lines) that have it in their past.
+  // Content of a channel X holds Read history in belongs to it whole.
   history(X: string, ids: readonly string[]): boolean[] {
     const v = this.view()
     const ix = this.r.acl.ix
     const fe = this.r.acl.evaluation()
+    const F = this.r.state().facts
+    const setting = F.setting?.history
+    const joined = setting !== undefined && setting !== 'shared'
+    const whole = new Map<string, boolean>()
+    const reads = (ch: unknown) => {
+      if (typeof ch !== 'string') return false
+      let ok = whole.get(ch)
+      if (ok === undefined) whole.set(ch, (ok = readsHistory(F, X, ch, joined)))
+      return ok
+    }
     const rem = ix.remEv.get(X) ?? []
     const joins = (ix.memEv.get(X) ?? []).filter(
       g =>
@@ -1097,6 +1111,7 @@ export class AclRoom {
         if (i === undefined) return false
         return ix.ev[i].a === X || joins.some(g => g === i || ix.has(i, g))
       }
+      if (rulesOf(F.rules) >= RULES_HISTORY && reads(m.c?.ch)) return true
       if (!v.inHistory(m, X)) return false
       const t = typeof m.c?.target === 'string' ? (m.c.target as string) : null
       if (t === null || m.t === 'redact') return true

@@ -9,6 +9,7 @@ import {
   EVERYONE,
   managesAt,
   permsQ,
+  readsAllHistory,
   RULES_NEXT,
   rulesOf,
   skipsSlowMode,
@@ -162,6 +163,11 @@ export const historyOf = (s: Summary): HistoryVis => {
   const h = s.settings?.history
   return h === undefined || h === 'shared' ? 'shared' : 'joined'
 }
+
+// What `ik` is sent of the room: everything (`shared`), or in some channel only what belongs to
+// their own history (`joined`), where each content event is asked about.
+export const historyFor = (s: Summary, ik: string, rules = rulesOf(s.rules)): HistoryVis =>
+  readsAllHistory(chanFactsOf(s), ik, historyOf(s) === 'joined', rules) ? 'shared' : 'joined'
 
 // Live channels of a kind this version knows, in display order.
 export const channelsOf = (s: Summary, lim: Pick<DisplayLimits, 'name' | 'topic'>) => {

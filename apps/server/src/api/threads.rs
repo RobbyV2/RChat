@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::api::access::{Proof, resolve_channel, resolve_dm};
+use crate::api::access::{HistoryFloor, Proof, resolve_channel, resolve_dm};
 use crate::api::admin::like_pattern;
 use crate::api::messages::{BODY_COL, COLS, Quotes, attach_embeds, rows_messages};
 use crate::api::reactions::attach_reactions;
@@ -80,32 +80,33 @@ fn before_of(cursor: Option<String>) -> Result<i64, ApiError> {
 }
 
 /// The page query of a thread list over `col` (`channel_id` or `dm_id`): `$1` the channel or DM,
-/// `$2` the read-history floor, `$3` the cursor, `$4` the page size and, with `search`, `$5` the
-/// `LIKE` pattern. A root stored encrypted is kept whatever its text, which is matched once it is
+/// `$2` and `$3` the read-history floor, `$4` the cursor, `$5` the page size and, with `search`,
+/// `$6` the `LIKE` pattern. A root stored encrypted is kept whatever its text, which is matched once it is
 /// opened; the last column says whether the root's author or webhook name matched. The replies
 /// are grouped through `idx_messages_channel_threads` or `idx_messages_dm_threads`.
 pub(crate) fn list_sql(col: &str, search: bool) -> String {
-    const NAMED: &str = "lower(COALESCE(m.webhook_name, '')) LIKE lower($5) ESCAPE '\\' OR EXISTS(SELECT 1 FROM users tu WHERE tu.username = m.author AND (lower(tu.username) LIKE lower($5) ESCAPE '\\' OR lower(tu.display_name) LIKE lower($5) ESCAPE '\\'))";
+    const NAMED: &str = "lower(COALESCE(m.webhook_name, '')) LIKE lower($6) ESCAPE '\\' OR EXISTS(SELECT 1 FROM users tu WHERE tu.username = m.author AND (lower(tu.username) LIKE lower($6) ESCAPE '\\' OR lower(tu.display_name) LIKE lower($6) ESCAPE '\\'))";
     let (matching, named) = match search {
         true => (
             format!(
-                " AND (m.body IS NOT NULL OR lower(m.content) LIKE lower($5) ESCAPE '\\' OR {NAMED})"
+                " AND (m.body IS NOT NULL OR lower(m.content) LIKE lower($6) ESCAPE '\\' OR {NAMED})"
             ),
             format!("CAST(CASE WHEN {NAMED} THEN 1 ELSE 0 END AS BIGINT)"),
         ),
         false => (String::new(), "CAST(0 AS BIGINT)".to_string()),
     };
+    let readable = HistoryFloor::sql("m.created_at", "m.author", 2);
     format!(
-        "SELECT {COLS}, t.last_id, (SELECT lr.created_at FROM messages lr WHERE lr.id = t.last_id), {named} FROM (SELECT r.thread_root_id AS root_id, MAX(r.id) AS last_id FROM messages r WHERE r.{col} = $1 AND r.thread_root_id IS NOT NULL GROUP BY r.thread_root_id) t JOIN messages m ON m.id = t.root_id WHERE m.{col} = $1 AND m.thread_root_id IS NULL AND m.kind IN ('user', 'poll') AND m.created_at >= $2 AND t.last_id < $3 AND {LIVE_AUTHOR}{matching} ORDER BY t.last_id DESC LIMIT $4"
+        "SELECT {COLS}, t.last_id, (SELECT lr.created_at FROM messages lr WHERE lr.id = t.last_id), {named} FROM (SELECT r.thread_root_id AS root_id, MAX(r.id) AS last_id FROM messages r WHERE r.{col} = $1 AND r.thread_root_id IS NOT NULL GROUP BY r.thread_root_id) t JOIN messages m ON m.id = t.root_id WHERE m.{col} = $1 AND m.thread_root_id IS NULL AND m.kind IN ('user', 'poll') AND {readable} AND t.last_id < $4 AND {LIVE_AUTHOR}{matching} ORDER BY t.last_id DESC LIMIT $5"
     )
 }
 
-/// Top-level `user` and `poll` messages of `home` with at least one reply, sent at or after
-/// `floor`, newest reply first, one page before the cursor.
+/// Top-level `user` and `poll` messages of `home` with at least one reply that `floor` admits,
+/// newest reply first, one page before the cursor.
 async fn list(
     db: &Db,
     home: Home,
-    floor: Option<i64>,
+    floor: &HistoryFloor,
     viewer: Option<&User>,
     q: ThreadsQuery,
 ) -> Result<Paged<ThreadItem>, ApiError> {
@@ -116,9 +117,8 @@ async fn list(
         Home::Channel(id) => ("channel_id", id),
         Home::Dm(id) => ("dm_id", id),
     };
-    let query = sqlx::query(sqlx::AssertSqlSafe(list_sql(col, text.is_some())))
-        .bind(key)
-        .bind(floor.unwrap_or(i64::MIN))
+    let query = floor
+        .bind(sqlx::query(sqlx::AssertSqlSafe(list_sql(col, text.is_some()))).bind(key))
         .bind(before)
         .bind(THREADS_PAGE + 1);
     let rows = match &text {
@@ -196,8 +196,8 @@ pub(crate) async fn channel_threads(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
-    let floor = channel.read_since(db).await?;
-    list(db, Home::Channel(id), floor, user.as_ref(), q).await
+    let floor = channel.history_floor(db).await?;
+    list(db, Home::Channel(id), &floor, user.as_ref(), q).await
 }
 
 /// List DM threads
@@ -216,7 +216,7 @@ pub(crate) async fn dm_threads(
 ) -> Result<Paged<ThreadItem>, ApiError> {
     let db = &state.read();
     resolve_dm(db, id, &user).await?;
-    list(db, Home::Dm(id), None, Some(&user), q).await
+    list(db, Home::Dm(id), &HistoryFloor::NONE, Some(&user), q).await
 }
 
 #[cfg(test)]
@@ -1004,15 +1004,19 @@ mod tests {
             list.iter().map(|m| m.id).collect::<Vec<_>>()
         };
         assert_eq!(
-            ids(context(db, last, Place::Thread(root), None, 10)
-                .await
-                .expect("thread")),
+            ids(
+                context(db, last, Place::Thread(root), &HistoryFloor::NONE, 10)
+                    .await
+                    .expect("thread")
+            ),
             vec![root, first]
         );
         assert_eq!(
-            ids(context(db, last + 1, Place::Dm(dm), None, 10)
-                .await
-                .expect("dm")),
+            ids(
+                context(db, last + 1, Place::Dm(dm), &HistoryFloor::NONE, 10)
+                    .await
+                    .expect("dm")
+            ),
             vec![root, top]
         );
         done(state, path).await;

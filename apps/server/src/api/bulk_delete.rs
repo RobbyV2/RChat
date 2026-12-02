@@ -13,8 +13,8 @@ use utoipa::ToSchema;
 
 use crate::api::access::ranks;
 use crate::api::access::{
-    MsgScope, Proof, ResolvedChannel, ResolvedMessage, StaffUse, ThreadHome, not_found,
-    resolve_channel_for, resolve_dm, resolve_message_for, typing_scope,
+    HistoryFloor, MsgScope, Proof, ResolvedChannel, ResolvedMessage, StaffUse, ThreadHome,
+    not_found, resolve_channel_for, resolve_dm, resolve_message_for, typing_scope,
 };
 use crate::api::audit;
 use crate::api::budget::slow_down;
@@ -232,10 +232,10 @@ impl Place {
         }
     }
 
-    async fn floor(&self, db: &Db) -> Result<Option<i64>, ApiError> {
+    async fn floor(&self, db: &Db) -> Result<HistoryFloor, ApiError> {
         match self.channel() {
-            Some(c) => c.read_since(db).await,
-            None => Ok(None),
+            Some(c) => c.history_floor(db).await,
+            None => Ok(HistoryFloor::NONE),
         }
     }
 
@@ -584,7 +584,7 @@ fn progress(state: &AppState, username: &str, job: BulkJob) {
 struct Bounds {
     after: i64,
     upto: i64,
-    floor: Option<i64>,
+    floor: HistoryFloor,
     author: Option<String>,
 }
 
@@ -595,13 +595,10 @@ fn scoped_sql(place: &Place, bounds: &Bounds, select: &str, tail: &str) -> (Stri
     let mut sql = format!(
         "SELECT {select} FROM messages m WHERE {cond} AND m.id <= $2 AND m.id > $3 AND {LIVE_AUTHOR}"
     );
-    let mut n = 4;
-    if bounds.floor.is_some() {
-        sql.push_str(&format!(" AND m.created_at >= ${n}"));
-        n += 1;
-    }
+    sql.push_str(" AND ");
+    sql.push_str(&HistoryFloor::sql("m.created_at", "m.author", 4));
     if bounds.author.is_some() {
-        sql.push_str(&format!(" AND m.author = ${n}"));
+        sql.push_str(" AND m.author = $6");
     }
     sql.push(' ');
     sql.push_str(tail);
@@ -613,10 +610,9 @@ fn bind_bounds<'q>(
     key: i64,
     bounds: &'q Bounds,
 ) -> sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments> {
-    let mut q = q.bind(key).bind(bounds.upto).bind(bounds.after);
-    if let Some(floor) = bounds.floor {
-        q = q.bind(floor);
-    }
+    let mut q = bounds
+        .floor
+        .bind(q.bind(key).bind(bounds.upto).bind(bounds.after));
     if let Some(author) = &bounds.author {
         q = q.bind(author.as_str());
     }
@@ -645,7 +641,7 @@ async fn count_all(
             let mine = Bounds {
                 after: bounds.after,
                 upto: bounds.upto,
-                floor: bounds.floor,
+                floor: bounds.floor.clone(),
                 author: Some(username.to_string()),
             };
             let (sql, key) = count(&mine);
@@ -725,19 +721,19 @@ async fn outranked_by(
 }
 
 fn next_bind(bounds: &Bounds) -> usize {
-    4 + usize::from(bounds.floor.is_some()) + usize::from(bounds.author.is_some())
+    6 + usize::from(bounds.author.is_some())
 }
 
-/// The newest message of the place that the caller may read (at or after `floor`, by a live
+/// The newest message of the place that the caller may read (what `floor` admits, by a live
 /// account), 0 when there is none.
-async fn newest(db: &Db, place: &Place, floor: Option<i64>) -> Result<i64, ApiError> {
+async fn newest(db: &Db, place: &Place, floor: &HistoryFloor) -> Result<i64, ApiError> {
     let (cond, key) = place.condition();
     let sql = format!(
-        "SELECT m.id FROM messages m WHERE {cond} AND m.created_at >= $2 AND {LIVE_AUTHOR} ORDER BY m.id DESC LIMIT 1"
+        "SELECT m.id FROM messages m WHERE {cond} AND {} AND {LIVE_AUTHOR} ORDER BY m.id DESC LIMIT 1",
+        HistoryFloor::sql("m.created_at", "m.author", 2)
     );
-    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(key)
-        .bind(floor.unwrap_or(i64::MIN))
+    Ok(floor
+        .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key))
         .fetch_optional(db)
         .await?
         .map(|r| r.try_get(0))
@@ -938,7 +934,7 @@ async fn start_all(
     let db = &state.db;
     let moderator = place.moderator(db).await;
     let floor = place.floor(db).await?;
-    let top = newest(db, place, floor).await?;
+    let top = newest(db, place, &floor).await?;
     let upto = match before {
         Some(b) => b.saturating_sub(1).min(top),
         None => top,

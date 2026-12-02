@@ -241,7 +241,7 @@ pub const BITS: &[Bit] = &[
         Channel,
         true,
         Live,
-        wire(1 << 25, Reserved, 5),
+        wire(1 << 25, Live, 6),
     ),
     bit(
         "AddReactions",

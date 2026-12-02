@@ -4,7 +4,9 @@
 use sqlx::any::AnyRow;
 
 use crate::api::access::keys::{ChannelKey, DmKey, MessageKey};
-use crate::api::access::{DeleteRight, EditRight, PinRight, ReactRight, UnpinRight, VoteRight};
+use crate::api::access::{
+    DeleteRight, EditRight, HistoryFloor, PinRight, ReactRight, UnpinRight, VoteRight,
+};
 use crate::db::{Db, LIVE_AUTHOR};
 
 pub(crate) const COLS: &str = "m.id, m.channel_id, m.dm_id, m.thread_root_id, m.author, m.content, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.created_at, (SELECT COUNT(*) FROM messages r WHERE r.thread_root_id = m.id), m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.kind, m.call_answered_at, m.call_ended_at, m.call_outcome, m.reply_to, m.reply_mention, m.edited_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_source_id, m.fwd_origin, m.fwd_dropped, m.pinned_at / 1000, m.pin_message_id, (SELECT pm.created_at FROM messages pm WHERE pm.id = m.pin_message_id), m.media_sha256, m.call_kind, m.call_video, m.group_mentions, m.webhook_id, m.webhook_name, m.webhook_avatar, m.webhook_embeds, m.no_previews, m.media_alt, m.body, m.embeds_hidden";
@@ -68,14 +70,14 @@ pub(crate) async fn one(db: &Db, id: i64) -> sqlx::Result<Vec<AnyRow>> {
         .await
 }
 
-/// Up to `limit` messages of `stream` on `span`'s side of `edge`, sent at or after `min_ts`,
-/// oldest first.
+/// Up to `limit` messages of `stream` on `span`'s side of `edge` that `floor` admits, oldest
+/// first.
 pub(crate) async fn slice(
     db: &Db,
     stream: Run<'_>,
     span: Span,
     edge: i64,
-    min_ts: Option<i64>,
+    floor: &HistoryFloor,
     limit: i64,
 ) -> sqlx::Result<Vec<AnyRow>> {
     let (cond, key) = stream.cond();
@@ -84,13 +86,12 @@ pub(crate) async fn slice(
         Span::From => ("m.id >= $2", "ASC"),
         Span::After => ("m.id > $2", "ASC"),
     };
+    let readable = HistoryFloor::sql("m.created_at", "m.author", 3);
     let sql = format!(
-        "SELECT {COLS} FROM messages m WHERE {cond} AND {bound} AND m.created_at >= $3 AND {LIVE_AUTHOR} ORDER BY m.id {order} LIMIT $4"
+        "SELECT {COLS} FROM messages m WHERE {cond} AND {bound} AND {readable} AND {LIVE_AUTHOR} ORDER BY m.id {order} LIMIT $5"
     );
-    let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(key)
-        .bind(edge)
-        .bind(min_ts.unwrap_or(i64::MIN))
+    let mut rows = floor
+        .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key).bind(edge))
         .bind(limit)
         .fetch_all(db)
         .await?;
@@ -100,23 +101,23 @@ pub(crate) async fn slice(
     Ok(rows)
 }
 
-/// Pinned top-level messages of `place` sent at or after `floor`, newest pin first.
+/// Pinned top-level messages of `place` that `floor` admits, newest pin first.
 pub(crate) async fn pinned(
     db: &Db,
     place: Pinned<'_>,
-    floor: Option<i64>,
+    floor: &HistoryFloor,
     limit: i64,
 ) -> sqlx::Result<Vec<AnyRow>> {
     let (col, key) = match place {
         Pinned::Channel(key) => ("m.channel_id", key.id()),
         Pinned::Dm(key) => ("m.dm_id", key.id()),
     };
+    let readable = HistoryFloor::sql("m.created_at", "m.author", 2);
     let sql = format!(
-        "SELECT {COLS} FROM messages m WHERE {col} = $1 AND m.pinned_at IS NOT NULL AND m.thread_root_id IS NULL AND m.created_at >= $2 AND {LIVE_AUTHOR} ORDER BY m.pinned_at DESC, m.id DESC LIMIT $3"
+        "SELECT {COLS} FROM messages m WHERE {col} = $1 AND m.pinned_at IS NOT NULL AND m.thread_root_id IS NULL AND {readable} AND {LIVE_AUTHOR} ORDER BY m.pinned_at DESC, m.id DESC LIMIT $4"
     );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(key)
-        .bind(floor.unwrap_or(i64::MIN))
+    floor
+        .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key))
         .bind(limit)
         .fetch_all(db)
         .await

@@ -4,7 +4,7 @@ use axum::http::{HeaderMap, StatusCode};
 use sqlx::Row;
 
 use crate::api::access::{
-    PinRight, Proof, not_found, resolve_channel, resolve_dm, resolve_message,
+    HistoryFloor, PinRight, Proof, not_found, resolve_channel, resolve_dm, resolve_message,
 };
 use crate::api::audit;
 use crate::api::messages::{Quotes, load_broadcast, load_message, moderated, pinned_messages};
@@ -239,7 +239,7 @@ pub(crate) async fn channel_pins(
         &Proof::headers(&headers, &state.limits),
     )
     .await?;
-    let floor = channel.read_since(db).await?;
+    let floor = &channel.history_floor(db).await?;
     Ok(Json(
         pinned_messages(db, Pinned::Channel(channel.key()), floor, pins_listed()).await?,
     ))
@@ -259,7 +259,7 @@ pub(crate) async fn dm_pins(
     let db = &state.read();
     let dm = resolve_dm(db, id, &user).await?;
     Ok(Json(
-        pinned_messages(db, Pinned::Dm(dm.key()), None, pins_listed()).await?,
+        pinned_messages(db, Pinned::Dm(dm.key()), &HistoryFloor::NONE, pins_listed()).await?,
     ))
 }
 

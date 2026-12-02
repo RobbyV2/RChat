@@ -14,9 +14,9 @@ use crate::api::access::overwrite_sql::overwrite_sql;
 use crate::api::access::perms::held;
 use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
-    Dest, Proof, ResolvedChannel, ResolvedMessage, ThreadHome, channel_manager_servers,
-    granted_servers, member_channel_rights, resolve_channel, resolve_dm, resolve_message,
-    resolve_server,
+    Dest, HistoryFloor, Proof, ResolvedChannel, ResolvedMessage, ThreadHome,
+    channel_manager_servers, granted_servers, member_channel_rights, resolve_channel, resolve_dm,
+    resolve_message, resolve_server,
 };
 use crate::api::admin::like_pattern;
 use crate::api::audit;
@@ -560,12 +560,12 @@ fn row_message(
 
 /// Which quoted messages to fill in: none (search results, internal lookups), only the
 /// reference (`Partial`, for WebSocket events, which reach viewers with different read-history
-/// limits), or those the viewer may read (`Since(floor)`: sent at or after `floor`).
+/// limits), or those the viewer may read (`Since(floor)`: what `floor` admits).
 #[derive(Clone, Copy)]
-pub(crate) enum Quotes {
+pub(crate) enum Quotes<'a> {
     Skip,
     Partial,
-    Since(Option<i64>),
+    Since(&'a HistoryFloor),
 }
 
 /// `message` as WebSocket events carry it: the quote keeps only its id and `mention`.
@@ -599,7 +599,7 @@ pub(crate) fn partial_quote(mut message: Message) -> Message {
 pub(crate) async fn rows_messages(
     db: &Db,
     rows: &[AnyRow],
-    quotes: Quotes,
+    quotes: Quotes<'_>,
 ) -> Result<Vec<Message>, ApiError> {
     let mut authors = Vec::with_capacity(rows.len());
     for r in rows {
@@ -617,9 +617,11 @@ pub(crate) async fn rows_messages(
     crate::api::polls::attach(db, &mut msgs).await?;
     super::follows::attach(db, &mut msgs).await?;
     label_origins(db, msgs.iter_mut().filter_map(|m| m.forward.as_mut())).await?;
-    if let Quotes::Since(Some(floor)) = quotes {
+    if let Quotes::Since(floor) = quotes {
         for (m, r) in msgs.iter_mut().zip(rows) {
-            if r.try_get::<Option<i64>, _>(31)?.is_some_and(|t| t < floor) {
+            if r.try_get::<Option<i64>, _>(31)?
+                .is_some_and(|t| !floor.admits(t, ""))
+            {
                 m.pin_message_id = None;
             }
         }
@@ -833,7 +835,11 @@ struct Original {
 /// Fills in `reply_to` of `msgs` from the quoted messages in one query. A quoted message that
 /// is gone, by an account being deleted, outside the reply's channel or DM, or sent before
 /// `floor` stays `deleted`.
-async fn attach_quotes(db: &Db, msgs: &mut [Message], floor: Option<i64>) -> Result<(), ApiError> {
+async fn attach_quotes(
+    db: &Db,
+    msgs: &mut [Message],
+    floor: &HistoryFloor,
+) -> Result<(), ApiError> {
     let mut ids: Vec<i64> = msgs
         .iter()
         .filter_map(|m| m.reply_to.as_ref().map(|q| q.id))
@@ -936,7 +942,7 @@ async fn attach_quotes(db: &Db, msgs: &mut [Message], floor: Option<i64>) -> Res
             continue;
         };
         let same = *qc == channel_id && *qd == dm_id;
-        if !same || floor.is_some_and(|f| *created_at < f) {
+        if !same || !floor.admits(*created_at, author) {
             continue;
         }
         quote.author = Some(match hook {
@@ -957,7 +963,7 @@ async fn attach_quotes(db: &Db, msgs: &mut [Message], floor: Option<i64>) -> Res
 pub(crate) async fn load_message(
     db: &Db,
     id: i64,
-    quotes: Quotes,
+    quotes: Quotes<'_>,
 ) -> Result<Option<Message>, ApiError> {
     let rows = crate::db::messages::one(db, id).await?;
     Ok(rows_messages(db, &rows, quotes).await?.pop())
@@ -1103,7 +1109,7 @@ async fn page(
     current: &Db,
     stream: Run<'_>,
     q: &PageQuery,
-    min_ts: Option<i64>,
+    min_ts: &HistoryFloor,
 ) -> Result<Vec<Message>, ApiError> {
     let PageQuery {
         before,
@@ -1133,12 +1139,12 @@ async fn page(
     Ok(msgs)
 }
 
-/// Pinned top-level messages of a channel or DM, newest pin first, sent at or after `floor`,
-/// with link previews and quotes the viewer may read.
+/// Pinned top-level messages of a channel or DM that `floor` admits, newest pin first, with
+/// link previews and quotes the viewer may read.
 pub(crate) async fn pinned_messages(
     db: &Db,
     place: Pinned<'_>,
-    floor: Option<i64>,
+    floor: &HistoryFloor,
     limit: i64,
 ) -> Result<Vec<Message>, ApiError> {
     let rows = crate::db::messages::pinned(db, place, floor, limit).await?;
@@ -1164,7 +1170,7 @@ pub(crate) async fn recent_channel_messages(
             around: None,
             limit: Some(limit),
         },
-        None,
+        &HistoryFloor::NONE,
     )
     .await
     .map(|msgs| {
@@ -1823,7 +1829,7 @@ pub(in crate::api) async fn insert_message(
         }),
         rich_embeds: cards.list().to_vec(),
     }];
-    attach_quotes(db, &mut msgs, None).await?;
+    attach_quotes(db, &mut msgs, &HistoryFloor::NONE).await?;
     attach_placeholders(db, &mut msgs).await?;
     crate::api::polls::attach(db, &mut msgs).await?;
     let [message] = msgs;
@@ -2955,7 +2961,7 @@ pub(crate) async fn locations(
 /// read-history access, you get only messages posted after you joined (none if you are not a
 /// member). In a server that keeps its members to itself (`members_visible` off), `join` and
 /// `leave` messages are left out for callers who are not members. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/channels/{id}/messages", tag = "Messages", params(("id" = i64, Path, description = "Channel id"), PageQuery), responses((status = 200, description = "Up to `limit` (default 50, max 100) top-level messages, oldest first: the newest ones before `before` (or the latest), or with `after` the oldest ones after that id, or with `around` a window of `limit / 2` messages before that id followed by the message itself and newer ones (`around` wins over `after`, which wins over `before`); without read-history access only messages since joining are returned", body = Vec<Message>), (status = 400, description = "Non-numeric id or paging parameter (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "No valid token and guest access is disabled (`Guest access is disabled`)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such channel, a channel you cannot see, or one in a server you have no access to (password-protected without access, or banned); identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security((), ("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/channels/{id}/messages", tag = "Messages", params(("id" = i64, Path, description = "Channel id"), PageQuery), responses((status = 200, description = "Up to `limit` (default 50, max 100) top-level messages, oldest first: the newest ones before `before` (or the latest), or with `after` the oldest ones after that id, or with `around` a window of `limit / 2` messages before that id followed by the message itself and newer ones (`around` wins over `after`, which wins over `before`); without read-history access only messages since joining and your own are returned", body = Vec<Message>), (status = 400, description = "Non-numeric id or paging parameter (plain-text framework error)", content_type = "text/plain", body = String), (status = 401, description = "No valid token and guest access is disabled (`Guest access is disabled`)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such channel, a channel you cannot see, or one in a server you have no access to (password-protected without access, or banned); identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security((), ("bearer" = [])))]
 pub(crate) async fn channel_messages(
     State(state): State<AppState>,
     MaybeAuthed(user): MaybeAuthed,
@@ -2973,11 +2979,11 @@ pub(crate) async fn channel_messages(
     )
     .await?;
     if q.before.is_some() && q.after.is_none() && q.around.is_none() {
-        let min_ts = channel.read_since(db).await?;
+        let min_ts = channel.history_floor(db).await?;
         return Ok(Json(
             state
                 .replica(async |reader| {
-                    read_channel_page(reader, db, &channel, user.as_ref(), &q, min_ts).await
+                    read_channel_page(reader, db, &channel, user.as_ref(), &q, &min_ts).await
                 })
                 .await?,
         ));
@@ -2991,8 +2997,8 @@ pub(crate) async fn read_channel(
     user: Option<&User>,
     q: &PageQuery,
 ) -> Result<Vec<Message>, ApiError> {
-    let min_ts = channel.read_since(db).await?;
-    read_channel_page(db, db, channel, user, q, min_ts).await
+    let min_ts = channel.history_floor(db).await?;
+    read_channel_page(db, db, channel, user, q, &min_ts).await
 }
 
 async fn read_channel_page(
@@ -3001,7 +3007,7 @@ async fn read_channel_page(
     channel: &super::access::ResolvedChannel,
     user: Option<&User>,
     q: &PageQuery,
-    min_ts: Option<i64>,
+    min_ts: &HistoryFloor,
 ) -> Result<Vec<Message>, ApiError> {
     let stream = Run::Channel {
         key: channel.key(),
@@ -3050,7 +3056,7 @@ pub(crate) async fn send_channel_message(
 /// `GET /api/v1/channels/{id}/messages` (guests allowed when guest access is on,
 /// password-protected servers, bans, channel view and read-history permissions); for a DM root,
 /// as for `GET /api/v1/dms/{id}/messages`. General rate-limit bucket.
-#[utoipa::path(get, path = "/api/v1/messages/{id}/thread", tag = "Threads", params(("id" = i64, Path, description = "Id of the thread's root message"), PageQuery), responses((status = 200, description = "Up to `limit` (default 50, max 100) thread replies, oldest first, paged with `before`, `after` or `around` like channel messages; without read-history access only replies since joining are returned", body = Vec<Message>), (status = 400, description = "The message is itself a thread reply, a call log or a notice (`Threads only start on top-level messages`). A non-numeric id or paging parameter gives a plain-text 400", body = ApiErrorBody), (status = 401, description = "No valid token and guest access is disabled (`Guest access is disabled`)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security((), ("bearer" = [])))]
+#[utoipa::path(get, path = "/api/v1/messages/{id}/thread", tag = "Threads", params(("id" = i64, Path, description = "Id of the thread's root message"), PageQuery), responses((status = 200, description = "Up to `limit` (default 50, max 100) thread replies, oldest first, paged with `before`, `after` or `around` like channel messages; without read-history access only replies since joining and your own are returned", body = Vec<Message>), (status = 400, description = "The message is itself a thread reply, a call log or a notice (`Threads only start on top-level messages`). A non-numeric id or paging parameter gives a plain-text 400", body = ApiErrorBody), (status = 401, description = "No valid token and guest access is disabled (`Guest access is disabled`)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message, its author's account is being deleted, or you cannot read it (hidden channel, before your join without read history, a server you have no access to, or a DM you are not in); identical responses", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security((), ("bearer" = [])))]
 pub(crate) async fn thread_messages(
     State(state): State<AppState>,
     MaybeAuthed(user): MaybeAuthed,
@@ -3068,14 +3074,14 @@ pub(crate) async fn thread_messages(
     )
     .await?;
     let min_ts = match root.thread_home()? {
-        ThreadHome::Channel(channel) => channel.read_since(db).await?,
+        ThreadHome::Channel(channel) => channel.history_floor(db).await?,
         ThreadHome::Dm { id: dm, users: _ } => {
             let viewer = user.as_ref().ok_or_else(crate::api::access::not_found)?;
             resolve_dm(db, dm, viewer).await?;
-            None
+            HistoryFloor::NONE
         }
     };
-    let mut msgs = page(db, db, Run::Thread(root.key()), &q, min_ts).await?;
+    let mut msgs = page(db, db, Run::Thread(root.key()), &q, &min_ts).await?;
     attach_reactions(db, &mut msgs, user.as_ref()).await?;
     crate::api::polls::personalize(db, &mut msgs, user.as_ref()).await?;
     Ok(Json(msgs))
@@ -3128,7 +3134,7 @@ pub(crate) async fn dm_messages(
     let db = &state.read();
     let dm = resolve_dm(db, id, &user).await?;
     let read = async |reader: &Db| {
-        let mut msgs = page(reader, db, Run::Dm(dm.key()), &q, None).await?;
+        let mut msgs = page(reader, db, Run::Dm(dm.key()), &q, &HistoryFloor::NONE).await?;
         attach_reactions(db, &mut msgs, Some(&user)).await?;
         crate::api::polls::personalize(db, &mut msgs, Some(&user)).await?;
         Ok(Json(msgs))
@@ -3514,10 +3520,10 @@ async fn edited_for(
 ) -> Result<Json<Message>, ApiError> {
     let id = message.scope().id();
     let floor = match message.channel() {
-        Some(channel) => channel.read_since(&state.db).await?,
-        None => None,
+        Some(channel) => channel.history_floor(&state.db).await?,
+        None => HistoryFloor::NONE,
     };
-    let Some(edited) = load_message(&state.db, id, Quotes::Since(floor)).await? else {
+    let Some(edited) = load_message(&state.db, id, Quotes::Since(&floor)).await? else {
         return Err(crate::api::access::not_found());
     };
     let mut msgs = [edited];
@@ -5468,7 +5474,12 @@ pub(crate) async fn unread_count(
                     "m.channel_id = $1 AND m.thread_root_id IS NULL AND m.kind NOT IN ('join', 'leave')"
                 }
             };
-            (id, cond, channel.read_since(db).await?, format!("c{id}"))
+            (
+                id,
+                cond,
+                channel.history_floor(db).await?.since(),
+                format!("c{id}"),
+            )
         }
         Some(ReadTarget::Dm(id)) => {
             resolve_dm(db, id, &user).await?;
@@ -5675,7 +5686,7 @@ async fn read_scope(
             let channel = resolve_channel(&state.db, id, Some(user), &Proof::none()).await?;
             let since = match given {
                 Some(_) => None,
-                None => channel.read_since(&state.db).await?,
+                None => channel.history_floor(&state.db).await?.since(),
             };
             (since, channel.shows_membership_notices())
         }
@@ -6830,11 +6841,15 @@ mod tests {
         let cid = general_id(&state.db).await;
         let joined = now() - 1000;
         add_member(&state.db, "rchat", "alice", 0, 0, joined).await;
-        for (content, at) in [("before", joined - 500), ("after", joined + 500)] {
+        for (content, author, at) in [
+            ("before", "carol", joined - 500),
+            ("after", "alice", joined + 500),
+        ] {
             sqlx::query(
-                "INSERT INTO messages(channel_id, author, content, created_at) VALUES($1, 'alice', $2, $3)",
+                "INSERT INTO messages(channel_id, author, content, created_at) VALUES($1, $2, $3, $4)",
             )
             .bind(cid)
+            .bind(author)
             .bind(content)
             .bind(at)
             .execute(&state.db)
@@ -7181,7 +7196,7 @@ mod tests {
                 around: None,
                 limit: Some(1),
             },
-            None,
+            &HistoryFloor::NONE,
         )
         .await
         .unwrap();
@@ -7265,7 +7280,7 @@ mod tests {
             .map(|m| m.author.display_name.as_str())
             .collect();
         assert_eq!(authors, ["Bob B", "ghost"]);
-        let loaded = load_message(db, ids[1], Quotes::Since(None))
+        let loaded = load_message(db, ids[1], Quotes::Since(&HistoryFloor::NONE))
             .await
             .expect("load")
             .expect("exists");
@@ -13470,6 +13485,179 @@ mod tests {
             WsEvent::MessageUpdated { update: Updated::Full { message }, dm_users, .. }
                 if message.content == "dm text!" && dm_users.len() == 2
         ));
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_member_who_joins_again_reads_what_they_wrote_before() {
+        let (state, path) = temp_state("history_own").await;
+        let db = &state.db;
+        let cid = general_id(db).await;
+        for name in ["alice", "bob", "dave"] {
+            add_user(db, name, name).await;
+            add_member(db, "rchat", name, 0, 0, 1).await;
+        }
+        let joined = now() - 1000;
+        let theirs = say(&state, (Some(cid), None, None), "alice", "alice early").await;
+        let own = say(&state, (Some(cid), None, None), "dave", "dave early").await;
+        let own_reply = say(&state, (None, None, Some(own.id)), "dave", "dave detail").await;
+        let their_reply = say(&state, (None, None, Some(own.id)), "alice", "alice detail").await;
+        let under_theirs = say(&state, (None, None, Some(theirs.id)), "dave", "dave aside").await;
+        for id in [
+            theirs.id,
+            own.id,
+            own_reply.id,
+            their_reply.id,
+            under_theirs.id,
+        ] {
+            sqlx::query("UPDATE messages SET created_at = $1, pinned_at = $2 WHERE id = $3")
+                .bind(joined - 500)
+                .bind((joined - 400) * 1000)
+                .bind(id)
+                .execute(db)
+                .await
+                .expect("backdate and pin");
+        }
+        let history = rchat_perms::masks::HISTORY as i64;
+        let Json(set) = crate::api::servers::set_everyone_perms(
+            State(state.clone()),
+            Authed(mem_user("root", true)),
+            Path("rchat".to_string()),
+            Json(serde_json::from_value(serde_json::json!({"perms": 0, "mask": history})).unwrap()),
+        )
+        .await
+        .expect("history from when they joined");
+        assert_eq!(set.everyone_perms & history, 0);
+        sqlx::query(
+            "UPDATE members SET joined_at = $1 WHERE server = 'rchat' AND username = 'dave'",
+        )
+        .bind(joined)
+        .execute(db)
+        .await
+        .expect("dave joined again");
+        let late = say_to(
+            &state,
+            (Some(cid), None, None),
+            "bob",
+            "to dave",
+            Some(own.id),
+            false,
+        )
+        .await
+        .expect("late");
+        let late_theirs = say_to(
+            &state,
+            (Some(cid), None, None),
+            "bob",
+            "to alice",
+            Some(theirs.id),
+            false,
+        )
+        .await
+        .expect("late quote");
+        for id in [late.id, late_theirs.id] {
+            sqlx::query("UPDATE messages SET created_at = $1 WHERE id = $2")
+                .bind(joined + 500)
+                .bind(id)
+                .execute(db)
+                .await
+                .expect("a while ago");
+        }
+        let all = PageQuery {
+            before: None,
+            after: None,
+            around: None,
+            limit: Some(50),
+        };
+        let dave = mem_user("dave", false);
+        let listed = channel_messages(
+            State(state.clone()),
+            MaybeAuthed(Some(dave.clone())),
+            HeaderMap::new(),
+            Path(cid),
+            Query(all),
+        )
+        .await
+        .expect("dave reads")
+        .0;
+        assert_eq!(
+            listed.iter().map(|m| m.id).collect::<Vec<_>>(),
+            vec![own.id, late.id, late_theirs.id],
+            "their own early message stays, another member's does not"
+        );
+        let quote = |id: i64| {
+            listed
+                .iter()
+                .find(|m| m.id == id)
+                .and_then(|m| m.reply_to.as_ref())
+                .map(|q| q.deleted)
+        };
+        assert_eq!(quote(late.id), Some(false), "a quote of their own message");
+        assert_eq!(quote(late_theirs.id), Some(true), "a quote from before");
+        let thread = thread_messages(
+            State(state.clone()),
+            MaybeAuthed(Some(dave.clone())),
+            HeaderMap::new(),
+            Path(own.id),
+            Query(all),
+        )
+        .await
+        .expect("their own thread")
+        .0;
+        assert_eq!(
+            thread.iter().map(|m| m.id).collect::<Vec<_>>(),
+            vec![own_reply.id]
+        );
+        let closed = thread_messages(
+            State(state.clone()),
+            MaybeAuthed(Some(dave.clone())),
+            HeaderMap::new(),
+            Path(theirs.id),
+            Query(all),
+        )
+        .await;
+        assert!(matches!(closed, Err(ApiError(StatusCode::NOT_FOUND, _, _))));
+        let proof = Proof::none();
+        for (id, readable) in [
+            (own.id, true),
+            (own_reply.id, true),
+            (under_theirs.id, true),
+            (theirs.id, false),
+            (their_reply.id, false),
+            (late.id, true),
+        ] {
+            let found = resolve_message(db, id, Some(&dave), &proof).await;
+            assert_eq!(found.is_ok(), readable, "message {id}");
+        }
+        let channel = resolve_channel(db, cid, Some(&dave), &proof)
+            .await
+            .expect("channel");
+        let floor = channel.history_floor(db).await.expect("floor");
+        assert_eq!(floor.since(), Some(joined));
+        let pins = pinned_messages(db, Pinned::Channel(channel.key()), &floor, 50)
+            .await
+            .expect("pins");
+        assert_eq!(pins.iter().map(|m| m.id).collect::<Vec<_>>(), vec![own.id]);
+        let bob = resolve_channel(db, cid, Some(&mem_user("bob", false)), &proof)
+            .await
+            .expect("bob");
+        let since = bob.history_floor(db).await.expect("bob's floor").since();
+        assert_eq!(since, Some(1), "nobody reads earlier messages of others");
+        crate::api::test_util::site_sets(&state, serde_json::json!({"guests_enabled": true})).await;
+        let guest = channel_messages(
+            State(state.clone()),
+            MaybeAuthed(None),
+            HeaderMap::new(),
+            Path(cid),
+            Query(all),
+        )
+        .await
+        .expect("a visitor reads")
+        .0;
+        assert!(
+            guest.is_empty(),
+            "a visitor gets only what is said from now"
+        );
         done(state, path).await;
     }
 

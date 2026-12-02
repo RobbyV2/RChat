@@ -603,7 +603,7 @@ mod tests {
         let saved = crate::api::messages::load_message(
             db,
             quoted.id,
-            crate::api::messages::Quotes::Since(None),
+            crate::api::messages::Quotes::Since(&crate::api::access::HistoryFloor::NONE),
         )
         .await
         .expect("quoted")

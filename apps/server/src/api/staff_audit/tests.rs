@@ -595,7 +595,10 @@ async fn history_from_before_a_site_admin_s_join_waits_for_a_confirmation() {
         let channel = resolve_channel(db, notes, Some(&root), &Proof::none())
             .await
             .expect("own membership");
-        assert_eq!(channel.read_since(db).await.expect("since"), Some(100));
+        assert_eq!(
+            channel.history_floor(db).await.expect("since").since(),
+            Some(100)
+        );
         assert_eq!(
             ws_channel_read_since(crate::ws::Layer::for_tests(), db, "club", notes, "root").await,
             Some(Some(100))

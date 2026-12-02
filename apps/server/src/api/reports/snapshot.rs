@@ -1,3 +1,4 @@
+use crate::api::access::HistoryFloor;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use sqlx::any::AnyRow;
@@ -195,13 +196,13 @@ pub(crate) async fn message(db: &Db, id: i64) -> Result<Option<SnapMessage>, Api
 }
 
 /// The `count` newest messages before `id` in `place`, oldest first: only what people wrote
-/// (`user` and `poll`), by accounts that are not being deleted, and nothing from before
-/// `since`, the start of what the reporter may read there.
+/// (`user` and `poll`), by accounts that are not being deleted, and only what `since` admits
+/// for the reporter there.
 pub(crate) async fn context(
     db: &Db,
     id: i64,
     place: Place,
-    since: Option<i64>,
+    since: &HistoryFloor,
     count: u8,
 ) -> Result<Vec<SnapMessage>, ApiError> {
     if count == 0 {
@@ -212,13 +213,12 @@ pub(crate) async fn context(
         Place::Thread(root) => ("(m.thread_root_id = $2 OR m.id = $2)", root),
         Place::Dm(dm) => ("m.dm_id = $2 AND m.thread_root_id IS NULL", dm),
     };
+    let readable = HistoryFloor::sql("m.created_at", "m.author", 3);
     let sql = format!(
-        "{MESSAGE} WHERE m.id < $1 AND {clause} AND m.kind IN ('user', 'poll') AND m.created_at >= $3 AND {LIVE_AUTHOR} ORDER BY m.id DESC LIMIT $4"
+        "{MESSAGE} WHERE m.id < $1 AND {clause} AND m.kind IN ('user', 'poll') AND {readable} AND {LIVE_AUTHOR} ORDER BY m.id DESC LIMIT $5"
     );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .bind(key)
-        .bind(since.unwrap_or(0))
+    let rows = since
+        .bind(sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).bind(key))
         .bind(i64::from(count))
         .fetch_all(db)
         .await?;

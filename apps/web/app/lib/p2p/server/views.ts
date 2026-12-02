@@ -35,6 +35,7 @@ import {
   channelMaskOf,
   channelPermsOf,
   channelsOf,
+  historyFor,
   historyOf,
   mayResetProfile,
   memberOf,
@@ -728,7 +729,7 @@ export async function systemRows(
   const shown = await cx.host.display(room, ids)
   // A server that shows joiners only what came after them shows no lines from before either.
   const mine =
-    historyOf(cx.sumOf(room)) === 'joined'
+    historyFor(cx.sumOf(room), cx.me) === 'joined'
       ? await cx.host.history(room, cx.me, ids)
       : ids.map(() => true)
   const changed = recs.some(r => r.type === 'store')

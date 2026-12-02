@@ -77,11 +77,22 @@ pub const P2P_V5: Ruleset = Ruleset {
     invite_manager: value("ManageServer"),
 };
 
+const V6_KNOWN: Mask = from_wire(p2p_known(6), 6);
+
+/// Rules 6: polls and reading history have bits of their own.
+pub const P2P_V6: Ruleset = Ruleset {
+    known: V6_KNOWN,
+    scope: masks::CHANNEL & V6_KNOWN,
+    manager_pass: masks::MANAGER_PASS & V6_KNOWN,
+    ..P2P_V5
+};
+
 pub fn p2p(rules: i64) -> Option<&'static Ruleset> {
     match rules {
         2 => Some(&P2P_V2),
         4 => Some(&P2P_V4),
         5 => Some(&P2P_V5),
+        6 => Some(&P2P_V6),
         _ => None,
     }
 }
