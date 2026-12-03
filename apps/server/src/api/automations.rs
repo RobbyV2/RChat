@@ -42,7 +42,10 @@ pub struct ServerAutomation {
     /// read it. Channels and roles are ids, also those the reader can't view.
     #[schema(value_type = Object)]
     pub body: Automation,
-    /// `ok`, or `paused_owner` while its owner lacks a right it needs or is gone.
+    /// `ok`; `paused_owner` while its owner lacks a right it needs or is gone; `paused_rate`
+    /// once it posted past its bucket (60 runs a minute, or a tenth of
+    /// `AUTOMATION_RUNS_PER_MINUTE` when that is more) in each of five minutes in a row, until
+    /// it is saved again; `invalid` when the shared rules refuse its body.
     pub status: String,
     /// Why it is paused.
     pub status_detail: Option<String>,

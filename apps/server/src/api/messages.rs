@@ -517,13 +517,19 @@ fn row_message(
         _ => None,
     };
     let hook: Option<i64> = r.try_get(36)?;
-    let author = match hook {
-        Some(id) => crate::api::webhooks::author_ref(
-            id,
-            r.try_get::<Option<String>, _>(37)?.as_deref(),
-            r.try_get::<Option<String>, _>(38)?.as_deref(),
-        ),
-        None => user_from(refs, &r.try_get::<String, _>(4)?),
+    let poster: String = r.try_get(4)?;
+    let persona = (
+        r.try_get::<Option<String>, _>(37)?,
+        r.try_get::<Option<String>, _>(38)?,
+    );
+    let author = match (hook, crate::automations::automation_of(&poster), persona) {
+        (Some(id), _, (name, avatar)) => {
+            crate::api::webhooks::author_ref(id, name.as_deref(), avatar.as_deref())
+        }
+        (None, Some(id), (Some(name), avatar)) => {
+            crate::automations::author_ref(id, Some(&name), avatar.as_deref())
+        }
+        (None, _, _) => user_from(refs, &poster),
     };
     let embeds_hidden = r.try_get::<i64, _>(43)? != 0;
     Ok(Message {
@@ -1624,12 +1630,16 @@ pub(in crate::api) enum PostSource<'a> {
     Frame,
     Webhook(&'a crate::api::webhooks::HookPost),
     Follow(&'a super::follows::FollowSend<'a>),
+    /// An automation's post for its owner (`auto_posts`).
+    Automation(&'a crate::automations::exec::AutoPost),
 }
 
 impl PostSource<'_> {
     fn writer(&self) -> rchat_content::follows::Writer {
         match self {
-            Self::Member | Self::Sealed(_) => rchat_content::follows::Writer::Member,
+            Self::Member | Self::Sealed(_) | Self::Automation(_) => {
+                rchat_content::follows::Writer::Member
+            }
             Self::Frame => rchat_content::follows::Writer::Frame,
             Self::Webhook(_) => rchat_content::follows::Writer::Webhook,
             Self::Follow(_) => rchat_content::follows::Writer::Follow,
@@ -1675,7 +1685,17 @@ pub(in crate::api) async fn insert_message(
     let hook = match &source {
         PostSource::Webhook(hook) => Some(*hook),
         PostSource::Follow(send) => Some(&send.persona),
-        PostSource::Member | PostSource::Sealed(_) | PostSource::Frame => None,
+        PostSource::Member
+        | PostSource::Sealed(_)
+        | PostSource::Frame
+        | PostSource::Automation(_) => None,
+    };
+    let persona = match (&source, hook) {
+        (_, Some(h)) => Some((h.name.clone(), h.avatar.clone())),
+        (PostSource::Automation(post), None) => {
+            Some((post.name().to_string(), post.avatar().to_string()))
+        }
+        (_, None) => None,
     };
     let settings = Settings::cached(db).await;
     let poll = match poll {
@@ -1727,9 +1747,11 @@ pub(in crate::api) async fn insert_message(
     .await?;
     let sealed = match &source {
         PostSource::Sealed(sealed) => Some(*sealed),
-        PostSource::Member | PostSource::Frame | PostSource::Webhook(_) | PostSource::Follow(_) => {
-            None
-        }
+        PostSource::Member
+        | PostSource::Frame
+        | PostSource::Webhook(_)
+        | PostSource::Follow(_)
+        | PostSource::Automation(_) => None,
     };
     let no_previews =
         text_only || plain || sealed.is_some() || switches.part::<fs::AssetPreviews>().is_none();
@@ -1794,9 +1816,11 @@ pub(in crate::api) async fn insert_message(
     let t = state.clock.unix();
     let copied = match &source {
         PostSource::Follow(send) => send.file(),
-        PostSource::Member | PostSource::Sealed(_) | PostSource::Frame | PostSource::Webhook(_) => {
-            None
-        }
+        PostSource::Member
+        | PostSource::Sealed(_)
+        | PostSource::Frame
+        | PostSource::Webhook(_)
+        | PostSource::Automation(_) => None,
     };
     let parts = Parts {
         content: content.clone(),
@@ -1846,8 +1870,8 @@ pub(in crate::api) async fn insert_message(
             None => "user",
         })
         .bind(hook.map(|h| h.id))
-        .bind(hook.map(|h| h.name.clone()))
-        .bind(hook.map(|h| h.avatar.clone()))
+        .bind(persona.as_ref().map(|p| p.0.clone()))
+        .bind(persona.as_ref().map(|p| p.1.clone()))
         .bind(&stored.embeds)
         .bind(i64::from(no_previews))
         .bind(&stored.alt);
@@ -1887,6 +1911,11 @@ pub(in crate::api) async fn insert_message(
     if let PostSource::Follow(send) = &source {
         send.record(&mut tx, id, t, writer.as_ref(), no_previews)
             .await?;
+    }
+    if let PostSource::Automation(post) = &source
+        && !post.record(&mut tx, id, t).await?
+    {
+        return Err(ApiError::invalid("Posted already", "automation"));
     }
     crate::api::scheduled::finish_in(&mut tx, claim, id, t).await?;
     let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;

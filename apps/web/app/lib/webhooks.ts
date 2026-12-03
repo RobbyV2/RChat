@@ -21,8 +21,19 @@ export const webhookIdOf = (username: string): number | null => {
   return Number.isSafeInteger(id) && id > 0 ? id : null
 }
 
+// Posts of a server's automations carry `@auto:<id>`, another key no username can take.
+const AUTO = '@auto:'
+
+export const isAutomationAuthor = (username: string | null | undefined) =>
+  typeof username === 'string' && username.startsWith(AUTO)
+
+// An author who posts under a key rather than as an account: a webhook or an automation.
+export const isKeyedAuthor = (username: string | null | undefined) =>
+  isWebhookAuthor(username) || isAutomationAuthor(username)
+
+// A message that keeps the name and picture it was posted with.
 export const isWebhookMessage = (m: Pick<Message, 'author' | 'webhook'>) =>
-  !!m.webhook || isWebhookAuthor(m.author.username)
+  !!m.webhook || isKeyedAuthor(m.author.username)
 
 export const OUTGOING_EVENTS: { key: string; label: string }[] = [
   { key: 'message.created', label: 'Message sent' },

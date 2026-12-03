@@ -3,7 +3,7 @@
 import { KeyRound, LogOut, Shield, UserPlus, UserRound } from 'lucide-react'
 import { isNotice } from '../system_messages'
 import type { UserRef } from '../types'
-import { isWebhookAuthor, isWebhookMessage } from '../webhooks'
+import { isKeyedAuthor, isWebhookMessage } from '../webhooks'
 import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
 
@@ -22,7 +22,7 @@ const banned = ({ s, target }: ActionCtx): UserRef | null => {
           !isWebhookMessage(target.message)
         ? target.message.author
         : null
-  return u && u.username !== s.me.username && !isWebhookAuthor(u.username) ? u : null
+  return u && u.username !== s.me.username && !isKeyedAuthor(u.username) ? u : null
 }
 
 // The account of a row of the admin page's accounts.

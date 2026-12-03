@@ -39,7 +39,7 @@ import {
 import type { RChatState } from '../store_types'
 import { isNotice } from '../system_messages'
 import { Perm, hasPerm, type Member, type UserRef } from '../types'
-import { isWebhookAuthor, isWebhookMessage } from '../webhooks'
+import { isKeyedAuthor, isWebhookMessage } from '../webhooks'
 import { ctxFor, markedLabelsOf } from './ctx'
 import { signedIn } from './global'
 import { itemFor } from './menu'
@@ -74,7 +74,7 @@ const inThread = (ctx: ActionCtx) => ctx.target.kind === 'message' && ctx.target
 
 // Someone else, not a webhook, seen by a signed-in account.
 const someoneElse = (s: RChatState, u: UserRef | null): UserRef | null =>
-  u && signedIn(s) && !isWebhookAuthor(u.username) && u.username !== s.me?.username ? u : null
+  u && signedIn(s) && !isKeyedAuthor(u.username) && u.username !== s.me?.username ? u : null
 
 const known = (s: RChatState, username: string) =>
   [s.friends, s.onlineFriends, s.incomingRequests, s.outgoingRequests].some(p =>

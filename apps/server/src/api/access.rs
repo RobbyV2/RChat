@@ -2690,6 +2690,12 @@ impl ResolvedChannel {
         self.member_rights(db).await
     }
 
+    /// Whether an automation of the viewer may post here as itself for them now: what sending
+    /// needs, without slow mode, which automation posts bypass.
+    pub(crate) async fn automation_send(&self, db: &Db) -> Result<(), ApiError> {
+        self.send_rights(db).await.map(|_| ())
+    }
+
     /// Sending here now: the decision `deliver` takes.
     pub async fn send_right(&self, db: &Db) -> Result<SendRight<'_>, ApiError> {
         self.send_gate(db).await?;

@@ -23,6 +23,8 @@ pub enum Status {
     Ok,
     /// Its owner lacks a right it needs, is held or is gone.
     PausedOwner,
+    /// It posted past its bucket in each of five minutes in a row.
+    PausedRate,
     /// Its body no longer passes the shared rules.
     Invalid,
     /// A status this build doesn't know: it doesn't run.
@@ -34,6 +36,7 @@ impl Status {
         match s {
             "ok" => Status::Ok,
             "paused_owner" => Status::PausedOwner,
+            "paused_rate" => Status::PausedRate,
             "invalid" => Status::Invalid,
             _ => Status::Unknown,
         }

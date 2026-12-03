@@ -98,7 +98,7 @@ export interface GateHost {
     role: { name: string; color: number | null; bits: number }
   ): Promise<string>
   setRoleBit(room: string, role: string, bit: number, on: boolean): Promise<unknown>
-  assignRole(room: string, ik: string, role: string): Promise<unknown>
+  grandfatherRole(room: string, ik: string, role: string): Promise<unknown>
   setOverwrite(
     room: string,
     ch: string,
@@ -147,7 +147,7 @@ export async function runGate(
   for (const bit of [P.ViewChannel, P.SendMessages])
     if ((held & bit) === 0) await host.setRoleBit(room, role, bit, true)
   for (const ik of plan.give.slice(0, Math.max(0, batch))) {
-    await host.assignRole(room, ik, role).catch(() => blocked.push(ik))
+    await host.grandfatherRole(room, ik, role).catch(() => blocked.push(ik))
     onProgress?.(at())
   }
   if (at().given < plan.total) return { role, ...at() }

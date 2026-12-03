@@ -164,12 +164,17 @@ export interface P2pMessage extends PeerEmbeds {
   // A line made from an event: a pin (by `ik`, of `target` while it shows), a switch of encrypted
   // storage (`on`), and in P2P servers a join or leave line made from a member event. A mention
   // of everyone by someone allowed to.
+  // A P2P server's welcome or leave message of an automation (`automation`, `ik` the doc's
+  // author, `auto` its name, the text in `body`), rendered by this reader alone.
   system?: {
-    kind: 'join' | 'leave' | 'pin' | 'storage'
+    kind: 'join' | 'leave' | 'pin' | 'storage' | 'automation'
     ik: string
     target?: string | null
     on?: boolean
+    auto?: string
   } | null
+  // P2P servers: the automation a runner posted it for, when this device believes it.
+  auto?: string
   everyone?: boolean
   // Authorized top-level groups, including the signed string ids of encrypted-room roles.
   group_mentions?: PeerGroupMention[]

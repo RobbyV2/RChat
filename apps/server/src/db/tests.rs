@@ -11536,6 +11536,56 @@ async fn the_automation_queue_is_added_to_an_old_database_and_keeps_its_automati
 }
 
 #[tokio::test]
+async fn automation_posts_are_added_to_an_old_database_and_keep_its_messages() {
+    on_each_database("automation_posts_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE automation_posts",
+            "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 7)",
+            "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'general', 'text', 7)",
+            "INSERT INTO automations(server, name, body, owner, created_at, updated_at) VALUES('club', 'Welcome', '{}', 'alice', 9, 9)",
+            "INSERT INTO messages(channel_id, author, content, webhook_name, created_at) SELECT c.id, '@auto:' || a.id, 'Hi', 'Welcome', 10 FROM channels c JOIN automations a ON a.server = c.server WHERE c.server = 'club'",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::AUTOMATION_POSTS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM messages WHERE author LIKE '@auto:%' AND webhook_name = 'Welcome' AND content = 'Hi' AND created_at = 10").await,
+                1,
+                "{round}: the post keeps its row"
+            );
+            for index in ["idx_automation_posts_server", "idx_automation_posts_answers"] {
+                assert_eq!(index_count(&db, index).await, 1, "{round}: {index}");
+            }
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automation_posts").await,
+                round,
+                "{round}: the table is there and keeps what was written"
+            );
+            if round == 0 {
+                let sql = "INSERT INTO automation_posts(message_id, server) SELECT id, 'club' FROM messages WHERE author LIKE '@auto:%'";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM automation_posts WHERE cause = '[]' AND answers IS NULL").await,
+                    1,
+                    "the defaults of a new row"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn p2p_out_hook_tables_are_added_to_an_old_database() {
     on_each_database("p2p_out_hooks_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

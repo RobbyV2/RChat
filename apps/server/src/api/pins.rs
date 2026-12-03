@@ -11,8 +11,8 @@ use crate::api::messages::{Quotes, load_broadcast, load_message, moderated, pinn
 use crate::api::{
     ApiError, ApiErrorBody, Authed, MaybeAuthed, Message, OkResp, now_ms, ok, require_guest_ok,
 };
-use crate::db::Db;
 use crate::db::messages::{self as store, Pinned, Pinning};
+use crate::db::{Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -70,7 +70,35 @@ pub(crate) async fn pin_message(
     Path(id): Path<i64>,
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
-    let resolved = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
+    pin_as(&state, &user, &user.username, id, None).await?;
+    Ok(ok())
+}
+
+/// Whether `user` may pin message `id` now, as pinning it would check.
+pub(crate) async fn may_pin(state: &AppState, user: &User, id: i64) -> Result<bool, ApiError> {
+    let pinned = async {
+        let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
+        let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
+        resolved.pin_right(&state.db, &switches).await.map(|_| ())
+    };
+    match pinned.await {
+        Ok(()) => Ok(true),
+        Err(e) if e.failed() => Err(e),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Pins message `id` through the access of `user`, as `by`: the member themselves, or the
+/// author key of an automation that pins for its owner `user`, whose audit entries name it
+/// (`actor`). False when it was pinned already.
+pub(crate) async fn pin_as(
+    state: &AppState,
+    user: &User,
+    by: &str,
+    id: i64,
+    actor: Option<audit::Actor>,
+) -> Result<bool, ApiError> {
+    let resolved = resolve_message(&state.db, id, Some(user), &Proof::none()).await?;
     let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
     let right = resolved.pin_right(&state.db, &switches).await?;
     let message = load_message(&state.db, id, Quotes::Skip)
@@ -79,7 +107,15 @@ pub(crate) async fn pin_message(
     if !matches!(message.kind.as_str(), "user" | "poll") || message.thread_root_id.is_some() {
         return Err(cannot_pin());
     }
-    let audit = moderated(&state.db, id, &resolved, &user, false).await?;
+    let audit = match actor {
+        None => moderated(&state.db, id, &resolved, user, false).await?,
+        Some(actor) => match resolved.channel() {
+            Some(channel) => audit::channel_ref(&state.db, channel.id())
+                .await?
+                .map(|found| (channel.server().name().to_string(), actor, found)),
+            None => None,
+        },
+    };
     let scope = resolved.scope();
     let full = full_text(&right)?;
     let at = now_ms();
@@ -88,7 +124,7 @@ pub(crate) async fn pin_message(
         &state.db,
         &mut tx,
         &right,
-        &user.username,
+        by,
         at,
         state.limits.channel_pins_max,
     )
@@ -97,7 +133,7 @@ pub(crate) async fn pin_message(
         Pinning::Pinned => {}
         Pinning::Already => {
             tx.rollback().await?;
-            return Ok(ok());
+            return Ok(false);
         }
         Pinning::Full => {
             tx.rollback().await?;
@@ -109,7 +145,7 @@ pub(crate) async fn pin_message(
         }
     }
     let t = state.clock.unix();
-    let notice = store::pin_notice(&mut tx, &right, &user.username, t, t - PIN_NOTICE_SECS).await?;
+    let notice = store::pin_notice(&mut tx, &right, by, t, t - PIN_NOTICE_SECS).await?;
     if let Some((server, actor, channel)) = &audit {
         audit::record(
             &mut tx,
@@ -143,7 +179,7 @@ pub(crate) async fn pin_message(
             row.pin_message_id = None;
         }
         if let (Some(id), Some(users)) = (dm_id, &dm_users) {
-            crate::api::dms::reopen_for(&state, id, &user.username, users).await;
+            crate::api::dms::reopen_for(state, id, by, users).await;
         }
         state.hub.broadcast(WsEvent::Message {
             server: server.clone(),
@@ -160,9 +196,9 @@ pub(crate) async fn pin_message(
         dm_users,
         message_id: id,
         pinned_at: at / 1000,
-        pinned_by: user.username,
+        pinned_by: by.to_string(),
     });
-    Ok(ok())
+    Ok(true)
 }
 
 /// Unpin a message

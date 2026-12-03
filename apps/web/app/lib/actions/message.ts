@@ -478,7 +478,11 @@ export const messageActions: Action[] = [
     icon: AtSign,
     ...message,
     order: 940,
-    available: ctx => copiesAll(ctx) && !!ctx.message && isWebhookMessage(ctx.message),
+    available: ctx =>
+      copiesAll(ctx) &&
+      !!ctx.message &&
+      isWebhookMessage(ctx.message) &&
+      webhookIdOf(ctx.message.author.username) !== null,
     run: withMessage(m => void copyText(String(webhookIdOf(m.author.username) ?? ''))),
   },
 ]

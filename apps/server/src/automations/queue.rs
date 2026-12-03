@@ -370,6 +370,17 @@ pub async fn release(db: &Db, token: &Token, job: &Job) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Gives the job back to be claimed again at `due_at`, without counting a try.
+pub async fn postpone(db: &Db, token: &Token, job: &Job, due_at: i64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE automation_jobs SET claimed_by = NULL, claimed_until = 0, due_at = $3 WHERE id = $1 AND claimed_by = $2")
+        .bind(job.id)
+        .bind(&token.0)
+        .bind(due_at)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// The key of one effect: an action of an automation on one event. The action's `aid` stays
 /// with it across edits.
 pub fn effect_key(automation: i64, event: &str, aid: &str) -> String {
@@ -430,6 +441,7 @@ pub async fn settle(state: &AppState, token: &Token, job: &Job, now: i64) -> sql
             finish(&state.db, token, job).await?;
         }
         RunOutcome::Wait => release(&state.db, token, job).await?,
+        RunOutcome::Later(seconds) => postpone(&state.db, token, job, now + seconds).await?,
         RunOutcome::Retry(why) => match retry(&state.db, token, job).await? {
             Retried::Later(_) | Retried::Lost => {}
             Retried::GaveUp => {

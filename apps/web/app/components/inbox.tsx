@@ -36,8 +36,8 @@ import {
 import { useAccount, useStoreApi, useLiveSessions } from '../lib/client/react'
 import { PingBadge, pingLabel } from './ping_badge'
 import { UserAvatar } from './user_avatar'
-import { WebhookBadge } from './webhooks'
-import { isWebhookAuthor } from '../lib/webhooks'
+import { AutomationBadge, WebhookBadge } from './webhooks'
+import { isAutomationAuthor, isKeyedAuthor, isWebhookAuthor } from '../lib/webhooks'
 import { MessageTime } from './timestamp'
 import { Button, Chip, IconButton, ListRow, Tab } from './controls'
 import { Row, Stack, Surface, Inset } from './layout'
@@ -159,7 +159,7 @@ function EntryLooks({ entries }: { entries: readonly InboxEntry[] }) {
     const by = new Map<string, Set<string>>()
     for (const e of entries) {
       const server = entryServer(e)
-      if (server === null || isWebhookAuthor(e.actor.username)) continue
+      if (server === null || isKeyedAuthor(e.actor.username)) continue
       by.set(server, (by.get(server) ?? new Set()).add(e.actor.username))
     }
     return [...by].map(([server, names]): [string, string[]] => [server, [...names].sort()])
@@ -252,6 +252,11 @@ function EntryRow({
                 {isWebhookAuthor(entry.actor.username) && (
                   <>
                     <WebhookBadge />{' '}
+                  </>
+                )}
+                {isAutomationAuthor(entry.actor.username) && (
+                  <>
+                    <AutomationBadge name={entry.actor.display_name} />{' '}
                   </>
                 )}
                 <InboxAction entry={entry} />

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, Lock, LockOpen } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bot, Lock, LockOpen } from 'lucide-react'
 import { errorText, useMask } from '../lib/store'
 import { useLive } from '../lib/place/react'
 import {
@@ -30,6 +30,8 @@ import { fieldCls, FieldError } from './ui'
 import { Name } from './name'
 import { useAuthor } from '../lib/place/use_looks'
 import { Inset, Row, Stack } from './layout'
+import { MarkdownMessage } from './markdown_message'
+import { automationBy } from '../lib/audit_format'
 
 // "alice joined the party." with a green arrow, "alice left the server." with a red one, a
 // storage line with a lock.
@@ -77,6 +79,31 @@ export function SystemNotice({
           )}
           {after} <MessageTime ts={m.created_at} className="text-xs opacity-70" />
         </p>
+      </Inset>
+    </div>
+  )
+}
+
+// "Automation Welcome (saved by dave)" above the message it renders: a P2P server's welcome or
+// leave message that this reader shows by itself, where the member event happened.
+export function AutomationNotice({ m, divider }: { m: Message; divider: ReactNode }) {
+  const face = useAuthor(m)
+  const [before, after] = automationBy(m.automation?.name ?? '', 'saved by')
+  return (
+    <div data-row data-mid={m.id}>
+      {divider}
+      <Inset data-system="automation" row pad="lg" inset="line" gap="md" align="start">
+        <span className="flex h-lh w-9 shrink-0 items-center justify-center text-on-surface-variant">
+          <Bot size={16} aria-hidden />
+        </span>
+        <Stack gap="2xs" place="min-w-0 flex-1">
+          <p className="text-sm text-on-surface-variant">
+            {before}
+            <Name of={face.name} look="font-medium text-on-surface" />
+            {after} <MessageTime ts={m.created_at} className="text-xs opacity-70" />
+          </p>
+          <MarkdownMessage message={m} />
+        </Stack>
       </Inset>
     </div>
   )

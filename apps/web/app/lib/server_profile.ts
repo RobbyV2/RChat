@@ -3,7 +3,7 @@ import { nameWithUsername } from './display_name'
 import { shownUser, type ShownPerson } from './people'
 import { bannerColor } from './profile'
 import type { Paged } from './store_types'
-import { isWebhookAuthor } from './webhooks'
+import { isKeyedAuthor } from './webhooks'
 import type { Place } from './profile_fields'
 import type { AvatarKind, Member, MemberLook, ProfilesMode, UserRef } from './types'
 
@@ -230,6 +230,6 @@ export function shownActor<T extends UserRef>(
 ): T & ShownPerson {
   const s = get()
   const { user, ask } = shownIn(s, server, ref)
-  if (ask && server && !isWebhookAuthor(ref.username)) void s.ensureMembers(server, [ref.username])
+  if (ask && server && !isKeyedAuthor(ref.username)) void s.ensureMembers(server, [ref.username])
   return user
 }

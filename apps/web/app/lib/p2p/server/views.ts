@@ -80,6 +80,7 @@ import {
 } from './types'
 import { SEPARATOR_LABEL_MAX } from '../../categories'
 import { type Rt } from './rt'
+import { autoRows, withRunnerPosts } from './auto_rows'
 
 // The read-only part of a room's runtime record a view reads.
 export type RtView = Pick<
@@ -484,6 +485,7 @@ export async function loadChannel(
   const sys = systemOf(cx.sumOf(room), cx.local.display)
   // An archive brings no system lines of the old copy.
   if (sys.ch === ch && !opts.keep) rows.push(...(await cx.systemRows(room, lo, hi, sys)))
+  if (!opts.keep) rows.push(...(await autoRows(cx, room, ch, lo, hi).catch(() => [])))
   rows.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
   // A new copy shows the old copy's messages of the same channel above its own, as
   // they are there (read-only).
@@ -976,6 +978,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       ...(r.thread && !thread ? { noThread: true as const } : {}),
     })
   }
+  const shownRows = await withRunnerPosts(cx, room, recs, out).catch(() => out)
   if (viewed.length) {
     const rt = cx.ensureRt(room)
     const fresh = viewed.filter(id => !rt.viewed.has(id))
@@ -984,7 +987,7 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
       rt.viewed.delete(rt.viewed.values().next().value as string)
     if (fresh.length) cx.sync.fetch(room, fresh)
   }
-  return out
+  return shownRows
 }
 
 export async function loadAround(cx: ServerCtx, room: string, ch: string, id: string) {

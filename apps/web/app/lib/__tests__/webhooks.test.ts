@@ -3,6 +3,8 @@ import {
   deliveryText,
   embedColor,
   fieldRows,
+  isAutomationAuthor,
+  isKeyedAuthor,
   isWebhookAuthor,
   isWebhookMessage,
   nameProblem,
@@ -40,6 +42,11 @@ describe('webhooks', () => {
     expect(isWebhookMessage({ author: author('@webhook:3'), webhook: null })).toBe(true)
     expect(isWebhookMessage({ author: author('bob'), webhook: { id: 3, embeds: [] } })).toBe(true)
     expect(isWebhookMessage({ author: author('bob'), webhook: null })).toBe(false)
+    expect(isAutomationAuthor('@auto:4')).toBe(true)
+    expect(isAutomationAuthor('@webhook:4')).toBe(false)
+    expect(isKeyedAuthor('@auto:4') && isKeyedAuthor('@webhook:4')).toBe(true)
+    expect(isKeyedAuthor('auto')).toBe(false)
+    expect(isWebhookMessage({ author: author('@auto:4'), webhook: null })).toBe(true)
   })
 
   test('the permission bit follows timeouts', () => {

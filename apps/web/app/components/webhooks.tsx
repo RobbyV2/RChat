@@ -8,8 +8,9 @@ import { ListRow } from './controls'
 import { Grid, Inset, Lift, Row, Stack, Surface } from './layout'
 import type { ReactNode } from 'react'
 import { Check, Copy, X } from 'lucide-react'
-import { fieldRows, safeLink, webhookIdOf } from '../lib/webhooks'
+import { fieldRows, isAutomationAuthor, safeLink, webhookIdOf } from '../lib/webhooks'
 import { cardAccent } from '../lib/embed_colors'
+import { viaAutomation } from '../lib/audit_format'
 import { useStore } from '../lib/store'
 import { useClock } from '../lib/client/react'
 import { formatStamp, fullTime } from '../lib/timestamps'
@@ -33,6 +34,24 @@ export function WebhookBadge() {
       place="shrink-0 self-center"
     >
       WEBHOOK
+    </Inset>
+  )
+}
+
+// Shown next to a post an automation made, on hosted servers and, when this device believes
+// it, on P2P servers.
+export function AutomationBadge({ name }: { name: string }) {
+  return (
+    <Inset
+      title={`Posted ${viaAutomation(name)}`}
+      as="span"
+      pad="2xs"
+      inset="bar"
+      look="rounded-md bg-secondary-container text-3xs leading-4 font-semibold tracking-wide text-on-secondary-container"
+      place="shrink-0 self-center"
+      data-automation-chip
+    >
+      AUTOMATION
     </Inset>
   )
 }
@@ -193,6 +212,7 @@ export function WebhookProfile({
 }) {
   const [copied, flash] = useCopied()
   const id = webhookIdOf(user.username)
+  const auto = isAutomationAuthor(user.username)
   return (
     <>
       <div
@@ -206,9 +226,7 @@ export function WebhookProfile({
               <Surface as="span" pad="xs" tone="high" radius="full" place="shrink-0">
                 <UserAvatar person={asAccount(user, 'webhook')} size={64} />
               </Surface>
-              <span>
-                <WebhookBadge />
-              </span>
+              <span>{auto ? <AutomationBadge name={user.display_name} /> : <WebhookBadge />}</span>
             </Row>
           </Lift>
           <Name
@@ -219,8 +237,9 @@ export function WebhookProfile({
           />
           <Surface pad="md" tone="low" radius="lg">
             <p className="text-sm text-on-surface-variant">
-              Posted by an app or service through a webhook. It is not a member and cannot get
-              messages.
+              {auto
+                ? "Posted by one of this server's automations. It is not a member and cannot get messages."
+                : 'Posted by an app or service through a webhook. It is not a member and cannot get messages.'}
             </p>
           </Surface>
           {id !== null && (

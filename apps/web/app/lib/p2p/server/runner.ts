@@ -26,7 +26,7 @@ export interface Turn {
   // Whether Pause all stops it.
   pausable: boolean
   // A moderation op (a kick, ban, timeout, hold, role strip or redaction): it may use the share
-  // of the ACL rate kept for them.
+  // of the ACL rate kept for them. Posts leave that share alone.
   moderation: boolean
   // Whether the author and this runner both cover the action here.
   allowed: (s: Summary) => boolean
@@ -219,9 +219,9 @@ export type ActionKind =
   | 'sticky'
   | 'post_giveaway'
 
-// What a runner does with one action of a doc: a moderation kind it carries out through the
-// ops the room has, or one it skips.
-export type Carry = 'moderation' | 'not_built' | 'unknown'
+// What a runner does with one action of a doc: a moderation kind or a post it carries out
+// through the ops the room has, or one it skips.
+export type Carry = 'moderation' | 'post' | 'not_built' | 'unknown'
 
 // What came of one action on this device.
 export type Carried = 'done' | 'skipped' | 'refused' | 'failed' | 'not_built' | 'unknown'
@@ -232,7 +232,8 @@ const never = (kind: never): Carry => {
 }
 
 // What a runner does with one action of a doc. Kicks, bans, timeouts, holds, role strips and
-// message deletes are carried out; the rest are not built on P2P yet.
+// message deletes, and messages, replies, thread starts, reactions and pins are carried out; the
+// rest are not built on P2P yet.
 export const carry = (kind: string): Carry => {
   const k = kind as ActionKind
   switch (k) {
@@ -250,12 +251,13 @@ export const carry = (kind: string): Carry => {
     case 'remove_role':
     case 'toggle_role':
       return 'not_built'
-    case 'notify':
     case 'reply':
     case 'send_message':
     case 'react':
     case 'start_thread':
     case 'pin':
+      return 'post'
+    case 'notify':
     case 'log':
     case 'alert':
     case 'report':

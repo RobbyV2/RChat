@@ -1,0 +1,466 @@
+//! Posts, replies, thread starts, reactions and pins, each made as the automation for its owner
+//! through the owner's access to the channel. Posts render their templates with inert values
+//! and keep their effect key and cause on the post's own transaction, so a replay never posts
+//! twice and a post a moderator deleted never comes back.
+
+use rchat_automation::eval::Id;
+use rchat_automation::model::{ActionKind, Embed, Place};
+use rchat_automation::onboarding::Gate;
+use rchat_automation::template::{self, Vars};
+use rchat_perms::Mask;
+use sqlx::{AnyConnection, Row};
+
+use super::moderation::seat;
+use super::{Acted, Run, Skip, event_key};
+use crate::api::access::perms::Perm;
+use crate::api::auto_posts::{self, Pings, Post};
+use crate::api::rich_embeds::RichEmbed;
+use crate::api::{ApiError, valid_color};
+use crate::automations::chain::Chain;
+use crate::automations::{author_key, queue};
+use crate::db::{AvatarKind, User, get_user};
+
+/// The most emojis one `react` adds.
+const REACTIONS_MAX: usize = 3;
+
+/// The decision that a message goes out as an automation for one action of a run: its name and
+/// picture, the key of its effect and the cause it carries. Only the executor makes one.
+pub struct AutoPost {
+    id: i64,
+    server: String,
+    name: String,
+    avatar: String,
+    key: String,
+    chain: Chain,
+}
+
+impl AutoPost {
+    fn of(run: &Run<'_>, aid: &str) -> AutoPost {
+        let avatar = match run.automation.avatar.as_deref() {
+            Some(c) if valid_color(c) => c.to_lowercase(),
+            Some(_) | None => "identicon".into(),
+        };
+        AutoPost {
+            id: run.acts.id(),
+            server: run.server.to_string(),
+            name: run.acts.name().to_string(),
+            avatar,
+            key: key_of(run, aid),
+            chain: run.chain.clone(),
+        }
+    }
+
+    pub fn author(&self) -> String {
+        author_key(self.id)
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The stored picture: a color, or `identicon`.
+    pub fn avatar(&self) -> &str {
+        &self.avatar
+    }
+
+    /// The account-like stand-in the post is written as: its author key, never a real account.
+    pub fn poster(&self) -> User {
+        let (kind, color) = match self.avatar.as_str() {
+            "identicon" => (AvatarKind::Identicon, None),
+            c => (AvatarKind::Color, Some(c.to_string())),
+        };
+        User::stand_in(self.author(), self.name.clone(), "!automation", kind, color)
+    }
+
+    /// Writes, on the post's own transaction, its effect key and the cause it carries: the
+    /// automations of its chain and the member the run answered to. False when a run before
+    /// this one made the post already.
+    pub async fn record(
+        &self,
+        conn: &mut AnyConnection,
+        message: i64,
+        at: i64,
+    ) -> sqlx::Result<bool> {
+        if queue::effect(&mut *conn, &self.key, at).await?.is_none() {
+            return Ok(false);
+        }
+        let cause = serde_json::to_string(self.chain.cause.ids()).unwrap_or_else(|_| "[]".into());
+        sqlx::query(
+            "INSERT INTO automation_posts(message_id, server, cause, answers) VALUES($1, $2, $3, $4)",
+        )
+        .bind(message)
+        .bind(&self.server)
+        .bind(cause)
+        .bind(&self.chain.answers)
+        .execute(conn)
+        .await?;
+        Ok(true)
+    }
+}
+
+/// The cause a post of an automation carries, for a run on it (`access::author`): `None` for a
+/// post that isn't an automation's; `Some(None)` for one no member's act led to.
+pub async fn caused(
+    conn: &mut AnyConnection,
+    message: i64,
+) -> sqlx::Result<Option<Option<String>>> {
+    let row = sqlx::query("SELECT answers FROM automation_posts WHERE message_id = $1")
+        .bind(message)
+        .fetch_optional(conn)
+        .await?;
+    row.map(|r| r.try_get(0)).transpose()
+}
+
+fn key_of(run: &Run<'_>, aid: &str) -> String {
+    queue::effect_key(run.acts.id(), &event_key(run.job).unwrap_or_default(), aid)
+}
+
+async fn already(run: &Run<'_>, aid: &str) -> sqlx::Result<bool> {
+    Ok(
+        sqlx::query("SELECT 1 FROM automation_effects WHERE key = $1")
+            .bind(key_of(run, aid))
+            .fetch_optional(&run.state.db)
+            .await?
+            .is_some(),
+    )
+}
+
+/// The owner as the access gate reads a member: their account without site powers.
+async fn owner(run: &Run<'_>) -> sqlx::Result<Option<User>> {
+    Ok(get_user(&run.state.db, &run.owner.name)
+        .await?
+        .map(|u| u.plain()))
+}
+
+fn num(id: &Option<Id>) -> Option<i64> {
+    match id {
+        Some(Id::Num(n)) => Some(*n),
+        Some(Id::Str(_)) | None => None,
+    }
+}
+
+/// The event's channel, or the channel the action names.
+fn channel_of(run: &Run<'_>, place: &Place) -> Option<i64> {
+    match place {
+        Place::Here => num(&run.ev.and_then(|e| e.channel.clone())),
+        Place::Channel(id) => num(&Some(id.clone())),
+    }
+}
+
+/// What an error of the posting path came to: a channel the owner can't open or send in is
+/// skipped, the rest failed.
+fn refused(e: ApiError) -> Result<Acted, ApiError> {
+    match e.status().as_u16() {
+        404 => Ok(Acted::Skipped(Skip::Unseen)),
+        403 => Ok(Acted::Skipped(Skip::CantSend)),
+        _ if e.failed() => Err(e),
+        _ => Ok(Acted::Failed(e.error().to_string())),
+    }
+}
+
+/// Carries out posting action `i`.
+pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Acted, ApiError> {
+    let aid = run.automation.actions.get(i).map_or("", |a| a.aid.as_str());
+    match kind {
+        ActionKind::SendMessage {
+            channel,
+            text,
+            embed,
+            components: _,
+            ping,
+        } => {
+            let Some(channel) = channel_of(run, channel) else {
+                return Ok(Acted::Skipped(Skip::Gone));
+            };
+            let to = Into {
+                channel,
+                thread: None,
+                reply: None,
+            };
+            Box::pin(post(run, aid, to, text, embed.as_ref(), *ping)).await
+        }
+        ActionKind::Reply { text, ping } => match message_of(run).await? {
+            Some(m) => {
+                let to = Into {
+                    channel: m.channel,
+                    thread: m.root,
+                    reply: Some(m.id),
+                };
+                Box::pin(post(run, aid, to, text, None, *ping)).await
+            }
+            None => Ok(Acted::Skipped(Skip::Gone)),
+        },
+        ActionKind::StartThread { name } => match message_of(run).await? {
+            Some(m) if m.root.is_none() => {
+                let to = Into {
+                    channel: m.channel,
+                    thread: Some(m.id),
+                    reply: None,
+                };
+                Box::pin(post(run, aid, to, name, None, false)).await
+            }
+            Some(_) | None => Ok(Acted::Skipped(Skip::Gone)),
+        },
+        ActionKind::React { emojis } => Box::pin(react(run, emojis)).await,
+        ActionKind::Pin => Box::pin(pin(run)).await,
+        ActionKind::Notify { .. }
+        | ActionKind::Log { .. }
+        | ActionKind::Alert { .. }
+        | ActionKind::Report { .. }
+        | ActionKind::PostPanel { .. }
+        | ActionKind::Repost
+        | ActionKind::Sticky => Ok(Acted::Skipped(Skip::NotBuilt)),
+        ActionKind::Block { .. }
+        | ActionKind::DeleteMessage
+        | ActionKind::Timeout { .. }
+        | ActionKind::Kick
+        | ActionKind::Ban { .. }
+        | ActionKind::Hold { .. }
+        | ActionKind::Quarantine { .. }
+        | ActionKind::StripRoles
+        | ActionKind::AddRole { .. }
+        | ActionKind::RemoveRole { .. }
+        | ActionKind::ToggleRole { .. }
+        | ActionKind::CounterAdd { .. }
+        | ActionKind::CounterSet { .. }
+        | ActionKind::LockChannel { .. }
+        | ActionKind::UnlockChannel { .. }
+        | ActionKind::Slowmode { .. }
+        | ActionKind::PauseJoins { .. }
+        | ActionKind::RequireApproval { .. }
+        | ActionKind::RenameChannel { .. }
+        | ActionKind::DeleteOlder { .. }
+        | ActionKind::WebhookOut { .. }
+        | ActionKind::OpenTicket
+        | ActionKind::CreateRoom
+        | ActionKind::PostGiveaway => Ok(Acted::Skipped(Skip::NotBuilt)),
+    }
+}
+
+/// Where a post goes: a channel, the thread of a root message in it, and the message it
+/// replies to.
+struct Into {
+    channel: i64,
+    thread: Option<i64>,
+    reply: Option<i64>,
+}
+
+/// The event's message as a post reads it: its channel and, for a thread reply, its root.
+struct Triggering {
+    id: i64,
+    channel: i64,
+    root: Option<i64>,
+}
+
+async fn message_of(run: &Run<'_>) -> sqlx::Result<Option<Triggering>> {
+    let Some(id) = num(&run.ev.and_then(|e| e.message.clone())) else {
+        return Ok(None);
+    };
+    let row = sqlx::query("SELECT m.channel_id, m.thread_root_id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND c.server = $2 AND m.kind IN ('user', 'poll')")
+        .bind(id)
+        .bind(run.server)
+        .fetch_optional(&run.state.db)
+        .await?;
+    row.map(|r| {
+        Ok(Triggering {
+            id,
+            channel: r.try_get(0)?,
+            root: r.try_get(1)?,
+        })
+    })
+    .transpose()
+}
+
+/// Whether the owner, and in a run a member's act set off that member too, may ping
+/// `@everyone`, `@here` and roles that aren't mentionable.
+async fn mass_pings(run: &Run<'_>) -> sqlx::Result<bool> {
+    const EVERYONE: Mask = Perm::MentionEveryone as Mask;
+    if run.owner.bits & EVERYONE == 0 {
+        return Ok(false);
+    }
+    let Some(name) = &run.chain.answers else {
+        return Ok(true);
+    };
+    let mut conn = run.state.db.acquire().await?;
+    let them = seat(&mut conn, run.server, name).await?;
+    Ok(match them.gate {
+        Some(gate) => rchat_automation::access::acting(them.standing.bits, gate) & EVERYONE != 0,
+        None => false,
+    })
+}
+
+/// The values a template of the run is rendered with. `{member.mention}` pings only with
+/// `ping` and a username that is no role's name.
+async fn vars_of(run: &Run<'_>, channel: i64, ping: bool) -> sqlx::Result<Vars> {
+    let db = &run.state.db;
+    let member = run.ev.and_then(|e| e.member.as_ref());
+    let name = member.map(|m| m.name.clone()).unwrap_or_default();
+    let display = member
+        .and_then(|m| m.display.clone())
+        .unwrap_or_else(|| name.clone());
+    let server: String = sqlx::query("SELECT display_name FROM servers WHERE name = $1")
+        .bind(run.server)
+        .fetch_one(db)
+        .await?
+        .try_get(0)?;
+    let count: i64 = sqlx::query("SELECT COUNT(*) FROM members WHERE server = $1 AND gate = $2")
+        .bind(run.server)
+        .bind(i64::from(u8::from(Gate::In)))
+        .fetch_one(db)
+        .await?
+        .try_get(0)?;
+    let here: Option<String> = sqlx::query("SELECT name FROM channels WHERE id = $1")
+        .bind(channel)
+        .fetch_optional(db)
+        .await?
+        .map(|r| r.try_get(0))
+        .transpose()?;
+    let role = !name.is_empty()
+        && sqlx::query("SELECT 1 FROM roles WHERE server = $1 AND lower(trim(name)) = $2")
+            .bind(run.server)
+            .bind(name.to_lowercase())
+            .fetch_optional(db)
+            .await?
+            .is_some();
+    let mut values = std::collections::BTreeMap::new();
+    values.insert("server".to_string(), server);
+    values.insert("count".to_string(), count.to_string());
+    if let Some(here) = here {
+        values.insert("channel".to_string(), format!("#{here}"));
+    }
+    if let Some(n) = run
+        .ev
+        .and_then(|e| e.content.as_ref())
+        .and_then(|c| run.ev.and_then(|e| e.emoji.as_ref()).map(|e| (c, e)))
+        .and_then(|(c, e)| c.reactions.get(e))
+    {
+        values.insert("reaction.count".to_string(), n.to_string());
+    }
+    Ok(Vars {
+        name,
+        display,
+        values,
+        ping: ping && !role,
+    })
+}
+
+/// The embed with its text fields rendered, in the webhook shape.
+fn embed_of(embed: &Embed, vars: &Vars) -> Option<RichEmbed> {
+    let mut e = embed.clone();
+    let render = |t: &mut String| *t = template::render(t, vars);
+    if let Some(t) = e.title.as_mut() {
+        render(t);
+    }
+    if let Some(t) = e.description.as_mut() {
+        render(t);
+    }
+    for f in &mut e.fields {
+        render(&mut f.name);
+        render(&mut f.value);
+    }
+    if let Some(f) = e.footer.as_mut() {
+        render(&mut f.text);
+    }
+    serde_json::to_value(e)
+        .ok()
+        .and_then(|v| serde_json::from_value(v).ok())
+}
+
+async fn post(
+    run: &Run<'_>,
+    aid: &str,
+    to: Into,
+    text: &str,
+    embed: Option<&Embed>,
+    ping: bool,
+) -> Result<Acted, ApiError> {
+    if already(run, aid).await? {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    let Some(owner) = owner(run).await? else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let vars = vars_of(run, to.channel, ping).await?;
+    let embeds = embed.and_then(|e| embed_of(e, &vars)).into_iter().collect();
+    let mass = ping && mass_pings(run).await?;
+    let as_post = AutoPost::of(run, aid);
+    let posted = auto_posts::post(
+        run.state,
+        Post {
+            as_post: &as_post,
+            owner: &owner,
+            channel: to.channel,
+            thread: to.thread,
+            reply: to.reply,
+            text: template::render(text, &vars),
+            embeds,
+            pings: Pings {
+                users: ping,
+                roles: ping,
+                everyone: mass,
+            },
+        },
+    )
+    .await;
+    match posted {
+        Ok(_) => Ok(Acted::Done),
+        Err(e) => refused(e),
+    }
+}
+
+async fn react(run: &Run<'_>, emojis: &[String]) -> Result<Acted, ApiError> {
+    let Some(id) = num(&run.ev.and_then(|e| e.message.clone())) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let Some(owner) = owner(run).await? else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let actor = User::stand_in(
+        author_key(run.acts.id()),
+        run.acts.name().to_string(),
+        "!automation",
+        AvatarKind::Identicon,
+        None,
+    );
+    let mut added = 0;
+    for emoji in emojis.iter().take(REACTIONS_MAX) {
+        let Some(emoji) = crate::api::reactions::canonical_emoji(emoji) else {
+            continue;
+        };
+        match crate::api::reactions::react_as(run.state, &owner, &actor, id, emoji).await {
+            Ok(crate::api::reactions::Reacted::Added) => added += 1,
+            Ok(crate::api::reactions::Reacted::Already | crate::api::reactions::Reacted::Full) => {}
+            Err(e) => return refused(e),
+        }
+    }
+    Ok(match added {
+        0 => Acted::Skipped(Skip::Already),
+        _ => Acted::Done,
+    })
+}
+
+/// Pins the event's message: what pinning needs of the owner and, in a run a member's act set
+/// off, of that member too.
+async fn pin(run: &Run<'_>) -> Result<Acted, ApiError> {
+    let Some(id) = num(&run.ev.and_then(|e| e.message.clone())) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let Some(owner) = owner(run).await? else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    if let Some(name) = &run.chain.answers {
+        let Some(them) = get_user(&run.state.db, name).await? else {
+            return Ok(Acted::CantAct(name.clone()));
+        };
+        if !crate::api::pins::may_pin(run.state, &them.plain(), id).await? {
+            return Ok(Acted::CantAct(name.clone()));
+        }
+    }
+    let by = author_key(run.acts.id());
+    let actor = crate::api::audit::Actor::automation(&run.acts);
+    match crate::api::pins::pin_as(run.state, &owner, &by, id, Some(actor)).await {
+        Ok(true) => Ok(Acted::Done),
+        Ok(false) => Ok(Acted::Skipped(Skip::Already)),
+        Err(e) => refused(e),
+    }
+}

@@ -255,7 +255,37 @@ pub(crate) async fn add_reaction(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let emoji = check_emoji(&emoji)?;
-    let (resolved, message) = react_target(&state, id, &user).await?;
+    match react_as(&state, &user, &user, id, emoji).await? {
+        Reacted::Added | Reacted::Already => Ok(ok()),
+        Reacted::Full => Err(ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            "Too many reactions",
+            crate::api::error::Cap::MessageReactions,
+        )),
+    }
+}
+
+/// What came of a reaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reacted {
+    Added,
+    /// It was there already.
+    Already,
+    /// The message carries `REACTIONS_MAX` other emojis.
+    Full,
+}
+
+/// Adds the reaction `emoji` of `actor` to message `id`, through the access of `user`: the
+/// member themselves, or the owner of the automation that reacts as itself (`actor`).
+/// Announces it and pings the message's author.
+pub(crate) async fn react_as(
+    state: &AppState,
+    user: &User,
+    actor: &User,
+    id: i64,
+    emoji: &str,
+) -> Result<Reacted, ApiError> {
+    let (resolved, message) = react_target(state, id, user).await?;
     let switches = resolved.switches(&crate::api::Settings::cached(&state.db).await);
     let right = resolved.react_right(&state.db, &switches).await?;
     if !matches!(message.kind.as_str(), "user" | "poll") {
@@ -266,7 +296,7 @@ pub(crate) async fn add_reaction(
     let added = store::react(
         &mut tx,
         &right,
-        &user.username,
+        &actor.username,
         emoji,
         now_ms(),
         REACTIONS_MAX,
@@ -276,10 +306,10 @@ pub(crate) async fn add_reaction(
     if added && let Some(channel) = resolved.scope().channel_id() {
         Box::pin(crate::automations::produce::reaction(
             &mut tx,
-            &state,
+            state,
             channel,
             id,
-            &user.username,
+            &actor.username,
             emoji,
             true,
         ))
@@ -293,20 +323,16 @@ pub(crate) async fn add_reaction(
         dm,
     };
     if !added {
-        return match reaction_exists(&state.db, id, &user.username, emoji).await? {
-            true => Ok(ok()),
-            false => Err(ApiError::limit(
-                StatusCode::BAD_REQUEST,
-                "Too many reactions",
-                crate::api::error::Cap::MessageReactions,
-            )),
+        return match reaction_exists(&state.db, id, &actor.username, emoji).await? {
+            true => Ok(Reacted::Already),
+            false => Ok(Reacted::Full),
         };
     }
     state
         .hub
-        .broadcast(reaction_event(&target, emoji, &user.username, count, true));
-    ping_author(&state, &target, &user, emoji).await;
-    Ok(ok())
+        .broadcast(reaction_event(&target, emoji, &actor.username, count, true));
+    ping_author(state, &target, actor, emoji).await;
+    Ok(Reacted::Added)
 }
 
 /// Remove a reaction

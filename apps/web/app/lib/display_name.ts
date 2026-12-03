@@ -2,7 +2,7 @@ import { charCount } from './rules'
 import type { RChatState } from './store_types'
 import type { UserRef } from './types'
 import { isGuestName } from './guest_voice'
-import { isWebhookAuthor } from './webhooks'
+import { isKeyedAuthor } from './webhooks'
 import { handleName, labelWith, unnamed, type Label, type NameLabeller } from './names'
 
 export const DISPLAY_NAME_MAX = 32
@@ -21,7 +21,7 @@ type Named = Pick<UserRef, 'username' | 'display_name'>
 // A display name that is more than the username's case shows the username next to it. Webhooks
 // and guests keep their own name.
 export const showsUsername = (u: Named) =>
-  !isWebhookAuthor(u.username) &&
+  !isKeyedAuthor(u.username) &&
   !isGuestName(u.username) &&
   u.display_name.toLowerCase() !== u.username
 

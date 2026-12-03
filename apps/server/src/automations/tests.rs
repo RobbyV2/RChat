@@ -2021,3 +2021,441 @@ async fn being_taken_out_of_voice_is_a_voice_left_by_whoever_did_it() {
         w.done().await;
     }
 }
+
+/// The posts of automation `id`: content, thread root, the message replied to and the name it
+/// posted with, oldest first.
+async fn posts_of(
+    w: &World,
+    id: i64,
+) -> Vec<(i64, String, Option<i64>, Option<i64>, Option<String>)> {
+    sqlx::query("SELECT id, content, thread_root_id, reply_to, webhook_name FROM messages WHERE author = $1 AND kind = 'user' ORDER BY id")
+        .bind(format!("@auto:{id}"))
+        .fetch_all(w.db())
+        .await
+        .expect("posts")
+        .iter()
+        .map(|r| {
+            (
+                r.try_get(0).unwrap(),
+                r.try_get(1).unwrap(),
+                r.try_get(2).unwrap(),
+                r.try_get(3).unwrap(),
+                r.try_get(4).unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn poster(w: &World, actions: Value) -> Value {
+    json!({
+        "name": "Greeter",
+        "avatar": "#12AB34",
+        "trigger": {"type": "message_sent", "channels": {"only": [{"channel": w.general}]}},
+        "actions": actions
+    })
+}
+
+#[tokio::test]
+async fn an_automation_sends_replies_and_starts_threads_as_a_named_author() {
+    for w in worlds("auto_posts").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            poster(
+                &w,
+                json!([
+                    {"aid": "r", "type": "reply", "text": "Thanks {member}"},
+                    {"aid": "s", "type": "send_message", "text": "Hi {member.name} in {server}"},
+                    {"aid": "t", "type": "start_thread", "name": "About this"}
+                ]),
+            ),
+        )
+        .await;
+        exec(
+            w.db(),
+            "UPDATE users SET display_name = 'Carol C' WHERE username = 'carol'",
+        )
+        .await;
+        let first = send(&w, "carol", w.general, "hello").await;
+        queue::run_due(&w.state).await.expect("run");
+        let wj = '\u{2060}';
+        let posts = posts_of(&w, id).await;
+        assert_eq!(posts.len(), 3, "{posts:?}");
+        assert_eq!(posts[0].1, format!("Thanks {wj}Carol C{wj}"));
+        assert_eq!((posts[0].2, posts[0].3), (None, Some(first)));
+        assert_eq!(posts[1].1, format!("Hi {wj}carol{wj} in {wj}Club{wj}"));
+        assert_eq!(
+            (posts[2].1.as_str(), posts[2].2),
+            ("About this", Some(first))
+        );
+        assert!(posts.iter().all(|p| p.4.as_deref() == Some("Greeter")));
+        let shown = crate::api::messages::load_message(
+            w.db(),
+            posts[0].0,
+            crate::api::messages::Quotes::Skip,
+        )
+        .await
+        .expect("load")
+        .expect("message");
+        assert_eq!(shown.author.username, format!("@auto:{id}"));
+        assert_eq!(shown.author.display_name, "Greeter");
+        assert_eq!(shown.author.avatar_color.as_deref(), Some("#12ab34"));
+        assert!(shown.webhook.is_none());
+        let refs = crate::api::user_refs(w.db(), &[format!("@auto:{id}")]).await;
+        assert_eq!(refs[&format!("@auto:{id}")].display_name, "Greeter");
+        let r = sqlx::query("SELECT cause, answers FROM automation_posts WHERE message_id = $1")
+            .bind(posts[0].0)
+            .fetch_one(w.db())
+            .await
+            .expect("cause");
+        let (cause, answers): (String, Option<String>) =
+            (r.try_get(0).unwrap(), r.try_get(1).unwrap());
+        assert_eq!(
+            (cause, answers.as_deref()),
+            (format!("[{id}]"), Some("carol"))
+        );
+        let (outcome, detail) = last_run(&w, id).await;
+        assert_eq!(
+            (outcome.as_str(), &detail["done"]),
+            ("ok", &json!(["r", "s", "t"]))
+        );
+        assert_eq!(runs(&w, id).await.len(), 1, "its own posts never fire it");
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_replayed_run_posts_once_and_a_deleted_post_never_comes_back() {
+    for w in worlds("auto_post_replay").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            poster(
+                &w,
+                json!([{"aid": "s", "type": "send_message", "text": "Welcome"}]),
+            ),
+        )
+        .await;
+        send(&w, "carol", w.general, "hello").await;
+        let job = queue::claim(w.db(), &Claimable::of(&Settings::cached(w.db()).await), 10)
+            .await
+            .expect("claim")
+            .jobs
+            .remove(0);
+        let at = now(w.db()).await;
+        assert_eq!(exec::run(&w.state, &job, at).await, RunOutcome::Done);
+        assert_eq!(exec::run(&w.state, &job, at).await, RunOutcome::Done);
+        let posts = posts_of(&w, id).await;
+        assert_eq!(posts.len(), 1);
+        assert_eq!(
+            last_run(&w, id).await.1["skipped"],
+            json!([{"aid": "s", "why": "already"}])
+        );
+        exec(
+            w.db(),
+            &format!("DELETE FROM messages WHERE id = {}", posts[0].0),
+        )
+        .await;
+        assert_eq!(exec::run(&w.state, &job, at).await, RunOutcome::Done);
+        assert!(
+            posts_of(&w, id).await.is_empty(),
+            "a deleted post is not posted again"
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn substituted_values_never_ping_and_everyone_pings_only_within_the_members_right() {
+    for w in worlds("auto_post_pings").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            poster(
+                &w,
+                json!([{"aid": "s", "type": "send_message", "text": "@everyone meet {member}", "ping": true}]),
+            ),
+        )
+        .await;
+        exec(
+            w.db(),
+            "UPDATE users SET display_name = '@here' WHERE username = 'carol'",
+        )
+        .await;
+        let last = format!(
+            "SELECT group_mentions FROM messages WHERE author = '@auto:{id}' ORDER BY id DESC LIMIT 1"
+        );
+        mods_also(&w, Perm::MentionEveryone as i64).await;
+        send(&w, "carol", w.general, "one").await;
+        queue::run_due(&w.state).await.expect("run");
+        let wj = '\u{2060}';
+        let posts = posts_of(&w, id).await;
+        assert_eq!(posts[0].1, format!("@everyone meet {wj}@{wj}here{wj}"));
+        assert_eq!(
+            text(w.db(), &last).await,
+            None,
+            "carol, whose message set it off, can't mention everyone"
+        );
+        exec(
+            w.db(),
+            &format!(
+                "INSERT INTO user_roles(server, username, role_id) VALUES('club', 'carol', {})",
+                w.mods
+            ),
+        )
+        .await;
+        send(&w, "carol", w.general, "three").await;
+        queue::run_due(&w.state).await.expect("run");
+        let stored = text(w.db(), &last).await.expect("a group mention");
+        assert!(
+            stored.contains("everyone") && !stored.contains("here"),
+            "{stored}"
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn automation_posts_bypass_slow_mode() {
+    for w in worlds("auto_post_slow").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            poster(&w, json!([{"aid": "r", "type": "reply", "text": "Noted"}])),
+        )
+        .await;
+        exec(
+            w.db(),
+            &format!(
+                "UPDATE channels SET slowmode_seconds = 600 WHERE id = {}",
+                w.general
+            ),
+        )
+        .await;
+        send(&w, "bob", w.general, "first").await;
+        send(&w, "carol", w.general, "one").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(posts_of(&w, id).await.len(), 2, "both messages got a reply");
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn reactions_and_pins_are_made_as_the_automation() {
+    for w in worlds("auto_post_react").await {
+        mods_also(&w, Perm::PinMessages as i64).await;
+        let id = save(
+            &w,
+            Some("bob"),
+            poster(
+                &w,
+                json!([
+                    {"aid": "e", "type": "react", "emojis": ["👍", "🎉", "👍"]},
+                    {"aid": "p", "type": "pin"}
+                ]),
+            ),
+        )
+        .await;
+        let mine = send(&w, "bob", w.general, "pin me").await;
+        queue::run_due(&w.state).await.expect("run");
+        let key = format!("@auto:{id}");
+        assert_eq!(
+            int(w.db(), &format!("SELECT COUNT(*) FROM reactions WHERE message_id = {mine} AND username = '{key}'")).await,
+            2,
+            "each emoji once"
+        );
+        let (pinned_by,): (Option<String>,) = (text(
+            w.db(),
+            &format!("SELECT pinned_by FROM messages WHERE id = {mine}"),
+        )
+        .await,);
+        assert_eq!(pinned_by.as_deref(), Some(key.as_str()));
+        let (actor, automation, _) = audited(&w, "message.pin").await;
+        assert_eq!((actor, automation), (Some(key.clone()), Some(id)));
+        let theirs = send(&w, "carol", w.general, "and me").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(
+            text(
+                w.db(),
+                &format!("SELECT pinned_by FROM messages WHERE id = {theirs}")
+            )
+            .await
+            .is_none()
+        );
+        assert_eq!(
+            last_run(&w, id).await.1["skipped"],
+            json!([{"aid": "p", "why": "cant_act", "target": "carol"}]),
+            "carol, whose message set it off, can't pin"
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_posting_automation_is_refused_past_its_bucket_and_pauses_after_five_minutes() {
+    for mut w in worlds("auto_post_bucket").await {
+        w.state = w.state.clone().with_clock(Clock::fixed(now(w.db()).await));
+        let id = save(
+            &w,
+            Some("bob"),
+            poster(
+                &w,
+                json!([{"aid": "s", "type": "send_message", "text": "Hi"}]),
+            ),
+        )
+        .await;
+        let mut events = w.state.hub.subscribe();
+        let per_minute = w.state.limits.automation_runs_per_minute as u32;
+        for minute in 0..5 {
+            for _ in 0..60 {
+                w.state
+                    .automations
+                    .meter("club", id, per_minute, w.state.clock.unix_ms());
+            }
+            send(&w, "carol", w.general, "hello").await;
+            queue::run_due(&w.state).await.expect("run");
+            let (outcome, detail) = last_run(&w, id).await;
+            assert_eq!(detail["why"], "rate", "{minute}");
+            match minute {
+                4 => assert_eq!(outcome, "paused"),
+                _ => assert_eq!(outcome, "skipped", "{minute}"),
+            }
+            w.state.clock.advance(60);
+        }
+        assert!(posts_of(&w, id).await.is_empty());
+        assert_eq!(
+            status(&w, id).await,
+            ("paused_rate".into(), Some(exec::PAUSED_RATE.into()))
+        );
+        let mut changed = false;
+        while let Ok(e) = events.try_recv() {
+            changed |=
+                matches!(e, WsEvent::AutomationsChanged { ref server, .. } if server == "club");
+        }
+        assert!(changed);
+        send(&w, "carol", w.general, "again").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(posts_of(&w, id).await.is_empty(), "it stays paused");
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn the_server_bucket_makes_posts_wait() {
+    for w in worlds("auto_post_wait").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            poster(
+                &w,
+                json!([{"aid": "s", "type": "send_message", "text": "Hi"}]),
+            ),
+        )
+        .await;
+        let per_minute = w.state.limits.automation_runs_per_minute as u32;
+        for _ in 0..per_minute {
+            w.state
+                .automations
+                .meter("club", -1, per_minute, w.state.clock.unix_ms());
+            w.state.automations.forget_meter(-1);
+        }
+        send(&w, "carol", w.general, "hello").await;
+        let before = int(w.db(), "SELECT due_at FROM automation_jobs").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(posts_of(&w, id).await.is_empty());
+        assert!(runs(&w, id).await.is_empty(), "a wait is no run");
+        assert_eq!(
+            int(w.db(), "SELECT attempts FROM automation_jobs").await,
+            0,
+            "and no try"
+        );
+        assert!(int(w.db(), "SELECT due_at FROM automation_jobs").await > before);
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn automation_posts_fire_only_automations_that_react_to_them() {
+    for w in worlds("auto_post_loop").await {
+        let speaker = save(
+            &w,
+            Some("bob"),
+            poster(
+                &w,
+                json!([{"aid": "s", "type": "send_message", "text": "Hi"}]),
+            ),
+        )
+        .await;
+        let deaf = save(&w, Some("bob"), on(json!({"type": "message_sent"}))).await;
+        let mut hearing = on(json!({"type": "message_sent"}));
+        hearing["options"] = json!({"react_to_automations": true});
+        let hearing = save(&w, Some("bob"), hearing).await;
+        send(&w, "carol", w.general, "hello").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(
+            posts_of(&w, speaker).await.len(),
+            1,
+            "its own post never fires it"
+        );
+        assert_eq!(runs(&w, speaker).await.len(), 1);
+        let fired = |all: Vec<(String, Value)>| {
+            all.iter()
+                .filter(|(_, d)| d["why"] != "trigger" && d["why"] != "loop")
+                .count()
+        };
+        assert_eq!(fired(runs(&w, deaf).await), 1, "carol's message only");
+        assert_eq!(
+            fired(runs(&w, hearing).await),
+            2,
+            "carol's message and the post"
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_guard_deletes_an_automation_post_as_the_member_its_run_answered_to() {
+    for w in worlds("auto_post_author").await {
+        let echo = save(
+            &w,
+            Some("bob"),
+            poster(&w, json!([{"aid": "r", "type": "reply", "text": "Echo"}])),
+        )
+        .await;
+        let cleaner = save(
+            &w,
+            Some("bob"),
+            json!({"name": "Cleaner", "trigger": {"type": "message_sent"},
+                   "options": {"react_to_automations": true},
+                   "actions": [{"aid": "d", "type": "delete_message"}]}),
+        )
+        .await;
+        send(&w, "alice", w.general, "from the admin").await;
+        queue::run_due(&w.state).await.expect("run");
+        let posts = posts_of(&w, echo).await;
+        assert_eq!(
+            posts.len(),
+            1,
+            "bob can't moderate alice, so her echo stays"
+        );
+        let skipped = runs(&w, cleaner)
+            .await
+            .into_iter()
+            .flat_map(|(_, d)| d["skipped"].as_array().cloned().unwrap_or_default())
+            .collect::<Vec<_>>();
+        assert!(
+            skipped.contains(
+                &json!({"aid": "d", "why": "cant_act", "target": format!("@auto:{echo}")})
+            ),
+            "{skipped:?}"
+        );
+        send(&w, "carol", w.general, "from carol").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(
+            posts_of(&w, echo).await.len(),
+            1,
+            "carol's echo is deleted like her own message"
+        );
+        w.done().await;
+    }
+}

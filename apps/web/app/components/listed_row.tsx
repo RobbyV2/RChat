@@ -5,7 +5,7 @@ import { isSystem } from '../lib/system_messages'
 import { CallRow } from './call_row'
 import { MessageRow, RemovedRow, SlowHiddenRow, type RowProps } from './message_row'
 import { PinNotice } from './pins'
-import { SystemNotice } from './system_messages'
+import { AutomationNotice, SystemNotice } from './system_messages'
 import { UnreadDivider } from './unread_banner'
 
 const unreadDivider = <UnreadDivider />
@@ -27,6 +27,7 @@ export const ListedRow = memo(function ListedRow(
   if (m.kind === 'pin')
     return <PinNotice m={m} event={event} target={pinned} divider={mark} onMenu={on.menu} />
   if (isSystem(m)) return <SystemNotice m={m} divider={mark} onMenu={local ? undefined : on.menu} />
+  if (m.kind === 'automation') return <AutomationNotice m={m} divider={mark} />
   if (m.kind === 'call') return <CallRow m={m} event={event} divider={mark} />
   return <MessageRow {...props} />
 })

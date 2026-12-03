@@ -22,6 +22,15 @@ import { assembled, memberRole, waits } from './admission'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
 import { effectOf, carryOut, mayCarry, modActions, type ModRun } from './moderation_runs'
+import {
+  believedDoc,
+  carryPost,
+  mayCarryPost,
+  postActions,
+  postDone,
+  rendersLocally,
+  type PostRun,
+} from './post_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
 
 // The events of a P2P server as its automations read them, from the records this device admits,
@@ -44,6 +53,8 @@ export interface Lookup {
   target: (id: string) => Promise<EventRecord | undefined>
   reactions: (msg: EventRecord) => Promise<Record<string, number>>
   hidden: (id: string) => boolean
+  // The automation doc a message says a runner posted it for, when this device believes it.
+  believed?: (r: EventRecord) => string | null
 }
 
 const PENDING = 1
@@ -162,12 +173,18 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
     if (r.type === 'msg' && r.chan) {
       const m = c as unknown as MsgContent
       if ('g' in c || typeof m.body !== 'string') continue
+      const auto = m.hook === undefined ? (l.believed?.(r) ?? null) : null
       add(r.id, {
         kind: 'message_sent',
         at,
         ...spot(l.s, r.chan),
-        member: memberFacts(l, r.sender),
-        author: m.hook !== undefined ? { kind: 'webhook' } : { kind: 'member' },
+        ...(auto === null ? { member: memberFacts(l, r.sender) } : {}),
+        author:
+          m.hook !== undefined
+            ? { kind: 'webhook' }
+            : auto !== null
+              ? { kind: 'automation', id: auto }
+              : { kind: 'member' },
         message: r.id,
         content: {
           text: m.body,
@@ -269,30 +286,40 @@ const DRAWS = 10
 const draws = () => [...randomBytes(DRAWS)].map(b => b % 100)
 
 // Whether the doc's author and this runner both hold what its actions need, and may both carry
-// out each moderation action on the event (`mayCarry`).
-const allowedOf = (doc: Held<AutoDoc>, me: string, run: (s: Summary) => ModRun) => (s: Summary) => {
-  const body = doc.doc.body
-  const rules = rulesOf(s.rules)
-  const covers = (ik: string) =>
-    isOwner(s, ik) ||
-    needsProblems(body, {
-      rules,
-      textChannels: [],
-      voiceChannels: [],
-      categories: [],
-      roles: {},
-      ownerBits: permsOf(s, ik),
-      views: [],
-    }).length === 0
-  const r = run(s)
-  return covers(doc.author) && covers(me) && modActions(body).every(a => mayCarry(r, a))
-}
+// out each moderation action and each post on the event (`mayCarry`, `mayCarryPost`).
+const allowedOf =
+  (doc: Held<AutoDoc>, me: string, run: (s: Summary) => ModRun, post: (s: Summary) => PostRun) =>
+  (s: Summary) => {
+    const body = doc.doc.body
+    const rules = rulesOf(s.rules)
+    const covers = (ik: string) =>
+      isOwner(s, ik) ||
+      needsProblems(body, {
+        rules,
+        textChannels: [],
+        voiceChannels: [],
+        categories: [],
+        roles: {},
+        ownerBits: permsOf(s, ik),
+        views: [],
+      }).length === 0
+    const r = run(s)
+    const p = post(s)
+    return (
+      covers(doc.author) &&
+      covers(me) &&
+      modActions(body).every(a => mayCarry(r, a)) &&
+      postActions(body).every(a => mayCarryPost(p, a))
+    )
+  }
 
-// What a turn needs to know besides the doc and the event: the onboarding Member role, and who
-// wrote the event's message.
+// What a turn needs to know besides the doc and the event: the onboarding Member role, who
+// wrote the event's message and where it is, and the room's docs.
 export interface TurnFacts {
   memberRole: string | null
   writer?: string
+  message?: { id: string; chan: string; thread?: string }
+  docs?: Docs
 }
 
 // The turn of a doc that an event fired.
@@ -306,6 +333,8 @@ export const turnOf = (
 ): Turn => {
   const actions = actionsOf(doc.doc.body)
   const mods = modActions(doc.doc.body)
+  const posts = postActions(doc.doc.body)
+  const docs: Docs = facts.docs ?? { autos: [doc], onboarding: {} }
   const options = doc.doc.body.options
   const run = (s: Summary): ModRun => ({
     s,
@@ -315,6 +344,15 @@ export const turnOf = (
     memberRole: facts.memberRole,
     writer: facts.writer,
   })
+  const post = (s: Summary): PostRun => ({
+    s,
+    author: doc.author,
+    me: cx.me,
+    doc: doc.doc.id,
+    event: e.event,
+    eventKey: e.key,
+    ...(facts.message ? { message: facts.message } : {}),
+  })
   return {
     room,
     event: `${e.key}\n${doc.doc.id}`,
@@ -323,22 +361,26 @@ export const turnOf = (
     locked: isRecord(options) && options.locked === true,
     pausable: true,
     moderation: mods.length > 0,
-    allowed: allowedOf(doc, cx.me, run),
+    allowed: allowedOf(doc, cx.me, run, post),
     eligible: managesHere,
     done: async s => {
-      if (!mods.length) return false
+      if (!mods.length && !posts.length) return false
       for (const a of mods) if (!(await effectOf(cx, run(s), room, a))) return false
+      for (const a of posts) if (!(await postDone(cx, room, docs, post(s), a))) return false
       return true
     },
     act: async () => {
       const carried: AutomationRan['carried'] = []
       for (const a of actions) {
         const mod = mods.find(m => m.aid === a.aid)
+        const posted = posts.find(p => p.aid === a.aid)
         const how: Carried = mod
           ? await carryOut(cx, room, run(cx.sumOf(room)), mod, doc.doc.id)
-          : carry(a.kind) === 'unknown'
-            ? 'unknown'
-            : 'not_built'
+          : posted
+            ? await carryPost(cx, room, docs, post(cx.sumOf(room)), posted)
+            : carry(a.kind) === 'unknown'
+              ? 'unknown'
+              : 'not_built'
         carried.push({ ...a, carried: how })
       }
       cx.deps.automationRan?.(room, { automation: doc.doc.id, event: e.key, verdict, carried })
@@ -406,6 +448,7 @@ const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly 
       return Object.fromEntries((row?.reactions ?? []).map(x => [x.key, x.count]))
     },
     hidden: id => hidden.has(id),
+    believed: r => believedDoc(s, docs, r)?.doc.id ?? null,
   }
   return look
 }
@@ -431,12 +474,24 @@ async function fire(
   const rules = s.rules
   const taken: Promise<Taken>[] = []
   const msg = e.event.message ? await cx.db.get('events', e.event.message) : undefined
+  const here = msg && msg.room === room && msg.chan ? msg : undefined
   const facts: TurnFacts = {
     memberRole: memberRole(assembled(docs), s),
+    docs,
     ...(msg && msg.room === room ? { writer: msg.sender } : {}),
+    ...(here
+      ? {
+          message: {
+            id: here.id,
+            chan: here.chan as string,
+            ...(here.thread ? { thread: here.thread } : {}),
+          },
+        }
+      : {}),
   }
   for (const doc of docs.autos) {
     const body = doc.doc.body
+    if (rendersLocally(body)) continue
     const verdict = st.d.fires(room, {
       id: doc.doc.id,
       body,

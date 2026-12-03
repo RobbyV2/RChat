@@ -83,7 +83,7 @@ import { dmPlaceholder } from '../lib/display_name'
 import { ProfileFriendButton } from './friends'
 import { TimeoutBadge, useMemberTimeout } from './timeout_dialog'
 import { WebhookProfile } from './webhooks'
-import { isWebhookAuthor } from '../lib/webhooks'
+import { isKeyedAuthor } from '../lib/webhooks'
 import { time } from '../lib/platform/time'
 import { copyText } from '../lib/clipboard'
 
@@ -239,7 +239,7 @@ function Card({ target }: { target: ProfileTarget }) {
   const { noteTimeout } = store.menu
   const { server, rev } = target
   const username = target.user.username
-  const hook = isWebhookAuthor(username)
+  const hook = isKeyedAuthor(username)
   const [known] = useState<Seen>(() => ({
     profile: cachedProfile(profileKey(username, server), sessionMark()),
     hidden: false,
@@ -311,7 +311,7 @@ function CardBody({
   const suffix = useActorSuffix(actor)
   const homeHost = useStore(s => s.instanceHost)
   const isBlocked = useStore(s => s.blocked[username] === true)
-  const hook = isWebhookAuthor(username)
+  const hook = isKeyedAuthor(username)
   const remote = isHomeHost(target.instance, homeHost) ? null : (target.instance as string)
   const live = useStore(s => (server ? memberState(s, server, username) : undefined))
   const serverRoles = useStore(s => (server ? s.servers[server]?.roles : undefined))

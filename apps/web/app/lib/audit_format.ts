@@ -13,12 +13,16 @@ export { REASON_MAX, reasonOf }
 // moves placed.
 
 // How a log names what an automation did for someone: "Automation Honeypot (set up by alice)" on
-// hosted servers, "(run by alice)" for the device that carried it out on P2P. The person's name
-// goes between the two parts.
-export const automationBy = (name: string, how: 'set up by' | 'run by'): [string, string] => [
-  `Automation ${name} (${how} `,
-  ')',
-]
+// hosted servers, "(run by alice)" for the device that carried it out on P2P, and "(saved by
+// dave)" for a P2P welcome message every reader shows by itself. The person's name goes between
+// the two parts.
+export const automationBy = (
+  name: string,
+  how: 'set up by' | 'run by' | 'saved by'
+): [string, string] => [`Automation ${name} (${how} `, ')']
+
+// How a post names the automation it was made for: "via Automation Welcome".
+export const viaAutomation = (name: string) => `via Automation ${name}`
 
 // A moderator's reason as the content of a P2P change carries it: none when blank.
 export const reasonField = (reason?: string | null): { reason?: string } => {

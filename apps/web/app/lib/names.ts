@@ -1,7 +1,7 @@
 import { isGuestName } from './guest_voice'
 import { unnamed, type Label, type Said } from './label'
 import type { Person } from './people'
-import { isWebhookAuthor } from './webhooks'
+import { isKeyedAuthor } from './webhooks'
 
 export { labelList, labelWith, notAName, unnamed } from './label'
 export type { Label, Said, Words } from './label'
@@ -91,7 +91,7 @@ export const personName = (person: Person, own?: boolean): PersonName => {
   const guest = isGuestName(person.username)
   const pair =
     !guest &&
-    !isWebhookAuthor(person.username) &&
+    !isKeyedAuthor(person.username) &&
     person.display_name.toLowerCase() !== person.username
   return new PersonName(
     minted,

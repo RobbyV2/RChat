@@ -1728,6 +1728,10 @@ export class Servers {
     return roles.deleteRole(ctx(this), room, role, reason)
   }
 
+  grandfatherRole(room: string, ik: string, role: string) {
+    return roles.grandfatherRole(ctx(this), room, ik, role)
+  }
+
   assignRole(room: string, ik: string, role: string, reason?: string) {
     return roles.assignRole(ctx(this), room, ik, role, reason)
   }

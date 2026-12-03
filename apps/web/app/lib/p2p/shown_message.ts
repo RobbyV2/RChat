@@ -53,6 +53,7 @@ export const callLogOf = (p: P2pMessage): CallLog | null => {
 // What a row says as a message: a storage line's switch, or the text that shows.
 export const shownContent = (m: P2pMessage) => {
   if (m.system?.kind === 'storage') return m.system.on ? 'on' : 'off'
+  if (m.system?.kind === 'automation') return m.body
   if (m.unreadable) return `_${UNREADABLE_TEXT}_`
   if (m.unavailable) return '_Message unavailable_'
   return m.fwd ? m.fwd.body : shownBody(m.body, m.emb ?? [])
@@ -156,6 +157,11 @@ export const asMessage = (
   pin_message_id: null,
   poll: m.poll?.poll ?? (m.fwd?.poll ? forwardedPoll(m.fwd.poll) : null),
   webhook: m.hook ? { id: 0 } : null,
+  ...(m.system?.kind === 'automation' && m.system.auto
+    ? { automation: { name: m.system.auto } }
+    : m.auto
+      ? { automation: { name: m.auto } }
+      : {}),
 })
 
 // The number of a message outside the list that numbers its rows.

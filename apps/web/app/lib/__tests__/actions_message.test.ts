@@ -115,6 +115,7 @@ const zeds = by(12, 'zed')
 const pinNotice = by(13, 'alice', { kind: 'pin', content: '', pin_message_id: 10 })
 const join = by(14, 'carol', { kind: 'join', content: '' })
 const hook = by(15, '@webhook:7', { webhook: { id: 7, embeds: [] } })
+const autoPost = by(90, '@auto:4')
 const bobPoll = by(16, 'bob', { kind: 'poll', content: '', poll: poll() })
 const ownClosedPoll = by(17, 'alice', { kind: 'poll', content: '', poll: poll({ closed: true }) })
 const bobPinned = by(18, 'bob', { pinned_at: T0 + 500 })
@@ -535,6 +536,17 @@ test('a webhook author: no person rows, its webhook id instead of a user id', ()
       'Copy Webhook ID',
     ])
   }
+})
+
+test("an automation's post: no person rows and no webhook id", () => {
+  state()
+  expect(labels(at(autoPost))).toEqual([
+    'Reply',
+    'Forward',
+    'Reply in thread',
+    'Select Message',
+    ...COPIES,
+  ])
 })
 
 test('a guest with posting off sees copy items only', () => {

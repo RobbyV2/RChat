@@ -33,6 +33,8 @@ export interface ReasonExtra {
 export interface MessageExtra {
   // The link previews the sender of a P2P message put into it.
   sender_previews?: SenderPreview[]
+  // The automation a runner posted a P2P message for, when this device believes it.
+  automation?: { name: string } | null
 }
 
 export interface MessageFollowExtra {

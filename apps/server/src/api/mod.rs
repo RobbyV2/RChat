@@ -7,6 +7,7 @@ pub mod alt_text;
 pub mod announcements;
 pub mod audit;
 pub mod auth;
+pub(crate) mod auto_posts;
 pub(crate) mod automations;
 pub mod avatars;
 pub mod bans;
@@ -240,6 +241,14 @@ pub async fn user_refs(db: &Db, names: &[String]) -> HashMap<String, UserRef> {
     if !hooks.is_empty() {
         found.extend(webhooks::current_refs(db, &hooks).await);
         keys.retain(|k| webhooks::hook_of(k).is_none());
+    }
+    let autos: Vec<i64> = keys
+        .iter()
+        .filter_map(|k| crate::automations::automation_of(k))
+        .collect();
+    if !autos.is_empty() {
+        found.extend(crate::automations::current_refs(db, &autos).await);
+        keys.retain(|k| crate::automations::automation_of(k).is_none());
     }
     for chunk in keys.chunks(500) {
         let sql = format!(

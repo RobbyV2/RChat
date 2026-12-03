@@ -46,12 +46,12 @@ impl<B: Bit> Allowed<'_, B> {
 
 /// Someone's standing in a server as moderation reads it: ungated bits, rank, and the gate
 /// (`None` for someone who is not a member).
-struct Seat {
-    standing: Standing<'static>,
-    gate: Option<Gate>,
+pub(super) struct Seat {
+    pub(super) standing: Standing<'static>,
+    pub(super) gate: Option<Gate>,
 }
 
-async fn seat(conn: &mut AnyConnection, server: &str, name: &str) -> sqlx::Result<Seat> {
+pub(super) async fn seat(conn: &mut AnyConnection, server: &str, name: &str) -> sqlx::Result<Seat> {
     let gate: Option<i64> =
         sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
             .bind(server)
@@ -482,8 +482,9 @@ async fn strip_roles(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     Ok(Acted::Done)
 }
 
-/// Deletes the event's message. A post an automation or a webhook made counts as written by no
-/// member (`access::author`): the owner's rights decide.
+/// Deletes the event's message. An automation's post counts as written by the member its run
+/// answered to, and a webhook's or one no member's act led to by no member (`access::author`):
+/// then the owner's rights decide.
 async fn delete_message(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     let Some(rchat_automation::eval::Id::Num(id)) = run.ev.and_then(|e| e.message.clone()) else {
         return Ok(Acted::Skipped(Skip::Gone));
@@ -503,7 +504,11 @@ async fn delete_message(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
         (false, None) => Poster::Member(author.clone()),
     };
     let mut conn = run.state.db.acquire().await?;
-    let target = match access::author(Reach::Message, poster, None) {
+    let caused = match poster {
+        Poster::Automation => super::posts::caused(&mut conn, id).await?,
+        Poster::Member(_) | Poster::Webhook => None,
+    };
+    let target = match access::author(Reach::Message, poster, caused) {
         Some(name) => Some((
             name.clone(),
             seat(&mut conn, run.server, &name).await?.standing,

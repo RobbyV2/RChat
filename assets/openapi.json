@@ -62588,7 +62588,7 @@
           },
           "status": {
             "type": "string",
-            "description": "`ok`, or `paused_owner` while its owner lacks a right it needs or is gone."
+            "description": "`ok`; `paused_owner` while its owner lacks a right it needs or is gone; `paused_rate`\nonce it posted past its bucket (60 runs a minute, or a tenth of\n`AUTOMATION_RUNS_PER_MINUTE` when that is more) in each of five minutes in a row, until\nit is saved again; `invalid` when the shared rules refuse its body."
           },
           "status_detail": {
             "type": [

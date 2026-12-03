@@ -159,6 +159,7 @@ export function content(
         !c.thread &&
         c.hook === undefined &&
         c.g === undefined &&
+        c.via === undefined &&
         typeof c.body === 'string' &&
         c.body.includes('@')
       ) {
@@ -218,6 +219,8 @@ export async function send(
     post?: { hook: string; hp: string }
     // On a bridge: the guest the text is posted for. It mentions nobody.
     guest?: string
+    // A runner's post for an automation doc: the doc and the post's slot. It mentions nobody.
+    auto?: { via: string; slot: string }
   }
 ) {
   const poll = msg.poll && !msg.fwd ? preparePoll(msg.poll, 0) : null
@@ -248,8 +251,9 @@ export async function send(
       Object.assign(content, prevField(shownPreviews(content.body, msg.prev)))
     if (msg.post) Object.assign(content, msg.post)
     if (msg.guest) Object.assign(content, { g: msg.guest })
+    if (msg.auto) Object.assign(content, { ...viaField(msg.auto.via), slot: msg.auto.slot })
     const mentions =
-      msg.post || msg.guest
+      msg.post || msg.guest || msg.auto
         ? []
         : cx
             .mentionables(room)
@@ -394,9 +398,16 @@ export async function redact(cx: ServerCtx, room: string, target: string, via?: 
   return id
 }
 
-export async function react(cx: ServerCtx, room: string, target: string, key: string, on: boolean) {
+export async function react(
+  cx: ServerCtx,
+  room: string,
+  target: string,
+  key: string,
+  on: boolean,
+  via?: string
+) {
   const r = await cx.message(room, target)
-  const c = { target, key, on, ch: r.chan }
+  const c = { target, key, on, ch: r.chan, ...viaField(via) }
   if (r.chan) requireHeld(cx, room, r.chan, 'react', c)
   return cx.content(room, 'react', c)
 }
@@ -455,7 +466,7 @@ export async function publish(cx: ServerCtx, room: string, target: string, on: b
 
 // Manage messages up to rules 4 and Pin messages in the channel from rules 5 (owners have
 // both), top-level messages only, at most `dm.pinsMax` per channel.
-export async function pin(cx: ServerCtx, room: string, target: string, on: boolean) {
+export async function pin(cx: ServerCtx, room: string, target: string, on: boolean, via?: string) {
   const r = await cx.message(room, target)
   if (!mayPin(chanFactsOf(cx.sumOf(room)), cx.me, r.chan ?? '')) throw new ServerError(PIN_TEXT)
   if (r.chan) requireHeld(cx, room, r.chan, 'pin', { target, on, ch: r.chan })
@@ -465,7 +476,7 @@ export async function pin(cx: ServerCtx, room: string, target: string, on: boole
     const max = cx.local.dm.pinsMax
     if (pins.length >= max) throw new ServerError(`You can pin up to ${max} messages`)
   }
-  return cx.content(room, 'pin', { target, on, ch: r.chan })
+  return cx.content(room, 'pin', { target, on, ch: r.chan, ...viaField(via) })
 }
 
 export async function retry(cx: ServerCtx, room: string, id: string) {

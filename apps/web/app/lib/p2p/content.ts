@@ -109,6 +109,9 @@ export interface MsgContent {
   // keeper's instance. Read only when shown.
   hook?: string
   hp?: string
+  // A runner's post for an automation doc: the doc (`via`) and its slot. Read only when shown.
+  via?: unknown
+  slot?: unknown
 }
 
 export interface EditContent {

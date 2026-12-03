@@ -2,10 +2,13 @@
 //! each action, the actions, and the run it leaves in `automation_runs`.
 
 mod moderation;
+mod posts;
 
 pub use moderation::Allowed;
+pub use posts::AutoPost;
 
 use rchat_automation::access;
+use rchat_automation::budget;
 use rchat_automation::detect::{Detectors, Env};
 use rchat_automation::eval::{self, Checked, Id, Verdict};
 use rchat_automation::model::{Action, ActionKind, Automation, Place};
@@ -17,6 +20,7 @@ use rchat_settings::features::Automations;
 use serde::Serialize;
 use sqlx::{AnyConnection, Row};
 
+use super::Metered;
 use super::cache::{Entry, Status};
 use super::chain::{self, Chain};
 use super::queue::{EXPIRES, Job, Kind};
@@ -36,6 +40,9 @@ pub enum RunOutcome {
     Wait,
     /// Something failed that may pass: the job is tried again later.
     Retry(String),
+    /// It may run once the server's posting bucket has room: the job waits this many seconds
+    /// without counting a try.
+    Later(i64),
 }
 
 /// Why an automation or one of its actions did not run.
@@ -74,6 +81,10 @@ pub enum Skip {
     Already,
     /// The automation punished that member within the same minute already.
     Merged,
+    /// Its owner can't send in the channel it posts in.
+    CantSend,
+    /// The automation ran more often than its posting bucket lets it.
+    Rate,
 }
 
 /// What a run came to, as `automation_runs.outcome` keeps it.
@@ -416,6 +427,7 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     let skip = match (entry.enabled, entry.status, &entry.rules) {
         (false, _, _) => Some(Skip::Disabled),
         (true, Status::PausedOwner, _) => Some(Skip::PausedOwner),
+        (true, Status::PausedRate, _) => Some(Skip::Rate),
         (true, Status::Invalid | Status::Unknown, _) => Some(Skip::Invalid),
         (true, Status::Ok, None) => {
             drop(conn);
@@ -511,6 +523,9 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
         return Ok(RunOutcome::Done);
     }
+    if let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await? {
+        return Ok(metered);
+    }
     let caused = (!job.cause.ids().is_empty()).then(|| super::produce::answers(&job.payload));
     let acted = ev.as_ref().and_then(eval::acted).map(str::to_string);
     let answers = access::actor(compiled.fired, acted, caused);
@@ -571,6 +586,54 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     }
     record_on(state, id, now, outcome, &detail, true).await?;
     Ok(RunOutcome::Done)
+}
+
+/// How long a run of a posting automation waits for room in the server's bucket.
+const POST_WAIT: i64 = 1;
+
+pub const PAUSED_RATE: &str = "It posted too often";
+
+/// A run of a posting automation against its own bucket and the server's: `None` when it runs
+/// now. Past its own it is refused, and refused in each of five minutes in a row it pauses
+/// itself; past the server's it waits.
+async fn metered(
+    state: &AppState,
+    server: &str,
+    job: &Job,
+    body: &Automation,
+    now: i64,
+) -> sqlx::Result<Option<RunOutcome>> {
+    let Some(id) = job.automation else {
+        return Ok(None);
+    };
+    let kinds: Vec<&str> = body.actions.iter().map(|a| a.kind.name()).collect();
+    if budget::kind_of(false, &kinds) != budget::Kind::Posting {
+        return Ok(None);
+    }
+    let per_minute = u32::try_from(state.limits.automation_runs_per_minute).unwrap_or(u32::MAX);
+    let pause = match state
+        .automations
+        .meter(server, id, per_minute, state.clock.unix_ms())
+    {
+        Metered::Run => return Ok(None),
+        Metered::Wait => return Ok(Some(RunOutcome::Later(POST_WAIT))),
+        Metered::Refused { pause } => pause,
+    };
+    let mut detail = Detail {
+        why: Some(Skip::Rate),
+        ..Detail::of(job)
+    };
+    let outcome = match pause {
+        true => {
+            restatus(state, server, id, "ok", "paused_rate", Some(PAUSED_RATE)).await?;
+            state.automations.forget_meter(id);
+            detail.paused = Some(PAUSED_RATE.into());
+            Outcome::Paused
+        }
+        false => Outcome::Skipped,
+    };
+    record_on(state, id, now, outcome, &detail, false).await?;
+    Ok(Some(RunOutcome::Done))
 }
 
 /// The event of an `event` job as its payload keeps it, with the job's cause chain.
@@ -650,7 +713,14 @@ async fn owner_check(state: &AppState, job: &Job) -> sqlx::Result<RunOutcome> {
         (Status::Ok, Err(why)) => {
             pause(state, &server, id, &why).await?;
         }
-        (Status::Ok | Status::PausedOwner | Status::Invalid | Status::Unknown, _) => {}
+        (
+            Status::Ok
+            | Status::PausedOwner
+            | Status::PausedRate
+            | Status::Invalid
+            | Status::Unknown,
+            _,
+        ) => {}
     }
     Ok(RunOutcome::Done)
 }
@@ -743,7 +813,9 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
         | ActionKind::Report { .. }
         | ActionKind::PostPanel { .. }
         | ActionKind::Repost
-        | ActionKind::Sticky => posts(run, action),
+        | ActionKind::Sticky => Box::pin(posts::act(run, i, &action.kind))
+            .await
+            .unwrap_or_else(|e| Acted::Failed(e.to_string())),
         ActionKind::LockChannel { .. }
         | ActionKind::UnlockChannel { .. }
         | ActionKind::Slowmode { .. }
@@ -762,11 +834,6 @@ async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
 
 /// Roles given and taken.
 fn roles(_run: &Run<'_>, _action: &Action) -> Acted {
-    Acted::Skipped(Skip::NotBuilt)
-}
-
-/// Posts, replies, reactions, pins, logs and alerts.
-fn posts(_run: &Run<'_>, _action: &Action) -> Acted {
     Acted::Skipped(Skip::NotBuilt)
 }
 

@@ -133,6 +133,12 @@ export function assignRole(cx: ServerCtx, room: string, ik: string, role: string
   return cx.emit(room, 'assign', () => ({ to: ik, role, ...reasonField(reason) }))
 }
 
+// The onboarding Member role given to someone who was a member before the gate (`gf`): readers
+// show no welcome message for it.
+export function grandfatherRole(cx: ServerCtx, room: string, ik: string, role: string) {
+  return cx.emit(room, 'assign', () => ({ to: ik, role, gf: true }))
+}
+
 // Taking a role from someone else carries the watermark of a removal. `via`: the automation doc
 // a runner takes it for.
 export function revokeRole(

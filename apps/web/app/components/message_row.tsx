@@ -20,7 +20,7 @@ import { useChat } from '../lib/place/use_chat'
 import { canQuote } from '../lib/replies'
 import { isNotice } from '../lib/system_messages'
 import type { Message } from '../lib/types'
-import { isWebhookAuthor } from '../lib/webhooks'
+import { isAutomationAuthor, isWebhookAuthor } from '../lib/webhooks'
 import { longPress } from './context_menu'
 import { ForwardCard, FollowSourcePill, forwardAction } from './forwards'
 import { COMPACT_TIME, compactTimeCls, groupPadCls, gutterTimeCls } from './grouped_row'
@@ -45,7 +45,7 @@ import { RoleIcon } from './role_icon'
 import { MessageTime, ShortTime } from './timestamp'
 import { UnreadDivider } from './unread_banner'
 import { UserAvatar } from './user_avatar'
-import { WebhookBadge } from './webhooks'
+import { AutomationBadge, WebhookBadge } from './webhooks'
 import { plays, playsOn } from '../lib/motion/play'
 import { useMessageLook } from '../lib/display_store'
 
@@ -56,7 +56,25 @@ export const avatarTriggerCls =
   'block cursor-pointer rounded-full outline-offset-2 hover:opacity-85 focus-visible:outline-2 focus-visible:outline-primary'
 
 // The author's picture: their profile opens from it, or a P2P key's avatar.
-function FacePicture({ face, size }: { face: Face & { followed?: boolean }; size: number }) {
+// A face with what the line shows beside the name: a followed channel's copy, or the automation
+// a post was made for.
+type Chipped = Face & { followed?: boolean; auto?: string }
+
+// The automation `m` was posted for: a hosted automation's own post, or a P2P post this device
+// believes a runner made for one.
+const automationOf = (m: Message) =>
+  isAutomationAuthor(m.author.username) ? m.author.display_name : m.automation?.name
+
+const chipped = (m: Message, face: Face): Chipped =>
+  m.follow ? { ...face, followed: true } : { ...face, auto: automationOf(m) }
+
+function KeyChip({ face }: { face: Chipped }) {
+  if (face.followed) return <FollowBadge />
+  if (face.auto !== undefined) return <AutomationBadge name={face.auto} />
+  return isWebhookAuthor(face.who.person.username) ? <WebhookBadge /> : null
+}
+
+function FacePicture({ face, size }: { face: Chipped; size: number }) {
   const { who } = face
   if (who.kind === 'key') return <KeyAvatar person={who.person} size={size} />
   return (
@@ -89,14 +107,14 @@ function FollowBadge() {
   )
 }
 
-function FaceLine({ face, meta }: { face: Face & { followed?: boolean }; meta: ReactNode }) {
+function FaceLine({ face, meta }: { face: Chipped; meta: ReactNode }) {
   const { who, name, color, icon } = face
   if (who.kind === 'key')
     return (
       <>
         <Name of={name} color={color} look="min-w-0 truncate text-sm font-medium" />
         <RoleIcon emoji={icon?.emoji} role={icon?.role} />
-        {face.followed ? <FollowBadge /> : isWebhookAuthor(who.person.username) && <WebhookBadge />}
+        <KeyChip face={face} />
         {meta}
       </>
     )
@@ -114,7 +132,7 @@ function FaceLine({ face, meta }: { face: Face & { followed?: boolean }; meta: R
         />
       </ProfileButton>
       <RoleIcon emoji={icon?.emoji} role={icon?.role} />
-      {face.followed ? <FollowBadge /> : isWebhookAuthor(who.person.username) && <WebhookBadge />}
+      <KeyChip face={face} />
       {meta}
     </>
   )
@@ -127,7 +145,7 @@ export function AuthorRow({
   meta,
   children,
 }: {
-  face: Face & { followed?: boolean }
+  face: Chipped
   size: number
   meta: ReactNode
   children: ReactNode
@@ -156,7 +174,7 @@ export function CompactRow({
   meta,
   children,
 }: {
-  face: Face & { followed?: boolean }
+  face: Chipped
   ts: number
   avatar: number | null
   meta: ReactNode
@@ -506,7 +524,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
         )}
         {look.compact ? (
           <CompactRow
-            face={m.follow ? { ...face, followed: true } : face}
+            face={chipped(m, face)}
             ts={m.created_at}
             avatar={look.avatar}
             meta={
@@ -523,7 +541,7 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
           </CompactRow>
         ) : first ? (
           <AuthorRow
-            face={m.follow ? { ...face, followed: true } : face}
+            face={chipped(m, face)}
             size={size}
             meta={
               <>
