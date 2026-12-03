@@ -1227,6 +1227,7 @@ export type Format = 'csv' | 'json'
 export interface ForwardPlain {
   fk: string
   inner: string
+  media_id?: string | null
   target: PlainTarget
 }
 
@@ -5490,7 +5491,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   FollowerPage: ref((): Schema<FollowerPage> => obj({ count: int(), items: arr(ref(() => decode.Follower)), next: orNull(int()) }) as Schema<FollowerPage>),
   Form: ref((): Schema<Form> => obj({ base: ref(() => decode.Base), enabled: opt(bool), fields: opt(arr(ref(() => decode.Field))), id: str(), label: str(), line: opt(str()) }) as Schema<Form>),
   Format: ref((): Schema<Format> => choice('csv', 'json') as Schema<Format>),
-  ForwardPlain: ref((): Schema<ForwardPlain> => obj({ fk: str(), inner: str(), target: ref(() => decode.PlainTarget) }) as Schema<ForwardPlain>),
+  ForwardPlain: ref((): Schema<ForwardPlain> => obj({ fk: str(), inner: str(), media_id: opt(nullable(str())), target: ref(() => decode.PlainTarget) }) as Schema<ForwardPlain>),
   ForwardRef: ref((): Schema<ForwardRef> => obj({ author: orNull(ref(() => decode.UserRef)), created_at: int(), dropped: orNull(str()), origin: orNull(str()), origin_channel: orNull(str()), origin_channel_id: orNull(int()), origin_dm: opt(bool), origin_sensitive: opt(bool), origin_server: orNull(str()), origin_server_channel: orNull(str()), source_id: int() }) as Schema<ForwardRef>),
   Franked: ref((): Schema<Franked> => obj({ annotation_id: orNull(int()), author_mismatch: bool, ping_mismatch: bool, verified: bool }) as Schema<Franked>),
   Friend: ref((): Schema<Friend> => obj({ online: bool, since: int(), user: ref(() => decode.UserRef) }) as Schema<Friend>),
@@ -6423,7 +6424,7 @@ export const ops = {
   update_server_features: op<{ name: string }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/servers/{name}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
   update_system_messages: op<{ name: string }, never, SystemMessagesPatch, SystemMessages, false>({ method: 'PATCH', path: '/servers/{name}/system_messages', ok: ref(() => decode.SystemMessages), paged: false }),
   update_webhook: op<{ name: string; id: number }, never, WebhookPatch, Webhook, false>({ method: 'PATCH', path: '/servers/{name}/webhooks/{id}', ok: ref(() => decode.Webhook), paged: false }),
-  upload_media: op<never, { place?: string | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: ref(() => decode.MediaRef), paged: false }),
+  upload_media: op<never, { place?: string | null; e2ee?: number | null }, FormData, MediaRef, false>({ method: 'POST', path: '/media', ok: ref(() => decode.MediaRef), paged: false }),
   view: op<{ id: string }, never, never, View, false>({ method: 'GET', path: '/widgets/{id}/view', ok: ref(() => decode.View), paged: false }),
   vote: op<{ id: number }, never, VoteReq, Poll, false>({ method: 'PUT', path: '/polls/{id}/vote', ok: ref(() => decode.Poll), paged: false }),
   webhook_info: op<{ id: string; token: string }, never, never, WebhookInfo, false>({ method: 'GET', path: '/webhooks/{id}/{token}', ok: ref(() => decode.WebhookInfo), paged: false }),

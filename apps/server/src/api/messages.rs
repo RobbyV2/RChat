@@ -204,6 +204,17 @@ pub struct P2pAttachment {
     expires_in_seconds: Option<i64>,
 }
 
+impl P2pAttachment {
+    /// The attachment of an encrypted message: its real name and type are inside the envelope.
+    fn neutral(self) -> Self {
+        Self {
+            filename: "file".to_string(),
+            mime: "application/octet-stream".to_string(),
+            ..self
+        }
+    }
+}
+
 /// Message search filters. All are optional and combine with AND; unknown parameters are
 /// ignored.
 #[derive(Clone, Default, IntoParams)]
@@ -1206,7 +1217,9 @@ pub(crate) async fn recent_channel_messages(
 
 /// Attaches upload `id` of `username` to the new message, kept per `keep`: its `media.ttl`
 /// (`None` the instance default, `Some(0)` until removed, else seconds after upload) and the
-/// server charged for a time longer than the default.
+/// server charged for a time longer than the default. An end-to-end encrypted upload attaches
+/// only to an encrypted message (`sealed`), and a plain one only to a plain message.
+#[allow(clippy::too_many_arguments)]
 async fn claim_media(
     db: &Db,
     _on: (&On<'_, fs::Attachments>, &On<'_, AssetUploads>),
@@ -1215,6 +1228,7 @@ async fn claim_media(
     username: &str,
     spoiler: bool,
     keep: &crate::api::upload_expiry::Keep,
+    sealed: bool,
 ) -> Result<MediaRef, ApiError> {
     let crate::api::upload_expiry::Keep { ttl, server } = keep;
     let ttl = *ttl;
@@ -1229,9 +1243,10 @@ async fn claim_media(
     .await?
     .rows_affected();
     let row = sqlx::query(
-        "SELECT filename, uploaded_at, size, seal_key, name_sealed FROM media WHERE id = $1",
+        "SELECT filename, uploaded_at, size, seal_key, name_sealed FROM media WHERE id = $1 AND e2ee = $2",
     )
     .bind(id)
+    .bind(i64::from(sealed))
     .fetch_optional(&mut **tx)
     .await?;
     type Claimed = (String, i64, i64, Option<i64>, Option<Vec<u8>>);
@@ -1280,6 +1295,44 @@ async fn claim_media(
         filename,
         size,
         spoiler,
+        crate::api::upload_expiry::deadline(uploaded_at, ttl),
+    ))
+}
+
+/// The plain upload `id` of `user` that a verified plain copy of an encrypted message carries:
+/// their own, not end-to-end encrypted, and on no message yet.
+async fn plain_copy_file(db: &Db, id: &str, user: &User) -> Result<MediaRef, ApiError> {
+    let row = sqlx::query("SELECT filename, uploaded_at, size, seal_key, name_sealed, ttl FROM media WHERE id = $1 AND uploader = $2 AND e2ee = 0 AND NOT EXISTS(SELECT 1 FROM messages WHERE media_id = $1 AND media_kind = 'server')")
+        .bind(id)
+        .bind(&user.username)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| ApiError::invalid("Unknown media", "media_id"))?;
+    type Upload = (String, i64, i64, Option<i64>, Option<Vec<u8>>, Option<i64>);
+    let (filename, uploaded_at, size, seal_key, record, ttl): Upload = (
+        row.try_get(0)?,
+        row.try_get(1)?,
+        row.try_get(2)?,
+        row.try_get(3)?,
+        row.try_get(4)?,
+        row.try_get(5)?,
+    );
+    let mut conn = db.acquire().await?;
+    let filename = crate::api::media::sealed::facts_on(
+        db,
+        &mut conn,
+        id,
+        filename,
+        seal_key,
+        record.as_deref(),
+    )
+    .await?
+    .name;
+    Ok(MediaRef::server(
+        id.to_string(),
+        filename,
+        size,
+        false,
         crate::api::upload_expiry::deadline(uploaded_at, ttl),
     ))
 }
@@ -1694,11 +1747,16 @@ pub(in crate::api) async fn insert_message(
                     &user.username,
                     spoiler,
                     &keep,
+                    sealed.is_some(),
                 )
                 .await?,
             )
         }
         Attachment::Peer(file, on, files) => {
+            let file = match sealed {
+                Some(_) => file.neutral(),
+                None => file,
+            };
             Some(p2p_media((&on, &files), &mut tx, file, user, spoiler).await?)
         }
         Attachment::None => None,
@@ -1819,6 +1877,14 @@ pub(in crate::api) async fn insert_message(
     if let Some(file) = later {
         crate::api::media::sealed::seal_later(state, file);
     }
+    // An encrypted message carries its file inside `e2ee`, as loaded ones do.
+    let (media, e2ee) = match sealed {
+        Some(s) => (
+            None,
+            Some(crate::e2ee::content::MessageE2ee { media, ..s.body(t) }),
+        ),
+        None => (media, None),
+    };
     let mut msgs = [Message {
         unreadable: false,
         id,
@@ -1865,7 +1931,7 @@ pub(in crate::api) async fn insert_message(
             embeds: cards.list().to_vec(),
         }),
         rich_embeds: cards.list().to_vec(),
-        e2ee: sealed.map(|s| s.body(t)),
+        e2ee,
         annotations: Vec::new(),
         annotations_more: false,
     }];
@@ -1933,6 +1999,16 @@ impl Forwarded {
     fn omit_attachments(self) -> Self {
         Self {
             media: None,
+            dropped: None,
+            ..self
+        }
+    }
+
+    /// The plain copy of an encrypted message carrying `media`, the sender's plain upload of
+    /// its file.
+    fn with_file(self, media: MediaRef) -> Forwarded {
+        Forwarded {
+            media: Some(media),
             dropped: None,
             ..self
         }
@@ -2477,6 +2553,10 @@ async fn deliver(
                 revealed,
             )
             .await?;
+            let fwd = match (revealed, req.media_id.take()) {
+                (Some(_), Some(file)) => fwd.with_file(plain_copy_file(db, &file, user).await?),
+                (_, _) => fwd,
+            };
             let fwd = if req.include_attachments == Some(false) {
                 fwd.omit_attachments()
             } else {
@@ -3312,6 +3392,10 @@ pub struct ForwardPlain {
     pub(crate) inner: String,
     /// The franking key inside it, base64url without padding.
     pub(crate) fk: String,
+    /// The message's file, decrypted and uploaded again by the caller as a plain upload
+    /// (`POST /api/v1/media`); left out for none.
+    #[serde(default)]
+    pub(crate) media_id: Option<String>,
 }
 
 /// Forward an encrypted message as plain text
@@ -3320,7 +3404,8 @@ pub struct ForwardPlain {
 /// channel of a server without end-to-end encryption. The caller reveals the message's signed
 /// plaintext and franking key; the server checks them against the commitment stored with the
 /// message and the author device's signature, then posts the revealed text as a forward naming
-/// the verified author and time. Files are not copied. Otherwise as a forward with
+/// the verified author and time. The file isn't copied: the caller decrypts it, uploads it
+/// again and names that upload in `media_id`. Otherwise as a forward with
 /// `forward_of`: Forwarding at both ends, the destination's send rules, no pings, the message
 /// rate.
 #[utoipa::path(post, path = "/api/v1/messages/{id}/forward_plain", tag = "End-to-end encryption", operation_id = "e2ee_forward_plain", params(("id" = i64, Path, description = "Id of the encrypted message")), request_body = ForwardPlain, responses((status = 200, description = "The posted copy", body = Message), (status = 400, description = "`Can't verify that message` (the plaintext, key, commitment or signature don't match, or it names another sender), `That message isn't end-to-end encrypted`, `Forward it encrypted here` (a server with end-to-end encryption), `Pick one channel or DM`, or `Cannot forward that message`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "The destination's send rules refuse it", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message or destination, or you cannot read or write there; identical responses. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or `Sending too fast, try again in a moment`", body = ApiErrorBody)), security(("bearer" = [])))]
@@ -3335,6 +3420,7 @@ pub(crate) async fn forward_plain(
         target: PlainTarget { channel_id, dm_id },
         inner,
         fk,
+        media_id,
     } = req;
     let to = match (channel_id, dm_id) {
         (Some(channel), None) => SendTo::Channel(channel),
@@ -3346,6 +3432,7 @@ pub(crate) async fn forward_plain(
     let revealed = crate::e2ee::frank::reveal(db, &source, &inner, &fk).await?;
     let mut send = SendReq::text(String::new(), None);
     send.forward_of = Some(id);
+    send.media_id = media_id;
     Box::pin(send_carrying(
         &state,
         &user,
@@ -3401,8 +3488,8 @@ async fn send_sealed_dm(
         && req.poll.is_none()
         && req.forward_of.is_none()
         && req.embeds.is_empty()
-        && req.media_id.is_none()
-        && req.p2p.is_none();
+        && req.media_alt.is_none()
+        && req.media_spoiler != Some(true);
     if !clear {
         return Err(ApiError::invalid(
             "An encrypted message carries everything in its envelope",

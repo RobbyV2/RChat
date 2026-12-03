@@ -105,7 +105,9 @@ export const pollsSlice = (d: PollsDeps) => {
         { ...req, anonymous: false, allow_add: false },
         acct.time.now()
       )
-      await d.get().e2eeSendDm(id, question, null, e2ee => api.sendDmMessage(id, '', { e2ee }), def)
+      await d
+        .get()
+        .e2eeSendDm(id, question, null, e2ee => api.sendDmMessage(id, '', { e2ee }), { poll: def })
       return null
     }
     const out = dmSendOf(s, dm, dmLockOf(s, id).encrypt)

@@ -140,6 +140,97 @@ pub fn sas_mac(key: &[u8; 32], label: &str, value: &[u8]) -> Result<[u8; 32], Er
     Ok(mac.finalize().into_bytes().into())
 }
 
+/// The plaintext bytes in each sealed chunk of a file.
+pub const FILE_CHUNK: usize = 65_536;
+const FILE_TAG: usize = 16;
+
+/// The authenticated data of chunk `index` of a sealed file: `lp("rchat file v1") ||
+/// u32(index) || u8(last)`.
+pub fn file_aad(index: u32, last: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(20);
+    let _ = lp(&mut out, b"rchat file v1");
+    out.extend_from_slice(&index.to_be_bytes());
+    out.push(u8::from(last));
+    out
+}
+
+fn file_nonce(prefix: &[u8; 8], index: u32) -> [u8; 12] {
+    let mut nonce = [0; 12];
+    nonce[..8].copy_from_slice(prefix);
+    nonce[8..].copy_from_slice(&index.to_be_bytes());
+    nonce
+}
+
+/// How many chunks a file of `size` bytes is sealed in: at least one.
+pub fn file_chunks(size: u64) -> u64 {
+    size.div_ceil(FILE_CHUNK as u64).max(1)
+}
+
+/// Seals `data`, zero-padded to a multiple of `FILE_CHUNK`, chunk by chunk with AES-256-GCM
+/// under `key`, the nonce `prefix || u32(index)` and `file_aad`.
+pub fn seal_file(key: &[u8; 32], prefix: &[u8; 8], data: &[u8]) -> Result<Vec<u8>, Error> {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    let n = file_chunks(data.len() as u64);
+    let cipher = aes_gcm::Aes256Gcm::new(key.into());
+    let mut out = Vec::with_capacity(n as usize * (FILE_CHUNK + FILE_TAG));
+    for index in 0..n {
+        let at = index as usize * FILE_CHUNK;
+        let mut chunk = data.get(at..).unwrap_or_default().to_vec();
+        chunk.truncate(FILE_CHUNK);
+        chunk.resize(FILE_CHUNK, 0);
+        let index = u32::try_from(index).map_err(|_| Error::TooLong)?;
+        let aad = file_aad(index, u64::from(index) + 1 == n);
+        let sealed = cipher
+            .encrypt(
+                aes_gcm::Nonce::from_slice(&file_nonce(prefix, index)),
+                Payload {
+                    msg: &chunk,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| Error::Envelope)?;
+        out.extend_from_slice(&sealed);
+    }
+    Ok(out)
+}
+
+/// Opens a file sealed by `seal_file` whose real length is `size`.
+pub fn open_file(
+    key: &[u8; 32],
+    prefix: &[u8; 8],
+    sealed: &[u8],
+    size: u64,
+) -> Result<Vec<u8>, Error> {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    let n = file_chunks(size);
+    let step = FILE_CHUNK + FILE_TAG;
+    if sealed.len() as u64 != n * step as u64 {
+        return Err(Error::Decrypt);
+    }
+    let cipher = aes_gcm::Aes256Gcm::new(key.into());
+    let mut out = Vec::with_capacity(n as usize * FILE_CHUNK);
+    for (index, chunk) in sealed.chunks(step).enumerate() {
+        let index = u32::try_from(index).map_err(|_| Error::Decrypt)?;
+        let aad = file_aad(index, u64::from(index) + 1 == n);
+        let plain = cipher
+            .decrypt(
+                aes_gcm::Nonce::from_slice(&file_nonce(prefix, index)),
+                Payload {
+                    msg: chunk,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| Error::Decrypt)?;
+        out.extend_from_slice(&plain);
+    }
+    let size = usize::try_from(size).map_err(|_| Error::Decrypt)?;
+    if out[size..].iter().any(|b| *b != 0) {
+        return Err(Error::Decrypt);
+    }
+    out.truncate(size);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

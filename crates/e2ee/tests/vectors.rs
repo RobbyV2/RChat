@@ -9,8 +9,8 @@ use rchat_e2ee::codec::{
     revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
 };
 use rchat_e2ee::derive::{
-    SasSide, fingerprint, safety_number, sas_bytes, sas_commit, sas_emoji, sas_mac, sas_mac_key,
-    sas_shared, sas_start_bytes, sas_transcript,
+    FILE_CHUNK, SasSide, file_chunks, fingerprint, open_file, safety_number, sas_bytes, sas_commit,
+    sas_emoji, sas_mac, sas_mac_key, sas_shared, sas_start_bytes, sas_transcript, seal_file,
 };
 use rchat_e2ee::envelope::{
     Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input,
@@ -18,6 +18,7 @@ use rchat_e2ee::envelope::{
 use rchat_e2ee::ephemeral::{TIMERS, delete_at, step, timer_key};
 use rchat_e2ee::notice::{Pad, chain_ok, notice_hash, notice_sig_input, parse_notice};
 use serde_json::{Value, json};
+use sha2::Digest as _;
 use std::path::PathBuf;
 
 fn path(id: &str) -> PathBuf {
@@ -537,9 +538,57 @@ fn v5(i: &Value) -> Value {
     })
 }
 
+fn v14_inputs() -> Value {
+    json!({ "key": hex(&[0x33; 32]), "prefix": hex(&(1..9).collect::<Vec<u8>>()), "size": 150_000 })
+}
+
+fn v14_file(size: u64) -> Vec<u8> {
+    (0..size).map(|i| (i % 251) as u8).collect()
+}
+
+fn v14(i: &Value) -> Value {
+    let key = key32(i, "key");
+    let prefix: [u8; 8] = unhex(text(i, "prefix")).unwrap().try_into().unwrap();
+    let size = number(i, "size");
+    let data = v14_file(size);
+    let sealed = seal_file(&key, &prefix, &data).unwrap();
+    assert_eq!(open_file(&key, &prefix, &sealed, size).unwrap(), data);
+    let chunks: Vec<String> = sealed
+        .chunks(FILE_CHUNK + 16)
+        .map(|c| hex(&sha2::Sha256::digest(c)))
+        .collect();
+    assert_eq!(chunks.len() as u64, file_chunks(size));
+    json!({
+        "padded": file_chunks(size) * FILE_CHUNK as u64,
+        "sealed_size": sealed.len(),
+        "file_sha256": hex(&sha2::Sha256::digest(&data)),
+        "chunk_sha256": chunks,
+        "head": hex(&sealed[..32]),
+    })
+}
+
+#[test]
+fn files_open_only_as_sealed() {
+    let i = v14_inputs();
+    let key = key32(&i, "key");
+    let prefix: [u8; 8] = unhex(text(&i, "prefix")).unwrap().try_into().unwrap();
+    let data = v14_file(150_000);
+    let sealed = seal_file(&key, &prefix, &data).unwrap();
+    let step = FILE_CHUNK + 16;
+    let mut swapped = sealed.clone();
+    swapped[..step].copy_from_slice(&sealed[step..2 * step]);
+    swapped[step..2 * step].copy_from_slice(&sealed[..step]);
+    assert!(open_file(&key, &prefix, &swapped, 150_000).is_err());
+    assert!(open_file(&key, &prefix, &sealed[..sealed.len() - 1], 150_000).is_err());
+    assert!(open_file(&key, &prefix, &sealed[..2 * step], 100_000).is_err());
+    assert!(open_file(&key, &prefix, &sealed, 150_000).is_ok());
+    assert_eq!(seal_file(&key, &prefix, &[]).unwrap().len(), step);
+}
+
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);
 
-const VECTORS: [Vector; 10] = [
+const VECTORS: [Vector; 11] = [
+    ("v14", v14_inputs, v14),
     ("v4", v4_inputs, v4),
     ("v5", v5_inputs, v5),
     ("v1", v1_inputs, v1),

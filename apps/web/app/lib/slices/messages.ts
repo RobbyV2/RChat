@@ -99,6 +99,7 @@ import { clockSample } from '../send_clock'
 import { type Sed, applySed, lastEditable } from '../sed'
 import { channelCan, scopeRule, userRefFor } from '../selectors'
 import { sealedEditable, sealedTextOf, sealedViewOf } from './e2ee'
+import { imageFacts, sealFile } from '../e2ee/file_seal'
 import { hashBlob } from '../sha256'
 import {
   beginChannelPost,
@@ -926,6 +927,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       status: 'queued',
       pending,
       p2pExpiresIn,
+      ...(encrypted ? { sealed: true } : {}),
       msg: {
         id: tempId,
         channel_id: view.kind === 'dm' ? null : view.channelId,
@@ -960,8 +962,18 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         if (view.kind === 'thread') return api.sendThreadMessage(view.root, content, extra)
         if (encrypted && view.kind === 'dm') {
           const dmId = view.dmId
-          return get().e2eeSendDm(dmId, content, reply?.message.id ?? null, e2ee =>
-            api.sendDmMessage(dmId, '', { ...sendReply(reply), e2ee })
+          const file = pending ? await sealedUpload(pending, `d:${dmId}`) : null
+          return get().e2eeSendDm(
+            dmId,
+            content,
+            reply?.message.id ?? null,
+            e2ee =>
+              api.sendDmMessage(dmId, '', {
+                ...sendReply(reply),
+                e2ee,
+                ...(file?.key.media_id ? { media_id: file.key.media_id } : {}),
+              }),
+            file ? { file: file.key } : {}
           )
         }
         return view.kind === 'channel'
@@ -1406,6 +1418,18 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   const p2pExpiry = (expiresIn: number | null | undefined) =>
     expiresIn == null ? null : Math.floor(acct.time.now() / 1000) + expiresIn
 
+  // Seals the file of an encrypted message and uploads the ciphertext; its key goes into the
+  // message.
+  const sealedUpload = async (pending: PendingUpload, place: string) => {
+    if (pending.mode !== 'server') throw new Error("P2P files can't be encrypted yet")
+    const max = limitsOf(get().instance).upload_bytes
+    const facts = await imageFacts(pending.file)
+    const { sealed, key } = await sealFile(pending.file, facts ?? {})
+    if (sealed.size > max) throw new Error(tooLargeText(max))
+    const uploaded = await api.uploadSealed(sealed, place)
+    return { key: { ...key, media_id: uploaded.id } }
+  }
+
   const buildSendOpts = async (
     pending: PendingUpload | null,
     p2pExpiresIn: number | null | undefined
@@ -1537,7 +1561,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           )
           if (head.pending && textOnlyDestination(get(), head.pending.scope))
             throw new Error('This channel only accepts text')
-          const built = await buildSendOpts(head.pending, head.p2pExpiresIn)
+          const built = head.sealed
+            ? { opts: {}, p2pId: null }
+            : await buildSendOpts(head.pending, head.p2pExpiresIn)
           if (mine !== draining) return
           if (head.pending) stampOutgoing(key, head.tempId)
           const { opts } = built

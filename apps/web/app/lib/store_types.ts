@@ -259,6 +259,8 @@ export interface Outgoing {
   msg: Message
   pending: PendingUpload | null
   p2pExpiresIn: number | null
+  // The send seals its file itself: the outbox uploads nothing in the clear.
+  sealed?: boolean
   send: (opts: SendOpts) => Promise<Message>
 }
 

@@ -1385,6 +1385,12 @@ export const endpoints = (c: ApiClient) => ({
     form.append('file', file, file.name)
     return c.call(ops.upload_media, { query: { place }, body: form, signal })
   },
+  // A file sealed end to end for one encrypted message.
+  uploadSealed: (sealed: Blob, place: string | null = null) => {
+    const form = new FormData()
+    form.append('file', sealed, 'file')
+    return c.call(ops.upload_media, { query: { place, e2ee: 1 }, body: form })
+  },
   getSettings: (background = false) =>
     c.call(ops.get_settings, { headers: background ? BACKGROUND : {} }),
   patchSettings: (body: SiteSettingsPatch) => c.call(ops.admin_patch_settings, { body }),

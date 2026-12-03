@@ -57,7 +57,8 @@ export interface DmView {
   blocked: boolean
   // "Send only to verified devices" is on and someone here isn't verified.
   unverified: boolean
-  // A file waits to go with the message.
+  // A file that can't be sealed (one sent from this device over P2P) waits to go with the
+  // message.
   file: boolean
   // This browser holds an approved encryption device.
   ready: boolean
@@ -147,7 +148,7 @@ export const holdParts = (r: HoldReason): { named: boolean; text: string } => {
     case 'no_keypackage':
       return { named: true, text: " hasn't been online for a while" }
     case 'file':
-      return { named: false, text: 'files aren’t encrypted yet' }
+      return { named: false, text: 'P2P files aren’t encrypted yet' }
     case 'elsewhere':
       return { named: false, text: 'encryption runs in another tab' }
   }

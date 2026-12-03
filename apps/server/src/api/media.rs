@@ -1136,6 +1136,10 @@ pub struct UploadQuery {
     /// is stored encrypted from its first byte; otherwise it is encrypted when it is posted in
     /// such a place.
     pub place: Option<String>,
+    /// `1` for a file sealed end to end on the sending device, for one encrypted message: it is
+    /// stored as `file`, `application/octet-stream`, without a preview, a placeholder or a name
+    /// check. Answers 404 while the site's `e2ee` switch is off.
+    pub e2ee: Option<u8>,
 }
 
 /// Upload a file
@@ -1166,13 +1170,16 @@ pub struct UploadQuery {
 /// messages encrypted gets the file stored encrypted from its first byte (the place must be one
 /// you can see). Without it, the file is encrypted when it is posted in such a place.
 ///
+/// With `e2ee=1` the file is ciphertext an encrypted message will carry: it gets the neutral
+/// name `file` and type `application/octet-stream`, and attaches only to an encrypted message.
+///
 /// Requires a bearer token and the instance's uploads setting. Strict rate-limit bucket.
 #[utoipa::path(post, path = "/api/v1/media", tag = "Media", params(UploadQuery), request_body(content = Vec<u8>, content_type = "multipart/form-data", description = "A multipart form whose first part is the file"), responses((status = 200, description = "File stored; returns a media reference with its expiry time to attach to a message", body = MediaRef), (status = 400, description = "`place must be c:<channel id> or d:<dm id>`, or no file part (JSON `No file provided`) or a malformed multipart body (JSON \"Error parsing `multipart/form-data` request\"), which includes a part head over 16 KiB: from the start of the body, or the end of the part before, to the blank line after the part's headers. A body that is not `multipart/form-data` or has no valid boundary gets a plain-text 400 from the framework", content((ApiErrorBody = "application/json"), (String = "text/plain"))), (status = 401, description = "Not signed in", body = ApiErrorBody), (status = 403, description = "File uploads are disabled on this instance", body = ApiErrorBody), (status = 404, description = "`Not found`: `place` names a channel you cannot see or a DM you are not in", body = ApiErrorBody), (status = 409, description = "`This site needs an encryption key first`: `place` stores messages encrypted and the key to store files encrypted is not there (reason `keys`)", body = ApiErrorBody), (status = 413, description = "File over `limits.upload_bytes`, by default 25 MiB (`UPLOAD_MAX_MIB`): `File exceeds 25MB limit` with the configured number. A request body over that size plus 1 MiB is cut off while the file is read and answers with this status and the JSON error \"Error parsing `multipart/form-data` request\"", body = ApiErrorBody), (status = 408, description = "`The upload stopped sending data`: the body sent nothing for 30 seconds or took over 10 minutes", body = ApiErrorBody), (status = 429, description = "Too many requests in the strict bucket (shared with register, login, word hints, password change and guest access) or the general bucket, the per-account budget is used up (JSON `Upload limit reached: you can upload up to 2 GiB a day. ...` with the configured size; space frees up 24 hours after each upload, or sooner when a file is removed, and the site operator sets the limit with `UPLOAD_BUDGET_MIB`), or 3 of your uploads, or uploads holding your share of the upload buffer, are already being read (JSON `Too many uploads at once: ...`)", body = ApiErrorBody), (status = 503, description = "`Too many uploads right now, try again in a moment`: the instance holds as many upload bodies in memory as it allows (each upload takes room for its whole declared size first)", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn upload_media(
     State(state): State<AppState>,
     Authed(user): Authed,
     headers: axum::http::HeaderMap,
-    Query(UploadQuery { place }): Query<UploadQuery>,
+    Query(UploadQuery { place, e2ee }): Query<UploadQuery>,
     UploadForm(mut multipart, watch): UploadForm,
 ) -> Result<Json<MediaRef>, ApiError> {
     let switches = Switches::site(&Settings::cached(&state.db).await);
@@ -1191,6 +1198,14 @@ pub(crate) async fn upload_media(
         }
         None => None,
     };
+    let sealed = match e2ee {
+        Some(1) => {
+            crate::e2ee::require_on(&state.db).await?;
+            true
+        }
+        Some(_) => return Err(ApiError::invalid("e2ee must be 1", "e2ee")),
+        None => false,
+    };
     check_budget(&state.db, Charge::own(&user.username), 1, budget()).await?;
     let slot = reading_slot(&state.db, &user.username)?;
     let body = state.limits.upload_body_bytes();
@@ -1200,8 +1215,13 @@ pub(crate) async fn upload_media(
         .await
         .map_err(|e| watch.error(|| too_large(max), ApiError::invalid(e.to_string(), "file")))?
         .ok_or_else(|| ApiError::invalid("No file provided", "file"))?;
-    let filename = clean_filename(field.file_name().unwrap_or("file"));
-    let mime = clean_mime(field.content_type().unwrap_or(NEUTRAL_MIME));
+    let (filename, mime) = match sealed {
+        true => ("file".to_string(), NEUTRAL_MIME.to_string()),
+        false => (
+            clean_filename(field.file_name().unwrap_or("file")),
+            clean_mime(field.content_type().unwrap_or(NEUTRAL_MIME)),
+        ),
+    };
     let body = read_file(field, max, held, &watch).await?;
     let (id, uploaded_at) = save_within(
         &state,
@@ -1215,6 +1235,14 @@ pub(crate) async fn upload_media(
         key.as_ref(),
     )
     .await?;
+    if sealed {
+        sqlx::query(
+            "UPDATE media SET e2ee = 1, thumbhash = NULL, width = NULL, height = NULL WHERE id = $1",
+        )
+        .bind(&id)
+        .execute(&state.db)
+        .await?;
+    }
     Ok(Json(MediaRef::server(
         id,
         filename,
@@ -2373,6 +2401,65 @@ mod tests {
         let text = res.text().await.expect("body");
         server.abort();
         (status, text)
+    }
+
+    #[tokio::test]
+    async fn encrypted_uploads_are_stored_without_their_name_and_type() {
+        let (state, path) = temp_state("media_e2ee_upload").await;
+        add_alice(&state.db).await;
+        let form = || {
+            let mut body = b"--XB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"secret plans.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+            body.extend(vec![9u8; 4096]);
+            body.extend_from_slice(b"\r\n--XB--\r\n");
+            body
+        };
+        let post = |query: &'static str| {
+            let state = state.clone();
+            async move {
+                let (addr, server) = serve(&state).await;
+                let res = reqwest::Client::new()
+                    .post(format!("http://{addr}/media{query}"))
+                    .bearer_auth("tok-alice")
+                    .header("content-type", "multipart/form-data; boundary=XB")
+                    .body(form())
+                    .send()
+                    .await
+                    .expect("upload");
+                let status = res.status();
+                let text = res.text().await.expect("body");
+                server.abort();
+                (status, text)
+            }
+        };
+        let (off, _) = post("?e2ee=1").await;
+        assert_eq!(off, StatusCode::NOT_FOUND, "the switch is off");
+        sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee', '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+            .execute(&state.db)
+            .await
+            .expect("switch");
+        crate::api::Settings::forget(&state.db);
+        let (bad, _) = post("?e2ee=2").await;
+        assert_eq!(bad, StatusCode::BAD_REQUEST);
+        let (ok, text) = post("?e2ee=1").await;
+        assert_eq!(ok, StatusCode::OK, "{text}");
+        let made: serde_json::Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(made["filename"], "file");
+        let row = sqlx::query("SELECT filename, mime, e2ee, thumbhash FROM media WHERE id = $1")
+            .bind(made["id"].as_str().expect("id"))
+            .fetch_one(&state.db)
+            .await
+            .expect("row");
+        let stored: (String, String, i64, Option<String>) = (
+            row.try_get(0).expect("name"),
+            row.try_get(1).expect("mime"),
+            row.try_get(2).expect("e2ee"),
+            row.try_get(3).expect("thumbhash"),
+        );
+        assert_eq!(
+            stored,
+            ("file".into(), "application/octet-stream".into(), 1, None)
+        );
+        done(state, path).await;
     }
 
     #[tokio::test]

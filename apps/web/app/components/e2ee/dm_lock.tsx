@@ -16,6 +16,7 @@ import { Button, IconButton } from '../controls'
 import { Row, Stack } from '../layout'
 import { MarkdownMessage } from '../markdown_message'
 import { PollCard } from '../poll_card'
+import { SealedFile } from './sealed_file'
 import { Dialog } from '../ui'
 
 export const ALWAYS_ENCRYPTED = 'Always end-to-end encrypted'
@@ -260,13 +261,16 @@ export function EncryptedBody({
   if (shown?.kind === 'ok')
     return (
       <Stack gap="2xs" data-e2ee-body="ok">
-        <MarkdownMessage
-          message={{ ...m, content: edited ?? shown.text, no_previews: true }}
-          canDelete={canDelete}
-          event={event}
-          editor={editor}
-          canRestorePreviews={false}
-        />
+        {((edited ?? shown.text).trim() !== '' || editor) && (
+          <MarkdownMessage
+            message={{ ...m, content: edited ?? shown.text, no_previews: true }}
+            canDelete={canDelete}
+            event={event}
+            editor={editor}
+            canRestorePreviews={false}
+          />
+        )}
+        {shown.inner.file !== undefined && <SealedFile m={m} file={shown.inner.file} />}
         {shown.mismatch && <p className="text-xs text-error">Sender doesn&apos;t match</p>}
       </Stack>
     )

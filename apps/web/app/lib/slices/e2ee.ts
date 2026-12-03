@@ -69,6 +69,7 @@ import {
 import type { Inner, Row } from '../e2ee/envelope'
 import { sealedPoll } from '../e2ee/polls'
 import type { PeerPoll, PollDef } from '../p2p/polls'
+import type { FileKey } from '../e2ee/file_seal'
 import {
   DM_MODES,
   decide,
@@ -258,7 +259,7 @@ export interface E2eeActions {
     text: string,
     replyTo: number | null,
     post: (e2ee: E2eeSend) => Promise<Message>,
-    poll?: PollDef
+    extra?: { poll?: PollDef; file?: FileKey }
   ): Promise<Message>
   // Opens the annotations encrypted message `m` carries, and follows its new ones.
   e2eeNotes(m: Message): void
@@ -1122,7 +1123,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
             saveModes(x => withLocal(x, dm, { ever: true }))
         })
     },
-    e2eeSendDm: async (dm, text, replyTo, post, poll) => {
+    e2eeSendDm: async (dm, text, replyTo, post, extra = {}) => {
       const { out: sent, inner } = await sealedPost(
         dm,
         { row: 1, target: 0 },
@@ -1133,7 +1134,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
             text,
             replyTo,
             now: acct.time.now(),
-            ...(poll ? { poll } : {}),
+            ...extra,
           }),
         post,
         true
@@ -1249,6 +1250,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, prefs }))
     },
   }
+
 
   return {
     handlers,

@@ -810,7 +810,7 @@ const hosted = (account: AccountSession): Composer => {
       const v = s.view
       const dm = list !== 'thread' && v?.kind === 'dm' ? s.dms.find(d => d.id === v.dmId) : null
       if (!dm || dm.is_self || s.guest) return go(false)
-      const out = dmSendOf(s, dm, dmLockOf(s, dm.id).encrypt, !!s.pending[key])
+      const out = dmSendOf(s, dm, dmLockOf(s, dm.id).encrypt, s.pending[key]?.mode === 'p2p')
       if ('hold' in out)
         return s.e2eeHold({
           dm: dm.id,

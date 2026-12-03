@@ -323,6 +323,7 @@ async fn forward(
             target,
             inner: said.revealed(),
             fk: said.fk(),
+            media_id: None,
         }),
     )
     .await

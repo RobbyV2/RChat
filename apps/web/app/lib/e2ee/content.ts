@@ -2,6 +2,7 @@
 // a new one carries. The keys stay in the worker; the page names the place and the signer.
 import type { Message } from '../api/gen'
 import type { PollDef } from '../p2p/polls'
+import type { FileKey } from './file_seal'
 import { b64u, hex, unb64u } from './bytes'
 import { cleanText, decodeEnvelope, type AadFields, type Inner, type Opened } from './envelope'
 
@@ -92,7 +93,7 @@ export const innerOf = (k: string, o: InnerFrom, fields: Record<string, unknown>
 
 // The inner payload of a new message; `poll` makes it a poll whose question is `text`.
 export const messageInner = (
-  o: InnerFrom & { text: string; replyTo: number | null; poll?: PollDef }
+  o: InnerFrom & { text: string; replyTo: number | null; poll?: PollDef; file?: FileKey }
 ): Inner =>
   innerOf('msg', o, {
     text: cleanText(o.text),
@@ -100,6 +101,7 @@ export const messageInner = (
     group_mentions: [],
     ...(o.replyTo !== null ? { reply_to: o.replyTo } : {}),
     ...(o.poll ? { poll: o.poll } : {}),
+    ...(o.file ? { file: o.file } : {}),
   })
 
 export const failedText = (r: Failure) =>
