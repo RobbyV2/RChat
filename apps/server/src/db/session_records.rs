@@ -95,7 +95,7 @@ impl SessionAddress {
         }
     }
 
-    pub(super) fn owner(
+    pub(crate) fn owner(
         mode: AddressPolicy,
         exact: Option<&str>,
         network: Option<&str>,
@@ -112,7 +112,7 @@ impl SessionAddress {
         raw.or(prefix)?.kept(mode)
     }
 
-    pub(super) fn present(
+    pub(crate) fn present(
         self,
         geo: Option<&maxminddb::Reader<Vec<u8>>>,
     ) -> (String, Option<String>) {
@@ -167,7 +167,7 @@ impl RequestClient {
         Self {
             address,
             label,
-            foreground: !req.headers().contains_key(super::super::BACKGROUND),
+            foreground: !req.headers().contains_key(crate::api::BACKGROUND),
         }
     }
 

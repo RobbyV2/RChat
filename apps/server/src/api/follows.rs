@@ -3,7 +3,7 @@ pub(crate) use cleanup::sweep;
 pub(in crate::api) use cleanup::{EndedFollow, changed_channels, end_source};
 mod delivery;
 pub(super) mod manage;
-mod subscriptions;
+pub(crate) mod subscriptions;
 mod worker;
 pub(crate) use delivery::Runtime;
 pub(in crate::api) use delivery::{Recipients, prepare_edit, takes_follows};
@@ -12,17 +12,17 @@ pub(crate) use manage::{
 };
 pub(in crate::api) use worker::FollowSend;
 pub(crate) use worker::spawn;
-mod files;
+pub(crate) mod files;
 pub(in crate::api) use files::{copied, copies_of};
 mod pipeline;
 pub(in crate::api) use pipeline::AutoBudget;
 mod notices;
+use crate::db::follows as store;
 pub(in crate::api) use manage::remove_owned;
 pub use notices::HookFollow;
 use notices::changed;
 pub(crate) use notices::counts_event;
 pub(in crate::api) use notices::{fill_channels, hook_follow, switches_changed};
-mod store;
 pub(in crate::api) use store::attach;
 pub(crate) use store::publication_event;
 
@@ -72,7 +72,7 @@ pub struct Published {
     pub followers: i64,
 }
 
-fn not_announcement() -> ApiError {
+pub(crate) fn not_announcement() -> ApiError {
     ApiError::invalid_control(
         "This channel isn't an announcement channel",
         "announcement",
@@ -81,7 +81,7 @@ fn not_announcement() -> ApiError {
 }
 
 /// The resolved message, channel and two live switches that authorized this publication.
-pub(super) struct PublishRight<'a> {
+pub(crate) struct PublishRight<'a> {
     message: &'a ResolvedMessage,
     channel: &'a ResolvedChannel,
     _site: On<'a, fs::Following>,
@@ -151,8 +151,24 @@ impl ResolvedMessage {
     }
 }
 
-pub(in crate::api) struct AutoPublish {
+pub(crate) struct AutoPublish {
     channel: i64,
+}
+
+impl AutoPublish {
+    pub(crate) fn channel(&self) -> i64 {
+        self.channel
+    }
+}
+
+impl PublishRight<'_> {
+    pub(crate) fn message(&self) -> &ResolvedMessage {
+        self.message
+    }
+
+    pub(crate) fn channel(&self) -> &ResolvedChannel {
+        self.channel
+    }
 }
 
 impl AutoPublish {

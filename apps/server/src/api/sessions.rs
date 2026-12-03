@@ -1,4 +1,4 @@
-mod records;
+use crate::db::session_records as records;
 pub use records::AddressPolicy;
 pub(crate) use records::{
     RequestClient, SessionAddress, SignIn, apply_address_policy, assign_handles, issue, record_use,

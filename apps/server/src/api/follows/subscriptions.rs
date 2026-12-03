@@ -346,7 +346,7 @@ impl RowData {
     }
 }
 
-pub(super) async fn follower_count(conn: &mut AnyConnection, source: i64) -> sqlx::Result<i64> {
+pub(crate) async fn follower_count(conn: &mut AnyConnection, source: i64) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM channel_follows WHERE source_channel_id=$1 AND ended_at IS NULL",
     )

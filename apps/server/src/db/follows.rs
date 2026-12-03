@@ -2,12 +2,12 @@ use std::collections::HashMap;
 
 use sqlx::{AnyConnection, Row};
 
-use super::{AutoPublish, PublishRight, Published, files};
+use crate::api::follows::{AutoPublish, PublishRight, Published, files};
 use crate::api::{ApiError, Message, access::not_found, placeholders};
 use crate::db::{Db, is_sqlite};
 
 /// Serialize publishing with channel setting changes, message deletion and other publishers.
-pub(super) async fn lock<'a>(
+pub(crate) async fn lock<'a>(
     db: &'a Db,
     right: &PublishRight<'_>,
 ) -> Result<sqlx::Transaction<'a, sqlx::Any>, ApiError> {
@@ -22,14 +22,14 @@ pub(super) async fn lock<'a>(
         "SELECT announce FROM channels WHERE id=$1 FOR SHARE"
     };
     let announcement: i64 = sqlx::query_scalar(channel_sql)
-        .bind(right.channel.key())
+        .bind(right.channel().key())
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(not_found)?;
     if announcement != 1 {
-        return Err(super::not_announcement());
+        return Err(crate::api::follows::not_announcement());
     }
-    crate::db::messages::lock(db, &mut tx, right.message.key()).await?;
+    crate::db::messages::lock(db, &mut tx, right.message().key()).await?;
     Ok(tx)
 }
 
@@ -47,7 +47,7 @@ async fn add(
     ))
 }
 
-pub(super) async fn current(
+pub(crate) async fn current(
     tx: &mut AnyConnection,
     id: i64,
     channel: i64,
@@ -62,7 +62,7 @@ pub(super) async fn current(
     else {
         return Ok(None);
     };
-    let followers = super::subscriptions::follower_count(tx, channel).await?;
+    let followers = crate::api::follows::subscriptions::follower_count(tx, channel).await?;
     Ok(Some(Published {
         id,
         published_at,
@@ -70,29 +70,29 @@ pub(super) async fn current(
     }))
 }
 
-pub(super) async fn publish(
+pub(crate) async fn publish(
     tx: &mut AnyConnection,
     right: &PublishRight<'_>,
     at: i64,
 ) -> Result<(Published, bool), ApiError> {
-    add(tx, right.message.key().id(), right.channel.id(), at).await
+    add(tx, right.message().key().id(), right.channel().id(), at).await
 }
 
-pub(in crate::api) async fn finish_auto(
+pub(crate) async fn finish_auto(
     tx: &mut AnyConnection,
     grant: AutoPublish,
     id: i64,
     at: i64,
 ) -> Result<i64, ApiError> {
-    Ok(add(tx, id, grant.channel, at).await?.0.published_at)
+    Ok(add(tx, id, grant.channel(), at).await?.0.published_at)
 }
 
-pub(super) async fn unpublish(
+pub(crate) async fn unpublish(
     tx: &mut AnyConnection,
     right: &PublishRight<'_>,
 ) -> Result<(), ApiError> {
     if sqlx::query("DELETE FROM published_messages WHERE message_id=$1")
-        .bind(right.message.key())
+        .bind(right.message().key())
         .execute(tx)
         .await?
         .rows_affected()
@@ -104,7 +104,7 @@ pub(super) async fn unpublish(
 }
 
 /// Attach publication times to the channel rows that the caller has already cleared to read.
-pub(in crate::api) async fn attach(db: &Db, messages: &mut [Message]) -> Result<(), ApiError> {
+pub(crate) async fn attach(db: &Db, messages: &mut [Message]) -> Result<(), ApiError> {
     let ids: Vec<i64> = messages
         .iter()
         .filter(|m| m.channel_id.is_some() && m.thread_root_id.is_none())
@@ -132,7 +132,7 @@ pub(in crate::api) async fn attach(db: &Db, messages: &mut [Message]) -> Result<
         let missed = row.try_get::<Option<i64>, _>(2)?.is_some();
         let followed = match row.try_get::<Option<i64>, _>(7)? {
             None => None,
-            Some(at) => Some(super::MessageFollow {
+            Some(at) => Some(crate::api::follows::MessageFollow {
                 follow_id: row.try_get(3)?,
                 source_id: row.try_get(4)?,
                 server: row.try_get(5)?,

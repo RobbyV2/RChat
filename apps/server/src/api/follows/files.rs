@@ -48,7 +48,7 @@ impl<'a> CopiedFile<'a> {
 }
 
 /// The file of a copy row: live while its published original still carries it.
-pub(super) struct Carried {
+pub(crate) struct Carried {
     id: String,
     size: Option<i64>,
     mime: Option<String>,
@@ -57,13 +57,13 @@ pub(super) struct Carried {
 }
 
 /// The follow columns `Carried::read` takes, after the caller's own.
-pub(super) const CARRIED_COLS: &str =
+pub(crate) const CARRIED_COLS: &str =
     "f.media_id,f.media_size,f.media_mime,f.media_spoiler,o.id,o.media_expires_at";
 /// Joins the original only while it carries the copy's file.
-pub(super) const CARRIED_JOIN: &str = "LEFT JOIN messages o ON o.id=f.source_id AND o.media_id=f.media_id AND o.media_kind='server' AND o.media_removed=0";
+pub(crate) const CARRIED_JOIN: &str = "LEFT JOIN messages o ON o.id=f.source_id AND o.media_id=f.media_id AND o.media_kind='server' AND o.media_removed=0";
 
 impl Carried {
-    pub(super) fn read(row: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Option<Self>> {
+    pub(crate) fn read(row: &sqlx::any::AnyRow, at: usize) -> sqlx::Result<Option<Self>> {
         let Some(id) = row.try_get::<Option<String>, _>(at)? else {
             return Ok(None);
         };
@@ -107,7 +107,7 @@ impl Carried {
 }
 
 /// A copy's named file is filled from its follow row; a name without one shows nothing.
-pub(super) fn fill(messages: &mut [Message], mut found: HashMap<i64, Carried>) {
+pub(crate) fn fill(messages: &mut [Message], mut found: HashMap<i64, Carried>) {
     for m in messages {
         if m.media.as_ref().is_some_and(|f| f.id.is_empty()) {
             m.media = match (found.remove(&m.id), m.media.take()) {
