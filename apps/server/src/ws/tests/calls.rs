@@ -2512,7 +2512,12 @@ async fn turning_calls_off_ends_running_calls() {
 }
 
 fn audio_msg(muted: bool, deafened: bool) -> ClientMsg {
-    ClientMsg::VoiceAudio { muted, deafened }
+    ClientMsg::VoiceAudio {
+        muted,
+        deafened,
+        camera: false,
+        screen: false,
+    }
 }
 
 // What the voice snapshot says about each user's own audio, by room.
@@ -2536,6 +2541,8 @@ fn audio_heard(state: &AppState) -> Vec<(i64, String, bool, bool)> {
                     username,
                     muted,
                     deafened,
+                    camera: _,
+                    screen: _,
                 } = seat;
                 (cid, username, muted, deafened)
             })
@@ -2574,6 +2581,8 @@ async fn voice_join_flags_seed_the_roster() {
                 username: _,
                 muted: true,
                 deafened: false,
+                camera: _,
+                screen: _,
             } => order.push("audio"),
             _ => {}
         }
@@ -2605,6 +2614,95 @@ async fn voice_join_flags_seed_the_roster() {
         .await
         .expect("leave");
     assert!(audio_heard(&state).is_empty());
+    crate::api::test_util::done(state, path).await;
+}
+
+// What the voice snapshot says each user shows: a camera, a screen share.
+fn shown_heard(state: &AppState) -> Vec<(String, bool, bool)> {
+    state
+        .hub
+        .voice_snapshot()
+        .into_iter()
+        .filter_map(|ev| match ev {
+            WsEvent::VoiceState {
+                server: _,
+                channel_id: _,
+                users: _,
+                audio: Some(audio),
+            } => Some(audio),
+            _ => None,
+        })
+        .flatten()
+        .map(|seat| {
+            let crate::ws::SeatAudio {
+                username,
+                muted: _,
+                deafened: _,
+                camera,
+                screen,
+            } = seat;
+            (username, camera, screen)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_seat_says_its_camera_and_share_only_where_it_may_send_them() {
+    use crate::api::access::perms::held;
+    let (state, path) = crate::api::test_util::temp_state("ws_voice_shown").await;
+    let db = &state.db;
+    for name in ["bob", "carol"] {
+        add_user_row(db, name).await;
+        crate::api::test_util::add_member(db, "rchat", name, 0, 0, 0).await;
+    }
+    let cid = insert_id(db, "INSERT INTO channels(server, name, kind, created_at) VALUES('rchat', 'lounge', 'voice', 0) RETURNING id").await;
+    let says = |user: &'static str, conn, camera, screen| {
+        voice_msg(
+            &state,
+            user,
+            conn,
+            ClientMsg::VoiceAudio {
+                muted: false,
+                deafened: false,
+                camera,
+                screen,
+            },
+        )
+    };
+    says("bob", 1, true, true).await.expect("no seat yet");
+    assert!(shown_heard(&state).is_empty());
+    for user in ["bob", "carol"] {
+        voice_msg(&state, user, 1, join_msg(cid))
+            .await
+            .expect("join");
+    }
+    says("bob", 1, true, true).await.expect("both");
+    assert_eq!(shown_heard(&state), vec![(s("bob"), true, true)]);
+    says("bob", 2, false, false)
+        .await
+        .expect("another tab holds no seat");
+    assert_eq!(shown_heard(&state), vec![(s("bob"), true, true)]);
+    sqlx::query("INSERT INTO channel_features(channel_id,server,feature,enabled) VALUES($1,'rchat','video',0)")
+        .bind(cid)
+        .execute(db)
+        .await
+        .expect("turn off cameras");
+    says("bob", 1, true, true).await.expect("the share stays");
+    assert_eq!(shown_heard(&state), vec![(s("bob"), false, true)]);
+    sqlx::query(
+        "INSERT INTO channel_perms(channel_id, subject, allow, deny) VALUES($1, 'u:carol', 0, $2)",
+    )
+    .bind(cid)
+    .bind(held::VIDEO as i64)
+    .execute(db)
+    .await
+    .expect("carol holds no Video");
+    says("carol", 1, false, true)
+        .await
+        .expect("said without a refusal");
+    assert_eq!(shown_heard(&state), vec![(s("bob"), false, true)]);
+    says("bob", 1, false, false).await.expect("stopped");
+    assert!(shown_heard(&state).is_empty());
     crate::api::test_util::done(state, path).await;
 }
 
@@ -2684,6 +2782,8 @@ async fn voice_audio_is_paced_and_the_latest_wins() {
                 username: _,
                 muted: _,
                 deafened: _,
+                camera: _,
+                screen: _,
             }
         ) {
             said += 1;
@@ -2694,7 +2794,9 @@ async fn voice_audio_is_paced_and_the_latest_wins() {
         tabs[0].wanted,
         Some(ClientMsg::VoiceAudio {
             muted: true,
-            deafened: false
+            deafened: false,
+            camera: _,
+            screen: _,
         })
     ));
     tabs[0].offer(audio_msg(false, true), || true, now);
@@ -2703,7 +2805,9 @@ async fn voice_audio_is_paced_and_the_latest_wins() {
             tabs[0].wanted,
             Some(ClientMsg::VoiceAudio {
                 muted: false,
-                deafened: true
+                deafened: true,
+                camera: _,
+                screen: _,
             })
         ),
         "the latest replaces a waiting one"
@@ -2738,6 +2842,8 @@ fn a_join_or_leave_drops_a_waiting_audio_change_and_keeps_what_was_stated() {
     let quiet = crate::hub::Audio {
         muted: true,
         deafened: false,
+        camera: false,
+        screen: false,
     };
     audio.offer(audio_msg(true, true), || false, now);
     assert!(audio.wanted.is_some() && audio.due.is_some());
@@ -2754,7 +2860,9 @@ fn a_join_or_leave_drops_a_waiting_audio_change_and_keeps_what_was_stated() {
         stated,
         Some(crate::hub::Audio {
             muted: true,
-            deafened: true
+            deafened: true,
+            camera: false,
+            screen: false,
         })
     );
     audio.offer(audio_msg(false, false), || false, now);

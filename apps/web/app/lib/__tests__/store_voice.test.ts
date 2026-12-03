@@ -1298,7 +1298,13 @@ describe('what people in voice say about their own audio', () => {
   const listed = (
     channel_id: number,
     users: string[],
-    audio?: { username: string; muted: boolean; deafened: boolean }[]
+    audio?: {
+      username: string
+      muted: boolean
+      deafened: boolean
+      camera?: boolean
+      screen?: boolean
+    }[]
   ) =>
     st().applyWsEvent({
       audio: null,
@@ -1337,6 +1343,77 @@ describe('what people in voice say about their own audio', () => {
     expect(st().voiceAudio[4]).toBeUndefined()
     listed(3, ['bob'])
     expect(st().voiceAudio).toEqual({})
+  })
+
+  test('a camera and a screen share someone says go into the roster, and out of it again', () => {
+    useStore.setState({
+      servers: { lounge: serverAnswer('lounge', { channels: [talk] }) },
+      voiceUsers: { 3: ['bob', 'carol'] },
+    })
+    const shows = (username: string, camera: boolean, screen: boolean) =>
+      st().applyWsEvent({
+        type: 'voice_audio',
+        server: 'lounge',
+        channel_id: 3,
+        username,
+        muted: false,
+        deafened: false,
+        camera,
+        screen,
+      })
+    shows('bob', false, true)
+    shows('carol', true, true)
+    expect(st().voiceAudio).toEqual({
+      3: {
+        bob: { muted: false, deafened: false, screen: true },
+        carol: { muted: false, deafened: false, camera: true, screen: true },
+      },
+    })
+    shows('bob', false, false)
+    expect(st().voiceAudio).toEqual({
+      3: { carol: { muted: false, deafened: false, camera: true, screen: true } },
+    })
+    listed(3, ['bob', 'carol'], [{ username: 'bob', muted: false, deafened: false, camera: true }])
+    expect(st().voiceAudio).toEqual({ 3: { bob: { muted: false, deafened: false, camera: true } } })
+  })
+
+  test('our own camera and share are told to the roster like our audio', async () => {
+    await st().joinVoice('lounge', 1)
+    listed(1, ['alice'])
+    const live = rtc as unknown as { videoTrack: unknown; screen: unknown }
+    const video = () => ({ kind: 'video', enabled: true, stop: () => {} })
+    try {
+      live.screen = { video: video(), audio: null, audioNote: false }
+      rtc.onChange()
+      await until(() => audioSent().length > 0, 2000)
+      expect(audioSent()).toEqual([
+        { type: 'voice_audio', muted: false, deafened: false, screen: true },
+      ])
+      st().applyWsEvent({
+        type: 'voice_audio',
+        server: 'lounge',
+        channel_id: 1,
+        username: 'alice',
+        muted: false,
+        deafened: false,
+        screen: true,
+      })
+      rtc.onChange()
+      await settle()
+      expect(audioSent()).toHaveLength(1)
+      live.videoTrack = video()
+      live.screen = null
+      rtc.onChange()
+      await until(() => audioSent().length > 1, 2000)
+      expect(audioSent().at(-1)).toEqual({
+        type: 'voice_audio',
+        muted: false,
+        deafened: false,
+        camera: true,
+      })
+    } finally {
+      Object.assign(live, { videoTrack: null, screen: null })
+    }
   })
 
   test("a snapshot's room state brings the room's audio, and not into a room closed here", () => {

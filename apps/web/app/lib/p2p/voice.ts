@@ -49,6 +49,9 @@ import {
 // verify the frame and a relay can't move it onto a newer one. A malformed one is dropped alone; a
 // bad signature strikes. It goes on with the frame as it came.
 //
+// A frame may carry `vid {c, s, sig}` the same way: the participant's camera (`c`) is on or it
+// shares its screen (`s`), for members who see the channel without being in it.
+//
 // A frame may also carry `sfu {host, rid?, sid?, sig}`: the participant can take its call media
 // through the media server of its instance `host`, in the call `rid` there (random per call,
 // shared only here), as `sid` once joined; signed like `aud`. Participants on the same instance
@@ -85,6 +88,14 @@ export interface VoiceAudio {
   sig: string
 }
 
+// What a participant says about its own camera (`c`) and screen share (`s`) when either is on,
+// with its device's signature over videoBody.
+export interface VoiceVideo {
+  c?: true
+  s?: true
+  sig: string
+}
+
 export interface VoiceFrame {
   t: 'gvoice'
   room: string
@@ -101,6 +112,7 @@ export interface VoiceFrame {
   dk: string
   sig: string
   aud?: VoiceAudio
+  vid?: VoiceVideo
   // A stable start stamp, signed separately so an older relay can still verify the base frame.
   seat?: VoiceSeat
   sfu?: VoiceSfu
@@ -137,6 +149,7 @@ export const seatBody = (
 export const VOICE_TAG = 'rchat-p2p-voice1\0'
 export const AUDIO_TAG = 'rchat-p2p-voice-audio1\0'
 export const SFU_TAG = 'rchat-p2p-voice-sfu1\0'
+export const VIDEO_TAG = 'rchat-p2p-voice-video1\0'
 
 // What a participant signs: its state, whoever passes it on. The body is a fixed projection of
 // the known fields: a field signed in a later version needs a new tag (or frame type), because
@@ -166,6 +179,19 @@ export const audioBody = (
   ik,
   m: f.aud?.m === true,
   d: f.aud?.d === true,
+})
+
+// What a participant signs about its camera and screen share, bound to the frame's stamp.
+export const videoBody = (
+  f: { room: string; ch: string; n: number; vid?: { c?: true; s?: true } },
+  ik: string
+) => ({
+  room: f.room,
+  ch: f.ch,
+  n: f.n,
+  ik,
+  c: f.vid?.c === true,
+  s: f.vid?.s === true,
 })
 
 // What a participant signs about the media server it can use, bound to the frame's stamp.
@@ -215,6 +241,12 @@ export const readVoiceAudio = (x: unknown): VoiceAudio | null => {
   return { ...(x.m === true ? { m: true } : {}), ...(x.d === true ? { d: true } : {}), sig: x.sig }
 }
 
+// `vid`, or null when it is malformed (the frame stands without it).
+export const readVoiceVideo = (x: unknown): VoiceVideo | null => {
+  if (!isRecord(x) || !isSig(x.sig) || !optionalFlag(x.c) || !optionalFlag(x.s)) return null
+  return { ...(x.c === true ? { c: true } : {}), ...(x.s === true ? { s: true } : {}), sig: x.sig }
+}
+
 export interface VoiceRtcFrame {
   t: 'gvrtc'
   to: string
@@ -227,7 +259,7 @@ export interface VoiceRtcFrame {
 export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
   if (!isRecord(x) || !hasKeys(x, ['t', 'room', 'ch', 'on', 'n', 'dk', 'sig']))
     return struck('gvoice')
-  const { t, room, ch, on, n, video, relays, ik, dk, sig, aud, seat, sfu } = x
+  const { t, room, ch, on, n, video, relays, ik, dk, sig, aud, vid, seat, sfu } = x
   if (t !== 'gvoice' || !isRoomId(room)) return struck('room')
   if (!isShortId(ch)) return struck('ch')
   if (typeof on !== 'boolean') return struck('on')
@@ -240,6 +272,7 @@ export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
   if (hosts === null || (Array.isArray(relays) && hosts.length !== relays.length))
     return struck('relays')
   const audio = aud === undefined ? null : readVoiceAudio(aud)
+  const shown = vid === undefined || !on ? null : readVoiceVideo(vid)
   const advert = sfu === undefined || !on ? null : readVoiceSfu(sfu)
   const joined = isRecord(seat) ? seat.joined : undefined
   const ticket =
@@ -265,6 +298,7 @@ export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
     sig,
     ...(ticket ? { seat: ticket } : {}),
     ...(audio ? { aud: audio } : {}),
+    ...(shown ? { vid: shown } : {}),
     ...(advert ? { sfu: advert } : {}),
   })
 }
@@ -319,6 +353,7 @@ export interface VoiceState {
   dk: string
   sig: string
   aud: VoiceAudio | null
+  vid: VoiceVideo | null
   sfu: VoiceSfu | null
 }
 
@@ -344,6 +379,7 @@ export class VoiceRoster {
       dk?: string
       sig?: string
       aud?: VoiceAudio
+      vid?: VoiceVideo
       seat?: VoiceSeat
       sfu?: VoiceSfu
     },
@@ -392,6 +428,7 @@ export class VoiceRoster {
       dk: f.dk ?? '',
       sig: f.sig ?? '',
       aud: f.aud ?? null,
+      vid: f.vid ?? null,
       sfu: f.sfu ?? null,
     })
     return true
@@ -495,6 +532,9 @@ export interface VoicePlan {
 export interface VoiceUser {
   ik: string
   video: boolean
+  // What they said they show, where the channel lets them: a camera, a screen share.
+  camera?: true
+  screen?: true
   muted: boolean
   deafened: boolean
   // Holds no Speak in the channel: nobody plays their audio.
@@ -566,7 +606,7 @@ interface Relayed {
 }
 
 const stateKey = (f: VoiceFrame) =>
-  `${f.ch}\n${f.on}\n${f.video === true}\n${(f.relays ?? []).join()}\n${f.aud?.m === true}\n${f.aud?.d === true}\n${f.sfu?.host}\n${f.sfu?.rid}\n${f.sfu?.sid}`
+  `${f.ch}\n${f.on}\n${f.video === true}\n${(f.relays ?? []).join()}\n${f.aud?.m === true}\n${f.aud?.d === true}\n${f.sfu?.host}\n${f.sfu?.rid}\n${f.sfu?.sid}\n${f.vid?.c === true}\n${f.vid?.s === true}`
 
 // A call through the media server of our instance `host`: the call there (`rid`), our id in it
 // once joined, the frame keys, the participants on the same instance holding our current secret
@@ -588,6 +628,9 @@ interface Mine {
   room: string
   ch: string
   video: boolean
+  // Our camera is on; we share our screen.
+  camera: boolean
+  screen: boolean
   plan: VoicePlan
   since: number
   // Our own start stamp, and the already occupied seats first seen at entry or a limit decrease.
@@ -879,6 +922,14 @@ export class Voice implements Signaler {
       const sig = signTagged(key.sk, SEAT_TAG, seatBody(f, me, m.joined))
       frame.seat = { joined: m.joined, sig }
     }
+    if (on && (m.camera || m.screen)) {
+      const shown = {
+        ...(m.camera ? { c: true as const } : {}),
+        ...(m.screen ? { s: true as const } : {}),
+      }
+      const sig = signTagged(key.sk, VIDEO_TAG, videoBody({ ...f, vid: shown }, me))
+      frame.vid = { ...shown, sig }
+    }
     const { muted, deafened } = on ? this.deps.audio() : NO_AUDIO
     if (!muted && !deafened) return frame
     const flags = {
@@ -923,6 +974,7 @@ export class Voice implements Signaler {
       dk: st.dk,
       sig: st.sig,
       ...(st.aud ? { aud: st.aud } : {}),
+      ...(st.vid ? { vid: st.vid } : {}),
       ...(st.seat ? { seat: st.seat } : {}),
       ...(st.sfu ? { sfu: st.sfu } : {}),
     }
@@ -1035,6 +1087,8 @@ export class Voice implements Signaler {
       room,
       ch,
       video: false,
+      camera: false,
+      screen: false,
       plan,
       since: this.deps.clock.now(),
       joined,
@@ -1129,11 +1183,13 @@ export class Voice implements Signaler {
     if (m) this.tellAll(m)
   }
 
-  // A camera or a screen share went on or off.
-  setVideo(on: boolean) {
+  // Our camera or our screen share went on or off.
+  setVideo(camera: boolean, screen = false) {
     const m = this.mine
-    if (!m || m.video === on) return
-    m.video = on
+    if (!m || (m.camera === camera && m.screen === screen)) return
+    m.video = camera || screen
+    m.camera = camera
+    m.screen = screen
     this.tellAll(m)
     this.deps.onChange(m.room)
   }
@@ -1203,6 +1259,8 @@ export class Voice implements Signaler {
             ik,
             ch,
             video: st.video,
+            ...(st.vid?.c ? { camera: true as const } : {}),
+            ...(st.vid?.s ? { screen: true as const } : {}),
             muted: st.aud?.m === true,
             deafened: st.aud?.d === true,
             since: st.since,
@@ -1210,22 +1268,32 @@ export class Voice implements Signaler {
       }
     if (m && m.room === room) {
       const { muted, deafened } = this.deps.audio()
-      all.push({ ik: this.deps.me(), ch: m.ch, video: m.video, muted, deafened, since: m.since })
+      all.push({
+        ik: this.deps.me(),
+        ch: m.ch,
+        video: m.video,
+        ...(m.camera ? { camera: true as const } : {}),
+        ...(m.screen ? { screen: true as const } : {}),
+        muted,
+        deafened,
+        since: m.since,
+      })
     }
     all.sort((a, b) => a.since - b.since || (a.ik < b.ik ? -1 : 1))
-    const channelMedia = new Map<string, boolean>()
-    for (const { ik, ch, video, muted, deafened, guest, hushed } of all) {
+    const channelMedia = new Map<string, MediaSelection>()
+    for (const { ik, ch, video, camera, screen, muted, deafened, guest, hushed } of all) {
       const may = guest ?? this.rights(room, ch, ik)
-      let allowed = channelMedia.get(ch)
-      if (allowed === undefined) {
-        const choices = this.mediaChoices(room, ch)
-        allowed = choices.cameraAllowed || choices.screenAllowed
-        channelMedia.set(ch, allowed)
+      let choices = channelMedia.get(ch)
+      if (choices === undefined) {
+        choices = this.mediaChoices(room, ch)
+        channelMedia.set(ch, choices)
       }
-      const visible = may.video && allowed
+      const visible = may.video && (choices.cameraAllowed || choices.screenAllowed)
       const user: VoiceUser = {
         ik,
         video: video && visible,
+        ...(camera && may.video && choices.cameraAllowed ? { camera: true as const } : {}),
+        ...(screen && may.video && choices.screenAllowed ? { screen: true as const } : {}),
         muted,
         deafened,
         ...(hushed ? { hushed } : {}),
@@ -1537,6 +1605,10 @@ export class Voice implements Signaler {
     if (f.aud && !verifyTagged(f.dk, AUDIO_TAG, audioBody(f, ik), f.aud.sig)) {
       s.strike(badSignature('audio'))
       delete f.aud
+    }
+    if (f.vid && !verifyTagged(f.dk, VIDEO_TAG, videoBody(f, ik), f.vid.sig)) {
+      s.strike(badSignature('video'))
+      delete f.vid
     }
     if (f.sfu && !verifyTagged(f.dk, SFU_TAG, sfuBody(f, ik, f.sfu), f.sfu.sig)) {
       s.strike(badSignature('sfu'))

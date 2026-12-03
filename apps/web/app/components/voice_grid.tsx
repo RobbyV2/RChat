@@ -247,6 +247,8 @@ interface TileData {
   own?: boolean
   // The reader's own screen share, shown back to them.
   ownShare?: boolean
+  // The person shares their screen (their own tile says so beside the name).
+  sharing?: boolean
 }
 
 export function LiveBadge({
@@ -492,6 +494,12 @@ export function Tile({
               <Name of={p2pName(user.display_name, tile.own)} look="truncate" />
             ) : (
               <Name of={personName(shownUser(user, null), tile.own)} withUsername look="truncate" />
+            )}
+            {tile.sharing && !screen && (
+              <LiveBadge
+                size="sm"
+                title={(tile.own ?? mine) ? "You're sharing your screen" : 'Sharing their screen'}
+              />
             )}
             {pending && <span className="shrink-0 opacity-75">Ringing…</span>}
             {status.forced === 'staff' && !screen && !compact && (
@@ -1110,9 +1118,13 @@ function Stage({
       screen: true,
       shareId: share.id,
       ownShare: u === self,
+      sharing: false,
     }
   }
-  const tiles = stageTiles(people, screenOf)
+  const tiles = stageTiles(
+    people.map(p => (screenOf(p) === null ? p : { ...p, sharing: true })),
+    screenOf
+  )
   if (st.pending !== null) {
     const user = stage.user(st.pending)
     tiles.push({

@@ -16,7 +16,9 @@ use super::access::{
     ADDR_FULL, Access, COPY_FULL, Pace, SocketAccount, catch_up, grant_deadlines, reauthorize,
     socket_account,
 };
-use super::calls::{VoiceWait, finalize_call_log, noted_voice, send_voice_snapshot, voice_cmd};
+use super::calls::{
+    VoiceWait, finalize_call_log, noted_voice, seat_says, send_voice_snapshot, voice_cmd,
+};
 use super::event::WsEvent;
 use super::filter::on_event;
 use super::guests::{guest_name, leave_closed_voice};
@@ -65,7 +67,7 @@ use crate::state::AppState;
 /// server, for its `presence_snapshot` and `presence_changed` events), `subscribe` (servers to
 /// follow, with guest grants for password-protected ones), `voice_join` (optional `muted` and
 /// `deafened`: what the joiner says about its own mic and sound) / `voice_leave`, `voice_audio`
-/// (`{muted, deafened}` for the voice seat the connection holds, ignored without one; paced per
+/// (`{muted, deafened, camera, screen}` for the voice seat the connection holds, ignored without one; paced per
 /// account, a few per second, the latest waits and wins), `call_start` (with `p2p` and `video` flags) / `call_accept` / `call_decline` / `call_leave`
 /// for DM calls, `rtc_signal` for
 /// WebRTC signalling, and `p2p_hosting` / `p2p_who` / `p2p_peer` for P2P files (`p2p_peer`
@@ -93,8 +95,8 @@ use crate::state::AppState;
 /// calls follow `p2p` the same way. The server sends the events in `WsEvent` (`apps/server/src/ws/event.rs`),
 /// for example `message`, `message_updated`, `message_deleted`, `member_joined`, `presence_changed`,
 /// `voice_state` (in the snapshot a connection gets on opening or subscribing, `audio` lists
-/// each user in the room not at the default with `{username, muted, deafened}`), `voice_audio`
-/// (`{server, channel_id, username, muted, deafened}`, one change), `call_state` (with `kind` and `video`; an active P2P call also carries its id
+/// each user in the room not at the default with `{username, muted, deafened, camera, screen}`), `voice_audio`
+/// (`{server, channel_id, username, muted, deafened, camera, screen}`, one change), `call_state` (with `kind` and `video`; an active P2P call also carries its id
 /// and the peer id of both tabs), `p2p_hosted` (tells a `p2p_hosting` sender which of its files are still live
 /// attachments, and the key it checks download tokens with), `p2p_peer`, `error` (`{message}`, plus the `reason` object of REST errors when the error has one) and `resync` (fetch state again after missed events). Frames
 /// are at most 64 KiB. The token goes in the `auth` frame, not in the bearer security scheme.
@@ -589,7 +591,7 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                             let ready = match (access.voice_name(), &other) {
                                 (Some(me), ClientMsg::VoiceJoin { channel_id: _, muted: _, deafened: _ } | ClientMsg::VoiceLeave) =>
                                     voice.offer(other, || state.hub.voice_ok(me), now),
-                                (Some(me), ClientMsg::VoiceAudio { muted: _, deafened: _ }) =>
+                                (Some(me), ClientMsg::VoiceAudio { muted: _, deafened: _, camera: _, screen: _ }) =>
                                     audio.offer(other, || state.hub.audio_ok(me), now),
                                 (_, _) => Some(other),
                             };
@@ -671,8 +673,8 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                 }
                 access.announce(&state, conn).await;
                 // The realtime state was rebuilt: the seat says its audio again.
-                if let (Some(me), Some(said)) = (access.voice_name(), stated) {
-                    state.hub.voice_audio(me, conn, said);
+                if let Some(said) = stated {
+                    seat_says(&state, &access, conn, said).await;
                 }
             }
             _ = out.tx.closed() => break,

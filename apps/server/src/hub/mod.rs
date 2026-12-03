@@ -949,7 +949,12 @@ impl Hub {
         addr: Option<String>,
         audio: Audio,
     ) -> Result<Vec<CallEnd>, VoiceJoinError> {
-        let Audio { muted, deafened } = audio;
+        let Audio {
+            muted,
+            deafened,
+            camera: _,
+            screen: _,
+        } = audio;
         let op = Op::VoiceJoin {
             user: user.to_string(),
             conn,
@@ -982,13 +987,25 @@ impl Hub {
         if self.replica(|r| r.seat_of(user, conn)).is_none() {
             return;
         }
-        let Audio { muted, deafened } = audio;
+        let Audio {
+            muted,
+            deafened,
+            camera,
+            screen,
+        } = audio;
         self.post(Op::VoiceAudio {
             user: user.to_string(),
             conn,
             muted,
             deafened,
+            camera,
+            screen,
         });
+    }
+
+    /// The voice channel of the seat connection `conn` of `user` holds.
+    pub fn seat_of(&self, user: &str, conn: u64) -> Option<i64> {
+        self.replica(|r| r.seat_of(user, conn))
     }
 
     #[cfg(test)]

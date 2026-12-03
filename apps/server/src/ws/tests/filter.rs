@@ -926,6 +926,8 @@ fn every_event() -> Vec<WsEvent> {
                 username: s("x"),
                 muted: true,
                 deafened: false,
+                camera: false,
+                screen: false,
             },
             WsEvent::ServerCreated {
                 server: lite(server),
@@ -1510,6 +1512,8 @@ async fn voice_audio_reaches_only_people_who_can_view_the_channel() {
         username: s("bob"),
         muted: true,
         deafened: true,
+        camera: false,
+        screen: false,
     };
     let (seen, hidden) = (audio(general), audio(secret));
     assert_eq!(
@@ -1536,6 +1540,8 @@ async fn voice_audio_reaches_only_people_who_can_view_the_channel() {
             "username": "bob",
             "muted": true,
             "deafened": true,
+            "camera": false,
+            "screen": false,
         })
     );
     crate::api::test_util::done(state, path).await;

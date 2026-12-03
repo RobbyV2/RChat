@@ -424,8 +424,8 @@
     "client": "{\"type\":\"user_updated\",\"user\":{\"username\":\"s\",\"display_name\":\"s\",\"avatar_kind\":\"identicon\",\"avatar_color\":\"s\",\"avatar_image\":\"s\"}}"
   },
   "voice_audio": {
-    "bus": "{\"type\":\"voice_audio\",\"server\":\"s\",\"channel_id\":1,\"username\":\"s\",\"muted\":true,\"deafened\":true}",
-    "client": "{\"type\":\"voice_audio\",\"server\":\"s\",\"channel_id\":1,\"username\":\"s\",\"muted\":true,\"deafened\":true}"
+    "bus": "{\"type\":\"voice_audio\",\"server\":\"s\",\"channel_id\":1,\"username\":\"s\",\"muted\":true,\"deafened\":true,\"camera\":true,\"screen\":true}",
+    "client": "{\"type\":\"voice_audio\",\"server\":\"s\",\"channel_id\":1,\"username\":\"s\",\"muted\":true,\"deafened\":true,\"camera\":true,\"screen\":true}"
   },
   "voice_ended": {
     "bus": "{\"type\":\"voice_ended\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"reason\":\"s\"}",
@@ -436,7 +436,7 @@
     "client": "{\"type\":\"voice_muted\",\"server\":\"s\",\"channel_id\":1,\"username\":\"s\",\"muted\":true,\"staff\":true}"
   },
   "voice_state": {
-    "bus": "{\"type\":\"voice_state\",\"server\":\"s\",\"channel_id\":1,\"users\":[\"s\"],\"audio\":[{\"username\":\"s\",\"muted\":true,\"deafened\":true}]}",
-    "client": "{\"type\":\"voice_state\",\"server\":\"s\",\"channel_id\":1,\"users\":[\"s\"],\"audio\":[{\"username\":\"s\",\"muted\":true,\"deafened\":true}]}"
+    "bus": "{\"type\":\"voice_state\",\"server\":\"s\",\"channel_id\":1,\"users\":[\"s\"],\"audio\":[{\"username\":\"s\",\"muted\":true,\"deafened\":true,\"camera\":true,\"screen\":true}]}",
+    "client": "{\"type\":\"voice_state\",\"server\":\"s\",\"channel_id\":1,\"users\":[\"s\"],\"audio\":[{\"username\":\"s\",\"muted\":true,\"deafened\":true,\"camera\":true,\"screen\":true}]}"
   }
 }

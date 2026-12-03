@@ -1174,6 +1174,8 @@ async fn a_voice_snapshot_with_many_muted_seats_fits_a_small_outbox() {
     let muted = crate::hub::Audio {
         muted: true,
         deafened: false,
+        camera: false,
+        screen: false,
     };
     let mut rooms = Vec::new();
     for n in 0..3 {

@@ -36,22 +36,37 @@ pub(super) struct Room {
     pub(super) server: String,
     pub(super) users: Vec<(String, u64)>,
     lone_since: i64,
-    // What the people in the room said about their own mic and sound; only those not at the
-    // default are kept.
+    // What the people in the room said about their own mic, sound, camera and screen share; only
+    // those not at the default are kept.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) audio: BTreeMap<String, Audio>,
 }
 
-/// What someone in a voice room says about themselves: their mic is off, or they hear nobody.
+/// What someone in a voice room says about themselves: their mic is off, they hear nobody,
+/// their camera is on, or they share their screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Audio {
     #[serde(default)]
     pub muted: bool,
     #[serde(default)]
     pub deafened: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub camera: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub screen: bool,
 }
 
 impl Audio {
+    /// A seat that shows nothing: only its mic and sound.
+    pub fn sound(muted: bool, deafened: bool) -> Audio {
+        Audio {
+            muted,
+            deafened,
+            camera: false,
+            screen: false,
+        }
+    }
+
     fn is_default(&self) -> bool {
         *self == Audio::default()
     }
@@ -557,12 +572,17 @@ pub enum Op {
     VoiceLeave {
         user: String,
     },
-    /// What `user` says about their own mic and sound, for the seat its connection `conn` holds.
+    /// What `user` says about their own mic, sound, camera and screen share, for the seat its
+    /// connection `conn` holds.
     VoiceAudio {
         user: String,
         conn: u64,
         muted: bool,
         deafened: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        camera: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        screen: bool,
     },
     CallStart {
         user: String,
@@ -755,6 +775,8 @@ impl Op {
                 conn: _,
                 muted: _,
                 deafened: _,
+                camera: _,
+                screen: _,
             }
             | Op::CallStart {
                 user: _,
@@ -871,13 +893,20 @@ fn hush_ev(server: &str, channel_id: i64, user: &str, muted: bool) -> WsEvent {
 }
 
 fn audio_ev(server: &str, channel_id: i64, user: &str, audio: Audio) -> WsEvent {
-    let Audio { muted, deafened } = audio;
+    let Audio {
+        muted,
+        deafened,
+        camera,
+        screen,
+    } = audio;
     WsEvent::VoiceAudio {
         server: server.to_string(),
         channel_id,
         username: user.to_string(),
         muted,
         deafened,
+        camera,
+        screen,
     }
 }
 
@@ -896,10 +925,20 @@ fn room_snapshot(channel_id: i64, room: &Room) -> WsEvent {
     let audio = room
         .audio
         .iter()
-        .map(|(user, &Audio { muted, deafened })| SeatAudio {
-            username: user.clone(),
-            muted,
-            deafened,
+        .map(|(user, audio)| {
+            let Audio {
+                muted,
+                deafened,
+                camera,
+                screen,
+            } = *audio;
+            SeatAudio {
+                username: user.clone(),
+                muted,
+                deafened,
+                camera,
+                screen,
+            }
         })
         .collect();
     WsEvent::VoiceState {
@@ -2235,7 +2274,7 @@ impl Replica {
                         .rooms
                         .get_mut(&channel_id)
                         .and_then(|room| room.users.iter_mut().find(|(u, _)| *u == user));
-                    let audio = Audio { muted, deafened };
+                    let audio = Audio::sound(muted, deafened);
                     match (slot, full) {
                         (Some(slot), _) => {
                             let moved = slot.1 != conn;
@@ -2297,8 +2336,15 @@ impl Replica {
                 conn,
                 muted,
                 deafened,
+                camera,
+                screen,
             } => {
-                let audio = Audio { muted, deafened };
+                let audio = Audio {
+                    muted,
+                    deafened,
+                    camera,
+                    screen,
+                };
                 if let Some(cid) = self.seat_of(&user, conn)
                     && let Some(room) = self.rooms.get_mut(&cid)
                     && room.set_audio(&user, audio)

@@ -6,7 +6,7 @@ use tokio::time::Instant;
 use super::access::{Access, channel_gate};
 use super::conn::{Out, sent};
 use super::event::{Updated, WsEvent};
-use super::guests::{ACCOUNT_FOR_VOICE, guest_voice};
+use super::guests::{ACCOUNT_FOR_VOICE, admitted, guest_voice};
 use super::p2p::{CALLING_TOO_OFTEN, RECONNECTING, TOO_FAST};
 use super::protocol::{ClientMsg, Refused};
 use super::{CallKind, SIGNAL_MAX};
@@ -262,7 +262,7 @@ pub(super) async fn voice_msg(
                         state.limits.voice_room_max,
                         rights.holds(held::MOVE_MEMBERS),
                     ),
-                    Audio { muted, deafened },
+                    Audio::sound(muted, deafened),
                 )
                 .await?;
             for end in ends {
@@ -305,8 +305,21 @@ pub(super) async fn voice_msg(
             }
             Ok(())
         }
-        ClientMsg::VoiceAudio { muted, deafened } => {
-            state.hub.voice_audio(user, conn, Audio { muted, deafened });
+        ClientMsg::VoiceAudio {
+            muted,
+            deafened,
+            camera,
+            screen,
+        } => {
+            let said = Audio {
+                muted,
+                deafened,
+                camera,
+                screen,
+            };
+            state
+                .hub
+                .voice_audio(user, conn, shown(state, user, conn, None, said).await);
             Ok(())
         }
         ClientMsg::CallStart {
@@ -469,6 +482,88 @@ pub(super) async fn voice_msg(
     }
 }
 
+/// The switches `user` sends a camera or a screen share under in the voice channel `channel_id`
+/// (a guest brings the ones it was admitted with), or in a call without one. Refused where
+/// `user` may not act or holds no Video permission.
+async fn video_switches(
+    state: &AppState,
+    user: &str,
+    channel_id: Option<i64>,
+    guest: Option<Switches>,
+) -> Result<Switches, Refused> {
+    let settings = Settings::cached(&state.db).await;
+    let Some(cid) = channel_id else {
+        return Ok(Switches::site(&settings));
+    };
+    let server = state.hub.room_server(cid).ok_or(Refused::NoSharedVoice)?;
+    if let Some(refused) = crate::api::access::acting_refusal(&state.db, &server, user).await? {
+        return Err(refused.into());
+    }
+    if !ws_voice_rights(&crate::ws::LAYER, &state.db, &server, cid, user)
+        .await
+        .holds(held::VIDEO)
+    {
+        return Err(NO_VIDEO.into());
+    }
+    match guest {
+        Some(choices) => Ok(choices),
+        None => Ok(ws_voice_channel(&crate::ws::LAYER, &state.db, user, cid)
+            .await?
+            .switches(&settings)),
+    }
+}
+
+/// What the seat connection `conn` of `user` holds says about itself, with a camera or a screen
+/// share only where its room lets `user` send one.
+pub(super) async fn shown(
+    state: &AppState,
+    user: &str,
+    conn: u64,
+    guest: Option<Switches>,
+    said: Audio,
+) -> Audio {
+    let Audio {
+        muted,
+        deafened,
+        camera,
+        screen,
+    } = said;
+    let room = match camera || screen {
+        true => state.hub.seat_of(user, conn),
+        false => None,
+    };
+    let switches = match room {
+        Some(cid) => video_switches(state, user, Some(cid), guest).await.ok(),
+        None => None,
+    };
+    match switches {
+        Some(switches) => Audio {
+            muted,
+            deafened,
+            camera: camera && switches.on::<Video>().is_ok(),
+            screen: screen && switches.on::<ScreenShare>().is_ok(),
+        },
+        None => Audio::sound(muted, deafened),
+    }
+}
+
+/// A connection's seat says `said` about itself: an account's or a guest's.
+pub(super) async fn seat_says(state: &AppState, access: &Access, conn: u64, said: Audio) {
+    let Some(name) = access.voice_name() else {
+        return;
+    };
+    let quiet = Audio::sound(said.muted, said.deafened);
+    let said = match (&access.user, state.hub.seat_of(name, conn)) {
+        (Some(_), _) => shown(state, name, conn, None, said).await,
+        (None, Some(cid)) => match admitted(state, access, cid).await {
+            Some(switches) => shown(state, name, conn, Some(switches), said).await,
+            None => quiet,
+        },
+        (None, None) => quiet,
+    };
+    state.hub.voice_audio(name, conn, said);
+}
+
 /// Passes an RTC signal from `user` to `to` when they share the voice room or the call.
 pub(super) async fn relay_signal(
     state: &AppState,
@@ -496,30 +591,7 @@ pub(super) async fn relay_signal(
     let camera = payload.get("cam").and_then(serde_json::Value::as_bool) == Some(true);
     let screen = payload.get("screen").and_then(serde_json::Value::as_bool) == Some(true);
     if camera || screen {
-        let settings = Settings::cached(&state.db).await;
-        let switches = match channel_id {
-            Some(cid) => {
-                let server = state.hub.room_server(cid).ok_or(Refused::NoSharedVoice)?;
-                if let Some(refused) =
-                    crate::api::access::acting_refusal(&state.db, &server, user).await?
-                {
-                    return Err(refused.into());
-                }
-                if !ws_voice_rights(&crate::ws::LAYER, &state.db, &server, cid, user)
-                    .await
-                    .holds(held::VIDEO)
-                {
-                    return Err(NO_VIDEO.into());
-                }
-                match guest {
-                    Some(choices) => choices,
-                    None => ws_voice_channel(&crate::ws::LAYER, &state.db, user, cid)
-                        .await?
-                        .switches(&settings),
-                }
-            }
-            None => Switches::site(&settings),
-        };
+        let switches = video_switches(state, user, channel_id, guest).await?;
         if camera {
             switches.on::<Video>()?;
         }
@@ -599,10 +671,17 @@ fn stated_audio(msg: &ClientMsg) -> Option<Audio> {
             channel_id: _,
             muted,
             deafened,
-        }
-        | ClientMsg::VoiceAudio { muted, deafened } => Some(Audio {
+        } => Some(Audio::sound(*muted, *deafened)),
+        ClientMsg::VoiceAudio {
+            muted,
+            deafened,
+            camera,
+            screen,
+        } => Some(Audio {
             muted: *muted,
             deafened: *deafened,
+            camera: *camera,
+            screen: *screen,
         }),
         _ => None,
     }
@@ -640,7 +719,9 @@ pub(super) async fn voice_cmd(
         msg,
         ClientMsg::VoiceAudio {
             muted: _,
-            deafened: _
+            deafened: _,
+            camera: _,
+            screen: _,
         }
     );
     // A connection without a voice name holds no seat to say anything about.

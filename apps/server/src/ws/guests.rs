@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::CallKind;
 use super::access::Access;
-use super::calls::{finalize_call_log, relay_signal, still_on, voice_on};
+use super::calls::{finalize_call_log, relay_signal, seat_says, still_on, voice_on};
 use super::protocol::{ClientMsg, Refused};
 
 use crate::api::access::{switches::Switches, ws_channel_now, ws_guest_voice_channel};
@@ -63,7 +63,7 @@ pub(super) async fn guest_voice(
                     conn,
                     (&server, channel_id),
                     capacity,
-                    Audio { muted, deafened },
+                    Audio::sound(muted, deafened),
                 )
                 .await?;
             for end in ends {
@@ -82,8 +82,19 @@ pub(super) async fn guest_voice(
             state.hub.voice_leave(name).await;
             Ok(())
         }
-        ClientMsg::VoiceAudio { muted, deafened } => {
-            state.hub.voice_audio(name, conn, Audio { muted, deafened });
+        ClientMsg::VoiceAudio {
+            muted,
+            deafened,
+            camera,
+            screen,
+        } => {
+            let said = Audio {
+                muted,
+                deafened,
+                camera,
+                screen,
+            };
+            seat_says(state, access, conn, said).await;
             Ok(())
         }
         ClientMsg::RtcSignal {
@@ -169,6 +180,18 @@ pub(super) async fn guest_voice(
             payload: _,
         } => Ok(()),
     }
+}
+
+/// The switches of the voice channel a seated guest sits in, while it may still be there.
+pub(super) async fn admitted(
+    state: &AppState,
+    access: &Access,
+    channel_id: i64,
+) -> Option<Switches> {
+    admit(state, access, channel_id)
+        .await
+        .ok()
+        .map(|(_, switches, _)| switches)
 }
 
 async fn admit(

@@ -8,6 +8,9 @@ import type { SelfAudio } from './voice_layout'
 export interface SeatAudio {
   muted: boolean
   deafened: boolean
+  // Their camera is on, or they share their screen.
+  camera?: boolean
+  screen?: boolean
 }
 
 export interface VoiceStatusInput {

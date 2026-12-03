@@ -382,10 +382,14 @@ async fn a_frame_hears_audio_only_in_the_call_of_its_channel() {
     let muted = Audio {
         muted: true,
         deafened: false,
+        camera: false,
+        screen: false,
     };
     let deaf = Audio {
         muted: true,
         deafened: true,
+        camera: false,
+        screen: false,
     };
     state
         .hub

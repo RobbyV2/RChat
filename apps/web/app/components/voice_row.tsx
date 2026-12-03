@@ -52,9 +52,16 @@ function SeatBody({
   name: NameValue
   profile?: { user: UserRef; server: string }
   menu?: ((x: number, y: number) => void) | null
-  showShare: ShowShare
+  // Opens the seat's share on the stage; null for a reader outside the room, who only sees it.
+  showShare: ShowShare | null
 }) {
   const say = useNameLabels()
+  const live = (
+    <LiveBadge
+      size="sm"
+      title={seat.self ? "You're sharing your screen" : 'Sharing their screen'}
+    />
+  )
   const person = (
     <Inline as="span" gap="sm" place="min-w-0 flex-1">
       <span
@@ -105,22 +112,22 @@ function SeatBody({
         variant="row"
         camera={seat.camera}
       />
-      {seat.live && (
-        <Pressable
-          label={
-            seat.self
-              ? notAName('Open your screen share')
-              : labelWith`Open screen share from ${say(name)}`
-          }
-          onClick={() => showShare(seat)}
-          place="shrink-0"
-        >
-          <LiveBadge
-            size="sm"
-            title={seat.self ? "You're sharing your screen" : 'Sharing their screen'}
-          />
-        </Pressable>
-      )}
+      {seat.live &&
+        (showShare ? (
+          <Pressable
+            label={
+              seat.self
+                ? notAName('Open your screen share')
+                : labelWith`Open screen share from ${say(name)}`
+            }
+            onClick={() => showShare(seat)}
+            place="shrink-0"
+          >
+            {live}
+          </Pressable>
+        ) : (
+          live
+        ))}
     </div>
   )
 }
@@ -134,7 +141,7 @@ function AccountSeat({
   seat: VoiceSeat
   username: string
   server: string
-  showShare: ShowShare
+  showShare: ShowShare | null
 }) {
   const user = useStore(s => userRefFor(s, username))
   const shown = useShown(user, server)
@@ -284,7 +291,7 @@ function Row({
           <AccountSeat
             key={seat.key}
             seat={seat}
-            showShare={showShare}
+            showShare={connected ? showShare : null}
             username={seat.face.username}
             server={seat.face.server}
           />
@@ -296,7 +303,7 @@ function Row({
               seat.face.guest ? guestCalled(seat.face.name) : p2pName(seat.face.name, seat.self)
             }
             face={<MemberAvatar members={seat.face.of} ik={seat.face.ik} size={22} />}
-            showShare={showShare}
+            showShare={connected ? showShare : null}
             menu={voice.seatMenu ? (x, y) => voice.seatMenu?.(channel.key, seat.key, x, y) : null}
           />
         )

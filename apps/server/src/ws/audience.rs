@@ -184,6 +184,8 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             username: _,
             muted: _,
             deafened: _,
+            camera: _,
+            screen: _,
         } => in_channel(server, *channel_id),
         WsEvent::VoiceEnded {
             server,

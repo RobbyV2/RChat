@@ -135,8 +135,6 @@ export function createCallsPart(
 
   const callFailed = (e: unknown) => p2pHost.toast(e instanceof Error ? e.message : String(e))
 
-  const mediaVideo = () => callRtc.videoTrack !== null || callRtc.sharing
-
   // When our timeout in `room` ends (ms), while it runs.
   const timedOutEnds = (room: string | undefined) => {
     const until = room === undefined ? undefined : useP2p.getState().servers[room]?.timedOutUntil
@@ -189,7 +187,7 @@ export function createCallsPart(
     speaks: () => state.servers?.voice.myRights().speak ?? true,
     shows: () => state.servers?.voice.myRights().video ?? true,
     // A camera or a screen share went on or off (the others show the notice for video).
-    videoChanged: () => state.servers?.voice.setVideo(mediaVideo()),
+    videoChanged: () => state.servers?.voice.setVideo(callRtc.videoTrack !== null, callRtc.sharing),
     // Our mic or sound went on or off.
     audioChanged: () => state.servers?.voice.setAudio(),
     async camera() {

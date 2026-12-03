@@ -775,6 +775,8 @@ fn indexes_follow_every_op() {
             conn: (3 << 32) | 1,
             muted: true,
             deafened: true,
+            camera: false,
+            screen: false,
         },
         guest_join(
             "@guest:0000000000000001",
@@ -1874,6 +1876,8 @@ fn audio_op(user: &str, conn: u64, muted: bool, deafened: bool) -> Op {
         conn,
         muted,
         deafened,
+        camera: false,
+        screen: false,
     }
 }
 
@@ -1886,6 +1890,8 @@ fn audio_of(evs: &[WsEvent]) -> Vec<(i64, String, bool, bool)> {
                 username,
                 muted,
                 deafened,
+                camera: _,
+                screen: _,
             } => Some((*channel_id, username.clone(), *muted, *deafened)),
             _ => None,
         })
@@ -1910,6 +1916,8 @@ fn seats_of(evs: &[WsEvent]) -> Vec<(i64, String, bool, bool)> {
                     username,
                     muted,
                     deafened,
+                    camera: _,
+                    screen: _,
                 } = a;
                 (cid, username.clone(), *muted, *deafened)
             })
@@ -2076,6 +2084,8 @@ fn snapshots_carry_voice_audio() {
                 username: _,
                 muted: false,
                 deafened: false,
+                camera: _,
+                screen: _,
             }]
         ),
         "live changes come one by one"

@@ -219,6 +219,8 @@ impl Seat<'_> {
             ClientMsg::VoiceAudio {
                 muted: _,
                 deafened: _,
+                camera: _,
+                screen: _,
             } => {
                 let now = Instant::now();
                 let name = self.name;
@@ -336,6 +338,8 @@ impl Seat<'_> {
                 username: _,
                 muted: _,
                 deafened: _,
+                camera: _,
+                screen: _,
             } if here && self.active => {
                 self.owns() && send(socket, ev, self.state.limits.ws_send_timeout()).await
             }
@@ -349,6 +353,8 @@ impl Seat<'_> {
                 username: _,
                 muted: _,
                 deafened: _,
+                camera: _,
+                screen: _,
             }
             | WsEvent::Typing { .. } => true,
             _ => {

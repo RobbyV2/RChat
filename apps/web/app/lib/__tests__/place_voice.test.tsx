@@ -23,12 +23,22 @@ type Room = {
   move?: boolean
   connected?: boolean
   sensitive?: boolean
+  // Bob said his camera is on and he shares his screen.
+  shows?: boolean
 }
 const seat = (
   world: ContractWorld,
   calls: unknown[][],
-  { limit, empty = false, move = false, connected = false, sensitive = false }: Room = {}
+  {
+    limit,
+    empty = false,
+    move = false,
+    connected = false,
+    sensitive = false,
+    shows = false,
+  }: Room = {}
 ) => {
+  const shown = shows ? { camera: true, screen: true } : {}
   const { place } = world.ann
   const perms = B.ViewChannels | B.Connect | (move ? B.MoveMembers : 0n)
   if (place.kind === 'hostedServer') {
@@ -50,7 +60,7 @@ const seat = (
       },
       voice: connected ? { server: world.server, channelId: 3 } : null,
       voiceUsers: { 3: empty ? [] : ['bob'] },
-      voiceAudio: { 3: { bob: { muted: true, deafened: false } } },
+      voiceAudio: { 3: { bob: { muted: true, deafened: false, ...shown } } },
       joinVoice: async (...a: unknown[]) => void calls.push(['join', ...a]),
     } as unknown as Partial<RChatState>
     world.ann.account.store.setState(state)
@@ -82,7 +92,9 @@ const seat = (
           sensitive,
         },
       ],
-      voice: { c3: empty ? [] : [{ ik: 'B', video: false, muted: true, deafened: false }] },
+      voice: {
+        c3: empty ? [] : [{ ik: 'B', video: shows, muted: true, deafened: false, ...shown }],
+      },
     } as unknown as ServerView
     const state = {
       servers: { [world.room]: view },
@@ -123,6 +135,25 @@ placeContract(voice, (kind, world) => {
       [hosted ? 'bob' : 'B', false, hosted ? 'account' : 'key', 'self', false],
     ])
     expect(here.channel(hosted ? '4' : 'c4').get().seats).toEqual([])
+  })
+
+  test('someone outside the channel sees whose camera is on and who shares a screen', () => {
+    const shown = () =>
+      open([], { shows: true })
+        .channel(key)
+        .get()
+        .seats.map(s => [s.camera, s.live])
+    expect(
+      open()
+        .channel(key)
+        .get()
+        .seats.map(s => [s.camera, s.live])
+    ).toEqual([[false, false]])
+    expect(shown()).toEqual([[true, true]])
+    const html = render()
+    expect(html).toContain('aria-label="Sharing their screen"')
+    expect(html).toContain('>LIVE<')
+    expect(html).not.toContain('Open screen share')
   })
 
   test('entering a channel you are not in joins it', () => {

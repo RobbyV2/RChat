@@ -599,6 +599,77 @@ fn block_refusals_say_how_long_is_left() {
 }
 
 #[tokio::test]
+async fn a_seat_shows_its_camera_and_share_on_every_instance_until_it_moves() {
+    let bus = MemBus::new();
+    let (a, b) = (bus.join(), bus.join());
+    let on = crate::api::access::switches::On::fixture();
+    let conn = b.next_conn();
+    b.voice_join_with(&on, "amy", conn, ("club", 5), 0, Audio::default())
+        .await
+        .expect("in");
+    a.flush().await;
+    let shown = |hub: &Hub| {
+        hub.voice_snapshot()
+            .into_iter()
+            .filter_map(|ev| match ev {
+                WsEvent::VoiceState {
+                    server: _,
+                    channel_id: _,
+                    users: _,
+                    audio: Some(audio),
+                } => Some(audio),
+                _ => None,
+            })
+            .flatten()
+            .map(
+                |crate::ws::SeatAudio {
+                     username,
+                     muted: _,
+                     deafened: _,
+                     camera,
+                     screen,
+                 }| (username, camera, screen),
+            )
+            .collect::<Vec<_>>()
+    };
+    let mut heard = a.subscribe();
+    b.voice_audio(
+        "amy",
+        conn,
+        Audio {
+            muted: false,
+            deafened: false,
+            camera: false,
+            screen: true,
+        },
+    );
+    b.flush().await;
+    a.flush().await;
+    assert_eq!(shown(&a), vec![("amy".to_string(), false, true)]);
+    let changes: Vec<(bool, bool)> = drain(&mut heard)
+        .into_iter()
+        .filter_map(|ev| match ev {
+            WsEvent::VoiceAudio {
+                server: _,
+                channel_id: 5,
+                username: _,
+                muted: _,
+                deafened: _,
+                camera,
+                screen,
+            } => Some((camera, screen)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changes, vec![(false, true)]);
+    b.voice_join_with(&on, "amy", b.next_conn(), ("club", 5), 0, Audio::default())
+        .await
+        .expect("the seat moves to another connection");
+    a.flush().await;
+    assert!(shown(&a).is_empty(), "a new connection shows nothing yet");
+}
+
+#[tokio::test]
 async fn voice_audio_reaches_every_instance() {
     let bus = MemBus::new();
     let (a, b) = (bus.join(), bus.join());
@@ -606,6 +677,8 @@ async fn voice_audio_reaches_every_instance() {
     let muted = Audio {
         muted: true,
         deafened: false,
+        camera: false,
+        screen: false,
     };
     b.voice_join_with(
         &crate::api::access::switches::On::fixture(),
@@ -636,6 +709,8 @@ async fn voice_audio_reaches_every_instance() {
                      username,
                      muted,
                      deafened,
+                     camera: _,
+                     screen: _,
                  }| (username, muted, deafened),
             )
             .collect::<Vec<_>>()
@@ -648,6 +723,8 @@ async fn voice_audio_reaches_every_instance() {
         Audio {
             muted: true,
             deafened: true,
+            camera: false,
+            screen: false,
         },
     );
     a.voice_audio("amy", a.next_conn(), Audio::default());
@@ -662,6 +739,8 @@ async fn voice_audio_reaches_every_instance() {
                 username,
                 muted,
                 deafened,
+                camera: _,
+                screen: _,
             } => Some((username, muted, deafened)),
             _ => None,
         })

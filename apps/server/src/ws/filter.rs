@@ -948,6 +948,8 @@ pub(super) fn wants(
             username: _,
             muted: _,
             deafened: _,
+            camera: _,
+            screen: _,
         } => in_server(server),
         WsEvent::MemberTimeout {
             server,

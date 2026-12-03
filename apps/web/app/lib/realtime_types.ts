@@ -38,7 +38,7 @@ export interface RtcPayload {
 export type VoiceMsg =
   | { type: 'voice_join'; channel_id: number; muted?: boolean; deafened?: boolean }
   | { type: 'voice_leave' }
-  | { type: 'voice_audio'; muted: boolean; deafened: boolean }
+  | { type: 'voice_audio'; muted: boolean; deafened: boolean; camera?: boolean; screen?: boolean }
   | {
       type: 'call_start'
       attempt_id?: number

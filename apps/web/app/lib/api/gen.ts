@@ -619,8 +619,10 @@ export type ClientMsg = {
 } | {
   type: 'voice_leave'
 } | {
+  camera?: boolean
   deafened?: boolean
   muted?: boolean
+  screen?: boolean
   type: 'voice_audio'
 } | {
   attempt_id: number | null
@@ -3307,8 +3309,10 @@ export interface SearchResult {
 }
 
 export interface SeatAudio {
+  camera?: boolean
   deafened: boolean
   muted: boolean
+  screen?: boolean
   username: string
 }
 
@@ -4448,9 +4452,11 @@ export type WsEvent = {
   type: 'voice_muted'
   username: string
 } | {
+  camera?: boolean
   channel_id: number
   deafened: boolean
   muted: boolean
+  screen?: boolean
   server: string
   type: 'voice_audio'
   username: string
@@ -5412,7 +5418,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     subscribe: obj({ grants: opt(record(str())), servers: arr(str()), type: choice('subscribe') }),
     voice_join: obj({ channel_id: int(), deafened: opt(bool), muted: opt(bool), type: choice('voice_join') }),
     voice_leave: obj({ type: choice('voice_leave') }),
-    voice_audio: obj({ deafened: opt(bool), muted: opt(bool), type: choice('voice_audio') }),
+    voice_audio: obj({ camera: opt(bool), deafened: opt(bool), muted: opt(bool), screen: opt(bool), type: choice('voice_audio') }),
     call_start: obj({ attempt_id: orNull(int()), dm_id: int(), p2p: opt(bool), peer_id: orNull(str()), relays: opt(arr(str())), type: choice('call_start'), video: opt(bool) }),
     p2p_hosting: obj({ ids: arr(str()), peer_id: str(), relay_sets: opt(arr(ref(() => decode.RelaySet))), relays: opt(record(arr(str()))), type: choice('p2p_hosting') }),
     p2p_who: obj({ hosters: arr(str()), type: choice('p2p_who') }),
@@ -5827,7 +5833,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SealedEdit: ref((): Schema<SealedEdit> => obj({ env: str(), frank: str() }) as Schema<SealedEdit>),
   SealedPlaces: ref((): Schema<SealedPlaces> => obj({ dms: int(), servers: int() }) as Schema<SealedPlaces>),
   SearchResult: ref((): Schema<SearchResult> => obj({ channel_name: str(), message: ref(() => decode.Message), server: str() }) as Schema<SearchResult>),
-  SeatAudio: ref((): Schema<SeatAudio> => obj({ deafened: bool, muted: bool, username: str() }) as Schema<SeatAudio>),
+  SeatAudio: ref((): Schema<SeatAudio> => obj({ camera: opt(bool), deafened: bool, muted: bool, screen: opt(bool), username: str() }) as Schema<SeatAudio>),
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),
@@ -5977,7 +5983,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     ping_count: obj({ mention_until: opt(int()), pings: int(), pings_until: int(), scope: str(), thread_pings: arr(ref(() => decode.ThreadPings)), type: choice('ping_count'), username: str() }),
     voice_state: obj({ audio: orNull(arr(ref(() => decode.SeatAudio))), channel_id: int(), server: str(), type: choice('voice_state'), users: arr(str()) }),
     voice_muted: obj({ channel_id: int(), muted: bool, server: str(), staff: opt(bool), type: choice('voice_muted'), username: str() }),
-    voice_audio: obj({ channel_id: int(), deafened: bool, muted: bool, server: str(), type: choice('voice_audio'), username: str() }),
+    voice_audio: obj({ camera: opt(bool), channel_id: int(), deafened: bool, muted: bool, screen: opt(bool), server: str(), type: choice('voice_audio'), username: str() }),
     member_timeout: obj({ reason: orNull(str()), remaining: int(), server: str(), type: choice('member_timeout'), until: orNull(int()), username: str() }),
     member_profile: obj({ bio: bool, profile: orNull(ref(() => decode.MemberLook)), server: str(), type: choice('member_profile'), username: str() }),
     pending_count: obj({ count: int(), server: str(), type: choice('pending_count') }),

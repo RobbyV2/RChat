@@ -13,7 +13,9 @@ import type { Clock, Session } from '../p2p/session'
 import { instanceLocal } from '../p2p/user_limits'
 import {
   AUDIO_TAG,
+  VIDEO_TAG,
   audioBody,
+  videoBody,
   NO_VOICE,
   SEAT_TAG,
   seatBody,
@@ -1046,7 +1048,7 @@ describe('voice participant sets', () => {
       { ik: b.ik, video: false, muted: false, deafened: false, silenced: true, unseen: true },
     ])
     expect(b.voice.channels(ROOM)[CH]).toEqual([
-      { ik: b.ik, video: true, muted: false, deafened: false },
+      { ik: b.ik, video: true, camera: true, muted: false, deafened: false },
     ])
     expect(told.rights(ROOM, CH, a.ik)).toEqual({ speak: true, video: true })
     expect(told.myRights()).toEqual({ speak: true, video: true })
@@ -1355,6 +1357,96 @@ test('a voice channel joins only after its identity acquires the call and releas
   expect(a.media.joined).toBe(true)
   a.voice.leave()
   expect(guard.current()).toBeNull()
+})
+
+describe('what participants say they show', () => {
+  // A frame about `who` with what it says it shows, signed by its device.
+  const withVideo = (
+    who: Node,
+    flags: { c?: true; s?: true },
+    over: Partial<VoiceFrame> = {}
+  ): Message => {
+    const f = signedBy(who, over) as unknown as VoiceFrame
+    const sig = signTagged(who.dkKey.sk, VIDEO_TAG, videoBody({ ...f, vid: flags }, who.ik))
+    return { ...f, vid: { ...flags, sig } } as unknown as Message
+  }
+  const userIn = (n: Node, of: Node, ch = CH) =>
+    n.voice.channels(ROOM)[ch]?.find(u => u.ik === of.ik)
+  const gvoice = (s: FakeSession) => s.sent.filter(m => m.t === 'gvoice') as unknown as VoiceFrame[]
+
+  test('a camera and a share are signed apart from the frame and shown to a member outside the channel', async () => {
+    const net = new Net()
+    const [a, b] = ['A', 'B'].map(n => net.add(n))
+    net.connect(a, b)
+    await a.voice.join(ROOM, CH, { plan, muted: false })
+    await net.flush()
+    expect(userIn(b, a)).toEqual({ ik: a.ik, video: false, muted: false, deafened: false })
+    a.voice.setVideo(false, true)
+    await net.flush()
+    const f = gvoice(a.sessions.get(b.dk)!).at(-1)!
+    expect(f.video).toBe(true)
+    expect(f.vid?.s).toBe(true)
+    expect(f.vid?.c).toBeUndefined()
+    expect(verifyTagged(a.dk, VIDEO_TAG, videoBody(f, a.ik), f.vid?.sig)).toBe(true)
+    const sharing = { ik: a.ik, video: true, screen: true as const, muted: false, deafened: false }
+    expect(userIn(b, a)).toEqual(sharing)
+    expect(userIn(a, a)).toEqual(sharing)
+    a.voice.setVideo(true, true)
+    await net.flush()
+    expect(userIn(b, a)).toEqual({ ...sharing, camera: true })
+    a.voice.setVideo(false, false)
+    await net.flush()
+    expect(gvoice(a.sessions.get(b.dk)!).at(-1)?.vid).toBeUndefined()
+    expect(userIn(b, a)).toEqual({ ik: a.ik, video: false, muted: false, deafened: false })
+    expect(b.sessions.get(a.dk)!.strikes).toBe(0)
+  })
+
+  test('a reader that knows only the frame verifies one that carries it', () => {
+    const net = new Net()
+    const f = net.add('F')
+    const m = withVideo(f, { c: true }, { n: net.clock.now() + 1 }) as unknown as VoiceFrame
+    const { vid, ...older } = m
+    expect(verifyTagged(f.dk, VOICE_TAG, voiceBody(older, f.ik), older.sig)).toBe(true)
+    expect(known(readVoiceFrame(m))?.vid).toEqual(vid)
+    expect(known(readVoiceFrame(older))?.vid).toBeUndefined()
+  })
+
+  test('a malformed one is dropped alone, and a bad signature strikes', async () => {
+    const net = new Net()
+    const [a, f] = ['A', 'F'].map(n => net.add(n))
+    net.connect(a, f)
+    const s = a.sessions.get(f.dk)!
+    const t = net.clock.now()
+    await s.deliver({ ...signedBy(f, { n: t + 1 }), vid: { s: 'yes', sig: SIG } } as Message)
+    expect(s.strikes).toBe(0)
+    expect(userIn(a, f)?.screen).toBeUndefined()
+    await s.deliver({ ...signedBy(f, { n: t + 2 }), vid: { s: true, sig: SIG } } as Message)
+    expect(s.strikes).toBe(1)
+    expect(userIn(a, f)?.screen).toBeUndefined()
+    const earlier = withVideo(f, { s: true }, { n: t + 3 })
+    await s.deliver(earlier)
+    expect(userIn(a, f)?.screen).toBe(true)
+    const moved = (earlier as unknown as VoiceFrame).vid
+    await s.deliver({ ...signedBy(f, { n: t + 4 }), vid: moved } as Message)
+    expect(s.strikes).toBe(2)
+    expect(userIn(a, f)?.screen).toBeUndefined()
+  })
+
+  test('a relay passes it on as it came', async () => {
+    const net = new Net()
+    const [f, r, l] = ['F', 'R', 'L'].map(n => net.add(n))
+    net.connect(f, r)
+    net.connect(r, l)
+    const m = withVideo(f, { c: true, s: true }, { n: net.clock.now() + 1 })
+    await r.sessions.get(f.dk)!.deliver(m)
+    await net.flush()
+    const passed = r.sessions.get(l.dk)!.sent.filter(x => x.t === 'gvoice' && x.ik === f.ik)
+    expect(passed.length).toBe(1)
+    expect(passed[0].vid).toEqual(m.vid)
+    expect(userIn(l, f)?.camera).toBe(true)
+    expect(userIn(l, f)?.screen).toBe(true)
+    expect(l.sessions.get(r.dk)!.strikes).toBe(0)
+  })
 })
 
 describe('what participants say about their audio', () => {

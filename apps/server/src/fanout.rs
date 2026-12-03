@@ -332,6 +332,8 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             username: _,
             muted: _,
             deafened: _,
+            camera: _,
+            screen: _,
         } => to(vec![Target::Server(server)]),
         WsEvent::MemberTimeout {
             server,

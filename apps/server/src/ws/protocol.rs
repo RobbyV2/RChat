@@ -121,6 +121,10 @@ pub(super) enum ClientMsg {
         muted: bool,
         #[serde(default)]
         deafened: bool,
+        #[serde(default)]
+        camera: bool,
+        #[serde(default)]
+        screen: bool,
     },
     CallStart {
         attempt_id: Option<u64>,

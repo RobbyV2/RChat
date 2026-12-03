@@ -101,12 +101,17 @@ impl Updated {
     }
 }
 
-/// What a user in a voice room says about their own mic and sound.
+/// What a user in a voice room says about their own mic and sound, and whether their camera
+/// is on (`camera`) or they share their screen (`screen`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SeatAudio {
     pub username: String,
     pub muted: bool,
     pub deafened: bool,
+    #[serde(default)]
+    pub camera: bool,
+    #[serde(default)]
+    pub screen: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
@@ -497,14 +502,18 @@ pub enum WsEvent {
         #[serde(default)]
         staff: bool,
     },
-    /// What a user in a voice channel says about their own mic (`muted`) and sound (`deafened`)
-    /// changed.
+    /// What a user in a voice channel says about their own mic (`muted`), sound (`deafened`),
+    /// camera (`camera`) and screen share (`screen`) changed.
     VoiceAudio {
         server: String,
         channel_id: i64,
         username: String,
         muted: bool,
         deafened: bool,
+        #[serde(default)]
+        camera: bool,
+        #[serde(default)]
+        screen: bool,
     },
     /// A timeout of `username` in `server` started or changed (`until`, `remaining` seconds and
     /// the reason) or ended (`until` null). Only to that user and to members with the Timeout

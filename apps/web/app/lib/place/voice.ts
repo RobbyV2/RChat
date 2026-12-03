@@ -125,6 +125,8 @@ const hosted = (account: AccountSession, server: string): Voice => {
             const hushed = Object.values(hushedBy).some(l => l.includes(username))
             const peer = inRoom && !self ? rtc.peer(username) : undefined
             const media = shownMedia(peer, silenced)
+            // Outside the room, what they said about themselves in its roster.
+            const said = inRoom || silenced ? null : (audio?.[username] ?? null)
             return {
               key: username,
               self,
@@ -137,8 +139,16 @@ const hosted = (account: AccountSession, server: string): Voice => {
                 roster: audio?.[username] ?? null,
                 forced: hushed ? 'staff' : silenced ? 'timeout' : null,
               }),
-              camera: inRoom && (self ? !silenced && rtc.videoTrack !== null : media.cam),
-              live: inRoom && (self ? !silenced && rtc.sharing : media.screen),
+              camera: inRoom
+                ? self
+                  ? !silenced && rtc.videoTrack !== null
+                  : media.cam
+                : said?.camera === true,
+              live: inRoom
+                ? self
+                  ? !silenced && rtc.sharing
+                  : media.screen
+                : said?.screen === true,
             }
           })
           return {
@@ -228,8 +238,16 @@ const peer = (app: P2pApp, room: string): Voice => {
                 roster: { muted: u.muted || silenced, deafened: u.deafened },
                 forced: u.hushed ? 'staff' : null,
               }),
-              camera: inRoom && !u.unseen && (self ? callRtc.videoTrack !== null : !!other?.camOn),
-              live: inRoom && !u.unseen && (self ? callRtc.sharing : !!other?.screenOn),
+              camera:
+                !u.unseen &&
+                (inRoom
+                  ? self
+                    ? callRtc.videoTrack !== null
+                    : !!other?.camOn
+                  : u.camera === true),
+              live:
+                !u.unseen &&
+                (inRoom ? (self ? callRtc.sharing : !!other?.screenOn) : u.screen === true),
             }
           })
           return {

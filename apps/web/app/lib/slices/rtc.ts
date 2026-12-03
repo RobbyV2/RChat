@@ -68,6 +68,27 @@ const keptFor = (marks: MuteMarks, channelId: number, users: string[]): MuteMark
 
 type AudioMarks = Record<number, Record<string, SeatAudio>>
 
+const sameAudio = (a: SeatAudio, b: SeatAudio) =>
+  a.muted === b.muted &&
+  a.deafened === b.deafened &&
+  (a.camera === true) === (b.camera === true) &&
+  (a.screen === true) === (b.screen === true)
+
+const NO_SEAT_AUDIO: SeatAudio = { muted: false, deafened: false }
+
+// What a seat says about itself, as an event or a snapshot carries it.
+const seatSaid = (said: {
+  muted?: unknown
+  deafened?: unknown
+  camera?: unknown
+  screen?: unknown
+}): SeatAudio => ({
+  muted: said.muted === true,
+  deafened: said.deafened === true,
+  ...(said.camera === true ? { camera: true } : {}),
+  ...(said.screen === true ? { screen: true } : {}),
+})
+
 // The audio of a channel with what `username` says, kept only when it is not the default.
 const withAudio = (
   marks: AudioMarks,
@@ -76,7 +97,7 @@ const withAudio = (
   audio: SeatAudio
 ): AudioMarks => {
   const { [username]: _was, ...rest } = marks[channelId] ?? {}
-  const room = audio.muted || audio.deafened ? { ...rest, [username]: audio } : rest
+  const room = sameAudio(audio, NO_SEAT_AUDIO) ? rest : { ...rest, [username]: audio }
   const next = { ...marks }
   if (Object.keys(room).length) next[channelId] = room
   else delete next[channelId]
@@ -92,10 +113,10 @@ const seatsOf = (
   const room: Record<string, SeatAudio> = {}
   for (const a of ev.audio as unknown[]) {
     if (typeof a !== 'object' || a === null) continue
-    const { username, muted, deafened } = a as Record<string, unknown>
+    const { username, muted, deafened, camera, screen } = a as Record<string, unknown>
     if (typeof username !== 'string' || !ev.users.includes(username)) continue
-    if (muted === true || deafened === true)
-      room[username] = { muted: muted === true, deafened: deafened === true }
+    const said = seatSaid({ muted, deafened, camera, screen })
+    if (!sameAudio(said, NO_SEAT_AUDIO)) room[username] = said
   }
   return room
 }
@@ -123,10 +144,6 @@ const audioFor = (marks: AudioMarks, channelId: number, users: string[]): AudioM
   else delete next[channelId]
   return next
 }
-
-const sameAudio = (a: SeatAudio, b: SeatAudio) => a.muted === b.muted && a.deafened === b.deafened
-
-const NO_SEAT_AUDIO: SeatAudio = { muted: false, deafened: false }
 
 // How long a change of your own mic or sound waits, so a burst of toggles goes as one.
 export const AUDIO_SEND_MS = 250
@@ -470,7 +487,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   let audioAsked: SeatAudio | null = null
   const seatAudio = (): SeatAudio => {
     const { muted, deafened } = get().selfAudio
-    return { muted, deafened }
+    return seatSaid({ muted, deafened, camera: rtc.videoTrack !== null, screen: rtc.sharing })
   }
   const reconcileAudio = () => {
     const s = get()
@@ -481,6 +498,14 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     const audio = seatAudio()
     if (sameAudio(heard, audio) || (audioAsked && sameAudio(audioAsked, audio))) return
     if (home.ws.sendVoice({ type: 'voice_audio', ...audio })) audioAsked = audio
+  }
+  // The camera or the share of our seat went on or off: the roster hears it like our audio.
+  let shown = { camera: false, screen: false }
+  const noteShown = () => {
+    const now = { camera: rtc.videoTrack !== null, screen: rtc.sharing }
+    if (now.camera === shown.camera && now.screen === shown.screen) return
+    shown = now
+    queueAudio()
   }
   const queueAudio = () => {
     audioAsked = null
@@ -623,7 +648,10 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
   // a voice_state without us predates our join and is not a removal.
   let voiceListed = false
   const bindMedia = () => {
-    rtc.onChange = () => set(s => ({ rtcTick: s.rtcTick + 1 }))
+    rtc.onChange = () => {
+      set(s => ({ rtcTick: s.rtcTick + 1 }))
+      noteShown()
+    }
     rtc.heardMuted = user => {
       const { voice, voiceAudio } = get()
       return !!voice && voiceAudio[voice.channelId]?.[user]?.muted === true
@@ -955,7 +983,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
 
     voice_audio: ev => {
       if (rosterClosed(get(), ev.server, ev.channel_id, acct.viewing)) return
-      const audio = { muted: ev.muted === true, deafened: ev.deafened === true }
+      const audio = seatSaid(ev)
       set(s => ({ voiceAudio: withAudio(s.voiceAudio, ev.channel_id, ev.username, audio) }))
       if (get().voice?.channelId !== ev.channel_id) return
       if (ev.username === voiceSelf(get())) {
