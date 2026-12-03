@@ -190,6 +190,8 @@ fn invalid(text: &str, field: &str) -> (StatusCode, String, Option<Reason>) {
             problems: None,
             device: None,
             epoch: None,
+            detail: None,
+            rule_message: None,
         }),
     )
 }
@@ -208,6 +210,8 @@ fn off_site(status: StatusCode, text: &str, control: &str) -> (StatusCode, Strin
             problems: None,
             device: None,
             epoch: None,
+            detail: None,
+            rule_message: None,
         }),
     )
 }

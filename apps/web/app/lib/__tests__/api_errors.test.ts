@@ -29,6 +29,31 @@ describe('a refusal from an API error', () => {
       channel: null,
       problems: [],
       status: 503,
+      ruleMessage: null,
+    })
+  })
+
+  test('a blocked send shows the rule message beside the refusal', () => {
+    const r = refusalOf(
+      new ApiError('Blocked by a server rule', 400, {
+        error: 'Blocked by a server rule',
+        rule_message: 'No invite links here.',
+        reason: { kind: 'blocked' },
+      })
+    )
+    expect(r.kind).toBe('blocked')
+    expect(r.ruleMessage).toBe('No invite links here.')
+    expect(refusalView(r).line).toBe('Blocked by a server rule: No invite links here.')
+    const bare = refusalOf(
+      new ApiError('Blocked by a server rule', 400, {
+        error: 'Blocked by a server rule',
+        reason: { kind: 'blocked' },
+      })
+    )
+    expect(refusalView(bare)).toMatchObject({
+      where: 'notice',
+      retry: false,
+      line: 'Blocked by a server rule',
     })
   })
 

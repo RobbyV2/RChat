@@ -32,6 +32,8 @@ pub struct Event {
     pub old: Option<String>,
     /// The text of a message sent, for the detector windows: never stored with the job.
     pub text: Option<String>,
+    /// The message's guards took it into the detector windows already.
+    pub observed: bool,
 }
 
 impl Event {
@@ -45,6 +47,7 @@ impl Event {
             },
             old: None,
             text: None,
+            observed: false,
         }
     }
 
@@ -137,7 +140,9 @@ pub async fn event(
         ev.ev.at = now;
     }
     ev.ev.cause = cause.ids().iter().map(|id| Id::Num(*id)).collect();
-    state.automations.observe(server, &ev.seen());
+    if !ev.observed {
+        state.automations.observe(server, &ev.seen());
+    }
     let fired: Vec<(i64, &rchat_automation::model::Automation)> = rules
         .automations
         .iter()
@@ -315,7 +320,9 @@ pub async fn in_channel(
 }
 
 /// A message posted in a channel: by a member (`text` is what the detector windows see, `None`
-/// for an end-to-end encrypted one), a webhook or an automation.
+/// for an end-to-end encrypted one; `observed` when its guards took it into them already), a
+/// webhook or an automation.
+#[allow(clippy::too_many_arguments)]
 pub async fn message_sent(
     conn: &mut AnyConnection,
     state: &AppState,
@@ -324,6 +331,7 @@ pub async fn message_sent(
     author: &str,
     webhook: bool,
     text: Option<&str>,
+    observed: bool,
 ) -> sqlx::Result<()> {
     in_channel(conn, state, channel, "message_sent", |spot| {
         let who = author_of(author, webhook);
@@ -332,6 +340,7 @@ pub async fn message_sent(
             ev = ev.about(author);
         }
         ev.text = text.map(str::to_string);
+        ev.observed = observed;
         ev.with(|e| {
             e.message = Some(Id::Num(id));
             e.author = who;
@@ -579,6 +588,7 @@ async fn joined_at(
                 ev: rate,
                 old: None,
                 text: None,
+                observed: false,
             };
             event(conn, state, server, &ev).await?;
         }
@@ -747,6 +757,7 @@ pub async fn fan_out(state: &AppState, job: &queue::Job) -> sqlx::Result<super::
                         ev,
                         old: text("old"),
                         text: None,
+                        observed: false,
                     };
                     let chain = Chain {
                         cause: job.cause.clone(),

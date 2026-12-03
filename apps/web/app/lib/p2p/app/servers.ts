@@ -1,4 +1,5 @@
 import type { Narrowing } from '../../search_query'
+import type { RuleHide } from '../rule_hide'
 import type { DeviceRuns } from '../../automation_device'
 import type { Runnable } from '../server/runner'
 import { guestLabel } from '../../guest_voice'
@@ -1064,6 +1065,12 @@ export function createServersPart(
     setAutomationRuns: (runs: DeviceRuns) => state.writeRuns(state.useP2p.getState().account, runs),
     runnables: (room: string): Promise<Runnable[]> =>
       state.servers?.runnables(room) ?? Promise.resolve([]),
+    // "Also hide what this server's rules flag", for this account's identity.
+    setRuleHide: (r: RuleHide) => {
+      const { account } = state.useP2p.getState()
+      state.writeRuleHide(account, r)
+      state.useP2p.setState({ ruleHide: state.readRuleHide(account) })
+    },
     // Whether this account's devices let in people who come with a room's link.
     letIn: () => state.readLetIn(state.useP2p.getState().account),
     setLetIn: (on: LetIn) => state.writeLetIn(state.useP2p.getState().account, on),

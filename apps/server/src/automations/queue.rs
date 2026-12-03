@@ -188,6 +188,38 @@ pub async fn insert(conn: &mut AnyConnection, job: &NewJob<'_>, now: i64) -> sql
     Ok(done.rows_affected() == 1)
 }
 
+/// `insert`, answering the new job's id.
+pub async fn insert_id(
+    conn: &mut AnyConnection,
+    job: &NewJob<'_>,
+    now: i64,
+) -> sqlx::Result<Option<i64>> {
+    let NewJob {
+        server,
+        username,
+        automation,
+        kind,
+        payload,
+        cause,
+        due_at,
+        dedupe,
+    } = job;
+    sqlx::query("INSERT INTO automation_jobs(server, username, automation_id, kind, payload, cause, due_at, dedupe, created_at) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE NOT EXISTS(SELECT 1 FROM automation_dedupe WHERE key = $8 AND until > $9) ON CONFLICT DO NOTHING RETURNING id")
+        .bind(*server)
+        .bind(*username)
+        .bind(*automation)
+        .bind(kind.name())
+        .bind(payload.to_string())
+        .bind(cause.text())
+        .bind(*due_at)
+        .bind(*dedupe)
+        .bind(now)
+        .fetch_optional(conn)
+        .await?
+        .map(|r| r.try_get(0))
+        .transpose()
+}
+
 /// A claimed job.
 #[derive(Debug)]
 pub struct Job {
@@ -301,6 +333,32 @@ pub async fn claim(db: &Db, what: &Claimable<'_>, limit: usize) -> sqlx::Result<
     }
     jobs.sort_by_key(|j| (j.due_at, j.id));
     Ok(Claim { token, now, jobs })
+}
+
+/// Claims the jobs `ids` that no worker holds and runs them now, one at a time, in id order: a
+/// request that has to see their effect before it answers.
+pub async fn run_now(state: &AppState, ids: &[i64]) -> sqlx::Result<()> {
+    let token = Token::new();
+    let mut conn = state.db.acquire().await?;
+    let now = db_now(&mut conn).await?;
+    let mut jobs = Vec::new();
+    for id in ids {
+        let row = sqlx::query(AssertSqlSafe(format!("UPDATE automation_jobs SET claimed_by = $1, claimed_until = $2 + {LEASE} WHERE id = $3 AND claimed_until < $2 RETURNING {JOB_COLUMNS}")))
+            .bind(&token.0)
+            .bind(now)
+            .bind(*id)
+            .fetch_optional(&mut *conn)
+            .await?;
+        if let Some(job) = row.as_ref().map(job_of).transpose()?.flatten() {
+            jobs.push(job);
+        }
+    }
+    drop(conn);
+    jobs.sort_by_key(|j| j.id);
+    for job in &jobs {
+        Box::pin(settle(state, &token, job, now)).await?;
+    }
+    Ok(())
 }
 
 /// Deletes a finished job the token still holds and keeps its dedupe key for `TOMBSTONE`

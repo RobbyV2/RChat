@@ -1820,6 +1820,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn guards_block_frame_posts_of_members_and_guests() {
+        let (state, path, text, _) = world("widget_guard").await;
+        crate::automations::saved(
+            &state,
+            "rchat",
+            "manager",
+            crate::automations::words_guard(&["nitro"], "No ads", serde_json::json!([])),
+        )
+        .await;
+        let w = made(&state, config(text, "public_chat", &[HOST])).await;
+        let t = ticket(&state, &w.id, HOST, None, None)
+            .await
+            .expect("ticket");
+        for who in [Some("member"), None] {
+            let sent = post_as(&state, &w.id, scope(&t, HOST, &[]), who, say("free nitro")).await;
+            assert_eq!(
+                sent.map(|_| ()),
+                Err((400, "Blocked by a server rule".to_string())),
+                "{who:?}"
+            );
+            post_as(&state, &w.id, scope(&t, HOST, &[]), who, say("hello"))
+                .await
+                .expect("a post no guard matches");
+        }
+        assert_eq!(
+            id_of(
+                &state.db,
+                "SELECT COUNT(*) FROM messages WHERE content LIKE '%nitro%'"
+            )
+            .await,
+            0
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn frames_take_text_only_where_mode_composer_and_switches_allow() {
         let (state, path, text, _) = world("widget_posts").await;
         let db = &state.db;

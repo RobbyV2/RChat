@@ -120,6 +120,7 @@ const NEEDS = new Map<string, number>([
   ['ban', BAN],
   ['timeout', TIMEOUT],
   ['delete_message', MESSAGES],
+  ['block', MESSAGES],
   ['lock_channel', CHANNELS],
   ['unlock_channel', CHANNELS],
   ['slowmode', CHANNELS],

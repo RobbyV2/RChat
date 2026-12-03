@@ -3,6 +3,8 @@ import { notAName, type NameValue } from '../lib/names'
 import { Name } from './name'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { errorText } from '../lib/store'
+import { refusalOf } from '../lib/api_errors'
+import { blockedText } from '../lib/guard_text'
 import { Button, LinkButton } from './controls'
 import { ComposerFrame } from './composer_frame'
 import { LinkClipBar } from './forwards'
@@ -15,6 +17,11 @@ import { composerTextLook } from '../lib/controls'
 import { useCountdown } from '../lib/countdown'
 import { clock, slowRefusalWait } from '../lib/slowmode'
 import { SlowNotice } from './slow_notice'
+
+const sendError = (e: unknown) => {
+  const refused = refusalOf(e)
+  return refused.kind === 'blocked' ? blockedText(refused.ruleMessage) : errorText(e)
+}
 
 function GuestDraftField({
   draftKey,
@@ -116,7 +123,7 @@ export function TextComposer({
       await send(text)
       change('')
     } catch (e) {
-      if (slowRefusalWait(e) === null) setError(errorText(e))
+      if (slowRefusalWait(e) === null) setError(sendError(e))
     } finally {
       pending.current = false
       setBusy(false)

@@ -475,7 +475,7 @@ pub(crate) async fn get_automation(
     params(("name" = String, Path, description = "Server name, case-insensitive")),
     request_body = NewAutomation,
     responses((status = 200, description = "The saved automation", body = ServerAutomation),
-              (status = 400, description = "Problems with the automation, listed in `reason.problems`, or the server has `AUTOMATIONS_PER_SERVER` automations (reason `limit`)", body = ApiErrorBody),
+              (status = 400, description = "Problems with the automation, listed in `reason.problems`, or the server has `AUTOMATIONS_PER_SERVER` automations (reason `limit`), or `These patterns are too slow` (the server's guards would take too long to check each message), with the slowest pattern in `reason.detail`", body = ApiErrorBody),
               (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
               (status = 403, description = "Missing Manage automations, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
               (status = 404, description = "No access to the server, or automations are off on this site", body = ApiErrorBody),
@@ -504,6 +504,7 @@ async fn create(
     let manage = access.grant::<grants::ManageAutomations>(db).await?;
     let creator = creator_if(db, &access, &user, &[body.options.locked]).await?;
     let checked = check(&state, &access, &user, body).await?;
+    crate::automations::guard::check_save(&state, manage.server(), None, &checked.body).await?;
     let saved = insert(&state, &on, &manage, creator.as_ref(), checked).await?;
     Ok(Json(saved))
 }
@@ -552,6 +553,9 @@ async fn insert(
         .fetch_one(&mut *tx)
         .await?
         .try_get(0)?;
+    if guard {
+        crate::automations::guard::timed(&mut tx, server).await?;
+    }
     let version = bump(&mut tx, server).await?;
     audit::record(
         &mut tx,
@@ -584,7 +588,7 @@ async fn insert(
            ("id" = i64, Path, description = "Automation id")),
     request_body = AutomationChange,
     responses((status = 200, description = "The automation", body = ServerAutomation),
-              (status = 400, description = "Problems with the automation, listed in `reason.problems`", body = ApiErrorBody),
+              (status = 400, description = "Problems with the automation, listed in `reason.problems`, or `These patterns are too slow` (the server's guards would take too long to check each message), with the slowest pattern in `reason.detail`", body = ApiErrorBody),
               (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
               (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
               (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
@@ -626,6 +630,8 @@ async fn update(
             let creator =
                 creator_if(db, &access, &user, &[was.locked(), body.options.locked]).await?;
             let checked = check(&state, &access, &user, body).await?;
+            crate::automations::guard::check_save(&state, manage.server(), Some(id), &checked.body)
+                .await?;
             (Change::Body(Box::new(checked)), creator)
         }
         AutomationChange {
@@ -634,6 +640,11 @@ async fn update(
         } => {
             let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
             let covers = covers(db, &access, &user, &was.row.body).await?;
+            let on = Automation {
+                enabled,
+                ..was.row.body.clone()
+            };
+            crate::automations::guard::check_save(&state, manage.server(), Some(id), &on).await?;
             (Change::Enabled(enabled, covers), creator)
         }
         AutomationChange {
@@ -702,6 +713,9 @@ async fn write(
             body
         }
     };
+    if after.enabled && after.trigger.is_guard() {
+        crate::automations::guard::timed(&mut tx, server).await?;
+    }
     let version = bump(&mut tx, server).await?;
     audit::record(
         &mut tx,

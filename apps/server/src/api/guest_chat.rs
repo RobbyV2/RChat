@@ -104,9 +104,7 @@ pub(crate) async fn post(
     if content.trim().is_empty() {
         return Err(ApiError::invalid("Message is empty", "content"));
     }
-    GuestPlace::Server(channel.server().name())
-        .check_text(db, &content)
-        .await?;
+    let screened = crate::api::text::Text::screened(&settings, content)?;
     let switches = channel.switches(&settings);
     if let Some(root) = thread_root_id {
         let root = resolve_message(db, root, None, &proof).await?;
@@ -127,7 +125,19 @@ pub(crate) async fn post(
         }
     }
 
+    let sent = crate::automations::guard::Sent {
+        server: channel.server().name(),
+        channel: id,
+        writer: crate::automations::guard::Writer::Guest,
+        shape: crate::automations::guard::Shape {
+            reply: reply_to.is_some(),
+            thread: thread_root_id.is_some(),
+            ..Default::default()
+        },
+        edit: None,
+    };
     super::messages::guest_message_rate(&state).await?;
+    let content = Box::pin(crate::automations::guard::message(&state, sent, screened)).await?;
     let server = channel.server().name();
     let place = GuestPlace::Server(server);
     let addr = visitors::address(db, &place).await?;
@@ -174,7 +184,7 @@ struct Stored<'a> {
     settings: &'a Settings,
     thread_root_id: Option<i64>,
     author: &'a str,
-    content: &'a str,
+    content: &'a crate::automations::guard::Passed,
     reply_to: Option<i64>,
     at: i64,
 }
@@ -215,7 +225,7 @@ impl Stored<'_> {
             false,
         )
         .await?;
-        let parts = Parts::text(self.content);
+        let parts = Parts::text(self.content.as_str());
         let stored = crate::api::seal::columns(writer.as_ref(), &parts);
         let reserved =
             crate::api::seal::reserve(tx, crate::db::is_sqlite(db), "messages", writer.as_ref())
@@ -520,6 +530,45 @@ mod tests {
             seen += 1;
         }
         assert_eq!(seen, 64);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn guards_read_guest_text_and_never_punish_a_guest_as_a_member() {
+        let (state, path, general) = open_world("guest_guard").await;
+        let db = &state.db;
+        crate::automations::saved(
+            &state,
+            "rchat",
+            "moderator",
+            crate::automations::words_guard(
+                &["nitro"],
+                "No ads",
+                serde_json::json!([{"aid": "k", "type": "ban", "purge_hours": 0}]),
+            ),
+        )
+        .await;
+        let refused = say(&state, general, None, "free nitro").await;
+        assert_eq!(
+            refused.map(|_| ()),
+            Err((400, "Blocked by a server rule".to_string()))
+        );
+        assert_eq!(
+            scalar(
+                db,
+                "SELECT COUNT(*) FROM messages WHERE author LIKE '@guest:%'"
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            scalar(db, "SELECT COUNT(*) FROM automation_jobs").await,
+            0,
+            "a ban has no member to act on"
+        );
+        say(&state, general, None, "hello there")
+            .await
+            .expect("a message no guard matches");
         done(state, path).await;
     }
 
@@ -1072,7 +1121,7 @@ mod tests {
                 settings: &settings,
                 thread_root_id,
                 author: "@guest:00000000000000aa",
-                content: "hello",
+                content: &crate::automations::guard::Passed::fixture("hello"),
                 reply_to: None,
                 at: now(),
             }

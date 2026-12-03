@@ -263,6 +263,8 @@ export interface Outgoing {
   p2pExpiresIn: number | null
   // The send seals its file itself: the outbox uploads nothing in the clear.
   sealed?: boolean
+  // A server rule refused it: the rule's own message, '' when it has none.
+  blocked?: string
   send: (opts: SendOpts) => Promise<Message>
 }
 
@@ -815,6 +817,8 @@ export interface RChatState extends E2eeActions {
   setAtBottom: (key: string, v: boolean) => void
   retryOutgoing: (key: string, tempId: number) => void
   cancelOutgoing: (key: string, tempId: number) => void
+  // Puts the text of a refused send back into its composer and drops the row.
+  editOutgoing: (key: string, tempId: number) => void
   loadOlder: () => Promise<void>
   loadNewer: () => Promise<void>
   jumpTo: (key: string, id: number, flash?: boolean) => Promise<void>

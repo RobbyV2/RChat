@@ -24,6 +24,7 @@ import type { IdentityScope } from './scope'
 import type { DeviceSchedule } from '../scheduled'
 import type { ScheduledItem } from '../../scheduled'
 import { jsonObject, jsonOr } from '../../schema'
+import { NO_RULE_HIDE, parseRuleHide, ruleHideKey, ruleHideText, type RuleHide } from '../rule_hide'
 import { NO_RUNS, parseRuns, runsText, type DeviceRuns } from '../../automation_device'
 import {
   parseStoredChoices,
@@ -210,6 +211,9 @@ export interface P2pState {
   replying: { room: string; id: string } | null
   // The composer asked to take the focus, by draft key; `n` rises with each ask.
   composerFocus: { key: string; n: number } | null
+  // "Also hide what this server's rules flag" for this account's identity, and where it was
+  // offered.
+  ruleHide: RuleHide
   // `alt`: the description of the message's first image as edited, with its root hash.
   editing: {
     room: string
@@ -482,6 +486,7 @@ export const initialPeerState = (): P2pState => ({
   slowUntil: {},
   replying: null,
   composerFocus: null,
+  ruleHide: NO_RULE_HIDE,
   editing: null,
   focus: null,
   pulling: false,
@@ -697,6 +702,20 @@ export function createStorePart(scope: IdentityScope) {
     writeLocal(scope.scoped(runsKey(username)), runsText(runs))
   }
 
+  const readRuleHide = (username: string | null): RuleHide => {
+    if (!username) return NO_RULE_HIDE
+    try {
+      return parseRuleHide(readLocal(scope.scoped(ruleHideKey(username))))
+    } catch {
+      return NO_RULE_HIDE
+    }
+  }
+
+  const writeRuleHide = (username: string | null, r: RuleHide) => {
+    if (!username || !scope.current(username)) return
+    writeLocal(scope.scoped(ruleHideKey(username)), ruleHideText(r))
+  }
+
   const readStatus = (username: string | null): StoredChoices => {
     if (!username) return {}
     try {
@@ -751,6 +770,8 @@ export function createStorePart(scope: IdentityScope) {
     writeLetIn,
     readRuns,
     writeRuns,
+    readRuleHide,
+    writeRuleHide,
     readStatus,
     writeStatus,
     chatScope,

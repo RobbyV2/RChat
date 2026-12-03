@@ -5,10 +5,12 @@ pub mod cache;
 pub mod chain;
 pub mod exec;
 pub mod facts;
+pub mod guard;
 pub mod marks;
 pub mod members;
 pub mod produce;
 pub mod queue;
+pub mod windows;
 
 #[cfg(test)]
 mod tests;
@@ -20,7 +22,10 @@ use rchat_automation::budget::{self, Admit, Bucket, Meter};
 use rchat_automation::detect::Memory;
 use rchat_automation::eval;
 use rchat_automation::model::Trigger;
+use rchat_automation::timing::{self, Reference, Timed};
+use rchat_automation::validate::GuardSet;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio::task::JoinHandle;
@@ -105,7 +110,17 @@ pub struct Runtime {
     /// The posting buckets of this copy: one per posting automation and one per server.
     meters: Mutex<Meters>,
     wake: Notify,
+    /// What times guard sets instead of the real clock, in tests.
+    timer: Mutex<Option<Timer>>,
+    /// The servers whose guard set this copy timed again after the shared rules changed, by the
+    /// version of their automations then.
+    retimed: Mutex<HashMap<String, i64>>,
 }
+
+/// Times a guard set against a budget in microseconds.
+pub type Timer = fn(&GuardSet, f64) -> Timed;
+
+static REFERENCE: LazyLock<Reference> = LazyLock::new(Reference::build);
 
 #[derive(Default)]
 struct Meters {
@@ -181,6 +196,28 @@ impl Runtime {
         meters.automations.remove(&id);
     }
 
+    /// Times `set` on the shared corpus against `budget` microseconds, calibrated by the
+    /// reference workload timed at the same moment.
+    pub fn time(&self, set: &GuardSet, budget: f64) -> Timed {
+        let timer = *self.timer.lock().unwrap_or_else(|e| e.into_inner());
+        match timer {
+            Some(timer) => timer(set, budget),
+            None => timing::time_set(set, &REFERENCE, budget),
+        }
+    }
+
+    /// Times guard sets with `timer` instead of the real clock.
+    #[cfg(test)]
+    pub fn set_timer(&self, timer: Timer) {
+        *self.timer.lock().unwrap_or_else(|e| e.into_inner()) = Some(timer);
+    }
+
+    /// Whether this copy still has to time `server`'s guard set again at `version`: true once.
+    pub fn retime(&self, server: &str, version: i64) -> bool {
+        let mut done = self.retimed.lock().unwrap_or_else(|e| e.into_inner());
+        done.insert(server.to_string(), version) != Some(version)
+    }
+
     /// Lets the workers look for due jobs now.
     pub fn wake(&self) {
         self.wake.notify_one();
@@ -237,4 +274,64 @@ pub fn spawn(state: &AppState) -> Vec<JoinHandle<()>> {
         }
     });
     vec![follow, work]
+}
+
+/// Saves automation `body` of `server` owned by `owner` as the API would, switched on, and drops
+/// what the cache kept of the server.
+#[cfg(test)]
+pub(crate) async fn saved(
+    state: &AppState,
+    server: &str,
+    owner: &str,
+    body: serde_json::Value,
+) -> i64 {
+    use sqlx::Row;
+    let a: rchat_automation::model::Automation =
+        serde_json::from_value(body.clone()).expect("automation");
+    let c =
+        rchat_automation::validate::validate(&a, &state.limits.automation_caps()).expect("valid");
+    let id = sqlx::query("INSERT INTO automations(server, name, enabled, body, events, guard, owner, created_at, updated_at) VALUES($1, $2, 1, $3, $4, $5, $6, 1, 1) RETURNING id")
+        .bind(server)
+        .bind(&a.name)
+        .bind(body.to_string())
+        .bind(i64::from(c.event))
+        .bind(i64::from(c.guard))
+        .bind(owner)
+        .fetch_one(&state.db)
+        .await
+        .expect("automation")
+        .try_get(0)
+        .expect("id");
+    sqlx::query("UPDATE servers SET automations_version = automations_version + 1, guards_timed_with = $2 WHERE name = $1")
+        .bind(server)
+        .bind(rchat_automation::timing::VERSION)
+        .execute(&state.db)
+        .await
+        .expect("version");
+    state.automations.cache.forget(server);
+    state
+        .automations
+        .cache
+        .reload_mask(&state.db, server)
+        .await
+        .expect("mask");
+    id
+}
+
+/// A guard of every channel that blocks messages naming one of `words` with `message`, and
+/// runs `more` besides.
+#[cfg(test)]
+pub(crate) fn words_guard(
+    words: &[&str],
+    message: &str,
+    more: serde_json::Value,
+) -> serde_json::Value {
+    let mut actions = vec![serde_json::json!({"aid": "b", "type": "block", "message": message})];
+    actions.extend(more.as_array().cloned().unwrap_or_default());
+    serde_json::json!({
+        "name": "Words",
+        "trigger": {"type": "message_sent", "channels": "all", "guard": true, "edits": true},
+        "conditions": [{"type": "keywords", "list": words}],
+        "actions": actions,
+    })
 }

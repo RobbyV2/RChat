@@ -1376,6 +1376,28 @@ async fn post(
                 .collect(),
         ),
     };
+    let sent = crate::automations::guard::Sent {
+        server: &hook.server,
+        channel: hook.channel_id,
+        writer: crate::automations::guard::Writer::Webhook,
+        shape: crate::automations::guard::Shape {
+            reply: quote.is_some(),
+            thread: matches!(place, Place::Thread(_)),
+            poll: poll.is_some(),
+            attachments: u32::from(file.is_some()),
+            encrypted: false,
+            groups: crate::api::messages::group_tokens(&groups),
+        },
+        edit: None,
+    };
+    let text = crate::api::text::Text::guarded(
+        Box::pin(crate::automations::guard::message(
+            state,
+            sent,
+            text.with_poll(poll),
+        ))
+        .await?,
+    );
     let media_id = match file {
         Some(Upload {
             filename,
@@ -1425,7 +1447,7 @@ async fn post(
         forward_of: None,
         show_source: None,
         include_attachments: None,
-        poll,
+        poll: None,
         embeds: Vec::new(),
         no_previews: false,
         e2ee: None,
@@ -4388,6 +4410,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn guards_block_webhook_posts_with_their_rule_message() {
+        let (state, path, cid) = setup("wh_guard").await;
+        crate::automations::saved(
+            &state,
+            "rchat",
+            "owner",
+            crate::automations::words_guard(&["nitro"], "No ads", json!([])),
+        )
+        .await;
+        let made = create(&state, "owner", cid, "Deploys")
+            .await
+            .expect("create");
+        let id = made.webhook.id.to_string();
+        let Err(ApiError(status, error, reason)) =
+            run(&state, &id, &made.token, json!({"content": "free nitro"})).await
+        else {
+            panic!("the post is blocked");
+        };
+        assert_eq!(
+            (
+                status,
+                error.as_str(),
+                reason.and_then(|r| r.rule_message.clone())
+            ),
+            (
+                StatusCode::BAD_REQUEST,
+                "Blocked by a server rule",
+                Some("No ads".to_string())
+            )
+        );
+        HOOK_PACE.forget_prefix(&format!("{}\n", crate::db::pool_key(&state.db)));
+        run(&state, &id, &made.token, json!({"content": "deployed"}))
+            .await
+            .expect("a post no guard matches");
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn execute_checks_tokens_and_validates_like_users() {
         let (state, path, cid) = setup("wh_execute").await;
         let db = &state.db;
@@ -4793,6 +4853,8 @@ mod tests {
                     problems: None,
                     device: None,
                     epoch: None,
+                    detail: None,
+                    rule_message: None,
                 }),
             )
         };

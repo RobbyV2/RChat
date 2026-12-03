@@ -85,6 +85,8 @@ import {
   type ScheduledSide,
 } from '../scheduled'
 import type { UploadMode } from '../attachments'
+import { roomGuards, type GuardDraft, type GuardHost } from '../p2p/rule_guard'
+import { MATCHES, MATCHES_TITLE, SEND_ANYWAY } from '../guard_text'
 
 // Which of a place's lists a composer writes to: the conversation on screen or its open thread.
 export type ComposerList = 'main' | 'thread'
@@ -1129,6 +1131,25 @@ const hosted = (account: AccountSession): Composer => {
 const sendingForwards = new WeakSet<ForwardClip>()
 const peerHeld = new WeakMap<object, HeldEmbeds>()
 const peerPreviews = new WeakMap<object, HeldPreviews>()
+// Sends at once, or after asking when the message matches a rule of the P2P server; a check
+// that can't run sends without asking.
+const warnFirst = async (
+  host: GuardHost,
+  room: string,
+  draft: GuardDraft,
+  send: () => void,
+  account: AccountSession
+) => {
+  const check = await roomGuards(host, room).catch(() => null)
+  if (!check?.(draft)) return send()
+  account.store.getState().askConfirm({
+    title: MATCHES_TITLE,
+    body: MATCHES,
+    confirm: SEND_ANYWAY,
+    action: account.lifetime.inSession(() => send()),
+  })
+}
+
 // How long a send waits for the previews it builds by itself.
 const PREVIEW_WAIT_MS = 4000
 
@@ -1863,16 +1884,34 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           })
         // "Always" builds the previews of a draft that has none yet, and never holds a send up
         // for long.
-        if (chip !== 'remove') go([])
-        else if (mine && !mine.busy) go(mine.cards)
-        else
-          void Promise.race([
-            buildFor(key, links),
-            new Promise<SenderPreview[]>(done =>
-              app.owner.time.after(PREVIEW_WAIT_MS, () => done([]))
-            ),
-          ]).then(go)
+        const proceed = () => {
+          if (chip !== 'remove') go([])
+          else if (mine && !mine.busy) go(mine.cards)
+          else
+            void Promise.race([
+              buildFor(key, links),
+              new Promise<SenderPreview[]>(done =>
+                app.owner.time.after(PREVIEW_WAIT_MS, () => done([]))
+              ),
+            ]).then(go)
+        }
         if (said.delete(key)) p2pDm.typing(key, false)
+        const host = place.kind === 'p2pRoom' ? app.p2pServer.onboardingHost() : null
+        const st = useP2p.getState()
+        const ch = list === 'thread' ? (st.thread?.ch ?? null) : (st.chat?.ch ?? null)
+        if (!host || !ch || !st.me) return proceed()
+        const draft: GuardDraft = {
+          ch,
+          sender: st.me,
+          body: linked,
+          mentions: [],
+          attachments: files.length,
+          reply: st.replying?.room === key,
+          thread: list === 'thread',
+          guest: false,
+          at: Math.floor(app.owner.time.now() / 1000),
+        }
+        void warnFirst(host, room, draft, proceed, place.account)
       },
       sendKept: () => {},
       later: {

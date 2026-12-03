@@ -249,6 +249,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("media", "e2ee {INT} NOT NULL DEFAULT 0"),
     ("servers", "automations_paused {INT} NOT NULL DEFAULT 0"),
     ("servers", "automations_version {INT} NOT NULL DEFAULT 0"),
+    ("servers", "guards_timed_with TEXT"),
     ("audit_log", "automation_id {INT}"),
     ("messages", "expires_at {INT}"),
 ];
@@ -455,7 +456,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 111: when a DM message disappears (`messages.expires_at`).
 /// 112: the cause of each automation post (`automation_posts`).
 /// 113: undo markers of automations' timed changes (`automation_marks`).
-pub const SCHEMA_VERSION: i64 = 113;
+/// 114: the version of the shared rules a server's guards were timed with
+/// (`servers.guards_timed_with`).
+pub const SCHEMA_VERSION: i64 = 114;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -510,6 +513,10 @@ pub(super) const AUTOMATION_POSTS_VERSION: i64 = 112;
 /// The schema version that has undo markers.
 #[cfg(test)]
 pub(super) const AUTOMATION_MARKS_VERSION: i64 = 113;
+
+/// The schema version that records the rules a server's guards were timed with.
+#[cfg(test)]
+pub(super) const GUARDS_TIMED_VERSION: i64 = 114;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

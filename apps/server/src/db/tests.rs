@@ -11587,6 +11587,51 @@ async fn automation_posts_are_added_to_an_old_database_and_keep_its_messages() {
 }
 
 #[tokio::test]
+async fn guard_timing_is_added_to_an_old_database_and_keeps_its_servers() {
+    on_each_database("guards_timed_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE servers DROP COLUMN guards_timed_with",
+            "INSERT INTO servers(name, display_name, creator, created_at, automations_version) VALUES('club', 'Club', 'alice', 7, 4)",
+            "INSERT INTO automations(server, name, body, guard, owner, created_at, updated_at) VALUES('club', 'Words', '{}', 1, 'alice', 9, 9)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::GUARDS_TIMED_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND automations_version = 4 AND created_at = 7 AND creator = 'alice'").await,
+                1,
+                "{round}: the server keeps its row"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM servers WHERE name = 'club' AND guards_timed_with IS NULL").await,
+                1 - round,
+                "{round}: no server's guards were timed by these rules yet"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automations WHERE server = 'club' AND guard = 1 AND status = 'ok'").await,
+                1,
+                "{round}: the guard keeps its row"
+            );
+            if round == 0 {
+                let sql = "UPDATE servers SET guards_timed_with = '0.3.0' WHERE name = 'club'";
+                sqlx::query(sql).execute(&db).await.expect(sql);
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn automation_marks_are_added_to_an_old_database_and_keep_its_undo_jobs() {
     on_each_database("automation_marks_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

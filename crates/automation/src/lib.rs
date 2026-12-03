@@ -11,6 +11,7 @@ pub mod fold;
 mod fold_table;
 pub mod giveaway;
 pub mod grants;
+pub mod guard;
 pub mod keywords;
 pub mod levels;
 pub mod links;

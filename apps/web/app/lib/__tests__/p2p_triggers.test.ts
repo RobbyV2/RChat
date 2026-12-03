@@ -106,13 +106,24 @@ describe('what records make for automations', () => {
     })
   })
 
-  test("a guest's bridge post, a hidden or redacted message and unknown kinds make nothing", async () => {
-    const guest = rec('g1', 'msg', 'bridge', { ch: 'c1', body: 'hi', g: 'guest1' }, { chan: 'c1' })
+  test('a hidden or redacted message and unknown kinds make nothing', async () => {
     const redacted = { ...msg, id: 'm2', redacted: true }
     const odd = rec('x1', 'sparkle', 'bob', { ch: 'c1' }, { chan: 'c1' })
     const oddAcl = acl('x2', 'role_dance', 'bob', {})
-    expect(await kinds([guest, redacted, odd, oddAcl])).toEqual([])
+    expect(await kinds([redacted, odd, oddAcl])).toEqual([])
     expect(await kinds([msg], look({ hidden: id => id === 'm1' }))).toEqual([])
+  })
+
+  test("a guest's bridge post is a message no member sent; one a member signs for a guest is theirs", async () => {
+    const guest = rec('g1', 'msg', 'bridge', { ch: 'c1', body: 'hi', g: 'guest1' }, { chan: 'c1' })
+    const [e] = await autoEvents([guest], look({ guest: id => id === 'g1' }))
+    expect(e.event.kind).toBe('message_sent')
+    expect(e.event.author).toEqual({ kind: 'guest' })
+    expect(e.event.member).toBeUndefined()
+    expect(e.event.content?.text).toBe('hi')
+    const [forged] = await autoEvents([guest], look())
+    expect(forged.event.author).toEqual({ kind: 'member' })
+    expect(forged.event.member?.name).toBe('bridge')
   })
 
   test('edits, deletes and purges name the message and who deleted it', async () => {

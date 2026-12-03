@@ -85,7 +85,7 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
     let channel = resolve_channel(db, id, Some(owner), &Proof::none()).await?;
     channel.automation_send(db).await?;
     let switches = channel.switches(&settings);
-    let text = Text::screened(&settings, text)?;
+    let screened = Text::screened(&settings, text)?;
     let cards = Cards::hook(list, &settings, &switches)?;
     let quote = match reply {
         Some(r) => quote_of(state, id, thread, r, pings.users).await?,
@@ -98,7 +98,7 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
             group_mentions_as(
                 db,
                 &server,
-                text.as_str(),
+                screened.as_str(),
                 GroupRights {
                     everyone: switches.part().filter(|_| pings.everyone),
                     any_role: pings.everyone,
@@ -116,6 +116,20 @@ pub(crate) async fn post(state: &AppState, post: Post<'_>) -> Result<Message, Ap
         true => UserMentions::All,
         false => UserMentions::Only(Vec::new()),
     };
+    let sent = crate::automations::guard::Sent {
+        server: &server,
+        channel: id,
+        writer: crate::automations::guard::Writer::Automation(as_post.id()),
+        shape: crate::automations::guard::Shape {
+            reply: quote.is_some(),
+            thread: thread.is_some(),
+            groups: crate::api::messages::group_tokens(&groups),
+            ..Default::default()
+        },
+        edit: None,
+    };
+    let text =
+        Text::guarded(Box::pin(crate::automations::guard::message(state, sent, screened)).await?);
     let poster = as_post.poster();
     let content = text.as_str().to_string();
     let message = Box::pin(insert_message(

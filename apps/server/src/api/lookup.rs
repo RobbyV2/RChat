@@ -824,6 +824,8 @@ mod tests {
             problems: _,
             device: _,
             epoch: _,
+            detail: _,
+            rule_message: _,
         } = *reason.expect("a reason");
         assert_eq!(
             (kind, control, field),
@@ -1075,6 +1077,8 @@ mod tests {
             problems: _,
             device: _,
             epoch: _,
+            detail: _,
+            rule_message: _,
         } = *reason.expect("a reason");
         assert_eq!(
             (kind, control, retry_after, named.as_deref()),

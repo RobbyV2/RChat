@@ -271,6 +271,9 @@ async fn kick(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     let Some(target) = member_of(run) else {
         return Ok(Acted::Skipped(Skip::Gone));
     };
+    if run.phase == super::Phase::Join {
+        return Box::pin(refused_join(run, i, &target)).await;
+    }
     let allowed = match allow::<grants::Kick>(run, i, &target, true).await? {
         Ok(allowed) => allowed,
         Err(acted) => return Ok(acted),
@@ -285,6 +288,23 @@ async fn kick(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
     };
     tx.commit().await?;
     servers::kicked(run.state, &kick, ended).await;
+    Ok(Acted::Done)
+}
+
+/// The kick of a join its guard refused: the join path ended the membership in the same request,
+/// so the kick is recorded, as the automation, when the owner may kick them.
+async fn refused_join(run: &Run<'_>, i: usize, target: &str) -> Result<Acted, ApiError> {
+    let allowed = match allow::<grants::Kick>(run, i, target, false).await? {
+        Ok(allowed) => allowed,
+        Err(acted) => return Ok(acted),
+    };
+    let kick = Acting::automated(&allowed);
+    let mut tx = run.state.db.begin().await?;
+    if !first_this_minute(&mut tx, run, i, target).await? {
+        return Ok(Acted::Skipped(Skip::Merged));
+    }
+    servers::record_kick(&mut tx, &kick).await?;
+    tx.commit().await?;
     Ok(Acted::Done)
 }
 

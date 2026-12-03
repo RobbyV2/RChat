@@ -69,6 +69,16 @@ impl Shared {
         }
     }
 
+    /// A handle on the connection, for callers that send their own commands.
+    pub fn conn(&self) -> ConnectionManager {
+        self.conn.clone()
+    }
+
+    /// What every key of this instance starts with.
+    pub fn prefix(&self) -> &str {
+        &self.prefix
+    }
+
     fn skip_until(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
         self.skip_until.lock().unwrap_or_else(|e| e.into_inner())
     }

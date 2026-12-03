@@ -99,6 +99,8 @@ fn answer<T>(res: Result<T, ApiError>) -> Answer {
                     problems: None,
                     device: None,
                     epoch: None,
+                    detail: None,
+                    rule_message: None,
                 } => Answer::Refused(wait),
                 _ => Answer::Answered(StatusCode::TOO_MANY_REQUESTS),
             }

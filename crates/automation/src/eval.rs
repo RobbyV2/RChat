@@ -197,9 +197,10 @@ fn same(want: Option<bool>, got: bool) -> bool {
 /// channels), the message and emojis of a reaction trigger, the roles of a role trigger, whether
 /// the member was kicked or banned, the audit actions, and the join count of `join_rate` past
 /// its threshold in its window. Guests fire nothing; commands, presses and schedules come from
-/// their own paths, and triggers no server runs take nothing.
+/// their own paths, and triggers no server runs take nothing. A guest's message reaches only a
+/// guard's `message_sent`: guards read what a guest posts, and nothing else fires for a guest.
 pub fn triggered(t: &Trigger, ev: &Event) -> bool {
-    if ev.author == Author::Guest {
+    if ev.author == Author::Guest && !matches!(t, Trigger::MessageSent { guard: true, .. }) {
         return false;
     }
     let kind = ev.kind.as_str();
@@ -450,12 +451,37 @@ fn within(days: &[Day], from: Clock, to: Clock, (day, at): (Day, Clock)) -> bool
     days.contains(&day) && hours
 }
 
+/// The keyword and pattern conditions that matched a text, by automation and condition number,
+/// as one scan of a server's whole guard set found them (`validate::GuardSet`).
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Scanned {
+    matched: BTreeSet<(Id, usize)>,
+}
+
+impl Scanned {
+    pub fn of(hits: &crate::validate::Hits) -> Scanned {
+        Scanned {
+            matched: hits
+                .keywords
+                .iter()
+                .chain(&hits.patterns)
+                .map(|h| (h.automation.clone(), h.condition))
+                .collect(),
+        }
+    }
+
+    fn has(&self, id: &Id, condition: usize) -> bool {
+        self.matched.contains(&(id.clone(), condition))
+    }
+}
+
 struct Eval<'a, S: Stores> {
     id: &'a Id,
     a: &'a Automation,
     c: &'a Compiled,
     ev: &'a Event,
     stores: &'a mut S,
+    scanned: Option<&'a Scanned>,
     next: usize,
     out: Vec<Checked>,
 }
@@ -564,14 +590,22 @@ impl<S: Stores> Eval<'_, S> {
             } => {
                 let set = self.c.keywords(index);
                 let stores = &*self.stores;
+                let (scanned, id) = (self.scanned, self.id);
                 self.on_text(|t| {
-                    set.is_some_and(|s| !s.is_empty() && s.find(t).is_some())
-                        || (*profanity_preset && stores.profane(t))
+                    let listed = match scanned {
+                        Some(s) => s.has(id, index),
+                        None => set.is_some_and(|s| !s.is_empty() && s.find(t).is_some()),
+                    };
+                    listed || (*profanity_preset && stores.profane(t))
                 })
             }
             Condition::Regex { .. } => {
                 let set = self.c.patterns(index);
-                self.on_text(|t| set.is_some_and(|p| p.is_match(&keywords::normalize(t))))
+                let (scanned, id) = (self.scanned, self.id);
+                self.on_text(|t| match scanned {
+                    Some(s) => s.has(id, index),
+                    None => set.is_some_and(|p| p.is_match(&keywords::normalize(t))),
+                })
             }
             Condition::Links { .. } => {
                 let rules = self.c.links(index);
@@ -660,6 +694,19 @@ pub fn fires(
     ev: &Event,
     stores: &mut impl Stores,
 ) -> Verdict {
+    fires_scanned(id, a, c, ev, None, stores)
+}
+
+/// `fires`, with the keyword and pattern conditions read from one scan of the server's guard
+/// set instead of the automation's own matchers.
+pub fn fires_scanned(
+    id: &Id,
+    a: &Automation,
+    c: &Compiled,
+    ev: &Event,
+    scanned: Option<&Scanned>,
+    stores: &mut impl Stores,
+) -> Verdict {
     let trigger = triggered(&a.trigger, ev);
     let chain = trigger && chained(id, a.options.react_to_automations, &ev.author, &ev.cause);
     if !chain {
@@ -676,6 +723,7 @@ pub fn fires(
         c,
         ev,
         stores,
+        scanned,
         next: 0,
         out: Vec::new(),
     };

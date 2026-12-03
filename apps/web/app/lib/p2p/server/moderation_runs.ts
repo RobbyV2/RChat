@@ -12,10 +12,12 @@ import { carry, type Carried } from './runner'
 // The moderation actions of an automation doc as a runner carries them out on an event: within
 // the doc author's rights and the runner's (`mayRun`, the shared rule), through the room's own
 // ops, each op saying which doc it ran (`via`). A kick, ban, timeout, hold or role strip acts on
-// the event's member, a delete on the event's message. A softban's ban says in its `via` that it
-// ends at once, and the runners lift it (`undo_runs.ts`).
+// the event's member, a delete or a guard's block on the event's message: what a guest posted
+// through a bridge has no member, so only those act on it. A softban's ban says in its `via`
+// that it ends at once, and the runners lift it (`undo_runs.ts`).
 
-export type ModKind = 'kick' | 'ban' | 'timeout' | 'hold' | 'strip_roles' | 'delete_message'
+export type ModKind =
+  'kick' | 'ban' | 'timeout' | 'hold' | 'strip_roles' | 'delete_message' | 'block'
 
 export interface ModAction {
   aid: string
@@ -65,9 +67,18 @@ const standingOf = (s: Summary, ik: string): Standing => ({
   rank: rankOf(s, ik),
 })
 
-// The member an action acts on: the event's member, or for a delete the message's writer.
+// What a guest's post counts as for the rank rules: no member.
+const GUEST = 'guest'
+
+const onMessage = (a: ModAction) => a.kind === 'delete_message' || a.kind === 'block'
+
+// The member an action acts on: the event's member, or for a delete or block the message's
+// writer, a guest's post being by no member.
 const targetOf = (r: ModRun, a: ModAction) =>
-  a.kind === 'delete_message' ? r.writer : r.event.member?.name
+  onMessage(a) ? (r.event.author?.kind === 'guest' ? GUEST : r.writer) : r.event.member?.name
+
+// Whether `a` has nothing to act on in this event: a member action on a guest's post.
+export const nothingFor = (r: ModRun, a: ModAction) => !targetOf(r, a)
 
 // Whether the author and the runner may both take role `role` from the event's member.
 const mayTake = (r: ModRun, target: string, role: string) =>
@@ -122,6 +133,7 @@ export const mayCarry = (r: ModRun, a: ModAction): boolean => {
       return ranks && joined
     case 'kick':
     case 'delete_message':
+    case 'block':
       return ranks
   }
 }
@@ -144,7 +156,8 @@ export async function effectOf(cx: ServerCtx, r: ModRun, room: string, a: ModAct
       return !r.memberRole || !holds(r, target, r.memberRole)
     case 'strip_roles':
       return strippable(r, target).length === 0
-    case 'delete_message': {
+    case 'delete_message':
+    case 'block': {
       if (!r.event.message) return true
       const msg = await cx.db.get('events', r.event.message)
       return !msg || msg.room !== room || !!msg.redacted || !!msg.purged
@@ -161,7 +174,8 @@ export async function carryOut(
   doc: string
 ): Promise<Carried> {
   const target = targetOf(r, a)
-  if (!target || !mayCarry(r, a)) return 'refused'
+  if (!target) return 'skipped'
+  if (!mayCarry(r, a)) return 'refused'
   if (await effectOf(cx, r, room, a)) return 'skipped'
   const both = (bits: number) =>
     (permsOf(r.s, r.author) & bits) === bits && (permsOf(r.s, r.me) & bits) === bits
@@ -188,6 +202,7 @@ export async function carryOut(
           await revokeRole(cx, room, target, role, undefined, doc)
         break
       case 'delete_message':
+      case 'block':
         await redact(cx, room, r.event.message as string, doc)
         break
     }

@@ -12,6 +12,8 @@ import { ViewActorTag } from './view_actor'
 import { useP2pApp } from '../lib/client/p2p_react'
 
 import { useAccount } from '../lib/client/react'
+import { copyText } from '../lib/clipboard'
+import { BLOCKED } from '../lib/guard_text'
 
 import { Fragment, useEffect, useMemo, useRef } from 'react'
 import { Clock, Lock, Menu, MessagesSquare, NotebookPen, Search, Users } from 'lucide-react'
@@ -112,8 +114,14 @@ export const reactHeader = (m: Message, x: number, y: number): ContextMenuOption
   header: <QuickReactions m={m} anchor={rowAt(x, y)} />,
 })
 
-const outgoingLabel = (status: Outgoing['status']) =>
-  status === 'failed' ? 'Failed to send' : status === 'sending' ? 'Sending' : 'Queued'
+const outgoingLabel = (o: Outgoing) =>
+  o.status === 'failed'
+    ? o.blocked === undefined
+      ? 'Failed to send'
+      : BLOCKED
+    : o.status === 'sending'
+      ? 'Sending'
+      : 'Queued'
 
 // One of my sends on its way: a header row with its status, or dimmed under the group it joins.
 export function OutgoingRow({
@@ -125,6 +133,8 @@ export function OutgoingRow({
   onJump,
   onRetry,
   onCancel,
+  onEdit,
+  onCopy,
 }: {
   o: Outgoing
   author: UserRef
@@ -134,9 +144,12 @@ export function OutgoingRow({
   onJump: (id: number) => void
   onRetry: () => void
   onCancel: () => void
+  onEdit: () => void
+  onCopy: () => void
 }) {
   const failed = o.status === 'failed'
-  const label = outgoingLabel(o.status)
+  const blocked = failed && o.blocked !== undefined
+  const label = outgoingLabel(o)
   const face = useFace(author)
   const body = (
     <>
@@ -146,9 +159,17 @@ export function OutgoingRow({
         <MarkdownMessage message={o.msg} canDelete={false} />
       )}
       {o.pending && <span className="text-xs text-on-surface-variant">{o.pending.file.name}</span>}
+      {blocked && o.blocked && <p className="text-xs text-error">{o.blocked}</p>}
       {failed && (
         <Row gap="md" text="xs" look="msg-part font-medium">
-          <LinkButton onClick={onRetry}>Retry</LinkButton>
+          {blocked ? (
+            <>
+              <LinkButton onClick={onEdit}>Edit</LinkButton>
+              <LinkButton onClick={onCopy}>Copy</LinkButton>
+            </>
+          ) : (
+            <LinkButton onClick={onRetry}>Retry</LinkButton>
+          )}
           <LinkButton onClick={onCancel} tone="error">
             Delete
           </LinkButton>
@@ -210,6 +231,8 @@ export function OutboxRows({
   const server = useStore(s => (s.view?.kind === 'channel' ? s.view.server : null))
   const retryOutgoing = useStore(s => s.retryOutgoing)
   const cancelOutgoing = useStore(s => s.cancelOutgoing)
+  const editOutgoing = useStore(s => s.editOutgoing)
+  const acct = useAccount()
   const jumpTo = useStore(s => s.jumpTo)
   const jump = (id: number) => void jumpTo(msgKey, id)
   const days = useMemo(
@@ -235,6 +258,8 @@ export function OutboxRows({
             onJump={jump}
             onRetry={() => retryOutgoing(msgKey, o.tempId)}
             onCancel={() => cancelOutgoing(msgKey, o.tempId)}
+            onEdit={() => editOutgoing(msgKey, o.tempId)}
+            onCopy={() => void copyText(o.msg.content, 'Copied', acct)}
           />
         </Fragment>
       ))}

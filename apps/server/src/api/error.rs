@@ -66,6 +66,9 @@ pub enum ReasonKind {
     /// A service this needs is not running on this site. `control` is the setting that needs
     /// it.
     Service,
+    /// A rule of the server's managers refused the message. The body's `rule_message` is the
+    /// rule's own message, when it has one.
+    Blocked,
     /// End-to-end encryption must catch up first. `control` says what: `stale_epoch` (the
     /// group is at `epoch`; read its log and seal again), `removal_pending` (the device
     /// `device` commits a removal first; send again after it lands), `peer_pending` or
@@ -107,6 +110,12 @@ pub struct Reason {
     /// For `encryption`, the group's current epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epoch: Option<i64>,
+    /// For an `invalid` value, what in it is wrong: for patterns too slow to check, the slowest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// For `blocked`, the rule's message: the body carries it beside `error`.
+    #[serde(skip)]
+    pub rule_message: Option<String>,
 }
 
 /// One value that is wrong in a config: where, as a dotted path into it, and why.
@@ -210,6 +219,8 @@ impl Reason {
             problems: None,
             device: None,
             epoch: None,
+            detail: None,
+            rule_message: None,
         }
     }
 
@@ -234,7 +245,16 @@ pub struct ApiErrorBody {
     /// something you can't open and for answers whose shape a protocol fixes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<Reason>,
+    /// For a message a server rule blocked (`blocked`), the rule's own message, as the server's
+    /// managers wrote it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule_message: Option<String>,
 }
+
+/// The answer to a message a server rule blocked.
+pub const BLOCKED: &str = "Blocked by a server rule";
+/// The answer to guard patterns too slow to check every message.
+pub const TOO_SLOW: &str = "These patterns are too slow";
 
 /// The 500 answer to a request the server failed on. Nothing of the cause is in it; the detail
 /// goes to the server log only.
@@ -407,6 +427,35 @@ impl ApiError {
         ApiError::because(StatusCode::BAD_REQUEST, error, reason)
     }
 
+    /// 400: a rule of the server's managers refused the message, with the rule's own message.
+    pub fn blocked(rule_message: Option<String>) -> ApiError {
+        let reason = Reason {
+            rule_message,
+            ..Reason::of(ReasonKind::Blocked)
+        };
+        ApiError::because(StatusCode::BAD_REQUEST, BLOCKED, reason)
+    }
+
+    /// 403: a rule of the server's managers refused the join.
+    pub fn blocked_join() -> ApiError {
+        ApiError::because(
+            StatusCode::FORBIDDEN,
+            BLOCKED,
+            Reason::of(ReasonKind::Blocked),
+        )
+    }
+
+    /// 400: the guard patterns in `field` are too slow to check every message, `slowest` the
+    /// slowest of them.
+    pub fn too_slow(field: &str, slowest: Option<String>) -> ApiError {
+        let reason = Reason {
+            field: Some(field.to_string()),
+            detail: slowest,
+            ..Reason::of(ReasonKind::Invalid)
+        };
+        ApiError::because(StatusCode::BAD_REQUEST, TOO_SLOW, reason)
+    }
+
     /// 400: the config in the request value `field` has `problems`.
     pub fn problems(error: impl Into<String>, field: &str, problems: Vec<Problem>) -> ApiError {
         let reason = Reason {
@@ -565,9 +614,11 @@ impl ApiError {
     /// The response of this error with `fields` beside `error` and `reason` in its body.
     pub fn with_fields(self, fields: serde_json::Map<String, serde_json::Value>) -> Response {
         let ApiError(status, error, reason) = self;
+        let rule_message = reason.as_ref().and_then(|r| r.rule_message.clone());
         let body = serde_json::to_value(ApiErrorBody {
             error,
             reason: reason.map(|r| *r),
+            rule_message,
         });
         match body {
             Ok(serde_json::Value::Object(mut body)) => {
@@ -584,7 +635,13 @@ impl IntoResponse for ApiError {
         let ApiError(status, error, reason) = self;
         let wait = reason.as_ref().and_then(|r| r.retry_after);
         let reason = reason.map(|r| *r);
-        let mut res = (status, axum::Json(ApiErrorBody { error, reason })).into_response();
+        let rule_message = reason.as_ref().and_then(|r| r.rule_message.clone());
+        let body = ApiErrorBody {
+            error,
+            reason,
+            rule_message,
+        };
+        let mut res = (status, axum::Json(body)).into_response();
         if let Some(secs) = wait {
             res.headers_mut().insert(header::RETRY_AFTER, secs.into());
         }
@@ -899,7 +956,8 @@ mod tests {
                 | ReasonKind::Limit
                 | ReasonKind::Capacity
                 | ReasonKind::Conflict
-                | ReasonKind::Confirm => None,
+                | ReasonKind::Confirm
+                | ReasonKind::Blocked => None,
             };
             if let Some(fixed) = fixed {
                 assert_eq!(status, fixed, "{kind}");

@@ -6,6 +6,9 @@ use crate::validate::GuardSet;
 use std::hint::black_box;
 use std::time::Instant;
 
+/// The version of these rules a set's timing holds for: a set timed by another version is timed
+/// again.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The budget for a server's guard set: its calibrated p99 on the corpus.
 pub const BUDGET_US: f64 = 300.0;
 /// What the reference workload takes on an idle machine.

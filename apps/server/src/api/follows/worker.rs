@@ -200,7 +200,7 @@ impl FollowSend<'_> {
         else {
             return Ok(false);
         };
-        parts.content = text.into_string();
+        parts.content = text.into_parts().content;
         parts.embeds = cards.stored_form();
         crate::api::seal::store_parts(&mut tx, writer.as_ref(), copy, &author, &parts).await?;
         let no_previews = text_only
@@ -315,6 +315,11 @@ async fn sync(state: &AppState, job: &Claimed, at: i64) -> Result<Outcome, ApiEr
     );
     actor.avatar_image = author.avatar_image;
     let snapshot = switches.with::<fs::Polls, _>(polls::snapshot_of(db, job.source).await?)?;
+    let shown = match &snapshot {
+        Some((_, data)) => polls::snapshot_words(data),
+        None => Vec::new(),
+    };
+    let polled = snapshot.is_some();
     if let Some((_, data)) = &snapshot {
         polls::check_snapshot(&settings, data)?;
     }
@@ -335,8 +340,21 @@ async fn sync(state: &AppState, job: &Claimed, at: i64) -> Result<Outcome, ApiEr
         file,
         gifs: switches.part::<fs::Gifs>().is_some(),
     };
-    let text = Text::screened(&settings, message.content.clone())?;
+    let text = Text::screened(&settings, message.content.clone())?.showing(shown);
     crate::api::check_len(text.as_str(), state.limits.message_max_chars, "Message")?;
+    let sent = crate::automations::guard::Sent {
+        server: dest.server().name(),
+        channel: dest.id(),
+        writer: crate::automations::guard::Writer::Webhook,
+        shape: crate::automations::guard::Shape {
+            attachments: u32::from(send.file().is_some()),
+            poll: polled,
+            ..Default::default()
+        },
+        edit: existing,
+    };
+    let text =
+        Text::guarded(Box::pin(crate::automations::guard::message(state, sent, text)).await?);
     let cards = Cards::hook(message.rich_embeds.clone(), &settings, &switches)?;
     if let Err(wait) =
         delivery::delivery_pace(state, row.dest, settings.follow_deliveries_per_minute).await

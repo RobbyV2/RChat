@@ -47,6 +47,7 @@ import { Selectable, SelectionBar, useSelectionKeys } from '../selection'
 import { useMedia } from '../context_menu'
 import { useEscape } from '../ui'
 import { threadScope } from '../../lib/p2p/app/store'
+import { RuleHiddenRow, RuleHideOffer, useRuleHidden, useSettled, useShown } from './rule_hide'
 
 // The message list and composer of a P2P conversation, shared by direct messages and P2P server
 // channels: what differs (the header, who may do what, names, mentions) comes in as props.
@@ -156,8 +157,16 @@ function IdentityChatBody(props: ChatBodyProps) {
   useEscape(() => {
     if (acct.store.getState().selection?.scope === scope) acct.store.getState().exitSelection()
   }, 'stage')
-  const newest = useMemo((): NewestRow | null => {
-    const r = rows.findLast(r => !r.p.system && !r.p.removed && !r.p.slowHidden)
+  const ruleHidden = useRuleHidden(identity, chat.room, chat.ch ?? null, messages, me)
+  const ruleShown = useShown()
+  const newestRow = useMemo((): NewestRow | null => {
+    const r = rows.findLast(
+      r =>
+        !r.p.system &&
+        !r.p.removed &&
+        !r.p.slowHidden &&
+        !(ruleHidden.has(r.p.id) && !ruleShown.has(r.p.id))
+    )
     if (!r) return null
     const own = r.p.sender === me
     return {
@@ -166,7 +175,9 @@ function IdentityChatBody(props: ChatBodyProps) {
       text: r.p.fwd ? r.p.fwd.body : r.p.body,
       own,
     }
-  }, [rows, me])
+  }, [rows, me, ruleHidden, ruleShown])
+  // A message isn't read out before the server's rules were asked about it.
+  const newest = useSettled(newestRow, ruleHidden.settled)
   const flags = useRowFlags(rowsAt(place, 'main'))
   const { on, forwardShown, editing } = useRowHandlers('main', place)
   const drop = useFileDrop({ place })
@@ -232,6 +243,7 @@ function IdentityChatBody(props: ChatBodyProps) {
       >
         {props.header}
         {props.above}
+        {chat.ch && <RuleHideOffer room={chat.room} latest={messages.at(-1)?.id ?? null} />}
         {wide && <SelectionBar scope={scope} sheet={false} />}
         <MessageList
           list={list}
@@ -272,18 +284,22 @@ function IdentityChatBody(props: ChatBodyProps) {
           {rows.map(({ p, m }, i) => (
             <Fragment key={p.id}>
               {days.has(i) && <DateDivider at={m.created_at} />}
-              <Selectable m={m} scope={scope}>
-                <ListedRow
-                  m={m}
-                  first={places[i]?.first ?? true}
-                  last={places[i]?.last ?? true}
-                  divider={i === divider}
-                  flash={flash === m.id}
-                  editing={editing(m, p.id)}
-                  {...flags.of(m)}
-                  on={on}
-                />
-              </Selectable>
+              {ruleHidden.has(p.id) && !ruleShown.has(p.id) ? (
+                <RuleHiddenRow onShow={() => ruleShown.show(p.id)} />
+              ) : (
+                <Selectable m={m} scope={scope}>
+                  <ListedRow
+                    m={m}
+                    first={places[i]?.first ?? true}
+                    last={places[i]?.last ?? true}
+                    divider={i === divider}
+                    flash={flash === m.id}
+                    editing={editing(m, p.id)}
+                    {...flags.of(m)}
+                    on={on}
+                  />
+                </Selectable>
+              )}
             </Fragment>
           ))}
         </MessageList>

@@ -204,6 +204,7 @@ export interface AnswersReq {
 export interface ApiErrorBody {
   error: string
   reason: Reason | null
+  rule_message: string | null
 }
 
 export interface Approval {
@@ -2756,6 +2757,7 @@ export interface Readiness {
 export interface Reason extends ReasonExtra {
   channel: number | null
   control: string | null
+  detail: string | null
   device: string | null
   epoch: number | null
   field: string | null
@@ -2765,7 +2767,7 @@ export interface Reason extends ReasonExtra {
   until: number | null
 }
 
-export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'ended' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys' | 'service' | 'encryption'
+export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'ended' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys' | 'service' | 'blocked' | 'encryption'
 
 export interface RecoverReq {
   new: AccountPassword
@@ -5353,7 +5355,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Announcement: ref((): Schema<Announcement> => obj({ ends_at: int(), id: str(), message: str(), starts_at: int() }) as Schema<Announcement>),
   Answer: ref((): Schema<Answer> => obj({ id: str(), value: anything }) as Schema<Answer>),
   AnswersReq: ref((): Schema<AnswersReq> => obj({ answers: record(arr(str())), application: opt(nullable(record(str()))) }) as Schema<AnswersReq>),
-  ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)) }) as Schema<ApiErrorBody>),
+  ApiErrorBody: ref((): Schema<ApiErrorBody> => obj({ error: str(), reason: orNull(ref(() => decode.Reason)), rule_message: orNull(str()) }) as Schema<ApiErrorBody>),
   Approval: ref((): Schema<Approval> => obj({ secrets: str() }) as Schema<Approval>),
   ApproveReq: ref((): Schema<ApproveReq> => obj({ cert: ref(() => decode.Cert), reauth: opt(nullable(ref(() => decode.ReAuthBody))), secrets: opt(nullable(str())) }) as Schema<ApproveReq>),
   Assertion: ref((): Schema<Assertion> => obj({ expires_at: int(), iss: str(), sub: str(), token: str() }) as Schema<Assertion>),
@@ -5749,8 +5751,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ReadReq: ref((): Schema<ReadReq> => obj({ last_read: int(), pings_until: opt(nullable(int())), scope: str() }) as Schema<ReadReq>),
   ReadState: ref((): Schema<ReadState> => obj({ last_read: int(), scope: str() }) as Schema<ReadState>),
   Readiness: ref((): Schema<Readiness> => obj({ bus: bool, db: bool, ok: bool, sockets: bool }) as Schema<Readiness>),
-  Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), device: orNull(str()), epoch: orNull(int()), field: orNull(str()), kind: ref(() => decode.ReasonKind), problems: orNull(arr(ref(() => decode.Problem))), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
-  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys', 'service', 'encryption') as Schema<ReasonKind>),
+  Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), detail: orNull(str()), device: orNull(str()), epoch: orNull(int()), field: orNull(str()), kind: ref(() => decode.ReasonKind), problems: orNull(arr(ref(() => decode.Problem))), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
+  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys', 'service', 'blocked', 'encryption') as Schema<ReasonKind>),
   RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.AccountPassword), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
   RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoveryRemove>),
   RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoverySet>),

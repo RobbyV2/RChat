@@ -4,6 +4,7 @@ import { ApiError } from './api'
 import type { ApiErrorBody, Problem, ReasonKind } from './api/gen'
 import { Refused } from './refusal'
 import { cause, label, logWarn } from './log'
+import { blockedText } from './guard_text'
 
 // Why a request was refused, as the app reasons about it: the server's kind (or the kind a P2P
 // room or an app gave), or `denied`, an answer with no reason (the caller cannot open the thing,
@@ -25,6 +26,8 @@ export interface Refusal {
   // Each value that is wrong in a config the request carried.
   problems: readonly Problem[]
   status: number | null
+  // The message of the server rule that blocked it, as the server's managers wrote it.
+  ruleMessage: string | null
 }
 
 const seconds = (v: unknown): number | null =>
@@ -58,6 +61,7 @@ const fromBody = (
     channel: why?.channel ?? null,
     problems: why?.problems ?? [],
     status,
+    ruleMessage: body?.rule_message ?? null,
   }
 }
 
@@ -70,6 +74,7 @@ const plain = (kind: RefusalKind, message: string): Refusal => ({
   channel: null,
   problems: [],
   status: null,
+  ruleMessage: null,
 })
 
 // Any failure of a request as a refusal. This is the one place that reads the shape errors come
@@ -210,6 +215,8 @@ export const refusalView = (r: Refusal): RefusalView => {
     case 'keys':
     case 'ended':
       return { ...base, where: 'notice', line: r.message }
+    case 'blocked':
+      return { ...base, where: 'notice', line: blockedText(r.ruleMessage) }
     case 'sign_in':
       return { ...base, where: 'sign_in', line: 'Your session ended. Log in again to continue.' }
     case 'app':

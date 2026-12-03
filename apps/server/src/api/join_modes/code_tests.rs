@@ -341,6 +341,8 @@ async fn dead_and_unknown_codes_get_the_same_answer() {
                 problems: None,
                 device: None,
                 epoch: None,
+                detail: None,
+                rule_message: None,
             })
         )
     );
@@ -601,6 +603,8 @@ async fn server_links_follow_the_join_mode() {
                 problems: None,
                 device: None,
                 epoch: None,
+                detail: None,
+                rule_message: None,
             })
         )
     );

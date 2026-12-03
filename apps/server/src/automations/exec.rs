@@ -523,9 +523,10 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
         return Ok(RunOutcome::Done);
     }
+    let phase = Phase::of(job);
     let mut conn = state.db.acquire().await?;
     let verdict = match &mut ev {
-        Some(ev) if resume.later => {
+        Some(ev) if resume.later || phase.decided() => {
             super::facts::load(&mut conn, state, &server, ev).await?;
             None
         }
@@ -552,6 +553,7 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         return Ok(RunOutcome::Done);
     }
     if !resume.later
+        && !matches!(phase, Phase::Queued | Phase::Join)
         && let Some(metered) = Box::pin(metered(state, &server, job, body, now)).await?
     {
         return Ok(metered);
@@ -571,6 +573,7 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
             owner: owner.name.clone(),
         },
         job,
+        phase,
         ev: ev.as_ref(),
         at: now,
         chain: Chain {
@@ -585,6 +588,9 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     };
     let mut outcome = Outcome::Ok;
     for (i, action) in body.actions.iter().enumerate().skip(resume.from) {
+        if !phase.runs(action) {
+            continue;
+        }
         if action.after > resume.waited {
             later(state, &server, id, job, action, &resume, now).await?;
             detail.later = Some(action.aid.clone());
@@ -625,6 +631,48 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
     }
     record_on(state, id, now, outcome, &detail, true).await?;
     Ok(RunOutcome::Done)
+}
+
+/// Which actions of a guard a job runs: the guard decided in the send or join path, so the job
+/// takes its decision and runs its queued actions (`Queued`, or `Join` for a join it refused),
+/// or, once the message is stored, those that run after the post (`AfterPost`). Any other job
+/// runs every action.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase {
+    Run,
+    Queued,
+    Join,
+    AfterPost,
+}
+
+impl Phase {
+    pub const QUEUED: &str = "queued";
+    pub const JOIN: &str = "join";
+    pub const AFTER_POST: &str = "after_post";
+
+    pub fn of(job: &Job) -> Phase {
+        match job.payload.get("guard").and_then(|g| g.as_str()) {
+            Some(Phase::QUEUED) => Phase::Queued,
+            Some(Phase::JOIN) => Phase::Join,
+            Some(Phase::AFTER_POST) => Phase::AfterPost,
+            _ => Phase::Run,
+        }
+    }
+
+    /// Whether the guard decided already: the job doesn't evaluate the automation again.
+    fn decided(self) -> bool {
+        self != Phase::Run
+    }
+
+    fn runs(self, action: &Action) -> bool {
+        match self {
+            Phase::Run => true,
+            Phase::Queued | Phase::Join => {
+                !action.after_post && !matches!(action.kind, ActionKind::Block { .. })
+            }
+            Phase::AfterPost => action.after_post,
+        }
+    }
 }
 
 /// Where a run picks up: the first run of an event or a slot at its first action, or the job of
@@ -762,7 +810,7 @@ fn event_of(job: &Job) -> eval::Event {
 
 /// What the server brings to the evaluator: a draw of its random source, the wall clock of the
 /// automation's time zone and the instance's profanity list.
-struct Here;
+pub(super) struct Here;
 
 impl Env for Here {
     fn draw(&mut self) -> u8 {
@@ -859,6 +907,7 @@ pub struct Run<'a> {
     pub owner: &'a Owner,
     pub acts: Acts,
     pub job: &'a Job,
+    pub phase: Phase,
     /// The event with its facts as the run read them, for an event job.
     pub ev: Option<&'a eval::Event>,
     /// The database's time at the claim.

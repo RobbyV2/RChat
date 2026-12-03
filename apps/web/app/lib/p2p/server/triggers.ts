@@ -17,6 +17,7 @@ import { randomBytes } from '../canonical'
 import { shownReaction, type MsgContent } from '../content'
 import { serverWire, type EventRecord } from '../db'
 import { readPurge } from '../purge'
+import { readOf } from '../rule_guard'
 import { isOwner, memberOf, permsOf } from '../state'
 import { assembled, memberRole, waits } from './admission'
 import type { ServerCtx } from './context'
@@ -29,7 +30,14 @@ import {
   mayCarryChange,
   togglesOf,
 } from './change_runs'
-import { effectOf, carryOut, mayCarry, modActions, type ModRun } from './moderation_runs'
+import {
+  effectOf,
+  carryOut,
+  mayCarry,
+  modActions,
+  nothingFor,
+  type ModRun,
+} from './moderation_runs'
 import {
   believedDoc,
   carryPost,
@@ -61,6 +69,8 @@ export interface Lookup {
   target: (id: string) => Promise<EventRecord | undefined>
   reactions: (msg: EventRecord) => Promise<Record<string, number>>
   hidden: (id: string) => boolean
+  // Whether a message is a guest's post through a bridge of the room, as this device shows it.
+  guest?: (id: string) => boolean
   // The automation doc a message says a runner posted it for, when this device believes it.
   believed?: (r: EventRecord) => string | null
 }
@@ -125,8 +135,9 @@ const mentionsOf = (m: MsgContent) => [
 const shownMessage = (l: Lookup, r: EventRecord | undefined): r is EventRecord =>
   !!r && r.type === 'msg' && !!r.chan && !r.redacted && !r.purged && !l.hidden(r.id)
 
-// The events of records just stored. Guests' bridge posts, records this device doesn't
-// show, and kinds and fields no trigger reads are passed over.
+// The events of records just stored. A guest's post through a bridge of the room is a message
+// no member sent, which only guards read; one a member signed for a guest stays theirs. Records
+// this device doesn't show, and kinds and fields no trigger reads are passed over.
 export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promise<Keyed[]> {
   const out: Keyed[] = []
   const add = (key: string, event: AutoEvent) => out.push({ key: `${event.kind}\n${key}`, event })
@@ -180,22 +191,24 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
     if (r.redacted || r.purged || l.hidden(r.id)) continue
     if (r.type === 'msg' && r.chan) {
       const m = c as unknown as MsgContent
-      if ('g' in c || typeof m.body !== 'string') continue
-      const auto = m.hook === undefined ? (l.believed?.(r) ?? null) : null
+      if (typeof m.body !== 'string') continue
+      const guest = 'g' in c && (l.guest?.(r.id) ?? false)
+      const auto = m.hook === undefined && !guest ? (l.believed?.(r) ?? null) : null
       add(r.id, {
         kind: 'message_sent',
         at,
         ...spot(l.s, r.chan),
-        ...(auto === null ? { member: memberFacts(l, r.sender) } : {}),
-        author:
-          m.hook !== undefined
+        ...(auto === null && !guest ? { member: memberFacts(l, r.sender) } : {}),
+        author: guest
+          ? { kind: 'guest' }
+          : m.hook !== undefined
             ? { kind: 'webhook' }
             : auto !== null
               ? { kind: 'automation', id: auto }
               : { kind: 'member' },
         message: r.id,
         content: {
-          text: m.body,
+          text: readOf(m),
           mentions: mentionsOf(m),
           attachments: Array.isArray(m.att) ? m.att.length : 0,
           poll: m.poll !== undefined,
@@ -215,7 +228,7 @@ export async function autoEvents(recs: readonly EventRecord[], l: Lookup): Promi
         member: memberFacts(l, t.sender),
         message: t.id,
         content: {
-          text: c.body,
+          text: readOf({ body: c.body, fwd: m.fwd, poll: m.poll }),
           mentions: mentionsOf(m),
           attachments: Array.isArray(m.att) ? m.att.length : 0,
           poll: m.poll !== undefined,
@@ -324,7 +337,7 @@ const allowedOf =
     return (
       covers(doc.author) &&
       covers(me) &&
-      modActions(body).every(a => mayCarry(r, a)) &&
+      modActions(body).every(a => nothingFor(r, a) || mayCarry(r, a)) &&
       postActions(body).every(a => mayCarryPost(p, a)) &&
       changeActions(body).every(a => mayCarryChange(c, a))
     )
@@ -465,6 +478,7 @@ const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly 
       )
     : []
   const hidden = new Set(content.filter((_, i) => shown[i]?.hidden).map(r => r.id))
+  const guests = new Set(content.filter((_, i) => shown[i]?.guest).map(r => r.id))
   const role = memberRole(assembled(docs), s)
   const look: Lookup = {
     s,
@@ -479,6 +493,7 @@ const lookupOf = async (cx: ServerCtx, room: string, docs: Docs, recs: readonly 
       return Object.fromEntries((row?.reactions ?? []).map(x => [x.key, x.count]))
     },
     hidden: id => hidden.has(id),
+    guest: id => guests.has(id),
     believed: r => believedDoc(s, docs, r)?.doc.id ?? null,
   }
   return look

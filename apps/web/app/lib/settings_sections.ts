@@ -3,6 +3,7 @@
 
 import { SLOTS } from './motion/slots'
 import type { SearchRow } from './settings_search'
+import { HIDE_FLAGGED } from './guard_text'
 
 // What the Customize rows of the Animations setting are called, so search finds them.
 const SLOT_WORDS = SLOTS.map(s => s.label.toLowerCase())
@@ -175,6 +176,13 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       label: 'Filter profanity',
       line: 'Masks profanity in messages and names you see.',
       keywords: ['swearing', 'mask', 'chat'],
+    },
+    {
+      id: 'user_rule_hide',
+      label: HIDE_FLAGGED,
+      line: 'Hides P2P server messages that the server rules flag, until you show them.',
+      keywords: ['content filter', 'guard', 'automod', 'p2p', 'hide'],
+      account: true,
     },
     {
       id: 'user_spoilers',

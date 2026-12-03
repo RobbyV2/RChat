@@ -327,6 +327,8 @@ mod tests {
             problems: None,
             device: None,
             epoch: None,
+            detail: None,
+            rule_message: None,
         }
     }
 
@@ -814,6 +816,8 @@ mod tests {
                 problems: None,
                 device: None,
                 epoch: None,
+                detail: None,
+                rule_message: None,
             }
         );
         assert!(

@@ -54,6 +54,11 @@ impl AutoPost {
         author_key(self.id)
     }
 
+    /// The automation that posts.
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }

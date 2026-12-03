@@ -117,7 +117,7 @@ async fn save(w: &World, owner: Option<&str>, body: Value) -> i64 {
         .expect("id");
     exec(
         w.db(),
-        "UPDATE servers SET automations_version = automations_version + 1 WHERE name = 'club'",
+        &format!("UPDATE servers SET automations_version = automations_version + 1, guards_timed_with = '{}' WHERE name = 'club'", rchat_automation::timing::VERSION),
     )
     .await;
     w.state.automations.cache.forget("club");
@@ -1156,9 +1156,18 @@ async fn a_change_rolled_back_queues_nothing_and_a_guest_fires_nothing() {
         let sent = save(&w, Some("bob"), on(json!({"type": "message_sent"}))).await;
         let joins = save(&w, Some("bob"), on(json!({"type": "member_joined"}))).await;
         let mut tx = w.db().begin().await.expect("tx");
-        produce::message_sent(&mut tx, &w.state, w.general, 9, "carol", false, Some("x"))
-            .await
-            .expect("produce");
+        produce::message_sent(
+            &mut tx,
+            &w.state,
+            w.general,
+            9,
+            "carol",
+            false,
+            Some("x"),
+            false,
+        )
+        .await
+        .expect("produce");
         super::members::joined(
             &mut tx,
             "club",
@@ -2445,4 +2454,5 @@ async fn a_guard_deletes_an_automation_post_as_the_member_its_run_answered_to() 
 }
 
 mod changes;
+mod guards;
 mod undo;

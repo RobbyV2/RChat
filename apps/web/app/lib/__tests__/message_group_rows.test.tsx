@@ -217,7 +217,8 @@ describe('a P2P row', () => {
   })
 })
 
-const outgoing = (status: Outgoing['status']): Outgoing => ({
+const outgoing = (status: Outgoing['status'], blocked?: string): Outgoing => ({
+  ...(blocked === undefined ? {} : { blocked }),
   tempId: -1,
   key: 'c1',
   status,
@@ -231,10 +232,10 @@ const outgoing = (status: Outgoing['status']): Outgoing => ({
   send: () => Promise.reject(new Error('unused')),
 })
 
-const outgoingRow = (status: Outgoing['status'], first: boolean) =>
+const outgoingRow = (status: Outgoing['status'], first: boolean, blocked?: string) =>
   renderToStaticMarkup(
     <OutgoingRow
-      o={outgoing(status)}
+      o={outgoing(status, blocked)}
       author={user('alice', { display_name: 'Ally' })}
       server={null}
       place={{ first, last: true }}
@@ -242,10 +243,25 @@ const outgoingRow = (status: Outgoing['status'], first: boolean) =>
       onJump={() => {}}
       onRetry={() => {}}
       onCancel={() => {}}
+      onEdit={() => {}}
+      onCopy={() => {}}
     />
   )
 
 describe('a send on its way to the server', () => {
+  test('a send a server rule blocked keeps its text with Edit, Copy and Delete in place of Retry', () => {
+    const html = outgoingRow('failed', true, 'No links here.')
+    expect(html).toContain('>Blocked by a server rule</span>')
+    expect(html).toContain('>No links here.</p>')
+    expect(html).toContain('on its way')
+    for (const label of ['Edit', 'Copy', 'Delete']) expect(html).toContain(`>${label}</button>`)
+    expect(html).not.toContain('>Retry</button>')
+    expect(html).not.toContain('Failed to send')
+    const failed = outgoingRow('failed', true)
+    expect(failed).toContain('Failed to send')
+    expect(failed).toContain('>Retry</button>')
+  })
+
   test('continuing its group, it is a dimmed grouped row that tells screen readers it is sending', () => {
     const html = outgoingRow('sending', false)
     expect(html).toContain('data-grouped')

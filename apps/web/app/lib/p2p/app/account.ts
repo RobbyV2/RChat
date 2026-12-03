@@ -91,6 +91,7 @@ export function createAccountPart(
     readAuto,
     readLetIn,
     readRuns,
+    readRuleHide,
     readStatus,
     readHome,
     readOn,
@@ -716,7 +717,7 @@ export function createAccountPart(
         writeOn(username, false)
         if (state.leader === l) put.leader(null)
         void l.stop()
-        useP2p.setState({ ...initial, account: username })
+        useP2p.setState({ ...initial, account: username, ruleHide: readRuleHide(username) })
         return
       }
       put.store(s)
@@ -863,6 +864,7 @@ export function createAccountPart(
       drafts: username === null ? initial.drafts : was.drafts,
       home: keepHome,
       layout: parts.rail.readLayout(username),
+      ruleHide: readRuleHide(username),
     })
     if (username === null || !readOn(username)) return
     useP2p.setState({ enabled: true })
@@ -932,6 +934,7 @@ export function createAccountPart(
           ...initial,
           account: username,
           layout: parts.rail.readLayout(username),
+          ruleHide: readRuleHide(username),
           error,
         })
       else if (error) useP2p.setState({ error })

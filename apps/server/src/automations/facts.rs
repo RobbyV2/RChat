@@ -163,7 +163,7 @@ async fn message(
 }
 
 /// The members of `server` a text mentions, once per time each is written.
-async fn mentioned(
+pub(super) async fn mentioned(
     conn: &mut AnyConnection,
     server: &str,
     text: &str,

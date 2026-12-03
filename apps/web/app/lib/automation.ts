@@ -2,7 +2,20 @@
 // module (`crates/automation-wasm`) that a device loads when it first needs them.
 import { builtModule, rulesBase } from './perms_load'
 import type { Rank } from './perms'
-import { arr, bool, choice, type Infer, jsonObject, jsonOr, obj, opt, record, str } from './schema'
+import {
+  arr,
+  bool,
+  choice,
+  type Infer,
+  jsonObject,
+  jsonOr,
+  num,
+  obj,
+  opt,
+  record,
+  str,
+  union,
+} from './schema'
 
 export const AUTOMATION_MODULE = 'rchat_automation_wasm'
 export const NO_AUTOMATIONS = 'Automations unavailable on this device'
@@ -15,6 +28,12 @@ interface DetectorsHandle {
   observe(scope: string, event: string): void
   join_rates(scope: string, at: number, bodies: string): string
   fires(scope: string, input: string): string
+}
+
+interface GuardsHandle {
+  len(): number
+  verdict(input: string): string
+  free(): void
 }
 
 export interface AutomationModule {
@@ -52,6 +71,7 @@ export interface AutomationModule {
   automation_map_roles(body: string, roles: string): string | undefined
   OpCap: new () => OpCapHandle
   Detectors: new () => DetectorsHandle
+  Guards: new (input: string) => GuardsHandle
 }
 
 let mod: AutomationModule | null = null
@@ -553,6 +573,36 @@ export const detectors = () => {
   }
 }
 export type Detectors = ReturnType<typeof detectors>
+
+const guardVerdict = obj({
+  allow: bool,
+  rule_message: opt(str()),
+  fired: arr(
+    obj({
+      id: union(str(), num()),
+      blocks: bool,
+      queued: arr(str()),
+      after_post: arr(str()),
+      conditions: arr(obj({ type: str(), met: choice('yes', 'no', 'unread') })),
+    })
+  ),
+})
+export type GuardVerdict = Infer<typeof guardVerdict>
+export const GUARDS_ALLOW: GuardVerdict = { allow: true, fired: [] }
+
+// The guard docs of one server or room compiled once (`guard::verdict` of the shared rules),
+// checking a message seen alone: no windows of other messages and no random draws. Docs that are
+// not guards, or that the rules refuse, are left out. `free` releases the compiled rules.
+export const guards = (docs: { id: string; body: unknown }[], version: number | null) => {
+  const g = new (rules().Guards)(JSON.stringify({ docs, rules: version }))
+  return {
+    size: g.len(),
+    verdict: (event: AutoEvent, local: { day: string; at: string } | null = null): GuardVerdict =>
+      jsonOr(g.verdict(JSON.stringify({ event, local })), guardVerdict, GUARDS_ALLOW),
+    free: () => g.free(),
+  }
+}
+export type Guards = ReturnType<typeof guards>
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 const wall = (zone: string) =>

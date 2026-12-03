@@ -156,7 +156,7 @@ import {
   shownView,
 } from './ctx'
 import { sleep, type Cancel } from '../clock'
-import { statusOf } from '../api_errors'
+import { refusalOf, statusOf } from '../api_errors'
 
 export interface MessagesDeps {
   acct: AccountSession
@@ -1521,14 +1521,18 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     answering.has(key) && m.author.username === get().me?.username
   const heldBack = (key: string) => (holding(key) ? [] : takeTail(key, 0))
 
-  const patchOutgoing = (key: string, tempId: number, status: OutgoingStatus) =>
+  const patchOutgoing = (key: string, tempId: number, status: OutgoingStatus, blocked?: string) =>
     set(s => {
       const list = s.outbox[key]
       if (!list) return {}
       return {
         outbox: {
           ...s.outbox,
-          [key]: list.map(o => (o.tempId === tempId ? { ...o, status } : o)),
+          [key]: list.map(o => {
+            if (o.tempId !== tempId) return o
+            const { blocked: _, ...rest } = o
+            return blocked === undefined ? { ...rest, status } : { ...rest, status, blocked }
+          }),
         },
       }
     })
@@ -1639,7 +1643,13 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           const form = waitingForms.has(head.tempId)
           if (form) set(s => ({ outbox: dropOutgoing(s.outbox, key, head.tempId) }))
           else {
-            patchOutgoing(key, head.tempId, 'failed')
+            const refused = refusalOf(e)
+            patchOutgoing(
+              key,
+              head.tempId,
+              'failed',
+              refused.kind === 'blocked' ? (refused.ruleMessage ?? '') : undefined
+            )
             for (const blocked of get().outbox[key] ?? []) {
               if (!waitingForms.has(blocked.tempId)) continue
               set(s => ({ outbox: dropOutgoing(s.outbox, key, blocked.tempId) }))
@@ -1655,7 +1665,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           settleSent(head.tempId, null, e)
           post?.failed(e)
           if (form) continue
-          fail(e)
+          if (refusalOf(e).kind !== 'blocked') fail(e)
           break
         }
         if (mine !== draining) return
@@ -1868,6 +1878,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     | 'setAtBottom'
     | 'retryOutgoing'
     | 'cancelOutgoing'
+    | 'editOutgoing'
     | 'loadOlder'
     | 'loadNewer'
     | 'jumpTo'
@@ -2471,6 +2482,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
           patchReactions(m.id, x =>
             x.content === text ? { ...x, content: m.content, edited_at: m.edited_at } : x
           )
+          if (refusalOf(e).kind === 'blocked' && !get().editing) set({ editing: ed })
           fail(e)
         })
     },
@@ -2564,6 +2576,18 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       set(s => ({ outbox: dropOutgoing(s.outbox, key, tempId) }))
       settleSent(tempId, null)
       void drain(key)
+    },
+
+    editOutgoing: (key, tempId) => {
+      const o = get().outbox[key]?.find(x => x.tempId === tempId)
+      if (!o) return
+      const draft = get().drafts[key]
+      const text = draft ? `${o.msg.content}\n${draft}` : o.msg.content
+      set(s => ({
+        drafts: keyed(s.drafts, key, text || null),
+        composerFocus: { key, n: (s.composerFocus?.n ?? 0) + 1 },
+      }))
+      get().cancelOutgoing(key, tempId)
     },
 
     loadOlder: () =>

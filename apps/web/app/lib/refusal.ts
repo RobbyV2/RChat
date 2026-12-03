@@ -13,6 +13,7 @@ const NONE = {
   problems: null,
   device: null,
   epoch: null,
+  detail: null,
 }
 
 // A reason of `kind` with the parts it names; the others are null, as the server sends them.
@@ -25,6 +26,7 @@ export const reason = (kind: ReasonKind, parts: Partial<Omit<Reason, 'kind'>> = 
 export const refusal = (error: string, why: Reason | null = null): ApiErrorBody => ({
   error,
   reason: why,
+  rule_message: null,
 })
 
 // A refusal thrown by code on this device, which `refusalOf` reads like a server's.

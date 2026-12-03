@@ -25,6 +25,7 @@ const at = (seconds: number) => {
 
 let serverAhead = 0
 let refuse = false
+let blocked = false
 let postGate: Promise<void> | null = null
 let uploadGate: Promise<void> | null = null
 let posted: { content: string; device: number }[] = []
@@ -98,6 +99,7 @@ beforeEach(() => {
   resetSessionCaches()
   serverAhead = 0
   refuse = false
+  blocked = false
   postGate = null
   uploadGate = null
   posted = []
@@ -111,6 +113,15 @@ beforeEach(() => {
       const wait = postGate
       if (wait) await wait
       if (refuse) return new Response(writeJson({ error: 'Try again' }), { status: 500 })
+      if (blocked)
+        return new Response(
+          writeJson({
+            error: 'Blocked by a server rule',
+            rule_message: 'No invite links here.',
+            reason: { kind: 'blocked' },
+          }),
+          { status: 400 }
+        )
       nextId += 1
       const created_at = device + serverAhead
       return new Response(
@@ -131,6 +142,24 @@ afterEach(() => {
   Date.now = realNow
   globalThis.fetch = realFetch
   ;(globalThis as { window?: unknown }).window = realWindow
+})
+
+describe('a send a server rule blocks', () => {
+  test('stays as its row with the rule, and Edit puts its text back into the composer', async () => {
+    setup(T0 - 60)
+    at(T0)
+    blocked = true
+    useStore.setState({ drafts: {} })
+    st().sendMessage('join my server')
+    await tick()
+    const row = st().outbox.c77?.[0]
+    expect(row?.status).toBe('failed')
+    expect(row?.blocked).toBe('No invite links here.')
+    expect(st().drafts.c77 ?? null).toBeNull()
+    st().editOutgoing('c77', row!.tempId)
+    expect(st().outbox.c77).toBeUndefined()
+    expect(st().drafts.c77).toBe('join my server')
+  })
 })
 
 describe('a send takes the time it goes out', () => {

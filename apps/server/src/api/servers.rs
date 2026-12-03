@@ -3379,6 +3379,9 @@ pub(crate) struct NewMember {
     pub(crate) notice: Option<i64>,
     /// Where onboarding put the member; anything but `In` announces nothing yet.
     pub(crate) gate: rchat_automation::onboarding::Gate,
+    /// The join's guards ended the membership in the same transaction: whether one bans, and
+    /// the jobs of their actions to run before the answer.
+    pub(crate) refused: Option<(bool, Vec<i64>)>,
 }
 
 async fn insert_member(
@@ -3401,7 +3404,8 @@ async fn insert_member(
                 .await?
         }
     };
-    let result = insert_member_locked(
+    let screen = staff.is_none().then_some(state);
+    let result = Box::pin(insert_member_locked(
         &state.db,
         &mut tx,
         &state.limits,
@@ -3409,12 +3413,18 @@ async fn insert_member(
         pass,
         username,
         sent,
-    )
+        screen,
+    ))
     .await?;
     tx.commit().await?;
     Ok(result)
 }
 
+/// Adds `username` to the server `pass` admits on the caller's transaction, which holds the
+/// server's lock. With `screen`, the server's join guards run right after the member row: when
+/// one kicks or bans, the row goes again in the same transaction, with no join message and no
+/// join events.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn insert_member_locked(
     db: &crate::db::Db,
     tx: &mut AnyConnection,
@@ -3423,6 +3433,7 @@ pub(crate) async fn insert_member_locked(
     pass: JoinPass<'_>,
     username: &str,
     sent: Option<&crate::api::onboarding::members::JoinOnboarding>,
+    screen: Option<&AppState>,
 ) -> Result<Option<NewMember>, ApiError> {
     use crate::api::onboarding::members::{Joining, enter};
     let joining = match pass.managed() {
@@ -3476,6 +3487,24 @@ pub(crate) async fn insert_member_locked(
             )
             .await?;
         }
+        if let Some(state) = screen
+            && let crate::automations::guard::Joined::Ends { banned, jobs } = Box::pin(
+                crate::automations::guard::join(state, tx, server, username, via),
+            )
+            .await?
+        {
+            sqlx::query("DELETE FROM members WHERE server = $1 AND username = $2")
+                .bind(server)
+                .bind(username)
+                .execute(&mut *tx)
+                .await?;
+            shift_member_count(tx, server, -1).await?;
+            return Ok(Some(NewMember {
+                notice: None,
+                gate: rchat_automation::onboarding::Gate::In,
+                refused: Some((banned, jobs)),
+            }));
+        }
         let gate = enter(db, tx, settings, server, username, joining, now()).await?;
         crate::automations::members::joined(tx, server, username, via, gate).await?;
         let notice = match gate {
@@ -3484,7 +3513,11 @@ pub(crate) async fn insert_member_locked(
             }
             _ => None,
         };
-        return Ok(Some(NewMember { notice, gate }));
+        return Ok(Some(NewMember {
+            notice,
+            gate,
+            refused: None,
+        }));
     }
     let member = access.member_in(&mut *tx, username).await?;
     match member {
@@ -3512,7 +3545,12 @@ pub(crate) async fn add_for(
         require_role(&state.db, &key, *id).await?;
     }
     let inserted = insert_member(state, &access, username, Some(staff), None).await?;
-    if let Some(NewMember { notice, gate: _ }) = inserted {
+    if let Some(NewMember {
+        notice,
+        gate: _,
+        refused: _,
+    }) = inserted
+    {
         let member = build_member(
             &state.db,
             &state.hub,
@@ -3593,6 +3631,13 @@ pub(crate) async fn join_server(
     let key = access.name().to_string();
     let sent = body.as_ref().and_then(|Json(j)| j.onboarding.as_ref());
     let inserted = insert_member(&state, &access, &user.username, None, sent).await?;
+    if let Some(NewMember {
+        refused: Some((banned, jobs)),
+        ..
+    }) = &inserted
+    {
+        return Err(Box::pin(crate::automations::guard::refused(&state, *banned, jobs)).await);
+    }
     let access = resolve_server(&state.db, &key, Some(&user), &Proof::none()).await?;
     let detail = server_detail(&state.db, &state.hub, &access).await?;
     match (inserted, &detail.gate) {
@@ -3600,6 +3645,7 @@ pub(crate) async fn join_server(
             Some(NewMember {
                 notice,
                 gate: rchat_automation::onboarding::Gate::In,
+                refused: _,
             }),
             _,
         ) => {
@@ -5402,13 +5448,22 @@ pub(crate) async fn kick_in(
     )
     .await?;
     if ended.is_some() {
-        audit::record(
-            &mut *conn,
-            Entry::new(key, kick.actor(), audit::Action::MemberKick).target(Target::user(target)),
-        )
-        .await?;
+        record_kick(conn, kick).await?;
     }
     Ok(ended)
+}
+
+/// The audit entry of `kick`.
+pub(crate) async fn record_kick(
+    conn: &mut AnyConnection,
+    kick: &grants::Acting<grants::Kick>,
+) -> sqlx::Result<()> {
+    audit::record(
+        &mut *conn,
+        Entry::new(kick.server(), kick.actor(), audit::Action::MemberKick)
+            .target(Target::user(kick.target())),
+    )
+    .await
 }
 
 /// The leave message and `member_kicked` of a kick `kick_in` made.
@@ -13236,6 +13291,8 @@ mod tests {
             problems: None,
             device: None,
             epoch: None,
+            detail: None,
+            rule_message: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }

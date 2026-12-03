@@ -13,7 +13,7 @@ use rchat_automation::runner::{self, Post};
 use rchat_automation::schedule::{Clock, Day};
 use rchat_automation::template::{self, Vars};
 use rchat_automation::validate;
-use rchat_automation::{grants, keywords, links, regex, undo};
+use rchat_automation::{grants, guard, keywords, links, regex, undo};
 use rchat_perms::Mask;
 use rchat_perms::rules::from_wire;
 use serde::{Deserialize, Serialize};
@@ -722,5 +722,122 @@ impl Detectors {
             },
         };
         write(&eval::fires(&id, &body, &compiled, &event, &mut stores))
+    }
+}
+
+#[derive(Deserialize)]
+struct StoredDoc {
+    id: Id,
+    body: Automation,
+}
+
+#[derive(Deserialize)]
+struct StoredGuards {
+    docs: Vec<StoredDoc>,
+    /// The P2P rules version; `None` reads the docs as a hosted server does.
+    #[serde(default)]
+    rules: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct StoredCheck {
+    event: eval::Event,
+    #[serde(default)]
+    local: Option<StoredLocal>,
+}
+
+/// The guards of one server or room, compiled once: their docs that pass the shared rules, and
+/// one scan over all their keywords and patterns.
+#[wasm_bindgen]
+pub struct Guards {
+    rules: Option<i64>,
+    guards: Vec<(Id, Automation, validate::Compiled)>,
+    set: Option<validate::GuardSet>,
+}
+
+#[wasm_bindgen]
+impl Guards {
+    /// `{docs: [{id, body}], rules}`. Docs that are not guards or that the rules refuse are left
+    /// out.
+    #[wasm_bindgen(constructor)]
+    pub fn new(input: &str) -> Guards {
+        let Some(StoredGuards { docs, rules }) = read::<StoredGuards>(input) else {
+            return Guards {
+                rules: None,
+                guards: Vec::new(),
+                set: None,
+            };
+        };
+        let caps = match rules {
+            Some(_) => validate::Caps::p2p(),
+            None => validate::Caps::default(),
+        };
+        let guards: Vec<(Id, Automation, validate::Compiled)> = docs
+            .into_iter()
+            .filter(|d| d.body.trigger.is_guard())
+            .filter_map(|StoredDoc { id, body }| {
+                let (body, compiled) = match rules {
+                    Some(rules) => {
+                        let body = body.without_preset();
+                        let compiled = validate::validate_p2p(&body, rules);
+                        (body, compiled)
+                    }
+                    None => {
+                        let compiled = validate::validate(&body, &caps);
+                        (body, compiled)
+                    }
+                };
+                Some((id, body, compiled.ok()?))
+            })
+            .collect();
+        let pairs: Vec<(Id, &Automation)> =
+            guards.iter().map(|(id, a, _)| (id.clone(), a)).collect();
+        let set = validate::GuardSet::of(&pairs, &caps).ok();
+        Guards { rules, guards, set }
+    }
+
+    /// How many guards it holds.
+    pub fn len(&self) -> usize {
+        self.guards.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.guards.is_empty()
+    }
+
+    /// The verdict on `{event, local}` (`guard::Verdict`), seeing the message alone: no windows of
+    /// other messages, no draws. An event that can't be read is allowed and flags nothing.
+    pub fn verdict(&self, input: &str) -> String {
+        let Some(StoredCheck { mut event, local }) = read::<StoredCheck>(input) else {
+            return write(&guard::Verdict::default());
+        };
+        if let (Some(rules), Some(m)) = (self.rules, &mut event.member) {
+            m.bits = from_wire(u32::try_from(m.bits).unwrap_or(0), rules);
+        }
+        let scanned = match (&self.set, event.content.as_ref()) {
+            (Some(set), Some(content)) if !content.encrypted => content
+                .text
+                .as_deref()
+                .map(|t| eval::Scanned::of(&set.scan(t))),
+            (_, _) => None,
+        };
+        let guards: Vec<guard::Guard<'_>> = self
+            .guards
+            .iter()
+            .map(|(id, automation, compiled)| guard::Guard {
+                id,
+                automation,
+                compiled,
+            })
+            .collect();
+        let mut alone = guard::Alone {
+            local: local.map(|l| (l.day, l.at)),
+        };
+        write(&guard::verdict(
+            &guards,
+            &event,
+            scanned.as_ref(),
+            &mut alone,
+        ))
     }
 }

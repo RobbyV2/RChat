@@ -32,9 +32,10 @@ use crate::api::text::Text;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, CallLog, Embed, ForwardRef, LIST_MAX, LIST_PAGE, MaybeAuthed,
     MediaRef, Message, OkResp, Origin, Paged, ProfanityTarget, ReplyRef, Settings, UserRef,
-    allowed, check_len, check_profanity, cursor_int, decode_cursor, dms, embeds, encode_cursor, ok,
-    placeholders, require_guest_ok, unique_capped, user_from, user_refs, yes,
+    allowed, check_len, cursor_int, decode_cursor, dms, embeds, encode_cursor, ok, placeholders,
+    require_guest_ok, unique_capped, user_from, user_refs, yes,
 };
+use crate::automations::guard;
 use crate::crypt::body::{Opened, Opener, Parts, Scope as SealScope, Writer};
 use crate::db::messages::{Pinned, Run, Span, slice};
 use crate::db::{
@@ -1675,12 +1676,18 @@ pub(in crate::api) async fn insert_message(
         forward_of: _,
         show_source: _,
         include_attachments: _,
-        poll,
+        poll: _,
         embeds: _,
         no_previews: _,
         e2ee: _,
         expires_in,
     } = req;
+    let crate::api::text::TextParts {
+        content: text,
+        poll,
+        after,
+        observed,
+    } = text.into_parts();
     let db = &state.db;
     let hook = match &source {
         PostSource::Webhook(hook) => Some(*hook),
@@ -1714,7 +1721,7 @@ pub(in crate::api) async fn insert_message(
     };
     let content = match &poll {
         Some(spec) => spec.question().to_string(),
-        None => text.into_string(),
+        None => text,
     };
     check_len(&content, state.limits.message_max_chars, "Message")?;
     let spoiler = media_spoiler.unwrap_or(false);
@@ -1930,8 +1937,12 @@ pub(in crate::api) async fn insert_message(
             &user.username,
             webhook,
             text,
+            observed,
         ))
         .await?;
+        if let Some(after) = &after {
+            crate::automations::guard::after_post(&mut tx, after, id).await?;
+        }
     }
     tx.commit().await?;
     let media = media.map(|m| MediaRef { alt, ..m });
@@ -2316,15 +2327,22 @@ async fn insert_forward(
     dm_id: Option<i64>,
     thread_root_id: Option<i64>,
     user: &User,
-    fwd: Forwarded,
+    copy: (Forwarded, Text),
     features: (&Switches, bool),
 ) -> Result<(Message, bool), ApiError> {
+    let (fwd, text) = copy;
     let (switches, plain) = features;
     let gifs = switches.part::<fs::Gifs>();
     let db = &state.db;
+    let crate::api::text::TextParts {
+        content,
+        poll: _,
+        after,
+        observed,
+    } = text.into_parts();
     let Forwarded {
         id: source_id,
-        content,
+        content: _,
         media,
         author,
         created_at,
@@ -2344,7 +2362,6 @@ async fn insert_forward(
     )
     .await?;
     if channel_id.is_some() {
-        settings.check_profanity(ProfanityTarget::Messages, &content)?;
         if let Some(media) = media.as_ref().filter(|m| m.kind == MediaKind::Server) {
             settings.check_profanity(ProfanityTarget::FileNames, &media.filename)?;
         }
@@ -2445,6 +2462,22 @@ async fn insert_forward(
     let later =
         crate::api::media::sealed::at_send(db, &mut tx, media.as_ref(), writer.is_some()).await?;
     let (published_at, publish_missed) = budget.finish(state, &mut tx, auto, id, t).await?;
+    if let Some(channel) = channel_id {
+        Box::pin(crate::automations::produce::message_sent(
+            &mut tx,
+            state,
+            channel,
+            id,
+            &user.username,
+            false,
+            Some(content.as_str()),
+            observed,
+        ))
+        .await?;
+        if let Some(after) = &after {
+            crate::automations::guard::after_post(&mut tx, after, id).await?;
+        }
+    }
     tx.commit().await?;
     if let Some(file) = later {
         crate::api::media::sealed::seal_later(state, file);
@@ -2665,13 +2698,29 @@ async fn deliver(
             } else {
                 fwd
             };
+            let shape = guard::Shape {
+                thread: thread_root_id.is_some(),
+                poll: fwd.snapshot.is_some(),
+                attachments: u32::from(fwd.media.is_some()),
+                ..guard::Shape::default()
+            };
+            let shown = match &fwd.snapshot {
+                Some(data) => crate::api::polls::snapshot_words(data),
+                None => Vec::new(),
+            };
+            let copied = Screen {
+                content: fwd.content.clone(),
+                poll: None,
+                shown,
+            };
+            let text = decided(state, &dest, user, settings, shape, copied).await?;
             let (message, previews) = Box::pin(insert_forward(
                 state,
                 channel_id,
                 dm_id,
                 thread_root_id,
                 user,
-                fwd,
+                (fwd, text),
                 (switches, plain),
             ))
             .await?;
@@ -2705,13 +2754,20 @@ async fn deliver(
                 settings,
                 switches,
             )?;
-            let content = std::mem::take(&mut req.content);
-            let text = match &dest {
-                Dest::Channel(_) | Dest::Frame(_) | Dest::Thread(_) => {
-                    Text::screened(settings, content)?
-                }
-                Dest::Dm(write) | Dest::DmThread(write, _, _) => Text::exempt(write, content),
+            let written = Screen {
+                content: std::mem::take(&mut req.content),
+                poll: req.poll.take(),
+                shown: Vec::new(),
             };
+            let shape = guard::Shape {
+                reply: req.reply_to.is_some(),
+                thread: thread_root_id.is_some(),
+                poll: written.poll.is_some(),
+                attachments: u32::from(req.media_id.is_some() || req.p2p.is_some()),
+                encrypted: sealed.is_some(),
+                groups: group_tokens(&groups),
+            };
+            let text = decided(state, &dest, user, settings, shape, written).await?;
             let message = Box::pin(insert_message(
                 state,
                 channel_id,
@@ -2768,6 +2824,58 @@ async fn deliver(
     }
     super::push::message(state, &message).await;
     Ok(message)
+}
+
+/// What a member writes or copies into a place: the text, the poll it makes and the other
+/// words it shows.
+struct Screen {
+    content: String,
+    poll: Option<crate::api::polls::PollReq>,
+    shown: Vec<String>,
+}
+
+/// A member's message as `dest` decides it: read by the channel's guards after the instance's
+/// filter, or exempt from both in a DM.
+async fn decided(
+    state: &AppState,
+    dest: &Dest<'_>,
+    user: &User,
+    settings: &Settings,
+    shape: guard::Shape,
+    screen: Screen,
+) -> Result<Text, ApiError> {
+    let Screen {
+        content,
+        poll,
+        shown,
+    } = screen;
+    let channel = match dest {
+        Dest::Channel(right) | Dest::Frame(right) => right.channel(),
+        Dest::Thread(right) => right.channel(),
+        Dest::Dm(write) | Dest::DmThread(write, _, _) => {
+            return Ok(Text::exempt(write, content, poll));
+        }
+    };
+    let sent = guard::Sent {
+        server: channel.server().name(),
+        channel: channel.id(),
+        writer: guard::Writer::Member(&user.username),
+        shape,
+        edit: None,
+    };
+    let screened = Text::screened(settings, content)?
+        .with_poll(poll)
+        .showing(shown);
+    Ok(Text::guarded(
+        Box::pin(guard::message(state, sent, screened)).await?,
+    ))
+}
+
+/// Group mentions as `messages.group_mentions` keeps them, one token each.
+pub(crate) fn group_tokens(groups: &[GroupMention]) -> Vec<String> {
+    stored_group_mentions(groups)
+        .map(|g| g.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// A signed-in widget participant posts text in its already resolved channel.
@@ -3915,7 +4023,6 @@ pub(crate) async fn edit_message(
         Some(_) => return Err(ApiError::invalid("Cannot edit this message", "id")),
         None => return Err(crate::api::access::not_found()),
     };
-    let attached = message.scope().media_id().is_some() && media_removed == 0;
     let rights = match message.channel() {
         Some(channel) => Some(channel.member_rights(&state.db).await?),
         None => None,
@@ -3926,12 +4033,34 @@ pub(crate) async fn edit_message(
         |channel| channel.switches(&settings),
     );
     let body = switches.with::<fs::Edits, _>((content != old).then_some(content.as_str()))?;
-    if let Some((_, text)) = &body {
-        check_len(text, state.limits.message_max_chars, "Message")?;
-        if message.channel().is_some() {
-            check_profanity(&state.db, ProfanityTarget::Messages, text).await?;
+    let attached = message.scope().media_id().is_some() && media_removed == 0;
+    let passed = match (&body, message.channel()) {
+        (Some((_, text)), Some(channel)) => {
+            check_len(text, state.limits.message_max_chars, "Message")?;
+            let sent = guard::Sent {
+                server: channel.server().name(),
+                channel: channel.id(),
+                writer: guard::Writer::Member(message.scope().author()),
+                shape: guard::Shape {
+                    thread: message.scope().thread_root_id().is_some(),
+                    attachments: u32::from(attached),
+                    ..guard::Shape::default()
+                },
+                edit: Some(id),
+            };
+            let screened = Text::screened(&settings, text.to_string())?;
+            Some(Box::pin(guard::message(&state, sent, screened)).await?)
         }
-    }
+        (Some((_, text)), None) => {
+            check_len(text, state.limits.message_max_chars, "Message")?;
+            None
+        }
+        (None, _) => None,
+    };
+    let body = body.map(|(on, text)| match &passed {
+        Some(passed) => (on, EditText::Guarded(passed)),
+        None => (on, EditText::Dm(text)),
+    });
     let cards = match new_cards {
         Some(list) if list == old_cards.list() => old_cards.clone(),
         Some(list) => Cards::member(list, rights.as_ref(), &settings, &switches)?,
@@ -4114,10 +4243,25 @@ mod sealed;
 pub(crate) use sealed::forget as forget_sealed;
 
 /// An edit of the message `id`, decided before its transaction begins.
+/// An edit's new text: let through by its channel's guards, or written in a DM.
+enum EditText<'a> {
+    Guarded(&'a guard::Passed),
+    Dm(&'a str),
+}
+
+impl EditText<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            EditText::Guarded(passed) => passed.as_str(),
+            EditText::Dm(text) => text,
+        }
+    }
+}
+
 struct Edit<'a> {
     follow_edit: Option<(i64, super::follows::Recipients)>,
     id: i64,
-    content: Option<(On<'a, fs::Edits>, &'a str)>,
+    content: Option<(On<'a, fs::Edits>, EditText<'a>)>,
     alt: Option<Option<&'a str>>,
     cards: Cards,
     expected_cards: Cards,
@@ -4157,7 +4301,7 @@ async fn store_edit(
     }
     let mut parts = parts;
     if let Some((_, body)) = content {
-        parts.content = body.to_owned();
+        parts.content = body.as_str().to_owned();
     }
     if let Some(alt) = alt {
         parts.alt = alt.map(str::to_owned);

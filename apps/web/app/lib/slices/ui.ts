@@ -69,7 +69,8 @@ import { Banned, Ended, type GetState, type SetState, emptySearch, errorText } f
 import { isSelfDm } from './messages'
 import type { StoreApi } from 'zustand'
 import type { Cancel } from '../clock'
-import { statusOf } from '../api_errors'
+import { refusalOf, statusOf } from '../api_errors'
+import { blockedText } from '../guard_text'
 
 export function menuActions(
   store: Pick<StoreApi<RChatState>, 'getState' | 'setState'>,
@@ -184,7 +185,8 @@ export const uiSlice = (set: SetState, get: GetState, deps: UiDeps) => {
       return
     }
     if (statusOf(e) === 429) limitedAt = acct.time.now()
-    const message = errorText(e)
+    const refused = refusalOf(e)
+    const message = refused.kind === 'blocked' ? blockedText(refused.ruleMessage) : errorText(e)
     set({ error: message })
     errorTimer?.()
     errorTimer = acct.time.after(5000, () => {

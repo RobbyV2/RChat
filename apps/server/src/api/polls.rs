@@ -889,6 +889,16 @@ async fn snapshots(db: &Db, ids: &[i64]) -> Result<Vec<(i64, String)>, ApiError>
 
 /// Runs the profanity filter on the question and every option of a stored snapshot, for a
 /// forward into a server channel (DM polls are never filtered).
+/// The question and the options of a stored poll snapshot, as a channel's guards read them.
+pub(crate) fn snapshot_words(data: &str) -> Vec<String> {
+    match serde_json::from_str::<Poll>(data) {
+        Ok(poll) => std::iter::once(poll.question)
+            .chain(poll.options.into_iter().map(|o| o.text))
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
 pub(crate) fn check_snapshot(settings: &Settings, data: &str) -> Result<(), ApiError> {
     let poll: Poll = serde_json::from_str(data).map_err(ApiError::internal)?;
     settings.check_profanity(ProfanityTarget::Messages, &poll.question)?;
@@ -1192,7 +1202,8 @@ pub(crate) async fn retract_vote(
 /// Adds an option to an open `single`, `multiple` or `ranked` poll whose author allowed it
 /// (the author may always add), up to 20 options in total. A `multiple` poll whose
 /// `max_choices` allowed every option keeps allowing every option. Same access rules as voting; in
-/// server channels the profanity filter checks the text. Emits `poll_updated`.
+/// server channels the profanity filter and the server's rules check the text. Emits
+/// `poll_updated`.
 #[utoipa::path(post, path = "/api/v1/polls/{id}/options", tag = "Polls", params(("id" = i64, Path, description = "Id of the poll message")), request_body = AddOptionReq, responses((status = 200, description = "The poll with the new option", body = Poll), (status = 400, description = "`This poll is closed`, `Options cannot be added to this poll`, `A poll can have at most 20 options`, `Options must be different`, an empty or too long text, `Not an emoji`, or blocked by the profanity filter", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "As for voting", body = ApiErrorBody), (status = 404, description = "`Not found`: no such poll, or you cannot read it; identical responses", body = ApiErrorBody), (status = 429, description = "As for voting", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn add_option(
     State(state): State<AppState>,
@@ -1207,9 +1218,26 @@ pub(crate) async fn add_option(
     let right = resolved.vote_right(&state.db, &switches).await?;
     let text = option_text(&text)?;
     let emoji = option_emoji(emoji)?;
-    if resolved.channel().is_some() {
-        settings.check_profanity(ProfanityTarget::Messages, &text)?;
-    }
+    let text = match resolved.channel() {
+        Some(channel) => {
+            let sent = crate::automations::guard::Sent {
+                server: channel.server().name(),
+                channel: channel.id(),
+                writer: crate::automations::guard::Writer::Member(&user.username),
+                shape: crate::automations::guard::Shape {
+                    poll: true,
+                    ..Default::default()
+                },
+                edit: None,
+            };
+            let screened = crate::api::text::Text::screened(&settings, text)?;
+            Box::pin(crate::automations::guard::message(&state, sent, screened))
+                .await?
+                .as_str()
+                .to_string()
+        }
+        None => text,
+    };
     let own = resolved.scope().author() == user.username;
     let db = &state.db;
     crate::db::pepper(db).await?;

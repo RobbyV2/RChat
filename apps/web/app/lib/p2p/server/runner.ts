@@ -231,13 +231,14 @@ const never = (kind: never): Carry => {
   return 'unknown'
 }
 
-// What a runner does with one action of a doc. Kicks, bans, timeouts, holds, role strips and
-// message deletes; messages, replies, thread starts, reactions and pins; roles given and taken,
-// channel locks, slow mode and names, and paused joins are carried out; the rest are not built on
-// P2P yet.
+// What a runner does with one action of a doc. Kicks, bans, timeouts, holds, role strips,
+// message deletes and a guard's block (the deletion of what it matched); messages, replies,
+// thread starts, reactions and pins; roles given and taken, channel locks, slow mode and names,
+// and paused joins are carried out; the rest are not built on P2P yet.
 export const carry = (kind: string): Carry => {
   const k = kind as ActionKind
   switch (k) {
+    case 'block':
     case 'delete_message':
     case 'timeout':
     case 'kick':
@@ -245,7 +246,6 @@ export const carry = (kind: string): Carry => {
     case 'hold':
     case 'strip_roles':
       return 'moderation'
-    case 'block':
     case 'quarantine':
       return 'not_built'
     case 'add_role':

@@ -48,6 +48,7 @@ import { iceOffer } from '../lib/ice'
 import { ownTurn } from '../lib/relays'
 import { RelaySection } from './relay_settings'
 import { P2pOffSection, P2pSection } from './p2p/p2p_settings'
+import { RuleHideSwitch } from './p2p/rule_hide'
 
 import {
   SECTION_GROUPS,
@@ -826,6 +827,7 @@ function StatusSection() {
 }
 
 function ChatSection() {
+  const p2pOn = useP2p(s => s.account !== null)
   const on = useStore(s => s.typingOn)
   const setOn = useStore(s => s.setTypingOn)
   const shown = useStore(s => s.me !== null || s.guest)
@@ -845,6 +847,11 @@ function ChatSection() {
         <PageRow id="user_profanity">
           <ProfanitySwitch />
         </PageRow>
+        {p2pOn && (
+          <PageRow id="user_rule_hide">
+            <RuleHideSwitch />
+          </PageRow>
+        )}
         <PageRow id="user_spoilers">
           <SpoilersChoice />
         </PageRow>
