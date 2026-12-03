@@ -3,11 +3,13 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { bool, choice, obj } from '../schema'
 import { defineSetting, readLocal, versioned, writeLocal } from '../settings'
 
-const real = globalThis.localStorage
-const use = (store: Partial<Storage>) =>
-  Object.defineProperty(globalThis, 'localStorage', { value: store, configurable: true })
+const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+const put = (value: unknown) =>
+  Object.defineProperty(globalThis, 'localStorage', { value, configurable: true, writable: true })
+const use = (store: Partial<Storage>) => put(store)
 afterEach(() => {
-  Object.defineProperty(globalThis, 'localStorage', { value: real, configurable: true })
+  if (original) Object.defineProperty(globalThis, 'localStorage', original)
+  else Reflect.deleteProperty(globalThis, 'localStorage')
 })
 
 const memory = () => {
@@ -105,7 +107,7 @@ describe('a defined setting', () => {
   })
 
   test('reads its fallback where there is no storage at all', () => {
-    Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true })
+    put(undefined)
     expect(look.read()).toBe('dark')
     expect(look.write('light')).toBe(true)
   })
