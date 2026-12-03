@@ -2325,7 +2325,8 @@ async fn a_posting_automation_is_refused_past_its_bucket_and_pauses_after_five_m
 
 #[tokio::test]
 async fn the_server_bucket_makes_posts_wait() {
-    for w in worlds("auto_post_wait").await {
+    for mut w in worlds("auto_post_wait").await {
+        w.state = w.state.clone().with_clock(Clock::fixed(now(w.db()).await));
         let id = save(
             &w,
             Some("bob"),
