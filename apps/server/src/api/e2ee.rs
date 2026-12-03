@@ -44,6 +44,8 @@ mod frank_tests;
 #[cfg(test)]
 mod group_tests;
 #[cfg(test)]
+mod load_tests;
+#[cfg(test)]
 mod request_tests;
 #[cfg(test)]
 mod send_tests;

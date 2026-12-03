@@ -38,7 +38,7 @@ pub(super) fn now() -> i64 {
     Clock::system().unix()
 }
 
-async fn each_db<F, Fut>(tag: &str, test: F)
+pub(super) async fn each_db<F, Fut>(tag: &str, test: F)
 where
     F: Fn(AppState) -> Fut,
     Fut: Future<Output = ()>,

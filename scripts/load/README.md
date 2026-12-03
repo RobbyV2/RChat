@@ -113,3 +113,7 @@ or the time is over. Use it for indexes that Postgres builds after the start.
 Statements in the check file end with `;` at the end of a line, optionally followed by a `--` comment.
 More than one statement per line is rejected. Each must return at least one row, and the first column
 of every row must be true.
+
+## Encryption
+
+The encryption benches, the budget and the delivery service load are in `scripts/load/e2ee/README.md`.

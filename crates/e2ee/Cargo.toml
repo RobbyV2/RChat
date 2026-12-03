@@ -30,3 +30,7 @@ base64 = "0.22"
 openmls = { version = "=0.9.2", features = ["js"] }
 # The crypto crates draw randomness through this version on the web.
 getrandom = { version = "0.2", features = ["js"] }
+
+[[bench]]
+name = "mls"
+harness = false
