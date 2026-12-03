@@ -9,11 +9,10 @@ use sqlx::{AnyConnection, Row};
 use crate::api::ApiError;
 use crate::api::seal::{self, Source};
 use crate::crypt::copies::{self, PICTURES};
+use crate::db::pictures;
 use crate::db::{Db, is_sqlite};
 
-/// The files of one picture in the order of `PICTURES`: the three stills, then the two
-/// animations, which a picture may lack.
-pub(crate) type Files = [Option<Vec<u8>>; 5];
+pub(crate) use crate::db::pictures::Files;
 
 /// A picture's row: its files as stored, and the data key they are sealed under.
 pub(crate) struct Kept {
@@ -51,21 +50,19 @@ pub(super) async fn insert(
         Some(sealer) => (sealed(sealer, id, &plain), Some(i64::from(sealer.key_id()))),
         None => (plain, None),
     };
-    let [s64, s128, s512, a128, a512] = files;
-    sqlx::query("INSERT INTO avatar_images(id, owner, server, mime, s64, s128, s512, a128, a512, created_at, seal_key) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
-        .bind(id)
-        .bind(owner)
-        .bind(server)
-        .bind(mime)
-        .bind(s64)
-        .bind(s128)
-        .bind(s512)
-        .bind(a128)
-        .bind(a512)
-        .bind(crate::db::now())
-        .bind(key)
-        .execute(&mut *conn)
-        .await?;
+    pictures::add_avatar(
+        conn,
+        &pictures::NewAvatar {
+            id,
+            owner,
+            server,
+            mime,
+            at: crate::db::now(),
+            key,
+        },
+        files,
+    )
+    .await?;
     Ok(())
 }
 
@@ -77,12 +74,7 @@ pub(super) async fn file(
     at: usize,
 ) -> Result<Option<(String, Vec<u8>)>, ApiError> {
     let column = PICTURES[at].column;
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT mime, {column}, seal_key FROM avatar_images WHERE id = $1"
-    )))
-    .bind(id)
-    .fetch_optional(db)
-    .await?;
+    let row = pictures::avatar_file(db, id, column).await?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -102,12 +94,7 @@ pub(super) async fn file(
 
 /// The row of the picture `id`.
 pub(crate) async fn kept(db: &Db, id: &str) -> Result<Option<Kept>, ApiError> {
-    let row = sqlx::query(
-        "SELECT s64, s128, s512, a128, a512, seal_key FROM avatar_images WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(db)
-    .await?;
+    let row = pictures::avatar_files(db, id).await?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -160,22 +147,7 @@ impl Kept {
             Some(sealer) => (sealed(sealer, id, plain), Some(i64::from(sealer.key_id()))),
             None => (plain.clone(), None),
         };
-        let was = match self.key {
-            Some(_) => "seal_key = $8",
-            None => "seal_key IS NULL AND $8 = 0",
-        };
-        let [s64, s128, s512, a128, a512] = files;
-        sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE avatar_images SET s64 = $1, s128 = $2, s512 = $3, a128 = $4, a512 = $5, seal_key = $6 WHERE id = $7 AND {was}")))
-            .bind(s64)
-            .bind(s128)
-            .bind(s512)
-            .bind(a128)
-            .bind(a512)
-            .bind(key)
-            .bind(id)
-            .bind(self.key.unwrap_or(0))
-            .execute(&mut *conn)
-            .await?;
+        pictures::rewrite_avatar(conn, id, files, key, self.key).await?;
         Ok(())
     }
 }
@@ -202,13 +174,7 @@ const ACCOUNT_BATCH: i64 = 20;
 /// Seals a bounded batch of account pictures when the site requires encryption. The pending
 /// index loses each row as soon as it is sealed, so the next run picks up where this one ended.
 pub(crate) async fn seal_accounts(db: &Db) -> Result<(), ApiError> {
-    let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT id FROM avatar_images WHERE server IS NULL AND seal_key IS NULL AND {} > 0 ORDER BY id LIMIT $1",
-        seal::SITE_SQL
-    )))
-    .bind(ACCOUNT_BATCH)
-    .fetch_all(db)
-    .await?;
+    let ids = pictures::plain_account_avatars(db, ACCOUNT_BATCH).await?;
     for id in ids {
         seal_plain(db, &id, None).await?;
     }

@@ -15,10 +15,11 @@ use crate::api::access::{Proof, resolve_message};
 use crate::api::audit;
 use crate::api::form_heads::Heads;
 use crate::api::{
-    ApiError, ApiErrorBody, Authed, MediaRef, OkResp, Settings, allowed, ok, placeholders,
-    request_token, require_guest_ok, user_for_token,
+    ApiError, ApiErrorBody, Authed, MediaRef, OkResp, Settings, allowed, ok, request_token,
+    require_guest_ok, user_for_token,
 };
 use crate::crypt::media::{Facts, MediaKey, chunk_len, chunks};
+use crate::db::media as files;
 use crate::db::{Db, MediaKind, User, now};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -900,18 +901,6 @@ fn over_budget(budget: u64, charge: Charge<'_>) -> ApiError {
     )
 }
 
-/// The files counted against an account: its own uploads and those charged to it, each from its
-/// upload (`$2` is now) until it is removed, for at most the instance default (`$3`). Time a
-/// server adds counts against that server (`media.kept_by`). One sum per column, so each walks
-/// its own index (`idx_media_uploader`, `idx_media_charged_to`).
-const ACCOUNT_USED: &str = "SELECT CAST((SELECT COALESCE(SUM(size), 0) FROM media WHERE uploader = $1 AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2)) + (SELECT COALESCE(SUM(size), 0) FROM media WHERE charged_to = $1 AND (uploader IS NULL OR uploader <> $1) AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2)) AS BIGINT)";
-/// The files of a server's webhooks, counted for the same time (`idx_media_charged_server`).
-const HOOKS_USED: &str = "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM media WHERE charged_server = $1 AND uploaded_at > $2 - $3 AND (ttl IS NULL OR ttl = 0 OR ttl >= $3 OR uploaded_at + ttl > $2)";
-/// Stores a file (`$1` to `$6`, charged to `$9` and `$10`) unless it takes the account `$11`,
-/// or the webhooks of the server `$10`, past the budget `$7` (0 for none) at the time `$8`,
-/// counted like `ACCOUNT_USED` and `HOOKS_USED` with the instance default `$12`.
-const STORE: &str = "INSERT INTO media(id, filename, mime, size, data, uploader, uploaded_at, charged_to, charged_server) SELECT $1, $2, $3, $4, NULL, $5, $6, $9, $10 WHERE $7 = 0 OR ((SELECT COALESCE(SUM(size), 0) FROM media WHERE uploader = $11 AND uploaded_at > $8 - $12 AND (ttl IS NULL OR ttl = 0 OR ttl >= $12 OR uploaded_at + ttl > $8)) + (SELECT COALESCE(SUM(size), 0) FROM media WHERE charged_to = $11 AND (uploader IS NULL OR uploader <> $11) AND uploaded_at > $8 - $12 AND (ttl IS NULL OR ttl = 0 OR ttl >= $12 OR uploaded_at + ttl > $8)) + $4 <= $7 AND ($10 IS NULL OR (SELECT COALESCE(SUM(size), 0) FROM media WHERE charged_server = $10 AND uploaded_at > $8 - $12 AND (ttl IS NULL OR ttl = 0 OR ttl >= $12 OR uploaded_at + ttl > $8)) + $4 <= $7))";
-
 /// Refuses an upload of `adding` bytes that would take `charge` past the storage budget.
 pub(crate) async fn check_budget(
     db: &Db,
@@ -922,18 +911,12 @@ pub(crate) async fn check_budget(
     if budget == 0 {
         return Ok(());
     }
-    let mut checks = vec![(ACCOUNT_USED, charge.account)];
+    let mut checks = vec![(files::Counted::Account, charge.account)];
     if let Some(server) = charge.hooks_of {
-        checks.push((HOOKS_USED, server));
+        checks.push((files::Counted::Hooks, server));
     }
-    for (sql, key) in checks {
-        let used: i64 = sqlx::query(sql)
-            .bind(key)
-            .bind(now())
-            .bind(MEDIA_TTL_SECS)
-            .fetch_one(db)
-            .await?
-            .try_get(0)?;
+    for (counted, key) in checks {
+        let used = files::used(db, counted, key, now(), MEDIA_TTL_SECS).await?;
         if (used.max(0) as u64).saturating_add(adding) > budget {
             return Err(over_budget(budget, charge));
         }
@@ -967,11 +950,7 @@ async fn fresh_id(db: &Db) -> Result<String, ApiError> {
         let mut bytes = [0u8; 16];
         rand::rng().fill_bytes(&mut bytes);
         let id = hex::encode(bytes);
-        let taken = sqlx::query("SELECT 1 FROM media WHERE id = $1")
-            .bind(&id)
-            .fetch_optional(db)
-            .await?
-            .is_some();
+        let taken = files::exists(db, &id).await?;
         if !taken {
             return Ok(id);
         }
@@ -1054,47 +1033,45 @@ async fn store_within(
             keys.push(format!("media budget:hooks:{server}"));
         }
         for key in keys {
-            sqlx::query("SELECT COUNT(*) FROM pg_advisory_xact_lock(hashtextextended($1, 0))")
-                .bind(key)
-                .execute(&mut *tx)
-                .await?;
+            files::lock_budget(&mut tx, &key).await?;
         }
     }
     let charged_to = charge
         .hooks_of
         .map(|_| charge.account.to_string())
         .filter(|account| account != file.uploader);
-    let inserted = sqlx::query(STORE)
-        .bind(file.id)
-        .bind(match file.sealed {
-            Some(_) => "",
-            None => file.filename,
-        })
-        .bind(file.mime)
-        .bind(file.size)
-        .bind(file.uploader)
-        .bind(file.uploaded_at)
-        .bind(budget.min(i64::MAX as u64) as i64)
-        .bind(file.uploaded_at)
-        .bind(charged_to)
-        .bind(charge.hooks_of.map(str::to_string))
-        .bind(charge.account)
-        .bind(MEDIA_TTL_SECS)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let inserted = files::add(
+        &mut tx,
+        &files::NewFile {
+            id: file.id,
+            filename: match file.sealed {
+                Some(_) => "",
+                None => file.filename,
+            },
+            mime: file.mime,
+            size: file.size,
+            uploader: file.uploader,
+            uploaded_at: file.uploaded_at,
+            budget: budget.min(i64::MAX as u64) as i64,
+            charged_to,
+            charged_server: charge.hooks_of.map(str::to_string),
+            account: charge.account,
+            default_ttl: MEDIA_TTL_SECS,
+        },
+    )
+    .await?;
     if inserted == 0 {
         tx.rollback().await?;
         return Err(over_budget(budget, charge));
     }
     if let (None, Some(shown)) = (file.sealed, file.placeholder) {
-        sqlx::query("UPDATE media SET thumbhash = $1, width = $2, height = $3 WHERE id = $4")
-            .bind(&shown.hash)
-            .bind(i64::from(shown.width))
-            .bind(i64::from(shown.height))
-            .bind(file.id)
-            .execute(&mut *tx)
-            .await?;
+        files::set_shape(
+            &mut tx,
+            file.id,
+            &shown.hash,
+            (i64::from(shown.width), i64::from(shown.height)),
+        )
+        .await?;
     }
     if let Some(key) = file.sealed {
         let facts = Facts {
@@ -1103,12 +1080,7 @@ async fn store_within(
             width: file.placeholder.map(|p| i64::from(p.width)),
             height: file.placeholder.map(|p| i64::from(p.height)),
         };
-        sqlx::query("UPDATE media SET seal_key = $1, name_sealed = $2 WHERE id = $3")
-            .bind(i64::from(key.id()))
-            .bind(key.seal_facts(file.id, &facts))
-            .bind(file.id)
-            .execute(&mut *tx)
-            .await?;
+        files::set_sealed(&mut tx, file.id, key, &facts).await?;
     }
     let data = file.in_db.unwrap_or_default();
     let total = chunks(data.len() as u64);
@@ -1117,12 +1089,7 @@ async fn store_within(
             Some(key) => key.seal_chunk(file.id, seq as u64, total, chunk),
             None => chunk.to_vec(),
         };
-        sqlx::query("INSERT INTO media_chunks(media_id, seq, data) VALUES($1, $2, $3)")
-            .bind(file.id)
-            .bind(seq as i64)
-            .bind(stored)
-            .execute(&mut *tx)
-            .await?;
+        files::add_chunk(&mut tx, file.id, seq as i64, stored).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -1236,12 +1203,7 @@ pub(crate) async fn upload_media(
     )
     .await?;
     if sealed {
-        sqlx::query(
-            "UPDATE media SET e2ee = 1, thumbhash = NULL, width = NULL, height = NULL WHERE id = $1",
-        )
-        .bind(&id)
-        .execute(&state.db)
-        .await?;
+        files::mark_e2ee(&state.db, &id).await?;
     }
     Ok(Json(MediaRef::server(
         id,
@@ -1359,7 +1321,7 @@ pub(crate) async fn delete_media(
     Authed(user): Authed,
 ) -> Result<Json<OkResp>, ApiError> {
     let message = resolve_message(&state.db, id, Some(&user), &Proof::none()).await?;
-    message.delete_right(&state.db).await?;
+    let right = message.delete_right(&state.db).await?;
     let audit = crate::api::messages::moderated(&state.db, id, &message, &user, true).await?;
     let msg = message.scope();
     let (channel_id, dm_id, author, media_id, media_kind, server, dm_users) = (
@@ -1390,10 +1352,7 @@ pub(crate) async fn delete_media(
     match media_kind {
         MediaKind::P2p => {
             let mut tx = state.db.begin().await?;
-            sqlx::query("UPDATE messages SET media_removed = 2, media_hoster = NULL, media_expires_at = NULL, media_size = NULL, media_mime = NULL, media_sha256 = NULL, media_alt = NULL WHERE id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            files::drop_peer_file(&mut tx, &right).await?;
             if let Some(entry) = entry {
                 audit::record(&mut tx, entry).await?;
             }
@@ -1404,31 +1363,13 @@ pub(crate) async fn delete_media(
             if let Some(entry) = entry {
                 audit::record(&mut tx, entry).await?;
             }
-            let original =
-                sqlx::query("SELECT 1 FROM messages WHERE id = $1 AND fwd_created_at IS NULL")
-                    .bind(id)
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .is_some();
-            sqlx::query("UPDATE messages SET media_removed = 2, media_alt = NULL WHERE id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            let shared = sqlx::query(
-                "SELECT 1 FROM messages WHERE media_id = $1 AND media_kind = 'server' AND media_removed = 0",
-            )
-            .bind(&media_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .is_some();
+            let original = files::drop_file(&mut tx, &right).await?;
+            let shared = files::shown(&mut tx, &media_id).await?;
             match shared {
                 true if original => crate::api::upload_expiry::release(&mut tx, &media_id).await?,
                 true => {}
                 false => {
-                    sqlx::query("DELETE FROM media WHERE id = $1")
-                        .bind(&media_id)
-                        .execute(&mut *tx)
-                        .await?;
+                    files::delete(&mut tx, &media_id).await?;
                 }
             }
             tx.commit().await?;
@@ -1483,19 +1424,10 @@ pub(crate) async fn may_carry(
     sender: &str,
 ) -> sqlx::Result<bool> {
     if !is_sqlite {
-        sqlx::query("SELECT 1 FROM media WHERE id = $1 FOR UPDATE")
-            .bind(media_id)
-            .execute(&mut **tx)
-            .await?;
+        files::lock(tx, media_id).await?;
     }
-    let row = sqlx::query("SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM messages WHERE media_id = $1 AND media_kind = 'server' AND media_removed = 0 LIMIT $2) t), (SELECT COUNT(*) FROM (SELECT 1 FROM messages WHERE media_id = $1 AND media_kind = 'server' AND media_removed = 0 AND author = $3 LIMIT $4) s)")
-        .bind(media_id)
-        .bind(MEDIA_REFS_MAX)
-        .bind(sender)
-        .bind(MEDIA_REFS_PER_SENDER)
-        .fetch_one(&mut **tx)
-        .await?;
-    let (total, mine): (i64, i64) = (row.try_get(0)?, row.try_get(1)?);
+    let (total, mine) =
+        files::carried(tx, media_id, MEDIA_REFS_MAX, sender, MEDIA_REFS_PER_SENDER).await?;
     Ok(total < MEDIA_REFS_MAX && mine < MEDIA_REFS_PER_SENDER)
 }
 
@@ -1505,21 +1437,9 @@ pub(crate) async fn media_view_ok(
     media_id: &str,
     user: Option<&User>,
 ) -> Result<(), ApiError> {
-    let rows =
-        sqlx::query("SELECT m.id FROM messages m WHERE m.media_id = $1 AND m.media_kind = 'server' AND m.media_removed = 0 ORDER BY m.id LIMIT $2")
-            .bind(media_id)
-            .bind(MEDIA_REFS_MAX)
-            .fetch_all(db)
-            .await?;
+    let rows = files::carriers(db, media_id, MEDIA_REFS_MAX).await?;
     if rows.is_empty() {
-        let uploader: Option<String> = match sqlx::query("SELECT uploader FROM media WHERE id = $1")
-            .bind(media_id)
-            .fetch_optional(db)
-            .await?
-        {
-            Some(r) => r.try_get(0)?,
-            None => None,
-        };
+        let uploader = files::uploader(db, media_id).await?.flatten();
         return match (user, uploader) {
             (Some(u), Some(owner)) if u.username == owner => Ok(()),
             (_, _) => Err(media_hidden()),
@@ -1570,11 +1490,7 @@ fn chunk_stream(
             if seq >= chunks {
                 return None;
             }
-            let row = sqlx::query("SELECT data FROM media_chunks WHERE media_id = $1 AND seq = $2")
-                .bind(&id)
-                .bind(seq)
-                .fetch_optional(&db)
-                .await;
+            let row = files::chunk(&db, &id, seq).await;
             match row
                 .ok()
                 .flatten()
@@ -1612,11 +1528,7 @@ fn chunk_range_stream(
         let (db, id) = (db.clone(), id.clone());
         async move {
             let seq = seq.filter(|seq| *seq <= last)?;
-            let row = sqlx::query("SELECT data FROM media_chunks WHERE media_id = $1 AND seq = $2")
-                .bind(&id)
-                .bind(seq as i64)
-                .fetch_optional(&db)
-                .await;
+            let row = files::chunk(&db, &id, seq as i64).await;
             let bytes = row
                 .ok()
                 .flatten()
@@ -1897,12 +1809,7 @@ pub(crate) async fn download_media(
             "uploads",
         ));
     }
-    let row = sqlx::query(
-        "SELECT filename, mime, size, CAST(CASE WHEN data IS NULL THEN 0 ELSE 1 END AS BIGINT), (SELECT COUNT(*) FROM media_chunks mc WHERE mc.media_id = media.id), seal_key, name_sealed FROM media WHERE id = $1",
-    )
-    .bind(&id)
-    .fetch_optional(&db)
-    .await?;
+    let row = files::facts(&db, &id).await?;
     let (filename, mime, size, inline, chunks): (String, String, i64, i64, i64) = match &row {
         Some(r) => (
             r.try_get(0)?,
@@ -2010,14 +1917,7 @@ pub(crate) async fn download_media(
             ));
         }
         (None, true, _, _) => {
-            let bytes: Vec<u8> = sqlx::query("SELECT data FROM media WHERE id = $1")
-                .bind(&id)
-                .fetch_optional(&db)
-                .await?
-                .map(|r| r.try_get::<Option<Vec<u8>>, _>(0))
-                .transpose()?
-                .flatten()
-                .unwrap_or_default();
+            let bytes = files::inline(&db, &id).await?;
             let total = bytes.len() as u64;
             let wanted = wanted_range(asked, total);
             let body = match wanted {
@@ -2157,46 +2057,12 @@ const SWEEP_BATCH: i64 = 200;
 /// A failed or paused message does not hold its file.
 async fn sweep_batch(db: &Db, at: i64) -> sqlx::Result<(Vec<String>, Vec<WsEvent>)> {
     let mut tx = db.begin().await?;
-    let mut ids = Vec::new();
-    for (sql, by) in [
-        (
-            "SELECT id FROM media WHERE ttl IS NULL AND uploaded_at <= $1 AND NOT EXISTS (SELECT 1 FROM scheduled_messages s WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending')) LIMIT $2",
-            at - MEDIA_TTL_SECS,
-        ),
-        (
-            "SELECT id FROM media WHERE ttl > 0 AND (uploaded_at + ttl) <= $1 AND NOT EXISTS (SELECT 1 FROM scheduled_messages s WHERE s.media_id = media.id AND s.status IN ('waiting', 'sending')) LIMIT $2",
-            at,
-        ),
-    ] {
-        let rows = sqlx::query(sql)
-            .bind(by)
-            .bind(SWEEP_BATCH - ids.len() as i64)
-            .fetch_all(&mut *tx)
-            .await?;
-        for r in &rows {
-            ids.push(r.try_get::<String, _>(0)?);
-        }
-        if ids.len() as i64 >= SWEEP_BATCH {
-            break;
-        }
-    }
+    let ids = files::expired(&mut tx, at, MEDIA_TTL_SECS, SWEEP_BATCH).await?;
     if ids.is_empty() {
         tx.commit().await?;
         return Ok((ids, Vec::new()));
     }
-    let list = placeholders(1, ids.len());
-    let bind_ids = |sql: String| {
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for id in &ids {
-            query = query.bind(id.clone());
-        }
-        query
-    };
-    let rows = bind_ids(format!(
-        "SELECT m.id, m.channel_id, m.dm_id, c.server, d.user_a, d.user_b FROM messages m LEFT JOIN channels c ON c.id = m.channel_id LEFT JOIN dms d ON d.id = m.dm_id WHERE m.media_id IN ({list}) AND m.media_removed = 0 AND m.media_kind != 'p2p'"
-    ))
-    .fetch_all(&mut *tx)
-    .await?;
+    let rows = files::expire(&mut tx, &ids).await?;
     let mut events = Vec::with_capacity(rows.len());
     for r in &rows {
         let dm_users = match (
@@ -2215,14 +2081,6 @@ async fn sweep_batch(db: &Db, at: i64) -> sqlx::Result<(Vec<String>, Vec<WsEvent
             removed_by_author: false,
         });
     }
-    bind_ids(format!(
-        "UPDATE messages SET media_removed = 1, media_alt = NULL WHERE media_id IN ({list}) AND media_kind != 'p2p'"
-    ))
-    .execute(&mut *tx)
-    .await?;
-    bind_ids(format!("DELETE FROM media WHERE id IN ({list})"))
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     Ok((ids, events))
 }
@@ -2580,21 +2438,21 @@ mod tests {
         for (what, sql, texts, binds, indexes) in [
             (
                 "an account",
-                super::ACCOUNT_USED,
+                crate::db::media::ACCOUNT_USED,
                 &[1][..],
                 3,
                 &["idx_media_uploader", "idx_media_charged_to"][..],
             ),
             (
                 "a server's webhooks",
-                super::HOOKS_USED,
+                crate::db::media::HOOKS_USED,
                 &[1][..],
                 3,
                 &["idx_media_charged_server"][..],
             ),
             (
                 "the insert",
-                super::STORE,
+                crate::db::media::STORE,
                 &[1, 2, 3, 5, 9, 10, 11][..],
                 12,
                 &[

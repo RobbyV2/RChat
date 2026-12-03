@@ -6535,7 +6535,7 @@ async fn upgraded_kept_db(db: &Db) {
     let mut conn = db.acquire().await.expect("conn");
     for (server, bytes) in [("club", 18), ("den", 7), ("plain", 0)] {
         assert_eq!(
-            crate::api::upload_expiry::kept_bytes(&mut conn, server)
+            crate::db::kept::kept_bytes(&mut conn, server)
                 .await
                 .expect("kept"),
             bytes,

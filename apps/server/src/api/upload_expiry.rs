@@ -6,7 +6,9 @@ use utoipa::ToSchema;
 
 use crate::api::access::{Proof, ServerAccess, grants, resolve_server};
 use crate::api::audit;
-use crate::api::{ApiError, ApiErrorBody, Authed, Settings, placeholders};
+use crate::api::{ApiError, ApiErrorBody, Authed, Settings};
+use crate::db::kept::{self, kept_bytes, owner_bytes, owner_of};
+pub(crate) use crate::db::kept::{clamp, lock_kept, release};
 use crate::db::{Db, User};
 use crate::limits::Limits;
 use crate::state::AppState;
@@ -15,58 +17,11 @@ pub(crate) use rchat_content::expiry::refusal;
 pub use rchat_content::expiry::{
     CUSTOM_MAX, CUSTOM_MIN, ExpiryMode, UploadExpiry, deadline, extends,
 };
-use rchat_content::expiry::{DAY, MEDIA_TTL_SECS};
 
 /// Most days an operator can cap server choices at; 0 is no cap.
 pub const CAP_DAYS_MAX: i64 = rchat_settings::items::UPLOAD_EXPIRY_MAX_DAYS.max();
 /// The `settings` key of the cap.
 pub const CAP_KEY: &str = rchat_settings::items::UPLOAD_EXPIRY_MAX_DAYS.key();
-
-/// On Postgres, holds the kept space of `server` until the transaction ends, so the posts and
-/// setting changes that count it run one after another (SQLite has one writer). Take it before
-/// reading the server's choice.
-pub(crate) async fn lock_kept(conn: &mut sqlx::AnyConnection, server: &str) -> sqlx::Result<()> {
-    if conn.backend_name() == "PostgreSQL" {
-        sqlx::query("SELECT COUNT(*) FROM pg_advisory_xact_lock(hashtextextended($1, 0))")
-            .bind(format!("media kept:{server}"))
-            .execute(&mut *conn)
-            .await?;
-    }
-    Ok(())
-}
-
-/// Bytes of the files `server` keeps longer than the instance default (`media.kept_by`).
-pub(crate) async fn kept_bytes(conn: &mut sqlx::AnyConnection, server: &str) -> sqlx::Result<i64> {
-    sqlx::query("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM media WHERE kept_by = $1")
-        .bind(server)
-        .fetch_one(&mut *conn)
-        .await?
-        .try_get(0)
-}
-
-/// The account charged for the longer choice of `server` (`servers.upload_expiry_by`): whoever
-/// set it, or lengthened it last. `None` when the server keeps nothing longer, or when that
-/// account is gone and nobody has set the choice since.
-async fn owner_of(conn: &mut sqlx::AnyConnection, server: &str) -> sqlx::Result<Option<String>> {
-    let row = sqlx::query("SELECT upload_expiry_by FROM servers WHERE name = $1")
-        .bind(server)
-        .fetch_optional(&mut *conn)
-        .await?;
-    Ok(match row {
-        Some(r) => r.try_get(0)?,
-        None => None,
-    })
-}
-
-/// Bytes of the files kept longer than the instance default by all servers whose choice `owner`
-/// is charged for.
-async fn owner_bytes(conn: &mut sqlx::AnyConnection, owner: &str) -> sqlx::Result<i64> {
-    sqlx::query("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM media WHERE kept_by IN (SELECT name FROM servers WHERE upload_expiry_by = $1)")
-        .bind(owner)
-        .fetch_one(&mut *conn)
-        .await?
-        .try_get(0)
-}
 
 /// The two limits a file kept longer than the instance default must fit, in bytes (0 for
 /// none): its server's, and that of the account charged for the server's choice across all
@@ -110,10 +65,7 @@ impl Room {
         if let Some(owner) = &owner
             && conn.backend_name() == "PostgreSQL"
         {
-            sqlx::query("SELECT COUNT(*) FROM pg_advisory_xact_lock(hashtextextended($1, 0))")
-                .bind(format!("media kept owner:{owner}"))
-                .execute(&mut *conn)
-                .await?;
+            kept::lock_owner(conn, owner).await?;
         }
         let used = kept_bytes(conn, server).await?;
         let owner = match &owner {
@@ -143,10 +95,7 @@ impl Room {
 }
 
 async fn choice_of(conn: &mut sqlx::AnyConnection, server: &str) -> sqlx::Result<UploadExpiry> {
-    let row = sqlx::query("SELECT upload_expiry FROM servers WHERE name = $1")
-        .bind(server)
-        .fetch_optional(&mut *conn)
-        .await?;
+    let row = kept::choice(&mut *conn, server).await?;
     Ok(match row {
         Some(r) => UploadExpiry::from_stored(r.try_get(0)?),
         None => UploadExpiry::DEFAULT,
@@ -172,14 +121,9 @@ pub(crate) async fn keep_in(
     cap_days: i64,
     limits: KeptLimits,
 ) -> sqlx::Result<Keep> {
-    let row = sqlx::query("SELECT server FROM channels WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await?;
-    let Some(row) = row else {
+    let Some(server) = kept::server_of(conn, id).await? else {
         return Ok(Keep::default());
     };
-    let server: String = row.try_get(0)?;
     // Nothing is charged at the default or a shorter time, so such a post takes no lock. A
     // longer choice is read again under the lock, which a setting change holds too.
     let ttl = choice_of(conn, &server).await?.ttl(cap_days);
@@ -191,10 +135,7 @@ pub(crate) async fn keep_in(
     if !extends(ttl) {
         return Ok(Keep { ttl, server: None });
     }
-    let size = sqlx::query("SELECT size FROM media WHERE id = $1")
-        .bind(media)
-        .fetch_optional(&mut *conn)
-        .await?;
+    let size = kept::size_of(conn, media).await?;
     let Some(size) = size else {
         return Ok(Keep::default());
     };
@@ -317,16 +258,11 @@ async fn kept_spaces(
 }
 
 pub(crate) async fn stored(db: &Db, server: &str) -> Result<UploadExpiry, ApiError> {
-    let row = sqlx::query("SELECT upload_expiry FROM servers WHERE name = $1")
-        .bind(server)
-        .fetch_optional(db)
+    let row = kept::choice(db, server)
         .await?
         .ok_or_else(crate::api::access::not_found)?;
     Ok(UploadExpiry::from_stored(row.try_get(0)?))
 }
-
-/// The originals (not forwards) of the live server files posted in `server`.
-const POSTED_IN: &str = "SELECT m.media_id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE c.server = $2 AND m.media_kind = 'server' AND m.media_removed = 0 AND m.fwd_created_at IS NULL AND m.media_id IS NOT NULL";
 
 /// Files given a longer time in one statement.
 const EXTEND_BATCH: usize = 200;
@@ -346,36 +282,12 @@ pub(crate) async fn retime(
     let mut extended = Extended::default();
     match extends(ttl) {
         false => {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE media SET ttl = $1, kept_by = NULL WHERE id IN ({POSTED_IN})"
-            )))
-            .bind(ttl)
-            .bind(server)
-            .execute(&mut *conn)
-            .await?;
+            kept::retime_short(conn, server, ttl).await?;
         }
         true => {
-            let posted = POSTED_IN.replace("$2", "$1");
             // A file kept longer with no charge (written by a process of an older build) is
             // charged from now, whatever the room: it is never shortened for room.
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE media SET kept_by = $1 WHERE kept_by IS NULL AND (ttl = 0 OR ttl > $2) AND id IN ({posted})"
-            )))
-            .bind(server)
-            .bind(MEDIA_TTL_SECS)
-            .execute(&mut *conn)
-            .await?;
-            sqlx::query("UPDATE media SET ttl = $1 WHERE kept_by = $2")
-                .bind(ttl)
-                .bind(server)
-                .execute(&mut *conn)
-                .await?;
-            let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-                "SELECT id, size FROM media WHERE kept_by IS NULL AND id IN ({posted}) ORDER BY uploaded_at DESC, id DESC"
-            )))
-            .bind(server)
-            .fetch_all(&mut *conn)
-            .await?;
+            let rows = kept::retime_kept(conn, server, ttl).await?;
             let mut room = Room::of(conn, server, limits).await?;
             let mut fits = Vec::new();
             let mut full = false;
@@ -395,31 +307,12 @@ pub(crate) async fn retime(
                 }
             }
             for ids in fits.chunks(EXTEND_BATCH) {
-                let sql = format!(
-                    "UPDATE media SET ttl = $1, kept_by = $2 WHERE id IN ({})",
-                    placeholders(3, ids.len())
-                );
-                let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(ttl).bind(server);
-                for id in ids {
-                    query = query.bind(id.clone());
-                }
-                query.execute(&mut *conn).await?;
+                kept::extend(conn, server, ttl, ids).await?;
             }
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE media SET ttl = NULL WHERE kept_by IS NULL AND ttl IS NOT NULL AND id IN ({posted})"
-            )))
-            .bind(server)
-            .execute(&mut *conn)
-            .await?;
+            kept::reset_unkept(conn, server).await?;
         }
     }
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE messages SET media_expires_at = (SELECT CASE WHEN md.ttl = 0 THEN NULL ELSE md.uploaded_at + COALESCE(md.ttl, $1) END FROM media md WHERE md.id = messages.media_id) WHERE media_kind = 'server' AND media_removed = 0 AND media_id IN ({POSTED_IN})"
-    )))
-    .bind(MEDIA_TTL_SECS)
-    .bind(server)
-    .execute(&mut *conn)
-    .await?;
+    kept::retime_messages(conn, server).await?;
     Ok(extended)
 }
 
@@ -427,11 +320,7 @@ pub(crate) async fn retime(
 /// the new cap, within the kept space of the server and of the account charged for its choice
 /// (`limits`).
 pub(crate) async fn retime_all(db: &Db, cap_days: i64, limits: KeptLimits) -> sqlx::Result<()> {
-    let rows = sqlx::query("SELECT name FROM servers WHERE upload_expiry IS NOT NULL")
-        .fetch_all(db)
-        .await?;
-    for row in rows {
-        let name: String = row.try_get(0)?;
+    for name in kept::with_choice(db).await? {
         let mut tx = db.begin().await?;
         lock_kept(&mut tx, &name).await?;
         let choice = choice_of(&mut tx, &name).await?;
@@ -463,13 +352,9 @@ pub(crate) async fn retime_from_config(db: &Db, to: &str) -> sqlx::Result<()> {
 /// The cap as stored (0 for none), or `None` when it can't be read or is not a number. Steps that
 /// shorten or delete files skip a cap they could not read rather than use a fail-closed one.
 pub(crate) async fn stored_cap(conn: &mut sqlx::AnyConnection) -> Option<i64> {
-    let row = sqlx::query("SELECT value FROM settings WHERE key = $1")
-        .bind(CAP_KEY)
-        .fetch_optional(&mut *conn)
-        .await;
-    let value = match row {
+    let value = match crate::db::instance::setting(&mut *conn, CAP_KEY).await {
         Ok(None) => return Some(0),
-        Ok(Some(row)) => row.try_get::<String, _>(0).ok(),
+        Ok(Some(value)) => Some(value),
         Err(e) => {
             tracing::warn!("the upload expiry cap could not be read, the files wait: {e}");
             return None;
@@ -480,44 +365,6 @@ pub(crate) async fn stored_cap(conn: &mut sqlx::AnyConnection) -> Option<i64> {
         tracing::warn!("the stored upload expiry cap is not a number, the files wait");
     }
     days.map(|d| d.clamp(0, CAP_DAYS_MAX))
-}
-
-/// Files kept longer than the cap (`cap_days`, 0 for none) or until removed get the cap,
-/// wherever they were posted, and their messages the matching time. A cap no longer than the
-/// instance default leaves them charged to no server. Returns how many changed.
-pub(crate) async fn clamp(conn: &mut sqlx::AnyConnection, cap_days: i64) -> sqlx::Result<u64> {
-    if cap_days <= 0 {
-        return Ok(0);
-    }
-    let cap = cap_days * DAY;
-    sqlx::query("UPDATE messages SET media_expires_at = (SELECT md.uploaded_at + $1 FROM media md WHERE md.id = messages.media_id) WHERE media_kind = 'server' AND media_removed = 0 AND media_id IN (SELECT id FROM media WHERE ttl IS NOT NULL AND (ttl = 0 OR ttl > $1))")
-        .bind(cap)
-        .execute(&mut *conn)
-        .await?;
-    Ok(sqlx::query(
-        "UPDATE media SET ttl = $1, kept_by = CASE WHEN $1 > $2 THEN kept_by ELSE NULL END WHERE ttl IS NOT NULL AND (ttl = 0 OR ttl > $1)",
-    )
-    .bind(cap)
-    .bind(MEDIA_TTL_SECS)
-    .execute(&mut *conn)
-    .await?
-    .rows_affected())
-}
-
-/// File `id` lost its original message: it goes like any other upload, counts against no
-/// server, and the messages still carrying it (forwards) show that time. The database does the
-/// same when an original is deleted (`messages_media_release`).
-pub(crate) async fn release(conn: &mut sqlx::AnyConnection, id: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE messages SET media_expires_at = (SELECT uploaded_at + $2 FROM media WHERE id = $1) WHERE media_id = $1 AND media_kind = 'server' AND media_removed = 0 AND EXISTS(SELECT 1 FROM media WHERE id = $1 AND ttl IS NOT NULL)")
-        .bind(id)
-        .bind(MEDIA_TTL_SECS)
-        .execute(&mut *conn)
-        .await?;
-    sqlx::query("UPDATE media SET ttl = NULL, kept_by = NULL WHERE id = $1 AND ttl IS NOT NULL")
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
 }
 
 async fn manage(state: &AppState, user: &User, name: &str) -> Result<ServerAccess, ApiError> {
@@ -646,12 +493,7 @@ pub(crate) async fn set_upload_expiry(
         (true, Some(by)) if req.span() <= was.span() => Some(by),
         (true, _) => Some(user.username.clone()),
     };
-    sqlx::query("UPDATE servers SET upload_expiry = $1, upload_expiry_by = $2 WHERE name = $3")
-        .bind(req.stored())
-        .bind(charged)
-        .bind(&key)
-        .execute(&mut *tx)
-        .await?;
+    kept::set_choice(&mut tx, &key, req.stored(), charged).await?;
     let extended = retime(&mut tx, &key, req.ttl(cap), limits).await?;
     let details = audit::Details::new().change("upload_expiry", audit_value(was), audit_value(req));
     if details.has_changes() {

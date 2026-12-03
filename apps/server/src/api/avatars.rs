@@ -11,7 +11,6 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rand::Rng;
 use serde::Deserialize;
-use sqlx::Row;
 use utoipa::IntoParams;
 
 use crate::api::access::{Proof, ServerAccess, grants, not_found, resolve_server};
@@ -20,6 +19,7 @@ use crate::api::auth::MeUpdated;
 use crate::api::features::Feature;
 use crate::api::media::{declared_length, read_raw, reading_slot, reserve};
 use crate::api::{ApiError, ApiErrorBody, Authed, ServerSummaryLite, Settings};
+use crate::db::pictures;
 use crate::db::{Db, User};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -216,21 +216,13 @@ pub(crate) async fn store(
 
 /// Removes the stored picture `id`.
 pub(crate) async fn discard(conn: &mut sqlx::AnyConnection, id: &str) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM avatar_images WHERE id = $1")
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
-    Ok(())
+    pictures::discard_avatar(conn, id).await
 }
 
 /// Removes the pictures no account, no server profile and no server names, once they are an
 /// hour old.
 pub(crate) async fn sweep(db: &Db, at: i64) -> sqlx::Result<u64> {
-    Ok(sqlx::query("DELETE FROM avatar_images WHERE created_at < $1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_image = avatar_images.id) AND NOT EXISTS (SELECT 1 FROM member_profiles p WHERE p.avatar_image = avatar_images.id) AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.icon_image = avatar_images.id)")
-        .bind(at - UNUSED_KEEP)
-        .execute(db)
-        .await?
-        .rows_affected())
+    pictures::sweep_avatars(db, at - UNUSED_KEEP).await
 }
 
 /// Sets the account picture of `username` to `next` and removes the one before, whose id it
@@ -241,22 +233,12 @@ async fn replace(
     next: Option<&Picture>,
 ) -> Result<Option<String>, ApiError> {
     let mut tx = state.db.begin().await?;
-    let before: Option<String> = sqlx::query("SELECT avatar_image FROM users WHERE username = $1")
-        .bind(username)
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()?
-        .flatten();
+    let before = pictures::account_avatar(&mut tx, username).await?;
     let id = match next {
         Some(picture) => Some(store(&state.db, &mut tx, username, None, picture).await?),
         None => None,
     };
-    sqlx::query("UPDATE users SET avatar_image = $1 WHERE username = $2")
-        .bind(id)
-        .bind(username)
-        .execute(&mut *tx)
-        .await?;
+    pictures::set_account_avatar(&mut tx, username, id.as_deref()).await?;
     if let Some(old) = &before {
         discard(&mut tx, old).await?;
     }
@@ -329,22 +311,12 @@ async fn replace_icon(
         .actor()
         .clone();
     let mut tx = state.db.begin().await?;
-    let before: Option<String> = sqlx::query("SELECT icon_image FROM servers WHERE name = $1")
-        .bind(key)
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()?
-        .flatten();
+    let before = pictures::server_icon(&mut tx, access.key()).await?;
     let id = match next {
         Some(picture) => Some(store(&state.db, &mut tx, &user.username, Some(key), picture).await?),
         None => None,
     };
-    sqlx::query("UPDATE servers SET icon_image = $1 WHERE name = $2")
-        .bind(&id)
-        .bind(key)
-        .execute(&mut *tx)
-        .await?;
+    pictures::set_server_icon(&mut tx, access.key(), id.as_deref()).await?;
     if let Some(old) = &before {
         discard(&mut tx, old).await?;
     }

@@ -11,6 +11,7 @@ use crate::api::seal::rotate::Outcome;
 use crate::api::seal::{NEEDS_KEY, channel_place, dm_place};
 use crate::api::{ApiError, MediaRef};
 use crate::crypt::media::{Facts, MediaKey, ObjectReader, chunks};
+use crate::db::media as files;
 use crate::db::{Db, MediaKind, User, is_sqlite};
 use crate::state::AppState;
 
@@ -129,21 +130,13 @@ pub(crate) async fn seal_rows(
     let data = match (inline, stored) {
         (Some(data), _) => data,
         (None, 0) if size > 0 => {
-            sqlx::query("UPDATE media SET plain_object = 1 WHERE id = $1")
-                .bind(id)
-                .execute(&mut *conn)
-                .await?;
+            files::mark_plain_object(conn, id).await?;
             return Ok(Sealing::InS3);
         }
         (None, _) => {
             let mut data = Vec::with_capacity(size as usize);
-            let rows =
-                sqlx::query("SELECT data FROM media_chunks WHERE media_id = $1 ORDER BY seq")
-                    .bind(id)
-                    .fetch_all(&mut *conn)
-                    .await?;
-            for r in &rows {
-                data.extend_from_slice(&r.try_get::<Vec<u8>, _>(0)?);
+            for chunk in &files::chunks(&mut *conn, id).await? {
+                data.extend_from_slice(chunk);
             }
             data
         }
@@ -153,17 +146,10 @@ pub(crate) async fn seal_rows(
             "the stored file {id} has the wrong size"
         )));
     }
-    sqlx::query("DELETE FROM media_chunks WHERE media_id = $1")
-        .bind(id)
-        .execute(&mut *conn)
-        .await?;
+    files::clear_chunks(conn, id).await?;
     for (seq, chunk) in data.chunks(MEDIA_CHUNK).enumerate() {
-        sqlx::query("INSERT INTO media_chunks(media_id, seq, data) VALUES($1, $2, $3)")
-            .bind(id)
-            .bind(seq as i64)
-            .bind(key.seal_chunk(id, seq as u64, total, chunk))
-            .execute(&mut *conn)
-            .await?;
+        let sealed = key.seal_chunk(id, seq as u64, total, chunk);
+        files::add_chunk(conn, id, seq as i64, sealed).await?;
     }
     mark(conn, id, key, &facts).await?;
     Ok(Sealing::Sealed)
@@ -176,13 +162,7 @@ async fn mark(
     key: &MediaKey,
     facts: &Facts,
 ) -> Result<u64, ApiError> {
-    Ok(sqlx::query("UPDATE media SET seal_key = $1, name_sealed = $2, filename = '', data = NULL, thumbhash = NULL, width = NULL, height = NULL WHERE id = $3 AND seal_key IS NULL")
-        .bind(i64::from(key.id()))
-        .bind(key.seal_facts(id, facts))
-        .bind(id)
-        .execute(&mut *conn)
-        .await?
-        .rows_affected())
+    Ok(files::mark_sealed(conn, id, key, facts).await?)
 }
 
 /// Sealing of S3 objects at once in this process: each holds its object twice in memory.
@@ -236,21 +216,14 @@ pub(crate) async fn seal_object(state: &AppState, id: &str) -> Result<bool, ApiE
     drop(data);
     let marked = {
         let mut conn = db.acquire().await?;
-        sqlx::query("UPDATE media SET plain_object = 1 WHERE id = $1")
-            .bind(id)
-            .execute(&mut *conn)
-            .await?;
+        files::mark_plain_object(&mut conn, id).await?;
         mark(&mut conn, id, &key, &facts).await?
     };
     if marked == 1 {
         plain_gone(state, id).await?;
         return Ok(true);
     }
-    let gone = sqlx::query("SELECT 1 FROM media WHERE id = $1")
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .is_none();
+    let gone = !files::exists(db, id).await?;
     if gone && let Err(e) = bucket.delete_object(sealed_key(id)).await {
         tracing::warn!("s3 delete failed for {}: {e}", sealed_key(id));
     }
@@ -267,10 +240,7 @@ async fn plain_gone(state: &AppState, id: &str) -> Result<(), ApiError> {
         .delete_object(s3_key(id))
         .await
         .map_err(ApiError::internal)?;
-    sqlx::query("UPDATE media SET plain_object = NULL WHERE id = $1 AND seal_key IS NOT NULL")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    files::plain_object_gone(&state.db, id).await?;
     Ok(())
 }
 
@@ -329,12 +299,7 @@ pub(crate) async fn sweep(state: &AppState) -> Result<usize, ApiError> {
     if state.s3.is_none() {
         return Ok(0);
     }
-    let ids: Vec<String> = sqlx::query_scalar(
-        "SELECT id FROM media WHERE plain_object IS NOT NULL ORDER BY plain_object, id LIMIT $1",
-    )
-    .bind(SWEEP_BATCH)
-    .fetch_all(&state.db)
-    .await?;
+    let ids = files::plain_objects(&state.db, SWEEP_BATCH).await?;
     let mut done = 0;
     for id in &ids {
         match seal_object(state, id).await {
@@ -373,10 +338,7 @@ pub(crate) async fn reseal_now(
     retiring: &[u32],
 ) -> Result<Option<Outcome>, ApiError> {
     let db = &state.db;
-    let row = sqlx::query("SELECT size, seal_key, name_sealed, (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = media.id) FROM media WHERE id = $1 AND seal_key IS NOT NULL")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
+    let row = files::sealed(db, id).await?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -443,12 +405,7 @@ pub(crate) async fn reseal_now(
             Vec::new()
         }
         (false, _) => {
-            let rows: Vec<Vec<u8>> = sqlx::query_scalar(
-                "SELECT data FROM media_chunks WHERE media_id = $1 ORDER BY seq",
-            )
-            .bind(id)
-            .fetch_all(db)
-            .await?;
+            let rows = files::chunks(db, id).await?;
             let mut sealed = Vec::with_capacity(rows.len());
             for (seq, record) in rows.iter().enumerate() {
                 match old.open_chunk(id, seq as u64, total, record) {
@@ -463,33 +420,15 @@ pub(crate) async fn reseal_now(
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let marked = sqlx::query(
-        "UPDATE media SET seal_key = $1, name_sealed = $2 WHERE id = $3 AND seal_key = $4",
-    )
-    .bind(i64::from(fresh.id()))
-    .bind(fresh.seal_facts(id, &facts))
-    .bind(id)
-    .bind(i64::from(key_id))
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let marked = files::rekey(&mut tx, id, &fresh, &facts, key_id).await?;
     if marked == 1 {
         for (seq, chunk) in resealed.iter().enumerate() {
-            sqlx::query("UPDATE media_chunks SET data = $1 WHERE media_id = $2 AND seq = $3")
-                .bind(chunk)
-                .bind(id)
-                .bind(seq as i64)
-                .execute(&mut *tx)
-                .await?;
+            files::set_chunk(&mut tx, id, seq as i64, chunk).await?;
         }
     }
     tx.commit().await?;
     if marked == 0 && in_s3 {
-        let now: Option<Option<i64>> =
-            sqlx::query_scalar("SELECT seal_key FROM media WHERE id = $1")
-                .bind(id)
-                .fetch_optional(db)
-                .await?;
+        let now = files::seal_key(db, id).await?;
         if matches!(now, None | Some(None))
             && let Some(bucket) = state.s3.as_deref()
             && let Err(e) = bucket.delete_object(sealed_key(id)).await
@@ -505,10 +444,7 @@ pub(crate) async fn reseal_now(
 /// is. Returns whether this call wrote it.
 pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiError> {
     let db = &state.db;
-    let row = sqlx::query("SELECT mime, size, seal_key, name_sealed, (SELECT COUNT(*) FROM media_chunks c WHERE c.media_id = media.id) FROM media WHERE id = $1 AND seal_key IS NOT NULL")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
+    let row = files::sealed_file(db, id).await?;
     let Some(row) = row else {
         return Ok(false);
     };
@@ -529,12 +465,7 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
     let in_s3 = stored == 0 && size > 0;
     let data = match (in_s3, state.s3.as_deref()) {
         (false, _) => {
-            let rows: Vec<Vec<u8>> = sqlx::query_scalar(
-                "SELECT data FROM media_chunks WHERE media_id = $1 ORDER BY seq",
-            )
-            .bind(id)
-            .fetch_all(db)
-            .await?;
+            let rows = files::chunks(db, id).await?;
             let mut data = Vec::with_capacity(size as usize);
             for (seq, record) in rows.iter().enumerate() {
                 match key.open_chunk(id, seq as u64, total, record) {
@@ -573,28 +504,11 @@ pub(crate) async fn unseal_now(state: &AppState, id: &str) -> Result<bool, ApiEr
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let marked = sqlx::query("UPDATE media SET filename = $1, seal_key = NULL, name_sealed = NULL, plain_object = NULL, thumbhash = $4, width = $5, height = $6 WHERE id = $2 AND seal_key = $3")
-        .bind(&facts.name)
-        .bind(id)
-        .bind(key_id)
-        .bind(&facts.thumbhash)
-        .bind(facts.width)
-        .bind(facts.height)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let marked = files::mark_plain(&mut tx, id, &facts, key_id).await?;
     if marked == 1 && !in_s3 {
-        sqlx::query("DELETE FROM media_chunks WHERE media_id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        files::clear_chunks(&mut tx, id).await?;
         for (seq, chunk) in data.chunks(MEDIA_CHUNK).enumerate() {
-            sqlx::query("INSERT INTO media_chunks(media_id, seq, data) VALUES($1, $2, $3)")
-                .bind(id)
-                .bind(seq as i64)
-                .bind(chunk.to_vec())
-                .execute(&mut *tx)
-                .await?;
+            files::add_chunk(&mut tx, id, seq as i64, chunk.to_vec()).await?;
         }
     }
     tx.commit().await?;
@@ -634,11 +548,7 @@ pub(crate) fn chunk_stream(
             if seq >= total {
                 return None;
             }
-            let row = sqlx::query("SELECT data FROM media_chunks WHERE media_id = $1 AND seq = $2")
-                .bind(&id)
-                .bind(seq as i64)
-                .fetch_optional(&db)
-                .await;
+            let row = files::chunk(&db, &id, seq as i64).await;
             let record = row
                 .ok()
                 .flatten()

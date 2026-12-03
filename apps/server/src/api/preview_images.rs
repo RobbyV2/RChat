@@ -20,6 +20,7 @@ use crate::api::{
     ApiError, ApiErrorBody, Embed, FilePlaceholder, Settings, request_token, require_guest_ok,
     user_for_token,
 };
+use crate::db::pictures;
 use crate::db::{Db, now};
 use crate::limits::Limits;
 use crate::limits::bucket::{self, Keyed};
@@ -373,19 +374,9 @@ pub(super) async fn show_images(db: &Db, entries: Vec<(i64, &mut Embed)>) -> sql
     if images.is_empty() {
         return Ok(());
     }
-    let params = (2..images.len() + 2)
-        .map(|at| format!("${at}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let sql = format!(
-        "SELECT key, placeholder FROM preview_images WHERE fetched_at > $1 AND placeholder IS NOT NULL AND key IN ({params})"
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(now() - crate::db::opened_limits(db).preview_cache_secs());
-    for key in images.keys() {
-        query = query.bind(key);
-    }
-    for row in query.fetch_all(db).await? {
+    let since = now() - crate::db::opened_limits(db).preview_cache_secs();
+    let keys: Vec<&String> = images.keys().collect();
+    for row in pictures::preview_placeholders(db, since, &keys).await? {
         let key: String = row.try_get(0)?;
         let json: String = row.try_get(1)?;
         if let Ok(p) = serde_json::from_str::<FilePlaceholder>(&json)
@@ -410,14 +401,8 @@ async fn cached(
     key: &str,
 ) -> sqlx::Result<Option<Option<(String, i64)>>> {
     let t = now();
-    let row = sqlx::query(
-        "SELECT mime, size FROM preview_images WHERE key = $1 AND ((mime <> '' AND fetched_at > $2) OR (mime = '' AND fetched_at > $3))",
-    )
-    .bind(key)
-    .bind(t - limits.preview_cache_secs())
-    .bind(t - FAILED_SECS)
-    .fetch_optional(db)
-    .await?;
+    let row =
+        pictures::cached_preview(db, key, t - limits.preview_cache_secs(), t - FAILED_SECS).await?;
     row.map(|r| {
         let mime: String = r.try_get(0)?;
         Ok(match mime.is_empty() {
@@ -430,12 +415,7 @@ async fn cached(
 
 /// The bytes of a cached image.
 async fn blob(db: &Db, key: &str) -> sqlx::Result<Option<Vec<u8>>> {
-    sqlx::query("SELECT data FROM preview_images WHERE key = $1 AND mime <> ''")
-        .bind(key)
-        .fetch_optional(db)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()
+    pictures::preview_bytes(db, key).await
 }
 
 async fn remember(
@@ -453,17 +433,7 @@ async fn remember(
     } else {
         None
     };
-    sqlx::query(
-        "INSERT INTO preview_images(key, mime, data, size, fetched_at, placeholder) VALUES($1, $2, $3, $4, $5, $6) ON CONFLICT(key) DO UPDATE SET mime = excluded.mime, data = excluded.data, size = excluded.size, fetched_at = excluded.fetched_at, placeholder = excluded.placeholder",
-    )
-    .bind(key)
-    .bind(mime)
-    .bind(data.to_vec())
-    .bind(data.len() as i64)
-    .bind(now())
-    .bind(placeholder)
-    .execute(db)
-    .await?;
+    pictures::cache_preview(db, key, (mime, data), now(), placeholder).await?;
     trim(db, limits).await
 }
 
@@ -475,22 +445,13 @@ pub(crate) async fn trim(db: &Db, limits: &Limits) -> sqlx::Result<()> {
 
 async fn trim_to(db: &Db, bytes: i64, rows: i64) -> sqlx::Result<()> {
     loop {
-        let r = sqlx::query(
-            "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT), COUNT(*) FROM preview_images",
-        )
-        .fetch_one(db)
-        .await?;
-        let (size, count): (i64, i64) = (r.try_get(0)?, r.try_get(1)?);
+        let (size, count) = pictures::preview_totals(db).await?;
         if size <= bytes && count <= rows {
             return Ok(());
         }
         let average = (size / count.max(1)).max(1);
         let over = (count - rows).max((size - bytes + average - 1) / average);
-        let n = sqlx::query("DELETE FROM preview_images WHERE key IN (SELECT key FROM preview_images ORDER BY fetched_at, key LIMIT $1)")
-            .bind(over.clamp(1, 200))
-            .execute(db)
-            .await?
-            .rows_affected();
+        let n = pictures::drop_oldest_previews(db, over.clamp(1, 200)).await?;
         if n == 0 {
             return Ok(());
         }
@@ -581,14 +542,7 @@ async fn source_of(
     ord: i64,
     gifs: Option<On<'_, Gifs>>,
 ) -> sqlx::Result<Option<(String, FileKind)>> {
-    let row = sqlx::query(
-        "SELECT me.url, e.image_url, m.content, m.channel_id, m.dm_id, m.author, m.body, e.media_kind FROM message_embeds me JOIN embeds e ON e.url = me.url JOIN messages m ON m.id = me.message_id WHERE me.message_id = $1 AND me.ord = $2 AND me.removed = 0 AND me.banner_removed = 0 AND m.embeds_hidden = 0 AND (CAST($3 AS BIGINT) != 0 OR COALESCE(e.media_kind, '') NOT IN ('gif','gif_video'))",
-    )
-    .bind(message_id)
-    .bind(ord)
-    .bind(i64::from(gifs.is_some()))
-    .fetch_optional(db)
-    .await?;
+    let row = pictures::preview_source(db, message_id, ord, gifs.is_some()).await?;
     let Some(r) = row else {
         return Ok(None);
     };
