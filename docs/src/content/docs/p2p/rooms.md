@@ -35,6 +35,8 @@ Nobody connects to everyone. A member links a room with a bounded number of sess
 
 People join with invite codes. A member serves another member only what belongs to their history: everything, only events since they joined, only the ACL (an invited person, or one redeeming a code), or nothing (`server/serve.ts`).
 
+Voice channels connect each pair of participants directly (`voice.ts`). Past the call threshold, participants signed in on the same instance with its media server on send their audio to it once instead. Each draws its own 32-byte frame secret, sends it to the others over their sessions in `gvkey` frames, and draws a new one when one of them joins or leaves. Every frame is sealed before it leaves the device, so the media server forwards frames it can't open (`sfu/p2p_keys.ts`). Participants on other instances or older apps stay on direct connections.
+
 ## Link previews
 
 A P2P message carries the previews of its links. The sender's app asks the sender's own instance for them (`POST /api/v1/link_previews`, up to 3 links) and puts the title, description and a JPEG thumbnail of at most 6 KiB into the message. Readers show what the message carries and send no request.

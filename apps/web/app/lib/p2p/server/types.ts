@@ -575,6 +575,8 @@ export interface ServerDeps {
   resolver?: AclHost
   // What we say about our own mic and sound in voice channels.
   audio?: () => { muted: boolean; deafened: boolean }
+  // The instance whose media server our voice can go through (its host), or null.
+  sfuHost?: () => string | null
   // Whether we let in people who come with the room's link.
   letIn?: () => LetIn
   // "Run automations on this device", as this account chose it for this identity.

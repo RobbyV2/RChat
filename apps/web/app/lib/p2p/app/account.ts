@@ -36,6 +36,7 @@ import { PipeDialer, withPipes, type PipeSocket } from '../pipe'
 import { hidesIp } from '../../relays'
 import { Calls, type PendingCall } from '../calls'
 import { RELAY_DENIED_TEXT } from '../voice'
+import { e2eeSupported } from '../../sfu/e2ee'
 import type { Outgoing } from '../server/types'
 import { runtimeLimits } from '../user_limits'
 import { LOCAL, type Local } from '../limits'
@@ -529,6 +530,11 @@ export function createAccountPart(
       audio: () => {
         const { muted, deafened } = account.store.getState().selfAudio
         return { muted, deafened }
+      },
+      sfuHost: () => {
+        const info = account.conn.info
+        const on = account.store.getState().settings.sfu === true
+        return info?.sfu === true && on && e2eeSupported() ? info.host.toLowerCase() : null
       },
     })
     const accepted = () => {

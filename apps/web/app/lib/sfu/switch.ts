@@ -23,6 +23,7 @@ export interface TransportInput {
 export const transportFor = (x: TransportInput): Transport => {
   if (!x.sfu || x.count <= x.at) return 'mesh'
   if (x.e2ee === 'required' && !x.e2eeOk) return 'mesh'
+  if (!x.peersOk.some(Boolean)) return 'mesh'
   return x.peersOk.every(Boolean) ? 'sfu' : 'hybrid'
 }
 

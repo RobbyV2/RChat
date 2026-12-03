@@ -12,6 +12,7 @@ import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import { micGate } from '../../mic_gate'
 import { guestIdOf, guestLeg } from '../voice_guests'
+import { p2pSfu } from '../../sfu/p2p'
 
 export const CALL_ELSEWHERE = 'Call in another tab.'
 
@@ -111,6 +112,13 @@ export function createCallsPart(
           : state.servers.voice.config()
         : (state.calls?.config() ?? { iceServers: [], iceTransportPolicy: 'relay' }),
     gate: micGate,
+    sfu: p2pSfu({
+      conn: scope.owner.conn,
+      ice: scope.owner.ice,
+      sfuOn: () => scope.owner.store.getState().settings.sfu === true,
+      at: () => state.limits.voice.sfuAt,
+      voice: () => state.servers?.voice ?? null,
+    }),
   })
 
   const refreshMedia = () => {

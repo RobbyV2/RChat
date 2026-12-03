@@ -333,6 +333,7 @@ export class Servers {
       },
       onChange: room => this.changed(room),
       wake: () => node.schedule(),
+      sfu: deps.sfuHost,
       limits: { ...this.local.voice, ...deps.voice },
     })
     node.use({

@@ -160,6 +160,10 @@ export interface SfuPlan {
   at(): number
   // Whether the call's frames must be sealed end to end before they leave the device.
   e2ee(target: RtcTarget): 'none' | 'required'
+  // Whether `user` can take its media from the server (default: yes).
+  peerOk?(target: RtcTarget, user: string): boolean
+  // Which call on the server the call joins now; a change moves it there (default: one).
+  session?(target: RtcTarget): string
   open(target: RtcTarget, events: SfuEvents): SfuLink
 }
 
@@ -167,6 +171,7 @@ export interface SfuPlan {
 // microphone of each participant heard through it.
 interface ServerLink {
   link: SfuLink
+  session: string
   mic: MediaStreamTrack
   up: boolean
   tracks: Map<string, MediaStreamTrack>
@@ -434,14 +439,18 @@ export class RtcManager {
         at: plan.at(),
         // The server link has no frame keys of its own: a sealed call stays on its links.
         sfu: plan.offered(target) && this.frames === null,
-        peersOk: [...this.peers.keys()].map(() => true),
+        peersOk: [...this.peers.keys()].map(user => plan.peerOk?.(target, user) ?? true),
         e2ee: plan.e2ee(target),
         e2eeOk: e2eeSupported(),
       }) !== 'mesh'
     const now = time().now()
     const use = this.hold.decide(want, now)
-    if (use && !this.server) this.openServer(plan, target)
+    if (use && this.server && this.server.session !== (plan.session?.(target) ?? '')) {
+      this.dropServer()
+      this.openServer(plan, target)
+    } else if (use && !this.server) this.openServer(plan, target)
     else if (!use && this.server) this.dropServer()
+    this.server?.link.refresh?.()
     const wake = this.hold.wakeAt(want, now)
     if (wake !== null) this.holdWake = time().after(wake - now, () => this.route())
   }
@@ -469,7 +478,8 @@ export class RtcManager {
         this.dropServer()
       },
     }
-    server = { link: plan.open(target, events), mic, up: false, tracks: new Map() }
+    const session = plan.session?.(target) ?? ''
+    server = { link: plan.open(target, events), session, mic, up: false, tracks: new Map() }
     this.server = server
     const opened = server
     opened.link

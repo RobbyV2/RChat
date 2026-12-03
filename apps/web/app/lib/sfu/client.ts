@@ -9,6 +9,15 @@ export type SfuTargetJson =
   | { kind: 'dm'; dm_id: number }
   | { kind: 'p2p'; rid: string }
 
+export type P2pSfuTarget = Extract<SfuTargetJson, { kind: 'p2p' }>
+export type HostedSfuTarget = Exclude<SfuTargetJson, { kind: 'p2p' }>
+
+// The keys a call seals its frames with. With `from`, the frames of each participant (by its
+// server `sid`) open only under that participant's keys.
+export interface SfuKeys extends FrameKeys {
+  from?(sid: string): FrameKeys
+}
+
 // Why a connection to the media server ended: it was left, the server refused or dropped it, or
 // its socket closed.
 export type SfuEnd = { why: 'left' } | { why: 'refused'; message: string } | { why: 'closed' }
@@ -76,7 +85,7 @@ export const readSfuFrame = (raw: unknown): SfuFrame | null => {
 export class SfuClient {
   private ws: SocketLike | null = null
   private pc: RTCPeerConnection | null = null
-  private keys: FrameKeys | undefined
+  private keys: SfuKeys | undefined
   private steps: Promise<void> = Promise.resolve()
   private owned: MediaStreamTrack[] = []
   private trackCbs: ((from: string, t: MediaStreamTrack) => void)[] = []
@@ -109,7 +118,10 @@ export class SfuClient {
     this.endCbs.push(cb)
   }
 
-  join(target: SfuTargetJson, keys?: FrameKeys): Promise<void> {
+  // A P2P call always seals its frames: the server is not one of its participants.
+  join(target: P2pSfuTarget, keys: SfuKeys): Promise<void>
+  join(target: HostedSfuTarget, keys?: SfuKeys): Promise<void>
+  join(target: SfuTargetJson, keys?: SfuKeys): Promise<void> {
     this.keys = keys
     const pc = this.deps.peer({
       ...this.config,
@@ -118,9 +130,19 @@ export class SfuClient {
     })
     this.pc = pc
     this.audio = pc.addTransceiver('audio', { direction: 'sendonly' })
+    // Chromium runs a sender's transform only when it is there before the first negotiation.
+    if (keys)
+      try {
+        protectSender(this.audio.sender, keys.forSender('audio'))
+      } catch (e) {
+        pc.close()
+        this.pc = null
+        return Promise.reject(e instanceof Error ? e : new Error(String(e)))
+      }
     pc.ontrack = e => {
-      if (this.keys) protectReceiver(e.receiver, this.keys)
       const from = e.streams[0]?.id
+      const keys = this.keys
+      if (keys) protectReceiver(e.receiver, (from && keys.from?.(from)) || keys)
       if (from) for (const cb of this.trackCbs) cb(from, e.track)
     }
     pc.onconnectionstatechange = () => {
@@ -145,12 +167,12 @@ export class SfuClient {
     return joined
   }
 
-  // Sends `track` through the server; the client owns it from now on and stops it on leave.
+  // Sends `track` through the server, sealed when the call has keys (its sender was guarded at
+  // join); the client owns it from now on and stops it on leave.
   async publish(track: MediaStreamTrack, source: FrameSource = 'audio'): Promise<RTCRtpSender> {
     const t = this.audio
     if (!t || source !== 'audio' || track.kind !== 'audio') throw new Error('Not an audio track')
     this.owned.push(track)
-    if (this.keys) protectSender(t.sender, this.keys.forSender(source))
     await t.sender.replaceTrack(track)
     return t.sender
   }
@@ -230,6 +252,8 @@ export class SfuClient {
 export interface SfuLink {
   join(mic: MediaStreamTrack): Promise<void>
   leave(): void
+  // Names tracks whose participant became known since they arrived.
+  refresh?(): void
 }
 
 // What the media server tells a call: someone's microphone arrived or left, or the server is gone.
@@ -239,13 +263,30 @@ export interface SfuEvents {
   ended(): void
 }
 
+export interface SfuLinkOptions {
+  keys?: SfuKeys
+  userOf?: (sid: string) => string | null
+}
+
 // A call's link through `client`: tracks are named by the participant's `sid`, which `peer`
 // frames (or `userOf`, for calls whose server names nobody) turn into the call's user names.
 export function sfuLink(
   client: SfuClient,
+  target: P2pSfuTarget,
+  events: SfuEvents,
+  opts: SfuLinkOptions & { keys: SfuKeys }
+): SfuLink
+export function sfuLink(
+  client: SfuClient,
+  target: HostedSfuTarget,
+  events: SfuEvents,
+  opts?: SfuLinkOptions
+): SfuLink
+export function sfuLink(
+  client: SfuClient,
   target: SfuTargetJson,
   events: SfuEvents,
-  opts: { keys?: FrameKeys; userOf?: (sid: string) => string | null } = {}
+  opts: SfuLinkOptions = {}
 ): SfuLink {
   const users = new Map<string, string>()
   const waiting = new Map<string, MediaStreamTrack>()
@@ -275,9 +316,20 @@ export function sfuLink(
   })
   return {
     join: async mic => {
-      await client.join(target, opts.keys)
+      if (target.kind === 'p2p') {
+        if (!opts.keys) throw new Error('A P2P call seals its frames')
+        await client.join(target, opts.keys)
+      } else await client.join(target, opts.keys)
       await client.publish(mic, 'audio')
     },
     leave: () => client.leave(),
+    refresh: () => {
+      for (const [sid, t] of waiting) {
+        const user = named(sid)
+        if (!user) continue
+        waiting.delete(sid)
+        events.track(user, t)
+      }
+    },
   }
 }

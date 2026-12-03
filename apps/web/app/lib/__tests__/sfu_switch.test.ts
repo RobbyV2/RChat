@@ -22,6 +22,7 @@ describe('transportFor', () => {
     expect(transportFor(call({ count: 6, e2ee: 'required', e2eeOk: false }))).toBe('mesh')
     expect(transportFor(call({ count: 6, e2ee: 'required', e2eeOk: true }))).toBe('sfu')
     expect(transportFor(call({ count: 6, sfu: false }))).toBe('mesh')
+    expect(transportFor(call({ count: 6, peersOk: Array(5).fill(false) }))).toBe('mesh')
   })
 })
 

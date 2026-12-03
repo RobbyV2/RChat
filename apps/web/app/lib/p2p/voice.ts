@@ -5,7 +5,7 @@ import { declaredHosts } from '../relays'
 import type { MediaSelection } from '../negotiation'
 import type { RtcTarget, Signaler } from '../rtc'
 import type { RtcPayload } from '../types'
-import { bytesOf, hasKeys } from './canonical'
+import { b64u, bytesOf, hasKeys, randomBytes } from './canonical'
 import type { Message } from './frames'
 import { LOCAL, type Local } from './limits'
 import { isKeyId, signTagged, verifyTagged, type Cert } from './keys'
@@ -13,6 +13,7 @@ import type { Clock, Session } from './session'
 import { isRoomId, readPayload } from './signal'
 import { isShortId } from './state'
 import { badSignature, readAs, struck, type Read, unentitled } from './strike'
+import { isP2pKeyId, P2pFrameKeys, P2P_SECRET_BYTES } from '../sfu/p2p_keys'
 import {
   GuestRoster,
   guestIdOf,
@@ -47,6 +48,13 @@ import {
 // apart from the frame under its own tag and bound to its stamp, so peers that don't know it still
 // verify the frame and a relay can't move it onto a newer one. A malformed one is dropped alone; a
 // bad signature strikes. It goes on with the frame as it came.
+//
+// A frame may also carry `sfu {host, rid?, sid?, sig}`: the participant can take its call media
+// through the media server of its instance `host`, in the call `rid` there (random per call,
+// shared only here), as `sid` once joined; signed like `aud`. Participants on the same instance
+// meet there above the call's threshold, every frame sealed under keys the instance never sees:
+// each sends its own secret to each of them in `gvkey {room, ch, id, k}` over their voice
+// session, and draws a new one when one of them joins or leaves. Everyone else stays on the mesh.
 
 export const VOICE = {
   // The usual roster bound and the number of existing participants a newcomer is told at once.
@@ -95,6 +103,23 @@ export interface VoiceFrame {
   aud?: VoiceAudio
   // A stable start stamp, signed separately so an older relay can still verify the base frame.
   seat?: VoiceSeat
+  sfu?: VoiceSfu
+}
+
+export interface VoiceSfu {
+  host: string
+  rid?: string
+  sid?: number
+  sig: string
+}
+
+// One participant's frame secret for a call through the media server.
+export interface VoiceKey {
+  t: 'gvkey'
+  room: string
+  ch: string
+  id: number
+  k: string
 }
 
 interface VoiceSeat {
@@ -111,6 +136,7 @@ export const seatBody = (
 
 export const VOICE_TAG = 'rchat-p2p-voice1\0'
 export const AUDIO_TAG = 'rchat-p2p-voice-audio1\0'
+export const SFU_TAG = 'rchat-p2p-voice-sfu1\0'
 
 // What a participant signs: its state, whoever passes it on. The body is a fixed projection of
 // the known fields: a field signed in a later version needs a new tag (or frame type), because
@@ -142,7 +168,44 @@ export const audioBody = (
   d: f.aud?.d === true,
 })
 
+// What a participant signs about the media server it can use, bound to the frame's stamp.
+export const sfuBody = (
+  f: { room: string; ch: string; n: number },
+  ik: string,
+  a: { host: string; rid?: string; sid?: number }
+) => ({ room: f.room, ch: f.ch, n: f.n, ik, host: a.host, rid: a.rid ?? null, sid: a.sid ?? null })
+
 const isSig = (x: unknown): x is string => typeof x === 'string' && bytesOf(x, 64) !== null
+
+const HOST_MAX = 255
+const isHost = (x: unknown): x is string =>
+  typeof x === 'string' && x.length > 0 && x.length <= HOST_MAX && /^[a-z0-9.:[\]-]+$/.test(x)
+
+const isRid = (x: unknown): x is string => bytesOf(x, 32) !== null
+
+// `sfu`, or null when it is malformed (the frame stands without it).
+export const readVoiceSfu = (x: unknown): VoiceSfu | null => {
+  if (!isRecord(x) || !isHost(x.host) || !isSig(x.sig)) return null
+  const { host, rid, sid, sig } = x
+  if (rid !== undefined && !isRid(rid)) return null
+  if (sid !== undefined && !(Number.isSafeInteger(sid) && (sid as number) >= 0)) return null
+  return {
+    host,
+    ...(rid !== undefined ? { rid } : {}),
+    ...(sid !== undefined ? { sid: sid as number } : {}),
+    sig,
+  }
+}
+
+export const readVoiceKey = (x: unknown): Read<VoiceKey> => {
+  if (!isRecord(x) || !hasKeys(x, ['t', 'room', 'ch', 'id', 'k'])) return struck('gvkey')
+  const { t, room, ch, id, k } = x
+  if (t !== 'gvkey' || !isRoomId(room)) return struck('room')
+  if (!isShortId(ch)) return struck('ch')
+  if (!isP2pKeyId(id)) return struck('id')
+  if (typeof k !== 'string' || bytesOf(k, P2P_SECRET_BYTES) === null) return struck('k')
+  return readAs({ t, room, ch, id, k })
+}
 
 const optionalFlag = (x: unknown) => x === undefined || typeof x === 'boolean'
 
@@ -164,7 +227,7 @@ export interface VoiceRtcFrame {
 export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
   if (!isRecord(x) || !hasKeys(x, ['t', 'room', 'ch', 'on', 'n', 'dk', 'sig']))
     return struck('gvoice')
-  const { t, room, ch, on, n, video, relays, ik, dk, sig, aud, seat } = x
+  const { t, room, ch, on, n, video, relays, ik, dk, sig, aud, seat, sfu } = x
   if (t !== 'gvoice' || !isRoomId(room)) return struck('room')
   if (!isShortId(ch)) return struck('ch')
   if (typeof on !== 'boolean') return struck('on')
@@ -177,6 +240,7 @@ export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
   if (hosts === null || (Array.isArray(relays) && hosts.length !== relays.length))
     return struck('relays')
   const audio = aud === undefined ? null : readVoiceAudio(aud)
+  const advert = sfu === undefined || !on ? null : readVoiceSfu(sfu)
   const joined = isRecord(seat) ? seat.joined : undefined
   const ticket =
     on &&
@@ -201,6 +265,7 @@ export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
     sig,
     ...(ticket ? { seat: ticket } : {}),
     ...(audio ? { aud: audio } : {}),
+    ...(advert ? { sfu: advert } : {}),
   })
 }
 
@@ -254,6 +319,7 @@ export interface VoiceState {
   dk: string
   sig: string
   aud: VoiceAudio | null
+  sfu: VoiceSfu | null
 }
 
 // Who is in which voice channel of each room, as far as we heard.
@@ -279,6 +345,7 @@ export class VoiceRoster {
       sig?: string
       aud?: VoiceAudio
       seat?: VoiceSeat
+      sfu?: VoiceSfu
     },
     now: number,
     direct: boolean,
@@ -325,6 +392,7 @@ export class VoiceRoster {
       dk: f.dk ?? '',
       sig: f.sig ?? '',
       aud: f.aud ?? null,
+      sfu: f.sfu ?? null,
     })
     return true
   }
@@ -484,6 +552,8 @@ export interface VoiceDeps {
   onChange: (room: string) => void
   // Dials participants we have no session with.
   wake?: () => void
+  // The instance whose media server this device can take call media through (its host), or null.
+  sfu?: () => string | null
   limits?: Partial<VoiceLimits>
 }
 
@@ -496,7 +566,22 @@ interface Relayed {
 }
 
 const stateKey = (f: VoiceFrame) =>
-  `${f.ch}\n${f.on}\n${f.video === true}\n${(f.relays ?? []).join()}\n${f.aud?.m === true}\n${f.aud?.d === true}`
+  `${f.ch}\n${f.on}\n${f.video === true}\n${(f.relays ?? []).join()}\n${f.aud?.m === true}\n${f.aud?.d === true}\n${f.sfu?.host}\n${f.sfu?.rid}\n${f.sfu?.sid}`
+
+// A call through the media server of our instance `host`: the call there (`rid`), our id in it
+// once joined, the frame keys, the participants on the same instance holding our current secret
+// (and the id each was sent), and secrets that came before their sender's state.
+interface SfuCall {
+  host: string
+  keys: P2pFrameKeys
+  rid: string | null
+  sid: number | null
+  peers: string[]
+  sent: Map<string, number>
+  rotating: boolean
+  again: boolean
+  early: Map<string, { id: number; k: Uint8Array; dk: string }>
+}
 
 interface Mine {
   claim?: CallClaim | null
@@ -517,6 +602,7 @@ interface Mine {
   said: { muted: boolean; deafened: boolean }
   audioAt: number
   audioTimer: unknown
+  sfu: SfuCall | null
 }
 
 export class Voice implements Signaler {
@@ -626,6 +712,7 @@ export class Voice implements Signaler {
     s.on('gvrtc', m => this.onRtc(m, s))
     s.on('gvrefuse', m => this.onRefuse(m, s))
     s.on('gvguest', m => this.onGuest(m, s))
+    s.on('gvkey', m => this.onKey(m, s))
     s.onClose(() => this.closed(s))
   }
 
@@ -732,7 +819,10 @@ export class Voice implements Signaler {
     this.lost.delete(ik)
   }
 
-  private sendTo(s: Session, f: VoiceFrame | VoiceRtcFrame | VoiceRefuse | GuestFrame | null) {
+  private sendTo(
+    s: Session,
+    f: VoiceFrame | VoiceRtcFrame | VoiceRefuse | GuestFrame | VoiceKey | null
+  ) {
     if (f && s.state === 'ready') void s.send(f as unknown as Message).catch(() => {})
   }
 
@@ -783,6 +873,8 @@ export class Voice implements Signaler {
     }
     const sig = signTagged(key.sk, VOICE_TAG, voiceBody(f, me))
     const frame: VoiceFrame = { t: 'gvoice', ...f, dk: key.dk, sig }
+    const sfu = on ? this.advert(m, f, key.sk) : null
+    if (sfu) frame.sfu = sfu
     if (on && m.limit > 0) {
       const sig = signTagged(key.sk, SEAT_TAG, seatBody(f, me, m.joined))
       frame.seat = { joined: m.joined, sig }
@@ -795,6 +887,18 @@ export class Voice implements Signaler {
     }
     const audSig = signTagged(key.sk, AUDIO_TAG, audioBody({ ...f, aud: flags }, me))
     return { ...frame, aud: { ...flags, sig: audSig } }
+  }
+
+  // What we say about the media server we can use, signed for the frame `f`.
+  private advert(m: Mine, f: { room: string; ch: string; n: number }, sk: Uint8Array) {
+    const s = m.sfu
+    if (!s) return null
+    const a = {
+      host: s.host,
+      ...(s.rid !== null ? { rid: s.rid } : {}),
+      ...(s.sid !== null ? { sid: s.sid } : {}),
+    }
+    return { ...a, sig: signTagged(sk, SFU_TAG, sfuBody(f, this.deps.me(), a)) }
   }
 
   // Our frame to everyone who may hear it, with what it says about our audio noted.
@@ -820,6 +924,7 @@ export class Voice implements Signaler {
       sig: st.sig,
       ...(st.aud ? { aud: st.aud } : {}),
       ...(st.seat ? { seat: st.seat } : {}),
+      ...(st.sfu ? { sfu: st.sfu } : {}),
     }
   }
 
@@ -924,6 +1029,7 @@ export class Voice implements Signaler {
     // A later join sorts after every occupant it already saw, also across clock skew.
     for (const stamp of incumbents.values()) this.n = Math.max(this.n, stamp)
     const joined = this.next()
+    const host = this.deps.sfu?.() ?? null
     const m: Mine = {
       claim,
       room,
@@ -940,6 +1046,19 @@ export class Voice implements Signaler {
       said: this.deps.audio(),
       audioAt: -Infinity,
       audioTimer: null,
+      sfu: host
+        ? {
+            host,
+            keys: new P2pFrameKeys(this.deps.clock),
+            rid: null,
+            sid: null,
+            peers: [],
+            sent: new Map(),
+            rotating: false,
+            again: false,
+            early: new Map(),
+          }
+        : null,
     }
     this.mine = m
     this.refreshMedia(room)
@@ -982,6 +1101,7 @@ export class Voice implements Signaler {
     if (m.timer !== null) this.deps.clock.clear(m.timer)
     if (m.audioTimer !== null) this.deps.clock.clear(m.audioTimer)
     this.broadcast(this.own(m, false))
+    m.sfu?.keys.dispose()
     this.ok.clear()
     this.no.clear()
     this.refusedBy.clear()
@@ -1210,8 +1330,130 @@ export class Voice implements Signaler {
       if (st && this.guestRule(m.room, m.ch, st.via, g)) users.push(guestVoiceName(g))
     }
     this.synced = new Set(users)
+    const moved = m.sfu ? this.sfuSync(m, m.sfu, users) : false
     media.sync([me, ...users])
+    if (moved && m.timer !== null && this.mine === m) this.tellAll(m)
     this.changed()
+  }
+
+  // ----- The media server -----
+
+  // Participants of our channel on our instance, the call there, and who holds our secret: a
+  // newcomer or a leaver among them draws a new one. True when the call there changed.
+  private sfuSync(m: Mine, s: SfuCall, users: string[]) {
+    const now = this.deps.clock.now()
+    const same = users.filter(ik => this.roster.state(m.room, ik, now)?.sfu?.host === s.host)
+    const rid = this.pickRid(m, s, now)
+    const moved = rid !== s.rid
+    if (moved) {
+      s.rid = rid
+      s.sid = null
+    }
+    for (const ik of s.peers)
+      if (!same.includes(ik)) {
+        s.keys.drop(ik)
+        s.sent.delete(ik)
+      }
+    for (const ik of same) {
+      const e = s.early.get(ik)
+      s.early.delete(ik)
+      if (e && this.roster.state(m.room, ik, now)?.dk === e.dk) s.keys.add(ik, e.id, e.k)
+    }
+    const peers = [...same].sort()
+    const changed = peers.join() !== s.peers.join()
+    s.peers = peers
+    if (changed) this.rotateKeys(m, s)
+    else this.sendKeys(m, s)
+    return moved
+  }
+
+  // The call on our instance's server: the one most participants there are in (the smaller id
+  // on a tie), else a new one. Joining with none, we take theirs instead of voting for our own.
+  private pickRid(m: Mine, s: SfuCall, now: number): string {
+    const votes = new Map<string, number>()
+    if (s.rid !== null) votes.set(s.rid, 1)
+    for (const ik of this.roster.in(m.room, m.ch, now)) {
+      const a = this.roster.state(m.room, ik, now)?.sfu
+      if (ik !== this.deps.me() && a?.host === s.host && a.rid !== undefined)
+        votes.set(a.rid, (votes.get(a.rid) ?? 0) + 1)
+    }
+    let best: [string, number] | null = null
+    for (const v of votes)
+      if (!best || v[1] > best[1] || (v[1] === best[1] && v[0] < best[0])) best = v
+    return best?.[0] ?? b64u(randomBytes(32))
+  }
+
+  private rotateKeys(m: Mine, s: SfuCall) {
+    if (s.rotating) {
+      s.again = true
+      return
+    }
+    s.rotating = true
+    s.keys.rotate().then(
+      () => {
+        s.rotating = false
+        if (this.mine !== m) return
+        if (!s.again) return this.sendKeys(m, s)
+        s.again = false
+        this.rotateKeys(m, s)
+      },
+      () => (s.rotating = false)
+    )
+  }
+
+  // Our current secret to each participant on our instance that doesn't hold it yet, over the
+  // session with the device it is in voice on.
+  private sendKeys(m: Mine, s: SfuCall) {
+    if (s.rotating) return
+    const { id, k } = s.keys.own()
+    for (const ik of s.peers) {
+      if (s.sent.get(ik) === id) continue
+      const session = this.voiceSession(m.room, ik)
+      if (session?.state !== 'ready') continue
+      s.sent.set(ik, id)
+      this.sendTo(session, { t: 'gvkey', room: m.room, ch: m.ch, id, k: b64u(k) })
+    }
+  }
+
+  // The frame keys while this device can take the call through its instance's media server.
+  sfuKeys(): P2pFrameKeys | null {
+    return this.mine?.sfu?.keys ?? null
+  }
+
+  // The call on the media server to join.
+  sfuRid(): string | null {
+    return this.mine?.sfu?.rid ?? null
+  }
+
+  // Whether participant `ik` takes the call through the same media server.
+  sfuPeer(ik: string): boolean {
+    const m = this.mine
+    const s = m?.sfu
+    if (!m || !s) return false
+    const st = this.roster.state(m.room, ik, this.deps.clock.now())
+    return st?.ch === m.ch && st.sfu?.host === s.host && s.peers.includes(ik)
+  }
+
+  // The participant behind a server id in our call there.
+  sfuUser(sid: string): string | null {
+    const m = this.mine
+    const s = m?.sfu
+    if (!m || !s || s.rid === null) return null
+    const now = this.deps.clock.now()
+    for (const ik of s.peers) {
+      const a = this.roster.state(m.room, ik, now)?.sfu
+      if (a?.host === s.host && a.rid === s.rid && String(a.sid) === sid) return ik
+    }
+    return null
+  }
+
+  // We joined the call `rid` on the server as `sid`, or left it (null): the others hear it.
+  sfuJoined(rid: string, sid: number | null) {
+    const m = this.mine
+    const s = m?.sfu
+    if (!m || !s || s.rid !== rid || s.sid === sid) return
+    s.sid = sid
+    if (m.timer !== null) this.tellAll(m)
   }
 
   // A participant whose relays we refused hears it on its voice session, also one that comes up
@@ -1295,6 +1537,10 @@ export class Voice implements Signaler {
     if (f.aud && !verifyTagged(f.dk, AUDIO_TAG, audioBody(f, ik), f.aud.sig)) {
       s.strike(badSignature('audio'))
       delete f.aud
+    }
+    if (f.sfu && !verifyTagged(f.dk, SFU_TAG, sfuBody(f, ik, f.sfu), f.sfu.sig)) {
+      s.strike(badSignature('sfu'))
+      delete f.sfu
     }
     if (f.seat && !verifyTagged(f.dk, SEAT_TAG, seatBody(f, ik, f.seat.joined), f.seat.sig)) {
       s.strike(badSignature('seat'))
@@ -1385,6 +1631,28 @@ export class Voice implements Signaler {
       if (ok === true) go()
       else if (ok !== false) void ok.then(yes => yes && go()).catch(() => {})
     }
+  }
+
+  // A participant's frame secret, from the device it is in voice on. One that comes before its
+  // state waits for it.
+  private onKey(raw: Message, s: Session) {
+    const read = readVoiceKey(raw)
+    const from = s.remote?.ik
+    if ('strike' in read) return s.strike(read.strike)
+    if ('unknown' in read) return
+    if (!from) return s.strike(unentitled('key'))
+    const f = read.v
+    if (!this.allow(s)) return
+    const m = this.mine
+    const sfu = m?.sfu
+    if (!m || !sfu || f.room !== m.room || f.ch !== m.ch || !this.deps.member(m.room, from)) return
+    const k = bytesOf(f.k, P2P_SECRET_BYTES)
+    if (!k) return
+    const st = this.roster.state(m.room, from, this.deps.clock.now())
+    if (st?.ch === m.ch && st.dk === s.remote?.dk && sfu.peers.includes(from))
+      return void sfu.keys.add(from, f.id, k)
+    if (sfu.early.has(from) || sfu.early.size < this.limits.listMax)
+      sfu.early.set(from, { id: f.id, k, dk: s.remote?.dk ?? '' })
   }
 
   private onRtc(raw: Message, s: Session) {

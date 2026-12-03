@@ -17,8 +17,11 @@ import {
   NO_VOICE,
   SEAT_TAG,
   seatBody,
+  SFU_TAG,
+  sfuBody,
   pastFit,
   readVoiceFrame,
+  readVoiceKey,
   readVoiceRefuse,
   readVoiceRtc,
   Voice,
@@ -30,6 +33,9 @@ import {
   type VoiceMedia,
 } from '../p2p/voice'
 import { frameOf, known } from './helpers/frames'
+import { openFrame, sealFrame } from '../sfu/e2ee'
+import type { FrameKeys } from '../sfu/keys'
+import { SWITCH_DELAY_MS } from '../e2ee/frame_keys'
 
 const ROOM = b64u(randomBytes(32))
 const CH = b64u(randomBytes(8))
@@ -51,6 +57,8 @@ interface Node {
   consent: ((hosts: string[]) => Promise<string | null>) | null
   // What this node says about its own mic and sound.
   audio: { muted: boolean; deafened: boolean }
+  // The instance whose media server it can use, read as it joins (null: none, or an older app).
+  sfu: string | null
 }
 
 class FakeMedia implements VoiceMedia {
@@ -116,6 +124,7 @@ class Net {
       hidden: new Set(),
       consent: null,
       audio: { muted: false, deafened: false },
+      sfu: null,
       voice: null as unknown as Voice,
     }
     const ready = () => [...node.sessions.values()].filter(s => s.state === 'ready')
@@ -139,6 +148,7 @@ class Net {
         certs: this.nodes.filter(n => n.ik === x).map(n => ({ dk: n.dk }) as unknown as Cert),
       }),
       onChange: () => {},
+      sfu: () => node.sfu,
       limits,
     })
     node.voice.media = node.media
@@ -1554,5 +1564,181 @@ describe('what participants say about their audio', () => {
     a.voice.setAudio()
     await net.flush()
     expect(userIn(b, a)?.muted).toBe(true)
+  })
+})
+
+// ----- Calls through the media server -----
+
+const MEDIA = 'media.example.org'
+
+const opensWith = async (keys: FrameKeys, frame: ArrayBuffer) => {
+  for (let i = 0; i < 20; i++) {
+    if (await openFrame(frame.slice(0), keys)) return true
+    await settle(3)
+  }
+  return false
+}
+
+const sentKeys = (n: Node) =>
+  [...n.sessions.values()].flatMap(x => x.sent.filter(m => m.t === 'gvkey'))
+
+describe('P2P voice through the media server', () => {
+  // `names` on the media server's instance; `old` are on an app without it.
+  async function call(names: string[], old: string[] = []) {
+    const net = new Net()
+    const nodes = names.map(n => net.add(n))
+    const olds = old.map(n => net.add(n))
+    for (const n of nodes) n.sfu = MEDIA
+    net.mesh([...nodes, ...olds])
+    for (const n of [...nodes, ...olds]) {
+      await n.voice.join(ROOM, CH, { plan, muted: false })
+      await net.flush()
+    }
+    await net.step(SWITCH_DELAY_MS * 2, 500)
+    return { net, nodes, olds }
+  }
+
+  test("participants exchange keys and open each other's frames; all meet in one call", async () => {
+    const { nodes } = await call(['A', 'B', 'C'])
+    const rids = new Set(nodes.map(n => n.voice.sfuRid()))
+    expect(rids.size).toBe(1)
+    expect(/^[A-Za-z0-9_-]{43}$/.test([...rids][0] ?? '')).toBe(true)
+    for (const n of nodes) await n.voice.sfuKeys()!.ready()
+    for (const n of nodes) {
+      const sender = n.voice.sfuKeys()!.forSender('audio')
+      for (const o of nodes)
+        if (o !== n) {
+          expect(o.voice.sfuPeer(n.ik)).toBe(true)
+          const frame = await sealFrame(new Uint8Array([1, 2, 3]).buffer, sender.current(), 0n)
+          expect(
+            await opensWith(
+              o.voice.sfuKeys()!.of(() => n.ik),
+              frame
+            )
+          ).toBe(true)
+        }
+    }
+  })
+
+  test('a joined participant is named by its server id', async () => {
+    const { net, nodes } = await call(['A', 'B'])
+    const [a, b] = nodes
+    b.voice.sfuJoined(b.voice.sfuRid()!, 42)
+    await net.flush()
+    expect(a.voice.sfuUser('42')).toBe(b.ik)
+    expect(a.voice.sfuUser('41')).toBeNull()
+    b.voice.sfuJoined(b.voice.sfuRid()!, null)
+    await net.flush()
+    expect(a.voice.sfuUser('42')).toBeNull()
+  })
+
+  test("after one leaves the others rotate and the leaver's last keys open nothing new", async () => {
+    const { net, nodes } = await call(['A', 'B', 'C'])
+    const [a, b, c] = nodes
+    const keys = a.voice.sfuKeys()!
+    await keys.ready()
+    const sender = keys.forSender('audio')
+    const before = await sealFrame(new Uint8Array([1]).buffer, sender.current(), 0n)
+    expect(
+      await opensWith(
+        c.voice.sfuKeys()!.of(() => a.ik),
+        before
+      )
+    ).toBe(true)
+    const kept = c.voice.sfuKeys()!
+    c.voice.leave()
+    await net.flush()
+    const id = sender.current().id
+    await net.step(SWITCH_DELAY_MS * 2, 500)
+    expect(sender.current().id).not.toBe(id)
+    const after = await sealFrame(new Uint8Array([2]).buffer, sender.current(), 1n)
+    expect(
+      await opensWith(
+        b.voice.sfuKeys()!.of(() => a.ik),
+        after
+      )
+    ).toBe(true)
+    expect(
+      await opensWith(
+        kept.of(() => a.ik),
+        after
+      )
+    ).toBe(false)
+    expect(a.voice.sfuPeer(c.ik)).toBe(false)
+  })
+
+  test('an older app never gets a key, stays in the call and never strikes', async () => {
+    const { nodes, olds } = await call(['A', 'B'], ['O'])
+    const [old] = olds
+    for (const n of nodes) {
+      expect(n.voice.sfuPeer(old.ik)).toBe(false)
+      expect(n.sessions.get(old.dk)!.sent.some(m => m.t === 'gvkey')).toBe(false)
+      expect(n.sessions.get(old.dk)!.strikes).toBe(0)
+      expect(n.media.users).toContain(old.ik)
+      expect(old.sessions.get(n.dk)!.strikes).toBe(0)
+    }
+    expect(old.media.users.sort()).toEqual([old.ik, ...nodes.map(n => n.ik)].sort())
+    expect(sentKeys(old)).toEqual([])
+    expect(old.voice.sfuKeys()).toBeNull()
+  })
+
+  test('another instance stays on the mesh', async () => {
+    const { nodes } = await call(['A', 'B', 'C'])
+    const net = new Net()
+    const [x, y] = ['X', 'Y'].map(n => net.add(n))
+    x.sfu = MEDIA
+    y.sfu = 'other.example.org'
+    net.connect(x, y)
+    for (const n of [x, y]) await n.voice.join(ROOM, CH, { plan, muted: false })
+    await net.step(SWITCH_DELAY_MS * 2, 500)
+    expect(x.voice.sfuPeer(y.ik)).toBe(false)
+    expect(sentKeys(x)).toEqual([])
+    expect(nodes[0].voice.sfuPeer(nodes[1].ik)).toBe(true)
+  })
+
+  test('unknown gvkey fields are ignored; a malformed k or id strikes', async () => {
+    const id = 5 * 256 + 1
+    const k = b64u(randomBytes(32))
+    const base = { t: 'gvkey' as const, room: ROOM, ch: CH, id, k }
+    expect(frameOf(readVoiceKey({ ...base, later: { x: 1 } }))).toEqual(base)
+    for (const bad of [
+      { ...base, k: b64u(randomBytes(16)) },
+      { ...base, k: 7 },
+      { ...base, id: -1 },
+      { ...base, id: 2 ** 30 },
+      { ...base, ch: 'general' },
+      { t: 'gvkey', room: ROOM, ch: CH, id },
+    ])
+      expect('strike' in readVoiceKey(bad)).toBe(true)
+    const { nodes } = await call(['A', 'B'])
+    const [a, b] = nodes
+    const s = a.sessions.get(b.dk)!
+    await s.deliver({ ...base, later: true } as unknown as Message)
+    expect(s.strikes).toBe(0)
+    await s.deliver({ ...base, k: 'short' } as unknown as Message)
+    expect(s.strikes).toBe(1)
+  })
+
+  test('the advert is signed apart: a bad one strikes and the frame stands without it', async () => {
+    const net = new Net()
+    const [a, f] = ['A', 'F'].map(n => net.add(n))
+    net.connect(a, f)
+    const s = a.sessions.get(f.dk)!
+    const base = { room: ROOM, ch: CH, n: net.clock.now() }
+    const advert = { host: MEDIA, rid: b64u(randomBytes(32)), sid: 3 }
+    const sig = signTagged(f.dkKey.sk, SFU_TAG, sfuBody(base, f.ik, advert))
+    const good = { ...(signedBy(f, base) as unknown as VoiceFrame), sfu: { ...advert, sig } }
+    expect(known(readVoiceFrame(good))?.sfu).toEqual({ ...advert, sig })
+    for (const sfu of [{ host: 'Bad Host', sig }, { ...advert, rid: 'x', sig }, { host: MEDIA }])
+      expect(known(readVoiceFrame({ ...good, sfu }))?.sfu).toBeUndefined()
+    await s.deliver(good as unknown as Message)
+    const now = () => net.clock.now()
+    expect(s.strikes).toBe(0)
+    expect(a.voice.roster.state(ROOM, f.ik, now())?.sfu).toEqual({ ...advert, sig })
+    const next = { ...(signedBy(f, { ...base, n: base.n + 1 }) as unknown as VoiceFrame) }
+    await s.deliver({ ...next, sfu: { ...advert, sig } } as unknown as Message)
+    expect(s.strikes).toBe(1)
+    expect(inCh(a)).toEqual([f.ik])
+    expect(a.voice.roster.state(ROOM, f.ik, now())?.sfu).toBeNull()
   })
 })

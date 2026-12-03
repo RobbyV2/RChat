@@ -1082,14 +1082,21 @@ describe('screen share', () => {
 
 // A media server that takes every call above `at` people; each link it opens is kept for the test
 // to drive.
-const fakeServer = (at: number) => {
-  const links: { events: SfuEvents; mic: MediaStreamTrack | null; left: boolean }[] = []
+const fakeServer = (at: number, extra: Partial<SfuPlan> = {}) => {
+  const links: {
+    events: SfuEvents
+    mic: MediaStreamTrack | null
+    left: boolean
+    session: string
+  }[] = []
   const plan: SfuPlan = {
     offered: () => true,
     at: () => at,
     e2ee: () => 'none',
-    open: (_target, events) => {
-      const link = { events, mic: null as MediaStreamTrack | null, left: false }
+    ...extra,
+    open: (target, events) => {
+      const session = extra.session?.(target) ?? ''
+      const link = { events, mic: null as MediaStreamTrack | null, left: false, session }
       links.push(link)
       return {
         join: async mic => {
@@ -1111,8 +1118,8 @@ const local = (m: RtcManager): unknown => m.local?.getAudioTracks()[0] ?? null
 const heardMic = (m: RtcManager, user: string): unknown => m.peer(user)?.stream?.getAudioTracks()[0]
 
 describe('the media server', () => {
-  async function call(at: number) {
-    const servers = ['alice', 'bob', 'carol'].map(() => fakeServer(at))
+  async function call(at: number, extra: Partial<SfuPlan> = {}) {
+    const servers = ['alice', 'bob', 'carol'].map(() => fakeServer(at, extra))
     const [alice, bob, carol] = ['alice', 'bob', 'carol'].map((name, i) =>
       manager(name, { sfu: servers[i].plan })
     )
@@ -1193,6 +1200,36 @@ describe('the media server', () => {
     expect(link.left).toBe(true)
     expect(alice.transport()).toBe('mesh')
     expect(micTo(alice, 'bob')).toBe(local(alice))
+  })
+
+  test('peers that can not use the server keep their mesh links, and none of them keeps it off', async () => {
+    const mesh = new Set(['carol'])
+    const { alice, servers } = await call(2, { peerOk: (_t, user) => !mesh.has(user) })
+    const [link] = servers[0].links
+    link.events.track('bob', new FakeTrack('audio') as unknown as MediaStreamTrack)
+    await settle()
+    expect(alice.transport()).toBe('hybrid')
+    expect(micTo(alice, 'bob')).toBeNull()
+    expect(micTo(alice, 'carol')).toBe(local(alice))
+    const lone = fakeServer(2, { peerOk: () => false })
+    const dave = manager('dave', { sfu: lone.plan })
+    await dave.join('dave', { channelId: 5 })
+    dave.sync(['dave', 'erin', 'frank'])
+    await settle()
+    expect(lone.links).toHaveLength(0)
+  })
+
+  test('a new call on the server moves the link there', async () => {
+    let session = 'one'
+    const { alice, servers } = await call(2, { session: () => session })
+    expect(servers[0].links.map(l => l.session)).toEqual(['one'])
+    session = 'two'
+    alice.sync(['alice', 'bob', 'carol'])
+    await settle()
+    expect(servers[0].links.map(l => [l.session, l.left])).toEqual([
+      ['one', true],
+      ['two', false],
+    ])
   })
 })
 

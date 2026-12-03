@@ -3,9 +3,9 @@ import type { IceCache } from '../ice'
 import { openSfuPeer } from '../ice'
 import type { RtcTarget, SfuPlan } from '../rtc'
 import { instanceLocal, limitsFor } from '../p2p/user_limits'
-import { SfuClient, sfuLink, type SfuTargetJson, type SocketLike } from './client'
+import { SfuClient, sfuLink, type HostedSfuTarget, type SocketLike } from './client'
 
-const targetOf = (t: RtcTarget): SfuTargetJson | null =>
+const targetOf = (t: RtcTarget): HostedSfuTarget | null =>
   t.channelId !== undefined
     ? { kind: 'voice', channel_id: t.channelId }
     : t.dmId !== undefined

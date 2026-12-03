@@ -1,0 +1,267 @@
+// The frame keys of a P2P call through a media server. Each participant draws its own sending
+// secret, sends it to every other participant over their pairwise P2P session (`gvkey`), and
+// draws a new one whenever someone joins or leaves, so a newcomer can't open what came before and
+// a leaver can't open what comes after. Every sender transform seals under its own key, derived
+// from the secret and the transform's instance, so no key and counter pair ever repeats.
+//
+// Key ids: `index * 256 + generation % 256`. The index is a random 22-bit number the participant
+// draws for the call; the generation counts its secrets. Ids stay below 2^30, four varint bytes.
+import { expand } from '@noble/hashes/hkdf.js'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { cat, lp } from '../e2ee/bytes'
+import { FRAME_KEY_GRACE_MS, SWITCH_DELAY_MS } from '../e2ee/frame_keys'
+import type { Clock } from '../p2p/session'
+import { instanceTag, newInstance, type FrameKey, type FrameKeys } from './keys'
+
+export const P2P_SECRET_BYTES = 32
+export const P2P_KEY_ID_MAX = 2 ** 30
+const INDEX_MAX = 2 ** 22
+// The secrets kept per participant, the sender transforms kept per call, the keys derived for
+// receivers, and the spare sender keys made ahead so a new transform starts at once.
+const PEER_IDS_MAX = 4
+const SENDERS_MAX = 8
+const DERIVED_MAX = 256
+const SPARES = 2
+
+export const p2pKeyId = (index: number, generation: number) => index * 256 + (generation % 256)
+
+export const isP2pKeyId = (id: unknown): id is number =>
+  typeof id === 'number' && Number.isSafeInteger(id) && id >= 0 && id < P2P_KEY_ID_MAX
+
+const frameKeyOf = (secret: Uint8Array, instance: Uint8Array): Promise<CryptoKey> =>
+  crypto.subtle.importKey(
+    'raw',
+    new Uint8Array(expand(sha256, secret, cat(lp('rchat p2p frame v1'), instance), 16)),
+    'AES-GCM',
+    false,
+    ['encrypt', 'decrypt']
+  )
+
+// What `gvkey` carries: this device's sending secret and its id.
+export interface OwnKey {
+  id: number
+  k: Uint8Array
+}
+
+interface Spare {
+  generation: number
+  instance: Uint8Array
+  key: CryptoKey
+}
+
+interface Live {
+  key: FrameKey
+  cbs: Set<() => void>
+}
+
+interface Held {
+  secret: Uint8Array
+  // Once a newer secret of the participant arrived, frames under this one open until then.
+  until: number | null
+}
+
+export class P2pFrameKeys implements FrameKeys {
+  private readonly index: number
+  private generation = 0
+  private secret: Uint8Array
+  private spares: Spare[] = []
+  private filling: Promise<void> | null = null
+  private senders: Live[] = []
+  private rotation: Promise<OwnKey> | null = null
+  private switchTimer: unknown = null
+  private peers = new Map<string, Map<number, Held>>()
+  private derived = new Map<string, CryptoKey | null>()
+  private cbs = new Set<() => void>()
+  private ended = false
+
+  constructor(private readonly clock: Clock) {
+    this.index = crypto.getRandomValues(new Uint32Array(1))[0] % INDEX_MAX
+    this.secret = crypto.getRandomValues(new Uint8Array(P2P_SECRET_BYTES))
+  }
+
+  private id() {
+    return p2pKeyId(this.index, this.generation)
+  }
+
+  // The secret to send to the call's participants now.
+  own(): OwnKey {
+    return { id: this.id(), k: this.secret }
+  }
+
+  // Resolves once a sender transform can start at once.
+  ready(): Promise<void> {
+    if (this.spares.length >= SPARES) return Promise.resolve()
+    this.filling ??= this.fill().finally(() => (this.filling = null))
+    return this.filling
+  }
+
+  private async fill() {
+    while (!this.ended && this.spares.length < SPARES) {
+      const generation = this.generation
+      const secret = this.secret
+      const instance = newInstance()
+      const key = await frameKeyOf(secret, instance)
+      if (generation === this.generation) this.spares.push({ generation, instance, key })
+    }
+  }
+
+  // One sender transform's keys, whatever its source: a fresh instance, sealed under the current
+  // secret, switched to each new secret once the others had time to get it.
+  forSender: FrameKeys['forSender'] = () => {
+    const spare = this.spares.find(s => s.generation === this.generation)
+    if (!spare || this.ended) throw new Error('Frame keys are not ready')
+    this.spares = this.spares.filter(s => s !== spare)
+    const live: Live = {
+      key: { id: this.id(), instance: spare.instance, key: spare.key },
+      cbs: new Set(),
+    }
+    this.senders = [...this.senders, live].slice(-SENDERS_MAX)
+    void this.ready().catch(() => {})
+    return {
+      current: () => live.key,
+      onRotate: cb => {
+        live.cbs.add(cb)
+        return () => live.cbs.delete(cb)
+      },
+    }
+  }
+
+  // Draws a new secret. New transforms use it at once; running ones after SWITCH_DELAY_MS, once
+  // the secret reached the others.
+  rotate(): Promise<OwnKey> {
+    const run = async (): Promise<OwnKey> => {
+      const secret = crypto.getRandomValues(new Uint8Array(P2P_SECRET_BYTES))
+      const spares = await Promise.all(
+        Array.from({ length: SPARES }, async () => {
+          const instance = newInstance()
+          return { instance, key: await frameKeyOf(secret, instance) }
+        })
+      )
+      // Every running transform, also one that started while this ran, gets its key.
+      const keys = new Map<Live, CryptoKey>()
+      for (;;) {
+        const missing = this.senders.filter(l => !keys.has(l))
+        if (!missing.length) break
+        const made = await Promise.all(missing.map(l => frameKeyOf(secret, l.key.instance)))
+        missing.forEach((l, i) => keys.set(l, made[i]))
+      }
+      if (this.ended) throw new Error('The call ended')
+      this.generation += 1
+      this.secret = secret
+      const generation = this.generation
+      this.spares = spares.map(s => ({ ...s, generation }))
+      const id = this.id()
+      this.clock.clear(this.switchTimer)
+      this.switchTimer = this.clock.set(() => {
+        this.switchTimer = null
+        for (const [l, key] of keys) {
+          if (!this.senders.includes(l)) continue
+          l.key = { id, instance: l.key.instance, key }
+          for (const cb of l.cbs) cb()
+        }
+      }, SWITCH_DELAY_MS)
+      return this.own()
+    }
+    const next = (this.rotation ?? Promise.resolve(this.own())).then(run, run)
+    this.rotation = next
+    return next
+  }
+
+  // A participant's secret, as its `gvkey` said. Its earlier secrets open frames for a short
+  // while longer.
+  add(who: string, id: number, k: Uint8Array): boolean {
+    if (this.ended || !isP2pKeyId(id) || k.length !== P2P_SECRET_BYTES) return false
+    const ids = this.peers.get(who) ?? new Map<number, Held>()
+    const had = ids.get(id)
+    if (had && had.secret.every((b, i) => b === k[i])) return true
+    const until = this.clock.now() + FRAME_KEY_GRACE_MS
+    for (const h of ids.values()) h.until ??= until
+    ids.delete(id)
+    ids.set(id, { secret: new Uint8Array(k), until: null })
+    while (ids.size > PEER_IDS_MAX) ids.delete(ids.keys().next().value as number)
+    this.peers.set(who, ids)
+    this.forgetDerived(`${who}|${id}:`)
+    this.changed()
+    return true
+  }
+
+  // A participant left: nothing of theirs opens from now on.
+  drop(who: string) {
+    if (!this.peers.delete(who)) return
+    this.forgetDerived(`${who}|`)
+    this.changed()
+  }
+
+  private forgetDerived(prefix: string) {
+    for (const tag of this.derived.keys()) if (tag.startsWith(prefix)) this.derived.delete(tag)
+  }
+
+  private holder(id: number): string | null {
+    let found: string | null = null
+    for (const [who, ids] of this.peers)
+      if (ids.has(id)) {
+        if (found !== null) return null
+        found = who
+      }
+    return found
+  }
+
+  private keyOf(who: string, id: number, instance: Uint8Array): CryptoKey | null {
+    const held = this.peers.get(who)?.get(id)
+    if (!held || (held.until !== null && held.until <= this.clock.now())) return null
+    const tag = `${who}|${instanceTag(id, instance)}`
+    const got = this.derived.get(tag)
+    if (got !== undefined) return got
+    this.derived.set(tag, null)
+    if (this.derived.size > DERIVED_MAX) this.derived.delete(this.derived.keys().next().value!)
+    void frameKeyOf(held.secret, instance).then(key => {
+      if (this.peers.get(who)?.get(id) !== held || !this.derived.has(tag)) return
+      this.derived.set(tag, key)
+      this.changed()
+    })
+    return null
+  }
+
+  // The key of a frame from whichever participant holds `id` (null while it is derived, then
+  // onRotate fires).
+  get(id: number, instance: Uint8Array): CryptoKey | null {
+    const who = this.holder(id)
+    return who === null ? null : this.keyOf(who, id, instance)
+  }
+
+  // Frames that only `who()` (resolved at each frame) may have sealed.
+  of(who: () => string | null): FrameKeys {
+    return {
+      forSender: () => {
+        throw new Error('A receiver has no sender keys')
+      },
+      get: (id, instance) => {
+        const w = who()
+        return w === null ? null : this.keyOf(w, id, instance)
+      },
+      onRotate: cb => this.onRotate(cb),
+    }
+  }
+
+  onRotate(cb: () => void): () => void {
+    this.cbs.add(cb)
+    return () => this.cbs.delete(cb)
+  }
+
+  // A participant's secret arrived or was dropped, or a key was derived: receivers ask again.
+  changed() {
+    for (const cb of this.cbs) cb()
+  }
+
+  dispose() {
+    this.ended = true
+    this.clock.clear(this.switchTimer)
+    this.switchTimer = null
+    this.peers.clear()
+    this.derived.clear()
+    this.spares = []
+    this.senders = []
+    this.changed()
+    this.cbs.clear()
+  }
+}
