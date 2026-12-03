@@ -5,6 +5,7 @@ import { channelActions } from './channel'
 import { placeLinkActions } from './place_links'
 import { ctxFor } from './ctx'
 import { dmActions, dmListActions } from './dm'
+import { e2eeActions } from './e2ee'
 import { fileActions } from './file'
 import { pictureActions } from './picture'
 import { folderActions } from './folder'
@@ -69,6 +70,7 @@ export const registerAppActions = () => {
     p2pChatActions,
     maskedActions,
     scheduledActions,
+    e2eeActions,
   ])
     for (const a of list) defineAction(a)
 }

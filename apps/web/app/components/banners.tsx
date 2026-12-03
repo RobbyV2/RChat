@@ -9,6 +9,7 @@ import { temporaryNotice } from '../lib/temp_password'
 import { ViewActorTag } from './view_actor'
 import { SessionNoticeBanner } from './session_notice'
 import { DeletionBanner } from './account_deletion'
+import { E2eeBanners } from './e2ee/device_alarm'
 import { LabelText } from './instance_badge'
 import { NoticeStack } from './notice_stack'
 import { time } from '../lib/platform/time'
@@ -62,6 +63,7 @@ function AccountBanners() {
       {push && pushSupported() && <PushBanner covered={!!error || !!toast || modal} />}
       {!error && !toast && <TemporaryPassword />}
       {!error && !toast && <DeletionBanner className={bannerLook} />}
+      {!error && !toast && <E2eeBanners />}
       {error && (
         <div role="alert" className={`${bannerLook} bg-error-container text-on-error-container`}>
           <ViewActorTag />

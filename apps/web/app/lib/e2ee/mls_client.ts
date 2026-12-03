@@ -4,7 +4,18 @@ import { rulesBase } from '../perms_load'
 import type { Engine } from './engine'
 import { ownerFor, webOwnerEnv, type Owner, type OwnerEnv, type PortLike } from './owner_tab'
 
-export type { DeviceInfo, Joined, MemberLeaf, OwnCommit, StageOut, StagedCommit } from './engine'
+export type {
+  Ask,
+  DeviceInfo,
+  Joined,
+  Received,
+  Scanned,
+  Signed,
+  MemberLeaf,
+  OwnCommit,
+  StageOut,
+  StagedCommit,
+} from './engine'
 
 // The engine's calls as the page makes them: each runs in the worker of the tab that owns the
 // device. `start` runs as the owner's first call; `close` lets the owner go.
@@ -17,6 +28,7 @@ const CALLS = [
   'sign',
   'keyPackages',
   'forget',
+  'reset',
   'groups',
   'create',
   'keep',
@@ -31,6 +43,17 @@ const CALLS = [
   'binding',
   'noteSeen',
   'drop',
+  'identity',
+  'marks',
+  'noteMarks',
+  'newIdentity',
+  'certifySelf',
+  'keepIdentity',
+  'dropIdentity',
+  'signRevoke',
+  'ask',
+  'sealApproval',
+  'openApproval',
 ] as const satisfies readonly (keyof Calls)[]
 
 type Listed = (typeof CALLS)[number]

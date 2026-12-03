@@ -150,6 +150,8 @@ export type Target =
   | { kind: 'p2p_webhook'; v: ServerView; hook: RoomHook }
   // A row of a room's outgoing webhook list.
   | { kind: 'p2p_out_webhook'; v: ServerView; hook: import('../p2p/out_hooks').RoomOutHook }
+  // A device of this account, from an encryption alarm or the device list.
+  | { kind: 'e2ee_device'; id: string; label: string | null; pending: boolean }
   // A P2P message as its list shows it (`m`), and a line that says a message was pinned.
   // `row`: what the message's row may do.
   | { kind: 'p2p_message'; p: P2pMessage; m: Message; row: RowFlags; chat: ChatFacts }

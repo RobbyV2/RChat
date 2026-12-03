@@ -19,6 +19,12 @@ Each account admits one sign-in attempt every 3 seconds and 1000 a day (UTC). Pa
 
 An account created by the instance's admin starts with a temporary password, and the app asks you to choose your own at the first sign-in.
 
+## Encryption devices
+
+When the instance has end-to-end encryption on, each browser you sign in on becomes an encryption device of your account. The first one makes your account's encryption key at sign-in. Every later one starts unapproved and shows Approve this device with a code: on an approved device, open Approve a device (from the palette or the alarm banner) and scan the code with the camera, pick a picture of it, or paste it. Until then, your approved devices show an alarm naming the new device, with Approve and Revoke.
+
+Signing in again in the same browser reuses its device. Tick Shared computer at sign-in on a computer others use: its keys open only while that session lasts, and the server revokes the device when the session ends. Without it, the keys stay in that browser after the session ends, until the device is used again, revoked, or unused for `E2EE_DEVICE_IDLE_DAYS` (default 90).
+
 ## Backup phrase
 
 Settings → Profile → Sign-in sets a backup phrase, when the instance allows it. Signing in with the phrase sets a new password and signs out every other session. Without a backup phrase or a linked sign-in provider, a lost password can only be reset by the instance's admin.

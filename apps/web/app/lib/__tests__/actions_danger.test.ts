@@ -152,6 +152,7 @@ test('the actions marked as danger', () => {
     'p2p_message_delete',
     'p2p_message_pause_guest',
     'scheduled_delete',
+    'e2ee_revoke_device',
   ])
 })
 

@@ -51,6 +51,7 @@ import { ServerDialogs } from '../components/server_dialogs'
 import { FolderDialog } from '../components/folder_dialog'
 import { CategoryDialog, SeparatorDialog } from '../components/category_dialog'
 import { SealEarlierDialog } from '../components/server_storage'
+import { E2eeDialogs } from '../components/e2ee/approve_device'
 import MemberSidebar from '../components/member_sidebar'
 import { AdminHost, AdminDialogHost } from '../components/admin/admin_host'
 import { RoomVisitHost } from '../components/visit/room_visit'
@@ -400,6 +401,7 @@ function OverlayLayer() {
       <CategoryDialog />
       <SeparatorDialog />
       <SealEarlierDialog />
+      <E2eeDialogs />
       <AddFriendsDialog />
       <PollVotersDialog />
       <ScheduledDialog />

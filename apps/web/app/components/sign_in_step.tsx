@@ -2,7 +2,7 @@
 import { instanceAddress } from '../lib/names'
 import { Name } from './name'
 import { Button, Chip } from './controls'
-import { Stack, Surface } from './layout'
+import { Row, Stack, Surface } from './layout'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { useAccount, useStore } from '../lib/client/react'
@@ -54,6 +54,8 @@ export function SignInStep({
   )
 
   const guestsEnabled = useStore(s => s.settings.guests_enabled)
+  const e2eeOn = useStore(s => s.settings.e2ee === true)
+  const [shared, setShared] = useState(false)
 
   const [picked, setMode] = useState<Mode>('login')
   const signup = useStore(s => passwordSignup(s.settings)) && showRegister(auth)
@@ -107,7 +109,8 @@ export function SignInStep({
     }
     const target = selectAccount ? selectAccount(name.toLowerCase(), mode) : account
     if (!target) return
-    const { login, register } = target.store.getState()
+    const { login, register, e2eeSharedNext } = target.store.getState()
+    e2eeSharedNext(e2eeOn && shared)
     setBusy(true)
     const cred = passKind === 'text' ? { password } : { words: selected }
     if (mode === 'login') {
@@ -217,6 +220,24 @@ export function SignInStep({
               onKind={setAvatarKind}
               onColor={setAvatarColor}
             />
+          )}
+          {e2eeOn && (
+            <Row
+              as="label"
+              gap="md"
+              text="sm"
+              ink="strong"
+              look="min-h-11 cursor-pointer"
+              place="md:min-h-0"
+            >
+              <input
+                type="checkbox"
+                data-e2ee-shared
+                checked={shared}
+                onChange={e => setShared(e.target.checked)}
+              />
+              Shared computer
+            </Row>
           )}
           {error && (
             <Surface as="p" tone="error" radius="md" pad="md">

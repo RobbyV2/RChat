@@ -5,6 +5,7 @@ pub mod codec;
 pub mod ds;
 pub mod envelope;
 pub mod ephemeral;
+pub mod hpke;
 pub mod notice;
 pub mod profile;
 mod store;

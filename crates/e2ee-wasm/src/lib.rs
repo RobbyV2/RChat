@@ -17,6 +17,33 @@ pub fn e2ee_version() -> String {
     rchat_e2ee::VERSION.to_string()
 }
 
+/// Seals `plain` with HPKE to the X25519 key `public`.
+#[wasm_bindgen(js_name = hpkeSeal)]
+pub fn hpke_seal(public: &[u8], info: &[u8], aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, JsError> {
+    rchat_e2ee::hpke::seal(&key(public)?, info, aad, plain).map_err(failed)
+}
+
+/// Opens what `hpkeSeal` made, with the X25519 secret key `secret`.
+#[wasm_bindgen(js_name = hpkeOpen)]
+pub fn hpke_open(
+    secret: &[u8],
+    info: &[u8],
+    aad: &[u8],
+    sealed: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    rchat_e2ee::hpke::open(&key(secret)?, info, aad, sealed).map_err(failed)
+}
+
+/// The info an approval bundle for a device is sealed under.
+#[wasm_bindgen(js_name = approveInfo)]
+pub fn approve_info(
+    username: &str,
+    device_id: &str,
+    signature_pub: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    rchat_e2ee::hpke::approve_info(username, device_id, &key(signature_pub)?).map_err(failed)
+}
+
 fn failed(e: rchat_e2ee::Error) -> JsError {
     JsError::new(&e.to_string())
 }

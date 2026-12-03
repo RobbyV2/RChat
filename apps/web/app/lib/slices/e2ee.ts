@@ -2,8 +2,25 @@
 // session and the instance has encryption on, it keeps the device's groups in sync, answers the
 // delivery service's requests and keeps its KeyPackages stocked. The groups' states show here.
 import { sendTo } from '../asks'
+import type { Device, ReAuthBody } from '../api/gen'
+import { statusOf } from '../api_errors'
 import type { AccountSession } from '../client/session'
 import { e2eeApi, treeOf } from '../e2ee/api'
+import {
+  approveByQr,
+  approveQr,
+  checkScan,
+  deviceLabel,
+  ownKeyAlarm,
+  receiveApproval,
+  setUp,
+  unapprovedAlarms,
+  type Alarm,
+  type ApproveQr,
+  type Checked,
+  type DevicesApi,
+  type DevicesDeps,
+} from '../e2ee/devices'
 import { directoryTrust, type Holds } from '../e2ee/leaf_policy'
 import { mls, scopeOf, type Mls } from '../e2ee/mls_client'
 import { sync, type GroupStatus, type Progress, type Sync, type SyncApi } from '../e2ee/sync'
@@ -16,9 +33,51 @@ export interface E2eeState {
   // Groups catching up after this device was away, while it lasts.
   progress: Progress | null
   holds: Record<string, Holds>
+  // This browser's device for the account, once it is set up and bound to this session.
+  device: { id: string; state: 'pending' | 'active' } | null
+  // The account's devices as the directory lists them, with their names.
+  own: Device[]
+  // The account's key isn't the one this device holds and no rotation it can check explains it.
+  keyAlarm: Alarm | null
+  // `needs_key`: the account has no encryption key yet and making one needs a confirmation.
+  setup: 'idle' | 'working' | 'needs_key'
+  // What this pending device shows to be approved.
+  ask: string | null
+  // An approval arrived that didn't come from the device that read this one's code.
+  badApproval: boolean
 }
 
-export const E2EE_EMPTY: E2eeState = { groups: {}, progress: null, holds: {} }
+export const E2EE_EMPTY: E2eeState = {
+  groups: {},
+  progress: null,
+  holds: {},
+  device: null,
+  own: [],
+  keyAlarm: null,
+  setup: 'idle',
+  ask: null,
+  badApproval: false,
+}
+
+export interface E2eeActions {
+  // Sets this browser's device up; `reauth` confirms making the account's first key.
+  e2eeSetUp(reauth?: ReAuthBody): Promise<void>
+  // Marks the device the next sign-in sets up as a shared computer.
+  e2eeSharedNext(on: boolean): void
+  // Reads a scanned code: a pending device of this account the directory lists with that key.
+  e2eeCheckScan(q: ApproveQr): Promise<Checked>
+  e2eeApprove(q: ApproveQr): Promise<'approved' | 'mismatch' | 'not_pending'>
+  // Revokes another device of the account as lost, signed with the account's key.
+  e2eeRevoke(deviceId: string): Promise<void>
+}
+
+// What should show on every screen of an approved device: unapproved devices of the account a
+// commit put into a group, and a replaced account key.
+export const alarms = (e: E2eeState): Alarm[] => {
+  if (e.device?.state !== 'active') return []
+  const leaves = Object.values(e.holds).flatMap(h => h.ownUnapproved)
+  return [...(e.keyAlarm ? [e.keyAlarm] : []), ...unapprovedAlarms(leaves, e.own)]
+}
 
 const UPKEEP_MS = 3_600_000
 const OWNER_CHECK_MS = 5_000
@@ -30,12 +89,21 @@ export const e2eeWanted = (s: RChatState) =>
 export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: AccountSession }) {
   // The account's sync on this tab. Only the tab that owns the device's worker runs it; the
   // others take over when that tab goes.
-  let running: { sync: Sync; mls: Mls; scope: string; owned: boolean } | null = null
+  let running: {
+    sync: Sync
+    mls: Mls
+    scope: string
+    owned: boolean
+    username: string
+    device: string
+  } | null = null
   let starting: string | null = null
   // The account this tab found without a device; it looks again when asked to (`refresh`).
   let idle: string | null = null
   let upkeep: (() => void) | null = null
   let watch: (() => void) | null = null
+  // The next device this tab sets up is a shared computer.
+  let sharedNext = false
 
   const ask = <T>(request: Parameters<typeof sendTo<T>>[1]) => sendTo<T>(acct, request)
 
@@ -58,6 +126,63 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   }
 
   const patch = (fn: (e: E2eeState) => E2eeState) => set(s => ({ e2ee: fn(s.e2ee) }))
+
+  const devicesApi: DevicesApi = {
+    me: () => ask(e2eeApi.me()),
+    putIdentity: body => ask(e2eeApi.putIdentity(body)),
+    registerDevice: body => ask(e2eeApi.registerDevice(body)),
+    bindChallenge: id => ask(e2eeApi.bindChallenge(id)),
+    bind: (id, body) => ask(e2eeApi.bind(id, body)),
+    directory: username => ask(e2eeApi.userDevices(username)),
+    approve: (id, body) => ask(e2eeApi.approve(id, body)),
+    approval: id => ask(e2eeApi.approval(id)),
+    share: id => ask(e2eeApi.share(id)),
+    revoke: (id, body) => ask(e2eeApi.revoke(id, body)),
+  }
+
+  const devicesOf = (engine: Mls): DevicesDeps => ({
+    ds: devicesApi,
+    mls: engine,
+    limits: limitsOf(get().instance).e2ee,
+    now: () => acct.time.now(),
+    label: deviceLabel(typeof navigator === 'undefined' ? '' : navigator.userAgent),
+  })
+
+  // The account's devices and key as the directory lists them, checked against the key this
+  // device holds.
+  const readOwn = async (engine: Mls, username: string) => {
+    const dir = await devicesApi.directory(username)
+    const held = await engine.identity()
+    const marks = await engine.marks()
+    const keyAlarm = ownKeyAlarm(username, held, marks?.identitySeq ?? 0, dir)
+    if (!keyAlarm && dir.identity_seq !== null)
+      await engine.noteMarks(dir.identity_seq, dir.account?.at ?? 0)
+    patch(e => ({ ...e, own: dir.devices, keyAlarm }))
+  }
+
+  // What this device shows while it waits for approval, or takes the approval that waits.
+  const followApproval = async (engine: Mls, username: string, id: string, active: boolean) => {
+    if (active) {
+      if (await engine.identity()) return
+      const got = await receiveApproval(devicesOf(engine), username, id).catch(e => {
+        if (statusOf(e) === 404) return null
+        throw e
+      })
+      if (got) patch(e => ({ ...e, badApproval: got === 'bad_code', ask: null }))
+      return
+    }
+    const device = await engine.device()
+    if (!device) return
+    const a = await engine.ask()
+    const qr = approveQr({
+      username,
+      deviceId: id,
+      signaturePub: device.signaturePub,
+      ephPub: a.ephPub,
+      code: a.code,
+    })
+    patch(e => ({ ...e, ask: qr }))
+  }
 
   const stop = () => {
     upkeep?.()
@@ -115,9 +240,29 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     let engine: Mls | null = null
     try {
       engine = await mls(scope, true)
-      const device = await engine.device()
-      const me = device && current() ? await api.me() : null
-      if (!device || !current() || me?.device?.id !== device.id) {
+      let device = await engine.device()
+      let me = device && current() ? await api.me() : null
+      if (
+        current() &&
+        engine.isOwner() &&
+        (!device || me?.device?.id !== device.id || device.shared)
+      ) {
+        patch(e => ({ ...e, setup: 'working' }))
+        const done = await setUp(devicesOf(engine), {
+          username,
+          shared: sharedNext,
+          reauth: async () => ({ fresh_session: true }),
+        }).catch(e => {
+          if (statusOf(e) === 401 || statusOf(e) === 400) return { kind: 'first' as const }
+          throw e
+        })
+        sharedNext = false
+        patch(e => ({ ...e, setup: done.kind === 'first' ? 'needs_key' : 'idle' }))
+        device = await engine.device()
+        me = device && current() ? await api.me() : null
+      }
+      const mine = me?.device
+      if (!device || !current() || !mine || mine.id !== device.id) {
         engine.close()
         if (starting === scope) {
           starting = null
@@ -125,6 +270,13 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         }
         return
       }
+      const bound = {
+        id: device.id,
+        state: mine.state === 'active' ? 'active' : 'pending',
+      } as const
+      patch(e => ({ ...e, device: bound }))
+      await followApproval(engine, username, bound.id, bound.state === 'active')
+      await readOwn(engine, username).catch(() => {})
       const s = sync({
         ds: api,
         mls: engine,
@@ -159,7 +311,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         engine.close()
         return
       }
-      running = { sync: s, mls: engine, scope, owned: false }
+      running = { sync: s, mls: engine, scope, owned: false, username, device: device.id }
       starting = null
       await takeOver()
     } catch {
@@ -208,12 +360,98 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       void owned()
         ?.onKeyPackagesLow(ev)
         .catch(() => {}),
-    e2ee_device: ev => running?.sync.directoryChanged(ev.username),
-    e2ee_identity: ev => running?.sync.directoryChanged(ev.username),
+    e2ee_device: ev => {
+      const r = running
+      r?.sync.directoryChanged(ev.username)
+      if (!r || ev.username !== r.username) return
+      if (ev.device_id === r.device && ev.state === 'revoked') return void signedOut(r)
+      if (ev.device_id === r.device && ev.state === 'active') void approved(r)
+      void readOwn(r.mls, r.username).catch(() => {})
+    },
+    e2ee_identity: ev => {
+      const r = running
+      r?.sync.directoryChanged(ev.username)
+      if (r && ev.username === r.username) void readOwn(r.mls, r.username).catch(() => {})
+    },
+    e2ee_approval: ev => {
+      const r = running
+      if (r && ev.device_id === r.device) void approved(r)
+    },
   } satisfies Handlers
+
+  // This pending device was approved: it takes the key the approving device left.
+  const approved = async (r: NonNullable<typeof running>) => {
+    patch(e => (e.device ? { ...e, device: { ...e.device, state: 'active' } } : e))
+    await followApproval(r.mls, r.username, r.device, true).catch(() => {})
+    await readOwn(r.mls, r.username).catch(() => {})
+  }
+
+  // Another device of the account revoked this one: its keys go, and it stays without a device
+  // until set up again.
+  const signedOut = async (r: NonNullable<typeof running>) => {
+    const scope = r.scope
+    const engine = r.mls
+    stop()
+    idle = scope
+    await engine.forget().catch(() => {})
+  }
+
+  const scopeNow = () => {
+    const username = get().me?.username
+    return username ? { username, scope: scopeOf(acct.conn.origin, username) } : null
+  }
+
+  const actions: E2eeActions = {
+    e2eeSetUp: async reauth => {
+      const at = scopeNow()
+      if (!at) return
+      patch(e => ({ ...e, setup: 'working' }))
+      const engine = running?.scope === at.scope ? running.mls : await mls(at.scope, true)
+      try {
+        const done = await setUp(devicesOf(engine), {
+          username: at.username,
+          shared: sharedNext,
+          ...(reauth ? { reauth: async () => reauth } : {}),
+        })
+        sharedNext = false
+        patch(e => ({ ...e, setup: done.kind === 'first' ? 'needs_key' : 'idle' }))
+      } catch (e) {
+        patch(x => ({ ...x, setup: 'needs_key' }))
+        throw e
+      } finally {
+        if (running?.mls !== engine) engine.close()
+      }
+      idle = null
+      if (running?.scope === at.scope) stop()
+      follow(get(), get())
+    },
+    e2eeSharedNext: on => {
+      sharedNext = on
+    },
+    e2eeCheckScan: async q => {
+      const r = running
+      if (!r) return { kind: 'mismatch' }
+      return checkScan(devicesOf(r.mls), r.username, q)
+    },
+    e2eeApprove: async q => {
+      const r = running
+      if (!r) return 'mismatch'
+      const out = await approveByQr(devicesOf(r.mls), r.username, q)
+      await readOwn(r.mls, r.username).catch(() => {})
+      return out
+    },
+    e2eeRevoke: async deviceId => {
+      const r = running
+      if (!r) return
+      const record = await r.mls.signRevoke(deviceId, Math.floor(acct.time.now() / 1000))
+      await devicesApi.revoke(deviceId, { reason: 'lost', record })
+      await readOwn(r.mls, r.username).catch(() => {})
+    },
+  }
 
   return {
     handlers,
+    actions,
     follow,
     forget: () => {
       idle = null

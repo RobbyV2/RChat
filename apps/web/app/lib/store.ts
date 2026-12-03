@@ -85,7 +85,6 @@ export const IGNORED = [
   'reports_changed',
   'tokens_revoked',
   'user_shown',
-  'e2ee_approval',
   'e2ee_verify',
   'e2ee_call',
   'e2ee_annotation',
@@ -575,6 +574,7 @@ export function createChatStore(acct: AccountSession) {
       ...uiHub.actions,
       ...rtcHub.actions,
       ...sessionHub.actions,
+      ...e2eeHub.actions,
 
       applyWsEvent: ev => {
         forgetLocated(acct, ev)

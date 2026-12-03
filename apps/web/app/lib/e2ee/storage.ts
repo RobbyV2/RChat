@@ -335,3 +335,77 @@ export const dropGroup = async (db: E2eeDb, gid: string) => {
   ])
   await t.done
 }
+
+// The account identity key (AEK) as this device holds it, its secret sealed.
+export interface IdentityRow {
+  v: 1
+  pub: string
+  seq: number
+  sk: Sealed
+}
+
+// The highest account values this device has seen from the server for its own account.
+export interface Marks {
+  v: 1
+  identitySeq: number
+  accountAt: number
+}
+
+// A pending device's request to be approved: the key an approving device seals to and the code
+// it must send back, both shown in the device's QR.
+export interface AskRow {
+  v: 1
+  ephPub: string
+  eph: Sealed
+  code: Sealed
+}
+
+const readMeta = async <T extends { v: 1 }>(db: E2eeDb, key: string): Promise<T | null> => {
+  const row = (await tx(db, ['meta'], 'readonly').objectStore('meta').get(key)) as T | undefined
+  return row?.v === 1 ? row : null
+}
+
+const writeMeta = async (db: E2eeDb, key: string, row: unknown) => {
+  const t = tx(db, ['meta'], 'readwrite')
+  if (row === null) await t.objectStore('meta').delete(key)
+  else await t.objectStore('meta').put(row, key)
+  await t.done
+}
+
+export const sealIdentity = async (
+  key: CryptoKey,
+  device: string,
+  pub: string,
+  seq: number,
+  sk: Uint8Array
+): Promise<IdentityRow> => ({ v: 1, pub, seq, sk: await seal(key, deviceAad('aek', device), sk) })
+
+export const openIdentity = (key: CryptoKey, device: string, row: IdentityRow) =>
+  unseal(key, deviceAad('aek', device), row.sk)
+
+export const readIdentity = (db: E2eeDb) => readMeta<IdentityRow>(db, 'identity')
+export const writeIdentity = (db: E2eeDb, row: IdentityRow | null) => writeMeta(db, 'identity', row)
+
+export const readMarks = (db: E2eeDb) => readMeta<Marks>(db, 'marks')
+export const writeMarks = (db: E2eeDb, row: Marks) => writeMeta(db, 'marks', row)
+
+export const sealAsk = async (
+  key: CryptoKey,
+  device: string,
+  ephPub: string,
+  eph: Uint8Array,
+  code: Uint8Array
+): Promise<AskRow> => ({
+  v: 1,
+  ephPub,
+  eph: await seal(key, deviceAad('ask eph', device), eph),
+  code: await seal(key, deviceAad('ask code', device), code),
+})
+
+export const openAsk = async (key: CryptoKey, device: string, row: AskRow) => ({
+  eph: await unseal(key, deviceAad('ask eph', device), row.eph),
+  code: await unseal(key, deviceAad('ask code', device), row.code),
+})
+
+export const readAsk = (db: E2eeDb) => readMeta<AskRow>(db, 'ask')
+export const writeAsk = (db: E2eeDb, row: AskRow | null) => writeMeta(db, 'ask', row)

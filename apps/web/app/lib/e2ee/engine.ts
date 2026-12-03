@@ -1,15 +1,26 @@
 // The MLS owner's side: what the worker of the tab that owns the device runs. It holds the
 // device's MLS engine (the encryption module), opens and keeps its storage, and answers the
 // calls the page sends through `mls_client.ts`. Raw key bytes exist only here.
-import { x25519 } from '@noble/curves/ed25519.js'
-import { b64u, hex, unb64u, unhex } from './bytes'
+import { ed25519, x25519 } from '@noble/curves/ed25519.js'
+import { b64u, hex, unb64u, unhex, utf8 } from './bytes'
+import { accountBytes, certBytes, revokeBytes } from './certs'
 import {
   dropGroup,
   groupFacts,
   groupIds,
   groupMetas,
   localKeys,
+  openAsk,
   openDevice,
+  openIdentity,
+  readAsk,
+  readIdentity,
+  readMarks,
+  sealAsk,
+  sealIdentity,
+  writeAsk,
+  writeIdentity,
+  writeMarks,
   openStore,
   readDevice,
   readGroup,
@@ -24,6 +35,7 @@ import {
   type GroupMeta,
   type LeafInterval,
   type LocalKeys,
+  type Marks,
 } from './storage'
 import {
   arr,
@@ -46,6 +58,31 @@ export interface DeviceInfo {
   signaturePub: string
   historyPub: string
   shared: boolean
+}
+
+// What an approval bundle opened to: installed, or not from the device that read this QR.
+export type Received = 'installed' | 'bad_code'
+
+// What a pending device shows in its QR besides its own keys: the key an approving device
+// seals to and the code it must send back, base64url.
+export interface Ask {
+  ephPub: string
+  code: string
+}
+
+// A pending device as an approving device scanned and the directory confirmed it.
+export interface Scanned {
+  deviceId: string
+  signaturePub: string
+  historyPub: string
+  ephPub: string
+  code: string
+}
+
+export interface Signed {
+  issued_at: number
+  identity_seq: number
+  sig: string
 }
 
 export const LOCKED = 'This shared device needs its session to open'
@@ -123,6 +160,28 @@ const SECRETS = obj({ epoch: int(), content: str(), ephemeral: str(), call: str(
 const STAGE = obj({ kind: choice('proposal', 'commit'), ref: opt(str()), staged: opt(STAGED) })
 const BINDING = obj({ ext: str(), external_senders: arr(str()) })
 const JOINED = obj({ gid: str(), ext: str(), external_senders: arr(str()) })
+const BUNDLE = obj({
+  v: int(),
+  code: str(),
+  identity_sk: str(),
+  identity_seq: int(),
+  items_keys: arr(obj({ version: int(), key: str() })),
+  backup_version: orNull(int()),
+  phrase_pub: orNull(str()),
+})
+const NO_IDENTITY = 'This device has no encryption key'
+
+const key32 = (t: string) => {
+  const b = unb64u(t)
+  if (!b || b.length !== 32) throw new Error('Invalid key')
+  return b
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => {
+  let diff = a.length ^ b.length
+  for (let i = 0; i < Math.min(a.length, b.length); i++) diff |= a[i] ^ b[i]
+  return diff === 0
+}
 
 const read = <T>(text: string, schema: Schema<T>): T => {
   const out = parseJson(text, schema)
@@ -190,6 +249,8 @@ interface Opened {
   mls: MlsDevice | null
   // The highest message id the page saw per group and epoch, for the next merge to keep.
   seen: Map<string, { epoch: number; highestId: number }>
+  // An account identity key made here and not yet taken by the server.
+  fresh: Uint8Array | null
 }
 
 const infoOf = (row: DeviceRow): DeviceInfo => ({
@@ -409,6 +470,189 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       await forgetGroup(o, gid)
     },
   }
+  // The account identity key this device holds, opened.
+  const heldKey = async () => {
+    const { o, row, sealing } = await ready()
+    const id = await readIdentity(o.db)
+    if (!id) throw new Error(NO_IDENTITY)
+    return { o, row, sealing, id, sk: await openIdentity(sealing, row.id, id) }
+  }
+  const raise = async (o: Opened, identitySeq: number, accountAt: number) => {
+    const m = await readMarks(o.db)
+    await writeMarks(o.db, {
+      v: 1,
+      identitySeq: Math.max(identitySeq, m?.identitySeq ?? 0),
+      accountAt: Math.max(accountAt, m?.accountAt ?? 0),
+    })
+  }
+  const identityMethods = {
+    // The account identity key this device holds, public half only.
+    async identity(): Promise<{ pub: string; seq: number } | null> {
+      const id = await readIdentity(opened().db)
+      return id ? { pub: id.pub, seq: id.seq } : null
+    },
+    // The highest account values this device has seen for its own account.
+    async marks(): Promise<Marks | null> {
+      return readMarks(opened().db)
+    },
+    async noteMarks(identitySeq: number, accountAt: number): Promise<void> {
+      await raise(opened(), identitySeq, accountAt)
+    },
+    // Makes the first identity key of account `username`, held here until `keepIdentity`;
+    // answers it with the account record it signs at `at` (server seconds).
+    async newIdentity(username: string, at: number) {
+      const o = opened()
+      o.fresh?.fill(0)
+      const { secretKey, publicKey } = ed25519.keygen()
+      o.fresh = secretKey
+      return {
+        identity_pub: b64u(publicKey),
+        account: {
+          approved_only: false,
+          at,
+          sig: b64u(ed25519.sign(accountBytes(username, false, at), secretKey)),
+        },
+      }
+    },
+    // Signs this device's own certificate with the key `newIdentity` made, as `seq`.
+    async certifySelf(issuedAt: number, seq: number): Promise<Signed> {
+      const { o, row } = await ready()
+      if (!o.fresh) throw new Error(NO_IDENTITY)
+      const bytes = certBytes(
+        'd',
+        row.username,
+        row.id,
+        key32(row.signaturePub),
+        key32(row.historyPub),
+        issuedAt,
+        seq
+      )
+      return { issued_at: issuedAt, identity_seq: seq, sig: b64u(ed25519.sign(bytes, o.fresh)) }
+    },
+    // Keeps the key `newIdentity` made, which the server took as `seq`.
+    async keepIdentity(seq: number): Promise<void> {
+      const { o, row, sealing } = await ready()
+      if (!o.fresh) throw new Error(NO_IDENTITY)
+      const pub = b64u(ed25519.getPublicKey(o.fresh))
+      await writeIdentity(o.db, await sealIdentity(sealing, row.id, pub, seq, o.fresh))
+      o.fresh.fill(0)
+      o.fresh = null
+      await raise(o, seq, 0)
+    },
+    async dropIdentity(): Promise<void> {
+      const o = opened()
+      o.fresh?.fill(0)
+      o.fresh = null
+    },
+    // The identity key's record revoking device `deviceId` at `at` (server seconds).
+    async signRevoke(deviceId: string, at: number): Promise<{ at: number; sig: string }> {
+      const { row, sk } = await heldKey()
+      try {
+        return { at, sig: b64u(ed25519.sign(revokeBytes(row.username, deviceId, at), sk)) }
+      } finally {
+        sk.fill(0)
+      }
+    },
+    // This pending device's request to be approved, made once and kept until a bundle opens.
+    async ask(): Promise<Ask> {
+      const { o, row, sealing } = await ready()
+      const have = await readAsk(o.db)
+      if (have) {
+        const { eph, code } = await openAsk(sealing, row.id, have)
+        eph.fill(0)
+        return { ephPub: have.ephPub, code: b64u(code) }
+      }
+      const eph = x25519.utils.randomSecretKey()
+      const code = crypto.getRandomValues(new Uint8Array(16))
+      const ephPub = b64u(x25519.getPublicKey(eph))
+      await writeAsk(o.db, await sealAsk(sealing, row.id, ephPub, eph, code))
+      eph.fill(0)
+      return { ephPub, code: b64u(code) }
+    },
+    // On an approved device: certifies the scanned pending device and seals this device's
+    // account secrets to its QR's key, with its code, for `POST .../approve`.
+    async sealApproval(d: Scanned, issuedAt: number): Promise<{ cert: Signed; secrets: string }> {
+      const { row, id, sk } = await heldKey()
+      try {
+        const sigPub = key32(d.signaturePub)
+        const cert = certBytes(
+          'd',
+          row.username,
+          d.deviceId,
+          sigPub,
+          key32(d.historyPub),
+          issuedAt,
+          id.seq
+        )
+        const bundle = utf8(
+          JSON.stringify({
+            v: 1,
+            code: d.code,
+            identity_sk: b64u(sk),
+            identity_seq: id.seq,
+            items_keys: [],
+            backup_version: null,
+            phrase_pub: null,
+            trust: [],
+          })
+        )
+        const wasm = await deps.wasm(base)
+        const info = wasm.approveInfo(row.username, d.deviceId, sigPub)
+        const sealed = wasm.hpkeSeal(key32(d.ephPub), info, new Uint8Array(), bundle)
+        bundle.fill(0)
+        return {
+          cert: { issued_at: issuedAt, identity_seq: id.seq, sig: b64u(ed25519.sign(cert, sk)) },
+          secrets: b64u(sealed),
+        }
+      } finally {
+        sk.fill(0)
+      }
+    },
+    // On the pending device: opens the bundle an approving device left. It installs the identity
+    // key only when the code is the one this device showed and the key is the account's
+    // `identityPub` at `identitySeq`.
+    async openApproval(
+      secrets: string,
+      identityPub: string,
+      identitySeq: number
+    ): Promise<Received> {
+      const { o, row, sealing } = await ready()
+      const have = await readAsk(o.db)
+      const sealed = unb64u(secrets)
+      if (!have || !sealed) return 'bad_code'
+      const { eph, code } = await openAsk(sealing, row.id, have)
+      const wasm = await deps.wasm(base)
+      let plain: Uint8Array
+      try {
+        plain = wasm.hpkeOpen(
+          eph,
+          wasm.approveInfo(row.username, row.id, key32(row.signaturePub)),
+          new Uint8Array(),
+          sealed
+        )
+      } catch {
+        return 'bad_code'
+      } finally {
+        eph.fill(0)
+      }
+      const parsed = parseJson(new TextDecoder().decode(plain), BUNDLE)
+      plain.fill(0)
+      if (!parsed.ok || parsed.value.v !== 1) return 'bad_code'
+      const b = parsed.value
+      const sent = unb64u(b.code)
+      const sk = unb64u(b.identity_sk)
+      if (!sent || !sameBytes(sent, code) || !sk || sk.length !== 32) return 'bad_code'
+      if (b64u(ed25519.getPublicKey(sk)) !== identityPub || b.identity_seq !== identitySeq) {
+        sk.fill(0)
+        return 'bad_code'
+      }
+      await writeIdentity(o.db, await sealIdentity(sealing, row.id, identityPub, identitySeq, sk))
+      sk.fill(0)
+      await writeAsk(o.db, null)
+      await raise(o, identitySeq, 0)
+      return 'installed'
+    },
+  }
   const methods = {
     // Opens the account's storage, with the encryption module under `from`. A shared computer's
     // device opens only with a session: without one its keys are wiped.
@@ -432,6 +676,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         sealing: row?.shared ? null : keys.wrap,
         mls: null,
         seen: new Map(),
+        fresh: null,
       }
       return row ? infoOf(row) : null
     },
@@ -505,11 +750,19 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const o = at
       if (!o) return
       o.mls?.free()
+      o.fresh?.fill(0)
       o.db.close()
       at = null
       await deps.wipe(o.scope)
     },
+    // Wipes the device's keys and storage, and opens the storage again empty.
+    async reset(): Promise<void> {
+      const scope = opened().scope
+      await methods.forget()
+      await methods.start(scope, true)
+    },
     ...groupMethods,
+    ...identityMethods,
   }
   return methods
 }

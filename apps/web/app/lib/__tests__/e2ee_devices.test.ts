@@ -1,0 +1,357 @@
+import 'fake-indexeddb/auto'
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { ed25519 } from '@noble/curves/ed25519.js'
+import { ApiError } from '../api'
+import type { Device, Directory, E2eeMe, ReAuthBody, RotationRecord } from '../api/gen'
+import { b64u, unb64u } from '../e2ee/bytes'
+import { rotateBytes } from '../e2ee/certs'
+import {
+  approveByQr,
+  approveQr,
+  certified,
+  ownKeyAlarm,
+  parseApproveQr,
+  receiveApproval,
+  setUp,
+  unapprovedAlarms,
+  type DevicesApi,
+  type DevicesDeps,
+} from '../e2ee/devices'
+import { engine, type EngineDeps } from '../e2ee/engine'
+import type { Mls } from '../e2ee/mls_client'
+import { openStore, wipe } from '../e2ee/storage'
+import { E2EE_MODULE, type E2eeWasm } from '../e2ee/wasm'
+import { alarms, E2EE_EMPTY } from '../slices/e2ee'
+import type { RChatState } from '../store_types'
+import { built } from './helpers/perms'
+
+const realWasm = async () => {
+  const module = (await import(built(`${E2EE_MODULE}.js`))) as E2eeWasm & {
+    initSync: (init: { module: Uint8Array }) => unknown
+  }
+  module.initSync({ module: readFileSync(built(`${E2EE_MODULE}_bg.wasm`)) })
+  return module
+}
+
+const refused = (status: number, error: string) => new ApiError(error, status, { error })
+
+let scopes = 0
+const realEngine = async () => {
+  const deps: EngineDeps = { wasm: realWasm, open: openStore, wipe }
+  const e = engine(deps)
+  await e.start(`devices_${(scopes += 1)}`, true)
+  return e as unknown as Mls
+}
+
+const NOW = 1_800_000_000_000
+
+// One account's encryption state on a delivery service, with the checks the device routes make.
+const server = (username: string) => {
+  let account: { pub: string; seq: number } | null = null
+  const devices: Device[] = []
+  const sessions = new Map<string, string>()
+  const approvals = new Map<string, string>()
+  const calls: string[] = []
+  const rotations: RotationRecord[] = []
+  const as = (session: string): DevicesApi => ({
+    me: async (): Promise<E2eeMe> => {
+      const id = sessions.get(session)
+      const d = devices.find(x => x.id === id && x.state !== 'revoked')
+      return {
+        account: account
+          ? {
+              identity_pub: account.pub,
+              identity_seq: account.seq,
+              approved_only: false,
+              account_sig: '',
+              account_at: 0,
+            }
+          : null,
+        device: d ? { id: d.id, state: d.state, keypackages: 32, last_resort_at: 0 } : null,
+        backup: null,
+      }
+    },
+    putIdentity: async body => {
+      calls.push('putIdentity')
+      if (account) throw refused(409, 'Identity changed. Try again.')
+      if (!('fresh_session' in body.reauth)) throw refused(400, 'Confirm')
+      account = { pub: body.identity_pub, seq: 1 }
+      return { identity_pub: body.identity_pub, identity_seq: 1 }
+    },
+    registerDevice: async body => {
+      calls.push('registerDevice')
+      const d: Device = {
+        id: body.device_id,
+        username,
+        kind: 'device',
+        signature_pub: body.signature_pub,
+        history_pub: body.history_pub,
+        cert: body.cert ?? null,
+        label: body.label,
+        state: 'pending',
+        revoked_reason: null,
+        created_at: NOW / 1000,
+        approved_at: null,
+        revoked_at: null,
+      }
+      if (body.cert) {
+        if (devices.some(x => x.state !== 'revoked') || !account) throw refused(400, 'Not first')
+        if (!certified(username, d, account.pub)) throw refused(400, 'Bad cert')
+        d.state = 'active'
+        d.approved_at = d.created_at
+      }
+      devices.push(d)
+      sessions.set(session, d.id)
+      return { device: d }
+    },
+    bindChallenge: async id => {
+      if (!devices.some(x => x.id === id && x.state !== 'revoked')) throw refused(404, 'Not found')
+      return { nonce: 'n1', expires_at: 0 }
+    },
+    bind: async id => {
+      sessions.set(session, id)
+      return { ok: true }
+    },
+    directory: async (): Promise<Directory> => ({
+      identity_pub: account?.pub ?? null,
+      identity_seq: account?.seq ?? null,
+      account: null,
+      devices,
+      rotations,
+    }),
+    approve: async (id, body) => {
+      const d = devices.find(x => x.id === id && x.state === 'pending')
+      if (!d || !account) throw refused(404, 'Not found')
+      const next = { ...d, cert: body.cert }
+      if (!certified(username, next, account.pub)) throw refused(400, 'Bad cert')
+      Object.assign(d, { cert: body.cert, state: 'active', approved_at: NOW / 1000 })
+      approvals.set(id, body.secrets)
+      return { device: d }
+    },
+    approval: async id => {
+      const secrets = approvals.get(id)
+      approvals.delete(id)
+      if (!secrets || sessions.get(session) !== id) throw refused(404, 'Not found')
+      return { secrets }
+    },
+    share: async () => ({ share: b64u(new Uint8Array(32)) }),
+    revoke: async id => {
+      const d = devices.find(x => x.id === id)
+      if (d) d.state = 'revoked'
+      return { ok: true }
+    },
+  })
+  return { as, devices, calls, account: () => account, rotations }
+}
+
+const depsOf = (api: DevicesApi, mls: Mls): DevicesDeps => ({
+  ds: api,
+  mls,
+  limits: { keypackages_per_device: 4, keypackage_days: 56 },
+  now: () => NOW,
+  label: 'Firefox on Linux',
+})
+
+const fresh = async (): Promise<ReAuthBody> => ({ fresh_session: true })
+
+describe('device setup', () => {
+  test('first device sets the AEK with a reauth; a second registers pending', async () => {
+    const ds = server('alice')
+    const one = depsOf(ds.as('s1'), await realEngine())
+    expect(await setUp(one, { username: 'alice', shared: false })).toEqual({ kind: 'first' })
+    expect(ds.calls).toEqual([])
+    expect(await setUp(one, { username: 'alice', shared: false, reauth: fresh })).toEqual({
+      kind: 'registered',
+      state: 'active',
+    })
+    expect((await one.mls.identity())?.pub).toBe(ds.account()?.pub)
+    const two = depsOf(ds.as('s2'), await realEngine())
+    expect(await setUp(two, { username: 'alice', shared: false, reauth: fresh })).toEqual({
+      kind: 'registered',
+      state: 'pending',
+    })
+    expect(await two.mls.identity()).toBeNull()
+    expect(await setUp(two, { username: 'alice', shared: false })).toEqual({ kind: 'bound' })
+  })
+
+  test('a 409 Identity changed makes the device register pending', async () => {
+    const ds = server('alice')
+    const first = depsOf(ds.as('s1'), await realEngine())
+    await setUp(first, { username: 'alice', shared: false, reauth: fresh })
+    const raced = ds.as('s2')
+    const late: DevicesApi = {
+      ...raced,
+      me: async () => ({ ...(await raced.me()), account: null }),
+    }
+    const two = depsOf(late, await realEngine())
+    expect(await setUp(two, { username: 'alice', shared: false, reauth: fresh })).toEqual({
+      kind: 'registered',
+      state: 'pending',
+    })
+    expect(await two.mls.identity()).toBeNull()
+  })
+
+  test('keys kept from an earlier session bind the next one', async () => {
+    const ds = server('alice')
+    const mls = await realEngine()
+    await setUp(depsOf(ds.as('s1'), mls), { username: 'alice', shared: false, reauth: fresh })
+    const id = (await mls.device())!.id
+    expect(await setUp(depsOf(ds.as('s2'), mls), { username: 'alice', shared: false })).toEqual({
+      kind: 'bound',
+    })
+    expect((await mls.device())!.id).toBe(id)
+    expect(ds.devices.length).toBe(1)
+  })
+})
+
+describe('approval by QR', () => {
+  const pair = async () => {
+    const ds = server('alice')
+    const e = depsOf(ds.as('s1'), await realEngine())
+    await setUp(e, { username: 'alice', shared: false, reauth: fresh })
+    const d = depsOf(ds.as('s2'), await realEngine())
+    await setUp(d, { username: 'alice', shared: false })
+    const dev = (await d.mls.device())!
+    const ask = await d.mls.ask()
+    const qr = approveQr({
+      username: 'alice',
+      deviceId: dev.id,
+      signaturePub: dev.signaturePub,
+      ephPub: ask.ephPub,
+      code: ask.code,
+    })
+    return { ds, e, d, dev, qr }
+  }
+
+  test('approve QR round-trips and rejects other users and stale devices', async () => {
+    const { e, dev, qr } = await pair()
+    const q = parseApproveQr(qr)!
+    expect(q.deviceId).toBe(dev.id)
+    expect(parseApproveQr(qr.replace('rchat-approve:1', 'rchat-approve:2'))).toBeNull()
+    expect(parseApproveQr(`${qr}:x`)).toBeNull()
+    expect(await approveByQr(e, 'bob', q)).toBe('mismatch')
+    expect(await approveByQr(e, 'alice', { ...q, signaturePub: q.ephPub })).toBe('mismatch')
+    expect(await approveByQr(e, 'alice', { ...q, deviceId: 'cd'.repeat(16) })).toBe('not_pending')
+    expect(await approveByQr(e, 'alice', q)).toBe('approved')
+    expect(await approveByQr(e, 'alice', q)).toBe('not_pending')
+  })
+
+  test('the bundle opens only with the scanned code', async () => {
+    const { e, d, dev, qr, ds } = await pair()
+    const q = parseApproveQr(qr)!
+    const other = b64u(crypto.getRandomValues(new Uint8Array(16)))
+    expect(await approveByQr(e, 'alice', { ...q, code: other })).toBe('approved')
+    expect(await receiveApproval(d, 'alice', dev.id)).toBe('bad_code')
+    expect(await d.mls.identity()).toBeNull()
+    ds.devices.find(x => x.id === dev.id)!.state = 'pending'
+    expect(await approveByQr(e, 'alice', q)).toBe('approved')
+    expect(await receiveApproval(d, 'alice', dev.id)).toBe('installed')
+    expect((await d.mls.identity())?.pub).toBe(ds.account()?.pub)
+  })
+})
+
+const directory = (o: Partial<Directory>): Directory => ({
+  identity_pub: null,
+  identity_seq: null,
+  account: null,
+  devices: [],
+  rotations: [],
+  ...o,
+})
+
+const device = (o: Partial<Device>): Device => ({
+  id: 'ab'.repeat(16),
+  username: 'alice',
+  kind: 'device',
+  signature_pub: '',
+  history_pub: '',
+  cert: null,
+  label: 'Phone',
+  state: 'pending',
+  revoked_reason: null,
+  created_at: 1_700_000_000,
+  approved_at: null,
+  revoked_at: null,
+  ...o,
+})
+
+describe('alarms', () => {
+  test('alarms come from commits, not from e2ee_device events', () => {
+    const pending = device({})
+    const state = (holds: RChatState['e2ee']['holds']) =>
+      ({
+        e2ee: {
+          ...E2EE_EMPTY,
+          device: { id: 'ff'.repeat(16), state: 'active' },
+          own: [pending],
+          holds,
+        },
+      }) as unknown as RChatState
+    expect(alarms(state({}).e2ee)).toEqual([])
+    const leaf = {
+      leaf: 1,
+      kind: 'd' as const,
+      username: 'alice',
+      device: pending.id,
+      signaturePub: '',
+    }
+    const held = { g1: { dmUnapproved: [], ownUnapproved: [leaf], serverUnapproved: 0 } }
+    expect(alarms(state(held).e2ee)).toEqual([
+      { kind: 'own_unapproved', at: pending.created_at, device: pending.id, label: 'Phone' },
+    ])
+    expect(unapprovedAlarms([leaf], [{ ...pending, state: 'active' }])).toEqual([])
+    const asPending = state(held)
+    asPending.e2ee.device = { id: 'ff'.repeat(16), state: 'pending' }
+    expect(alarms(asPending.e2ee)).toEqual([])
+  })
+
+  test('the own key alarm needs a verifiable rotation to stay silent', () => {
+    const k1 = ed25519.keygen()
+    const k2 = ed25519.keygen()
+    const p1 = b64u(k1.publicKey)
+    const p2 = b64u(k2.publicKey)
+    const held = { pub: p1, seq: 1 }
+    const by = device({ id: 'cd'.repeat(16), state: 'active', approved_at: 1, label: 'Laptop' })
+    by.cert = { issued_at: 1, identity_seq: 1, sig: '' }
+    expect(ownKeyAlarm('alice', held, 1, directory({ identity_pub: p1, identity_seq: 1 }))).toBe(
+      null
+    )
+    const sig = b64u(
+      ed25519.sign(rotateBytes('alice', k1.publicKey, k2.publicKey, 2), k1.secretKey)
+    )
+    const signed: RotationRecord = {
+      seq: 2,
+      old_pub: p1,
+      new_pub: p2,
+      sig,
+      device_id: by.id,
+      at: 1_750_000_000,
+    }
+    const rotated = directory({
+      identity_pub: p2,
+      identity_seq: 2,
+      devices: [by],
+      rotations: [signed],
+    })
+    expect(ownKeyAlarm('alice', held, 1, rotated)).toBe(null)
+    const unsigned = { ...rotated, rotations: [{ ...signed, sig: null }] }
+    expect(ownKeyAlarm('alice', held, 1, unsigned)).toEqual({
+      kind: 'own_key_replaced',
+      at: signed.at,
+      device: by.id,
+      label: 'Laptop',
+    })
+    const forged = {
+      ...rotated,
+      rotations: [{ ...signed, sig: b64u(unb64u(sig)!.map((x, i) => (i ? x : x ^ 1))) }],
+    }
+    expect(ownKeyAlarm('alice', held, 1, forged)?.kind).toBe('own_key_replaced')
+    const stranger = { ...rotated, devices: [] }
+    expect(ownKeyAlarm('alice', held, 1, stranger)?.kind).toBe('own_key_replaced')
+    expect(
+      ownKeyAlarm('alice', held, 3, directory({ identity_pub: p1, identity_seq: 1 }))?.kind
+    ).toBe('own_key_replaced')
+    expect(ownKeyAlarm('alice', null, 0, rotated)).toBe(null)
+  })
+})

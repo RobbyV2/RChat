@@ -13,6 +13,7 @@ import type { HostedScheduled } from './scheduled_store'
 import type { RefusedLoads } from './own_loads'
 import type { StatusChoice, StoredChoices } from './place_presence'
 import type { PickKey, Selection } from './selection'
+import type { E2eeActions } from './slices/e2ee'
 import type { PendingUpload } from './attachments'
 import type { Decision, RelayChoice, RelayPrefs } from './relays'
 import type { LinkPrefs, Site } from './link_safety'
@@ -221,6 +222,11 @@ export type ActiveDialog =
   // This account's scheduled messages, hosted and P2P; `focus`: a row to edit.
   | { kind: 'scheduled'; focus?: string }
   | { kind: 'seal_earlier'; place: string }
+  // This browser's encryption: making the account's key, the code this pending device shows,
+  // and scanning another device's code to approve it.
+  | { kind: 'e2ee_setup' }
+  | { kind: 'e2ee_ask' }
+  | { kind: 'e2ee_scan' }
 
 export type Panel =
   { kind: 'thread'; root: Message } | { kind: 'search' } | { kind: 'friends'; tab: FriendsTab }
@@ -315,7 +321,7 @@ export interface Paged<T> {
   cursor?: string | null
 }
 
-export interface RChatState {
+export interface RChatState extends E2eeActions {
   e2ee: import('./slices/e2ee').E2eeState
   signInChoices?: { mark: object; username: string; links: import('./types').LinkedProvider[] }
   token: Sealed | null

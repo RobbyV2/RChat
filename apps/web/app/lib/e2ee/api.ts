@@ -3,7 +3,7 @@ import { asked, operation } from '../asks'
 import { ops } from '../api/gen'
 import type { ArgsOf } from '../api/ops'
 
-type Body<O> = ArgsOf<O> extends { body: infer B } ? B : never
+type Body<O> = ArgsOf<O> extends { body?: infer B } ? NonNullable<B> : never
 type Query<O> = ArgsOf<O> extends { query?: infer Q } ? Q : never
 
 export const e2eeApi = {

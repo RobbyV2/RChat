@@ -42,6 +42,7 @@ export function ReAuthPrompt({
     | 'seal-data'
     | 'keys-saved'
     | 'rotate-keys'
+    | 'rotate_e2ee_identity'
   context?: string
   links: LinkedProvider[]
   ways?: Way[]
