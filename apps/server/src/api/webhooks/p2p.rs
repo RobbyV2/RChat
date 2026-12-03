@@ -20,6 +20,7 @@ use crate::api::features::Feature;
 use crate::api::rich_embeds::{Cards, RichEmbed};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, media, ok, seal};
 use crate::crypt::copies::{self, HOOK_POSTS};
+use crate::db::p2p_hooks as store;
 use crate::db::{Db, is_sqlite, pepper};
 use crate::identity::p2p_key;
 use crate::state::AppState;
@@ -145,8 +146,6 @@ fn path_of(id: i64, token: &str) -> String {
     format!("/api/v1/p2p/hooks/{id}/{token}")
 }
 
-const HOOK_COLS: &str = "h.id, h.ik, h.room, h.hook, h.created_at, h.last_used_at, (SELECT COUNT(*) FROM p2p_hook_posts p WHERE p.hook_id = h.id AND p.expires_at > $1)";
-
 fn hook_view(r: &sqlx::any::AnyRow) -> sqlx::Result<P2pHook> {
     Ok(P2pHook {
         id: r.try_get(0)?,
@@ -160,13 +159,7 @@ fn hook_view(r: &sqlx::any::AnyRow) -> sqlx::Result<P2pHook> {
 }
 
 async fn view(db: &Db, id: i64, at: i64) -> Result<P2pHook, ApiError> {
-    let sql = format!("SELECT {HOOK_COLS} FROM p2p_hooks h WHERE h.id = $2");
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(at)
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(not_found)?;
+    let row = store::hook(db, id, at).await?.ok_or_else(not_found)?;
     Ok(hook_view(&row)?)
 }
 
@@ -183,14 +176,13 @@ pub(crate) async fn list_hooks(
 ) -> Result<Json<Vec<P2pHook>>, ApiError> {
     let db = &state.db;
     hooks_on(db).await?;
-    let sql =
-        format!("SELECT {HOOK_COLS} FROM p2p_hooks h WHERE h.username = $2 ORDER BY h.id LIMIT $3");
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(state.clock.unix())
-        .bind(&user.username)
-        .bind(state.limits.p2p_hooks_per_account)
-        .fetch_all(&state.read())
-        .await?;
+    let rows = store::hooks_of(
+        &state.read(),
+        &user.username,
+        state.clock.unix(),
+        state.limits.p2p_hooks_per_account,
+    )
+    .await?;
     Ok(Json(
         rows.iter().map(hook_view).collect::<sqlx::Result<_>>()?,
     ))
@@ -228,34 +220,14 @@ pub(crate) async fn create_hook(
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let known: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM p2p_hooks WHERE username = $1 AND room = $2 AND hook = $3",
-    )
-    .bind(&user.username)
-    .bind(&room)
-    .bind(&hook)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let known = store::known(&mut tx, &user.username, &room, &hook).await?;
     let id = match known {
         Some(id) => {
-            sqlx::query("UPDATE p2p_hooks SET token_hash = $1, ik = $2 WHERE id = $3")
-                .bind(&hash)
-                .bind(&ik)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM p2p_hook_posts WHERE hook_id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            store::rekey(&mut tx, id, &hash, &ik).await?;
             id
         }
         None => {
-            let kept: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM p2p_hooks WHERE username = $1")
-                    .bind(&user.username)
-                    .fetch_one(&mut *tx)
-                    .await?;
+            let kept = store::count(&mut tx, &user.username).await?;
             if kept >= state.limits.p2p_hooks_per_account {
                 return Err(ApiError::limit(
                     StatusCode::BAD_REQUEST,
@@ -263,15 +235,18 @@ pub(crate) async fn create_hook(
                     &rchat_settings::items::P2P_HOOKS_PER_ACCOUNT,
                 ));
             }
-            sqlx::query_scalar("INSERT INTO p2p_hooks(username, ik, room, hook, token_hash, created_at) VALUES($1, $2, $3, $4, $5, $6) RETURNING id")
-                .bind(&user.username)
-                .bind(&ik)
-                .bind(&room)
-                .bind(&hook)
-                .bind(&hash)
-                .bind(t)
-                .fetch_one(&mut *tx)
-                .await?
+            store::add(
+                &mut tx,
+                &store::NewHook {
+                    username: &user.username,
+                    ik: &ik,
+                    room: &room,
+                    hook: &hook,
+                    token_hash: &hash,
+                    at: t,
+                },
+            )
+            .await?
         }
     };
     tx.commit().await?;
@@ -298,11 +273,7 @@ pub(crate) async fn reset_hook_token(
     let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);
-    sqlx::query("UPDATE p2p_hooks SET token_hash = $1 WHERE id = $2")
-        .bind(&hash)
-        .bind(owned.id())
-        .execute(db)
-        .await?;
+    store::set_token(db, &owned, &hash).await?;
     Ok(Json(P2pHookSecret {
         webhook: view(db, owned.id(), state.clock.unix()).await?,
         path: path_of(owned.id(), &token),
@@ -324,14 +295,7 @@ pub(crate) async fn delete_hook(
     let db = &state.db;
     let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
     let mut tx = db.begin().await?;
-    sqlx::query("DELETE FROM p2p_hook_posts WHERE hook_id = $1")
-        .bind(owned.id())
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM p2p_hooks WHERE id = $1")
-        .bind(owned.id())
-        .execute(&mut *tx)
-        .await?;
+    store::delete(&mut tx, &owned).await?;
     tx.commit().await?;
     Ok(ok())
 }
@@ -346,12 +310,7 @@ async fn hook_for(db: &Db, id: &str, token: &str) -> Result<Target, ApiError> {
     let pepper = pepper(db).await?;
     let given = token_hash(&pepper, token);
     let row = match id.parse::<i64>() {
-        Ok(id) if id > 0 => {
-            sqlx::query("SELECT id, username, token_hash FROM p2p_hooks WHERE id = $1")
-                .bind(id)
-                .fetch_optional(db)
-                .await?
-        }
+        Ok(id) if id > 0 => store::incoming(db, id).await?,
         Ok(_) | Err(_) => None,
     };
     let stored: String = match &row {
@@ -448,14 +407,14 @@ pub(crate) async fn execute_hook(
         Some(_) => None,
         None => Some(text.as_str()),
     };
-    let queued: Option<i64> = sqlx::query_scalar("INSERT INTO p2p_hook_posts(hook_id, body, created_at, expires_at) SELECT $1, $2, $3, $4 WHERE (SELECT COUNT(*) FROM p2p_hook_posts WHERE hook_id = $1 AND expires_at > $3) < $5 RETURNING id")
-        .bind(hook.id)
-        .bind(plain)
-        .bind(t)
-        .bind(t + state.limits.p2p_hook_post_hours * 3600)
-        .bind(state.limits.p2p_hook_queue_max)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let queued = store::queue_post(
+        &mut tx,
+        hook.id,
+        plain,
+        (t, t + state.limits.p2p_hook_post_hours * 3600),
+        state.limits.p2p_hook_queue_max,
+    )
+    .await?;
     let Some(post) = queued else {
         return Err(ApiError::limit(
             StatusCode::TOO_MANY_REQUESTS,
@@ -464,24 +423,14 @@ pub(crate) async fn execute_hook(
         ));
     };
     if let Some(sealer) = &sealer {
-        sqlx::query("UPDATE p2p_hook_posts SET body_sealed = $1 WHERE id = $2")
-            .bind(sealer.seal(HOOK_POSTS, &post.to_string(), text.as_bytes()))
-            .bind(post)
-            .execute(&mut *tx)
-            .await?;
-    }
-    sqlx::query("UPDATE p2p_hooks SET last_used_at = $1 WHERE id = $2")
-        .bind(t)
-        .bind(hook.id)
-        .execute(&mut *tx)
+        store::seal_post(
+            &mut tx,
+            post,
+            sealer.seal(HOOK_POSTS, &post.to_string(), text.as_bytes()),
+        )
         .await?;
-    let pending: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM p2p_hook_posts WHERE hook_id = $1 AND expires_at > $2",
-    )
-    .bind(hook.id)
-    .bind(t)
-    .fetch_one(&mut *tx)
-    .await?;
+    }
+    let pending = store::posted(&mut tx, hook.id, t).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::P2pHookQueued {
         username: hook.username,
@@ -505,12 +454,7 @@ pub(crate) async fn list_posts(
     let db = &state.db;
     hooks_on(db).await?;
     let owned = p2p_owned(db, &user, P2pKept::Hook, id).await?;
-    let rows = sqlx::query("SELECT id, body, body_sealed, created_at FROM p2p_hook_posts WHERE hook_id = $1 AND expires_at > $2 ORDER BY id LIMIT $3")
-        .bind(owned.id())
-        .bind(state.clock.unix())
-        .bind(PULL_MAX)
-        .fetch_all(db)
-        .await?;
+    let rows = store::posts(db, &owned, state.clock.unix(), PULL_MAX).await?;
     let opener = copies::Opener::of_rows(db, &rows, 2).await?;
     let mut posts = Vec::with_capacity(rows.len());
     for row in &rows {
@@ -550,11 +494,7 @@ pub(crate) async fn ack_posts(
         return Err(ApiError::invalid("At most 50 posts at a time", "ids"));
     }
     for post in &ack.ids {
-        sqlx::query("DELETE FROM p2p_hook_posts WHERE id = $1 AND hook_id = $2")
-            .bind(post)
-            .bind(owned.id())
-            .execute(db)
-            .await?;
+        store::ack(db, &owned, *post).await?;
     }
     Ok(ok())
 }

@@ -11,7 +11,6 @@ use crate::api::access::switches::{On, Switches};
 use crate::api::access::{
     Proof, ResolvedChannel, ResolvedMessage, resolve_message, webhook_channel,
 };
-use crate::api::hooks::queue::{FOLLOW, Pool};
 use crate::api::messages::{
     PostSource, Quotes, SendReq, insert_message, load_broadcast, load_message,
 };
@@ -20,6 +19,7 @@ use crate::api::{
     ApiError, MediaRef, Message, Settings, allowed, polls, profiles, text::Text, webhooks,
 };
 use crate::crypt::body::{Opened, Writer};
+use crate::db::job_queue::{FOLLOW, Pool};
 use crate::db::{Db, User};
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};

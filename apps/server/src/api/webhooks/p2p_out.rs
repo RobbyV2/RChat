@@ -16,10 +16,11 @@ use super::{
 };
 use crate::api::access::{P2pKept, not_found, p2p_owned};
 use crate::api::features::Feature;
-use crate::api::hooks::queue::PEER_OUTGOING;
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Settings, ok, seal};
 use crate::crypt::copies::{self, OUT_DELIVERIES};
 use crate::crypt::secrets::{OUT_HOOK_COLUMN, OUT_HOOK_TABLE, Sealer, open_or};
+use crate::db::job_queue::PEER_OUTGOING;
+use crate::db::p2p_hooks as store;
 use crate::db::{Db, is_sqlite};
 use crate::identity::p2p_key;
 use crate::net_guard::Policy;
@@ -235,9 +236,6 @@ fn id_like(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-const COLS: &str =
-    "id, ik, room, hook, url, events, enabled, disabled_at, disabled_reason, failures, created_at";
-
 fn view(r: &sqlx::any::AnyRow) -> sqlx::Result<P2pOutHook> {
     Ok(P2pOutHook {
         id: r.try_get(0)?,
@@ -259,12 +257,7 @@ fn view(r: &sqlx::any::AnyRow) -> sqlx::Result<P2pOutHook> {
 }
 
 async fn load(db: &Db, id: i64) -> Result<P2pOutHook, ApiError> {
-    let sql = format!("SELECT {COLS} FROM p2p_out_hooks WHERE id = $1");
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(not_found)?;
+    let row = store::out_hook(db, id).await?.ok_or_else(not_found)?;
     Ok(view(&row)?)
 }
 
@@ -282,12 +275,12 @@ pub(crate) async fn list_out_hooks(
     let db = &state.db;
     let settings = Settings::cached(db).await;
     p2p_on(&settings)?;
-    let sql = format!("SELECT {COLS} FROM p2p_out_hooks WHERE username = $1 ORDER BY id LIMIT $2");
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(&user.username)
-        .bind(state.limits.p2p_out_hooks_per_account)
-        .fetch_all(&state.read())
-        .await?;
+    let rows = store::out_hooks_of(
+        &state.read(),
+        &user.username,
+        state.limits.p2p_out_hooks_per_account,
+    )
+    .await?;
     Ok(Json(P2pOutList {
         available: settings.outgoing_webhooks,
         webhooks: rows.iter().map(view).collect::<sqlx::Result<_>>()?,
@@ -339,36 +332,20 @@ pub(crate) async fn create_out_hook(
         true => db.begin_with("BEGIN IMMEDIATE").await?,
         false => db.begin().await?,
     };
-    let known: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM p2p_out_hooks WHERE username = $1 AND room = $2 AND hook = $3",
-    )
-    .bind(&user.username)
-    .bind(&room)
-    .bind(&hook)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let known = store::out_known(&mut tx, &user.username, &room, &hook).await?;
+    let target = store::OutTarget {
+        ik: &ik,
+        url: &url,
+        events: &events,
+        secret: stored,
+    };
     let id = match known {
         Some(id) => {
-            sqlx::query("UPDATE p2p_out_hooks SET ik = $1, url = $2, events = $3, secret = $4, secret_sealed = NULL, enabled = 1, disabled_at = NULL, disabled_reason = NULL, failures = 0 WHERE id = $5")
-                .bind(&ik)
-                .bind(&url)
-                .bind(&events)
-                .bind(stored)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM p2p_out_deliveries WHERE hook_id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+            store::out_retarget(&mut tx, id, &target).await?;
             id
         }
         None => {
-            let kept: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM p2p_out_hooks WHERE username = $1")
-                    .bind(&user.username)
-                    .fetch_one(&mut *tx)
-                    .await?;
+            let kept = store::out_count(&mut tx, &user.username).await?;
             if kept >= state.limits.p2p_out_hooks_per_account {
                 return Err(ApiError::limit(
                     StatusCode::BAD_REQUEST,
@@ -376,25 +353,11 @@ pub(crate) async fn create_out_hook(
                     &rchat_settings::items::P2P_OUT_HOOKS_PER_ACCOUNT,
                 ));
             }
-            sqlx::query_scalar("INSERT INTO p2p_out_hooks(username, ik, room, hook, url, events, secret, created_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id")
-                .bind(&user.username)
-                .bind(&ik)
-                .bind(&room)
-                .bind(&hook)
-                .bind(&url)
-                .bind(&events)
-                .bind(stored)
-                .bind(t)
-                .fetch_one(&mut *tx)
-                .await?
+            store::out_add(&mut tx, &user.username, (&room, &hook), &target, t).await?
         }
     };
     if let Some(record) = sealer.seal(OUT_HOOK_TABLE, OUT_HOOK_COLUMN, &id.to_string(), &secret) {
-        sqlx::query("UPDATE p2p_out_hooks SET secret_sealed = $1 WHERE id = $2")
-            .bind(record)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        store::out_seal_secret(&mut tx, id, record).await?;
     }
     tx.commit().await?;
     Ok(Json(P2pOutSecret {
@@ -424,33 +387,13 @@ pub(crate) async fn update_out_hook(
         enabled,
     } = patch;
     if let Some(events) = events {
-        sqlx::query("UPDATE p2p_out_hooks SET events = $1 WHERE id = $2")
-            .bind(check_events(&events)?)
-            .bind(owned.id())
-            .execute(db)
-            .await?;
+        store::out_set_events(db, &owned, &check_events(&events)?).await?;
     }
     if let Some(url) = url {
-        sqlx::query("UPDATE p2p_out_hooks SET url = $1 WHERE id = $2")
-            .bind(check_url(&url).await?)
-            .bind(owned.id())
-            .execute(db)
-            .await?;
+        store::out_set_url(db, &owned, &check_url(&url).await?).await?;
     }
-    match enabled {
-        Some(true) => {
-            sqlx::query("UPDATE p2p_out_hooks SET enabled = 1, disabled_at = NULL, disabled_reason = NULL, failures = 0 WHERE id = $1")
-                .bind(owned.id())
-                .execute(db)
-                .await?;
-        }
-        Some(false) => {
-            sqlx::query("UPDATE p2p_out_hooks SET enabled = 0, disabled_at = NULL, disabled_reason = NULL WHERE id = $1")
-                .bind(owned.id())
-                .execute(db)
-                .await?;
-        }
-        None => {}
+    if let Some(on) = enabled {
+        store::out_switch(db, &owned, on).await?;
     }
     Ok(Json(load(db, owned.id()).await?))
 }
@@ -477,15 +420,16 @@ pub(crate) async fn reset_out_secret(
         &owned.id().to_string(),
         &secret,
     );
-    sqlx::query("UPDATE p2p_out_hooks SET secret = $1, secret_sealed = $2 WHERE id = $3")
-        .bind(match record {
+    store::out_set_secret(
+        db,
+        &owned,
+        match record {
             Some(_) => "",
             None => secret.as_str(),
-        })
-        .bind(record)
-        .bind(owned.id())
-        .execute(db)
-        .await?;
+        },
+        record,
+    )
+    .await?;
     Ok(Json(P2pOutSecret {
         webhook: load(db, owned.id()).await?,
         secret,
@@ -505,14 +449,7 @@ pub(crate) async fn delete_out_hook(
     let db = &state.db;
     let owned = p2p_owned(db, &user, P2pKept::OutHook, id).await?;
     let mut tx = db.begin().await?;
-    sqlx::query("DELETE FROM p2p_out_deliveries WHERE hook_id = $1")
-        .bind(owned.id())
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM p2p_out_hooks WHERE id = $1")
-        .bind(owned.id())
-        .execute(&mut *tx)
-        .await?;
+    store::out_delete(&mut tx, &owned).await?;
     tx.commit().await?;
     Ok(ok())
 }
@@ -559,21 +496,22 @@ async fn queue(
         Some(_) => None,
         None => Some(text.as_str()),
     };
-    let queued: Option<i64> = sqlx::query_scalar("INSERT INTO p2p_out_deliveries(hook_id, event, event_key, payload, next_at, created_at) SELECT $1, $2, $3, $4, $5, $5 WHERE (SELECT COUNT(*) FROM p2p_out_deliveries WHERE hook_id = $1 AND status = 'pending') < $6 AND NOT EXISTS (SELECT 1 FROM p2p_out_deliveries WHERE hook_id = $1 AND event_key = $3) RETURNING id")
-        .bind(hook)
-        .bind(event)
-        .bind(key)
-        .bind(plain)
-        .bind(t)
-        .bind(state.limits.webhook_queue_max)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let queued = store::out_queue(
+        &mut tx,
+        hook,
+        (event, key),
+        plain,
+        t,
+        state.limits.webhook_queue_max,
+    )
+    .await?;
     if let (Some(sealer), Some(id)) = (&sealer, queued) {
-        sqlx::query("UPDATE p2p_out_deliveries SET payload_sealed = $1 WHERE id = $2")
-            .bind(sealer.seal(OUT_DELIVERIES, &id.to_string(), text.as_bytes()))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        store::out_seal_payload(
+            &mut tx,
+            id,
+            sealer.seal(OUT_DELIVERIES, &id.to_string(), text.as_bytes()),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(queued.is_some())
@@ -763,10 +701,7 @@ pub(super) async fn deliver(
     at: i64,
 ) -> Result<bool, ApiError> {
     let db = &state.db;
-    let row = sqlx::query("SELECT d.hook_id, d.event, d.payload, d.payload_sealed, d.attempts, d.created_at, h.url, h.secret, h.secret_sealed, h.enabled, h.room FROM p2p_out_deliveries d JOIN p2p_out_hooks h ON h.id = d.hook_id WHERE d.id = $1 AND d.status = 'pending'")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
+    let row = store::out_pending(db, id).await?;
     let Some(row) = row else {
         return Ok(false);
     };

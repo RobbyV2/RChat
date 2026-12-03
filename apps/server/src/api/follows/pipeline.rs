@@ -141,7 +141,7 @@ pub(super) async fn publish(
     }
     tx.commit().await?;
     if new {
-        crate::api::hooks::queue::FOLLOW.wake();
+        crate::db::job_queue::FOLLOW.wake();
     }
     Ok((published, new))
 }

@@ -1,8 +1,8 @@
 //! Account rows and banned names: each is written here with the look-alike keys of its name.
 
-use sqlx::AnyConnection;
+use sqlx::{AnyConnection, Row};
 
-#[cfg(test)]
+use crate::api::placeholders;
 use crate::db::Db;
 
 /// The row of a new account. `username` is the lowercase name the account signs in with.
@@ -195,4 +195,26 @@ pub(crate) async fn ban_name(
     .execute(&mut **tx)
     .await
     .map(|done| done.rows_affected() > 0)
+}
+
+/// The accounts among `names` that are not being deleted.
+pub(crate) async fn live_users(db: &Db, names: &[String]) -> sqlx::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for chunk in names.chunks(500) {
+        if chunk.is_empty() {
+            continue;
+        }
+        let sql = format!(
+            "SELECT username FROM users WHERE password_hash <> '!purging' AND username IN ({})",
+            placeholders(1, chunk.len())
+        );
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for n in chunk {
+            query = query.bind(n);
+        }
+        for r in query.fetch_all(db).await? {
+            out.push(r.try_get(0)?);
+        }
+    }
+    Ok(out)
 }

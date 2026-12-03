@@ -28,7 +28,6 @@ use crate::api::access::{
 };
 use crate::api::audit::{self, Action, Actor, Details, Entry, Target, TargetKind};
 use crate::api::budget::slow_down;
-use crate::api::hooks::queue::{OUTGOING, PEER_OUTGOING, Pool};
 use crate::api::messages::{
     Place, Quoted, Quotes, SendReq, attach_embeds, cannot_reply, insert_message, load_broadcast,
     load_message, partial_quote, replied,
@@ -44,18 +43,24 @@ use crate::api::rich_embeds::{Cards, RichEmbed};
 use crate::api::seal;
 use crate::api::{
     ApiError, ApiErrorBody, Authed, Message, OkResp, ProfanityTarget, Settings, UserRef, allowed,
-    check_len, embeds, media, ok, placeholders, valid_color,
+    check_len, embeds, media, ok, valid_color,
 };
 use crate::crypt::body::{Opened, Parts};
 use crate::crypt::copies::{self, DELIVERIES};
 use crate::crypt::secrets::{HOOK_COLUMN, HOOK_TABLE, Sealer, open_or};
-use crate::db::{AvatarKind, ChannelKind, Db, User, get_user, is_sqlite, lock_server, pepper};
+use crate::db::job_queue::{OUTGOING, PEER_OUTGOING, Pool};
+use crate::db::webhooks as stored;
+use crate::db::{
+    AvatarKind, ChannelKind, Db, User, get_user, is_sqlite, live_users, lock_server, pepper,
+};
 use crate::limits::bucket::{self, Keyed};
 use crate::net_guard::{self, AllowedHost, Http, Policy};
 use crate::outbound::Value;
 use crate::state::AppState;
 use crate::ws::{Updated, WsEvent};
 use rchat_settings::features::{AssetPreviews, Gifs, IncomingWebhooks, OutgoingWebhooks};
+use stored::HOSTED;
+pub(super) use stored::{PEER, Tables};
 
 pub(crate) mod p2p;
 pub(crate) mod p2p_out;
@@ -149,15 +154,7 @@ pub async fn current_refs(db: &Db, ids: &[i64]) -> HashMap<String, UserRef> {
         .map(|id| (author_key(*id), author_ref(*id, None, None)))
         .collect();
     for chunk in ids.chunks(500) {
-        let sql = format!(
-            "SELECT id, name, avatar_kind, avatar_color FROM webhooks WHERE id IN ({})",
-            placeholders(1, chunk.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for id in chunk {
-            query = query.bind(*id);
-        }
-        if let Ok(rows) = query.fetch_all(db).await {
+        if let Ok(rows) = stored::shown(db, chunk).await {
             for r in &rows {
                 let Ok(id) = r.try_get::<i64, _>(0) else {
                     continue;
@@ -271,12 +268,9 @@ fn switched_on(switches: &Switches) -> Result<On<'_, IncomingWebhooks>, ApiError
 
 pub(super) async fn takes_hook(tx: &mut sqlx::AnyConnection, id: i64) -> Result<(), ApiError> {
     use rchat_settings::features::{INCOMING_WEBHOOKS, OffAt};
-    let row = sqlx::query("SELECT
-      (SELECT value FROM settings WHERE key = 'incoming_webhooks'),
-      (SELECT enabled FROM server_features WHERE server = c.server AND feature = 'incoming_webhooks'),
-      (SELECT enabled FROM channel_features WHERE channel_id = c.id AND feature = 'incoming_webhooks')
-      FROM channels c WHERE c.id = $1")
-      .bind(id).fetch_optional(tx).await?.ok_or_else(crate::api::access::not_found)?;
+    let row = stored::incoming_switches(tx, id)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
     let site = row.try_get::<Option<String>, _>(0)?.map_or_else(
         || rchat_settings::items::FEATURE_INCOMING_WEBHOOKS.default(),
         |value| value == "1",
@@ -323,8 +317,6 @@ struct Hook {
     creator_mentions: bool,
 }
 
-const HOOK_COLS: &str = "id, server, channel_id, name, avatar_kind, avatar_color, creator, creator_mentions, created_at, last_used_at, token_hash, kind";
-
 fn hook_row(r: &sqlx::any::AnyRow) -> sqlx::Result<Hook> {
     Ok(Hook {
         id: r.try_get(0)?,
@@ -349,13 +341,7 @@ async fn hook_for(
     let pepper = pepper(db).await?;
     let given = token_hash(&pepper, token);
     let row = match id.parse::<i64>() {
-        Ok(id) if id > 0 => {
-            let sql = format!("SELECT {HOOK_COLS} FROM webhooks WHERE id = $1 AND kind='incoming'");
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(id)
-                .fetch_optional(db)
-                .await?
-        }
+        Ok(id) if id > 0 => stored::incoming(db, id).await?,
         Ok(_) | Err(_) => None,
     };
     let stored: String = match &row {
@@ -459,27 +445,6 @@ async fn webhook_rows(db: &Db, rows: &[sqlx::any::AnyRow]) -> Result<Vec<Webhook
     Ok(out)
 }
 
-async fn live_users(db: &Db, names: &[String]) -> Result<Vec<String>, ApiError> {
-    let mut out = Vec::new();
-    for chunk in names.chunks(500) {
-        if chunk.is_empty() {
-            continue;
-        }
-        let sql = format!(
-            "SELECT username FROM users WHERE password_hash <> '!purging' AND username IN ({})",
-            placeholders(1, chunk.len())
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for n in chunk {
-            query = query.bind(n);
-        }
-        for r in query.fetch_all(db).await? {
-            out.push(r.try_get(0)?);
-        }
-    }
-    Ok(out)
-}
-
 /// The server, for a manager of its webhooks: a member (or a site admin) whose permissions
 /// include Manage webhooks or Manage channels. Others who can't open it, and non-members, get
 /// the uniform 404.
@@ -572,10 +537,7 @@ async fn check_name(db: &Db, server: &str, raw: &str) -> Result<String, ApiError
     }
     let mut taken = names_clash(&keys, &name_keys(STAFF_NAME));
     if !taken {
-        let rows = sqlx::query("SELECT u.username, u.display_name FROM members m JOIN users u ON u.username = m.username WHERE m.server = $1")
-            .bind(server)
-            .fetch_all(db)
-            .await?;
+        let rows = stored::member_names(db, server).await?;
         for r in &rows {
             let (username, display): (String, String) = (r.try_get(0)?, r.try_get(1)?);
             if names_clash(&keys, &name_keys(&username)) || names_clash(&keys, &name_keys(&display))
@@ -655,13 +617,7 @@ pub(crate) async fn list_webhooks(
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
     let rights = access.channel_rights(db).await?;
-    let sql = format!(
-        "SELECT {HOOK_COLS} FROM webhooks WHERE server = $1 AND kind IN ('incoming','follow') ORDER BY id"
-    );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(access.name())
-        .fetch_all(db)
-        .await?;
+    let rows = stored::list(db, access.key()).await?;
     let rows: Vec<_> = rows
         .into_iter()
         .filter(|r| {
@@ -722,30 +678,25 @@ pub(crate) async fn create_webhook(
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
     takes_hook(&mut tx, channel.id()).await?;
-    let sql = format!(
-        "INSERT INTO webhooks(server, channel_id, name, avatar_kind, avatar_color, token_hash, creator, creator_mentions, created_at) SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE (SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND channel_id = $2) < $10 AND (SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND server = $1) < $11 RETURNING {HOOK_COLS}"
-    );
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(access.name())
-        .bind(channel.id())
-        .bind(&hook_name)
-        .bind(kind.as_str())
-        .bind(&color)
-        .bind(&hash)
-        .bind(&user.username)
-        .bind(mentions as i64)
-        .bind(t)
-        .bind(state.limits.channel_webhooks_max)
-        .bind(state.limits.server_webhooks_max)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let row = stored::add(
+        &mut tx,
+        access.key(),
+        channel.key(),
+        &stored::NewHook {
+            name: &hook_name,
+            avatar_kind: kind.as_str(),
+            avatar_color: color.as_deref(),
+            token_hash: &hash,
+            creator: &user.username,
+            creator_mentions: mentions,
+            at: t,
+            channel_max: state.limits.channel_webhooks_max,
+            server_max: state.limits.server_webhooks_max,
+        },
+    )
+    .await?;
     let Some(row) = row else {
-        let in_channel: i64 =
-            sqlx::query("SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND channel_id = $1")
-                .bind(channel.id())
-                .fetch_one(&mut *tx)
-                .await?
-                .try_get(0)?;
+        let in_channel = stored::count_in(&mut tx, channel.key()).await?;
         return Err(hooks_full(
             &state.limits,
             in_channel >= state.limits.channel_webhooks_max,
@@ -773,13 +724,7 @@ async fn managed_hook(
     user: &User,
     id: i64,
 ) -> Result<(Hook, sqlx::any::AnyRow), ApiError> {
-    let sql = format!(
-        "SELECT {HOOK_COLS} FROM webhooks WHERE id = $1 AND server = $2 AND kind IN ('incoming','follow')"
-    );
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .bind(access.name())
-        .fetch_optional(db)
+    let row = stored::managed(db, access.key(), id)
         .await?
         .ok_or_else(unknown)?;
     let hook = hook_row(&row)?;
@@ -865,19 +810,23 @@ pub(crate) async fn update_webhook(
     if let Some(id) = channel {
         takes_hook(&mut tx, id).await?;
     }
-    let moved = sqlx::query("UPDATE webhooks SET name = $1, avatar_kind = $2, avatar_color = $3, channel_id = $4, creator = CASE WHEN $7 <> 0 THEN $8 ELSE creator END, creator_mentions = CASE WHEN $7 <> 0 THEN $9 ELSE creator_mentions END WHERE id = $5 AND (channel_id = $4 OR (SELECT COUNT(*) FROM webhooks WHERE kind='incoming' AND channel_id = $4) < $6)")
-        .bind(&new_name)
-        .bind(kind.as_str())
-        .bind(&color)
-        .bind(channel.unwrap_or(hook.channel_id))
-        .bind(id)
-        .bind(state.limits.channel_webhooks_max)
-        .bind(owner.is_some() as i64)
-        .bind(&user.username)
-        .bind(owner.is_some_and(|p| p & Perm::MentionEveryone as i64 != 0) as i64)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let moved = stored::update(
+        &mut tx,
+        id,
+        &stored::HookEdit {
+            name: &new_name,
+            avatar_kind: kind.as_str(),
+            avatar_color: color.as_deref(),
+            channel: channel.unwrap_or(hook.channel_id),
+            channel_max: state.limits.channel_webhooks_max,
+            editor: stored::NewOwner {
+                username: &user.username,
+                mentions: owner.is_some_and(|p| p & Perm::MentionEveryone as i64 != 0),
+            },
+            takes: owner.is_some(),
+        },
+    )
+    .await?;
     if moved == 0 {
         return Err(ApiError::limit(
             StatusCode::BAD_REQUEST,
@@ -935,14 +884,17 @@ pub(crate) async fn reset_token(
     let token = new_token();
     let hash = token_hash(&pepper(db).await?, &token);
     let mut tx = db.begin().await?;
-    sqlx::query("UPDATE webhooks SET token_hash = $1, creator = CASE WHEN $3 <> 0 THEN $4 ELSE creator END, creator_mentions = CASE WHEN $3 <> 0 THEN $5 ELSE creator_mentions END WHERE id = $2")
-        .bind(&hash)
-        .bind(id)
-        .bind(owner.is_some() as i64)
-        .bind(&user.username)
-        .bind(owner.is_some_and(|p| p & Perm::MentionEveryone as i64 != 0) as i64)
-        .execute(&mut *tx)
-        .await?;
+    stored::set_token(
+        &mut tx,
+        id,
+        &hash,
+        stored::NewOwner {
+            username: &user.username,
+            mentions: owner.is_some_and(|p| p & Perm::MentionEveryone as i64 != 0),
+        },
+        owner.is_some(),
+    )
+    .await?;
     let details = match owner {
         Some(_) => Details::new().change("owner", hook.creator.clone(), user.username.clone()),
         None => Details::new(),
@@ -990,10 +942,7 @@ pub(crate) async fn delete_webhook(
     let actor = manager_actor(db, &access, &user).await?;
     let place = audit::channel_ref(db, hook.channel_id).await?;
     let mut tx = db.begin().await?;
-    sqlx::query("DELETE FROM webhooks WHERE id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    stored::delete(&mut tx, id).await?;
     let details = match &place {
         Some(p) => Details::new().channel(p),
         None => Details::new(),
@@ -1151,15 +1100,7 @@ async fn hook_quote(
     let Some((_on, id)) = reply_to else {
         return Ok(None);
     };
-    let sql = format!(
-        "SELECT m.channel_id, m.thread_root_id, m.author, m.kind FROM messages m WHERE m.id = $1 AND {}",
-        crate::db::LIVE_AUTHOR
-    );
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(cannot_reply)?;
+    let row = stored::quoted(db, id).await?.ok_or_else(cannot_reply)?;
     let (cid, root, author, kind): (Option<i64>, Option<i64>, String, String) = (
         row.try_get(0)?,
         row.try_get(1)?,
@@ -1354,14 +1295,7 @@ async fn post(
     let cards = Cards::hook(cards, &settings, &switches)?;
     let place = match thread_id {
         Some(root) => {
-            let sql = format!(
-                "SELECT m.channel_id, m.thread_root_id, m.kind FROM messages m WHERE m.id = $1 AND {}",
-                crate::db::LIVE_AUTHOR
-            );
-            let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(root)
-                .fetch_optional(db)
-                .await?;
+            let row = stored::thread_start(db, root).await?;
             let ok = row.as_ref().is_some_and(|r| {
                 r.try_get::<Option<i64>, _>(0).ok().flatten() == Some(hook.channel_id)
                     && r.try_get::<Option<i64>, _>(1).ok().flatten().is_none()
@@ -1519,11 +1453,7 @@ async fn post(
         &switches,
     )
     .await?;
-    sqlx::query("UPDATE webhooks SET last_used_at = $1 WHERE id = $2")
-        .bind(state.clock.unix())
-        .bind(hook.id)
-        .execute(db)
-        .await?;
+    stored::touch(db, hook.id, state.clock.unix()).await?;
     let server = Some(hook.server.clone());
     if !message.no_previews {
         embeds::spawn_unfurl(
@@ -1632,19 +1562,17 @@ pub(crate) async fn webhook_info(
 }
 
 /// A message of this webhook, still in its channel.
-async fn own_message(db: &Db, hook: &Hook, message_id: &str) -> Result<i64, ApiError> {
+async fn own_message(
+    db: &Db,
+    hook: &Hook,
+    message_id: &str,
+) -> Result<stored::OwnMessage, ApiError> {
     let id: i64 = message_id.parse().map_err(|_| unknown_message())?;
-    let found = sqlx::query(
-        "SELECT kind FROM messages WHERE id = $1 AND webhook_id = $2 AND channel_id = $3",
-    )
-    .bind(id)
-    .bind(hook.id)
-    .bind(hook.channel_id)
-    .fetch_optional(db)
-    .await?
-    .ok_or_else(unknown_message)?;
-    match found.try_get::<String, _>(0)?.as_str() {
-        "user" | "poll" => Ok(id),
+    let (message, kind) = stored::own_message(db, hook.id, hook.channel_id, id)
+        .await?
+        .ok_or_else(unknown_message)?;
+    match kind.as_str() {
+        "user" | "poll" => Ok(message),
         _ => Err(unknown_message()),
     }
 }
@@ -1681,7 +1609,7 @@ pub(crate) async fn edit_hook_message(
     let on = switched_on(&switches)?;
     let hook = hook_for(&on, db, &id, &token).await?;
     paced(&state, &hook)?;
-    let mid = own_message(db, &hook, &message_id).await?;
+    let mid = own_message(db, &hook, &message_id).await?.id();
     let settings = Settings::cached(db).await;
     let switches = webhook_channel(db, hook.channel_id)
         .await?
@@ -1695,17 +1623,7 @@ pub(crate) async fn edit_hook_message(
         false,
     )
     .await?;
-    let read = "SELECT kind, media_id, media_removed FROM messages WHERE id = $1 AND channel_id = $2 AND webhook_id = $3";
-    let lock = if crate::db::is_sqlite(db) {
-        ""
-    } else {
-        " FOR UPDATE"
-    };
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{read}{lock}")))
-        .bind(mid)
-        .bind(hook.channel_id)
-        .bind(hook.id)
-        .fetch_optional(&mut *tx)
+    let (own, row) = stored::lock_own(db, &mut tx, hook.id, hook.channel_id, mid)
         .await?
         .ok_or_else(unknown_message)?;
     let kind: String = row.try_get(0)?;
@@ -1744,18 +1662,14 @@ pub(crate) async fn edit_hook_message(
             ..parts
         };
         crate::api::seal::store_parts(&mut tx, writer.as_ref(), mid, &author, &parts).await?;
-        sqlx::query("UPDATE messages SET edited_at = $1, no_previews = $3 WHERE id = $2")
-            .bind(state.clock.unix())
-            .bind(mid)
-            .bind(i64::from(text_only))
-            .execute(&mut *tx)
-            .await?;
-        if relink || text_only {
-            sqlx::query("DELETE FROM message_embeds WHERE message_id = $1")
-                .bind(mid)
-                .execute(&mut *tx)
-                .await?;
-        }
+        stored::mark_edited(
+            &mut tx,
+            &own,
+            state.clock.unix(),
+            text_only,
+            relink || text_only,
+        )
+        .await?;
         if let Some((ch, targets)) = follow_edit {
             targets
                 .queue(&mut tx, ch, mid, state.clock.unix(), true)
@@ -1812,17 +1726,11 @@ pub(crate) async fn delete_hook_message(
     let on = switched_on(&switches)?;
     let hook = hook_for(&on, db, &id, &token).await?;
     paced(&state, &hook)?;
-    let mid = own_message(db, &hook, &message_id).await?;
-    let root: Option<i64> = sqlx::query("SELECT thread_root_id FROM messages WHERE id = $1")
-        .bind(mid)
-        .fetch_one(db)
-        .await?
-        .try_get(0)?;
+    let own = own_message(db, &hook, &message_id).await?;
+    let mid = own.id();
+    let root = stored::thread_of(db, &own).await?;
     let pinged = pinged_by(db, mid).await?;
-    sqlx::query("DELETE FROM messages WHERE id = $1")
-        .bind(mid)
-        .execute(db)
-        .await?;
+    stored::delete_own(db, own).await?;
     announce_counts(&state, pinged).await;
     state.hub.broadcast(WsEvent::MessageDeleted {
         server: Some(hook.server.clone()),
@@ -2062,9 +1970,6 @@ pub struct Delivery {
     pub finished_at: Option<i64>,
 }
 
-const OUT_COLS: &str =
-    "id, name, url, events, creator, enabled, disabled_at, failures, created_at, disabled_reason";
-
 /// The scheme and host of an outgoing URL, all that managers other than its owner see.
 fn url_origin(url: &str) -> String {
     match Url::parse(url) {
@@ -2184,11 +2089,7 @@ pub(crate) async fn list_outgoing(
 ) -> Result<Json<OutgoingList>, ApiError> {
     let access = manager(&state, &user, &name).await?;
     let db = &state.db;
-    let sql = format!("SELECT {OUT_COLS} FROM outgoing_webhooks WHERE server = $1 ORDER BY id");
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(access.name())
-        .fetch_all(db)
-        .await?;
+    let rows = stored::outgoing(db, access.key()).await?;
     Ok(Json(OutgoingList {
         available: Settings::cached(db).await.outgoing_webhooks,
         webhooks: outgoing_rows(db, &rows, Some(&user.username)).await?,
@@ -2247,40 +2148,36 @@ pub(crate) async fn create_outgoing(
     let sealer = Sealer::of(db).await?;
     let mut tx = db.begin().await?;
     lock_server(&mut tx, access.name()).await?;
-    let sql = format!(
-        "INSERT INTO outgoing_webhooks(server, name, url, events, secret, creator, created_at) SELECT $1, $2, $3, $4, $5, $6, $7 WHERE (SELECT COUNT(*) FROM outgoing_webhooks WHERE server = $1) < $8 RETURNING {OUT_COLS}"
-    );
-    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(access.name())
-        .bind(&hook_name)
-        .bind(&url)
-        .bind(&events)
-        .bind(match sealer.seals() {
-            true => "",
-            false => secret.as_str(),
-        })
-        .bind(&user.username)
-        .bind(state.clock.unix())
-        .bind(state.limits.server_outgoing_webhooks_max)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| {
-            ApiError::limit(
-                StatusCode::BAD_REQUEST,
-                format!(
-                    "A server can have at most {} outgoing webhooks",
-                    state.limits.server_outgoing_webhooks_max
-                ),
-                &rchat_settings::items::SERVER_OUTGOING_WEBHOOKS_MAX,
-            )
-        })?;
+    let row = stored::add_outgoing(
+        &mut tx,
+        access.key(),
+        &stored::NewOutgoing {
+            name: &hook_name,
+            url: &url,
+            events: &events,
+            secret: match sealer.seals() {
+                true => "",
+                false => secret.as_str(),
+            },
+            creator: &user.username,
+            at: state.clock.unix(),
+            max: state.limits.server_outgoing_webhooks_max,
+        },
+    )
+    .await?
+    .ok_or_else(|| {
+        ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "A server can have at most {} outgoing webhooks",
+                state.limits.server_outgoing_webhooks_max
+            ),
+            &rchat_settings::items::SERVER_OUTGOING_WEBHOOKS_MAX,
+        )
+    })?;
     let id: i64 = row.try_get(0)?;
     if let Some(record) = sealer.seal(HOOK_TABLE, HOOK_COLUMN, &id.to_string(), &secret) {
-        sqlx::query("UPDATE outgoing_webhooks SET secret_sealed = $1 WHERE id = $2")
-            .bind(record)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        stored::seal_secret(&mut tx, id, record).await?;
     }
     audit::record(
         &mut tx,
@@ -2312,71 +2209,9 @@ async fn managed_outgoing(
     access: &ServerAccess,
     id: i64,
 ) -> Result<sqlx::any::AnyRow, ApiError> {
-    let sql = format!("SELECT {OUT_COLS} FROM outgoing_webhooks WHERE id = $1 AND server = $2");
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .bind(access.name())
-        .fetch_optional(db)
+    stored::managed_outgoing(db, access.key(), id)
         .await?
         .ok_or_else(unknown)
-}
-
-/// What an edit read from an outgoing webhook; the write applies only while it still holds.
-struct Read<'a> {
-    url: &'a str,
-    events: &'a str,
-    enabled: bool,
-    owner: Option<&'a str>,
-}
-
-struct Write<'a> {
-    name: &'a str,
-    url: &'a str,
-    events: &'a str,
-    enabled: bool,
-    reset: bool,
-    owner: Option<&'a str>,
-}
-
-/// Writes an edit unless another one changed the URL, events, switch or owner since `read`, so
-/// a stale edit can never pair the old URL with a new owner's view. Whether it was written.
-async fn write_outgoing(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    id: i64,
-    read: Read<'_>,
-    write: Write<'_>,
-) -> Result<bool, ApiError> {
-    let Read {
-        url: was_url,
-        events: was_events,
-        enabled: was_enabled,
-        owner: was_owner,
-    } = read;
-    let Write {
-        name,
-        url,
-        events,
-        enabled,
-        reset,
-        owner,
-    } = write;
-    let done = sqlx::query("UPDATE outgoing_webhooks SET name = $1, url = $2, events = $3, enabled = $4, failures = CASE WHEN $5 <> 0 THEN 0 ELSE failures END, disabled_at = CASE WHEN $5 <> 0 THEN NULL ELSE disabled_at END, disabled_reason = CASE WHEN $5 <> 0 THEN NULL ELSE disabled_reason END, creator = CASE WHEN $7 <> 0 THEN $8 ELSE creator END WHERE id = $6 AND url = $9 AND events = $10 AND enabled = $11 AND COALESCE(creator, '') = $12")
-        .bind(name)
-        .bind(url)
-        .bind(events)
-        .bind(enabled as i64)
-        .bind(reset as i64)
-        .bind(id)
-        .bind(owner.is_some() as i64)
-        .bind(owner.unwrap_or_default())
-        .bind(was_url)
-        .bind(was_events)
-        .bind(was_enabled as i64)
-        .bind(was_owner.unwrap_or_default())
-        .execute(&mut **tx)
-        .await?
-        .rows_affected();
-    Ok(done == 1)
 }
 
 /// Edit an outgoing webhook
@@ -2470,16 +2305,16 @@ pub(crate) async fn update_outgoing(
     let actor = manager_actor(db, &access, &user).await?;
     let reset = enabled && !before.enabled;
     let mut tx = db.begin().await?;
-    let wrote = write_outgoing(
+    let wrote = stored::write_outgoing(
         &mut tx,
         id,
-        Read {
+        stored::Read {
             url: &before.url,
             events: &before.events.join(" "),
             enabled: before.enabled,
             owner: owner.as_deref(),
         },
-        Write {
+        stored::Write {
             name: &new_name,
             url: &url,
             events: &events,
@@ -2556,29 +2391,22 @@ pub(crate) async fn reset_secret(
         .await?
         .seal(HOOK_TABLE, HOOK_COLUMN, &id.to_string(), &secret);
     let mut tx = db.begin().await?;
-    let sql = match sealed {
-        Some(_) => {
-            "UPDATE outgoing_webhooks SET secret = '', secret_sealed = $1, creator = CASE WHEN $3 <> 0 THEN $4 ELSE creator END, url = $6 WHERE id = $2 AND COALESCE(creator, '') = $5 AND url = $7"
-        }
-        None => {
-            "UPDATE outgoing_webhooks SET secret = $1, secret_sealed = NULL, creator = CASE WHEN $3 <> 0 THEN $4 ELSE creator END, url = $6 WHERE id = $2 AND COALESCE(creator, '') = $5 AND url = $7"
-        }
-    };
-    let wrote = sqlx::query(sql);
-    let wrote = match sealed {
-        Some(record) => wrote.bind(record),
-        None => wrote.bind(&secret),
-    };
-    let wrote = wrote
-        .bind(id)
-        .bind(takes as i64)
-        .bind(&user.username)
-        .bind(owner.as_deref().unwrap_or_default())
-        .bind(&url)
-        .bind(&was_url)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let wrote = stored::set_secret(
+        &mut tx,
+        id,
+        match sealed {
+            Some(record) => stored::NewSecret::Sealed(record),
+            None => stored::NewSecret::Plain(&secret),
+        },
+        &stored::SecretReset {
+            takes,
+            by: &user.username,
+            owner: owner.as_deref().unwrap_or_default(),
+            url: &url,
+            was_url: &was_url,
+        },
+    )
+    .await?;
     if wrote != 1 {
         return Err(ApiError::conflict(
             StatusCode::CONFLICT,
@@ -2638,14 +2466,7 @@ pub(crate) async fn delete_outgoing(
     let url: String = row.try_get(2)?;
     let actor = manager_actor(db, &access, &user).await?;
     let mut tx = db.begin().await?;
-    sqlx::query("DELETE FROM webhook_deliveries WHERE hook_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM outgoing_webhooks WHERE id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    stored::delete_outgoing(&mut tx, id).await?;
     audit::record(
         &mut tx,
         outgoing_entry(
@@ -2686,14 +2507,7 @@ pub(super) async fn delivery_log(
     tables: Tables,
     hook: i64,
 ) -> Result<Vec<Delivery>, ApiError> {
-    let sql = format!(
-        "SELECT id, event, status, attempts, last_code, last_ms, last_error, created_at, next_at, finished_at FROM {} WHERE hook_id = $1 ORDER BY id DESC LIMIT 50",
-        tables.deliveries
-    );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(hook)
-        .fetch_all(db)
-        .await?;
+    let rows = stored::delivery_log(db, tables, hook).await?;
     let out = rows
         .iter()
         .map(|r| {
@@ -3142,19 +2956,6 @@ async fn readable_message(db: &Db, owner: &User, id: i64) -> Result<Option<Messa
     load_broadcast(db, id).await
 }
 
-/// Whether message `id` still exists (and its author is not being purged).
-async fn message_exists(db: &Db, id: i64) -> Result<bool, ApiError> {
-    let sql = format!(
-        "SELECT 1 FROM messages m WHERE m.id = $1 AND {}",
-        crate::db::LIVE_AUTHOR
-    );
-    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .is_some())
-}
-
 /// The owner of an outgoing hook as they count for its payloads: a live account that is a
 /// member of the server, with site-admin powers stripped. `None` when they lost access.
 async fn hook_owner(db: &Db, server: &str, owner: Option<&str>) -> Result<Option<User>, ApiError> {
@@ -3184,7 +2985,7 @@ async fn payload(
         )
     };
     if let Some((id, _, _)) = fact.message()
-        && !message_exists(db, id).await?
+        && !stored::message_exists(db, id).await?
     {
         return Ok(None);
     }
@@ -3270,25 +3071,27 @@ async fn queue(state: &AppState, hook: i64, fact: &Fact) -> Result<(), ApiError>
         Some(_) => None,
         None => payload.as_deref(),
     };
-    let queued: Option<i64> = sqlx::query("INSERT INTO webhook_deliveries(hook_id, event, payload, status, next_at, last_error, created_at, finished_at) SELECT $1, $2, $3, $4, $5, $6, $5, $7 WHERE (SELECT COUNT(*) FROM webhook_deliveries WHERE hook_id = $1 AND status = 'pending') < $8 RETURNING id")
-        .bind(hook)
-        .bind(fact.event())
-        .bind(plain)
-        .bind(status)
-        .bind(t)
-        .bind(error)
-        .bind(finished)
-        .bind(state.limits.webhook_queue_max)
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(|r| r.try_get(0))
-        .transpose()?;
+    let queued = stored::queue(
+        &mut tx,
+        hook,
+        &stored::NewDelivery {
+            event: fact.event(),
+            payload: plain,
+            status,
+            at: t,
+            error,
+            finished,
+            queue_max: state.limits.webhook_queue_max,
+        },
+    )
+    .await?;
     if let (Some(sealer), Some(id), Some(text)) = (&sealer, queued, &payload) {
-        sqlx::query("UPDATE webhook_deliveries SET payload_sealed = $1 WHERE id = $2")
-            .bind(sealer.seal(DELIVERIES, &id.to_string(), text.as_bytes()))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        stored::seal_payload(
+            &mut tx,
+            id,
+            sealer.seal(DELIVERIES, &id.to_string(), text.as_bytes()),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(())
@@ -3302,13 +3105,7 @@ const SECRET_LOST: &str = "The secret can't be opened. Reset it";
 
 /// Turns `hook` off because its owner is no longer a member (or their account is gone).
 async fn owner_gone(db: &Db, hook: i64, at: i64) -> Result<(), ApiError> {
-    let off = sqlx::query("UPDATE outgoing_webhooks SET enabled = 0, disabled_at = $2, disabled_reason = $3 WHERE id = $1 AND enabled <> 0")
-        .bind(hook)
-        .bind(at)
-        .bind(OFF_OWNER)
-        .execute(db)
-        .await?
-        .rows_affected();
+    let off = stored::turn_off(db, hook, at, OFF_OWNER).await?;
     if off > 0 {
         tracing::info!("outgoing webhook {hook} turned off: its owner has no access");
     }
@@ -3326,12 +3123,7 @@ async fn enqueue(state: &AppState, ev: WsEvent) -> Result<(), ApiError> {
     {
         return Ok(());
     }
-    let rows = sqlx::query(
-        "SELECT id, events, creator FROM outgoing_webhooks WHERE server = $1 AND enabled <> 0",
-    )
-    .bind(fact.server())
-    .fetch_all(db)
-    .await?;
+    let rows = stored::listening(db, fact.server()).await?;
     let event = fact.event();
     let hooks: Vec<(i64, Option<String>)> = rows
         .iter()
@@ -3486,23 +3278,6 @@ async fn send(
     }
 }
 
-/// The tables one source of deliveries keeps its webhooks and its queue in.
-#[derive(Clone, Copy)]
-pub(super) struct Tables {
-    deliveries: &'static str,
-    hooks: &'static str,
-}
-
-const HOSTED: Tables = Tables {
-    deliveries: "webhook_deliveries",
-    hooks: "outgoing_webhooks",
-};
-
-pub(super) const PEER: Tables = Tables {
-    deliveries: "p2p_out_deliveries",
-    hooks: "p2p_out_hooks",
-};
-
 /// Starts the due deliveries of servers and of P2P rooms on the one pool.
 async fn dispatch(
     state: &AppState,
@@ -3550,10 +3325,7 @@ pub async fn run_due(state: &AppState, policy: &Policy, at: i64) -> Result<usize
 /// from current data first. Returns whether a request was sent.
 async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<bool, ApiError> {
     let db = &state.db;
-    let row = sqlx::query("SELECT d.hook_id, d.payload, d.attempts, d.created_at, h.url, h.secret, h.enabled, h.server, h.creator, h.secret_sealed, d.payload_sealed FROM webhook_deliveries d JOIN outgoing_webhooks h ON h.id = d.hook_id WHERE d.id = $1 AND d.status = 'pending'")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
+    let row = stored::pending(db, id).await?;
     let Some(row) = row else {
         return Ok(false);
     };
@@ -3640,7 +3412,7 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
     };
     let Some((event, data)) = payload(db, &owner, &fact).await? else {
         let gone = match fact.message() {
-            Some((id, _, _)) => !message_exists(db, id).await?,
+            Some((id, _, _)) => !stored::message_exists(db, id).await?,
             None => false,
         };
         give_up(match gone {
@@ -3651,11 +3423,7 @@ async fn deliver(state: &AppState, policy: &Policy, id: i64, at: i64) -> Result<
         return Ok(false);
     };
     if event != fact.event() {
-        sqlx::query("UPDATE webhook_deliveries SET event = $1 WHERE id = $2")
-            .bind(event)
-            .bind(id)
-            .execute(db)
-            .await?;
+        stored::set_event(db, id, event).await?;
     }
     attempt(
         state,
@@ -3783,19 +3551,19 @@ pub(super) async fn attempt(
         }
         (false, false) => {
             let wait = BACKOFF[(tries as usize - 1).min(BACKOFF.len() - 1)];
-            let sql = format!(
-                "UPDATE {} SET attempts = $1, last_code = $2, last_ms = $3, last_error = $4, next_at = $5, claimed_at = 0 WHERE id = $6",
-                tables.deliveries
-            );
-            sqlx::query(sqlx::AssertSqlSafe(sql))
-                .bind(tries)
-                .bind(code)
-                .bind(attempt.ms)
-                .bind(err)
-                .bind(at + wait)
-                .bind(id)
-                .execute(db)
-                .await?;
+            stored::retry_at(
+                db,
+                tables,
+                id,
+                &stored::Tried {
+                    attempts: tries,
+                    code,
+                    ms: Some(attempt.ms),
+                    error: err,
+                },
+                at + wait,
+            )
+            .await?;
         }
     }
     Ok(true)
@@ -3815,47 +3583,37 @@ pub(super) async fn finish(
     at: i64,
     counts: bool,
 ) -> Result<(), ApiError> {
-    let db = &state.db;
-    let Tables { deliveries, hooks } = tables;
-    let run = |sql: String| sqlx::query(sqlx::AssertSqlSafe(sql));
-    run(format!("UPDATE {deliveries} SET status = $1, attempts = $2, last_code = COALESCE($3, last_code), last_ms = COALESCE($4, last_ms), last_error = $5, payload = NULL, payload_sealed = NULL, finished_at = $6 WHERE id = $7"))
-        .bind(status)
-        .bind(attempts)
-        .bind(code)
-        .bind(ms)
-        .bind(error)
-        .bind(at)
-        .bind(id)
-        .execute(db)
-        .await?;
-    match (status, counts) {
-        ("delivered", _) => {
-            run(format!("UPDATE {hooks} SET failures = 0 WHERE id = $1"))
-                .bind(hook)
-                .execute(db)
-                .await?;
-        }
-        (_, true) => {
-            let off = run(format!("UPDATE {hooks} SET failures = failures + 1, enabled = CASE WHEN failures + 1 >= $2 THEN 0 ELSE enabled END, disabled_at = CASE WHEN failures + 1 >= $2 AND enabled <> 0 THEN $3 ELSE disabled_at END, disabled_reason = CASE WHEN failures + 1 >= $2 AND enabled <> 0 THEN $4 ELSE disabled_reason END WHERE id = $1 RETURNING enabled"))
-                .bind(hook)
-                .bind(DISABLE_AFTER)
-                .bind(at)
-                .bind(OFF_FAILURES)
-                .fetch_optional(db)
-                .await?;
-            if off.is_some_and(|r| r.try_get::<i64, _>(0).is_ok_and(|e| e == 0)) {
-                tracing::info!(
-                    "outgoing webhook {hook} of {hooks} turned off after {DISABLE_AFTER} failed deliveries"
-                );
-            }
-        }
-        (_, false) => {}
+    let turned_off = stored::finish(
+        &state.db,
+        tables,
+        (id, hook),
+        &stored::Ended {
+            status,
+            tried: stored::Tried {
+                attempts,
+                code,
+                ms,
+                error,
+            },
+            at,
+        },
+        match (status, counts) {
+            ("delivered", _) => stored::Tally::Reset,
+            (_, true) => stored::Tally::Failed {
+                disable_after: DISABLE_AFTER,
+                reason: OFF_FAILURES,
+            },
+            (_, false) => stored::Tally::Keep,
+        },
+        state.limits.webhook_log_kept,
+    )
+    .await?;
+    if turned_off {
+        tracing::info!(
+            "outgoing webhook {hook} of {} turned off after {DISABLE_AFTER} failed deliveries",
+            tables.hooks()
+        );
     }
-    run(format!("DELETE FROM {deliveries} WHERE hook_id = $1 AND status <> 'pending' AND id NOT IN (SELECT id FROM {deliveries} WHERE hook_id = $1 ORDER BY id DESC LIMIT $2)"))
-        .bind(hook)
-        .bind(state.limits.webhook_log_kept)
-        .execute(db)
-        .await?;
     Ok(())
 }
 
@@ -6872,14 +6630,14 @@ mod tests {
         let (state, path, _) = setup("wh_stale_edit").await;
         let db = &state.db;
         let hook = outgoing_hook(db, "https://a.example/in", "message.created", "owner").await;
-        let edit = async |read: Read<'_>, name: &str| {
+        let edit = async |read: stored::Read<'_>, name: &str| {
             let url = read_url(db, hook).await;
             let mut tx = db.begin().await.expect("tx");
-            let wrote = write_outgoing(
+            let wrote = stored::write_outgoing(
                 &mut tx,
                 hook,
                 read,
-                Write {
+                stored::Write {
                     name,
                     url: &url,
                     events: "message.created",
@@ -6893,7 +6651,7 @@ mod tests {
             tx.commit().await.expect("commit");
             wrote
         };
-        let a_read = || Read {
+        let a_read = || stored::Read {
             url: "https://a.example/in",
             events: "message.created",
             enabled: true,

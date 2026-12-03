@@ -12,7 +12,7 @@ use crate::db::{Db, is_sqlite};
 
 const CLAIM_SECS: i64 = 60;
 
-pub(in crate::api) static OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
+pub(crate) static OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
     Queue::new(
         "outgoing webhook",
         "webhook_deliveries",
@@ -23,7 +23,7 @@ pub(in crate::api) static OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
 });
 
 /// Deliveries of P2P rooms' outgoing webhooks, which take turns by room.
-pub(in crate::api) static PEER_OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
+pub(crate) static PEER_OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
     Queue::new(
         "P2P outgoing webhook",
         "p2p_out_deliveries",
@@ -33,13 +33,13 @@ pub(in crate::api) static PEER_OUTGOING: LazyLock<Queue> = LazyLock::new(|| {
     )
 });
 
-pub(in crate::api) static FOLLOW: LazyLock<Queue> =
+pub(crate) static FOLLOW: LazyLock<Queue> =
     LazyLock::new(|| Queue::new("channel follow", "follow_jobs", "webhooks", "server", false));
 
 /// The hook owns the key its jobs take turns by (`group`: its server or room) and serializes
 /// competing claims across job workers.
 /// Tables that keep completed deliveries select only their pending rows.
-pub(in crate::api) struct Queue {
+pub(crate) struct Queue {
     label: &'static str,
     candidates: String,
     claim: String,
@@ -86,16 +86,16 @@ impl Queue {
         }
     }
 
-    pub(in crate::api) fn wake(&self) {
+    pub(crate) fn wake(&self) {
         self.wake.notify_one();
     }
 
-    pub(in crate::api) async fn wait(&self) {
+    pub(crate) async fn wait(&self) {
         let _ = timeout(Duration::from_secs(2), self.wake.notified()).await;
     }
 
     /// Returns when either queue is woken, or after the same pause as `wait`.
-    pub(in crate::api) async fn wait_with(&self, other: &Queue) {
+    pub(crate) async fn wait_with(&self, other: &Queue) {
         let either = async {
             tokio::select! {
                 () = self.wake.notified() => {}
@@ -142,7 +142,7 @@ impl Queue {
         Ok(claimed)
     }
 
-    pub(in crate::api) async fn dispatch<F>(
+    pub(crate) async fn dispatch<F>(
         &'static self,
         db: &Db,
         at: i64,
@@ -204,14 +204,14 @@ impl Queue {
 }
 
 /// Bounded concurrent jobs for this queue, with at most one local job per hook.
-pub(in crate::api) struct Pool {
+pub(crate) struct Pool {
     permits: Arc<Semaphore>,
     busy: Arc<Mutex<HashSet<i64>>>,
     turn: AtomicUsize,
 }
 
 impl Pool {
-    pub(in crate::api) fn new(size: usize) -> Self {
+    pub(crate) fn new(size: usize) -> Self {
         Self {
             permits: Arc::new(Semaphore::new(size)),
             busy: Arc::new(Mutex::new(HashSet::new())),
