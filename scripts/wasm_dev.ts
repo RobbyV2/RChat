@@ -18,6 +18,7 @@ export async function buildDevBindings(root: string, output: string) {
       'crates/wasm',
       'crates/picture-wasm',
       'crates/automation-wasm',
+      'crates/crypto-wasm',
       'crates/e2ee-wasm',
     ]) {
       await $`wasm-pack build ${crate} --mode no-install --target web --out-dir ${work} --dev`.cwd(

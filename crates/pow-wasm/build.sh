@@ -25,7 +25,25 @@ cargo +1.99.1 build -p rchat-pow-wasm --release --target wasm32-unknown-unknown 
   --config 'profile.release.package.curve25519-dalek.opt-level=3' \
   --config 'profile.release.package.aes-gcm.opt-level=3' \
   --config 'profile.release.package.aes.opt-level=3' \
-  --config 'profile.release.package.sha2.opt-level=3'
+  --config 'profile.release.package.sha2.opt-level=3' \
+  --config 'profile.release.package.rchat-crypto.opt-level=3' \
+  --config 'profile.release.package.rchat-crypto-wasm.opt-level=3' \
+  --config 'profile.release.package.ml-dsa.opt-level=3' \
+  --config 'profile.release.package.ml-kem.opt-level=3' \
+  --config 'profile.release.package.x-wing.opt-level=3' \
+  --config 'profile.release.package.module-lattice.opt-level=3' \
+  --config 'profile.release.package.sha3.opt-level=3' \
+  --config 'profile.release.package.keccak.opt-level=3' \
+  --config 'profile.release.package.shake.opt-level=3' \
+  --config 'profile.release.package.chacha20poly1305.opt-level=3' \
+  --config 'profile.release.package.chacha20.opt-level=3' \
+  --config 'profile.release.package.poly1305.opt-level=3' \
+  --config 'profile.release.package.polyval.opt-level=3' \
+  --config 'profile.release.package.ghash.opt-level=3' \
+  --config 'profile.release.package.argon2.opt-level=3' \
+  --config 'profile.release.package.blake2.opt-level=3' \
+  --config 'profile.release.package.hkdf.opt-level=3' \
+  --config 'profile.release.package.hmac.opt-level=3'
 mkdir -p apps/web/public/pow
 install -m 644 "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/rchat_pow_wasm.wasm" \
   apps/web/public/pow/rchat_pow.wasm

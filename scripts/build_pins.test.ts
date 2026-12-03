@@ -62,7 +62,7 @@ describe('wasm builds', () => {
 
   test('every WebAssembly package ships the project license', () => {
     const license = read('LICENSE')
-    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'e2ee-wasm'])
+    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'crypto-wasm', 'e2ee-wasm'])
       expect(read(`crates/${crate}/LICENSE`)).toBe(license)
   })
 
@@ -151,7 +151,7 @@ printf damaged > "$2"`
   })
 
   test('wasm-pack runs no wasm-opt, and local setups install the pinned wasm-bindgen', () => {
-    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'e2ee-wasm'])
+    for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'crypto-wasm', 'e2ee-wasm'])
       expect(read(`crates/${crate}/Cargo.toml`)).toContain(
         '[package.metadata.wasm-pack.profile.release]\nwasm-opt = false\n'
       )
@@ -166,11 +166,37 @@ printf damaged > "$2"`
     expect(script).toContain("['-O3', '--strip-debug', '--strip-producers']")
     expect(script).toContain("['-Oz', '--strip-debug', '--strip-producers']")
     expect(script).toContain('rchat_e2ee_wasm: OPT_FLAGS')
+    expect(script).toContain('rchat_crypto_wasm: OPT_FLAGS')
     for (const name of ['rust_next_wasm', 'rchat_picture_wasm', 'rchat_automation_wasm'])
       expect(script).toContain(`${name}:`)
     const profiles = read('Cargo.toml')
-    for (const crate of ['rchat-e2ee', 'rchat-e2ee-wasm', 'openmls', 'openmls_rust_crypto'])
+    for (const crate of [
+      'rchat-e2ee',
+      'rchat-e2ee-wasm',
+      'openmls',
+      'openmls_rust_crypto',
+      'rchat-crypto',
+      'rchat-crypto-wasm',
+      'ml-dsa',
+      'ml-kem',
+      'x-wing',
+      'sha3',
+      'keccak',
+    ])
       expect(profiles).toContain(`[profile.release.package.${crate}]\nopt-level = 3\n`)
+  })
+
+  test('every build of the wasm modules builds the crypto module, and it has a JavaScript form', () => {
+    const pack =
+      'wasm-pack build crates/crypto-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release'
+    expect(read('package.json')).toContain(`${pack} && `)
+    const image = read('Dockerfile')
+    expect(image).toContain(`RUN ${pack}\n`)
+    expect(
+      image.split('\n').find(line => line.startsWith('RUN bun scripts/wasm_js.ts '))
+    ).toContain('/tmp/rchat_crypto_wasm.wasm')
+    expect(read('scripts/wasm_dev.ts')).toContain("'crates/crypto-wasm'")
+    expect(read('scripts/wasm_js.ts')).toContain("'rchat_crypto_wasm'")
   })
 
   test('every build of the wasm modules builds and optimizes the encryption module', () => {

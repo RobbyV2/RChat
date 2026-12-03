@@ -28,6 +28,7 @@ RUN cargo build --release --locked --bin server
 RUN wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/automation-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
+RUN wasm-pack build crates/crypto-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 RUN wasm-pack build crates/e2ee-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release
 
 # Stage 4: Build Next.js
@@ -43,8 +44,8 @@ COPY . ./
 COPY --from=rust-builder /app/apps/web/public/wasm ./apps/web/public/wasm
 # The same modules as JavaScript, for pages without WebAssembly (binaryen comes from bun.lock).
 COPY --from=rust-builder /usr/local/cargo/bin/wasm-bindgen /usr/local/bin/wasm-bindgen
-COPY --from=rust-builder /app/target/wasm32-unknown-unknown/release/rust_next_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_picture_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_automation_wasm.wasm /tmp/
-RUN bun scripts/wasm_js.ts /tmp/rust_next_wasm.wasm /tmp/rchat_picture_wasm.wasm /tmp/rchat_automation_wasm.wasm
+COPY --from=rust-builder /app/target/wasm32-unknown-unknown/release/rust_next_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_picture_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_automation_wasm.wasm /app/target/wasm32-unknown-unknown/release/rchat_crypto_wasm.wasm /tmp/
+RUN bun scripts/wasm_js.ts /tmp/rust_next_wasm.wasm /tmp/rchat_picture_wasm.wasm /tmp/rchat_automation_wasm.wasm /tmp/rchat_crypto_wasm.wasm
 # The encryption module is optimized for speed with the same binaryen.
 RUN bun scripts/wasm_opt.ts
 

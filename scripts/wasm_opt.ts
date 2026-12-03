@@ -1,5 +1,5 @@
-// Optimizes the wasm modules with the pinned binaryen, in place: the encryption module and the
-// picture codec for speed, the rules modules for size. Runs after wasm-pack (`bun run
+// Optimizes the wasm modules with the pinned binaryen, in place: the crypto and encryption
+// modules and the picture codec for speed, the rules modules for size. Runs after wasm-pack (`bun run
 // build:wasm`), which leaves its modules as rustc wrote them. The modules to optimize are the
 // arguments (for speed), or the ones in apps/web/public/wasm.
 import { $ } from 'bun'
@@ -12,6 +12,7 @@ const root = resolve(import.meta.dir, '..')
 export const OPT_FLAGS = ['-O3', '--strip-debug', '--strip-producers'] as const
 export const SIZE_FLAGS = ['-Oz', '--strip-debug', '--strip-producers'] as const
 export const OPTIMIZED = {
+  rchat_crypto_wasm: OPT_FLAGS,
   rchat_e2ee_wasm: OPT_FLAGS,
   rchat_picture_wasm: OPT_FLAGS,
   rust_next_wasm: SIZE_FLAGS,
