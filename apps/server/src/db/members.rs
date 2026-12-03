@@ -4,6 +4,7 @@ use rchat_automation::undo;
 
 use crate::api::access::grants::{Acting, BanMembers, Lifted, TimeoutMembers};
 use crate::automations::marks;
+use crate::db::Db;
 
 /// Bans the member until `expires_at` (`None`: until lifted), replacing a ban they hold.
 pub(crate) async fn ban(
@@ -84,4 +85,39 @@ pub(crate) async fn unban(conn: &mut sqlx::AnyConnection, lifted: &Lifted) -> sq
     .await?
     .rows_affected()
         > 0)
+}
+
+/// Adds `username` to the default server `server` at signup, unless the server is being
+/// deleted or bans them. The number of rows added.
+pub(crate) async fn add_default(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    t: i64,
+) -> sqlx::Result<u64> {
+    Ok(sqlx::query(
+        "INSERT INTO members(server, username, is_admin, joined_at) SELECT s.name, $2, 0, $3 FROM servers s WHERE s.name = $1 AND COALESCE(s.password_hash, '') <> '!purging' AND NOT EXISTS(SELECT 1 FROM server_bans b WHERE b.server = s.name AND b.username = $2 AND (b.expires_at IS NULL OR b.expires_at > $3))",
+    )
+    .bind(server)
+    .bind(username)
+    .bind(t)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
+}
+
+/// Whether `username` is an admin of `server`, the permissions granted to them directly and
+/// when they joined.
+pub(crate) async fn facts(
+    db: &Db,
+    server: &str,
+    username: &str,
+) -> sqlx::Result<Option<sqlx::any::AnyRow>> {
+    sqlx::query(
+        "SELECT is_admin, perms, joined_at FROM members WHERE server = $1 AND username = $2",
+    )
+    .bind(server)
+    .bind(username)
+    .fetch_optional(db)
+    .await
 }

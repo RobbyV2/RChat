@@ -28,6 +28,8 @@ use crate::api::{
     ProfanityTarget, ServerSummary, Settings, UserRef, check_len, check_profanity, names, ok,
     request_token, valid_color,
 };
+use crate::db::accounts;
+pub(crate) use crate::db::accounts::update_display_name;
 use crate::db::{
     AvatarKind, Db, NotAdded, User, get_user, lock_server, secret_key, shift_member_count,
 };
@@ -529,33 +531,18 @@ pub async fn sweep_sessions(state: &AppState) -> sqlx::Result<u64> {
     }
     let mut total = 0;
     loop {
-        let rows = sqlx::query("SELECT token, username FROM tokens WHERE created_at < $1 OR (last_used_at < $2 AND created_at < $2) LIMIT $3")
-            .bind(born_after)
-            .bind(used_after)
-            .bind(SESSION_SWEEP_BATCH)
-            .fetch_all(&state.db)
+        let rows = accounts::stale_sessions(&state.db, born_after, used_after, SESSION_SWEEP_BATCH)
             .await?;
         if rows.is_empty() {
             return Ok(total);
         }
         let mut tokens = Vec::with_capacity(rows.len());
         let mut users = std::collections::BTreeSet::new();
-        for row in &rows {
-            tokens.push(row.try_get::<String, _>(0)?);
-            users.insert(row.try_get::<String, _>(1)?);
+        for (token, username) in &rows {
+            tokens.push(token.clone());
+            users.insert(username.clone());
         }
-        let sql = format!(
-            "DELETE FROM tokens WHERE token IN ({})",
-            (1..=tokens.len())
-                .map(|i| format!("${i}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
-        for token in &tokens {
-            query = query.bind(token);
-        }
-        total += query.execute(&state.db).await?.rows_affected();
+        total += accounts::end_sessions_by_token(&state.db, &tokens).await?;
         for username in users {
             state.hub.broadcast(WsEvent::TokensRevoked { username });
         }
@@ -796,10 +783,7 @@ pub(crate) async fn add_account(
         first_is_admin,
     } = account;
     lock_account_creation(tx, defaults).await?;
-    let user_count: i64 = sqlx::query("SELECT COUNT(*) FROM (SELECT 1 FROM users LIMIT 1) t")
-        .fetch_one(&mut **tx)
-        .await?
-        .try_get(0)?;
+    let user_count = accounts::any_account(tx).await?;
     crate::db::insert_user(
         tx,
         crate::db::NewUser {
@@ -821,15 +805,7 @@ pub(crate) async fn add_account(
         if !room {
             continue;
         }
-        let inserted = sqlx::query(
-            "INSERT INTO members(server, username, is_admin, joined_at) SELECT s.name, $2, 0, $3 FROM servers s WHERE s.name = $1 AND COALESCE(s.password_hash, '') <> '!purging' AND NOT EXISTS(SELECT 1 FROM server_bans b WHERE b.server = s.name AND b.username = $2 AND (b.expires_at IS NULL OR b.expires_at > $3))",
-        )
-        .bind(server)
-        .bind(key)
-        .bind(t)
-        .execute(&mut **tx)
-        .await?
-        .rows_affected();
+        let inserted = crate::db::members::add_default(tx, server, key, t).await?;
         if inserted == 0 {
             continue;
         }
@@ -900,14 +876,7 @@ pub(crate) fn session_key(token: &str) -> String {
 
 pub(crate) async fn throttle_change(db: &Db, key: &str, t: i64) -> Result<(), ApiError> {
     let day = (t / 86400).to_string();
-    let admitted = sqlx::query(
-        "INSERT INTO change_attempts(session, day, failures, last_at) VALUES($1, $2, 0, $3) ON CONFLICT(session) DO UPDATE SET failures = CASE WHEN change_attempts.day = excluded.day THEN change_attempts.failures ELSE 0 END, day = excluded.day, last_at = excluded.last_at WHERE change_attempts.day <> excluded.day OR excluded.last_at - change_attempts.last_at >= 3 RETURNING failures",
-    )
-    .bind(key)
-    .bind(&day)
-    .bind(t)
-    .fetch_optional(db)
-    .await?;
+    let admitted = accounts::admit_change(db, key, &day, t).await?;
     match admitted {
         None => Err(wait_between()),
         Some(row) if row.try_get::<i64, _>(0)? >= PASSWORD_FAILURES_MAX => {
@@ -923,11 +892,7 @@ pub(crate) async fn throttle_change(db: &Db, key: &str, t: i64) -> Result<(), Ap
 }
 
 pub(crate) async fn note_change_failure(db: &Db, key: &str) -> Result<(), ApiError> {
-    sqlx::query("UPDATE change_attempts SET failures = failures + 1 WHERE session = $1")
-        .bind(key)
-        .execute(db)
-        .await?;
-    Ok(())
+    Ok(accounts::note_change_failure(db, key).await?)
 }
 
 fn invalid_credentials() -> ApiError {
@@ -938,14 +903,7 @@ async fn issue_token(state: &AppState, user: &User, t: i64) -> Result<String, Ap
     let db = &state.db;
     let token = new_token();
     let mut tx = db.begin().await?;
-    let held = sqlx::query(
-        "UPDATE users SET password_hash = password_hash WHERE username = $1 AND password_hash = $2 AND suspended_at IS NULL",
-    )
-    .bind(&user.username)
-    .bind(&user.password_hash)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let held = accounts::hold_password(&mut tx, &user.username, &user.password_hash).await?;
     if held != 1 {
         return Err(invalid_credentials());
     }
@@ -1140,18 +1098,18 @@ async fn change_password_at(
     rare::take(state, Rare::Password, Some(&user))?;
     let hash = hash_password(&new_secret).await?;
     let mut tx = state.db.begin().await?;
-    let changed = sqlx::query(
-        "UPDATE users SET password_hash = $1, password_kind = $2 WHERE username = $3 AND password_hash = $4 AND created_at = $5 AND suspended_at IS NULL AND EXISTS (SELECT 1 FROM tokens WHERE username = $3 AND token = $6)",
+    let changed = accounts::change_password(
+        &mut tx,
+        &accounts::PasswordChange {
+            hash: &hash,
+            kind: new_kind,
+            username: &user.username,
+            was_hash: &user.password_hash,
+            created_at: user.created_at,
+            token: &secret_key(&token),
+        },
     )
-    .bind(&hash)
-    .bind(new_kind)
-    .bind(&user.username)
-    .bind(&user.password_hash)
-    .bind(user.created_at)
-    .bind(secret_key(&token))
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    .await?;
     if changed != 1 {
         return Err(wrong_password());
     }
@@ -1207,10 +1165,7 @@ pub(crate) async fn logout(
     headers: HeaderMap,
 ) -> Result<impl axum::response::IntoResponse, ApiError> {
     let token = request_token(&headers).unwrap_or_default();
-    let revoked = sqlx::query_scalar::<_, String>("DELETE FROM tokens WHERE token = $1 AND username = $2 RETURNING COALESCE(sso_provider, '')")
-        .bind(secret_key(&token))
-        .bind(&user.username)
-        .fetch_optional(&state.db).await?;
+    let revoked = accounts::end_session(&state.db, &secret_key(&token), &user.username).await?;
     if revoked.is_some() {
         state.hub.broadcast(WsEvent::TokensRevoked {
             username: user.username.clone(),
@@ -1284,24 +1239,6 @@ pub struct MeUpdated {
     pub bio: Option<String>,
     /// Whether the user appears offline to others.
     pub appear_offline: bool,
-}
-
-pub(crate) async fn update_display_name(
-    conn: &mut sqlx::AnyConnection,
-    username: &str,
-    name: &str,
-) -> sqlx::Result<()> {
-    let (key, alt) = names::username_keys(username, name);
-    sqlx::query(
-            "UPDATE users SET display_name = $1, username_key = $2, username_key_alt = $3 WHERE username = $4",
-        )
-        .bind(name)
-        .bind(key)
-        .bind(alt)
-        .bind(username)
-        .execute(conn)
-        .await?;
-    Ok(())
 }
 
 pub const BIO_MAX: usize = 190;
@@ -1479,19 +1416,10 @@ pub(crate) async fn patch_me(
     };
     let mut tx = state.db.begin().await?;
     if let Some((kind, color)) = &avatar {
-        sqlx::query("UPDATE users SET avatar_kind = $1, avatar_color = $2 WHERE username = $3")
-            .bind(kind.as_str())
-            .bind(color)
-            .bind(&user.username)
-            .execute(&mut *tx)
-            .await?;
+        accounts::set_avatar_look(&mut tx, &user.username, kind.as_str(), color.as_deref()).await?;
     }
     if let Some(color) = &banner {
-        sqlx::query("UPDATE users SET banner_color = $1 WHERE username = $2")
-            .bind(color)
-            .bind(&user.username)
-            .execute(&mut *tx)
-            .await?;
+        accounts::set_banner(&mut tx, &user.username, color.as_deref()).await?;
     }
     if let Some(name) = &display_name {
         update_display_name(&mut tx, &user.username, name).await?;
@@ -1507,21 +1435,16 @@ pub(crate) async fn patch_me(
         let record = sealer.as_ref().zip(text.as_ref()).map(|(sealer, text)| {
             sealer.seal(crate::crypt::copies::BIOS, &user.username, text.as_bytes())
         });
-        sqlx::query("UPDATE users SET bio = $1, bio_sealed = $2 WHERE username = $3")
-            .bind(record.is_none().then_some(text.as_deref()).flatten())
-            .bind(record)
-            .bind(&user.username)
-            .execute(&mut *tx)
-            .await?;
+        accounts::set_bio(
+            &mut tx,
+            &user.username,
+            record.is_none().then_some(text.as_deref()).flatten(),
+            record,
+        )
+        .await?;
     }
     if let Some(hidden) = appear_offline {
-        sqlx::query(
-            "UPDATE users SET appear_offline = $1, presence_seq = presence_seq + 1 WHERE username = $2",
-        )
-            .bind(i64::from(hidden))
-            .bind(&user.username)
-            .execute(&mut *tx)
-            .await?;
+        accounts::set_appear_offline(&mut tx, &user.username, hidden).await?;
     }
     if avatar.is_some()
         || bio.is_some()
@@ -1604,12 +1527,7 @@ pub(crate) async fn end_sessions(
     keep: Option<&str>,
     t: i64,
 ) -> sqlx::Result<u64> {
-    let ended = sqlx::query("DELETE FROM tokens WHERE username = $1 AND token <> $2")
-        .bind(username)
-        .bind(keep.unwrap_or_default())
-        .execute(&mut *conn)
-        .await?
-        .rows_affected();
+    let ended = accounts::end_other_sessions(conn, username, keep.unwrap_or_default()).await?;
     crate::api::scheduled::pause_account(conn, username, t).await?;
     Ok(ended)
 }

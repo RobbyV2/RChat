@@ -18,6 +18,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::reauth::{self, AuthedSession, Purpose, ReAuthBody, Session};
 use super::{ApiError, OkResp, access, cursor_int, decode_cursor, encode_cursor, ok, unauthorized};
 use crate::db::secret_key;
+use crate::db::sessions as store;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
@@ -136,25 +137,24 @@ impl<'a> Owner<'a> {
         let account = &session.user.username;
         let stored_key = secret_key(&session.token);
         if write {
-            let held = sqlx::query("UPDATE users SET username = username WHERE username = $1 AND password_hash = $2 AND (recovery_pub = $3 OR (recovery_pub IS NULL AND CAST($3 AS TEXT) IS NULL)) AND suspended_at IS NULL")
-                .bind(account).bind(&session.user.password_hash).bind(session.user.recovery_pub.as_deref())
-                .execute(&mut *conn).await?.rows_affected();
+            let held = store::hold_account(
+                conn,
+                account,
+                &session.user.password_hash,
+                session.user.recovery_pub.as_deref(),
+            )
+            .await?;
             if held != 1 {
                 return Err(unauthorized());
             }
         }
-        let sql = "SELECT t.notice_id, t.notice_client, t.notice_at FROM tokens t JOIN users u ON u.username = t.username WHERE t.username = $1 AND t.token = $2 AND t.created_at >= $3 AND (t.created_at >= $4 OR t.last_used_at >= $4) AND u.suspended_at IS NULL AND u.password_hash <> '!purging'";
-        let lock = if write && conn.backend_name() == "PostgreSQL" {
-            " FOR UPDATE OF t"
-        } else {
-            ""
+        let live = store::Live {
+            account,
+            token: &stored_key,
+            born_after,
+            used_after,
         };
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!("{sql}{lock}")))
-            .bind(account)
-            .bind(&stored_key)
-            .bind(born_after)
-            .bind(used_after)
-            .fetch_optional(&mut *conn)
+        let row = store::notice(conn, &live, write)
             .await?
             .ok_or_else(unauthorized)?;
         let notice = match (
@@ -178,9 +178,17 @@ impl<'a> Owner<'a> {
         })
     }
 
+    fn live(&self) -> store::Live<'_> {
+        store::Live {
+            account: self.account,
+            token: &self.stored_key,
+            born_after: self.born_after,
+            used_after: self.used_after,
+        }
+    }
+
     async fn target(&self, conn: &mut AnyConnection, id: &str) -> Result<bool, ApiError> {
-        let own: Option<i64> = sqlx::query_scalar("SELECT CASE WHEN token = $1 THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END FROM tokens WHERE username = $2 AND session_id = $3 AND created_at >= $4 AND (created_at >= $5 OR last_used_at >= $5)")
-            .bind(&self.stored_key).bind(self.account).bind(id).bind(self.born_after).bind(self.used_after).fetch_optional(conn).await?;
+        let own = store::is_own(conn, &self.live(), id).await?;
         own.map(|current| current == 1)
             .ok_or_else(access::not_found)
     }
@@ -215,23 +223,17 @@ pub(crate) async fn account_sessions(
     let after = cursor(query.cursor.as_deref())?;
     let mut conn = state.db.acquire().await?;
     let owner = Owner::open(&mut conn, &state, &session, false).await?;
-    let missing: Option<i64> = sqlx::query_scalar(
-        "SELECT CAST(1 AS BIGINT) FROM tokens WHERE username = $1 AND session_id IS NULL LIMIT 1",
-    )
-    .bind(owner.account)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if missing.is_some() {
+    if store::any_without_handle(&mut conn, owner.account).await? {
         assign_handles(&mut conn, Some(owner.account)).await?;
     }
-    let mode: String =
-        sqlx::query_scalar("SELECT value FROM settings WHERE key = 'session_addresses'")
-            .fetch_one(&mut *conn)
-            .await?;
+    let mode = store::address_policy(&mut conn).await?;
     let mode = AddressPolicy::parse(&mode);
-    let rows = sqlx::query("SELECT * FROM (SELECT session_id, client_label, sign_in_method, sso_provider, created_at, first_address, first_network, last_address, last_network, CASE WHEN token = $2 THEN CAST(1 AS BIGINT) ELSE CAST(0 AS BIGINT) END AS current_row, CASE WHEN last_used_at > created_at THEN last_used_at ELSE created_at END AS activity FROM tokens WHERE username = $1 AND created_at >= $3 AND (created_at >= $4 OR last_used_at >= $4) AND session_id IS NOT NULL) s WHERE CAST($5 AS BIGINT) = 0 OR (current_row = 0 AND (activity < $6 OR (activity = $6 AND session_id > $7))) ORDER BY current_row DESC, activity DESC, session_id LIMIT 51")
-        .bind(owner.account).bind(&owner.stored_key).bind(owner.born_after).bind(owner.used_after)
-        .bind(i64::from(after.is_some())).bind(after.as_ref().map_or(0, |c| c.0)).bind(after.as_ref().map_or("", |c| c.1.as_str())).fetch_all(&mut *conn).await?;
+    let rows = store::listed(
+        &mut conn,
+        &owner.live(),
+        after.as_ref().map(|c| (c.0, c.1.as_str())),
+    )
+    .await?;
     let more = rows.len() > 50;
     let mut sessions = Vec::with_capacity(rows.len().min(50));
     for row in rows.into_iter().take(50) {
@@ -322,8 +324,7 @@ pub(crate) async fn dismiss_session_notice(
 ) -> Result<Json<OkResp>, ApiError> {
     let mut tx = state.db.begin().await?;
     let owner = Owner::open(&mut tx, &state, &session, true).await?;
-    let updated = sqlx::query("UPDATE tokens SET notice_id=NULL, notice_client=NULL, notice_at=NULL WHERE token=$1 AND username=$2 AND notice_id=$3")
-        .bind(&owner.stored_key).bind(owner.account).bind(req.id).execute(&mut *tx).await?.rows_affected();
+    let updated = store::dismiss_notice(&mut tx, &owner.live(), &req.id).await?;
     tx.commit().await?;
     if updated != 0 {
         changed(&state, owner.account);
@@ -361,12 +362,7 @@ pub(crate) async fn revoke_session(
     }
     let mut tx = state.db.begin().await?;
     let owner = Owner::open(&mut tx, &state, &session, true).await?;
-    let count = sqlx::query("DELETE FROM tokens WHERE username = $1 AND session_id = $2")
-        .bind(owner.account)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    let count = store::end(&mut tx, owner.account, &id).await?;
     if count == 0 {
         return Err(access::not_found());
     }
@@ -396,11 +392,7 @@ pub(crate) async fn sign_out_others(
     .await?;
     let mut tx = state.db.begin().await?;
     let owner = Owner::open(&mut tx, &state, &session, true).await?;
-    sqlx::query("DELETE FROM tokens WHERE username = $1 AND token <> $2")
-        .bind(owner.account)
-        .bind(&owner.stored_key)
-        .execute(&mut *tx)
-        .await?;
+    crate::db::accounts::end_other_sessions(&mut tx, owner.account, &owner.stored_key).await?;
     tx.commit().await?;
     revoked(&state, owner.account);
     if req.remove_e2ee {

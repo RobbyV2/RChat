@@ -35,16 +35,7 @@ pub(crate) async fn mark(
     expires_at: Option<i64>,
     t: i64,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO temp_passwords(username, issued_at, expires_at, issued_by) VALUES($1, $2, $3, $4) ON CONFLICT(username) DO UPDATE SET issued_at = excluded.issued_at, expires_at = excluded.expires_at, issued_by = excluded.issued_by",
-    )
-    .bind(username)
-    .bind(t)
-    .bind(expires_at)
-    .bind(issued_by)
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
+    crate::db::accounts::mark_temp_password(conn, username, issued_by, expires_at, t).await
 }
 
 /// Who issues a temporary password: an account, or the server's command line.
@@ -121,14 +112,7 @@ pub(crate) async fn reset(
     let hash = crate::api::auth::hash_password(&temp_password).await?;
     let expires_at = expiry(hours, t);
     let mut tx = db.begin().await?;
-    let changed = sqlx::query(
-        "UPDATE users SET password_hash = $1, password_kind = 'text' WHERE username = $2 AND password_hash <> '!purging'",
-    )
-    .bind(&hash)
-    .bind(username)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let changed = crate::db::accounts::reset_password(&mut tx, username, &hash).await?;
     if changed != 1 {
         return Err(not_found());
     }
@@ -152,14 +136,7 @@ pub(crate) async fn reset(
 /// Takes the temporary mark off `username`, whose password is its own from here on. Says
 /// whether there was one.
 pub(crate) async fn clear(conn: &mut sqlx::AnyConnection, username: &str) -> sqlx::Result<bool> {
-    Ok(
-        sqlx::query("DELETE FROM temp_passwords WHERE username = $1")
-            .bind(username)
-            .execute(&mut *conn)
-            .await?
-            .rows_affected()
-            > 0,
-    )
+    crate::db::accounts::clear_temp_password(conn, username).await
 }
 
 /// The temporary password an account signed in with, in `GET /api/v1/me`.

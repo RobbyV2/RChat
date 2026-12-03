@@ -17,7 +17,7 @@ use crate::api::reauth::{
     issue_nonce, phrase_sig_ok, take_nonce,
 };
 use crate::api::{ApiError, ApiErrorBody, NAME_MAX, Settings, check_len, unauthorized};
-use crate::db::{User, secret_key};
+use crate::db::{User, accounts, secret_key};
 use crate::state::AppState;
 use crate::ws::WsEvent;
 use rchat_settings::features::BackupPhrase;
@@ -176,17 +176,17 @@ pub(crate) async fn recover_at(
     let password_hash = hash_password(&secret).await?;
     let token = new_token();
     let mut tx = db.begin().await?;
-    let changed = sqlx::query(
-        "UPDATE users SET password_hash = $1, password_kind = $2 WHERE username = $3 AND password_hash = $4 AND recovery_pub = $5 AND suspended_at IS NULL",
+    let changed = accounts::recover_password(
+        &mut tx,
+        &accounts::Recovered {
+            hash: &password_hash,
+            kind: password_kind,
+            username: &user.username,
+            was_hash: &user.password_hash,
+            recovery_pub: user.recovery_pub.as_deref(),
+        },
     )
-    .bind(&password_hash)
-    .bind(password_kind)
-    .bind(&user.username)
-    .bind(&user.password_hash)
-    .bind(&user.recovery_pub)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    .await?;
     if changed != 1 {
         return Err(wrong_phrase());
     }
@@ -259,14 +259,7 @@ async fn holds(
     username: &str,
     token: &str,
 ) -> Result<bool, ApiError> {
-    Ok(
-        sqlx::query("SELECT username FROM tokens WHERE token = $1 AND username = $2")
-            .bind(secret_key(token))
-            .bind(username)
-            .fetch_optional(&mut **tx)
-            .await?
-            .is_some(),
-    )
+    Ok(accounts::holds_session(tx, &secret_key(token), username).await?)
 }
 
 /// Get the backup phrase status
@@ -287,15 +280,7 @@ async fn store_phrase(
     key: &str,
     t: i64,
 ) -> sqlx::Result<u64> {
-    Ok(
-        sqlx::query("UPDATE users SET recovery_pub = $1, recovery_set_at = $2 WHERE username = $3")
-            .bind(key)
-            .bind(t)
-            .bind(username)
-            .execute(&mut *conn)
-            .await?
-            .rows_affected(),
-    )
+    accounts::set_recovery_key(conn, username, key, t).await
 }
 
 /// Set or reset the backup phrase
@@ -395,20 +380,8 @@ pub(crate) async fn clear_phrase(
     username: &str,
     which: Clearing,
 ) -> sqlx::Result<bool> {
-    let sql = match which {
-        Clearing::Any => {
-            "UPDATE users SET recovery_pub = NULL, recovery_set_at = NULL WHERE username = $1"
-        }
-        Clearing::Live => {
-            "UPDATE users SET recovery_pub = NULL, recovery_set_at = NULL WHERE username = $1 AND recovery_pub IS NOT NULL AND password_hash <> '!purging'"
-        }
-    };
-    let removed = sqlx::query(sql)
-        .bind(username)
-        .execute(&mut *conn)
-        .await?
-        .rows_affected()
-        == 1;
+    let removed =
+        accounts::clear_recovery_key(conn, username, matches!(which, Clearing::Live)).await?;
     if removed {
         crate::api::e2ee::backup::drop_header(conn, username).await?;
     }

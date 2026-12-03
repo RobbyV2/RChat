@@ -1,5 +1,5 @@
 use crate::api::NAME_MAX;
-use crate::db::{Db, PURGING_HASH, User, user_row};
+use crate::db::{Db, PURGING_HASH, User, accounts, user_row};
 
 pub(crate) const STAFF_NAME: &str = "instance staff";
 
@@ -178,26 +178,6 @@ pub(crate) fn three_looks(username: &str, shown: &str) -> bool {
 
 pub(crate) const OTHER_USERNAME_SQL: &str = "SELECT 1 FROM users WHERE username_key IN ($1, $2, $3) AND username <> $4 UNION ALL SELECT 1 FROM users WHERE username_key_alt IN ($1, $2, $3) AND username <> $4 LIMIT 1";
 
-/// Whether one of `keys` (up to three) is a stored key of an account other than `me`.
-async fn another_holds<'e>(
-    db: impl sqlx::Executor<'e, Database = sqlx::Any>,
-    keys: &[String],
-    me: &str,
-) -> sqlx::Result<bool> {
-    let Some(first) = keys.first() else {
-        return Ok(false);
-    };
-    let key = |at: usize| keys.get(at).unwrap_or(first);
-    Ok(sqlx::query(OTHER_USERNAME_SQL)
-        .bind(first)
-        .bind(key(1))
-        .bind(key(2))
-        .bind(me)
-        .fetch_optional(db)
-        .await?
-        .is_some())
-}
-
 /// Whether `name` passes for the username of an account other than `me`, compared by
 /// `name_keys` through the stored keys.
 pub(crate) async fn passes_for_another<'e>(
@@ -205,7 +185,7 @@ pub(crate) async fn passes_for_another<'e>(
     name: &str,
     me: &str,
 ) -> sqlx::Result<bool> {
-    another_holds(db, &name_keys(name), me).await
+    accounts::another_holds(db, &name_keys(name), me).await
 }
 
 /// Whether the capitals of `shown`, the username `me` in another case, pass for the username of
@@ -221,7 +201,7 @@ pub(crate) async fn capitals_pass_for_another<'e>(
         .into_iter()
         .filter(|key| !own.contains(key))
         .collect();
-    another_holds(db, &added, me).await
+    accounts::another_holds(db, &added, me).await
 }
 
 /// Whether the lowercase username `$7` is an account's, or passes for one by the keys `$1` to
@@ -245,12 +225,7 @@ pub(crate) async fn sign_in_account(db: &Db, name: &str) -> sqlx::Result<Option<
         return Ok(None);
     }
     let exact = user_row(db, name).await?;
-    let [a, b, c] = name_keys(name);
-    let alike = sqlx::query(SIGN_IN_SQL)
-        .bind(a)
-        .bind(b)
-        .bind(c)
-        .fetch_all(db)
+    let alike = accounts::alike(db, name_keys(name))
         .await?
         .iter()
         .map(User::from_row)
@@ -316,14 +291,11 @@ pub(crate) async fn refusal(
 ) -> sqlx::Result<Option<Refusal>> {
     let keys = [name_keys(username), name_keys(shown)].concat();
     let mut found = [false; 2];
-    for (sql, hit) in [TAKEN_SQL, BANNED_SQL].into_iter().zip(&mut found) {
-        *hit = keys
-            .iter()
-            .fold(sqlx::query(sql), |query, key| query.bind(key))
-            .bind(username)
-            .fetch_optional(&mut *conn)
-            .await?
-            .is_some();
+    for (check, hit) in [accounts::NameCheck::Taken, accounts::NameCheck::Banned]
+        .into_iter()
+        .zip(&mut found)
+    {
+        *hit = accounts::name_held(conn, check, &keys, username).await?;
     }
     let [taken, banned] = found;
     let unfit = shown_as_nothing(username)

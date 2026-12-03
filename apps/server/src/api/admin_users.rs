@@ -2,7 +2,6 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 
 use crate::api::access::not_found;
 use crate::api::admin::SiteAdmin;
@@ -157,18 +156,7 @@ pub(crate) async fn get_account(
             expires_at: temp.expires_at,
             expired: temp.expired(t),
         });
-    let count = |sql: &'static str| {
-        let name = target.username.clone();
-        async move {
-            sqlx::query(sql)
-                .bind(name)
-                .fetch_one(db)
-                .await?
-                .try_get::<i64, _>(0)
-        }
-    };
-    let sessions = count("SELECT COUNT(*) FROM tokens WHERE username = $1").await?;
-    let servers = count("SELECT COUNT(*) FROM members m JOIN servers s ON s.name = m.server WHERE m.username = $1 AND COALESCE(s.password_hash, '') <> '!purging'").await?;
+    let (sessions, servers) = crate::db::accounts::footprint(db, &target.username).await?;
     Ok(Json(AdminUser {
         user: UserRef::from_user(&target),
         created_at: target.created_at,

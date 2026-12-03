@@ -201,15 +201,8 @@ impl IntoResponse for Names {
 }
 
 async fn member_roles(db: &Db, server: &str, username: &str) -> Result<Vec<Role>, ApiError> {
-    let sql = format!(
-        "SELECT {} FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username = $2 ORDER BY r.position DESC, r.id",
-        crate::api::servers::ROLE_COLUMNS
-    );
-    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(server)
-        .bind(username)
-        .fetch_all(db)
-        .await?;
+    let rows =
+        crate::db::roles::held_by(db, server, username, crate::api::servers::ROLE_COLUMNS).await?;
     rows.iter().map(crate::api::servers::role_of).collect()
 }
 
@@ -221,13 +214,7 @@ async fn member_facts(
 ) -> Result<Option<MemberFacts>, ApiError> {
     let db = &state.read();
     let lite = access.lite();
-    let row = sqlx::query(
-        "SELECT is_admin, perms, joined_at FROM members WHERE server = $1 AND username = $2",
-    )
-    .bind(&lite.name)
-    .bind(username)
-    .fetch_optional(db)
-    .await?;
+    let row = crate::db::members::facts(db, &lite.name, username).await?;
     match row {
         Some(r) => {
             let roles = member_roles(db, &lite.name, username).await?;

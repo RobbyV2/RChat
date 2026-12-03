@@ -2,12 +2,11 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
 use utoipa::ToSchema;
 
 use crate::api::reauth::{AuthedSession, Purpose, ReAuth, ReAuthBody, Session, check_at};
 use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, ok, unauthorized};
-use crate::db::{Db, PURGING_HASH, User};
+use crate::db::{Db, PURGING_HASH, User, accounts};
 use crate::sso::Sso;
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -17,8 +16,6 @@ pub const GRACE_SECS: i64 = 14 * 86400;
 
 /// The one answer to an account that may not delete itself.
 pub(crate) const REFUSED: &str = "This account can't be deleted on this site";
-
-const OWN: &str = "kind = 'user' AND key = $1 AND self_requested = 1";
 
 /// The confirmation of an account deletion.
 #[derive(Deserialize, ToSchema)]
@@ -46,30 +43,17 @@ pub(crate) async fn refused(
     user: &User,
 ) -> sqlx::Result<bool> {
     if user.staff().is_some() {
-        let others: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM users WHERE is_site_admin = 1 AND username <> $1 AND password_hash <> $2 AND suspended_at IS NULL AND username NOT IN (SELECT key FROM pending_purges WHERE kind = 'user' AND self_requested = 1)",
-        )
-        .bind(&user.username)
-        .bind(PURGING_HASH)
-        .fetch_one(&mut **tx)
-        .await?;
+        let others = accounts::other_admins(tx, &user.username, PURGING_HASH).await?;
         if others == 0 {
             return Ok(true);
         }
     }
-    let directory: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM scim_users WHERE username = $1")
-        .bind(&user.username)
-        .fetch_one(&mut **tx)
-        .await?;
+    let directory = accounts::directory_entries(tx, &user.username).await?;
     if directory > 0 {
         return Ok(true);
     }
-    let links = sqlx::query("SELECT provider FROM sso_links WHERE username = $1")
-        .bind(&user.username)
-        .fetch_all(&mut **tx)
-        .await?;
-    for link in &links {
-        let provider: String = link.try_get(0)?;
+    let links = accounts::linked_providers(tx, &user.username).await?;
+    for provider in links {
         if provisions(sso, &provider) {
             return Ok(true);
         }
@@ -97,23 +81,12 @@ pub(crate) async fn cancel_in(
     tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     key: &str,
 ) -> sqlx::Result<bool> {
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "DELETE FROM pending_purges WHERE {OWN}"
-    )))
-    .bind(key)
-    .execute(&mut **tx)
-    .await
-    .map(|done| done.rows_affected() > 0)
+    accounts::cancel_deletion(tx, key).await
 }
 
 /// When the account `key` is deleted at its own request, or `None` when it did not ask.
 pub(crate) async fn due(db: &Db, key: &str) -> sqlx::Result<Option<i64>> {
-    let asked: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT created_at FROM pending_purges WHERE {OWN}"
-    )))
-    .bind(key)
-    .fetch_optional(db)
-    .await?;
+    let asked = accounts::deletion_asked(db, key).await?;
     Ok(asked.map(|at| at.saturating_add(GRACE_SECS)))
 }
 
@@ -161,37 +134,18 @@ pub(crate) async fn request_at(
         created_at: _,
     } = session;
     let mut tx = state.db.begin().await?;
-    let held = sqlx::query(
-        "UPDATE users SET password_hash = password_hash WHERE username = $1 AND password_hash = $2 AND suspended_at IS NULL",
-    )
-    .bind(&user.username)
-    .bind(&user.password_hash)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let held = accounts::hold_password(&mut tx, &user.username, &user.password_hash).await?;
     if held != 1 {
         return Err(unauthorized());
     }
     if refused(&mut tx, &state.sso, &user).await? {
         return Err(refusal());
     }
-    sqlx::query(
-        "INSERT INTO pending_purges(kind, key, created_at, claimed_at, self_requested) VALUES('user', $1, $2, 0, 1) ON CONFLICT(kind, key) DO NOTHING",
-    )
-    .bind(&user.username)
-    .bind(t)
-    .execute(&mut *tx)
-    .await?;
-    let asked: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT created_at FROM pending_purges WHERE {OWN}"
-    )))
-    .bind(&user.username)
-    .fetch_one(&mut *tx)
-    .await?;
-    sqlx::query("DELETE FROM tokens WHERE username = $1")
-        .bind(&user.username)
-        .execute(&mut *tx)
-        .await?;
+    accounts::ask_deletion(&mut tx, &user.username, t).await?;
+    let asked = accounts::deletion_asked(&mut *tx, &user.username)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    accounts::end_all_sessions(&mut tx, &user.username).await?;
     tx.commit().await?;
     state.hub.broadcast(WsEvent::TokensRevoked {
         username: user.username,

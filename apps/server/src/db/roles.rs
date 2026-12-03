@@ -168,3 +168,21 @@ pub(crate) async fn first_of(
         None => None,
     })
 }
+
+/// The roles `username` holds in `server`, highest first: the columns `columns` of each.
+pub(crate) async fn held_by(
+    db: &Db,
+    server: &str,
+    username: &str,
+    columns: &str,
+) -> sqlx::Result<Vec<sqlx::any::AnyRow>> {
+    let sql = format!(
+        "SELECT {} FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username = $2 ORDER BY r.position DESC, r.id",
+        columns
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(server)
+        .bind(username)
+        .fetch_all(db)
+        .await
+}

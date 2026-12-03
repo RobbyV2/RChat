@@ -428,11 +428,7 @@ pub async fn issue_nonce(db: &Db, username: &str, t: i64) -> Result<String, ApiE
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     let nonce = URL_SAFE_NO_PAD.encode(bytes);
-    sqlx::query("INSERT INTO recovery_challenges(nonce, username, expires_at) VALUES($1, $2, $3)")
-        .bind(&nonce)
-        .bind(username.to_lowercase())
-        .bind(t + NONCE_TTL_SECS)
-        .execute(db)
+    crate::db::accounts::add_challenge(db, &nonce, &username.to_lowercase(), t + NONCE_TTL_SECS)
         .await?;
     Ok(nonce)
 }
@@ -446,15 +442,7 @@ pub async fn take_nonce(db: &Db, username: &str, nonce: &str, t: i64) -> Result<
     if !issued || username.contains('\0') {
         return Ok(false);
     }
-    let taken = sqlx::query(
-        "DELETE FROM recovery_challenges WHERE nonce = $1 AND username = $2 AND expires_at >= $3",
-    )
-    .bind(nonce)
-    .bind(username.to_lowercase())
-    .bind(t)
-    .execute(db)
-    .await?
-    .rows_affected();
+    let taken = crate::db::accounts::take_challenge(db, nonce, &username.to_lowercase(), t).await?;
     Ok(taken == 1)
 }
 

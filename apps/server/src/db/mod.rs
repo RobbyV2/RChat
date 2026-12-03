@@ -1,4 +1,4 @@
-mod accounts;
+pub(crate) mod accounts;
 pub mod backup;
 pub(crate) mod blocks;
 mod channel_index;
@@ -27,6 +27,7 @@ pub(crate) mod roles;
 mod schema;
 mod secrets;
 pub(crate) mod session_records;
+pub(crate) mod sessions;
 pub(crate) mod status;
 mod sweep;
 pub(crate) mod touch;
