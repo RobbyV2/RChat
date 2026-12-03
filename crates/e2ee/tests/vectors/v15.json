@@ -1,0 +1,21 @@
+{
+  "id": "v15",
+  "in": {
+    "iv": "EBESExQVFhcYGRob",
+    "kdf": {
+      "alg": "argon2id",
+      "m": 65536,
+      "p": 1,
+      "t": 3
+    },
+    "passphrase": "correct horse battery",
+    "plain": "{\"v\":1,\"username\":\"alice\",\"epochs\":[{\"v\":1,\"group\":\"abababababababababababababababab\",\"from\":4,\"to\":4,\"epochs\":[{\"s\":\"QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI\",\"start\":100,\"end\":200}]}],\"trust\":[]}",
+    "salt": "AAECAwQFBgcICQoLDA0ODw",
+    "tag": "rchat-e2ee-keys1\u0000"
+  },
+  "out": {
+    "aad": "rchat-e2ee-keys1\u0000{\"kdf\":{\"alg\":\"argon2id\",\"m\":65536,\"p\":1,\"t\":3},\"salt\":\"AAECAwQFBgcICQoLDA0ODw\",\"v\":1}",
+    "ct": "jqfC_7wIwvgYMvd1S6K0_wi6e_-F0mspHYlWjawVIUWYf8mqOTMC9XFz5pGVW7v0YJs9HoMDexRRkpPkBImTaBAm670GhB250L1wS4JfCcHlMyYiF3-zBfn5LDrNYmbLGR59xwMn42Mmnyd8YP-XI8rZZk9uAt8ArNgiZjx-L5Gpku6gst_30Z72w4-qjuhfFV_wIvMV_1G_aFpSsNGlfQrk9x1w3leXEk-yUq5i0sfDp8D1QP93a3NoD1aMH4iRoQDxk1DDKJATm-3bL2XL4qgZWhLf4tri",
+    "key": "904b42492da04031a468a6d1d51689848c15e5c88d8587b0186dce574b8c4bcc"
+  }
+}

@@ -129,6 +129,13 @@ export function EncryptionSection() {
           <Row gap="sm" wrap>
             <Button onClick={() => openE2ee({ kind: 'new_key' })}>Make a new encryption key</Button>
           </Row>
+          {mine.state === 'active' && (
+            <Row gap="sm" wrap data-e2ee-keys-file>
+              <Button onClick={() => openE2ee({ kind: 'export_keys' })}>Export keys</Button>
+              <Button onClick={() => openE2ee({ kind: 'import_keys' })}>Import keys</Button>
+              <Button onClick={() => openE2ee({ kind: 'forget_keys' })}>Forget old keys</Button>
+            </Row>
+          )}
         </>
       )}
     </Stack>

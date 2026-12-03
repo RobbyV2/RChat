@@ -1,6 +1,9 @@
 //! The recorded vectors: every output is worked out again from the inputs in the files, which the
 //! client's own implementation checks too.
 
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ed25519_dalek::{Signer, SigningKey};
@@ -727,9 +730,61 @@ fn files_open_only_as_sealed() {
     assert_eq!(seal_file(&key, &prefix, &[]).unwrap().len(), step);
 }
 
+fn v15_inputs() -> Value {
+    let group = hex(&[0xab; 16]);
+    let secret = URL_SAFE_NO_PAD.encode([0x42; 32]);
+    json!({
+        "passphrase": "correct horse battery",
+        "tag": "rchat-e2ee-keys1\u{0}",
+        "kdf": { "alg": "argon2id", "m": 65_536, "t": 3, "p": 1 },
+        "salt": URL_SAFE_NO_PAD.encode((0..16).collect::<Vec<u8>>()),
+        "iv": URL_SAFE_NO_PAD.encode((16..28).collect::<Vec<u8>>()),
+        "plain": format!(
+            "{{\"v\":1,\"username\":\"alice\",\"epochs\":[{{\"v\":1,\"group\":\"{group}\",\"from\":4,\"to\":4,\"epochs\":[{{\"s\":\"{secret}\",\"start\":100,\"end\":200}}]}}],\"trust\":[]}}"
+        ),
+    })
+}
+
+fn v15(i: &Value) -> Value {
+    let kdf = &i["kdf"];
+    let (m, t, p) = (number(kdf, "m"), number(kdf, "t"), number(kdf, "p"));
+    let salt = text(i, "salt");
+    let params = Params::new(
+        u32::try_from(m).unwrap(),
+        u32::try_from(t).unwrap(),
+        u32::try_from(p).unwrap(),
+        Some(32),
+    )
+    .unwrap();
+    let mut key = [0u8; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(
+            text(i, "passphrase").as_bytes(),
+            &URL_SAFE_NO_PAD.decode(salt).unwrap(),
+            &mut key,
+        )
+        .unwrap();
+    let aad = format!(
+        "{}{{\"kdf\":{{\"alg\":\"argon2id\",\"m\":{m},\"p\":{p},\"t\":{t}}},\"salt\":\"{salt}\",\"v\":1}}",
+        text(i, "tag")
+    );
+    let iv = URL_SAFE_NO_PAD.decode(text(i, "iv")).unwrap();
+    let ct = Aes256Gcm::new(&key.into())
+        .encrypt(
+            Nonce::from_slice(&iv),
+            Payload {
+                msg: text(i, "plain").as_bytes(),
+                aad: aad.as_bytes(),
+            },
+        )
+        .unwrap();
+    json!({ "key": hex(&key), "aad": aad, "ct": URL_SAFE_NO_PAD.encode(ct) })
+}
+
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);
 
-const VECTORS: [Vector; 14] = [
+const VECTORS: [Vector; 15] = [
+    ("v15", v15_inputs, v15),
     ("v7", v7_inputs, v7),
     ("v8", v8_inputs, v8),
     ("v9", v9_inputs, v9),

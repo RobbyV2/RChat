@@ -13,6 +13,7 @@ import { Dialog, FieldError, fieldCls } from '../ui'
 import { VerifyPerson } from './verify_person'
 import { HoldSheet, IntroDialog } from './dm_lock'
 import { BackupOn, PhraseApprove } from './backup'
+import { ExportKeys, ForgetKeys, ImportKeys } from './keys_file_dialog'
 import { PhraseInput } from '../backup_phrase/phrase_input'
 
 const dateOf = (secs: number) =>
@@ -396,6 +397,12 @@ function E2eeDialog() {
       return <BackupOn onClose={closeDialog} />
     case 'phrase_approve':
       return <PhraseApprove onClose={closeDialog} />
+    case 'export_keys':
+      return <ExportKeys onClose={closeDialog} />
+    case 'import_keys':
+      return <ImportKeys onClose={closeDialog} />
+    case 'forget_keys':
+      return <ForgetKeys onClose={closeDialog} />
     default:
       return null
   }

@@ -13,23 +13,19 @@ import { type FilesPart, type Unlocked } from '../../lib/p2p/app'
 import {
   Cancelled,
   fastKdf,
-  passProblem,
-  passStrength,
   percent,
-  SLOW_KDF,
   summaryText,
   whileSlow,
   type P2pSection,
 } from '../../lib/p2p/transfer'
 import { fmtSize } from '../../lib/bytes'
 import { FieldError, fieldCls } from '../ui'
+import { PassphrasePair, SlowNote, type PassPair } from '../passphrase_fields'
 
 // The P2P part of Sync config: an encrypted copy of the identity and history for moving to a
 // new device, and its import.
 
-export interface PassState {
-  pass: string
-  again: string
+export interface PassState extends PassPair {
   // Downloaded (and sent) files go along too.
   files?: boolean
 }
@@ -81,15 +77,6 @@ const usePreloadKdf = (wanted: boolean) =>
     if (wanted) void fastKdf()
   }, [wanted])
 
-// Next to the progress of a key made in JavaScript, once it has run for `SLOW_AFTER` ms.
-export const SlowNote = () => (
-  <p role="status" data-slow-kdf className="text-xs text-on-surface">
-    {SLOW_KDF}
-  </p>
-)
-
-const strengthCls = ['text-error', 'text-error', 'text-tertiary', 'text-primary']
-
 function P2pExportOptionBody({
   on,
   onToggle,
@@ -104,8 +91,6 @@ function P2pExportOptionBody({
   const identity = useP2pApp()!
   const { p2p } = identity
 
-  const strength = passStrength(value.pass, p2p.limits().transfer)
-  const problem = value.again ? passProblem(value.pass, value.again, p2p.limits().transfer) : null
   const id = useId()
   usePreloadKdf(on)
   return (
@@ -129,33 +114,11 @@ function P2pExportOptionBody({
               has it. Never in share links. This is for moving, not for a lost or stolen device:
               reset your identity for that. Scheduled messages stay on this device.
             </p>
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={value.pass}
-              onChange={e => onChange({ ...value, pass: e.target.value })}
-              placeholder="Passphrase (at least 10 characters)"
-              aria-label="Passphrase"
-              className={fieldCls}
+            <PassphrasePair
+              value={value}
+              onChange={v => onChange({ ...value, ...v })}
+              limits={p2p.limits().transfer}
             />
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={value.again}
-              onChange={e => onChange({ ...value, again: e.target.value })}
-              placeholder="Passphrase again"
-              aria-label="Passphrase again"
-              className={fieldCls}
-            />
-            {value.pass && (
-              <p
-                data-strength={strength.score}
-                className={`text-xs ${strengthCls[strength.score]}`}
-              >
-                {strength.label}
-              </p>
-            )}
-            <FieldError message={problem} />
             <FilesOption value={!!value.files} onChange={files => onChange({ ...value, files })} />
           </>
         )}

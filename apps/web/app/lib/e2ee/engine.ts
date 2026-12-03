@@ -51,8 +51,10 @@ import {
   replaceExports,
   windowGroups,
   writeWindows,
+  forgetBefore as forgetExports,
   type GroupRecord,
 } from './storage'
+import { KEYS, openBox, sealBox, type KeysImported } from './keys_payload'
 import { advance, firstRatchets, keyOf, windowNow, type Ratchet } from './windows'
 import { isTimer } from './ephemeral'
 import { time } from '../platform/time'
@@ -1046,6 +1048,94 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       }
       held.keys.forEach(k => k.key.fill(0))
       return { epochs, failed }
+    },
+    // The sealed part of a keys file, under `key` (made from the file's password on the page):
+    // every epoch this device kept, its trust store and, with `identity`, the account's key.
+    // Window keys of disappearing messages never go in.
+    async sealKeys(
+      key: CryptoKey,
+      iv: Uint8Array,
+      aad: Uint8Array,
+      identity: boolean
+    ): Promise<Uint8Array> {
+      const { o, row, sealing } = await ready()
+      const id = identity ? await readIdentity(o.db) : null
+      if (identity && !id) throw new Error(NO_IDENTITY)
+      const sk = id ? await openIdentity(sealing, row.id, id) : null
+      const plain = utf8(
+        JSON.stringify({
+          v: 1,
+          username: row.username,
+          epochs: await keptRuns(o, sealing),
+          trust: trustRows(await readTrust(o.db)),
+          ...(sk && id ? { identity_sk: b64u(sk), identity_seq: id.seq } : {}),
+        })
+      )
+      sk?.fill(0)
+      try {
+        return await sealBox(key, iv, aad, plain)
+      } finally {
+        plain.fill(0)
+      }
+    },
+    // Opens a keys file sealed under `key` and merges it into this device: the epochs it lacks,
+    // the trust records, and the account's key only when it is the account's current one
+    // (`identityPub` at `identitySeq`) and no older than this device has seen.
+    async openKeys(
+      key: CryptoKey,
+      iv: Uint8Array,
+      aad: Uint8Array,
+      ct: Uint8Array,
+      account: { identityPub: string | null; identitySeq: number }
+    ): Promise<KeysImported | 'wrong' | 'damaged' | 'other_account'> {
+      const { o, row, sealing } = await ready()
+      const plain = await openBox(key, iv, aad, ct)
+      if (!plain) return 'wrong'
+      const parsed = parseJson(new TextDecoder().decode(plain), KEYS)
+      plain.fill(0)
+      if (!parsed.ok || parsed.value.v !== 1) return 'damaged'
+      const p = parsed.value
+      if (p.username !== row.username) return 'other_account'
+      const runs = p.epochs.flatMap(r => {
+        const run = EPOCHS.parse(r)
+        return run.ok ? [run.value] : []
+      })
+      const epochs = await keepRuns(o, sealing, runs)
+      const records = trustRows(p.trust)
+      const local = new Map(trustRows(await readTrust(o.db)).map(r => [r.username, r]))
+      await writeTrust(
+        o.db,
+        records.map(r => {
+          const have = local.get(r.username)
+          return have ? merge(have, r) : r
+        })
+      )
+      const sk = p.identity_sk === undefined ? null : unb64u(p.identity_sk)
+      const seq = p.identity_seq
+      if (!sk || sk.length !== 32 || seq === undefined)
+        return { epochs, trust: records.length, identity: 'none' }
+      const pub = b64u(ed25519.getPublicKey(sk))
+      const held = await readIdentity(o.db)
+      const marks = await readMarks(o.db)
+      const current =
+        pub === account.identityPub &&
+        seq === account.identitySeq &&
+        seq >= (marks?.identitySeq ?? 0) &&
+        held?.pub !== pub
+      if (current) {
+        await writeIdentity(o.db, await sealIdentity(sealing, row.id, pub, seq, sk))
+        await raise(o, seq, 0)
+      }
+      sk.fill(0)
+      return { epochs, trust: records.length, identity: current ? 'imported' : 'kept' }
+    },
+    // Forgets the keys of epochs that ended before `at` (server seconds): messages of those
+    // epochs no longer open here. Answers how many epochs went.
+    async forgetBefore(at: number): Promise<number> {
+      const o = opened()
+      const n = await forgetExports(o.db, at)
+      roots.clear()
+      return n
     },
     // This pending device's request to be approved, made once and kept until a bundle opens.
     async ask(): Promise<Ask> {

@@ -99,6 +99,10 @@ import {
   type HoldReason,
 } from '../e2ee/dm_mode'
 import { sync, type GroupStatus, type Progress, type Sync, type SyncApi } from '../e2ee/sync'
+import { exportKeys, importKeys, type KeysImported } from '../e2ee/keys_file'
+import { defaultKdf, kdfBounds, type KdfWatch } from '../p2p/transfer'
+import { limitsFor } from '../p2p/user_limits'
+import type { Local } from '../p2p/limits'
 import { limitsOf } from '../instance_limits'
 import type { RChatState } from '../store_types'
 import { errorText, type GetState, type Handlers, type SetState } from './ctx'
@@ -234,8 +238,13 @@ export type E2eeDialog =
   | { kind: 'verify'; user: UserRef; tab?: VerifyTab }
   | { kind: 'backup' }
   | { kind: 'phrase_approve' }
+  | { kind: 'export_keys' }
+  | { kind: 'import_keys' }
+  | { kind: 'forget_keys' }
 
 export type VerifyTab = 'number' | 'show' | 'scan' | 'emoji'
+
+const NOT_SET_UP = 'Set up encryption on this device first'
 
 export const E2EE_EMPTY: E2eeState = {
   groups: {},
@@ -293,6 +302,15 @@ export interface E2eeActions {
   // The backup phrase was set to `words`: the key backup follows it. Whether a new encryption
   // key is worth offering (an earlier phrase could open the earlier backup).
   e2eePhraseChanged(words: string[]): Promise<boolean>
+  // This device's keys sealed under `password`, as a keys file; with `identity`, the account's
+  // key too.
+  e2eeExportKeys(password: string, identity: boolean, watch?: KdfWatch): Promise<Blob>
+  // Merges the keys file `text`, opened with `password`, into this device.
+  e2eeImportKeys(text: string, password: string, watch?: KdfWatch): Promise<KeysImported>
+  // The passphrase rules of keys files: the account's own P2P transfer limits.
+  e2eeKeysLimits(): Local['transfer']
+  // Forgets the keys of epochs that ended more than `age` seconds ago; answers how many went.
+  e2eeForgetKeys(age: number): Promise<number>
   e2eeApprovedOnly(on: boolean): Promise<void>
   e2eeRename(deviceId: string, label: string): Promise<void>
   // Renews this device's keys in the encrypted group of DM `dm`.
@@ -1272,7 +1290,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     },
     e2eeNewKey: async (reauth, words) => {
       const r = running
-      if (!r) throw new Error('Set up encryption on this device first')
+      if (!r) throw new Error(NOT_SET_UP)
       const sealing = words ? await phraseSeed(words) : null
       await makeNewKey(devicesOf(r.mls), r.username, reauth)
       await readOwn(r.mls, r.username).catch(() => {})
@@ -1285,7 +1303,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     },
     e2eeBackupOn: async words => {
       const r = running
-      if (!r) throw new Error('Set up encryption on this device first')
+      if (!r) throw new Error(NOT_SET_UP)
       await makeBackup(backupOf(r.mls, r.username), await phraseSeed(words))
       await readBackup(r.mls)
       await upload()
@@ -1299,7 +1317,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     },
     e2eePhraseApprove: async words => {
       const r = running
-      if (!r) throw new Error('Set up encryption on this device first')
+      if (!r) throw new Error(NOT_SET_UP)
       const out = await approveByPhrase(backupOf(r.mls, r.username), await phraseSeed(words))
       if (out !== 'approved') return out
       patch(e => ({
@@ -1324,6 +1342,47 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       await readBackup(r.mls).catch(() => {})
       void upload()
       return before
+    },
+    e2eeExportKeys: async (password, identity, watch) => {
+      const r = running
+      if (!r) throw new Error(NOT_SET_UP)
+      const t = limitsFor(r.username, acct.conn).transfer
+      return exportKeys(
+        { mls: r.mls, kdf: defaultKdf(t), bounds: kdfBounds(t), ...(watch ? { watch } : {}) },
+        password,
+        identity
+      )
+    },
+    e2eeImportKeys: async (text, password, watch) => {
+      const r = running
+      if (!r) throw new Error(NOT_SET_UP)
+      const dir = await devicesApi.directory(r.username)
+      const t = limitsFor(r.username, acct.conn).transfer
+      const deps = {
+        mls: r.mls,
+        kdf: defaultKdf(t),
+        bounds: kdfBounds(t),
+        ...(watch ? { watch } : {}),
+      }
+      const out = await importKeys(deps, text, password, {
+        identityPub: dir.identity_pub,
+        identitySeq: dir.identity_seq ?? 0,
+      })
+      await readOwn(r.mls, r.username).catch(() => {})
+      reopenMissing()
+      return out
+    },
+    e2eeKeysLimits: () => limitsFor(get().me?.username ?? '', acct.conn).transfer,
+    e2eeForgetKeys: async age => {
+      const r = running
+      if (!r) throw new Error(NOT_SET_UP)
+      const n = await r.mls.forgetBefore(Math.floor(acct.time.now() / 1000) - age)
+      if (n > 0) {
+        // Messages opened before are opened again; the ones whose keys went fail at once.
+        for (const id of Object.keys(get().e2ee.shown)) missing.set(Number(id), OPEN_TRIES)
+        patch(e => ({ ...e, shown: {} }))
+      }
+      return n
     },
     e2eeApprovedOnly: async on => {
       const r = running
@@ -1455,7 +1514,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     },
     e2eeForward: async (m, to, files) => {
       const r = running
-      if (!r) throw new Error('Set up encryption on this device first')
+      if (!r) throw new Error(NOT_SET_UP)
       const proof = await proofOf(m, contentOf(r))
       if (!proof || proof.inner.k !== 'msg' || typeof proof.inner.text !== 'string')
         throw new Error("This message can't be forwarded")

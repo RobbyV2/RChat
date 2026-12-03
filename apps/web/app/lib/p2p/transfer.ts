@@ -218,7 +218,12 @@ export const passStrength = (
 
 // ----- Encryption -----
 
-const aad = (kdf: Kdf, salt: string) => utf8(`${AAD_TAG}${canonical({ v: 1, kdf, salt })}`)
+// What a passphrase-sealed file binds besides its text: what it is (`tag`), its key's
+// parameters and salt.
+export const passAad = (tag: string, kdf: Kdf, salt: string) =>
+  utf8(`${tag}${canonical({ v: 1, kdf, salt })}`)
+
+const aad = (kdf: Kdf, salt: string) => passAad(AAD_TAG, kdf, salt)
 
 type Argon = (password: Uint8Array, salt: Uint8Array, kdf: Kdf) => Promise<Uint8Array>
 
@@ -345,6 +350,22 @@ const deriveRaw = async (pass: string, salt: Uint8Array, kdf: Kdf, watch?: KdfWa
 
 const aesKey = (raw: Uint8Array) =>
   crypto.subtle.importKey('raw', raw as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt'])
+
+// The AES-256-GCM key of passphrase `pass` with `salt` and `kdf`, not extractable. A key that
+// can't be made (mostly Argon2 failing to get its memory) is `HEAVY_KDF`.
+export const passKey = async (pass: string, salt: Uint8Array, kdf: Kdf, watch?: KdfWatch) => {
+  let raw: Uint8Array
+  try {
+    raw = await deriveRaw(pass, salt, kdf, watch)
+  } catch (e) {
+    throw e instanceof TransferError ? e : new TransferError(HEAVY_KDF)
+  }
+  try {
+    return await aesKey(raw)
+  } finally {
+    raw.fill(0)
+  }
+}
 
 // The key for the files that follow a dump: from the same passphrase key, with its own salt.
 const filesKeyOf = (raw: Uint8Array, salt: Uint8Array) => {

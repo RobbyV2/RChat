@@ -442,6 +442,27 @@ export const replaceExports = async (
   await t.done
 }
 
+// Deletes the exports of epochs that ended before `at` (server seconds), with their window keys;
+// answers how many epochs went. The current epoch of each group stays.
+export const forgetBefore = async (db: E2eeDb, at: number) => {
+  const t = tx(db, ['exports', 'windows'], 'readwrite')
+  const gone: [string, number][] = []
+  let cursor = await t.objectStore('exports').openCursor()
+  while (cursor) {
+    const e = cursor.value as StoredExport
+    if (e.end !== null && e.end < at) {
+      gone.push([e.gid, e.epoch])
+      await cursor.delete()
+    }
+    cursor = await cursor.continue()
+  }
+  const windows = t.objectStore('windows')
+  for (const [gid, epoch] of gone)
+    await windows.delete(IDBKeyRange.bound([gid, epoch, 0], [gid, epoch, Number.MAX_SAFE_INTEGER]))
+  await t.done
+  return gone.length
+}
+
 // The groups that have exports, with or without a group record.
 export const exportGroups = async (db: E2eeDb): Promise<string[]> => {
   const keys = (await tx(db, ['exports'], 'readonly').objectStore('exports').getAllKeys()) as [

@@ -2,6 +2,8 @@ import {
   Ban,
   BadgeCheck,
   CircleCheck,
+  Download,
+  Eraser,
   Hash,
   KeyRound,
   Lock,
@@ -11,6 +13,7 @@ import {
   ShieldCheck,
   ShieldX,
   Smartphone,
+  Upload,
 } from 'lucide-react'
 import { backupOffered, dmLockOf, dmSendOf } from '../slices/e2ee'
 import type { RChatState } from '../store_types'
@@ -129,6 +132,34 @@ export const e2eeActions: Action[] = [
     scope: 'global',
     available: ({ s }) => s.e2ee.device?.state === 'pending',
     run: ({ acct }) => acct.store.getState().e2eeDialog({ kind: 'phrase_approve' }),
+  },
+  {
+    id: 'e2ee_export_keys',
+    title: 'Export encryption keys',
+    keywords: ['encryption', 'keys', 'file', 'save', 'history'],
+    icon: Download,
+    scope: 'global',
+    available: ({ s }) => approvedHere(s),
+    run: ({ acct }) => acct.store.getState().e2eeDialog({ kind: 'export_keys' }),
+  },
+  {
+    id: 'e2ee_import_keys',
+    title: 'Import encryption keys',
+    keywords: ['encryption', 'keys', 'file', 'open', 'history'],
+    icon: Upload,
+    scope: 'global',
+    available: ({ s }) => approvedHere(s),
+    run: ({ acct }) => acct.store.getState().e2eeDialog({ kind: 'import_keys' }),
+  },
+  {
+    id: 'e2ee_forget_keys',
+    title: 'Forget keys older than...',
+    keywords: ['encryption', 'keys', 'old', 'history'],
+    icon: Eraser,
+    scope: 'global',
+    slash: 'forgetkeys',
+    available: ({ s }) => approvedHere(s),
+    run: ({ acct }) => acct.store.getState().e2eeDialog({ kind: 'forget_keys' }),
   },
   {
     id: 'e2ee_new_key',
