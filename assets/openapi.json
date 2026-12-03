@@ -10983,6 +10983,497 @@
         ]
       }
     },
+    "/api/v1/e2ee/backup": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Get the encryption key backup",
+        "description": "The account's backup header. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_get_backup",
+        "responses": {
+          "200": {
+            "description": "The header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no backup, or backups are off on this instance (`E2EE_BACKUP_MAX_MIB` 0)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Set the encryption key backup",
+        "description": "Replaces the backup header. `version` must be the stored one plus one (409 `Backup changed.\nTry again.` otherwise); `pubs_sig` must verify under the account's identity key and\n`aek_sig` under its recovery key; a new `phrase_pub` needs a backup phrase proof. The\nsession's device must be approved. Items uploaded from now on carry this `version`.\nRequires a bearer token. Strict and general rate-limit buckets.",
+        "operationId": "e2ee_put_backup",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The header as stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Set a backup phrase first`, `Approve this device first`, `Set an encryption key first`, `That signature doesn't verify`, a malformed key or signature, a header over 64 KiB, or `Confirm with your backup phrase`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, or `Wrong backup phrase`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: backups are off on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`Backup changed. Try again.`: `version` is not the stored one plus one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Delete the encryption key backup",
+        "description": "Deletes the backup header, and with `items` the items too. The version is kept, so the\nnext header counts on from it. Requires a bearer token. Strict and general rate-limit\nbuckets.",
+        "operationId": "e2ee_delete_backup",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupDelete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted; body `{\"ok\": true}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not exactly one way to confirm in `reauth`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token, `Wrong password`, `Wrong backup phrase` or `Confirm with your password`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: backups are off on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Changes from this session locked for the day (UTC) after 50 wrong passwords or phrases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket, or less than 3 seconds since this session's last try",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/e2ee/backup/items": {
+      "get": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "List encryption key backup items",
+        "description": "The account's items by kind and name, 50 a page with `X-Next-Cursor`. Requires a bearer\ntoken. General rate-limit bucket.",
+        "operationId": "e2ee_backup_items",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`epochs` or `trust`; left out for both.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`X-Next-Cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemOut"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Invalid cursor` or an unknown kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: backups are off on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Store encryption key backup items",
+        "description": "Stores items sealed under the newest items key: their `version` must be the header's (400\notherwise), and the account's items stay within `E2EE_BACKUP_MAX_MIB` (413 `Backup is\nfull`). Requires a bearer token and a backup header. Strict and general rate-limit buckets.",
+        "operationId": "e2ee_put_backup_items",
+        "parameters": [
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemsPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "1 to 100 items, an unknown kind, a name that isn't 1 to 200 visible ASCII characters, data that isn't base64url or is over 1 MiB, or `Backup changed. Try again.` (a `version` that isn't the header's); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no backup header, or backups are off on this instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`Backup is full`: the items would pass `E2EE_BACKUP_MAX_MIB`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the strict or general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/e2ee/devices": {
       "post": {
         "tags": [
@@ -45589,14 +46080,18 @@
       },
       "BackupDelete": {
         "type": "object",
-        "description": "Deleting P2P backup versions.",
+        "description": "Deleting the backup.",
         "required": [
           "reauth"
         ],
         "properties": {
+          "items": {
+            "type": "boolean",
+            "description": "Delete the items too."
+          },
           "reauth": {
             "$ref": "#/components/schemas/ReAuthBody",
-            "description": "How you confirm it: the password or words, or a `phrase` proof with purpose `p2p-data`\nand the `ik` as context. `fresh_session` is refused."
+            "description": "Password, backup phrase or fresh-session proof (purpose `delete_e2ee_backup`)."
           }
         }
       },
@@ -45629,6 +46124,97 @@
             "type": "integer",
             "format": "int64",
             "description": "Its number: 1 for the first upload of this `ik`, then one more for each upload."
+          }
+        }
+      },
+      "BackupOut": {
+        "type": "object",
+        "description": "The backup header as stored.",
+        "required": [
+          "version",
+          "phrase_pub",
+          "pubs_sig",
+          "aek_sig",
+          "header",
+          "bytes",
+          "updated_at"
+        ],
+        "properties": {
+          "aek_sig": {
+            "type": "string",
+            "description": "The recovery key's signature over the account identity key, base64url."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes the items take."
+          },
+          "header": {
+            "type": "string",
+            "description": "The sealed header, base64url."
+          },
+          "phrase_pub": {
+            "type": "string",
+            "description": "The X25519 key the header is sealed to, base64url."
+          },
+          "pubs_sig": {
+            "type": "string",
+            "description": "The account identity key's signature over the backup's keys, base64url."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the header was last replaced, unix seconds."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Counts up by one with every replacement; also the version of the newest items key."
+          }
+        }
+      },
+      "BackupPut": {
+        "type": "object",
+        "description": "A new backup header.",
+        "required": [
+          "version",
+          "phrase_pub",
+          "pubs_sig",
+          "aek_sig",
+          "header"
+        ],
+        "properties": {
+          "aek_sig": {
+            "type": "string",
+            "description": "The recovery key's Ed25519 signature over `lp(\"rchat e2ee aek v1\") || lp(username) ||\nidentity_pub || u32 identity_seq`, base64url."
+          },
+          "header": {
+            "type": "string",
+            "description": "The sealed header, base64url, at most 64 KiB."
+          },
+          "phrase_pub": {
+            "type": "string",
+            "description": "The X25519 key the header is sealed to, base64url."
+          },
+          "pubs_sig": {
+            "type": "string",
+            "description": "The account identity key's Ed25519 signature over `lp(\"rchat backup pubs v1\") ||\nlp(username) || u32 version || phrase_pub`, base64url."
+          },
+          "reauth": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReAuthBody",
+                "description": "Backup phrase proof (purpose `set_e2ee_backup`, `phrase_pub` as context) when\n`phrase_pub` is not the stored one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The stored version plus one (1 for the first)."
           }
         }
       },
@@ -51710,6 +52296,100 @@
           "temp_password": {
             "type": "string",
             "description": "The temporary password."
+          }
+        }
+      },
+      "ItemIn": {
+        "type": "object",
+        "description": "One backup item.",
+        "required": [
+          "kind",
+          "item",
+          "version",
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "The sealed item, base64url, at most 1 MiB."
+          },
+          "item": {
+            "type": "string",
+            "description": "Its name within the kind, 1 to 200 visible ASCII characters: `<group id>:<first epoch>` for `epochs`,\n`trust` for the trust store."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`epochs` or `trust`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The items key version it is sealed under: the header's `version`."
+          }
+        }
+      },
+      "ItemOut": {
+        "type": "object",
+        "description": "One stored item.",
+        "required": [
+          "kind",
+          "item",
+          "version",
+          "data",
+          "updated_at"
+        ],
+        "properties": {
+          "data": {
+            "type": "string",
+            "description": "The sealed item, base64url."
+          },
+          "item": {
+            "type": "string",
+            "description": "Its name within the kind."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`epochs` or `trust`."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was last stored, unix seconds."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The items key version it is sealed under."
+          }
+        }
+      },
+      "ItemsOut": {
+        "type": "object",
+        "description": "What the account's items take.",
+        "required": [
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes the items take."
+          }
+        }
+      },
+      "ItemsPut": {
+        "type": "object",
+        "description": "Items to store.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemIn"
+            },
+            "description": "1 to 100 items; each replaces the stored item of its kind and name."
           }
         }
       },

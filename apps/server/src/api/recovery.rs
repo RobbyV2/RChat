@@ -381,6 +381,40 @@ pub(crate) async fn remove_phrase(
     remove_phrase_at(&state, session, req, state.clock.unix()).await
 }
 
+/// Which accounts `clear_phrase` touches.
+pub(crate) enum Clearing {
+    Any,
+    /// Only accounts with a phrase that are not being deleted.
+    Live,
+}
+
+/// Removes the backup phrase of `username`, and with it the header of the encryption key
+/// backup, which the removed phrase could still open. Whether a phrase was removed.
+pub(crate) async fn clear_phrase(
+    conn: &mut sqlx::AnyConnection,
+    username: &str,
+    which: Clearing,
+) -> sqlx::Result<bool> {
+    let sql = match which {
+        Clearing::Any => {
+            "UPDATE users SET recovery_pub = NULL, recovery_set_at = NULL WHERE username = $1"
+        }
+        Clearing::Live => {
+            "UPDATE users SET recovery_pub = NULL, recovery_set_at = NULL WHERE username = $1 AND recovery_pub IS NOT NULL AND password_hash <> '!purging'"
+        }
+    };
+    let removed = sqlx::query(sql)
+        .bind(username)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+        == 1;
+    if removed {
+        crate::api::e2ee::backup::drop_header(conn, username).await?;
+    }
+    Ok(removed)
+}
+
 pub(crate) async fn remove_phrase_at(
     state: &AppState,
     session: Session,
@@ -398,10 +432,7 @@ pub(crate) async fn remove_phrase_at(
         created_at: _,
     } = session;
     let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE users SET recovery_pub = NULL, recovery_set_at = NULL WHERE username = $1")
-        .bind(&user.username)
-        .execute(&mut *tx)
-        .await?;
+    clear_phrase(&mut tx, &user.username, Clearing::Any).await?;
     if !holds(&mut tx, &user.username, &token).await? {
         return Err(unauthorized());
     }

@@ -11,6 +11,7 @@ use crate::db::{Db, secret_key};
 use crate::state::AppState;
 
 pub mod annotations;
+pub mod backup;
 pub mod devices;
 pub mod external;
 pub mod groups;
@@ -23,6 +24,8 @@ pub mod welcomes;
 mod annotation_tests;
 #[cfg(test)]
 mod approval_tests;
+#[cfg(test)]
+mod backup_tests;
 #[cfg(test)]
 mod commit_tests;
 #[cfg(test)]

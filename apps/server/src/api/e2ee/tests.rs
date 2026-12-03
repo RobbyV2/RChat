@@ -83,6 +83,10 @@ impl Aek {
         b64(self.0.verifying_key().as_bytes())
     }
 
+    pub(super) fn public_bytes(&self) -> [u8; 32] {
+        self.0.verifying_key().to_bytes()
+    }
+
     pub(super) fn sign(&self, msg: &[u8]) -> String {
         b64(&self.0.sign(msg).to_bytes())
     }

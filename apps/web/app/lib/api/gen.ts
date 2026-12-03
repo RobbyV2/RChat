@@ -272,6 +272,7 @@ export interface BackedUpView {
 }
 
 export interface BackupDelete {
+  items?: boolean
   reauth: ReAuthBody
 }
 
@@ -279,6 +280,25 @@ export interface BackupEntry {
   ik: string
   size: number
   updated_at: number
+  version: number
+}
+
+export interface BackupOut {
+  aek_sig: string
+  bytes: number
+  header: string
+  phrase_pub: string
+  pubs_sig: string
+  updated_at: number
+  version: number
+}
+
+export interface BackupPut {
+  aek_sig: string
+  header: string
+  phrase_pub: string
+  pubs_sig: string
+  reauth?: ReAuthBody | null
   version: number
 }
 
@@ -1519,6 +1539,29 @@ export type InviteStatus = 'member' | 'banned' | 'joinable' | 'readable'
 export interface IssuedPassword {
   expires_at: number | null
   temp_password: string
+}
+
+export interface ItemIn {
+  data: string
+  item: string
+  kind: string
+  version: number
+}
+
+export interface ItemOut {
+  data: string
+  item: string
+  kind: string
+  updated_at: number
+  version: number
+}
+
+export interface ItemsOut {
+  bytes: number
+}
+
+export interface ItemsPut {
+  items: ItemIn[]
 }
 
 export type JobState = 'running' | 'done' | 'failed'
@@ -4647,6 +4690,8 @@ export interface Decoded {
   BackedUpView: BackedUpView
   BackupDelete: BackupDelete
   BackupEntry: BackupEntry
+  BackupOut: BackupOut
+  BackupPut: BackupPut
   BackupState: BackupState
   BackupVersion: BackupVersion
   BanReq: BanReq
@@ -4824,6 +4869,10 @@ export interface Decoded {
   InviteLinkInfo: InviteLinkInfo
   InviteStatus: InviteStatus
   IssuedPassword: IssuedPassword
+  ItemIn: ItemIn
+  ItemOut: ItemOut
+  ItemsOut: ItemsOut
+  ItemsPut: ItemsPut
   JobState: JobState
   JobStatus: JobStatus
   JoinMode: JoinMode
@@ -5210,8 +5259,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AvatarKind: ref((): Schema<AvatarKind> => choice('identicon', 'color') as Schema<AvatarKind>),
   BackedUpReq: ref((): Schema<BackedUpReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<BackedUpReq>),
   BackedUpView: ref((): Schema<BackedUpView> => obj({ backed_up_at: int() }) as Schema<BackedUpView>),
-  BackupDelete: ref((): Schema<BackupDelete> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<BackupDelete>),
+  BackupDelete: ref((): Schema<BackupDelete> => obj({ items: opt(bool), reauth: ref(() => decode.ReAuthBody) }) as Schema<BackupDelete>),
   BackupEntry: ref((): Schema<BackupEntry> => obj({ ik: str(), size: int(), updated_at: int(), version: int() }) as Schema<BackupEntry>),
+  BackupOut: ref((): Schema<BackupOut> => obj({ aek_sig: str(), bytes: int(), header: str(), phrase_pub: str(), pubs_sig: str(), updated_at: int(), version: int() }) as Schema<BackupOut>),
+  BackupPut: ref((): Schema<BackupPut> => obj({ aek_sig: str(), header: str(), phrase_pub: str(), pubs_sig: str(), reauth: opt(nullable(ref(() => decode.ReAuthBody))), version: int() }) as Schema<BackupPut>),
   BackupState: ref((): Schema<BackupState> => obj({ bytes: int(), updated_at: int(), version: int() }) as Schema<BackupState>),
   BackupVersion: ref((): Schema<BackupVersion> => obj({ size: int(), updated_at: int(), version: int() }) as Schema<BackupVersion>),
   BanReq: ref((): Schema<BanReq> => obj({ duration_secs: opt(nullable(int())), purge_hours: opt(nullable(int())), reason: opt(nullable(str())), username: str() }) as Schema<BanReq>),
@@ -5410,6 +5461,10 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   InviteLinkInfo: ref((): Schema<InviteLinkInfo> => obj({ code: str(), custom: opt(bool), path: str() }) as Schema<InviteLinkInfo>),
   InviteStatus: ref((): Schema<InviteStatus> => choice('member', 'banned', 'joinable', 'readable') as Schema<InviteStatus>),
   IssuedPassword: ref((): Schema<IssuedPassword> => obj({ expires_at: orNull(int()), temp_password: str() }) as Schema<IssuedPassword>),
+  ItemIn: ref((): Schema<ItemIn> => obj({ data: str(), item: str(), kind: str(), version: int() }) as Schema<ItemIn>),
+  ItemOut: ref((): Schema<ItemOut> => obj({ data: str(), item: str(), kind: str(), updated_at: int(), version: int() }) as Schema<ItemOut>),
+  ItemsOut: ref((): Schema<ItemsOut> => obj({ bytes: int() }) as Schema<ItemsOut>),
+  ItemsPut: ref((): Schema<ItemsPut> => obj({ items: arr(ref(() => decode.ItemIn)) }) as Schema<ItemsPut>),
   JobState: ref((): Schema<JobState> => choice('running', 'done', 'failed') as Schema<JobState>),
   JobStatus: ref((): Schema<JobStatus> => choice('running', 'done', 'cancelled', 'failed') as Schema<JobStatus>),
   JoinMode: ref((): Schema<JoinMode> => choice('name', 'invite', 'password', 'closed') as Schema<JoinMode>),
@@ -6006,14 +6061,17 @@ export const ops = {
   e2ee_annotations: op<{ id: number }, { after?: number | null; kind?: string | null }, never, Annotation[], false>({ method: 'GET', path: '/messages/{id}/annotations', ok: arr(ref(() => decode.Annotation)), paged: false }),
   e2ee_approval: op<{ id: string }, never, never, Approval, false>({ method: 'GET', path: '/e2ee/devices/{id}/approval', ok: ref(() => decode.Approval), paged: false }),
   e2ee_approve: op<{ id: string }, never, ApproveReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/approve', ok: ref(() => decode.DeviceOut), paged: false }),
+  e2ee_backup_items: op<never, { kind?: string | null; cursor?: string | null }, never, ItemOut[], false>({ method: 'GET', path: '/e2ee/backup/items', ok: arr(ref(() => decode.ItemOut)), paged: false }),
   e2ee_bind: op<{ id: string }, never, BindReq, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_bind_challenge: op<{ id: string }, never, never, BindChallenge, false>({ method: 'GET', path: '/e2ee/devices/{id}/bind', ok: ref(() => decode.BindChallenge), paged: false }),
   e2ee_commit: op<{ gid: string }, never, CommitReq, CommitOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/commit', ok: ref(() => decode.CommitOut), paged: false }),
   e2ee_create_group: op<{ gid: string }, never, GroupPut, EpochOut, false>({ method: 'PUT', path: '/e2ee/groups/{gid}', ok: ref(() => decode.EpochOut), paged: false }),
+  e2ee_delete_backup: op<never, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/e2ee/backup', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_delete_welcome: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/e2ee/welcomes/{id}', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_dm_group: op<{ id: number }, never, DmGroupReq, DmGroup, false>({ method: 'POST', path: '/dms/{id}/e2ee_group', ok: ref(() => decode.DmGroup), paged: false }),
   e2ee_external_commit: op<{ gid: string }, never, ExternalReq, ExternalOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/external_commit', ok: ref(() => decode.ExternalOut), paged: false }),
   e2ee_forward_plain: op<{ id: number }, never, ForwardPlain, Message, false>({ method: 'POST', path: '/messages/{id}/forward_plain', ok: ref(() => decode.Message), paged: false }),
+  e2ee_get_backup: op<never, never, never, BackupOut, false>({ method: 'GET', path: '/e2ee/backup', ok: ref(() => decode.BackupOut), paged: false }),
   e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
   e2ee_group_info: op<{ gid: string }, { resync?: number | null }, never, GroupInfoOut, false>({ method: 'GET', path: '/e2ee/groups/{gid}/group_info', ok: ref(() => decode.GroupInfoOut), paged: false }),
   e2ee_handshakes: op<{ gid: string }, { after?: number | null; limit?: number | null }, never, Handshake[], false>({ method: 'GET', path: '/e2ee/groups/{gid}/handshakes', ok: arr(ref(() => decode.Handshake)), paged: false }),
@@ -6022,6 +6080,8 @@ export const ops = {
   e2ee_members: op<{ gid: string }, { cursor?: string | null }, never, GroupMembers, false>({ method: 'GET', path: '/e2ee/groups/{gid}/members', ok: ref(() => decode.GroupMembers), paged: false }),
   e2ee_problem: op<{ gid: string }, never, ProblemReq, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/problem', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_put_account: op<never, never, AccountRecord, E2eeMe, false>({ method: 'PUT', path: '/e2ee/me/account', ok: ref(() => decode.E2eeMe), paged: false }),
+  e2ee_put_backup: op<never, never, BackupPut, BackupOut, false>({ method: 'PUT', path: '/e2ee/backup', ok: ref(() => decode.BackupOut), paged: false }),
+  e2ee_put_backup_items: op<never, never, ItemsPut, ItemsOut, false>({ method: 'PUT', path: '/e2ee/backup/items', ok: ref(() => decode.ItemsOut), paged: false }),
   e2ee_put_identity: op<never, never, IdentityPut, IdentityOut, false>({ method: 'PUT', path: '/e2ee/me/identity', ok: ref(() => decode.IdentityOut), paged: false }),
   e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_rejoin: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/rejoin', ok: ref(() => decode.OkResp), paged: false }),

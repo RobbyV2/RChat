@@ -181,6 +181,8 @@ pub enum Purpose {
     SetE2eeBackup {
         key: String,
     },
+    /// Deleting the encryption key backup.
+    DeleteE2eeBackup,
 }
 
 impl Purpose {
@@ -201,6 +203,7 @@ impl Purpose {
             Purpose::RevokeDevice { .. } => "revoke_device",
             Purpose::RotateE2eeIdentity { .. } => "rotate_e2ee_identity",
             Purpose::SetE2eeBackup { .. } => "set_e2ee_backup",
+            Purpose::DeleteE2eeBackup => "delete_e2ee_backup",
         }
     }
 
@@ -211,7 +214,8 @@ impl Purpose {
             | Purpose::SetPassword
             | Purpose::DeleteAccount
             | Purpose::KeysSaved
-            | Purpose::RotateKeys => "",
+            | Purpose::RotateKeys
+            | Purpose::DeleteE2eeBackup => "",
             Purpose::SignOutSessions { target } => target,
             Purpose::LinkIdp { provider } => provider,
             Purpose::P2pData { ik } => ik,
@@ -237,7 +241,9 @@ impl Purpose {
             | Purpose::SetPassword
             | Purpose::ApproveDevice { .. }
             | Purpose::SetE2eeBackup { .. } => false,
-            Purpose::RevokeDevice { .. } | Purpose::RotateE2eeIdentity { .. } => true,
+            Purpose::RevokeDevice { .. }
+            | Purpose::RotateE2eeIdentity { .. }
+            | Purpose::DeleteE2eeBackup => true,
         }
     }
 
@@ -257,7 +263,8 @@ impl Purpose {
             | Purpose::KeysSaved
             | Purpose::RotateKeys
             | Purpose::RevokeDevice { .. }
-            | Purpose::RotateE2eeIdentity { .. } => false,
+            | Purpose::RotateE2eeIdentity { .. }
+            | Purpose::DeleteE2eeBackup => false,
         }
     }
 }

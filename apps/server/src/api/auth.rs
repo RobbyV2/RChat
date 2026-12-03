@@ -1156,11 +1156,11 @@ async fn change_password_at(
         return Err(wrong_password());
     }
     if keep_recovery == Some(false) {
-        sqlx::query(
-            "UPDATE users SET recovery_pub = NULL, recovery_set_at = NULL WHERE username = $1",
+        crate::api::recovery::clear_phrase(
+            &mut tx,
+            &user.username,
+            crate::api::recovery::Clearing::Any,
         )
-        .bind(&user.username)
-        .execute(&mut *tx)
         .await?;
     }
     end_sessions(&mut tx, &user.username, Some(&secret_key(&token)), t).await?;

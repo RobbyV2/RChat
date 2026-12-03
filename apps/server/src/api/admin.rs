@@ -2465,14 +2465,9 @@ pub(crate) async fn remove_phrase(
         return Ok(Json(PhraseRemoved { removed: false }));
     }
     let mut tx = state.db.begin().await?;
-    let removed = sqlx::query(
-        "UPDATE users SET recovery_pub = NULL, recovery_set_at = NULL WHERE username = $1 AND recovery_pub IS NOT NULL AND password_hash <> '!purging'",
-    )
-    .bind(&key)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
+    let removed =
+        crate::api::recovery::clear_phrase(&mut tx, &key, crate::api::recovery::Clearing::Live)
+            .await?;
     if removed {
         crate::api::instance_audit::record_in(
             &mut tx,

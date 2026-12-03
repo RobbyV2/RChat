@@ -2995,6 +2995,11 @@ pub fn routes(
                 put(p2p_identity::put_identity).delete(p2p_identity::delete_identity),
             )
             .route("/e2ee/me/identity", put(e2ee::devices::put_identity))
+            .route(
+                "/e2ee/backup",
+                put(e2ee::backup::put_backup).delete(e2ee::backup::delete_backup),
+            )
+            .route("/e2ee/backup/items", put(e2ee::backup::put_items))
             .route("/e2ee/devices", post(e2ee::devices::register_device))
             .route("/e2ee/devices/{id}/approve", post(e2ee::devices::approve))
             .route("/servers/{name}/guest_access", post(servers::guest_access))
@@ -3223,6 +3228,8 @@ fn api_routes(
         )
         .route("/me/p2p_identity/{ik}", get(p2p_identity::get_identity))
         .route("/e2ee/me", get(e2ee::devices::get_me))
+        .route("/e2ee/backup", get(e2ee::backup::get_backup))
+        .route("/e2ee/backup/items", get(e2ee::backup::list_items))
         .route("/e2ee/me/account", put(e2ee::devices::put_account))
         .route(
             "/e2ee/devices/{id}/bind",

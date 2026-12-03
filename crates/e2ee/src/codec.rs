@@ -331,6 +331,32 @@ pub fn replace_bytes(username: &str, old_id: &str, new_id: &str) -> Result<Vec<u
     Ok(out)
 }
 
+/// What an account identity key signs to name the key its backup header is sealed to.
+pub fn backup_pubs_bytes(
+    username: &str,
+    version: u32,
+    phrase_pub: &[u8; 32],
+) -> Result<Vec<u8>, Error> {
+    let mut out = labelled("rchat backup pubs v1")?;
+    lp(&mut out, username.as_bytes())?;
+    out.extend_from_slice(&version.to_be_bytes());
+    out.extend_from_slice(phrase_pub);
+    Ok(out)
+}
+
+/// What the recovery key signs to vouch for the account identity key.
+pub fn aek_bytes(
+    username: &str,
+    identity_pub: &[u8; 32],
+    identity_seq: u32,
+) -> Result<Vec<u8>, Error> {
+    let mut out = labelled("rchat e2ee aek v1")?;
+    lp(&mut out, username.as_bytes())?;
+    out.extend_from_slice(identity_pub);
+    out.extend_from_slice(&identity_seq.to_be_bytes());
+    Ok(out)
+}
+
 /// Whether `sig` is the strict Ed25519 signature of `msg` under `public`.
 pub fn verify(public: &[u8; 32], msg: &[u8], sig: &[u8; 64]) -> bool {
     VerifyingKey::from_bytes(public)
@@ -350,6 +376,21 @@ mod tests {
         assert_eq!(out, [0, 2, b'a', b'b']);
         assert_eq!(lp(&mut out, &vec![0; 65_536]), Err(Error::TooLong));
         assert!(lp(&mut Vec::new(), &vec![0; 65_535]).is_ok());
+    }
+
+    #[test]
+    fn backup_records_lay_out_their_fields() {
+        let mut pubs = vec![0, 20];
+        pubs.extend_from_slice(b"rchat backup pubs v1");
+        pubs.extend_from_slice(&[0, 2, b'a', b'l', 0, 0, 0, 3]);
+        pubs.extend_from_slice(&[7; 32]);
+        assert_eq!(backup_pubs_bytes("al", 3, &[7; 32]).unwrap(), pubs);
+        let mut aek = vec![0, 17];
+        aek.extend_from_slice(b"rchat e2ee aek v1");
+        aek.extend_from_slice(&[0, 2, b'a', b'l']);
+        aek.extend_from_slice(&[9; 32]);
+        aek.extend_from_slice(&[0, 0, 0, 2]);
+        assert_eq!(aek_bytes("al", &[9; 32], 2).unwrap(), aek);
     }
 
     #[test]

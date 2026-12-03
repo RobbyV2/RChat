@@ -48,7 +48,7 @@ async fn revoke_as(
 
 /// Alice with an identity key, her first device (active) on session `t1` and a pending one on
 /// `t2`.
-async fn alice(tag: &str) -> (AppState, std::path::PathBuf, Aek, Dev, Dev) {
+pub(super) async fn alice(tag: &str) -> (AppState, std::path::PathBuf, Aek, Dev, Dev) {
     let (state, path) = state_of(tag).await;
     let t = state.clock.unix();
     user(&state, "alice").await;
