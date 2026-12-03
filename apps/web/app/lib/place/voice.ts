@@ -1,6 +1,7 @@
 import { openActionMenu } from '../actions/menu'
 import type { AccountSession } from '../client/session'
-import { voiceSelf } from '../guest_voice'
+import { guestLabel, voiceSelf } from '../guest_voice'
+import { guestIdOf } from '../p2p/voice_guests'
 import type { P2pApp } from '../p2p/app/runtime'
 import { peerVoiceFull } from '../p2p/roles'
 import type { MemberView } from '../p2p/server'
@@ -21,7 +22,7 @@ export interface VoiceSeat {
   // An account shows as its server shows it; a key shows the picture and name its room has.
   face:
     | { kind: 'account'; username: string; server: string }
-    | { kind: 'key'; ik: string; name: string; of: readonly MemberView[] }
+    | { kind: 'key'; ik: string; name: string; of: readonly MemberView[]; guest?: true }
   speaking: boolean
   status: VoiceStatus
   // Active camera and screen-share badges for media visible to this account.
@@ -206,14 +207,18 @@ const peer = (app: P2pApp, room: string): Voice => {
             const self = u.ik === me
             const other = inRoom && !self ? callRtc.peer(u.ik) : undefined
             const silenced = u.silenced === true
+            const guest = guestIdOf(u.ik) !== null
             return {
               key: u.ik,
               self,
               face: {
                 kind: 'key',
                 ik: u.ik,
-                name: members?.find(m => m.ik === u.ik)?.name ?? (self ? myName : 'Member'),
+                name: guest
+                  ? guestLabel(u.ik)
+                  : (members?.find(m => m.ik === u.ik)?.name ?? (self ? myName : 'Member')),
                 of: members ?? [],
+                ...(guest ? { guest: true as const } : {}),
               },
               speaking: inRoom && callRtc.isSpeaking(u.ik),
               status: voiceStatus({
@@ -221,7 +226,7 @@ const peer = (app: P2pApp, room: string): Voice => {
                 selfAudio: silenced ? { ...selfAudio, muted: true } : selfAudio,
                 live: other ? { muted: other.muted || silenced } : null,
                 roster: { muted: u.muted || silenced, deafened: u.deafened },
-                forced: null,
+                forced: u.hushed ? 'staff' : null,
               }),
               camera: inRoom && !u.unseen && (self ? callRtc.videoTrack !== null : !!other?.camOn),
               live: inRoom && !u.unseen && (self ? callRtc.sharing : !!other?.screenOn),
@@ -250,6 +255,10 @@ const peer = (app: P2pApp, room: string): Voice => {
     },
     seatMenu: (_channel, seat, x, y) => {
       const v = useP2p.getState().servers[room]
+      if (v && guestIdOf(seat) !== null) {
+        const header = { header: guestLabel(seat) }
+        return openActionMenu(x, y, { kind: 'p2p_voice_guest', v, name: seat }, header, owner, app)
+      }
       const m = v?.members.find(x => x.ik === seat)
       if (v && m) openActionMenu(x, y, { kind: 'p2p_member', v, m }, undefined, owner, app)
     },

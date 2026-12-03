@@ -1096,6 +1096,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     home.ws.onPasswordChangeRequired = () => refreshMe(true)
     home.ws.onEvent = ev => {
       if (ev.type === 'room_content' || ev.type === 'room_updated') return acct.rooms.heard(ev)
+      if (ev.type === 'room_voice' || ev.type === 'room_rtc') return acct.roomVoice.heard(ev)
       const room = eventRoom(ev)
       if (room) {
         const target = instanceTarget(get(), room.server, room.id)
@@ -1130,6 +1131,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
       } else set({ wsStatus })
       if (wsStatus !== 'green') {
         if (get().guestVoiceName !== null) set({ guestVoiceName: null })
+        acct.roomVoice.lost()
         forgetTyping(false)
         if (downSince === null) downSince = acct.time.now()
         endRtc()

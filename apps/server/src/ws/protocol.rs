@@ -179,6 +179,16 @@ pub(super) enum ClientMsg {
     RoomFollow {
         publications: Vec<String>,
     },
+    RoomVoiceJoin {
+        publication: String,
+        channel: String,
+    },
+    RoomVoiceLeave,
+    RoomRtc {
+        to: String,
+        #[schema(value_type = Object)]
+        payload: serde_json::Value,
+    },
 }
 
 impl ClientMsg {

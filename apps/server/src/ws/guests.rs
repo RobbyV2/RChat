@@ -151,7 +151,13 @@ pub(super) async fn guest_voice(
         | ClientMsg::P2pWho { hosters: _ }
         | ClientMsg::Typing { scope: _ }
         | ClientMsg::TypingStop { scope: _ }
-        | ClientMsg::RoomFollow { publications: _ } => Ok(()),
+        | ClientMsg::RoomFollow { publications: _ }
+        | ClientMsg::RoomVoiceJoin {
+            publication: _,
+            channel: _,
+        }
+        | ClientMsg::RoomVoiceLeave
+        | ClientMsg::RoomRtc { to: _, payload: _ } => Ok(()),
     }
 }
 

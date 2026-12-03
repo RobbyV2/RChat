@@ -28,6 +28,7 @@ use crate::state::AppState;
 pub(crate) mod relay;
 #[cfg(test)]
 mod tests;
+pub(crate) mod voice;
 
 pub use relay::Runtime;
 use relay::{Fact, NoSeat, PipeCaps, Refusal};

@@ -1,5 +1,6 @@
 import type { Summary } from '../acl/summary'
-import { visitorReadsHistory, visitorSees, visitorSends } from '../acl/rules'
+import { visitorReadsHistory, visitorSees, visitorSends, visitorVoice } from '../acl/rules'
+import { registeredSwitches } from '../../features/parts'
 import { guestPausedUntil, isGuestId } from '../guest_mod'
 import { SlowModeError } from '../server/types'
 import { guestLabel } from '../../guest_voice'
@@ -26,12 +27,16 @@ const HOUR = 3_600_000
 export interface VisitChannel {
   id: string
   name: string
+  kind: 'text' | 'voice'
   topic: string
   sensitive: boolean
   // Visitors are shown what was said before they came.
   history: boolean
   // Guests may send text there.
   send: boolean
+  // Guests may join the voice channel, and their audio counts there.
+  connect?: boolean
+  speak?: boolean
 }
 
 export interface VisitRoom {
@@ -59,8 +64,16 @@ export interface VisitFrame {
   sensitive: boolean
   mode: FrameMode
   composer: boolean
-  // Guests may send text in the channel.
+  // Guests may send text in the channel, or join it when it is a voice channel.
   send: boolean
+}
+
+// Whether guests may join voice channel `ch` of the room, and whether their audio counts there.
+const guestsJoin = (sum: Summary, ch: string) => {
+  const may = visitorVoice(chanFactsOf(sum), ch)
+  const on =
+    parseVisitors(sum.visitors).voice && registeredSwitches(sum.features).part('calls') !== null
+  return { connect: on && may.connect, speak: on && may.speak }
 }
 
 // What the bridge answers to a guest's text: the message it posted, or why it did not (`slow`
@@ -177,16 +190,31 @@ export class BridgeVisits {
     const F = chanFactsOf(sum)
     const joined = historyOf(sum) === 'joined'
     const chat = parseVisitors(sum.visitors).chat
+    const voice = parseVisitors(sum.visitors).voice
     return view.channels
-      .filter(c => c.kind === 'text' && visitorSees(F, c.id))
-      .map(c => ({
-        id: c.id,
-        name: c.name,
-        topic: c.topic ?? '',
-        sensitive: c.sensitive === true,
-        history: visitorReadsHistory(F, c.id, joined),
-        send: chat && visitorSends(F, c.id),
-      }))
+      .filter(c => (c.kind === 'text' || (voice && c.kind === 'voice')) && visitorSees(F, c.id))
+      .map(c =>
+        c.kind === 'voice'
+          ? {
+              id: c.id,
+              name: c.name,
+              kind: 'voice' as const,
+              topic: c.topic ?? '',
+              sensitive: c.sensitive === true,
+              history: false,
+              send: false,
+              ...guestsJoin(sum, c.id),
+            }
+          : {
+              id: c.id,
+              name: c.name,
+              kind: 'text' as const,
+              topic: c.topic ?? '',
+              sensitive: c.sensitive === true,
+              history: visitorReadsHistory(F, c.id, joined),
+              send: chat && visitorSends(F, c.id),
+            }
+      )
   }
 
   view(room: string): VisitRoom | null {
@@ -244,7 +272,7 @@ export class BridgeVisits {
   ): Promise<{ messages: VisitMessage[]; next: string | null } | null> {
     const sum = this.open(room)
     const channel = sum && this.channels(room, sum).find(c => c.id === ch)
-    if (!channel) return null
+    if (!channel || channel.kind !== 'text') return null
     if (!channel.history) return { messages: [], next: null }
     return this.pageOf(room, ch, before)
   }
@@ -299,7 +327,10 @@ export class BridgeVisits {
         sensitive: channel.sensitive === true,
         mode: frame.mode,
         composer: frame.composer,
-        send: kind === 'text' && visitors.chat && visitorSends(chanFactsOf(sum), channel.id),
+        send:
+          kind === 'text'
+            ? visitors.chat && visitorSends(chanFactsOf(sum), channel.id)
+            : guestsJoin(sum, channel.id).connect,
       },
     }
   }

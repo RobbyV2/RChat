@@ -51325,6 +51325,7 @@
         "required": [
           "id",
           "name",
+          "kind",
           "topic",
           "sensitive",
           "my_perms"
@@ -51334,10 +51335,14 @@
             "type": "string",
             "description": "The channel's id in the P2P server."
           },
+          "kind": {
+            "type": "string",
+            "description": "`text` or `voice`."
+          },
           "my_perms": {
             "type": "integer",
             "format": "int64",
-            "description": "What the viewer holds in it, as a permission mask: View channels, Read history when the\nP2P server shows visitors what was said before they came, and Send messages when a guest\nmay write there."
+            "description": "What the viewer holds in it, as a permission mask: View channels, Read history when the\nP2P server shows visitors what was said before they came, and Send messages when a guest\nmay write there. In a voice channel: Connect when a guest may join it, and Speak when its\naudio is played there."
           },
           "name": {
             "type": "string",
@@ -51539,7 +51544,7 @@
             "items": {
               "$ref": "#/components/schemas/RoomChannel"
             },
-            "description": "The text channels visitors see, in the P2P server's order, at most 500."
+            "description": "The text channels visitors see, and its voice channels while guests may use voice there,\nin the P2P server's order, at most 500."
           },
           "color": {
             "type": [

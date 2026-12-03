@@ -5,7 +5,8 @@ import { useAccount } from '../../lib/client/react'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
 import { useStore } from '../../lib/store'
-import { asVisitMessage, readsHistory, sendsHere } from '../../lib/visit/room_visits'
+import { asVisitMessage, joinsVoice, readsHistory, sendsHere } from '../../lib/visit/room_visits'
+import { RoomVoiceAudio, RoomVoicePanel } from './room_voice_panel'
 import type { ViewPass } from '../../lib/viewing'
 import { Button } from '../controls'
 import { Inset, Row, Stack, Surface } from '../layout'
@@ -158,11 +159,27 @@ function VisitChannel({ id, channel }: { id: string; channel: RoomChannel }) {
         <Button onClick={() => show(channel)}>Open channel</Button>
       </Stack>
     )
+  if (channel.kind === 'voice') return <VisitVoice id={id} channel={channel} />
   return (
     <Stack gap="md">
       <VisitMessages id={id} channel={channel} pass={pass} />
       {sendsHere(channel) && <GuestComposer id={id} channel={channel} />}
     </Stack>
+  )
+}
+
+// A voice channel: a guest joins it here, while the server lets guests into it.
+function VisitVoice({ id, channel }: { id: string; channel: RoomChannel }) {
+  const acct = useAccount()
+  const me = useStore(s => (s.me ? null : s.guestVoiceName))
+  return (
+    <RoomVoicePanel
+      seat={acct.roomVoice}
+      me={me}
+      publication={id}
+      ch={channel.id}
+      can={me !== null && joinsVoice(channel)}
+    />
   )
 }
 
@@ -188,7 +205,10 @@ function VisitBody({ view, ch, want }: { view: RoomView; ch: string | null; want
         <Chips
           label="Channels"
           value={channel?.id ?? ''}
-          options={view.channels.map(c => ({ value: c.id, label: `# ${c.name}` }))}
+          options={view.channels.map(c => ({
+            value: c.id,
+            label: c.kind === 'voice' ? c.name : `# ${c.name}`,
+          }))}
           onChange={pick => show(view.channels.find(c => c.id === pick) ?? null)}
         />
       ) : (
@@ -208,11 +228,14 @@ function RoomVisit({ id, ch, want }: { id: string; ch: string | null; want: stri
   const acct = useAccount()
   const close = useStore(s => s.closeRoomVisit)
   const load = useLoad(acct.rooms.room(id))
+  // Closing the server leaves its voice.
+  useEffect(() => () => acct.roomVoice.leave(), [acct, id])
   return (
     <Dialog title="Published P2P server" onClose={close} size="settings" full>
       <Loaded load={load} what="this server">
         {view => <VisitBody view={view} ch={ch} want={want} />}
       </Loaded>
+      <RoomVoiceAudio seat={acct.roomVoice} />
     </Dialog>
   )
 }

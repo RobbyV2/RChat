@@ -1086,6 +1086,8 @@ pub(super) fn wants(
             online: _,
         }
         | WsEvent::GuestName { name: _ }
+        | WsEvent::RoomVoice { .. }
+        | WsEvent::RoomRtc { .. }
         | WsEvent::Resync => false,
     }
 }

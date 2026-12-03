@@ -43,6 +43,7 @@ import { errorText } from '../lib/store'
 import { WidgetConnection } from '../lib/widget_connection'
 import { ViewingPrompt } from '../components/viewing_prompt'
 import { TalkButton, VoiceKeys } from '../components/voice_input'
+import { RoomVoiceAudio, RoomVoicePanel } from '../components/visit/room_voice_panel'
 import type { VoiceAct } from '../lib/voice_keys'
 import {
   canView,
@@ -537,6 +538,26 @@ export default function WidgetPage() {
           </Surface>
           {room.kind === 'text' ? (
             <WidgetChat key={target?.key} client={client} rows={room.messages} />
+          ) : client.ofRoom ? (
+            <Surface
+              as="section"
+              tone="plain"
+              radius="none"
+              pad="md"
+              gap="md"
+              align="start"
+              place="min-h-0 flex-1 overflow-auto"
+              aria-label="Voice room"
+            >
+              <RoomVoicePanel
+                seat={client.roomVoice}
+                me={client.name || null}
+                publication={room.server}
+                ch={room.room_channel ?? ''}
+                can={room.participate && !client.hideSend && !!client.name}
+              />
+              <RoomVoiceAudio seat={client.roomVoice} />
+            </Surface>
           ) : (
             <Surface
               as="section"

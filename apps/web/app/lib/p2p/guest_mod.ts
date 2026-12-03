@@ -92,3 +92,25 @@ export const pausedGuests = (mods: Record<string, Fields> | undefined | null, no
   })
 
 export const GUEST_MOD_CANT_TEXT = 'Needs the Timeout members permission'
+export const GUEST_MOD_CANT_KICK = 'Needs the Kick permission'
+
+// Until when guest `g` stays out of the room's voice, and until when it is muted there; 0 when
+// it is not.
+export const guestVoiceOut = (
+  mods: Record<string, Fields> | undefined | null,
+  g: string,
+  now: number
+) => {
+  const until = guestModOf(mods?.[g])?.voice_until ?? 0
+  return until > now ? until : 0
+}
+
+// The guests of the room kept out of voice or muted there now, until when.
+export const voiceModded = (mods: Record<string, Fields> | undefined | null, now: number) =>
+  Object.values(mods ?? {}).flatMap(c => {
+    const m = guestModOf(c)
+    if (!m) return []
+    const out = (m.voice_until ?? 0) > now ? m.voice_until : undefined
+    const muted = (m.muted_until ?? 0) > now ? m.muted_until : undefined
+    return out || muted ? [{ g: m.g, ...(out ? { out } : {}), ...(muted ? { muted } : {}) }] : []
+  })

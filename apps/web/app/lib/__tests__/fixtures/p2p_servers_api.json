@@ -83,6 +83,7 @@
     "deleteRole",
     "deleteSeparator",
     "delivered",
+    "disconnectVoiceGuest",
     "dismissReached",
     "disownDevice",
     "docsOf",
@@ -135,6 +136,7 @@
     "moderate",
     "moderationLog",
     "moveRole",
+    "muteVoiceGuest",
     "myAdmission",
     "myDevices",
     "myMembership",
@@ -237,6 +239,7 @@
     "view",
     "voice",
     "voiceAllowed",
+    "voiceGuest",
     "waiting",
     "waitingList",
     "wakePeers"

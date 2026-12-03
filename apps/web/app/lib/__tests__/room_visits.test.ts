@@ -28,6 +28,7 @@ const message = (id: string, content = id): RoomMessage => ({
 const channel = (id: string, sensitive = false): RoomChannel => ({
   id,
   name: id,
+  kind: 'text',
   topic: '',
   sensitive,
   my_perms: ChannelPermBit.ViewChannels | ChannelPermBit.ReadHistory,

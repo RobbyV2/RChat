@@ -75,6 +75,7 @@ describe('what the bridge shows visitors', () => {
       {
         id: ch,
         name: 'general',
+        kind: 'text',
         topic: 'Chapter talk',
         sensitive: true,
         history: true,

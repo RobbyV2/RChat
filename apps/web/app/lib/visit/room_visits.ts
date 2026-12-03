@@ -70,6 +70,10 @@ export const readsHistory = (c: Pick<RoomChannel, 'my_perms'>) =>
 export const sendsHere = (c: Pick<RoomChannel, 'my_perms'>) =>
   hasBit(c.my_perms, ChannelPermBit.SendMessages)
 
+// Whether the viewer, a guest, may join the voice channel.
+export const joinsVoice = (c: Pick<RoomChannel, 'kind' | 'my_perms'>) =>
+  c.kind === 'voice' && hasBit(c.my_perms, ChannelPermBit.Connect)
+
 // A message that arrived, in its place: a message already listed takes the new copy.
 export const withArrival = (list: RoomMessage[], m: RoomMessage): RoomMessage[] => {
   const at = list.findIndex(x => x.id === m.id)

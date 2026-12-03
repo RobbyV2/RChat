@@ -54,7 +54,7 @@ use perms::{
 use rchat_perms::hier::{self, Rank, Tier};
 use rchat_perms::{Mask, masks, visitor};
 use rchat_place::presence::Choice as PresenceChoice;
-pub use rooms::{ReadLink, ResolvedRoom, RoomProof, RoomSend, resolve_room};
+pub use rooms::{ReadLink, ResolvedRoom, RoomProof, RoomSeat, RoomSend, resolve_room};
 use rules::{
     channel_access, channel_access_of, channel_viewable, channel_viewers, effective_perms,
     grants_open, is_banned, live_grant_servers, maker_state, member_masks, member_perms,

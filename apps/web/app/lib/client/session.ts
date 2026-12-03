@@ -20,6 +20,7 @@ import { sendTo } from '../asks'
 import { postRoomGuest } from '../guest_chat'
 import { createViewing } from '../viewing'
 import { createRoomVisits, roomTarget, type RoomVisits } from '../visit/room_visits'
+import { RoomVoiceSeat } from '../visit/room_voice'
 import { createChatStore } from '../store'
 import { accountPushRules } from '../push_rules'
 import { sessionLifetime } from '../slices/ctx'
@@ -75,6 +76,8 @@ export class AccountSession {
   readonly invites: ReturnType<typeof createInviteCache>
   // The published P2P servers this profile reads from outside.
   readonly rooms: RoomVisits
+  // A guest's seat in the voice of a published P2P server.
+  readonly roomVoice: RoomVoiceSeat
 
   constructor(
     readonly conn: InstanceConnection,
@@ -118,6 +121,11 @@ export class AccountSession {
       target: (id, c) => roomTarget(this.username, id, c, conn),
       post: (id, ch, content) => postRoomGuest(this, id, ch, { content }),
     })
+    this.roomVoice = new RoomVoiceSeat({
+      send: msg => conn.ws.sendRoomVoice(msg),
+      name: () => this.store.getState().guestVoiceName,
+      ice: () => Promise.resolve(this.ice.config()),
+    })
     this.store = createChatStore(this)
     this.stopPushRules = accountPushRules(this)
     this.home = createHomeStore(this)
@@ -134,6 +142,7 @@ export class AccountSession {
   }
 
   disposeSideStores() {
+    this.roomVoice.dispose()
     this.stopPushRules()
     this.deliveryLock.stop()
     this.tabLock.stop()

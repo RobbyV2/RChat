@@ -562,6 +562,21 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             dm_id: _,
             payload: _,
         } => to(vec![Target::User(user)]),
+        WsEvent::RoomVoice {
+            to: user,
+            publication: _,
+            channel: _,
+            users: _,
+            hushed: _,
+            ended: _,
+        }
+        | WsEvent::RoomRtc {
+            to: user,
+            from: _,
+            publication: _,
+            channel: _,
+            payload: _,
+        } => to(vec![Target::User(user)]),
         WsEvent::ServerCreated { server } => {
             let mut targets = vec![Target::Admins, Target::Server(&server.name)];
             targets.extend(server.creator.as_deref().map(Target::User));

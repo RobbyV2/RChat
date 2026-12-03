@@ -141,6 +141,8 @@ export type Target =
   | { kind: 'p2p_server'; v: ServerView; folder: string | null; at: number }
   | { kind: 'p2p_channel'; v: ServerView; ch: ChannelView }
   | { kind: 'p2p_member'; v: ServerView; m: MemberView }
+  // A guest in the voice of a P2P server, by its voice name: moderators' menu on its row and tile.
+  | { kind: 'p2p_voice_guest'; v: ServerView; name: string }
   | { kind: 'p2p_role'; v: ServerView; r: RoleView }
   | { kind: 'p2p_category'; v: ServerView; cat: CategoryView }
   | { kind: 'p2p_separator'; v: ServerView; sep: SeparatorView }

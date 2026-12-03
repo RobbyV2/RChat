@@ -36,13 +36,16 @@ pub struct RoomChannel {
     pub id: String,
     /// Its name, as the members wrote it. Not filtered.
     pub name: String,
+    /// `text` or `voice`.
+    pub kind: String,
     /// Its topic; empty without one. Not filtered.
     pub topic: String,
     /// Whether it is marked sensitive: the viewer is asked before it opens.
     pub sensitive: bool,
     /// What the viewer holds in it, as a permission mask: View channels, Read history when the
     /// P2P server shows visitors what was said before they came, and Send messages when a guest
-    /// may write there.
+    /// may write there. In a voice channel: Connect when a guest may join it, and Speak when its
+    /// audio is played there.
     pub my_perms: i64,
 }
 
@@ -57,7 +60,8 @@ pub struct RoomView {
     pub color: Option<i64>,
     /// How many members it has, or null when it keeps that from visitors.
     pub members: Option<i64>,
-    /// The text channels visitors see, in the P2P server's order, at most 500.
+    /// The text channels visitors see, and its voice channels while guests may use voice there,
+    /// in the P2P server's order, at most 500.
     pub channels: Vec<RoomChannel>,
 }
 
@@ -130,6 +134,12 @@ struct ShownChannel {
     history: bool,
     #[serde(default)]
     send: bool,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    connect: bool,
+    #[serde(default)]
+    speak: bool,
 }
 
 #[derive(Deserialize)]
@@ -256,12 +266,22 @@ pub(crate) async fn room_view(
                      sensitive,
                      history,
                      send,
-                 }| RoomChannel {
-                    id,
-                    name: clip(name, NAME_MAX),
-                    topic: clip(topic, TOPIC_MAX),
-                    sensitive,
-                    my_perms: room.channel_perms(history, send) as i64,
+                     kind,
+                     connect,
+                     speak,
+                 }| {
+                    let (kind, perms) = match kind.as_str() {
+                        "voice" => ("voice", room.voice_perms(connect, speak)),
+                        _ => ("text", room.channel_perms(history, send)),
+                    };
+                    RoomChannel {
+                        id,
+                        name: clip(name, NAME_MAX),
+                        kind: kind.to_string(),
+                        topic: clip(topic, TOPIC_MAX),
+                        sensitive,
+                        my_perms: perms as i64,
+                    }
                 },
             )
             .collect(),

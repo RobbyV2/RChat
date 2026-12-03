@@ -298,6 +298,8 @@ const recorder = () => {
     'placeChannel',
     'syncWidens',
     'syncChannel',
+    'muteVoiceGuest',
+    'disconnectVoiceGuest',
   ])
   spy('rail', p2pRail, ['move', 'ungroup'])
   spy('voice', p2pVoice, ['join', 'leave'])
@@ -1588,5 +1590,47 @@ describe('separators', () => {
       ],
       ['server.deleteSeparator', SRV, 'p1'],
     ])
+  })
+})
+
+describe('a guest in the voice of a P2P server', () => {
+  const GUEST = '@guest:0123456789abcdef'
+  const onGuest = (v: ServerView): Target => ({ kind: 'p2p_voice_guest', v, name: GUEST })
+  const seated = (perms: number, hushed = false) =>
+    server({
+      perms,
+      voice: {
+        [VOICE.id]: [
+          {
+            ik: GUEST,
+            video: false,
+            muted: false,
+            deafened: false,
+            ...(hushed ? { hushed: true } : {}),
+          },
+        ],
+      },
+    })
+
+  test('Timeout members mutes or unmutes it for everyone, Kick disconnects it', async () => {
+    state()
+    expect(labels(onGuest(seated(0)))).toEqual([])
+    expect(labels(onGuest(seated(P.TimeoutMembers)))).toEqual(['Mute for everyone'])
+    expect(labels(onGuest(seated(P.TimeoutMembers, true)))).toEqual(['Unmute for everyone'])
+    expect(items(onGuest(seated(P.Kick))).map(i => [i.label, !!i.danger])).toEqual([
+      ['Disconnect', true],
+    ])
+    expect(labels(onGuest(server({ perms: P.Kick | P.TimeoutMembers })))).toEqual([])
+    const both = seated(P.Kick | P.TimeoutMembers)
+    expect(await run(row(onGuest(both), 'Mute for everyone'))).toEqual([
+      ['server.muteVoiceGuest', SRV, '0123456789abcdef', true],
+    ])
+    expect(await run(row(onGuest(seated(P.TimeoutMembers, true)), 'Unmute for everyone'))).toEqual([
+      ['server.muteVoiceGuest', SRV, '0123456789abcdef', false],
+    ])
+    expect(await run(row(onGuest(both), 'Disconnect'))).toEqual([
+      ['server.disconnectVoiceGuest', SRV, '0123456789abcdef'],
+    ])
+    expect(labels(onGuest({ ...both, me: null }))).toEqual([])
   })
 })

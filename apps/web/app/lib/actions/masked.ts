@@ -61,6 +61,7 @@ const ROWS: Record<Target['kind'], boolean> = {
   p2p_home: false,
   header: false,
   voice_guest: false,
+  p2p_voice_guest: false,
   sign_in: false,
   linked_device: true,
   account_session: true,

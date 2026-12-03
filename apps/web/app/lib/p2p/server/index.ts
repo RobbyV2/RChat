@@ -325,6 +325,7 @@ export class Servers {
       onFull: deps.voiceFull,
       mediaChoices: (room, ch) => callMediaChoices(messages.switchesIn(ctx(this), room, ch)),
       rights: (room, ch, ik) => search.voiceRights(ctx(this), room, ch, ik),
+      guest: (room, ch, via, g) => search.voiceGuest(ctx(this), room, ch, via, g),
       certs: ik => {
         const d = node.anyDevicesOf(ik)
         return d ? { ik, certs: liveCerts(d.certs, d.revocations) } : null
@@ -1536,6 +1537,20 @@ export class Servers {
   // Pauses the text of guest `g` in the room for ten minutes.
   pauseGuest(room: string, g: string) {
     return guestMods.pauseGuest(ctx(this), room, g)
+  }
+
+  // Whether guest `g` that bridge `via` seats in a voice channel is in it here, and whether its
+  // audio counts.
+  voiceGuest(room: string, ch: string, via: string, g: string) {
+    return search.voiceGuest(ctx(this), room, ch, via, g)
+  }
+
+  muteVoiceGuest(room: string, g: string, on: boolean) {
+    return guestMods.muteVoiceGuest(ctx(this), room, g, on)
+  }
+
+  disconnectVoiceGuest(room: string, g: string) {
+    return guestMods.disconnectVoiceGuest(ctx(this), room, g)
   }
 
   // Removes the files the rooms no longer keep, here and now.

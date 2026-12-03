@@ -117,6 +117,12 @@ pub(crate) enum Question<'a> {
         reply: Option<&'a str>,
         g: &'a str,
     },
+    /// A seat for guest `g` in a voice channel; `hushed`: its address is muted for everyone.
+    Voice {
+        ch: &'a str,
+        g: &'a str,
+        hushed: bool,
+    },
 }
 
 /// What the bridge sends as text over its link. Unknown ops and fields are ignored.
@@ -175,6 +181,27 @@ enum FromBridge {
         kind: String,
         #[serde(default)]
         message: Option<Value>,
+    },
+    Vstate {
+        room: String,
+        ch: String,
+        #[serde(default)]
+        users: Vec<super::voice::RoomVoiceUser>,
+    },
+    Vrtc {
+        room: String,
+        g: String,
+        from: String,
+        payload: Value,
+    },
+    Vout {
+        room: String,
+        g: String,
+    },
+    Voiced {
+        room: String,
+        #[serde(default)]
+        guests: Vec<super::voice::Moderated>,
     },
     #[serde(other)]
     Unknown,
@@ -241,6 +268,8 @@ pub struct Runtime {
     /// What moved in a published room: the room, and the channel when it was one channel's
     /// content. Open frames of the room read it again.
     frames: broadcast::Sender<(String, Option<String>)>,
+    /// Guests in the voice of published rooms.
+    pub(super) voice: Mutex<super::voice::Seats>,
 }
 
 impl Default for Runtime {
@@ -250,6 +279,7 @@ impl Default for Runtime {
             secret: OnceLock::new(),
             peers: OnceLock::new(),
             frames: broadcast::channel(FRAME_NOTICES).0,
+            voice: Mutex::default(),
         }
     }
 }
@@ -390,6 +420,11 @@ impl Runtime {
             .is_some_and(|l| l.say(value))
     }
 
+    /// Says `value` on the link connected now. False without one, or when its queue is full.
+    pub(super) fn say_any(&self, value: Value) -> bool {
+        self.inner().link.as_ref().is_some_and(|l| l.say(value))
+    }
+
     /// Asks the bridge to leave `room` and forget it.
     pub(crate) fn leave(&self, room: &str) {
         if let Some(link) = self.inner().link.as_ref() {
@@ -468,6 +503,14 @@ impl Runtime {
                     ask["g"] = json!(g);
                     if let Some(reply) = reply {
                         ask["reply"] = json!(reply);
+                    }
+                }
+                Question::Voice { ch, g, hushed } => {
+                    ask["what"] = json!("voice");
+                    ask["ch"] = json!(ch);
+                    ask["g"] = json!(g);
+                    if hushed {
+                        ask["hushed"] = json!(true);
                     }
                 }
             }
@@ -692,6 +735,15 @@ impl Runtime {
                     state.hub.broadcast(ev);
                 }
             }
+            FromBridge::Vstate { room, ch, users } => self.voice_state(state, &room, &ch, users),
+            FromBridge::Vrtc {
+                room,
+                g,
+                from,
+                payload,
+            } => self.voice_rtc(state, &room, &g, &from, payload),
+            FromBridge::Vout { room, g } => self.voice_out(state, &room, &g),
+            FromBridge::Voiced { room, guests } => self.voiced(state, &room, guests).await,
             FromBridge::Unknown => {}
         }
     }
@@ -783,6 +835,7 @@ pub(crate) async fn serve_link(state: AppState, _pass: LinkPass, mut socket: Web
         }
     }
     runtime.detach(conn);
+    runtime.voice_down(&state);
     let _ = tokio::time::timeout(SEND_TIMEOUT, socket.send(Frame::Close(None))).await;
 }
 

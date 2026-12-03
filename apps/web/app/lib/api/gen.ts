@@ -625,6 +625,16 @@ export type ClientMsg = {
 } | {
   publications: string[]
   type: 'room_follow'
+} | {
+  channel: string
+  publication: string
+  type: 'room_voice_join'
+} | {
+  type: 'room_voice_leave'
+} | {
+  payload: Record<string, unknown>
+  to: string
+  type: 'room_rtc'
 }
 
 export interface CommitOut {
@@ -2913,6 +2923,7 @@ export interface RoomAuthor {
 
 export interface RoomChannel {
   id: string
+  kind: string
   my_perms: bigint
   name: string
   sensitive: boolean
@@ -2963,6 +2974,15 @@ export interface RoomView {
   id: string
   members: number | null
   name: string
+}
+
+export interface RoomVoiceUser {
+  deafened?: boolean
+  guest?: boolean
+  id: string
+  muted?: boolean
+  name: string
+  silenced?: boolean
 }
 
 export interface RotateReq {
@@ -4317,6 +4337,21 @@ export type WsEvent = {
   publication: string
   type: 'room_updated'
 } | {
+  channel: string
+  ended: string | null
+  hushed: boolean
+  publication: string
+  to: string
+  type: 'room_voice'
+  users: RoomVoiceUser[]
+} | {
+  channel: string
+  from: string
+  payload: Record<string, unknown>
+  publication: string
+  to: string
+  type: 'room_rtc'
+} | {
   job: BulkJob
   type: 'bulk_delete_progress'
   username: string
@@ -4896,6 +4931,7 @@ export interface Decoded {
   RoomPosted: RoomPosted
   RoomQuote: RoomQuote
   RoomView: RoomView
+  RoomVoiceUser: RoomVoiceUser
   RotateReq: RotateReq
   Rotation: Rotation
   RotationRecord: RotationRecord
@@ -5107,6 +5143,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     typing: obj({ scope: str(), type: choice('typing') }),
     typing_stop: obj({ scope: str(), type: choice('typing_stop') }),
     room_follow: obj({ publications: arr(str()), type: choice('room_follow') }),
+    room_voice_join: obj({ channel: str(), publication: str(), type: choice('room_voice_join') }),
+    room_voice_leave: obj({ type: choice('room_voice_leave') }),
+    room_rtc: obj({ payload: jsonObject, to: str(), type: choice('room_rtc') }),
   }) as Schema<ClientMsg>),
   CommitOut: ref((): Schema<CommitOut> => obj({ epoch: int(), id: int() }) as Schema<CommitOut>),
   CommitReq: ref((): Schema<CommitReq> => obj({ after: int(), commit: str(), epoch: int(), group_info: str(), refs: opt(arr(str())), welcome: opt(nullable(str())) }) as Schema<CommitReq>),
@@ -5459,7 +5498,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RolePatch: ref((): Schema<RolePatch> => obj({ color: opt(nullable(str())), color_names: opt(nullable(bool)), hoist: opt(nullable(bool)), icon: opt(nullable(str())), mask: opt(nullable(mask)), mentionable: opt(nullable(bool)), name: opt(nullable(str())), perms: opt(nullable(mask)) }) as Schema<RolePatch>),
   RoleReq: ref((): Schema<RoleReq> => obj({ color: str(), mentionable: opt(bool), name: str(), perms: mask }) as Schema<RoleReq>),
   RoomAuthor: ref((): Schema<RoomAuthor> => obj({ guest: opt(bool), hook: opt(bool), id: str(), name: str() }) as Schema<RoomAuthor>),
-  RoomChannel: ref((): Schema<RoomChannel> => obj({ id: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
+  RoomChannel: ref((): Schema<RoomChannel> => obj({ id: str(), kind: str(), my_perms: mask, name: str(), sensitive: bool, topic: str() }) as Schema<RoomChannel>),
   RoomGuestText: ref((): Schema<RoomGuestText> => obj({ content: str(), reply_to: opt(nullable(str())) }) as Schema<RoomGuestText>),
   RoomMessage: ref((): Schema<RoomMessage> => obj({ author: ref(() => decode.RoomAuthor), content: str(), created_at: int(), edited_at: orNull(int()), id: str(), reply_to: orNull(ref(() => decode.RoomQuote)) }) as Schema<RoomMessage>),
   RoomMetadata: ref((): Schema<RoomMetadata> => obj({ channel_id: int(), kind: ref(() => decode.ChannelKind), room_channel: orNull(str()), sensitive: opt(bool), server: str() }) as Schema<RoomMetadata>),
@@ -5467,6 +5506,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RoomPosted: ref((): Schema<RoomPosted> => obj({ message: ref(() => decode.RoomMessage), session: str() }) as Schema<RoomPosted>),
   RoomQuote: ref((): Schema<RoomQuote> => obj({ author: orNull(str()), content: orNull(str()), id: str() }) as Schema<RoomQuote>),
   RoomView: ref((): Schema<RoomView> => obj({ channels: arr(ref(() => decode.RoomChannel)), color: orNull(int()), id: str(), members: orNull(int()), name: str() }) as Schema<RoomView>),
+  RoomVoiceUser: ref((): Schema<RoomVoiceUser> => obj({ deafened: opt(bool), guest: opt(bool), id: str(), muted: opt(bool), name: str(), silenced: opt(bool) }) as Schema<RoomVoiceUser>),
   RotateReq: ref((): Schema<RotateReq> => obj({ purposes: opt(nullable(arr(str()))), reauth: ref(() => decode.ReAuthBody) }) as Schema<RotateReq>),
   Rotation: ref((): Schema<Rotation> => obj({ at: str(), ended: bool, left: int(), lost: opt(int()), moved: opt(int()), pass_at: opt(int()), purposes: arr(str()), started_at: int(), step: int() }) as Schema<Rotation>),
   RotationRecord: ref((): Schema<RotationRecord> => obj({ at: int(), device_id: orNull(str()), new_pub: str(), old_pub: orNull(str()), seq: int(), sig: orNull(str()) }) as Schema<RotationRecord>),
@@ -5651,6 +5691,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     p2p_hook_queued: obj({ hook_id: int(), pending: int(), type: choice('p2p_hook_queued'), username: str() }),
     room_content: obj({ channel: str(), message: orNull(ref(() => decode.RoomMessage)), publication: str(), type: choice('room_content') }),
     room_updated: obj({ publication: str(), type: choice('room_updated') }),
+    room_voice: obj({ channel: str(), ended: orNull(str()), hushed: bool, publication: str(), to: str(), type: choice('room_voice'), users: arr(ref(() => decode.RoomVoiceUser)) }),
+    room_rtc: obj({ channel: str(), from: str(), payload: jsonObject, publication: str(), to: str(), type: choice('room_rtc') }),
     bulk_delete_progress: obj({ job: ref(() => decode.BulkJob), type: choice('bulk_delete_progress'), username: str() }),
     scheduled_updated: obj({ scheduled: ref(() => decode.ScheduledMessage), type: choice('scheduled_updated'), username: str() }),
     scheduled_removed: obj({ id: int(), sent_message_id: orNull(int()), type: choice('scheduled_removed'), username: str() }),

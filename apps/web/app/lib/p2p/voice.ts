@@ -13,6 +13,14 @@ import type { Clock, Session } from './session'
 import { isRoomId, readPayload } from './signal'
 import { isShortId } from './state'
 import { badSignature, readAs, struck, type Read, unentitled } from './strike'
+import {
+  GuestRoster,
+  guestIdOf,
+  guestVoiceName,
+  readGuestFrame,
+  rtcGuest,
+  type GuestFrame,
+} from './voice_guests'
 
 // Voice channels of P2P servers: a full mesh, like instance
 // voice. Who is in a channel travels in `gvoice {room, ch, on, n, dk, sig}` frames, signed by the
@@ -149,6 +157,8 @@ export interface VoiceRtcFrame {
   to: string
   target: { p2pRoom: string; ch: string }
   payload: RtcPayload
+  // For guest `g`, between a member and the bridge that seats it.
+  g?: string
 }
 
 export const readVoiceFrame = (x: unknown): Read<VoiceFrame> => {
@@ -423,6 +433,8 @@ export interface VoiceUser {
   silenced?: true
   // Holds no Video in the channel: nobody shows their camera or screen.
   unseen?: true
+  // A guest the room's moderators or its instance muted for everyone.
+  hushed?: true
 }
 
 const NO_AUDIO = { muted: false, deafened: false }
@@ -460,6 +472,15 @@ export interface VoiceDeps {
   // Whether a member's audio and video count there (default: both).
   rights?: (room: string, ch: string, ik: string) => VoiceRights
   certs: (ik: string) => { ik: string; certs: Cert[] } | null
+  // Whether a guest bridge `via` seats in a channel is in it for us (null: not), and whether its
+  // audio counts there.
+  // `muted`: a moderator muted it.
+  guest?: (
+    room: string,
+    ch: string,
+    via: string,
+    g: string
+  ) => { speak: boolean; muted?: boolean } | null
   onChange: (room: string) => void
   // Dials participants we have no session with.
   wake?: () => void
@@ -529,10 +550,18 @@ export class Voice implements Signaler {
   private told = new Map<string, number>()
   private timer: unknown = null
   private fns = new Set<() => void>()
+  // Guests that bridges seat in the rooms' voice channels.
+  readonly guests: GuestRoster
+  // On a bridge: the channels it seats guests in, whose participants it keeps sessions with, and
+  // what a participant negotiates with one of those guests.
+  hosting: () => { room: string; ch: string }[] = () => []
+  onGuestSignal:
+    ((room: string, ch: string, g: string, from: string, payload: RtcPayload) => void) | null = null
 
   constructor(private deps: VoiceDeps) {
     this.limits = { ...VOICE, ...LOCAL.voice, ...deps.limits }
     this.roster = new VoiceRoster(this.limits.ttlMs)
+    this.guests = new GuestRoster(this.limits.ttlMs)
   }
 
   start() {
@@ -596,6 +625,7 @@ export class Voice implements Signaler {
     s.on('gvoice', m => this.onFrame(m, s))
     s.on('gvrtc', m => this.onRtc(m, s))
     s.on('gvrefuse', m => this.onRefuse(m, s))
+    s.on('gvguest', m => this.onGuest(m, s))
     s.onClose(() => this.closed(s))
   }
 
@@ -702,7 +732,7 @@ export class Voice implements Signaler {
     this.lost.delete(ik)
   }
 
-  private sendTo(s: Session, f: VoiceFrame | VoiceRtcFrame | VoiceRefuse | null) {
+  private sendTo(s: Session, f: VoiceFrame | VoiceRtcFrame | VoiceRefuse | GuestFrame | null) {
     if (f && s.state === 'ready') void s.send(f as unknown as Message).catch(() => {})
   }
 
@@ -1012,6 +1042,7 @@ export class Voice implements Signaler {
   forget(room: string) {
     if (this.mine?.room === room) this.leave()
     this.roster.forget(room)
+    this.guests.forget(room)
   }
 
   // ----- Views -----
@@ -1029,7 +1060,21 @@ export class Voice implements Signaler {
     const now = this.deps.clock.now()
     const out: Record<string, VoiceUser[]> = {}
     const m = this.mine
-    const all: (VoiceUser & { ch: string; since: number })[] = []
+    const all: (VoiceUser & { ch: string; since: number; guest?: VoiceRights })[] = []
+    for (const [g, st] of this.guests.all(room, now)) {
+      const rule = this.guestRule(room, st.ch, st.via, g)
+      if (rule)
+        all.push({
+          ik: guestVoiceName(g),
+          ch: st.ch,
+          video: false,
+          muted: false,
+          deafened: false,
+          since: st.since,
+          guest: { speak: rule.speak && !st.hushed, video: false },
+          ...(rule.muted || st.hushed ? { hushed: true as const } : {}),
+        })
+    }
     for (const [ch, iks] of this.roster.channels(room, now))
       for (const ik of iks) {
         const st = this.roster.state(room, ik, now)
@@ -1049,8 +1094,8 @@ export class Voice implements Signaler {
     }
     all.sort((a, b) => a.since - b.since || (a.ik < b.ik ? -1 : 1))
     const channelMedia = new Map<string, boolean>()
-    for (const { ik, ch, video, muted, deafened } of all) {
-      const may = this.rights(room, ch, ik)
+    for (const { ik, ch, video, muted, deafened, guest, hushed } of all) {
+      const may = guest ?? this.rights(room, ch, ik)
       let allowed = channelMedia.get(ch)
       if (allowed === undefined) {
         const choices = this.mediaChoices(room, ch)
@@ -1058,7 +1103,13 @@ export class Voice implements Signaler {
         channelMedia.set(ch, allowed)
       }
       const visible = may.video && allowed
-      const user: VoiceUser = { ik, video: video && visible, muted, deafened }
+      const user: VoiceUser = {
+        ik,
+        video: video && visible,
+        muted,
+        deafened,
+        ...(hushed ? { hushed } : {}),
+      }
       if (!may.speak) user.silenced = true
       if (!visible) user.unseen = true
       ;(out[ch] ??= []).push(user)
@@ -1078,8 +1129,27 @@ export class Voice implements Signaler {
       .slice(0, this.limits.keepMax)
   }
 
+  // The bridges of the guests in our channel, and on a bridge the participants of the channels
+  // it seats guests in, with the device to reach (any of a bridge's).
+  private guestPeers(): Map<string, string | undefined> {
+    const now = this.deps.clock.now()
+    const out = new Map<string, string | undefined>()
+    const m = this.mine
+    if (m) for (const via of this.guests.vias(m.room, m.ch, now)) out.set(via, undefined)
+    for (const { room, ch } of this.hosting())
+      for (const ik of this.roster.in(room, ch, now).slice(0, this.limits.keepMax))
+        if (this.deps.member(room, ik)) out.set(ik, this.roster.state(room, ik, now)?.dk)
+    out.delete(this.deps.me())
+    return out
+  }
+
   // `dk`: only the session with the device they are in voice on.
   keeps(ik: string | undefined, dk?: string) {
+    const peer = ik === undefined ? undefined : this.guestPeers()
+    if (ik && peer?.has(ik)) {
+      const want = peer.get(ik)
+      return dk === undefined || want === undefined || want === dk
+    }
     const m = this.mine
     if (!m || !ik || !this.kept().includes(ik)) return false
     return dk === undefined || this.roster.state(m.room, ik, this.deps.clock.now())?.dk === dk
@@ -1087,10 +1157,15 @@ export class Voice implements Signaler {
 
   // Participants without a session with their voice device: that device to dial.
   targets(): { ik: string; certs: Cert[] }[] {
-    const m = this.mine
-    if (!m) return []
-    const now = this.deps.clock.now()
     const out: { ik: string; certs: Cert[] }[] = []
+    for (const [ik, dk] of this.guestPeers()) {
+      if (this.deps.sessionsOf(ik).some(s => dk === undefined || s.remote?.dk === dk)) continue
+      const certs = (this.deps.certs(ik)?.certs ?? []).filter(c => dk === undefined || c.dk === dk)
+      if (certs.length) out.push({ ik, certs })
+    }
+    const m = this.mine
+    if (!m) return out
+    const now = this.deps.clock.now()
     for (const ik of this.kept()) {
       const st = this.roster.state(m.room, ik, now)
       if (!st || this.voiceSession(m.room, ik)) continue
@@ -1129,6 +1204,10 @@ export class Voice implements Signaler {
         continue
       }
       if (this.synced.has(ik) || this.voiceSession(m.room, ik)) users.push(ik)
+    }
+    for (const g of this.guests.in(m.room, m.ch, now)) {
+      const st = this.guests.state(m.room, g, now)
+      if (st && this.guestRule(m.room, m.ch, st.via, g)) users.push(guestVoiceName(g))
     }
     this.synced = new Set(users)
     media.sync([me, ...users])
@@ -1169,6 +1248,20 @@ export class Voice implements Signaler {
   send(to: string, target: RtcTarget, payload: RtcPayload) {
     const m = this.mine
     if (!m || target.p2pRoom !== m.room || target.ch !== m.ch) return
+    const g = guestIdOf(to)
+    if (g !== null) {
+      const st = this.guests.state(m.room, g, this.deps.clock.now())
+      const s = st?.ch === m.ch ? this.deps.sessionsOf(st.via)[0] : undefined
+      if (st && s)
+        this.sendTo(s, {
+          t: 'gvrtc',
+          to: st.via,
+          target: { p2pRoom: m.room, ch: m.ch },
+          payload,
+          g,
+        })
+      return
+    }
     const s = this.voiceSession(m.room, to)
     if (s) this.sendTo(s, { t: 'gvrtc', to, target: { p2pRoom: m.room, ch: m.ch }, payload })
   }
@@ -1302,12 +1395,95 @@ export class Voice implements Signaler {
     if (!from) return s.strike(unentitled('rtc'))
     const f = read.v
     if (f.to !== this.deps.me()) return s.strike(unentitled('rtc'))
+    const g = rtcGuest(raw)
+    if (g === null) return s.strike(struck('g').strike)
+    if (g !== undefined) return this.onGuestRtc(f, g, from)
     const m = this.mine
     // Late frames of a channel we left, anyone we don't connect media with, and their other
     // devices are dropped.
     if (!m || f.target.p2pRoom !== m.room || f.target.ch !== m.ch || !this.synced.has(from)) return
     if (this.voiceSession(m.room, from) !== s) return
     void this.media?.onSignal(from, f.payload, f.target).catch(() => {})
+  }
+
+  // A negotiation step about guest `g`: on a bridge from a participant of a channel it seats the
+  // guest in, for the guest; on a participant from the bridge that seats the guest in our
+  // channel.
+  private onGuestRtc(f: VoiceRtcFrame, g: string, from: string) {
+    const { p2pRoom: room, ch } = f.target
+    const now = this.deps.clock.now()
+    if (this.onGuestSignal) {
+      const hosts = this.hosting().some(h => h.room === room && h.ch === ch)
+      if (hosts && this.deps.member(room, from) && this.roster.state(room, from, now)?.ch === ch)
+        this.onGuestSignal(room, ch, g, from, f.payload)
+      return
+    }
+    const m = this.mine
+    const st = this.guests.state(room, g, now)
+    if (!m || room !== m.room || ch !== m.ch || st?.via !== from || st.ch !== ch) return
+    if (!this.synced.has(guestVoiceName(g))) return
+    void this.media?.onSignal(guestVoiceName(g), f.payload, f.target).catch(() => {})
+  }
+
+  private guestRule(room: string, ch: string, via: string, g: string) {
+    return this.deps.guest?.(room, ch, via, g) ?? null
+  }
+
+  // A bridge says where a guest it seats is. Taken from a bridge the room lets seat guests in a
+  // channel a member without roles may join, while the channel's list has room.
+  private onGuest(raw: Message, s: Session) {
+    const read = readGuestFrame(raw)
+    const from = s.remote?.ik
+    if ('strike' in read) return s.strike(read.strike)
+    if ('unknown' in read) return
+    if (!from) return s.strike(unentitled('guest'))
+    const f = read.v
+    if (!this.allow(s)) return
+    const { room, ch } = f
+    if (!this.deps.member(room, from) || !this.deps.isVoice(room, ch)) return
+    const now = this.deps.clock.now()
+    const had = this.guests.state(room, f.g, now)
+    if (f.on && !this.guestRule(room, ch, from, f.g)) {
+      if (had?.via !== from) return
+      this.guests.forget(room, f.g)
+      return this.guestsChanged(room)
+    }
+    const known = had?.ch === ch && had.via === from
+    const crowd = this.roster.count(room, ch, now) + this.guests.count(room, ch, now)
+    if (f.on && !known && crowd >= this.limits.listMax) return
+    if (this.guests.apply(room, f, from, now)) this.guestsChanged(room)
+  }
+
+  private guestsChanged(room: string) {
+    this.deps.onChange(room)
+    if (this.mine?.room === room) this.resync()
+  }
+
+  // On a bridge: where guest `g` is, or that it left, to every member of the room who may view
+  // the channel.
+  announceGuest(f: Omit<GuestFrame, 't' | 'n'>) {
+    const frame: GuestFrame = { t: 'gvguest', ...f, n: this.next() }
+    for (const s of this.deps.sessions(f.room)) {
+      const ik = s.remote?.ik
+      if (!ik) continue
+      const ok = this.deps.allowed(f.room, f.ch, ik)
+      if (ok === true) this.sendTo(s, frame)
+      else if (ok !== false) void ok.then(yes => yes && this.sendTo(s, frame)).catch(() => {})
+    }
+  }
+
+  // On a bridge: one negotiation step of guest `g` to participant `to` of the channel, over the
+  // session with the device it is in voice on. False when there is none.
+  signalMember(room: string, ch: string, g: string, to: string, payload: RtcPayload) {
+    const st = this.roster.state(room, to, this.deps.clock.now())
+    if (st?.ch !== ch || !this.deps.member(room, to)) return false
+    const s = this.deps.sessionsOf(to).find(x => x.remote?.dk === st.dk)
+    if (!s) {
+      this.deps.wake?.()
+      return false
+    }
+    this.sendTo(s, { t: 'gvrtc', to, target: { p2pRoom: room, ch }, payload, g })
+    return true
   }
 
   // A participant refused the relays we declare now: we stop trying to connect to it.
@@ -1336,6 +1512,11 @@ export class Voice implements Signaler {
           this.roster.forget(room, ik, !this.deps.member(room, ik))
           gone = true
         }
+    for (const [g, st] of this.guests.all(room, now))
+      if (!this.guestRule(room, st.ch, st.via, g)) {
+        this.guests.forget(room, g)
+        gone = true
+      }
     const m = this.mine
     if (
       m?.room === room &&
@@ -1351,7 +1532,7 @@ export class Voice implements Signaler {
     for (const [k, r] of this.relayed)
       if (now - r.at > this.limits.ttlMs && r.timer === null) this.relayed.delete(k)
     for (const [k, t] of this.told) if (now - t > this.limits.ttlMs) this.told.delete(k)
-    for (const room of this.roster.prune(now)) {
+    for (const room of new Set([...this.roster.prune(now), ...this.guests.prune(now)])) {
       this.deps.onChange(room)
       if (this.mine?.room === room) this.resync()
     }

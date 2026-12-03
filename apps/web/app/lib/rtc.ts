@@ -126,8 +126,8 @@ interface Detector {
 }
 
 export type RtcOptions = ({ signaler: Signaler } | { send: (msg: VoiceMsg) => unknown }) & {
-  // The instance ICE config or the relay plan resolved for a P2P call.
-  ice: () => RTCConfiguration
+  // The instance ICE config or the relay plan resolved for a P2P call, for the leg with `user`.
+  ice: (user: string) => RTCConfiguration
   // Push to talk: the microphone sends only while this is open.
   gate: MicGateView
   mediaFor?: (target: RtcTarget) => MediaSelection
@@ -157,7 +157,7 @@ export class RtcManager {
   localSpeaking = false
   private detector: Detector
   private signaler: Signaler
-  private readonly ice: () => RTCConfiguration
+  private readonly ice: (user: string) => RTCConfiguration
   private readonly gate: MicGateView
   private offGate: Cancel | null = null
   private connectTimeoutMs: number
@@ -504,7 +504,7 @@ export class RtcManager {
   }
 
   private connect(user: string, target: RtcTarget): Peer {
-    const pc = new RTCPeerConnection(this.ice())
+    const pc = new RTCPeerConnection(this.ice(user))
     const peer: Peer = {
       pc,
       target,

@@ -1292,13 +1292,16 @@ export abstract class View {
       const write = ix.ev[r.win]
       const held = guestModBits(write, ix.rec[r.win].local.facts)
       const { chat_until, muted_until, voice_until, ...rest } = write.c
+      const times = {
+        ...(held & TIMEOUT ? { chat_until, muted_until } : {}),
+        ...(held & KICK ? { voice_until } : {}),
+      }
       writes.push({
         id: write.id,
         ts: write.ts,
         c: {
           ...rest,
-          ...(held & TIMEOUT ? { chat_until, muted_until } : {}),
-          ...(held & KICK ? { voice_until } : {}),
+          ...Object.fromEntries(Object.entries(times).filter(([, v]) => v !== undefined)),
         } as AclContent,
       })
     }

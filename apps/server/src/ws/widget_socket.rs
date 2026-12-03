@@ -13,11 +13,14 @@ use super::calls::{VoiceWait, finalize_call_log, voice_cmd};
 use super::conn::{admit_frame, frame_bucket};
 use super::guests::guest_name;
 use super::protocol::{ClientMsg, Refused};
+use super::room_voice;
 use crate::api::access::{Proof, not_found};
+use crate::api::bridge::voice::{GUESTS_NO_VOICE, Guest, SeatHeld, ended};
 use crate::api::budget::Shares;
 use crate::api::widgets::frames::FrameRoom;
 use crate::api::widgets::{Opened, Room, opened};
 use crate::api::{ApiError, user_for_token};
+use crate::db::ChannelKind;
 use crate::db::{User, pool_key};
 use crate::fanout::Topic;
 use crate::hub::{AUDIO_EVERY, AddrSlot};
@@ -389,7 +392,10 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
     }
     let initial = match initial {
         Opened::Server(room) => *room,
-        Opened::Room(shown) => return watch(&state, &hello, &id, *shown, socket).await,
+        Opened::Room(shown) => {
+            let guest = guest.then(|| (guest_name(), slot.addr()));
+            return watch(&state, &hello, &id, *shown, socket, guest).await;
+        }
     };
     let name = user
         .as_ref()
@@ -486,18 +492,88 @@ pub(super) async fn run(state: AppState, id: String, mut socket: WebSocket, mut 
     }
 }
 
+/// A guest of a voice frame of a published P2P server joins the frame's channel, while the
+/// frame lets it; the event that says why not otherwise.
+async fn join_frame(
+    state: &AppState,
+    hello: &Hello,
+    id: &str,
+    guest: Guest<'_>,
+    held: &mut Option<SeatHeld>,
+) -> Option<WsEvent> {
+    let name = guest.name.to_string();
+    match hello.frame(state, id).await {
+        Ok(shown) if shown.participate && shown.kind == ChannelKind::Voice => {
+            room_voice::join(state, &shown.room, guest, &shown.frame.ch, held).await
+        }
+        Ok(shown) => {
+            *held = None;
+            Some(ended(
+                &name,
+                &shown.frame.publication,
+                &shown.frame.ch,
+                GUESTS_NO_VOICE.into(),
+            ))
+        }
+        Err(_) => {
+            *held = None;
+            None
+        }
+    }
+}
+
+/// The seat of a frame's guest ends once the frame no longer lets it join; the event that says
+/// so.
+async fn keep_seat(
+    state: &AppState,
+    hello: &Hello,
+    id: &str,
+    name: &str,
+    held: &mut Option<SeatHeld>,
+) -> Option<WsEvent> {
+    let seat = held.as_ref()?;
+    let still = hello
+        .frame(state, id)
+        .await
+        .is_ok_and(|shown| shown.participate && shown.kind == ChannelKind::Voice);
+    if still {
+        return None;
+    }
+    let ev = ended(
+        name,
+        seat.publication(),
+        seat.channel(),
+        GUESTS_NO_VOICE.into(),
+    );
+    *held = None;
+    Some(ev)
+}
+
 /// Serves a frame of a published P2P server: the frame is told to read its room again when
 /// the bridge says something moved in its channel or in the room, and the socket closes once
-/// the frame no longer opens for its viewer.
-async fn watch(state: &AppState, hello: &Hello, id: &str, shown: FrameRoom, mut socket: WebSocket) {
+/// the frame no longer opens for its viewer. A guest of a voice frame may join its channel.
+async fn watch(
+    state: &AppState,
+    hello: &Hello,
+    id: &str,
+    shown: FrameRoom,
+    mut socket: WebSocket,
+    guest: Option<(String, std::net::IpAddr)>,
+) {
     let publication = shown.frame.publication.clone();
     let room = shown.room.room().to_string();
     let channel = shown.frame.ch.clone();
     let conn = state.hub.next_conn();
-    let mut inbox = state.hub.open(
-        conn,
-        &HashSet::from([Topic::Room(publication.clone()), Topic::All]),
-    );
+    let name = guest
+        .as_ref()
+        .map(|(name, _)| name.clone())
+        .unwrap_or_default();
+    let mut topics = HashSet::from([Topic::Room(publication.clone()), Topic::All]);
+    if guest.is_some() {
+        topics.insert(Topic::User(name.clone()));
+    }
+    let mut inbox = state.hub.open(conn, &topics);
+    let mut held: Option<SeatHeld> = None;
     let mut notices = state.bridge.frame_notices();
     let wait = state.limits.ws_send_timeout();
     let mut frames = frame_bucket(Instant::now());
@@ -506,14 +582,36 @@ async fn watch(state: &AppState, hello: &Hello, id: &str, shown: FrameRoom, mut 
     let mut heard = Instant::now();
     let mut refreshed = Instant::now();
     let mut refresh_at: Option<Instant> = None;
-    if send(&mut socket, json!({"type":"widget_ready","name":""}), wait).await {
+    if send(
+        &mut socket,
+        json!({"type":"widget_ready","name":name}),
+        wait,
+    )
+    .await
+    {
         loop {
             tokio::select! {
                 frame = socket.recv() => {
                     heard = Instant::now();
                     match frame {
-                        Some(Ok(Frame::Text(_))) => {
+                        Some(Ok(Frame::Text(text))) => {
                             if admit_frame(&mut frames, heard) != Some(true) { break; }
+                            let Some((name, addr)) = &guest else { continue };
+                            match serde_json::from_str::<ClientMsg>(&text) {
+                                Ok(ClientMsg::RoomVoiceJoin { publication: _, channel: _ }) => {
+                                    let who = Guest { name, addr: Some(*addr) };
+                                    if let Some(ev) = join_frame(state, hello, id, who, &mut held).await
+                                        && !send(&mut socket, &ev, wait).await
+                                    {
+                                        break;
+                                    }
+                                }
+                                Ok(ClientMsg::RoomVoiceLeave) => held = None,
+                                Ok(ClientMsg::RoomRtc { to, payload }) => {
+                                    room_voice::signal(state, name, held.as_ref(), &to, payload);
+                                }
+                                Ok(_) | Err(_) => {}
+                            }
                         }
                         Some(Ok(Frame::Pong(_) | Frame::Ping(_))) => {}
                         _ => break,
@@ -527,8 +625,22 @@ async fn watch(state: &AppState, hello: &Hello, id: &str, shown: FrameRoom, mut 
                         WsEvent::RoomUpdated { publication: p } => *p == publication,
                         _ => false,
                     };
+                    let mine = match &event.ev {
+                        WsEvent::RoomVoice { to, .. } | WsEvent::RoomRtc { to, .. } => {
+                            guest.is_some() && *to == name
+                        }
+                        _ => false,
+                    };
+                    if mine && !send(&mut socket, &event.ev, wait).await {
+                        break;
+                    }
                     if ours {
                         refresh_at.get_or_insert(Instant::now().max(refreshed + SETTLE));
+                        if let Some(ev) = keep_seat(state, hello, id, &name, &mut held).await
+                            && !send(&mut socket, &ev, wait).await
+                        {
+                            break;
+                        }
                     }
                 }
                 notice = notices.recv() => {
@@ -550,6 +662,11 @@ async fn watch(state: &AppState, hello: &Hello, id: &str, shown: FrameRoom, mut 
                     if heard.elapsed() > super::SILENT_LIMIT { break; }
                     // A bridge that does not answer now may answer the frame's next read.
                     if hello.frame(state, id).await.is_err_and(|e| !e.failed()) { break; }
+                    if let Some(ev) = keep_seat(state, hello, id, &name, &mut held).await
+                        && !send(&mut socket, &ev, wait).await
+                    {
+                        break;
+                    }
                     let ping = socket.send(Frame::Ping(Default::default()));
                     if !matches!(tokio::time::timeout(wait, ping).await, Ok(Ok(()))) { break; }
                 }

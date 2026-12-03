@@ -374,6 +374,8 @@ pub(super) struct Access {
     pub(super) subs: HashSet<String>,
     /// The published P2P servers it follows from outside.
     pub(super) rooms: RoomFollows,
+    /// A guest's seat in the voice of a published P2P server.
+    pub(super) room_seat: Option<crate::api::bridge::voice::SeatHeld>,
     /// Servers it reads from outside that keep their members to themselves
     /// (`members_visible` off).
     pub(super) closed: HashSet<String>,
@@ -442,6 +444,7 @@ impl Access {
             member_servers,
             subs: HashSet::new(),
             rooms: RoomFollows::default(),
+            room_seat: None,
             closed: HashSet::new(),
             rosterless: HashSet::new(),
             roster_dirty: false,
@@ -1040,6 +1043,21 @@ impl Access {
                 from: _,
                 channel_id: _,
                 dm_id: _,
+                payload: _,
+            }
+            | WsEvent::RoomVoice {
+                to,
+                publication: _,
+                channel: _,
+                users: _,
+                hushed: _,
+                ended: _,
+            }
+            | WsEvent::RoomRtc {
+                to,
+                from: _,
+                publication: _,
+                channel: _,
                 payload: _,
             } => to == name,
             WsEvent::VoiceEnded {

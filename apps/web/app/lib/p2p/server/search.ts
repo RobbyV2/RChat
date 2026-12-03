@@ -1,10 +1,22 @@
 import { validVoiceLimit } from '../../voice_capacity'
 import { registeredSwitches } from '../../features/parts'
 import { bit, hasBit } from '../../perms'
-import { RULES_NEXT, rulesOf } from '../acl/rules'
+import { RULES_NEXT, rulesOf, visitorVoice } from '../acl/rules'
+import { guestModOf } from '../guest_mod'
+import { parseVisitors } from '../visitors'
 import type { PackedRec } from '../acl_room'
 import type { EventRecord } from '../db'
-import { can, canBypassVoiceLimit, channelMaskOf, channelOf, isOwner, isShortId, P } from '../state'
+import {
+  can,
+  canBypassVoiceLimit,
+  chanFactsOf,
+  channelMaskOf,
+  channelOf,
+  isOwner,
+  isShortId,
+  membershipOf,
+  P,
+} from '../state'
 import type { VoiceRights } from '../voice'
 import { candidates, matches, words } from '../search'
 import type { P2pMessage } from '../dm'
@@ -232,6 +244,25 @@ export function voiceAllowed(
     rt.views.set(key, ok === true)
     return ok === true
   })
+}
+
+// Whether guest `g` that bridge `via` seats in a voice channel is in it here: the room lists the
+// bridge, which is a member, and lets visitors read and guests into voice, the channel takes
+// calls and a member without roles may join it, and no moderator keeps the guest out. Its audio
+// counts while a member without roles may speak there and no moderator muted it.
+export function voiceGuest(cx: ServerCtx, room: string, ch: string, via: string, g: string) {
+  if (!cx.isVoiceChannel(room, ch) || cx.myMembership(room) !== 'join') return null
+  const s = cx.sumOf(room)
+  if (!registeredSwitches(s.features).part('calls')) return null
+  const v = parseVisitors(s.visitors)
+  if (!v.read || !v.voice || !v.bridges.includes(via) || membershipOf(s, via) !== 'join')
+    return null
+  const may = visitorVoice(chanFactsOf(s), ch)
+  const mod = guestModOf(s.guestMods[g])
+  const now = cx.clock.now()
+  if (!may.connect || (mod?.voice_until ?? 0) > now) return null
+  const muted = (mod?.muted_until ?? 0) > now
+  return { speak: may.speak && !muted, muted }
 }
 
 // The voice channel we are in went away, or we may no longer view it; others who may not are

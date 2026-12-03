@@ -1019,6 +1019,17 @@ export const everyoneSees = (F: ChanFacts, ch: string) =>
 export const visitorSees = (F: ChanFacts, ch: string) => canView(F, '', ch)
 // Whether a guest may send in channel `ch`: a member without roles may.
 export const visitorSends = (F: ChanFacts, ch: string) => canSend(F, '', ch)
+// Whether a guest may join voice channel `ch` (a member without roles may view it and, from
+// RULES_NEXT, connect there), and whether its audio counts there (Speak from RULES_NEXT).
+export const visitorVoice = (F: ChanFacts, ch: string) => {
+  const rules = rulesOf(F.rules)
+  const view = canView(F, '', ch, rules)
+  if (rules < RULES_NEXT) return { connect: view, speak: view }
+  return {
+    connect: view && holdsIn(F, '', ch, 'Connect', rules),
+    speak: view && holdsIn(F, '', ch, 'Speak', rules),
+  }
+}
 // Whether a visitor is shown what was said in `ch` before they came.
 export const visitorReadsHistory = (F: ChanFacts, ch: string, joined: boolean) =>
   readsHistory(F, '', ch, joined)

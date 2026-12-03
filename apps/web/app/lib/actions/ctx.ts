@@ -95,6 +95,7 @@ const placeOf = (s: RChatState, t: Target): Place => {
     case 'p2p_server':
     case 'p2p_channel':
     case 'p2p_member':
+    case 'p2p_voice_guest':
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':
@@ -153,6 +154,7 @@ const memberOf = (s: RChatState, t: Target) => {
     case 'p2p_server':
     case 'p2p_channel':
     case 'p2p_member':
+    case 'p2p_voice_guest':
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':
@@ -210,6 +212,7 @@ const listOf = (s: RChatState, t: Target) => {
     case 'p2p_server':
     case 'p2p_channel':
     case 'p2p_member':
+    case 'p2p_voice_guest':
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':
@@ -340,6 +343,7 @@ const freshTarget = (s: RChatState, t: Target): Target | null => {
     case 'p2p_server':
     case 'p2p_channel':
     case 'p2p_member':
+    case 'p2p_voice_guest':
     case 'p2p_role':
     case 'p2p_category':
     case 'p2p_separator':

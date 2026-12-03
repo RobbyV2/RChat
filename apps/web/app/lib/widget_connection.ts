@@ -6,7 +6,8 @@ import { readLocal, writeLocal } from './instances'
 import { findMessageLinks } from './message_links'
 import { RtcManager, JoinAborted } from './rtc'
 import { voiceStatus, voiceStatusText, type SeatAudio } from './voice_status'
-import type { MessageLocation, VoiceMsg, WsEvent } from './types'
+import type { MessageLocation, RoomVoiceMsg, VoiceMsg, WsEvent } from './types'
+import { RoomVoiceSeat } from './visit/room_voice'
 import {
   frameChannelKey,
   parentOrigin,
@@ -99,6 +100,12 @@ export class WidgetConnection {
     send: msg => this.signal(msg),
     ice: () => this.ice,
     gate: micGate,
+  })
+  // A guest's seat in the voice channel of a published P2P server's frame.
+  readonly roomVoice = new RoomVoiceSeat({
+    send: msg => this.signal(msg),
+    name: () => this.name || null,
+    ice: () => this.guestIce(),
   })
   readonly hideSend = new URLSearchParams(location.search).get('send') === 'off'
   metadata: WidgetRoomMetadata | null = null
@@ -234,6 +241,7 @@ export class WidgetConnection {
       })
       void this.loadLinkCards(room, confirmed, seq, retryRevision)
       if (!this.token && !room.participate && (this.inVoice || this.joining)) this.release()
+      if (this.ofRoom && !room.participate) this.roomVoice.leave()
       if (reconnect && !this.socket) this.connect()
     } catch (error) {
       if (this.stopped || this.sequence !== seq || this.expired(token, error)) return
@@ -378,6 +386,10 @@ export class WidgetConnection {
             dmId: event.dm_id,
           })
           return
+        case 'room_voice':
+        case 'room_rtc':
+          this.roomVoice.heard(event)
+          return
         case 'widget_mutes':
           this.staffMuted = Array.isArray(event.staff) ? event.staff : []
           this.updateMutes(event.users)
@@ -410,6 +422,7 @@ export class WidgetConnection {
       if (this.socket !== ws) return
       this.socket = null
       this.name = ''
+      this.roomVoice.lost()
       if (this.inVoice || this.joining) {
         this.error ||= 'Voice disconnected.'
         this.release()
@@ -419,7 +432,7 @@ export class WidgetConnection {
       this.changed()
     }
   }
-  private signal(msg: VoiceMsg) {
+  private signal(msg: VoiceMsg | RoomVoiceMsg) {
     if (this.socket?.readyState !== OPEN) return false
     this.socket.send(JSON.stringify(msg))
     return true
@@ -429,9 +442,20 @@ export class WidgetConnection {
     if (this.rtc.active() && this.rtc.muted !== (this.userMuted || users.includes(this.name)))
       this.rtc.setMuted(this.userMuted || users.includes(this.name))
   }
+  // The instance's STUN servers, the ICE configuration of a guest.
+  private async guestIce(): Promise<RTCConfiguration> {
+    const info = await this.api.discovery()
+    return { iceServers: info.ice?.stun?.length ? [{ urls: info.ice.stun }] : [] }
+  }
+
   async join() {
     const room = this.room,
       ws = this.socket
+    if (this.ofRoom) {
+      if (room?.participate && room.kind === 'voice' && room.room_channel != null && ws)
+        await this.roomVoice.join(room.server, room.room_channel)
+      return
+    }
     if (
       !room?.participate ||
       room.kind !== 'voice' ||
@@ -484,6 +508,7 @@ export class WidgetConnection {
     this.changed()
   }
   private release() {
+    this.roomVoice.leave()
     this.inVoice = false
     this.joining = false
     this.userMuted = false
@@ -726,5 +751,6 @@ export class WidgetConnection {
     this.rtc.onChange = () => {}
     this.closeSocket()
     this.release()
+    this.roomVoice.dispose()
   }
 }

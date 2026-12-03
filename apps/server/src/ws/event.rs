@@ -650,6 +650,33 @@ pub enum WsEvent {
     RoomUpdated {
         publication: String,
     },
+    /// Who is in the voice channel `channel` of the published P2P server `publication` where
+    /// the guest connection `to` has a seat, at most 128 (the guest too); `hushed`: the P2P
+    /// server's moderators muted it for everyone. With `ended` (why), the seat is gone or was
+    /// refused and `users` is empty. To that guest connection only.
+    RoomVoice {
+        to: String,
+        publication: String,
+        channel: String,
+        #[schema(value_type = Vec<crate::api::bridge::voice::RoomVoiceUser>)]
+        users: Bounded<
+            crate::api::bridge::voice::RoomVoiceUser,
+            { crate::api::bridge::voice::ROOM_VOICE_MAX },
+        >,
+        hushed: bool,
+        ended: Option<String>,
+    },
+    /// A WebRTC negotiation step for the guest connection `to` in a voice channel of a
+    /// published P2P server, from a member (`from`, their P2P identity key) or another guest
+    /// there. To that guest connection only.
+    RoomRtc {
+        to: String,
+        from: String,
+        publication: String,
+        channel: String,
+        #[schema(value_type = Object)]
+        payload: serde_json::Value,
+    },
     /// Progress of `username`'s bulk delete job; to their own connections only.
     BulkDeleteProgress {
         username: String,

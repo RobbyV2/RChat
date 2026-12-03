@@ -66,6 +66,13 @@ export type VoiceMsg =
       payload: RtcPayload
     }
 
+// A guest's voice in a published P2P server: join a channel, leave it, and negotiate with the
+// others there.
+export type RoomVoiceMsg =
+  | { type: 'room_voice_join'; publication: string; channel: string }
+  | { type: 'room_voice_leave' }
+  | { type: 'room_rtc'; to: string; payload: RtcPayload }
+
 export type WsStatus = 'green' | 'yellow' | 'red'
 
 export type Theme = 'dark' | 'light'

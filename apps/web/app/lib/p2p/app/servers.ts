@@ -1,3 +1,5 @@
+import { guestLabel } from '../../guest_voice'
+import { guestIdOf } from '../voice_guests'
 import { roomSwitches } from '../../place/features'
 import type { ShownPerson } from '../../people'
 import type { StatusChoice } from '../../place_presence'
@@ -635,6 +637,7 @@ export function createServersPart(
 
   // What a member calls themselves (our petname for contacts first).
   const memberName = (room: string, ik: string) =>
+    (guestIdOf(ik) !== null ? guestLabel(ik) : null) ??
     state.servers?.nameOf(ik, room) ??
     useP2p.getState().servers[room]?.members.find(m => m.ik === ik)?.name ??
     'Member'
@@ -984,6 +987,12 @@ export function createServersPart(
       state.servers ? state.servers.saveFrame(room, id, change) : Promise.resolve(null),
     // Pauses the text of guest `g` in the room for ten minutes.
     pauseGuest: (room: string, g: string) => tryServers(s => s.pauseGuest(room, g)),
+    // Mutes guest `g` in the room's voice for everyone for a day, or ends that mute.
+    muteVoiceGuest: (room: string, g: string, on: boolean) =>
+      tryServers(s => s.muteVoiceGuest(room, g, on)),
+    // Takes guest `g` out of the room's voice for ten minutes.
+    disconnectVoiceGuest: (room: string, g: string) =>
+      tryServers(s => s.disconnectVoiceGuest(room, g)),
     // The public ids and read keys the bridge's instance keeps for the room's frames; null when
     // no bridge answers.
     frameLinks: (room: string) =>

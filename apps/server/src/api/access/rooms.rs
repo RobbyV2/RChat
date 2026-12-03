@@ -1,8 +1,9 @@
 //! P2P rooms published through the instance's bridge, as people outside them read them.
 
-use rchat_perms::masks::{GUEST_CHAT, HISTORY, VIEW};
+use rchat_perms::masks::{GUEST_CHAT, GUEST_VOICE, HISTORY, VIEW};
+use rchat_perms::registry::value;
 use rchat_perms::{Mask, visitor};
-use rchat_settings::features::{GuestChat, P2pFeature, PublicReading, WidgetBridge};
+use rchat_settings::features::{GuestChat, GuestVoice, P2pFeature, PublicReading, WidgetBridge};
 use sqlx::Row;
 
 use super::not_found;
@@ -44,6 +45,26 @@ impl ResolvedRoom {
         }
     }
 
+    /// A guest's seat in the voice of this room, while the site's guest voice switch is on and the
+    /// room lets guests into voice. Which channels take it is the bridge's decision.
+    pub fn guest_seat(&self, _: &On<'_, GuestVoice>) -> Result<RoomSeat<'_>, ApiError> {
+        match self.caps & GUEST_VOICE == GUEST_VOICE {
+            true => Ok(RoomSeat { room: self }),
+            false => Err(not_found()),
+        }
+    }
+
+    /// What the visitor holds in a voice channel the bridge shows them: View channels, and
+    /// Connect and Speak where the bridge says guests may join and talk there.
+    pub fn voice_perms(&self, connect: bool, speak: bool) -> Mask {
+        let joined = match (connect, speak) {
+            (true, true) => GUEST_VOICE,
+            (true, false) => value("Connect"),
+            (false, _) => 0,
+        };
+        self.caps & (VIEW | joined)
+    }
+
     /// What the visitor holds in a channel the bridge shows them, with or without what was
     /// said before they came, and with or without guest text there.
     pub fn channel_perms(&self, history: bool, send: bool) -> Mask {
@@ -65,6 +86,18 @@ pub struct RoomSend<'a> {
 }
 
 impl RoomSend<'_> {
+    pub fn room(&self) -> &ResolvedRoom {
+        self.room
+    }
+}
+
+/// A guest may join the voice of this published room. Only `ResolvedRoom::guest_seat` makes
+/// one.
+pub struct RoomSeat<'a> {
+    room: &'a ResolvedRoom,
+}
+
+impl RoomSeat<'_> {
     pub fn room(&self) -> &ResolvedRoom {
         self.room
     }

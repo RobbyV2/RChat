@@ -1,4 +1,16 @@
-import { arr, bool, choice, int, obj, opt, parseJson, str, tagged, type Infer } from '../../schema'
+import {
+  anything,
+  arr,
+  bool,
+  choice,
+  int,
+  obj,
+  opt,
+  parseJson,
+  str,
+  tagged,
+  type Infer,
+} from '../../schema'
 import type { Clock, Pipe } from '../session'
 import { TransportError, type Transport } from '../node'
 import type { FrameLink } from '../room_frames'
@@ -41,6 +53,15 @@ const FROM_SERVER = tagged('op', {
     body: opt(str({ max: 16_384 })),
     reply: opt(str({ max: 128 })),
     g: opt(str({ max: 16 })),
+    hushed: opt(bool),
+  }),
+  vleave: obj({ room: str({ max: 128 }), g: str({ max: 16 }) }),
+  vhush: obj({ room: str({ max: 128 }), g: str({ max: 16 }), on: bool }),
+  vrtc: obj({
+    room: str({ max: 128 }),
+    g: str({ max: 16 }),
+    to: str({ max: 128 }),
+    payload: anything,
   }),
   framed: obj({
     room: str({ max: 128 }),
@@ -92,6 +113,25 @@ export interface LinkDeps {
   onAsk?: (ask: LinkAsk) => Promise<unknown>
   // The ids and read keys the instance keeps for a room's frames.
   onFramed?: (room: string, frames: FrameLink[]) => void
+  // A guest in voice: it left, its instance muted or unmuted its address, or it negotiates with
+  // a participant of its channel.
+  onVoice?: {
+    leave: (room: string, g: string) => void
+    hush: (room: string, g: string, on: boolean) => void
+    rtc: (room: string, g: string, to: string, payload: unknown) => void
+  }
+}
+
+// Someone in a voice channel with guests, as the guests' instance is told: a member by their
+// identity and name in the room, or a guest by its voice name. `silenced`: nobody plays their
+// audio.
+export interface VoiceSeatFact {
+  id: string
+  name: string
+  guest?: true
+  muted?: true
+  deafened?: true
+  silenced?: true
 }
 
 // A question of the instance about a published room: how visitors see it (`view`), or a page of
@@ -106,6 +146,8 @@ export interface LinkAsk {
   body?: string
   reply?: string
   g?: string
+  // A guest joining voice (`voice`) from an address its instance muted for everyone.
+  hushed?: boolean
 }
 
 interface Open {
@@ -239,6 +281,26 @@ export class BridgeLink {
     this.say({ op: 'paused', room, guests })
   }
 
+  // Who is in a voice channel where guests are.
+  voiceState(room: string, ch: string, users: readonly VoiceSeatFact[]) {
+    if (this.serving) this.say({ op: 'vstate', room, ch, users })
+  }
+
+  // A participant's negotiation step for a guest.
+  voiceRtc(room: string, g: string, from: string, payload: unknown) {
+    if (this.serving) this.say({ op: 'vrtc', room, g, from, payload })
+  }
+
+  // A guest's seat in voice ended here.
+  voiceOut(room: string, g: string) {
+    this.say({ op: 'vout', room, g })
+  }
+
+  // The guests of a room kept out of voice or muted there, until when (Unix seconds).
+  voiced(room: string, guests: readonly { g: string; out?: number; muted?: number }[]) {
+    this.say({ op: 'voiced', room, guests })
+  }
+
   // Something visitors of a room are told: a message that arrived, or that a channel changed.
   // Nothing while the instance does not serve.
   pushed(ev: Record<string, unknown>) {
@@ -265,10 +327,12 @@ export class BridgeLink {
       case 'leave':
         return this.deps.onLeave(msg.room)
       case 'ask': {
-        const { n, what, room, ch, before, frame, body, reply, g } = msg
+        const { n, what, room, ch, before, frame, body, reply, g, hushed } = msg
         const asked = this.serving && this.deps.onAsk ? this.deps.onAsk : null
         return void (
-          asked ? asked({ what, room, ch, before, frame, body, reply, g }) : Promise.resolve(null)
+          asked
+            ? asked({ what, room, ch, before, frame, body, reply, g, hushed })
+            : Promise.resolve(null)
         )
           .catch(() => null)
           .then(data => {
@@ -279,6 +343,13 @@ export class BridgeLink {
       }
       case 'framed':
         return this.deps.onFramed?.(msg.room, msg.frames)
+      case 'vleave':
+        return this.deps.onVoice?.leave(msg.room, msg.g)
+      case 'vhush':
+        return this.deps.onVoice?.hush(msg.room, msg.g, msg.on)
+      case 'vrtc':
+        if (this.serving) this.deps.onVoice?.rtc(msg.room, msg.g, msg.to, msg.payload)
+        return
       case 'open':
         return this.opened(msg.pipe, msg.src, msg.kind, msg.answer)
       case 'close':

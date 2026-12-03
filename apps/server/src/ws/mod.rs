@@ -23,6 +23,7 @@ mod p2p;
 mod protocol;
 mod repost;
 mod rewrite;
+mod room_voice;
 mod typing;
 mod widget_socket;
 
@@ -33,7 +34,9 @@ pub use doc::EventDoc;
 pub use event::{
     CallPeer, CallRelays, EditStub, SeatAudio, Updated, UserScope, WsEvent, to_bus_json,
 };
-pub(crate) use guests::{GUEST_VOICE_BLOCK, REMOVED_BY_STAFF, guests_out_of_voice, is_guest};
+pub(crate) use guests::{
+    GUEST_PREFIX, GUEST_VOICE_BLOCK, REMOVED_BY_STAFF, guests_out_of_voice, is_guest,
+};
 pub use protocol::{
     CLOSE_NO_AUTH, CLOSE_TOO_MANY, CLOSE_TOO_MANY_ADDR, CLOSE_TOO_MANY_GUESTS, CLOSE_TOO_OFTEN,
 };

@@ -255,6 +255,8 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
             message: _,
         }
         | WsEvent::RoomUpdated { publication: _ } => Audience::Routed,
+        WsEvent::RoomVoice { .. } => Audience::Routed,
+        WsEvent::RoomRtc { .. } => Audience::Routed,
         WsEvent::ScheduledUpdated { .. } => Audience::Routed,
         WsEvent::ScheduledRemoved { .. } => Audience::Routed,
         WsEvent::StaffViewOpened { .. } => Audience::Routed,

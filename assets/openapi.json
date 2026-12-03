@@ -46451,6 +46451,64 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "publication",
+              "channel",
+              "type"
+            ],
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "publication": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_voice_join"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_voice_leave"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "to",
+              "payload",
+              "type"
+            ],
+            "properties": {
+              "payload": {
+                "type": "object"
+              },
+              "to": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_rtc"
+                ]
+              }
+            }
           }
         ]
       },
@@ -57889,6 +57947,7 @@
         "required": [
           "id",
           "name",
+          "kind",
           "topic",
           "sensitive",
           "my_perms"
@@ -57898,10 +57957,14 @@
             "type": "string",
             "description": "The channel's id in the P2P server."
           },
+          "kind": {
+            "type": "string",
+            "description": "`text` or `voice`."
+          },
           "my_perms": {
             "type": "integer",
             "format": "int64",
-            "description": "What the viewer holds in it, as a permission mask: View channels, Read history when the\nP2P server shows visitors what was said before they came, and Send messages when a guest\nmay write there."
+            "description": "What the viewer holds in it, as a permission mask: View channels, Read history when the\nP2P server shows visitors what was said before they came, and Send messages when a guest\nmay write there. In a voice channel: Connect when a guest may join it, and Speak when its\naudio is played there."
           },
           "name": {
             "type": "string",
@@ -58103,7 +58166,7 @@
             "items": {
               "$ref": "#/components/schemas/RoomChannel"
             },
-            "description": "The text channels visitors see, in the P2P server's order, at most 500."
+            "description": "The text channels visitors see, and its voice channels while guests may use voice there,\nin the P2P server's order, at most 500."
           },
           "color": {
             "type": [
@@ -58128,6 +58191,40 @@
           "name": {
             "type": "string",
             "description": "The P2P server's name, as its members wrote it. Not filtered."
+          }
+        }
+      },
+      "RoomVoiceUser": {
+        "type": "object",
+        "description": "Someone in a voice channel of a published P2P server, as a guest there sees them.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "deafened": {
+            "type": "boolean",
+            "description": "They said their sound is off."
+          },
+          "guest": {
+            "type": "boolean",
+            "description": "A guest."
+          },
+          "id": {
+            "type": "string",
+            "description": "A member's P2P identity key, or a guest's voice name (`@guest:` and 16 hex digits)."
+          },
+          "muted": {
+            "type": "boolean",
+            "description": "They said their mic is off."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name they show in the P2P server, or `Guest` and the start of a guest's id. Not\nfiltered."
+          },
+          "silenced": {
+            "type": "boolean",
+            "description": "Nobody plays their audio: they may not speak there, or the P2P server's moderators muted\nthem."
           }
         }
       },
@@ -65527,6 +65624,85 @@
                 "type": "string",
                 "enum": [
                   "room_updated"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Who is in the voice channel `channel` of the published P2P server `publication` where\nthe guest connection `to` has a seat, at most 128 (the guest too); `hushed`: the P2P\nserver's moderators muted it for everyone. With `ended` (why), the seat is gone or was\nrefused and `users` is empty. To that guest connection only.",
+            "required": [
+              "to",
+              "publication",
+              "channel",
+              "users",
+              "hushed",
+              "type"
+            ],
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "ended": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hushed": {
+                "type": "boolean"
+              },
+              "publication": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_voice"
+                ]
+              },
+              "users": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RoomVoiceUser"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A WebRTC negotiation step for the guest connection `to` in a voice channel of a\npublished P2P server, from a member (`from`, their P2P identity key) or another guest\nthere. To that guest connection only.",
+            "required": [
+              "to",
+              "from",
+              "publication",
+              "channel",
+              "payload",
+              "type"
+            ],
+            "properties": {
+              "channel": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "object"
+              },
+              "publication": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "room_rtc"
                 ]
               }
             }

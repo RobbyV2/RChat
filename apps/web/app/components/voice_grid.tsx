@@ -63,7 +63,7 @@ import { AccountLabel } from './instance_badge'
 import { KeyAvatar, P2pBadge } from './p2p/p2p_badge'
 import { userRefFor, useStore } from '../lib/store'
 import { STAFF_MUTED, isGuestName } from '../lib/guest_voice'
-import { useGuestMenu, useGuestMenuOpen } from './guest_voice_menu'
+import { useGuestMenu, useGuestMenuOpen, useRoomGuestMenu } from './guest_voice_menu'
 import { bannerColor, cachedProfile, profileKey } from '../lib/profile'
 import {
   autoFocus,
@@ -311,7 +311,9 @@ export function Tile({
     true
   )
   const label = screen ? labelWith`${name}'s screen` : name
-  const menu = useGuestMenu(tile.local || screen || pending ? null : server, user.username)
+  const hostedMenu = useGuestMenu(tile.local || screen || pending ? null : server, user.username)
+  const roomMenu = useRoomGuestMenu(user.username, !!tile.local && !screen && !pending)
+  const menu = hostedMenu ?? roomMenu
   const menuOpen = useGuestMenuOpen(user.username)
   const [volumeAnchor, setVolumeAnchor] = useState<Anchor | null>(null)
   const volumeButton = useRef<HTMLButtonElement>(null)

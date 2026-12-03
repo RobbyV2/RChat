@@ -11,6 +11,7 @@ import type { P2pState } from './store'
 import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import { micGate } from '../../mic_gate'
+import { guestIdOf, guestLeg } from '../voice_guests'
 
 export const CALL_ELSEWHERE = 'Call in another tab.'
 
@@ -102,9 +103,12 @@ export function createCallsPart(
           ? state.servers?.voice.send(to, target, payload)
           : state.calls?.signaler.send(to, target, payload),
     },
-    ice: () =>
+    // A guest's leg goes through our relay only, when we have one.
+    ice: user =>
       state.servers?.voice.current()
-        ? state.servers.voice.config()
+        ? guestIdOf(user) !== null
+          ? guestLeg(state.servers.voice.config())
+          : state.servers.voice.config()
         : (state.calls?.config() ?? { iceServers: [], iceTransportPolicy: 'relay' }),
     gate: micGate,
   })

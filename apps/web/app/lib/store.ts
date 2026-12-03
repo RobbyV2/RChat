@@ -78,6 +78,8 @@ export const IGNORED = [
   'p2p_hook_queued',
   'room_content',
   'room_updated',
+  'room_voice',
+  'room_rtc',
   'reports_changed',
   'tokens_revoked',
   'user_shown',

@@ -12,6 +12,7 @@ use sqlx::Row;
 use hmac::Mac;
 
 use super::{Mode, origin, signature};
+use crate::api::access::switches::On;
 use crate::api::access::{ReadLink, ResolvedRoom, RoomProof, not_found, resolve_room};
 use crate::api::bridge::Question;
 use crate::api::rooms::{
@@ -21,6 +22,7 @@ use crate::api::{ApiError, Settings, User, require_guest_ok};
 use crate::db::{ChannelKind, Db};
 use crate::identity::random_id;
 use crate::state::AppState;
+use rchat_settings::features::Calls;
 
 /// The most frames kept for one published room, and the most parent origins of one frame.
 pub(crate) const FRAMES_MAX: usize = 50;
@@ -318,7 +320,7 @@ pub(crate) struct FrameRoom {
     pub name: String,
     pub kind: ChannelKind,
     pub sensitive: bool,
-    /// Whether the viewer, a guest, may send text through the frame.
+    /// Whether the viewer, a guest, may send text through the frame, or join its voice channel.
     pub participate: bool,
 }
 
@@ -370,12 +372,17 @@ pub(super) async fn frame_room(
     let guest_text = settings
         .guest_chat()
         .is_some_and(|on| room.guest_send(&on).is_ok());
-    let participate = frame.mode == Mode::PublicChat
-        && composer
+    let guest_voice = settings
+        .guest_voice()
+        .is_some_and(|on| room.guest_seat(&on).is_ok())
+        && On::<Calls>::at_site(&settings).is_some();
+    let participate = user.is_none()
         && send
-        && kind == ChannelKind::Text
-        && user.is_none()
-        && guest_text;
+        && match (frame.mode, kind) {
+            (Mode::PublicChat, ChannelKind::Text) => composer && guest_text,
+            (Mode::Voice, ChannelKind::Voice) => guest_voice,
+            (_, _) => false,
+        };
     Ok(FrameRoom {
         frame,
         room,

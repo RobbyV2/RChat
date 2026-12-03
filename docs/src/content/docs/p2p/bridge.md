@@ -31,7 +31,7 @@ Stop publishing takes the bridge off the list. The bridge then leaves and delete
 
 Reading requires three admin switches: `p2p`, `widget_bridge` and `public_reading`. A visitor without an account also requires `guests_enabled`. With one of them off, the address answers 404.
 
-Visitors see the text channels that a member without roles views. A channel with View channels denied for @everyone, a restricted channel and a voice channel stay hidden. A channel marked sensitive opens after the viewer agrees on that device.
+Visitors see the text channels that a member without roles views, and its voice channels while guest voice is on. A channel with View channels denied for @everyone and a restricted channel stay hidden. A channel marked sensitive opens after the viewer agrees on that device.
 
 Earlier messages show where @everyone holds Read history. Other channels show only the messages that arrive while the visitor has the channel open.
 
@@ -53,6 +53,18 @@ The instance filters none of the text. Slow mode applies to each guest on their 
 
 Pause guest posting on a guest's message (Timeout members) writes the `guest_mod` register: `{g, chat_until, voice_until, muted_until, reason}`, times in Unix milliseconds. A pause lasts 10 minutes. The bridge refuses the guest's text and reports the pause to its instance, which also refuses new guest sessions from the guest's address until then.
 
+## Guest voice
+
+"Guests can use voice" in Guests and frames writes `voice`. While it and reading are on, a guest without an account can join the voice channels where a member without roles may view and connect, from the public link or a Voice room frame. Guests send audio only.
+
+Guest voice requires the admin switches of reading plus `guests_enabled`, `guest_voice_enabled` and `calls`. Signed-in accounts that are no members only read.
+
+The guest joins with a `room_voice_join` frame on the realtime connection. The instance asks the bridge, which seats the guest and tells the server's members in `gvguest` frames: `{room, ch, g, on, n, h}`. A member device takes a guest only from a bridge the server lists, while `visitors.voice` is on, the channel takes calls and a member without roles may connect there. The guest's audio plays where a member without roles may speak.
+
+The media runs between the guest and each member. A member device that has a relay connects to a guest through the relay only. The negotiation passes through the instance and the bridge, in `gvrtc` frames that carry the guest's id.
+
+On a guest's row or tile in the voice channel, Mute for everyone (Timeout members) and Disconnect (Kick) write the `guest_mod` register. A mute lasts 24 hours, a disconnect keeps the guest out of voice for 10 minutes. The bridge reports both to its instance, which applies them to the guest's address too.
+
 ## Frames
 
 A published server can be embedded in other sites. A member with Manage server adds a frame under Server settings → Guests and frames → Frames, or through Widgets on the server's menu. Each frame names one channel, an access mode, whether it is on, and up to 20 parent origins. A server has at most 50 frames.
@@ -62,7 +74,7 @@ A published server can be embedded in other sites. A member with Manage server a
 | Public read-only  | A text channel visitors read, while "Anyone can read this server" is on.                    |
 | Public chat       | The same, with a text box for guests while guest chat is on and the frame shows it.         |
 | Private read link | Any text channel the bridge views, to whoever has the link. The link needs a parent origin. |
-| Voice room        | A voice channel visitors see.                                                               |
+| Voice room        | A voice channel visitors see. Guests join it while guest voice is on.                       |
 
 Every frame requires the admin switches `widgets`, `p2p` and `widget_bridge`. The public modes and the voice room also require `public_reading`, and a private read link requires `widget_read_links`. A viewer without an account requires `guests_enabled`. A server has no members-only frame.
 

@@ -1,6 +1,6 @@
 import { nextAttempt, reconnectDelay, type ReconnectTimings } from './backoff'
 import { DEFAULT_LIMITS } from './instance_limits'
-import type { VoiceMsg, WsEvent, WsStatus } from './types'
+import type { RoomVoiceMsg, VoiceMsg, WsEvent, WsStatus } from './types'
 import type { TypingMsg } from './typing'
 import { TO_REQUEST, type Secret } from './secret'
 import { cause, label, logError, logWarn } from './log'
@@ -189,6 +189,10 @@ export class WsClient {
   }
 
   sendVoice(msg: VoiceMsg): boolean {
+    return this.send(msg)
+  }
+
+  sendRoomVoice(msg: RoomVoiceMsg): boolean {
     return this.send(msg)
   }
 

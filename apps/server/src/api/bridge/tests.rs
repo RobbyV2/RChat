@@ -819,6 +819,7 @@ async fn visitors_read_a_published_room_only_while_the_site_and_the_room_let_the
         "channels": [
             {"id": "c1", "name": "general", "topic": "Hello", "sensitive": false, "history": true},
             {"id": "c2", "name": "live", "sensitive": true, "history": false},
+            {"id": "v1", "name": "stage", "kind": "voice", "connect": true, "speak": true},
             {"id": "", "name": "nameless"},
         ],
         "later": {"ignored": true},
@@ -839,10 +840,12 @@ async fn visitors_read_a_published_room_only_while_the_site_and_the_room_let_the
             "color": 255,
             "members": 3,
             "channels": [
-                {"id": "c1", "name": "general", "topic": "Hello", "sensitive": false, "my_perms": view | history},
-                {"id": "c2", "name": "live", "topic": "", "sensitive": true, "my_perms": view},
+                {"id": "c1", "name": "general", "kind": "text", "topic": "Hello", "sensitive": false, "my_perms": view | history},
+                {"id": "c2", "name": "live", "kind": "text", "topic": "", "sensitive": true, "my_perms": view},
+                {"id": "v1", "name": "stage", "kind": "voice", "topic": "", "sensitive": false, "my_perms": view},
             ],
-        }))
+        })),
+        "an account outside only looks at a voice channel"
     );
 
     site_sets(&state, json!({"guests_enabled": true})).await;
@@ -1856,5 +1859,464 @@ mod guests {
 
     fn shown_post(g: &str) -> Value {
         shown("from the frame", g)
+    }
+}
+
+mod voice {
+    use std::net::{IpAddr, Ipv4Addr};
+
+    use super::*;
+    use crate::api::access::rooms::follow_room;
+    use crate::api::bridge::voice::{GUESTS_NO_VOICE, Guest, SeatHeld};
+    use crate::api::widgets::{self, WidgetViewer};
+
+    const SITE: &str = "https://site.example";
+    const HERE: IpAddr = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7));
+    const THERE: IpAddr = IpAddr::V4(Ipv4Addr::new(198, 51, 100, 9));
+    const A: &str = "@guest:00000000000000aa";
+    const B: &str = "@guest:00000000000000bb";
+    const C: &str = "@guest:00000000000000cc";
+    const D: &str = "@guest:00000000000000dd";
+
+    async fn rooms(state: &AppState, link: &mut Ws, voice: bool) {
+        say(
+            link,
+            json!({"op": "rooms", "rooms": [{"room": ROOM, "name": "Club", "read": true, "chat": false, "voice": voice}]}),
+        )
+        .await;
+        let want = format!("{ROOM} Club 10{}", u8::from(voice));
+        let end = tokio::time::Instant::now() + CEILING;
+        while published(state).await != [want.clone()] {
+            assert!(tokio::time::Instant::now() < end, "the report is recorded");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// A published room on a site with guest voice on, which lets visitors read and guests into
+    /// voice.
+    async fn world(tag: &str) -> (AppState, std::path::PathBuf, Served, Ws, String) {
+        let (state, path, served, mut link) = linked(tag, None).await;
+        site_sets(
+            &state,
+            json!({"guests_enabled": true, "guest_voice_enabled": true, "widgets": true}),
+        )
+        .await;
+        let id = publish(&state.db, IK, ROOM, "Club", 50, 1)
+            .await
+            .expect("published")
+            .expect("room for one");
+        rooms(&state, &mut link, true).await;
+        (state, path, served, link, id)
+    }
+
+    /// Seats guest `name` from `addr` in channel `ch`, the bridge answering with `agree`; gives
+    /// the question the bridge was asked too.
+    async fn seat(
+        state: &AppState,
+        link: &mut Ws,
+        id: &str,
+        name: &str,
+        addr: IpAddr,
+        agree: bool,
+    ) -> (Result<SeatHeld, String>, Value) {
+        let settings = crate::api::Settings::cached(&state.db).await;
+        let on = settings.guest_voice().expect("guest voice is on");
+        let room = follow_room(&state.db, id, false)
+            .await
+            .expect("read")
+            .expect("readable");
+        let right = room.guest_seat(&on).expect("a seat");
+        let guest = Guest {
+            name,
+            addr: Some(addr),
+        };
+        let runtime = state.bridge.clone();
+        let (held, asked) = tokio::join!(
+            runtime.seat_guest(state, right, guest, "c1"),
+            answer(link, agree.then(|| json!({})))
+        );
+        (held, asked)
+    }
+
+    /// The `room_voice` and `room_rtc` events heard, as `to op detail`.
+    async fn heard(rx: &mut tokio::sync::broadcast::Receiver<WsEvent>, want: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        let end = tokio::time::Instant::now() + CEILING;
+        while out.len() < want {
+            match rx.try_recv() {
+                Ok(WsEvent::RoomVoice {
+                    to,
+                    publication: _,
+                    channel,
+                    users,
+                    hushed,
+                    ended,
+                }) => out.push(format!(
+                    "{to} voice {channel} {} {hushed} {}",
+                    users
+                        .iter()
+                        .map(|u| u.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    ended.unwrap_or_default()
+                )),
+                Ok(WsEvent::RoomRtc {
+                    to,
+                    from,
+                    publication: _,
+                    channel,
+                    payload,
+                }) => out.push(format!("{to} rtc {channel} {from} {payload}")),
+                Ok(_) => {}
+                Err(_) => {
+                    assert!(tokio::time::Instant::now() < end, "heard {out:?}");
+                    tokio::time::sleep(Duration::from_millis(5)).await
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// The next frame of the link with op `op`.
+    async fn told(link: &mut Ws, op: &str) -> Value {
+        loop {
+            let frame = next(link).await.expect("a frame");
+            if frame["op"] == op {
+                return frame;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_guest_sits_in_room_voice_while_the_room_and_the_bridge_let_it() {
+        let (state, path, _served, mut link, id) = world("room_voice_seat").await;
+        let mut rx = state.hub.subscribe();
+        let channels = json!({"name": "Club", "channels": [
+            {"id": "v1", "name": "stage", "kind": "voice", "connect": true, "speak": false},
+            {"id": "v2", "name": "talk", "kind": "voice", "connect": true, "speak": true},
+            {"id": "v3", "name": "closed", "kind": "voice"},
+        ]});
+        let (seen, _) = tokio::join!(
+            view_as(&state, None, &id),
+            answer(&mut link, Some(channels))
+        );
+        let perms: Vec<i64> = seen.expect("the view")["channels"]
+            .as_array()
+            .expect("channels")
+            .iter()
+            .map(|c| c["my_perms"].as_i64().expect("perms"))
+            .collect();
+        let value = |name| rchat_perms::registry::value(name) as i64;
+        let view = rchat_perms::masks::VIEW as i64;
+        assert_eq!(
+            perms,
+            [
+                view | value("Connect"),
+                view | value("Connect") | value("Speak"),
+                view
+            ],
+            "a guest holds what the bridge says of each voice channel"
+        );
+
+        let (refused, asked) = seat(&state, &mut link, &id, A, HERE, false).await;
+        assert_eq!(asked["what"], "voice");
+        assert_eq!(asked["g"], "00000000000000aa");
+        assert_eq!(asked["ch"], "c1");
+        assert_eq!(asked.get("hushed"), None);
+        assert_eq!(refused.err().as_deref(), Some(GUESTS_NO_VOICE));
+        assert_eq!(state.bridge.seated(), 0);
+
+        let (a, _) = seat(&state, &mut link, &id, A, HERE, true).await;
+        let a = a.expect("seated");
+        let (b, _) = seat(&state, &mut link, &id, B, THERE, true).await;
+        let b = b.expect("seated");
+        assert_eq!((a.publication(), a.channel()), (id.as_str(), "c1"));
+        assert_eq!(state.bridge.seated(), 2);
+
+        say(
+            &mut link,
+            json!({"op": "vstate", "room": ROOM, "ch": "c1", "users": [
+                {"id": IK, "name": "Ann", "muted": true},
+                {"id": A, "name": "Guest 0000", "guest": true},
+                {"id": "", "name": "nobody"},
+            ]}),
+        )
+        .await;
+        assert_eq!(
+            heard(&mut rx, 2).await,
+            [
+                format!("{A} voice c1 {IK},{A} false "),
+                format!("{B} voice c1 {IK},{A} false "),
+            ]
+        );
+        say(
+            &mut link,
+            json!({"op": "vrtc", "room": ROOM, "g": "00000000000000aa", "from": IK, "payload": {"sid": "1"}}),
+        )
+        .await;
+        say(
+            &mut link,
+            json!({"op": "vrtc", "room": "another", "g": "00000000000000aa", "from": IK, "payload": {}}),
+        )
+        .await;
+        assert_eq!(
+            heard(&mut rx, 1).await,
+            [format!(r#"{A} rtc c1 {IK} {{"sid":"1"}}"#)]
+        );
+
+        assert!(
+            state
+                .bridge
+                .guest_signal(&state, &a, IK, json!({"sid": "2"}))
+        );
+        let sent = told(&mut link, "vrtc").await;
+        assert_eq!(
+            sent,
+            json!({"op": "vrtc", "room": ROOM, "g": "00000000000000aa", "to": IK, "payload": {"sid": "2"}})
+        );
+        assert!(
+            state
+                .bridge
+                .guest_signal(&state, &a, B, json!({"sid": "3"}))
+        );
+        assert_eq!(
+            heard(&mut rx, 1).await,
+            [format!(r#"{B} rtc c1 {A} {{"sid":"3"}}"#)],
+            "another guest in the channel gets it from the instance"
+        );
+        assert!(
+            !state
+                .bridge
+                .guest_signal(&state, &a, IK, json!({"pad": "x".repeat(20_000)}))
+        );
+
+        drop(a);
+        assert_eq!(
+            told(&mut link, "vleave").await,
+            json!({"op": "vleave", "room": ROOM, "g": "00000000000000aa"})
+        );
+        assert_eq!(state.bridge.seated(), 1);
+
+        say(
+            &mut link,
+            json!({"op": "vout", "room": ROOM, "g": "00000000000000bb"}),
+        )
+        .await;
+        assert_eq!(
+            heard(&mut rx, 1).await,
+            [format!("{B} voice c1  false {GUESTS_NO_VOICE}")]
+        );
+        assert_eq!(state.bridge.seated(), 0);
+        drop(b);
+
+        rooms(&state, &mut link, false).await;
+        let settings = crate::api::Settings::cached(&state.db).await;
+        let room = follow_room(&state.db, &id, false)
+            .await
+            .expect("read")
+            .expect("still readable");
+        assert!(
+            room.guest_seat(&settings.guest_voice().expect("on"))
+                .is_err(),
+            "a room that keeps guests out of voice gives no seat"
+        );
+        rooms(&state, &mut link, true).await;
+        site_sets(&state, json!({"guest_voice_enabled": false})).await;
+        assert!(
+            crate::api::Settings::cached(&state.db)
+                .await
+                .guest_voice()
+                .is_none()
+        );
+        site_sets(
+            &state,
+            json!({"guest_voice_enabled": true, "guests_enabled": false}),
+        )
+        .await;
+        assert!(
+            crate::api::Settings::cached(&state.db)
+                .await
+                .guest_voice()
+                .is_none()
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn moderators_keep_a_guest_and_its_address_out_of_voice_or_muted() {
+        let (state, path, _served, mut link, id) = world("room_voice_moderated").await;
+        let mut rx = state.hub.subscribe();
+        let (a, _) = seat(&state, &mut link, &id, A, HERE, true).await;
+        let (b, _) = seat(&state, &mut link, &id, B, HERE, true).await;
+        let (c, _) = seat(&state, &mut link, &id, C, THERE, true).await;
+        let held = [a.expect("a"), b.expect("b"), c.expect("c")];
+        let now = state.clock.unix();
+
+        say(
+            &mut link,
+            json!({"op": "voiced", "room": ROOM, "guests": [{"g": "00000000000000aa", "muted": now + 3600}]}),
+        )
+        .await;
+        assert_eq!(
+            heard(&mut rx, 2).await,
+            [
+                format!("{A} voice c1  true "),
+                format!("{B} voice c1  true ")
+            ],
+            "the guest's address is muted, also its other guest"
+        );
+        let mut hushes = vec![
+            told(&mut link, "vhush").await,
+            told(&mut link, "vhush").await,
+        ];
+        hushes.sort_by_key(|h| h["g"].as_str().map(str::to_string));
+        assert_eq!(
+            hushes,
+            [
+                json!({"op": "vhush", "room": ROOM, "g": "00000000000000aa", "on": true}),
+                json!({"op": "vhush", "room": ROOM, "g": "00000000000000bb", "on": true}),
+            ]
+        );
+        let (d, asked) = seat(&state, &mut link, &id, D, HERE, true).await;
+        assert_eq!(
+            asked["hushed"], true,
+            "a new guest from that address joins muted"
+        );
+        drop(d);
+
+        say(
+            &mut link,
+            json!({"op": "voiced", "room": ROOM, "guests": []}),
+        )
+        .await;
+        assert_eq!(
+            heard(&mut rx, 2).await,
+            [
+                format!("{A} voice c1  false "),
+                format!("{B} voice c1  false ")
+            ],
+            "the mute ended"
+        );
+
+        say(
+            &mut link,
+            json!({"op": "voiced", "room": ROOM, "guests": [{"g": "00000000000000aa", "out": now + 600}]}),
+        )
+        .await;
+        assert_eq!(
+            heard(&mut rx, 2).await,
+            [
+                format!("{A} voice c1  false Removed from voice by staff"),
+                format!("{B} voice c1  false Removed from voice by staff"),
+            ]
+        );
+        assert_eq!(
+            state.bridge.seated(),
+            1,
+            "a guest from another address stays"
+        );
+        let (again, _) = {
+            let settings = crate::api::Settings::cached(&state.db).await;
+            let on = settings.guest_voice().expect("on");
+            let room = follow_room(&state.db, &id, false)
+                .await
+                .expect("read")
+                .expect("readable");
+            let right = room.guest_seat(&on).expect("a seat");
+            let guest = Guest {
+                name: D,
+                addr: Some(HERE),
+            };
+            (
+                state.bridge.seat_guest(&state, right, guest, "c1").await,
+                (),
+            )
+        };
+        assert_eq!(
+            again.err().as_deref(),
+            Some("Removed from voice by staff. Try again in 10 minutes")
+        );
+        let (elsewhere, _) = seat(&state, &mut link, &id, D, THERE, true).await;
+        assert!(elsewhere.is_ok(), "another address joins");
+        drop(held);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn seats_end_when_the_bridge_goes() {
+        let (state, path, _served, mut link, id) = world("room_voice_down").await;
+        let mut rx = state.hub.subscribe();
+        let (a, _) = seat(&state, &mut link, &id, A, HERE, true).await;
+        let a = a.expect("seated");
+        link.close(None).await.expect("closed");
+        assert_eq!(
+            heard(&mut rx, 1).await,
+            [format!("{A} voice c1  false Voice disconnected")]
+        );
+        assert_eq!(state.bridge.seated(), 0);
+        drop(a);
+        done(state, path).await;
+    }
+
+    #[tokio::test]
+    async fn a_voice_frame_lets_a_guest_join_only_while_guest_voice_is_on() {
+        let (state, path, _served, mut link, publication) = world("room_voice_frame").await;
+        say(
+            &mut link,
+            json!({"op": "frames", "room": ROOM, "frames": [
+                {"id": "talk", "ch": "c1", "mode": "voice", "on": true, "composer": true, "origins": [SITE], "rev": 0}
+            ]}),
+        )
+        .await;
+        let kept = told(&mut link, "framed").await;
+        let frame = kept["frames"][0]["id"].as_str().expect("id").to_string();
+        let open = serde_json::from_value(json!({"parent": SITE, "read_key": null})).expect("open");
+        let Json(session) = widgets::open(
+            State(state.clone()),
+            Path(frame.clone()),
+            HeaderMap::new(),
+            Json(open),
+        )
+        .await
+        .expect("a session");
+        let ticket = serde_json::to_value(session).expect("json")["ticket"]
+            .as_str()
+            .expect("ticket")
+            .to_string();
+        let shown = |send: bool| json!({"ch": "c1", "name": "Stage", "kind": "voice", "sensitive": false, "mode": "voice", "composer": true, "send": send});
+        let view = |viewer: Option<&'static str>| {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-widget-session", ticket.parse().expect("ticket"));
+            headers.insert("x-widget-parent", SITE.parse().expect("parent"));
+            widgets::view(
+                State(state.clone()),
+                WidgetViewer(viewer.map(|name| mem_user(name, false))),
+                Path(frame.clone()),
+                headers,
+            )
+        };
+        let participates = |res: Result<Json<widgets::View>, ApiError>| {
+            serde_json::to_value(res.expect("the view").0).expect("json")["participate"].clone()
+        };
+        let (seen, _) = tokio::join!(view(None), answer(&mut link, Some(shown(true))));
+        assert_eq!(participates(seen), true);
+        let (seen, _) = tokio::join!(view(None), answer(&mut link, Some(shown(false))));
+        assert_eq!(
+            participates(seen),
+            false,
+            "the bridge says guests may not join"
+        );
+        let (seen, _) = tokio::join!(view(Some("ann")), answer(&mut link, Some(shown(true))));
+        assert_eq!(participates(seen), false, "an account only looks");
+        site_sets(&state, json!({"guest_voice_enabled": false})).await;
+        let (seen, _) = tokio::join!(view(None), answer(&mut link, Some(shown(true))));
+        assert_eq!(
+            participates(seen),
+            false,
+            "the site keeps guests out of voice"
+        );
+        let _ = publication;
+        done(state, path).await;
     }
 }

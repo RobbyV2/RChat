@@ -1,6 +1,6 @@
 'use client'
 
-import { labelWith, p2pName, type NameValue, notAName } from '../lib/names'
+import { guestCalled, labelWith, p2pName, type NameValue, notAName } from '../lib/names'
 import type { UserRef } from '../lib/types'
 import { personName } from '../lib/names'
 import { Name, useNameLabels } from './name'
@@ -292,7 +292,9 @@ function Row({
           <SeatBody
             key={seat.key}
             seat={seat}
-            name={p2pName(seat.face.name, seat.self)}
+            name={
+              seat.face.guest ? guestCalled(seat.face.name) : p2pName(seat.face.name, seat.self)
+            }
             face={<MemberAvatar members={seat.face.of} ik={seat.face.ik} size={22} />}
             showShare={showShare}
             menu={voice.seatMenu ? (x, y) => voice.seatMenu?.(channel.key, seat.key, x, y) : null}

@@ -28,11 +28,13 @@ use super::protocol::{
     CLOSE_TOO_MANY_GUESTS, CLOSE_TOO_OFTEN, ClientMsg, close_frame, first_frame, refuse,
 };
 use super::rewrite::{channel_for, event_frame, layout_for, own_timeout, presence_snapshot};
+use super::room_voice;
 use super::typing::{Typer, type_in};
 use super::{
     FRAME_MAX, LAG_REAUTH_EVERY, MSG_BURST, MSG_RATE, PING_EVERY, SILENT_LIMIT, authed_sub_ok,
     guest_sub_ok,
 };
+use crate::api::bridge::voice::{Guest, ended};
 
 use crate::api::access::{
     ws_banned, ws_is_member, ws_live_hosted, ws_member_servers, ws_presence_rules,
@@ -464,6 +466,12 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                     {
                         break;
                     }
+                    if let Some(name) = access.guest.clone()
+                        && let Some(ended) = room_voice::recheck(&state, &name, &mut access.room_seat, ev).await
+                        && !sent(&mut access, out.event(&ended))
+                    {
+                        break;
+                    }
                     match ev {
                         WsEvent::Banned { username: banned } if Some(banned.as_str()) == access.user.as_deref() => break,
                         WsEvent::TokensRevoked { username } if Some(username.as_str()) == access.user.as_deref() => {
@@ -543,6 +551,24 @@ async fn run(state: AppState, mut socket: WebSocket, mut slot: AddrSlot) {
                         }
                         Ok(ClientMsg::RoomFollow { publications }) => {
                             follow_rooms(&state, &mut access, publications).await;
+                        }
+                        Ok(ClientMsg::RoomVoiceJoin { publication, channel }) => {
+                            let refused = match access.guest.clone() {
+                                Some(name) => {
+                                    let guest = Guest { name: &name, addr: access.addr };
+                                    room_voice::join_room(&state, guest, &publication, &channel, &mut access.room_seat).await
+                                }
+                                None => access.user.clone().map(|user| ended(&user, &publication, &channel, room_voice::NO_VOICE.into())),
+                            };
+                            if let Some(ev) = refused && !sent(&mut access, out.event(&ev)) {
+                                break;
+                            }
+                        }
+                        Ok(ClientMsg::RoomVoiceLeave) => access.room_seat = None,
+                        Ok(ClientMsg::RoomRtc { to, payload }) => {
+                            if let Some(name) = access.guest.as_deref() {
+                                room_voice::signal(&state, name, access.room_seat.as_ref(), &to, payload);
+                            }
                         }
                         Ok(ClientMsg::Typing { scope }) => type_in(&state, &access, &mut typer, scope, true).await,
                         Ok(ClientMsg::TypingStop { scope }) => type_in(&state, &access, &mut typer, scope, false).await,
