@@ -29,7 +29,7 @@ const TOO_MANY: &str = "Too many reactions";
 pub struct SealedEdit {
     /// The envelope, base64url without padding, with the timer of the message.
     pub env: String,
-    /// The franking tag, base64url without padding.
+    /// The franking commitment: HMAC-SHA256, 64 lowercase hex digits.
     pub frank: String,
 }
 
@@ -40,7 +40,7 @@ pub struct AnnotationReq {
     pub kind: String,
     /// The envelope, base64url without padding, with the timer of the message.
     pub env: String,
-    /// The franking tag, base64url without padding.
+    /// The franking commitment: HMAC-SHA256, 64 lowercase hex digits.
     pub frank: String,
 }
 

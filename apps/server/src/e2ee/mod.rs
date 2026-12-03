@@ -19,6 +19,7 @@ use crate::db::{Db, pool_key};
 pub mod committer;
 pub mod content;
 pub mod driver;
+pub mod frank;
 pub mod holds;
 pub mod keypackages;
 pub mod log;

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::commit_tests::{issue_add, live, req, send};
 use super::group_tests::gid_bytes;
 use super::request_tests::switch;
-use super::tests::refused;
+use super::tests::{Dev, refused};
 use crate::api::Message;
 use crate::api::messages::send_dm;
 use crate::api::test_util::{done, mem_user};
@@ -17,6 +17,8 @@ use crate::api::{ApiError, Authed};
 use crate::e2ee::content::PLACEHOLDER;
 use crate::state::AppState;
 use crate::ws::WsEvent;
+
+pub(super) const FRANK: &str = "abababababababababababababababababababababababababababababababab";
 
 pub(super) fn bearer(token: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
@@ -70,6 +72,12 @@ fn kind_of(e: &ApiError) -> (StatusCode, String, Option<String>) {
 
 /// Alice's group with Bob's device in it, at epoch 1.
 pub(super) async fn both(tag: &str) -> (AppState, std::path::PathBuf, String, i64) {
+    let (state, path, _alice, _bob, gid, dm) = pair(tag).await;
+    (state, path, gid, dm)
+}
+
+/// `both`, with Alice's and Bob's devices.
+pub(super) async fn pair(tag: &str) -> (AppState, std::path::PathBuf, Dev, Dev, String, i64) {
     let (state, path, alice, mut bob, gid, mut mls) = live(tag).await;
     let g = gid_bytes(&gid);
     let add = issue_add(&state, &gid, 0, &mut bob).await;
@@ -91,14 +99,14 @@ pub(super) async fn both(tag: &str) -> (AppState, std::path::PathBuf, String, i6
         .fetch_one(&state.db)
         .await
         .expect("dm");
-    (state, path, gid, dm)
+    (state, path, alice, bob, gid, dm)
 }
 
 #[tokio::test]
 async fn an_encrypted_dm_message_is_checked_and_stored_with_the_placeholder() {
     let (state, path, gid, dm) = both("e2ee_send").await;
     let body = |env: String, extra: Value| {
-        let mut b = json!({"content": "", "e2ee": {"env": env, "frank": "ZmsK"}});
+        let mut b = json!({"content": "", "e2ee": {"env": env, "frank": FRANK}});
         if let (Value::Object(b), Value::Object(e)) = (&mut b, extra) {
             b.extend(e);
         }
@@ -165,7 +173,7 @@ async fn an_encrypted_dm_message_is_checked_and_stored_with_the_placeholder() {
         "alice",
         "ta",
         dm,
-        json!({"content": "hi", "e2ee": {"env": envelope(&gid, 1, 0, 0, 0), "frank": "ZmsK"}}),
+        json!({"content": "hi", "e2ee": {"env": envelope(&gid, 1, 0, 0, 0), "frank": FRANK}}),
     )
     .await;
     assert_eq!(refused(texted).map(|r| r.0), Some(StatusCode::BAD_REQUEST));
@@ -232,7 +240,7 @@ async fn timed_messages_go_when_their_time_runs_out() {
         "alice",
         "ta",
         dm,
-        json!({"content": "", "e2ee": {"env": envelope(&gid, 1, 0, 300, window), "frank": "ZmsK", "expires_in": 300}}),
+        json!({"content": "", "e2ee": {"env": envelope(&gid, 1, 0, 300, window), "frank": FRANK, "expires_in": 300}}),
     )
     .await
     .expect("sent");
@@ -268,7 +276,7 @@ async fn content_waits_for_the_other_side_and_for_removals() {
         .fetch_one(&state.db)
         .await
         .expect("dm");
-    let body = json!({"content": "", "e2ee": {"env": envelope(&gid, 0, 0, 0, 0), "frank": "ZmsK"}});
+    let body = json!({"content": "", "e2ee": {"env": envelope(&gid, 0, 0, 0, 0), "frank": FRANK}});
     let pending = post(&state, "alice", "ta", dm, body.clone())
         .await
         .err()

@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 use crate::api::{ApiError, ServerSummaryLite};
 use crate::crypt::body::{Opener, Parts, Scope};
 use crate::db::{Db, LIVE_AUTHOR, User};
+use crate::e2ee::frank::{FrankCheck, FrankTarget, frank_ok};
 
 /// A person as a report keeps them: the names they had when the report was sent. Once the
 /// account is deleted only `deleted` is left.
@@ -74,6 +75,54 @@ pub struct SnapMessage {
     pub thread_root_id: Option<i64>,
     /// The file it carried.
     pub file: Option<SnapFile>,
+    /// For an end-to-end encrypted message the reporter revealed: what the check found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub franked: Option<Franked>,
+}
+
+/// What the server found when a reporter revealed an end-to-end encrypted message. `content`
+/// holds the revealed text only when it verified.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Franked {
+    /// The revealed plaintext is what the stored row committed to, signed by its author's
+    /// device.
+    pub verified: bool,
+    /// The plaintext names another sender than the row's author and device.
+    pub author_mismatch: bool,
+    /// The row's clear reply, which pings, is not the one the plaintext names.
+    pub ping_mismatch: bool,
+    /// The edit or reaction revealed in place of the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotation_id: Option<i64>,
+}
+
+/// The reporter's reveal of an end-to-end encrypted message and its context.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct Evidence {
+    /// The reported message.
+    pub message_id: i64,
+    /// An edit or reaction of it to reveal instead, by its annotation id; a replaced edit
+    /// too.
+    #[serde(default)]
+    pub annotation_id: Option<i64>,
+    /// The opened plaintext `u32(len) || inner || signature`, base64url without padding.
+    pub inner: String,
+    /// The franking key inside it, base64url without padding.
+    pub fk: String,
+    /// Context messages revealed the same way, at most 10.
+    #[serde(default)]
+    pub context: Vec<EvidenceContext>,
+}
+
+/// One context message's reveal.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct EvidenceContext {
+    /// A message of the report's context.
+    pub message_id: i64,
+    /// As `Evidence.inner`.
+    pub inner: String,
+    /// As `Evidence.fk`.
+    pub fk: String,
 }
 
 /// A reported server as it was when the report was sent.
@@ -172,6 +221,7 @@ fn message_of(r: &AnyRow, opener: &Opener) -> sqlx::Result<SnapMessage> {
         edited_at: r.try_get(5)?,
         thread_root_id: r.try_get(6)?,
         file,
+        franked: None,
     })
 }
 
@@ -249,4 +299,88 @@ pub(crate) async fn server(db: &Db, lite: &ServerSummaryLite) -> Result<SnapServ
         public_read: lite.public_read,
         description: lite.description.clone(),
     })
+}
+
+fn franked(
+    message: &mut SnapMessage,
+    check: Option<FrankCheck>,
+    annotation_id: Option<i64>,
+) -> bool {
+    let Some(check) = check.filter(|c| c.message_id == message.id) else {
+        return false;
+    };
+    let shown = check.inner.as_ref().and_then(|inner| {
+        ["text", "emoji"]
+            .iter()
+            .find_map(|field| inner.get(*field).and_then(serde_json::Value::as_str))
+    });
+    if let Some(text) = shown {
+        message.content = text.to_string();
+    }
+    message.franked = Some(Franked {
+        verified: check.verified,
+        author_mismatch: check.author_mismatch,
+        ping_mismatch: check.ping_mismatch,
+        annotation_id,
+    });
+    true
+}
+
+/// Puts what `evidence` reveals into `snapshot`: the reported message, or its edit or reaction,
+/// and the context messages it covers, each checked by `frank_ok`. Plain messages are left as
+/// they are. Returns the proof to keep with the report when the reported message was
+/// encrypted.
+pub(crate) async fn reveal(
+    db: &Db,
+    snapshot: &mut Snapshot,
+    evidence: &Evidence,
+) -> Result<Option<String>, ApiError> {
+    let Some(message) = snapshot.message.as_mut() else {
+        return Ok(None);
+    };
+    if message.id != evidence.message_id {
+        return Err(ApiError::invalid(
+            "The evidence is for another message",
+            "evidence",
+        ));
+    }
+    let check = match evidence.annotation_id {
+        None => {
+            frank_ok(
+                db,
+                FrankTarget::Message(message.id),
+                &evidence.inner,
+                &evidence.fk,
+            )
+            .await?
+        }
+        Some(aid) => match frank_ok(
+            db,
+            FrankTarget::Annotation(aid),
+            &evidence.inner,
+            &evidence.fk,
+        )
+        .await?
+        {
+            Some(check) => Some(check),
+            None => frank_ok(db, FrankTarget::Trail(aid), &evidence.inner, &evidence.fk).await?,
+        },
+    };
+    if !franked(message, check, evidence.annotation_id) {
+        return Ok(None);
+    }
+    for entry in &evidence.context {
+        let Some(shown) = snapshot
+            .context
+            .iter_mut()
+            .find(|m| m.id == entry.message_id)
+        else {
+            continue;
+        };
+        let check = frank_ok(db, FrankTarget::Message(shown.id), &entry.inner, &entry.fk).await?;
+        franked(shown, check, None);
+    }
+    serde_json::to_string(evidence)
+        .map(Some)
+        .map_err(ApiError::internal)
 }

@@ -454,6 +454,7 @@ impl Modify for Bearer {
         super::threads::dm_threads,
         super::messages::dm_messages,
         super::messages::send_dm,
+        super::messages::forward_plain,
         super::messages::delete_message,
         super::bulk_delete::bulk_delete,
         super::bulk_delete::list_jobs,

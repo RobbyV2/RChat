@@ -733,8 +733,12 @@ pub(crate) async fn detail_in(
         report: row,
         note,
         answers,
+        franked: snapshot
+            .message
+            .as_ref()
+            .and_then(|m| m.franked.as_ref())
+            .is_some_and(|f| f.verified),
         snapshot,
-        franked: false,
         events,
         events_cursor,
         related,

@@ -110,7 +110,7 @@ pub(super) async fn insert(
         Some(_) => Text::blank(),
         None => kept.clone(),
     };
-    let id: i64 = sqlx::query("INSERT INTO reports(kind, server, server_name, target_kind, target_key, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, note, answers, snapshot, created_at, updated_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $22) RETURNING id")
+    let id: i64 = sqlx::query("INSERT INTO reports(kind, server, server_name, target_kind, target_key, target_user, message_id, channel_id, channel_private, dm_id, role_id, role_name, reporter, form, form_label, form_rev, reason, reason_label, note, answers, snapshot, created_at, updated_at, franking) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $22, $23) RETURNING id")
         .bind(kind.as_str())
         .bind(server)
         .bind(placed.server.as_ref().map(|(_, shown)| shown.as_str()))
@@ -133,6 +133,10 @@ pub(super) async fn insert(
         .bind(stored.answers)
         .bind(stored.snapshot)
         .bind(t)
+        .bind(match &sealer {
+            Some(_) => None,
+            None => placed.franking.as_deref(),
+        })
         .fetch_one(&mut *tx)
         .await?
         .try_get(0)?;

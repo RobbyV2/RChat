@@ -30,6 +30,8 @@ mod driver_tests;
 #[cfg(test)]
 mod external_tests;
 #[cfg(test)]
+mod frank_tests;
+#[cfg(test)]
 mod group_tests;
 #[cfg(test)]
 mod request_tests;

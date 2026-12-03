@@ -234,6 +234,12 @@ fn resolve<'a>(doc: &'a Value, schema: &'a Value) -> &'a Value {
     }
 }
 
+/// Whether a body field holds a nested shape rather than a name.
+fn nested(doc: &Value, prop: &Value) -> bool {
+    let schema = resolve(doc, prop);
+    schema["type"] == "object" || schema["properties"].is_object()
+}
+
 impl Side {
     fn user_value(&self, field: &str) -> Option<Value> {
         match field {
@@ -301,6 +307,7 @@ impl Side {
                     for (name, prop) in props {
                         let value = match name.as_str() {
                             "q" => Some(json!(text)),
+                            other if USER_FIELDS.contains(&other) && nested(doc, prop) => None,
                             other => self.user_value(other),
                         };
                         out.insert(

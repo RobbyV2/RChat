@@ -23,7 +23,7 @@ pub struct E2eeSend {
     /// The envelope, base64url without padding: sealed for the DM's group at its current
     /// epoch, by this session's device.
     pub env: String,
-    /// The franking tag, base64url without padding.
+    /// The franking commitment: HMAC-SHA256, 64 lowercase hex digits.
     pub frank: String,
     /// Seconds until it disappears, from 300, 3600, 28800, 86400, 604800 and 2592000; the
     /// envelope's timer must match. Left out for none.
@@ -164,7 +164,9 @@ pub async fn envelope(
             ));
         }
     }
-    URL_SAFE_NO_PAD.decode(frank).map_err(|_| invalid())?;
+    if !frank_ok(frank) {
+        return Err(invalid());
+    }
     Ok(Sealed {
         group: gid,
         epoch,
@@ -174,6 +176,14 @@ pub async fn envelope(
         env: bytes,
         frank: frank.to_string(),
     })
+}
+
+/// Whether `frank` is a commitment as senders make one: 64 lowercase hex digits.
+pub(crate) fn frank_ok(frank: &str) -> bool {
+    frank.len() == 64
+        && frank
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 impl Sealed {

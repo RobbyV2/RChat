@@ -1993,10 +1993,15 @@ async fn forwarded(
     dest: Option<&str>,
     show_source: Option<bool>,
     settings: &Settings,
+    revealed: Option<&crate::e2ee::frank::Revealed>,
 ) -> Result<Forwarded, ApiError> {
     let source = allowed(resolve_message(db, id, Some(user), &Proof::none()).await)?
         .ok_or_else(cannot_forward)?;
-    source.plain()?;
+    let revealed = revealed.filter(|r| r.message_id() == id);
+    match revealed {
+        Some(_) => source.sealed()?,
+        None => source.plain()?,
+    };
     source.switches(settings).on::<fs::Forwarding>()?;
     let origin = match (source.channel(), source.scope().dm_id()) {
         (Some(channel), _) => {
@@ -2034,6 +2039,21 @@ async fn forwarded(
         (None, Some(_)) => Some(Origin::Dm),
         (None, None) => return Err(cannot_forward()),
     };
+    if let Some(revealed) = revealed {
+        if revealed.text().trim().is_empty() {
+            return Err(cannot_forward());
+        }
+        return Ok(Forwarded {
+            id,
+            content: revealed.text().to_string(),
+            media: None,
+            author: Some(revealed.author().to_string()),
+            created_at: revealed.created_at(),
+            origin,
+            dropped: None,
+            snapshot: None,
+        });
+    }
     let row = sqlx::query("SELECT m.content, m.kind, m.media_id, m.media_filename, m.media_removed, m.media_spoiler, m.media_kind, m.media_hoster, m.media_expires_at, COALESCE(m.media_size, (SELECT md.size FROM media md WHERE md.id = m.media_id)), m.media_mime, m.author, m.created_at, CASE WHEN EXISTS(SELECT 1 FROM users fu WHERE fu.username = m.fwd_author AND fu.password_hash = '!purging') THEN NULL ELSE m.fwd_author END, m.fwd_created_at, m.fwd_dropped, m.body, m.channel_id, m.dm_id, m.media_alt FROM messages m WHERE m.id = $1")
         .bind(id)
         .fetch_optional(db)
@@ -2373,6 +2393,14 @@ async fn sender_rate(state: &AppState, sender: &str) -> Result<(), ApiError> {
         })
 }
 
+/// What a message carries beyond its request: nothing, an encrypted body that passed its
+/// checks, or the verified text of the encrypted message it forwards.
+pub(crate) enum Carried<'a> {
+    Plain,
+    Sealed(&'a crate::api::e2ee::send::Sealed),
+    Revealed(crate::e2ee::frank::Revealed),
+}
+
 /// Stores a message sent to `place` after the access gate allowed it, and its group pings
 /// before the `message` event (a client reloading its unread counts on it finds them), then
 /// announces it: link previews, the `message` event and pings (forwards ping nobody).
@@ -2401,9 +2429,14 @@ async fn deliver(
     settings: &Settings,
     switches: &Switches,
     claim: Option<&crate::api::scheduled::Claim>,
-    sealed: Option<&crate::api::e2ee::send::Sealed>,
+    carried: Carried<'_>,
 ) -> Result<Message, ApiError> {
     let (place, scope) = placed(&dest);
+    let (sealed, revealed) = match &carried {
+        Carried::Plain => (None, None),
+        Carried::Sealed(sealed) => (Some(*sealed), None),
+        Carried::Revealed(revealed) => (None, Some(revealed)),
+    };
     if claim.is_some() && req.forward_of.is_some() {
         return Err(ApiError::invalid(
             "A scheduled message cannot be a forward",
@@ -2441,6 +2474,7 @@ async fn deliver(
                 server.as_deref(),
                 req.show_source,
                 settings,
+                revealed,
             )
             .await?;
             let fwd = if req.include_attachments == Some(false) {
@@ -2580,7 +2614,7 @@ pub(super) async fn post_frame(
         &settings,
         &switches,
         None,
-        None,
+        Carried::Plain,
     )
     .await
 }
@@ -2603,6 +2637,19 @@ pub(crate) async fn send_to(
     to: SendTo,
     req: SendReq,
     claim: Option<&crate::api::scheduled::Claim>,
+) -> Result<Message, ApiError> {
+    Box::pin(send_carrying(state, user, to, req, claim, Carried::Plain)).await
+}
+
+/// `send_to` with what the message carries. Verified text of an encrypted message goes only
+/// to a DM or to a server without end-to-end encryption.
+async fn send_carrying(
+    state: &AppState,
+    user: &User,
+    to: SendTo,
+    req: SendReq,
+    claim: Option<&crate::api::scheduled::Claim>,
+    carried: Carried<'_>,
 ) -> Result<Message, ApiError> {
     let db = &state.db;
     let channel;
@@ -2641,8 +2688,22 @@ pub(crate) async fn send_to(
             "e2ee",
         ));
     }
+    let server = match &dest {
+        Dest::Channel(right) | Dest::Frame(right) => Some(right.channel().server().name()),
+        Dest::Thread(right) => Some(right.channel().server().name()),
+        Dest::Dm(_) | Dest::DmThread(_, _, _) => None,
+    };
+    if let (Carried::Revealed(_), Some(server)) = (&carried, server) {
+        let encrypted = sqlx::query("SELECT 1 FROM e2ee_spaces WHERE server = $1 AND state = 'on'")
+            .bind(server)
+            .fetch_optional(db)
+            .await?;
+        if encrypted.is_some() {
+            return Err(ApiError::invalid("Forward it encrypted here", "target"));
+        }
+    }
     Box::pin(deliver(
-        state, user, req, dest, &settings, &switches, claim, None,
+        state, user, req, dest, &settings, &switches, claim, carried,
     ))
     .await
 }
@@ -3231,6 +3292,72 @@ pub(crate) async fn send_dm(
     .map(Json)
 }
 
+/// Where a plain forward goes: one channel or one DM.
+#[derive(Deserialize, ToSchema)]
+pub struct PlainTarget {
+    /// A channel to post in.
+    #[serde(default)]
+    pub(crate) channel_id: Option<i64>,
+    /// A DM to post in.
+    #[serde(default)]
+    pub(crate) dm_id: Option<i64>,
+}
+
+/// A plain copy of an end-to-end encrypted message, with its text revealed.
+#[derive(Deserialize, ToSchema)]
+pub struct ForwardPlain {
+    /// Where the copy goes: exactly one of `channel_id` and `dm_id`.
+    pub(crate) target: PlainTarget,
+    /// The opened plaintext `u32(len) || inner || signature`, base64url without padding.
+    pub(crate) inner: String,
+    /// The franking key inside it, base64url without padding.
+    pub(crate) fk: String,
+}
+
+/// Forward an encrypted message as plain text
+///
+/// Posts a plain copy of an end-to-end encrypted message the caller can read into a DM or a
+/// channel of a server without end-to-end encryption. The caller reveals the message's signed
+/// plaintext and franking key; the server checks them against the commitment stored with the
+/// message and the author device's signature, then posts the revealed text as a forward naming
+/// the verified author and time. Files are not copied. Otherwise as a forward with
+/// `forward_of`: Forwarding at both ends, the destination's send rules, no pings, the message
+/// rate.
+#[utoipa::path(post, path = "/api/v1/messages/{id}/forward_plain", tag = "End-to-end encryption", operation_id = "e2ee_forward_plain", params(("id" = i64, Path, description = "Id of the encrypted message")), request_body = ForwardPlain, responses((status = 200, description = "The posted copy", body = Message), (status = 400, description = "`Can't verify that message` (the plaintext, key, commitment or signature don't match, or it names another sender), `That message isn't end-to-end encrypted`, `Forward it encrypted here` (a server with end-to-end encryption), `Pick one channel or DM`, or `Cannot forward that message`", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "The destination's send rules refuse it", body = ApiErrorBody), (status = 404, description = "`Not found`: no such message or destination, or you cannot read or write there; identical responses. Also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket, or `Sending too fast, try again in a moment`", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn forward_plain(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Authed(user): Authed,
+    Json(req): Json<ForwardPlain>,
+) -> Result<Json<Message>, ApiError> {
+    let db = &state.db;
+    let ForwardPlain {
+        target: PlainTarget { channel_id, dm_id },
+        inner,
+        fk,
+    } = req;
+    let to = match (channel_id, dm_id) {
+        (Some(channel), None) => SendTo::Channel(channel),
+        (None, Some(dm)) => SendTo::Dm(dm),
+        (_, _) => return Err(ApiError::invalid("Pick one channel or DM", "target")),
+    };
+    let source = resolve_message(db, id, Some(&user), &Proof::none()).await?;
+    crate::e2ee::require_on(db).await?;
+    let revealed = crate::e2ee::frank::reveal(db, &source, &inner, &fk).await?;
+    let mut send = SendReq::text(String::new(), None);
+    send.forward_of = Some(id);
+    Box::pin(send_carrying(
+        &state,
+        &user,
+        to,
+        send,
+        None,
+        Carried::Revealed(revealed),
+    ))
+    .await
+    .map(Json)
+}
+
 /// `send_dm` for a plain message.
 #[cfg(test)]
 pub(crate) async fn send_dm_message(
@@ -3293,7 +3420,7 @@ async fn send_sealed_dm(
         &settings,
         &switches,
         None,
-        Some(&sealed),
+        Carried::Sealed(&sealed),
     ))
     .await
 }

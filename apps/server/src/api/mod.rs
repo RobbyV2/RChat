@@ -3654,6 +3654,10 @@ fn api_routes(
             "/messages/{id}/thread",
             get(messages::thread_messages).post(messages::send_thread_message),
         )
+        .route(
+            "/messages/{id}/forward_plain",
+            post(messages::forward_plain),
+        )
         .route("/unreads", get(messages::unreads))
         .route("/unreads/{scope}", get(messages::unread_count))
         .route("/read", post(messages::mark_read))

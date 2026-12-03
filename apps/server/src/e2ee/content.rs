@@ -42,7 +42,7 @@ pub struct MessageE2ee {
     pub timer: i64,
     /// The envelope, base64url without padding.
     pub env: String,
-    /// The franking tag, base64url without padding.
+    /// The franking commitment: HMAC-SHA256, 64 lowercase hex digits.
     pub frank: String,
     /// Unix seconds when the server deletes it; `null` without a timer.
     pub expires_at: Option<i64>,
@@ -71,7 +71,7 @@ pub struct Annotation {
     pub sender_leaf: i64,
     /// The envelope, base64url without padding.
     pub env: String,
-    /// The franking tag, base64url without padding.
+    /// The franking commitment: HMAC-SHA256, 64 lowercase hex digits.
     pub frank: String,
     /// Unix seconds when it was written.
     pub created_at: i64,

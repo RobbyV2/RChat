@@ -223,6 +223,10 @@ pub struct CreateReport {
     /// The answers to the form's fields after those of its base.
     #[serde(default)]
     pub answers: Vec<Answer>,
+    /// For an end-to-end encrypted message: the reporter's reveal of it and of the context
+    /// messages, which moderators then see as checked against what the author sent.
+    #[serde(default)]
+    pub evidence: Option<snapshot::Evidence>,
 }
 
 /// The new report.
@@ -247,6 +251,8 @@ struct Placed {
     /// The reported member's first role there.
     role: Option<(i64, String)>,
     snapshot: Snapshot,
+    /// The reveal behind an encrypted message's snapshot.
+    franking: Option<String>,
 }
 
 /// Who must not learn that a report changed: the account it is about, and for a server's report
@@ -330,6 +336,7 @@ async fn place(
                 dm_id: scope.dm_id(),
                 role: None,
                 snapshot: Snapshot::default(),
+                franking: None,
             };
             match (resolved.channel(), scope.dm_id()) {
                 (Some(channel), _) => {
@@ -417,6 +424,7 @@ async fn place(
                     user: Some(SnapUser::of(&member)),
                     ..Snapshot::default()
                 },
+                franking: None,
             })
         }
         Aim::Account { username } => {
@@ -448,6 +456,7 @@ async fn place(
                     user: Some(SnapUser::of(seen.user())),
                     ..Snapshot::default()
                 },
+                franking: None,
             })
         }
         Aim::Server { server } => {
@@ -473,6 +482,7 @@ async fn place(
                     server: Some(snapshot::server(db, access.lite()).await?),
                     ..Snapshot::default()
                 },
+                franking: None,
             })
         }
         Aim::None => {
@@ -491,6 +501,7 @@ async fn place(
                 dm_id: None,
                 role: None,
                 snapshot: Snapshot::default(),
+                franking: None,
             })
         }
     }
@@ -710,12 +721,22 @@ async fn submit(
         context,
         form,
         answers,
+        evidence,
     } = req;
     let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
     if note.is_some_and(|n| n.chars().count() > NOTE_MAX) {
         return Err(invalid(
             "note",
             &format!("Note must be at most {NOTE_MAX} characters"),
+        ));
+    }
+    if evidence
+        .as_ref()
+        .is_some_and(|e| e.context.len() > usize::from(CONTEXT_MAX))
+    {
+        return Err(invalid(
+            "evidence",
+            &format!("Context must be 0 to {CONTEXT_MAX} messages"),
         ));
     }
     if context > CONTEXT_MAX {
@@ -730,7 +751,10 @@ async fn submit(
         (None, Some(derived)) => derived.to_string(),
         (None, None) => return Err(invalid("form", "Unknown form")),
     };
-    let placed = place(state, user, to, target, context).await?;
+    let mut placed = place(state, user, to, target, context).await?;
+    if let Some(evidence) = &evidence {
+        placed.franking = snapshot::reveal(&state.db, &mut placed.snapshot, evidence).await?;
+    }
     let policy = Policy::cached(&state.db).await;
     let forms = &policy.report_forms;
     let form = forms
@@ -1011,7 +1035,8 @@ pub struct ReportDetail {
     pub answers: Vec<StoredAnswer>,
     /// The reported content as it was when the report was sent.
     pub snapshot: Snapshot,
-    /// Whether the content is proven to be what was sent. Always `false` for now.
+    /// Whether the reported message is end-to-end encrypted and the reporter's reveal of it
+    /// verified: its text is what the author sent.
     pub franked: bool,
     /// The newest 50 lines of the history, oldest first.
     pub events: Vec<ReportEvent>,

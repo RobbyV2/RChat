@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::annotations::{AnnotationReq, AnnotationsQuery, annotate, list, remove};
 use super::request_tests::switch;
-use super::send_tests::{bearer, both, envelope, post};
+use super::send_tests::{FRANK, bearer, both, envelope, post};
 use super::tests::refused;
 use crate::api::messages::edit;
 use crate::api::test_util::{done, mem_user};
@@ -47,7 +47,7 @@ async fn note(
         Json(AnnotationReq {
             kind: kind.to_string(),
             env,
-            frank: "ZmsK".to_string(),
+            frank: FRANK.to_string(),
         }),
     )
     .await
@@ -63,7 +63,7 @@ async fn encrypted_messages_take_encrypted_edits_reactions_and_votes_only() {
         "alice",
         "ta",
         dm,
-        json!({"content": "", "e2ee": {"env": envelope(&gid, 1, 0, 0, 0), "frank": "ZmsK"}}),
+        json!({"content": "", "e2ee": {"env": envelope(&gid, 1, 0, 0, 0), "frank": FRANK}}),
     )
     .await
     .expect("sent")
@@ -72,7 +72,7 @@ async fn encrypted_messages_take_encrypted_edits_reactions_and_votes_only() {
         .await
         .expect("plain")
         .id;
-    let alice_env = || json!({"e2ee": {"env": envelope(&gid, 1, 0, 0, 0), "frank": "ZmsK"}});
+    let alice_env = || json!({"e2ee": {"env": envelope(&gid, 1, 0, 0, 0), "frank": FRANK}});
     assert_eq!(
         refused(patch(&state, "alice", "ta", sealed, json!({"content": "clear"})).await),
         Some((
@@ -87,7 +87,7 @@ async fn encrypted_messages_take_encrypted_edits_reactions_and_votes_only() {
                 "bob",
                 "tb",
                 plain,
-                json!({"e2ee": {"env": envelope(&gid, 1, 1, 0, 0), "frank": "ZmsK"}})
+                json!({"e2ee": {"env": envelope(&gid, 1, 1, 0, 0), "frank": FRANK}})
             )
             .await
         ),
@@ -103,7 +103,7 @@ async fn encrypted_messages_take_encrypted_edits_reactions_and_votes_only() {
                 "bob",
                 "tb",
                 sealed,
-                json!({"e2ee": {"env": envelope(&gid, 1, 1, 0, 0), "frank": "ZmsK"}})
+                json!({"e2ee": {"env": envelope(&gid, 1, 1, 0, 0), "frank": FRANK}})
             )
             .await
         )

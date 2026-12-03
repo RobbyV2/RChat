@@ -734,6 +734,7 @@ export interface CreateChannelReq {
 export interface CreateReport {
   answers?: Answer[]
   context?: number
+  evidence?: Evidence | null
   form?: string | null
   note?: string | null
   reason?: string | null
@@ -986,6 +987,20 @@ export interface EveryoneReq {
   perms: bigint
 }
 
+export interface Evidence {
+  annotation_id?: number | null
+  context?: EvidenceContext[]
+  fk: string
+  inner: string
+  message_id: number
+}
+
+export interface EvidenceContext {
+  fk: string
+  inner: string
+  message_id: number
+}
+
 export interface ExchangeReq {
   code: string
   confirm_as?: string | null
@@ -1167,6 +1182,12 @@ export interface Form {
 
 export type Format = 'csv' | 'json'
 
+export interface ForwardPlain {
+  fk: string
+  inner: string
+  target: PlainTarget
+}
+
 export interface ForwardRef extends ForwardRefExtra {
   author: UserRef | null
   created_at: number
@@ -1179,6 +1200,13 @@ export interface ForwardRef extends ForwardRefExtra {
   origin_server: string | null
   origin_server_channel: string | null
   source_id: number
+}
+
+export interface Franked {
+  annotation_id: number | null
+  author_mismatch: boolean
+  ping_mismatch: boolean
+  verified: boolean
 }
 
 export interface Friend {
@@ -2346,6 +2374,11 @@ export type PlaceId = number | string
 export interface PlaceLocation {
   message: MessageLocation | null
   room: LocatedRoom
+}
+
+export interface PlainTarget {
+  channel_id?: number | null
+  dm_id?: number | null
 }
 
 export interface Poll {
@@ -3696,6 +3729,7 @@ export interface SnapMessage {
   created_at: number
   edited_at: number | null
   file: SnapFile | null
+  franked: Franked | null
   id: number
   kind: string
   thread_root_id: number | null
@@ -4708,6 +4742,8 @@ export interface Decoded {
   EscalateBody: EscalateBody
   EveryonePerms: EveryonePerms
   EveryoneReq: EveryoneReq
+  Evidence: Evidence
+  EvidenceContext: EvidenceContext
   ExchangeReq: ExchangeReq
   ExchangeResp: ExchangeResp
   ExecuteReq: ExecuteReq
@@ -4734,7 +4770,9 @@ export interface Decoded {
   FollowerPage: FollowerPage
   Form: Form
   Format: Format
+  ForwardPlain: ForwardPlain
   ForwardRef: ForwardRef
+  Franked: Franked
   Friend: Friend
   FriendReq: FriendReq
   FriendRequest: FriendRequest
@@ -4914,6 +4952,7 @@ export interface Decoded {
   PlaceFeatures: PlaceFeatures
   PlaceId: PlaceId
   PlaceLocation: PlaceLocation
+  PlainTarget: PlainTarget
   Poll: Poll
   PollKind: PollKind
   PollOption: PollOption
@@ -5249,7 +5288,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ConsentResult: ref((): Schema<ConsentResult> => obj({ challenge: str(), code: orNull(str()), origin: str() }) as Schema<ConsentResult>),
   CopiesReq: ref((): Schema<CopiesReq> => obj({ confirmed: bool }) as Schema<CopiesReq>),
   CreateChannelReq: ref((): Schema<CreateChannelReq> => obj({ category_id: opt(nullable(int())), kind: opt(nullable(ref(() => decode.ChannelKind))), name: str(), restrict_view: opt(bool), text_only: opt(bool), user_limit: opt(int()) }) as Schema<CreateChannelReq>),
-  CreateReport: ref((): Schema<CreateReport> => obj({ answers: opt(arr(ref(() => decode.Answer))), context: opt(int()), form: opt(nullable(str())), note: opt(nullable(str())), reason: opt(nullable(str())), target: ref(() => decode.Target), to: ref(() => decode.ReportKind) }) as Schema<CreateReport>),
+  CreateReport: ref((): Schema<CreateReport> => obj({ answers: opt(arr(ref(() => decode.Answer))), context: opt(int()), evidence: opt(nullable(ref(() => decode.Evidence))), form: opt(nullable(str())), note: opt(nullable(str())), reason: opt(nullable(str())), target: ref(() => decode.Target), to: ref(() => decode.ReportKind) }) as Schema<CreateReport>),
   CreateServerReq: ref((): Schema<CreateServerReq> => merged(ref(() => decode.ServerOptions), obj({ name: str(), password: opt(nullable(str())) })) as Schema<CreateServerReq>),
   Created: ref((): Schema<Created> => obj({ id: int() }) as Schema<Created>),
   CreatedAccount: ref((): Schema<CreatedAccount> => obj({ expires_at: orNull(int()), servers: arr(ref(() => decode.ServerResult)), temp_password: str(), user: ref(() => decode.UserRef) }) as Schema<CreatedAccount>),
@@ -5289,6 +5328,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   EscalateBody: ref((): Schema<EscalateBody> => obj({ note: opt(nullable(str())) }) as Schema<EscalateBody>),
   EveryonePerms: ref((): Schema<EveryonePerms> => obj({ everyone_perms: mask }) as Schema<EveryonePerms>),
   EveryoneReq: ref((): Schema<EveryoneReq> => obj({ mask: opt(nullable(mask)), perms: mask }) as Schema<EveryoneReq>),
+  Evidence: ref((): Schema<Evidence> => obj({ annotation_id: opt(nullable(int())), context: opt(arr(ref(() => decode.EvidenceContext))), fk: str(), inner: str(), message_id: int() }) as Schema<Evidence>),
+  EvidenceContext: ref((): Schema<EvidenceContext> => obj({ fk: str(), inner: str(), message_id: int() }) as Schema<EvidenceContext>),
   ExchangeReq: ref((): Schema<ExchangeReq> => obj({ code: str(), confirm_as: opt(nullable(str())), username: opt(nullable(str())), verifier: str() }) as Schema<ExchangeReq>),
   ExchangeResp: ref((): Schema<ExchangeResp> => union(obj({ confirmation: orNull(ref(() => decode.Confirmation)), end_session: bool, kind: choice('session'), token: str(), user: ref(() => decode.Me) }), obj({ kind: choice('pick_username'), reason: str(), suggestion: orNull(str()) }), obj({ kind: choice('linked'), provider: str() })) as Schema<ExchangeResp>),
   ExecuteReq: ref((): Schema<ExecuteReq> => obj({ allowed_mentions: opt(nullable(ref(() => decode.AllowedMentions))), avatar: opt(nullable(str())), content: opt(str()), embeds: opt(arr(ref(() => decode.RichEmbed))), media_spoiler: opt(nullable(bool)), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), thread_id: opt(nullable(int())), username: opt(nullable(str())) }) as Schema<ExecuteReq>),
@@ -5315,7 +5356,9 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   FollowerPage: ref((): Schema<FollowerPage> => obj({ count: int(), items: arr(ref(() => decode.Follower)), next: orNull(int()) }) as Schema<FollowerPage>),
   Form: ref((): Schema<Form> => obj({ base: ref(() => decode.Base), enabled: opt(bool), fields: opt(arr(ref(() => decode.Field))), id: str(), label: str(), line: opt(str()) }) as Schema<Form>),
   Format: ref((): Schema<Format> => choice('csv', 'json') as Schema<Format>),
+  ForwardPlain: ref((): Schema<ForwardPlain> => obj({ fk: str(), inner: str(), target: ref(() => decode.PlainTarget) }) as Schema<ForwardPlain>),
   ForwardRef: ref((): Schema<ForwardRef> => obj({ author: orNull(ref(() => decode.UserRef)), created_at: int(), dropped: orNull(str()), origin: orNull(str()), origin_channel: orNull(str()), origin_channel_id: orNull(int()), origin_dm: opt(bool), origin_sensitive: opt(bool), origin_server: orNull(str()), origin_server_channel: orNull(str()), source_id: int() }) as Schema<ForwardRef>),
+  Franked: ref((): Schema<Franked> => obj({ annotation_id: orNull(int()), author_mismatch: bool, ping_mismatch: bool, verified: bool }) as Schema<Franked>),
   Friend: ref((): Schema<Friend> => obj({ online: bool, since: int(), user: ref(() => decode.UserRef) }) as Schema<Friend>),
   FriendReq: ref((): Schema<FriendReq> => obj({ username: str() }) as Schema<FriendReq>),
   FriendRequest: ref((): Schema<FriendRequest> => obj({ created_at: int(), incoming: bool, user: ref(() => decode.UserRef) }) as Schema<FriendRequest>),
@@ -5495,6 +5538,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PlaceFeatures: ref((): Schema<PlaceFeatures> => obj({ features: arr(ref(() => decode.FeatureChoice)) }) as Schema<PlaceFeatures>),
   PlaceId: ref((): Schema<PlaceId> => union(int(), str()) as Schema<PlaceId>),
   PlaceLocation: ref((): Schema<PlaceLocation> => obj({ message: orNull(ref(() => decode.MessageLocation)), room: ref(() => decode.LocatedRoom) }) as Schema<PlaceLocation>),
+  PlainTarget: ref((): Schema<PlainTarget> => obj({ channel_id: opt(nullable(int())), dm_id: opt(nullable(int())) }) as Schema<PlainTarget>),
   Poll: ref((): Schema<Poll> => obj({ allow_add: bool, allow_change: bool, anonymous: bool, closed: bool, closes_at: orNull(int()), kind: ref(() => decode.PollKind), max_choices: int(), min_choices: int(), mine: orNull(arr(int())), options: arr(ref(() => decode.PollOption)), question: str(), results: orNull(ref(() => decode.PollResults)), scale: orNull(int()), show_results: ref(() => decode.ShowResults), snapshot: opt(bool), voters: int() }) as Schema<Poll>),
   PollKind: ref((): Schema<PollKind> => choice('single', 'multiple', 'ranked', 'rating', 'yes_no') as Schema<PollKind>),
   PollOption: ref((): Schema<PollOption> => obj({ emoji: orNull(str()), id: int(), text: str() }) as Schema<PollOption>),
@@ -5662,7 +5706,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SignOutOthers: ref((): Schema<SignOutOthers> => obj({ reauth: ref(() => decode.ReAuthBody), remove_e2ee: opt(bool) }) as Schema<SignOutOthers>),
   Slot: ref((): Schema<Slot> => obj({ after: int(), epoch: int(), refs: arr(str()) }) as Schema<Slot>),
   SnapFile: ref((): Schema<SnapFile> => obj({ filename: str(), mime: orNull(str()), size: orNull(int()) }) as Schema<SnapFile>),
-  SnapMessage: ref((): Schema<SnapMessage> => obj({ author: orNull(ref(() => decode.SnapUser)), content: str(), created_at: int(), edited_at: orNull(int()), file: orNull(ref(() => decode.SnapFile)), id: int(), kind: str(), thread_root_id: orNull(int()), webhook: orNull(str()) }) as Schema<SnapMessage>),
+  SnapMessage: ref((): Schema<SnapMessage> => obj({ author: orNull(ref(() => decode.SnapUser)), content: str(), created_at: int(), edited_at: orNull(int()), file: orNull(ref(() => decode.SnapFile)), franked: orNull(ref(() => decode.Franked)), id: int(), kind: str(), thread_root_id: orNull(int()), webhook: orNull(str()) }) as Schema<SnapMessage>),
   SnapServer: ref((): Schema<SnapServer> => obj({ creator: orNull(str()), description: orNull(str()), display_name: str(), has_password: opt(bool), member_count: int(), name: str(), public_read: orNull(bool) }) as Schema<SnapServer>),
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
   Snapshot: ref((): Schema<Snapshot> => obj({ channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
@@ -5969,6 +6013,7 @@ export const ops = {
   e2ee_delete_welcome: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/e2ee/welcomes/{id}', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_dm_group: op<{ id: number }, never, DmGroupReq, DmGroup, false>({ method: 'POST', path: '/dms/{id}/e2ee_group', ok: ref(() => decode.DmGroup), paged: false }),
   e2ee_external_commit: op<{ gid: string }, never, ExternalReq, ExternalOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/external_commit', ok: ref(() => decode.ExternalOut), paged: false }),
+  e2ee_forward_plain: op<{ id: number }, never, ForwardPlain, Message, false>({ method: 'POST', path: '/messages/{id}/forward_plain', ok: ref(() => decode.Message), paged: false }),
   e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
   e2ee_group_info: op<{ gid: string }, { resync?: number | null }, never, GroupInfoOut, false>({ method: 'GET', path: '/e2ee/groups/{gid}/group_info', ok: ref(() => decode.GroupInfoOut), paged: false }),
   e2ee_handshakes: op<{ gid: string }, { after?: number | null; limit?: number | null }, never, Handshake[], false>({ method: 'GET', path: '/e2ee/groups/{gid}/handshakes', ok: arr(ref(() => decode.Handshake)), paged: false }),

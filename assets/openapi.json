@@ -22026,6 +22026,124 @@
         ]
       }
     },
+    "/api/v1/messages/{id}/forward_plain": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Forward an encrypted message as plain text",
+        "description": "Posts a plain copy of an end-to-end encrypted message the caller can read into a DM or a\nchannel of a server without end-to-end encryption. The caller reveals the message's signed\nplaintext and franking key; the server checks them against the commitment stored with the\nmessage and the author device's signature, then posts the revealed text as a forward naming\nthe verified author and time. Files are not copied. Otherwise as a forward with\n`forward_of`: Forwarding at both ends, the destination's send rules, no pings, the message\nrate.",
+        "operationId": "e2ee_forward_plain",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id of the encrypted message",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForwardPlain"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The posted copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`Can't verify that message` (the plaintext, key, commitment or signature don't match, or it names another sender), `That message isn't end-to-end encrypted`, `Forward it encrypted here` (a server with end-to-end encryption), `Pick one channel or DM`, or `Cannot forward that message`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The destination's send rules refuse it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such message or destination, or you cannot read or write there; identical responses. Also while the site's `e2ee` switch is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket, or `Sending too fast, try again in a moment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/messages/{id}/location": {
       "get": {
         "tags": [
@@ -45002,7 +45120,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking tag, base64url without padding."
+            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
           },
           "group": {
             "type": "string",
@@ -45053,7 +45171,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking tag, base64url without padding."
+            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
           },
           "kind": {
             "type": "string",
@@ -47780,6 +47898,17 @@
             "description": "For a message: how many earlier messages to include, 0 to 10.",
             "minimum": 0
           },
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Evidence",
+                "description": "For an end-to-end encrypted message: the reporter's reveal of it and of the context\nmessages, which moderators then see as checked against what the author sent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "form": {
             "type": [
               "string",
@@ -48736,7 +48865,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking tag, base64url without padding."
+            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
           }
         }
       },
@@ -49030,6 +49159,69 @@
             "format": "int64",
             "description": "The permission bits everyone holds (see `ServerDetail.everyone_perms`).",
             "example": 34896478208
+          }
+        }
+      },
+      "Evidence": {
+        "type": "object",
+        "description": "The reporter's reveal of an end-to-end encrypted message and its context.",
+        "required": [
+          "message_id",
+          "inner",
+          "fk"
+        ],
+        "properties": {
+          "annotation_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "An edit or reaction of it to reveal instead, by its annotation id; a replaced edit\ntoo."
+          },
+          "context": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceContext"
+            },
+            "description": "Context messages revealed the same way, at most 10."
+          },
+          "fk": {
+            "type": "string",
+            "description": "The franking key inside it, base64url without padding."
+          },
+          "inner": {
+            "type": "string",
+            "description": "The opened plaintext `u32(len) || inner || signature`, base64url without padding."
+          },
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The reported message."
+          }
+        }
+      },
+      "EvidenceContext": {
+        "type": "object",
+        "description": "One context message's reveal.",
+        "required": [
+          "message_id",
+          "inner",
+          "fk"
+        ],
+        "properties": {
+          "fk": {
+            "type": "string",
+            "description": "As `Evidence.fk`."
+          },
+          "inner": {
+            "type": "string",
+            "description": "As `Evidence.inner`."
+          },
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A message of the report's context."
           }
         }
       },
@@ -49916,6 +50108,29 @@
           "json"
         ]
       },
+      "ForwardPlain": {
+        "type": "object",
+        "description": "A plain copy of an end-to-end encrypted message, with its text revealed.",
+        "required": [
+          "target",
+          "inner",
+          "fk"
+        ],
+        "properties": {
+          "fk": {
+            "type": "string",
+            "description": "The franking key inside it, base64url without padding."
+          },
+          "inner": {
+            "type": "string",
+            "description": "The opened plaintext `u32(len) || inner || signature`, base64url without padding."
+          },
+          "target": {
+            "$ref": "#/components/schemas/PlainTarget",
+            "description": "Where the copy goes: exactly one of `channel_id` and `dm_id`."
+          }
+        }
+      },
       "ForwardRef": {
         "type": "object",
         "description": "The original of a forwarded message. The copy never changes when the original is edited or\ndeleted.",
@@ -49999,6 +50214,37 @@
             "type": "integer",
             "format": "int64",
             "description": "Id of the forwarded message. `GET /api/v1/messages/{id}/location` tells where it is, if you\ncan read it."
+          }
+        }
+      },
+      "Franked": {
+        "type": "object",
+        "description": "What the server found when a reporter revealed an end-to-end encrypted message. `content`\nholds the revealed text only when it verified.",
+        "required": [
+          "verified",
+          "author_mismatch",
+          "ping_mismatch"
+        ],
+        "properties": {
+          "annotation_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The edit or reaction revealed in place of the message."
+          },
+          "author_mismatch": {
+            "type": "boolean",
+            "description": "The plaintext names another sender than the row's author and device."
+          },
+          "ping_mismatch": {
+            "type": "boolean",
+            "description": "The row's clear reply, which pings, is not the one the plaintext names."
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The revealed plaintext is what the stored row committed to, signed by its author's\ndevice."
           }
         }
       },
@@ -53262,7 +53508,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking tag, base64url without padding."
+            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
           },
           "group": {
             "type": "string",
@@ -55893,6 +56139,28 @@
           }
         }
       },
+      "PlainTarget": {
+        "type": "object",
+        "description": "Where a plain forward goes: one channel or one DM.",
+        "properties": {
+          "channel_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A channel to post in."
+          },
+          "dm_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A DM to post in."
+          }
+        }
+      },
       "Poll": {
         "type": "object",
         "description": "A poll as one viewer sees it.",
@@ -57957,7 +58225,7 @@
           },
           "franked": {
             "type": "boolean",
-            "description": "Whether the content is proven to be what was sent. Always `false` for now."
+            "description": "Whether the reported message is end-to-end encrypted and the reporter's reveal of it\nverified: its text is what the author sent."
           },
           "note": {
             "type": [
@@ -60022,7 +60290,7 @@
           },
           "frank": {
             "type": "string",
-            "description": "The franking tag, base64url without padding."
+            "description": "The franking commitment: HMAC-SHA256, 64 lowercase hex digits."
           }
         }
       },
@@ -62878,6 +63146,17 @@
               {
                 "$ref": "#/components/schemas/SnapFile",
                 "description": "The file it carried."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "franked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Franked",
+                "description": "For an end-to-end encrypted message the reporter revealed: what the check found."
               },
               {
                 "type": "null"
