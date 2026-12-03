@@ -34,6 +34,47 @@ pub async fn revoke(
     Ok(done == 1)
 }
 
+/// Revokes every live device of `username` for `reason`, keeping tombstones. The devices it
+/// revoked.
+pub async fn revoke_all(
+    conn: &mut AnyConnection,
+    username: &str,
+    reason: &str,
+    now: i64,
+) -> sqlx::Result<Vec<String>> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM e2ee_devices WHERE username = $1 AND state <> 'revoked'",
+    )
+    .bind(username)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut gone = Vec::with_capacity(ids.len());
+    for id in ids {
+        if revoke(conn, username, &id, reason, now).await? {
+            gone.push(id);
+        }
+    }
+    Ok(gone)
+}
+
+/// What an account's purge deletes of its encryption rows: everything but its device
+/// tombstones, which keep its signatures checkable.
+pub async fn purge(conn: &mut AnyConnection, username: &str, now: i64) -> sqlx::Result<()> {
+    revoke_all(conn, username, "deleted", now).await?;
+    for sql in [
+        "DELETE FROM e2ee_keypackages WHERE device_id IN (SELECT id FROM e2ee_devices WHERE username = $1)",
+        "DELETE FROM e2ee_welcomes WHERE device_id IN (SELECT id FROM e2ee_devices WHERE username = $1)",
+        "DELETE FROM e2ee_challenges WHERE device_id IN (SELECT id FROM e2ee_devices WHERE username = $1)",
+        "DELETE FROM e2ee_identity_rotations WHERE username = $1",
+        "DELETE FROM e2ee_accounts WHERE username = $1",
+        "DELETE FROM e2ee_backup_items WHERE username = $1",
+        "DELETE FROM e2ee_backups WHERE username = $1",
+    ] {
+        sqlx::query(sql).bind(username).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
 /// Tells the account and its encrypted DM partners that devices of `username` changed state,
 /// and takes them out of or into its groups.
 pub async fn announce(

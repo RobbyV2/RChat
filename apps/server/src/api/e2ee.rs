@@ -29,6 +29,8 @@ mod backup_tests;
 #[cfg(test)]
 mod commit_tests;
 #[cfg(test)]
+mod deletion_tests;
+#[cfg(test)]
 mod driver_tests;
 #[cfg(test)]
 mod external_tests;

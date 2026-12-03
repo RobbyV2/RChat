@@ -17,7 +17,7 @@ use crate::state::AppState;
 
 /// What a sender's device made for one row: the signed plaintext and its commitment.
 #[derive(Clone)]
-struct Said {
+pub(super) struct Said {
     inner: Vec<u8>,
     sig: [u8; 64],
     fk: [u8; 32],
@@ -25,12 +25,12 @@ struct Said {
 }
 
 impl Said {
-    fn revealed(&self) -> String {
+    pub(super) fn revealed(&self) -> String {
         let len = u32::try_from(self.inner.len()).expect("len");
         b64(&[&len.to_be_bytes()[..], &self.inner, &self.sig].concat())
     }
 
-    fn fk(&self) -> String {
+    pub(super) fn fk(&self) -> String {
         b64(&self.fk)
     }
 }
@@ -51,7 +51,7 @@ fn aad(gid: &str, dm: i64, leaf: u32, row: Row, target: i64) -> Vec<u8> {
 }
 
 /// `signer` says `fields` as `from`, in the row `row` about `target`, at leaf `leaf`.
-fn say(
+pub(super) fn say(
     signer: &Dev,
     (gid, dm, leaf): (&str, i64, u32),
     (row, target): (Row, i64),
@@ -80,7 +80,13 @@ fn say(
     }
 }
 
-async fn send(state: &AppState, gid: &str, dm: i64, said: &Said, extra: Value) -> Message {
+pub(super) async fn send(
+    state: &AppState,
+    gid: &str,
+    dm: i64,
+    said: &Said,
+    extra: Value,
+) -> Message {
     let mut body =
         json!({"content": "", "e2ee": {"env": envelope(gid, 1, 0, 0, 0), "frank": said.frank}});
     if let (Value::Object(body), Value::Object(extra)) = (&mut body, extra) {

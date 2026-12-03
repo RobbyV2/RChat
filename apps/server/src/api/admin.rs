@@ -1791,6 +1791,8 @@ pub(crate) struct HiddenUser {
     /// The P2P backups and synced identities the instance held for the account and removed
     /// when it hid it.
     p2p: (i64, i64),
+    /// The encryption devices hiding it revoked.
+    e2ee: Vec<String>,
 }
 
 impl HiddenUser {
@@ -1812,10 +1814,24 @@ impl HiddenUser {
         }
     }
 
+    /// Tells the account's encrypted DM partners that its devices are gone, and takes them out
+    /// of its groups at once.
+    pub(crate) async fn devices_gone(&self, state: &AppState) {
+        if self.e2ee.is_empty() {
+            return;
+        }
+        let devices: Vec<(String, &str)> =
+            self.e2ee.iter().map(|d| (d.clone(), "revoked")).collect();
+        if let Err(e) = crate::e2ee::sessions::announce(state, &self.key, &devices).await {
+            tracing::warn!("encryption devices of {} not removed yet: {e:?}", self.key);
+        }
+    }
+
     /// Finishes what the transaction began: the member counts, and for an account hidden in
     /// it the sign-out, the word to its servers and the purge.
     pub(crate) async fn finish(self, state: &AppState) {
         self.recount(state).await;
+        self.devices_gone(state).await;
         if let Some((kind, key)) = self.announce(state) {
             spawn_purge(state, kind, &key);
         }
@@ -1830,6 +1846,7 @@ impl HiddenUser {
             servers,
             changed: _,
             p2p: _,
+            e2ee: _,
         } = self;
         let servers = servers?;
         state.hub.broadcast(WsEvent::TokensRevoked {
@@ -1895,6 +1912,7 @@ pub(crate) async fn hide_user_in(
             servers: None,
             changed,
             p2p: (0, 0),
+            e2ee: Vec::new(),
         });
     }
     let servers = member_servers(tx, key).await?;
@@ -1958,6 +1976,7 @@ pub(crate) async fn hide_user_in(
     if kind == PurgeKind::Ban {
         crate::db::ban_name(tx, key).await?;
     }
+    let e2ee = crate::e2ee::sessions::revoke_all(tx, key, "deleted", now()).await?;
     account_deletion::cancel_in(tx, key).await?;
     note_purge(tx, kind, key, now()).await?;
     Ok(HiddenUser {
@@ -1966,6 +1985,7 @@ pub(crate) async fn hide_user_in(
         servers: Some(servers),
         changed: true,
         p2p,
+        e2ee,
     })
 }
 
@@ -2257,6 +2277,7 @@ async fn begin_own(state: &AppState, key: &str) -> Result<bool, ApiError> {
     let hidden = hide_user_in(&mut tx, key, PurgeKind::User).await?;
     tx.commit().await?;
     hidden.recount(state).await;
+    hidden.devices_gone(state).await;
     Ok(hidden.announce(state).is_some())
 }
 
@@ -2279,6 +2300,7 @@ async fn drop_user_rows(
     key: &str,
 ) -> sqlx::Result<()> {
     drop_sso_rows(tx, key).await?;
+    crate::e2ee::sessions::purge(tx, key, now()).await?;
     // The account's live links end before their maker is forgotten.
     sqlx::query("DELETE FROM guest_grants WHERE password_id IN (SELECT id FROM server_passwords WHERE created_by = $1 AND code_lookup IS NOT NULL AND code IS NULL AND revoked_at IS NULL)")
         .bind(key)
