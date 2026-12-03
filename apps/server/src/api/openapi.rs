@@ -285,6 +285,7 @@ impl Modify for Bearer {
         super::e2ee::groups::commit,
         super::e2ee::groups::handshakes,
         super::e2ee::external::external_commit,
+        super::e2ee::spaces::dm_group,
         super::e2ee::welcomes::list_welcomes,
         super::e2ee::welcomes::delete_welcome,
         super::e2ee::welcomes::tree,

@@ -793,6 +793,35 @@ pub enum WsEvent {
         #[schema(ignore)]
         username: String,
     },
+    /// The device `device_id` is asked to commit the proposals `refs` of encryption group
+    /// `group` at `epoch`, having read the log up to `after`, by `deadline` (Unix seconds);
+    /// `reason` is `add` or `remove`. To the apps of its account that announced `e2ee1`.
+    E2eeCommitRequest {
+        group: String,
+        epoch: i64,
+        after: i64,
+        refs: Vec<String>,
+        reason: String,
+        deadline: i64,
+        device_id: String,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        username: String,
+    },
+    /// The device `device_id` is asked to set up the reserved encryption group `group` of
+    /// space `space` by `deadline`. To the apps of its account that announced `e2ee1`.
+    E2eeCreateRequest {
+        space: String,
+        group: String,
+        audience: String,
+        compliance: bool,
+        public: bool,
+        deadline: i64,
+        device_id: String,
+        #[serde(default, skip_serializing_if = "routing_only")]
+        #[schema(ignore)]
+        username: String,
+    },
     /// The encryption device `device_id` holds `count` usable KeyPackages, under half its
     /// stock: it uploads more. To the account's connections that announced `e2ee1`.
     E2eeKeypackagesLow {
@@ -852,6 +881,8 @@ impl WsEvent {
                 | WsEvent::E2eeKeypackagesLow { .. }
                 | WsEvent::E2eeHandshake { .. }
                 | WsEvent::E2eeWelcome { .. }
+                | WsEvent::E2eeCommitRequest { .. }
+                | WsEvent::E2eeCreateRequest { .. }
         )
     }
 }

@@ -168,7 +168,7 @@ pub(crate) async fn external_commit(
     let blob = view.save();
     let new_epoch = req.epoch + 1;
     let mut tx = db.begin().await?;
-    let moved = sqlx::query("UPDATE e2ee_groups SET epoch = $3, public_state = $4, group_info = $5, last_epoch_at = $6 WHERE id = $1 AND epoch = $2 AND state = 'live'")
+    let moved = sqlx::query("UPDATE e2ee_groups SET epoch = $3, public_state = $4, group_info = $5, last_epoch_at = $6, request_kind = NULL, request_device = NULL, request_at = NULL WHERE id = $1 AND epoch = $2 AND state = 'live'")
         .bind(&gid)
         .bind(req.epoch)
         .bind(new_epoch)

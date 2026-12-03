@@ -514,6 +514,19 @@ fn spawn_jobs(state: &AppState, held: &mut Held) {
             }
         }
     });
+    let requests = state.clone();
+    held.spawn(async move {
+        let mut interval =
+            tokio::time::interval(Duration::from_secs(crate::e2ee::committer::CHECK_SECS));
+        loop {
+            interval.tick().await;
+            if holds(&requests, "e2ee-requests", Duration::from_secs(4)).await
+                && let Err(e) = crate::e2ee::committer::check(&requests).await
+            {
+                tracing::warn!("encryption requests could not be checked: {}", e.error());
+            }
+        }
+    });
     let rosters = state.clone();
     held.spawn(async move {
         let mut interval =

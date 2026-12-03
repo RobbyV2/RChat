@@ -10155,6 +10155,124 @@
         ]
       }
     },
+    "/api/v1/dms/{id}/e2ee_group": {
+      "post": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Get or start a DM's encryption group",
+        "description": "The group the DM's encrypted messages go to. The first call makes the DM's encrypted space\nand reserves its group, then asks one of the participants' devices, this one when it can,\nto set it up (`e2ee_create_request`); later calls answer the same group. Either participant\nmay call it; the other must have registered a device (400 `The other side hasn't set up\nencryption`). `compliance_seen` must match the `e2ee_compliance` switch (409 `Settings\nchanged. Try again.`). Answers the uniform 404 while the `e2ee` switch is off. Requires a\nbearer token and a registered device. General rate-limit bucket.",
+        "operationId": "e2ee_dm_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "DM conversation id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DmGroupReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The space and its group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DmGroup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`The other side hasn't set up encryption` or `Register this device first`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no such DM, one you are not in, or the `e2ee` switch is off; identical responses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`Settings changed. Try again.`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/dms/{id}/messages": {
       "get": {
         "tags": [
@@ -46768,6 +46886,34 @@
           "nobody"
         ]
       },
+      "DmGroup": {
+        "type": "object",
+        "description": "The DM's encrypted space and its group.",
+        "required": [
+          "space",
+          "group"
+        ],
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/SpaceGroup",
+            "description": "Its group."
+          },
+          "space": {
+            "$ref": "#/components/schemas/Space",
+            "description": "The DM's encrypted space."
+          }
+        }
+      },
+      "DmGroupReq": {
+        "type": "object",
+        "description": "Asking for a DM's group.",
+        "properties": {
+          "compliance_seen": {
+            "type": "boolean",
+            "description": "Whether the app saw the compliance archive on (`e2ee_compliance` of\n`GET /api/v1/settings`)."
+          }
+        }
+      },
       "DmLink": {
         "type": "object",
         "description": "An open direct conversation matching a name typed in the place picker.",
@@ -60976,6 +61122,66 @@
           }
         }
       },
+      "Space": {
+        "type": "object",
+        "description": "An encrypted space: a server's or a DM's.",
+        "required": [
+          "id",
+          "generation",
+          "state",
+          "public",
+          "compliance"
+        ],
+        "properties": {
+          "compliance": {
+            "type": "boolean",
+            "description": "Groups of the space hold the compliance member."
+          },
+          "dm_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The DM it belongs to; `null` for a server's."
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Counts the times the space was turned on."
+          },
+          "id": {
+            "type": "string",
+            "description": "32 lowercase hex characters."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "The space is a public server's."
+          },
+          "state": {
+            "type": "string",
+            "description": "`on` or `off`."
+          }
+        }
+      },
+      "SpaceGroup": {
+        "type": "object",
+        "description": "A space's group, as its devices see it.",
+        "required": [
+          "id",
+          "state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "32 lowercase hex characters."
+          },
+          "state": {
+            "type": "string",
+            "description": "`creating`, `live` or `closed`."
+          }
+        }
+      },
       "StaffView": {
         "type": "object",
         "description": "Answer of `POST /api/v1/admin/channels/{id}/staff_view`.",
@@ -65139,6 +65345,99 @@
                 "type": "string",
                 "enum": [
                   "e2ee_welcome"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The device `device_id` is asked to commit the proposals `refs` of encryption group\n`group` at `epoch`, having read the log up to `after`, by `deadline` (Unix seconds);\n`reason` is `add` or `remove`. To the apps of its account that announced `e2ee1`.",
+            "required": [
+              "group",
+              "epoch",
+              "after",
+              "refs",
+              "reason",
+              "deadline",
+              "device_id",
+              "type"
+            ],
+            "properties": {
+              "after": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "deadline": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "device_id": {
+                "type": "string"
+              },
+              "epoch": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "group": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_commit_request"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The device `device_id` is asked to set up the reserved encryption group `group` of\nspace `space` by `deadline`. To the apps of its account that announced `e2ee1`.",
+            "required": [
+              "space",
+              "group",
+              "audience",
+              "compliance",
+              "public",
+              "deadline",
+              "device_id",
+              "type"
+            ],
+            "properties": {
+              "audience": {
+                "type": "string"
+              },
+              "compliance": {
+                "type": "boolean"
+              },
+              "deadline": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "device_id": {
+                "type": "string"
+              },
+              "group": {
+                "type": "string"
+              },
+              "public": {
+                "type": "boolean"
+              },
+              "space": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "e2ee_create_request"
                 ]
               }
             }

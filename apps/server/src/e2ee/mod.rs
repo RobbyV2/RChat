@@ -16,6 +16,7 @@ use crate::api::{ApiError, PublicSettings, Settings};
 use crate::crypt::secrets::{self, OnUse};
 use crate::db::{Db, pool_key};
 
+pub mod committer;
 pub mod content;
 pub mod driver;
 pub mod holds;

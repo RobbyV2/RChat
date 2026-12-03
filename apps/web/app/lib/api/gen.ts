@@ -838,6 +838,15 @@ export interface DismissSessionNotice {
 
 export type DmCreation = 'everyone' | 'friends' | 'nobody'
 
+export interface DmGroup {
+  group: SpaceGroup
+  space: Space
+}
+
+export interface DmGroupReq {
+  compliance_seen?: boolean
+}
+
 export interface DmLink {
   display_name: string
   dm_id: number
@@ -3609,6 +3618,20 @@ export interface Snapshot {
   user: SnapUser | null
 }
 
+export interface Space {
+  compliance: boolean
+  dm_id: number | null
+  generation: number
+  id: string
+  public: boolean
+  state: string
+}
+
+export interface SpaceGroup {
+  id: string
+  state: string
+}
+
 export interface StaffView {
   remaining: number
   until: number
@@ -4357,6 +4380,24 @@ export type WsEvent = {
   id: number
   type: 'e2ee_welcome'
 } | {
+  after: number
+  deadline: number
+  device_id: string
+  epoch: number
+  group: string
+  reason: string
+  refs: string[]
+  type: 'e2ee_commit_request'
+} | {
+  audience: string
+  compliance: boolean
+  deadline: number
+  device_id: string
+  group: string
+  public: boolean
+  space: string
+  type: 'e2ee_create_request'
+} | {
   count: number
   device_id: string
   type: 'e2ee_keypackages_low'
@@ -4502,6 +4543,8 @@ export interface Decoded {
   Directory: Directory
   DismissSessionNotice: DismissSessionNotice
   DmCreation: DmCreation
+  DmGroup: DmGroup
+  DmGroupReq: DmGroupReq
   DmLink: DmLink
   DmLinkQuery: DmLinkQuery
   DmPolicy: DmPolicy
@@ -4880,6 +4923,8 @@ export interface Decoded {
   SnapServer: SnapServer
   SnapUser: SnapUser
   Snapshot: Snapshot
+  Space: Space
+  SpaceGroup: SpaceGroup
   StaffView: StaffView
   StaffViewReq: StaffViewReq
   StartChannels: StartChannels
@@ -5060,6 +5105,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Directory: ref((): Schema<Directory> => obj({ account: orNull(ref(() => decode.AccountRecord)), devices: arr(ref(() => decode.Device)), identity_pub: orNull(str()), identity_seq: orNull(int()), rotations: arr(ref(() => decode.RotationRecord)) }) as Schema<Directory>),
   DismissSessionNotice: ref((): Schema<DismissSessionNotice> => obj({ id: str() }) as Schema<DismissSessionNotice>),
   DmCreation: ref((): Schema<DmCreation> => choice('everyone', 'friends', 'nobody') as Schema<DmCreation>),
+  DmGroup: ref((): Schema<DmGroup> => obj({ group: ref(() => decode.SpaceGroup), space: ref(() => decode.Space) }) as Schema<DmGroup>),
+  DmGroupReq: ref((): Schema<DmGroupReq> => obj({ compliance_seen: opt(bool) }) as Schema<DmGroupReq>),
   DmLink: ref((): Schema<DmLink> => obj({ display_name: str(), dm_id: int(), username: str() }) as Schema<DmLink>),
   DmLinkQuery: ref((): Schema<DmLinkQuery> => obj({ query: str() }) as Schema<DmLinkQuery>),
   DmPolicy: ref((): Schema<DmPolicy> => choice('everyone', 'friends') as Schema<DmPolicy>),
@@ -5442,6 +5489,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SnapServer: ref((): Schema<SnapServer> => obj({ creator: orNull(str()), description: orNull(str()), display_name: str(), has_password: opt(bool), member_count: int(), name: str(), public_read: orNull(bool) }) as Schema<SnapServer>),
   SnapUser: ref((): Schema<SnapUser> => obj({ deleted: opt(bool), display_name: orNull(str()), username: orNull(str()) }) as Schema<SnapUser>),
   Snapshot: ref((): Schema<Snapshot> => obj({ channel: orNull(str()), context: opt(arr(ref(() => decode.SnapMessage))), message: orNull(ref(() => decode.SnapMessage)), server: orNull(ref(() => decode.SnapServer)), user: orNull(ref(() => decode.SnapUser)) }) as Schema<Snapshot>),
+  Space: ref((): Schema<Space> => obj({ compliance: bool, dm_id: orNull(int()), generation: int(), id: str(), public: bool, state: str() }) as Schema<Space>),
+  SpaceGroup: ref((): Schema<SpaceGroup> => obj({ id: str(), state: str() }) as Schema<SpaceGroup>),
   StaffView: ref((): Schema<StaffView> => obj({ remaining: int(), until: int() }) as Schema<StaffView>),
   StaffViewReq: ref((): Schema<StaffViewReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<StaffViewReq>),
   StartChannels: ref((): Schema<StartChannels> => choice('text', 'text_voice') as Schema<StartChannels>),
@@ -5583,6 +5632,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     e2ee_identity: obj({ identity_seq: int(), type: choice('e2ee_identity'), username: str() }),
     e2ee_handshake: obj({ bytes: int(), data: orNull(str()), epoch: int(), group: str(), id: int(), kind: str(), type: choice('e2ee_handshake') }),
     e2ee_welcome: obj({ device_id: str(), epoch: int(), group: str(), id: int(), type: choice('e2ee_welcome') }),
+    e2ee_commit_request: obj({ after: int(), deadline: int(), device_id: str(), epoch: int(), group: str(), reason: str(), refs: arr(str()), type: choice('e2ee_commit_request') }),
+    e2ee_create_request: obj({ audience: str(), compliance: bool, deadline: int(), device_id: str(), group: str(), public: bool, space: str(), type: choice('e2ee_create_request') }),
     e2ee_keypackages_low: obj({ count: int(), device_id: str(), type: choice('e2ee_keypackages_low') }),
     p2p_hosted: obj({ checked: arr(str()), key: str(), live: arr(str()), now: int(), peer_id: str(), type: choice('p2p_hosted') }),
     p2p_peer: obj({ error: orNull(str()), expires_at: orNull(int()), message_id: int(), peer_id: orNull(str()), relays: opt(arr(str())), token: orNull(str()), type: choice('p2p_peer') }),
@@ -5729,6 +5780,7 @@ export const ops = {
   e2ee_commit: op<{ gid: string }, never, CommitReq, CommitOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/commit', ok: ref(() => decode.CommitOut), paged: false }),
   e2ee_create_group: op<{ gid: string }, never, GroupPut, EpochOut, false>({ method: 'PUT', path: '/e2ee/groups/{gid}', ok: ref(() => decode.EpochOut), paged: false }),
   e2ee_delete_welcome: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/e2ee/welcomes/{id}', ok: ref(() => decode.OkResp), paged: false }),
+  e2ee_dm_group: op<{ id: number }, never, DmGroupReq, DmGroup, false>({ method: 'POST', path: '/dms/{id}/e2ee_group', ok: ref(() => decode.DmGroup), paged: false }),
   e2ee_external_commit: op<{ gid: string }, never, ExternalReq, ExternalOut, false>({ method: 'POST', path: '/e2ee/groups/{gid}/external_commit', ok: ref(() => decode.ExternalOut), paged: false }),
   e2ee_group: op<{ gid: string }, never, never, GroupView, false>({ method: 'GET', path: '/e2ee/groups/{gid}', ok: ref(() => decode.GroupView), paged: false }),
   e2ee_group_info: op<{ gid: string }, { resync?: number | null }, never, GroupInfoOut, false>({ method: 'GET', path: '/e2ee/groups/{gid}/group_info', ok: ref(() => decode.GroupInfoOut), paged: false }),

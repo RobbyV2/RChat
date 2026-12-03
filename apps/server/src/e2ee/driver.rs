@@ -267,6 +267,7 @@ pub async fn changed(state: &AppState, change: Change<'_>) -> Result<(), ApiErro
     for gid in groups {
         diff(state, &gid, now).await?;
         issue(state, &gid, now).await?;
+        crate::e2ee::committer::request(state, &gid, None, None).await?;
     }
     Ok(())
 }

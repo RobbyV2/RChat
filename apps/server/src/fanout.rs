@@ -510,6 +510,26 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             epoch: _,
             device_id: _,
             username,
+        }
+        | WsEvent::E2eeCommitRequest {
+            group: _,
+            epoch: _,
+            after: _,
+            refs: _,
+            reason: _,
+            deadline: _,
+            device_id: _,
+            username,
+        }
+        | WsEvent::E2eeCreateRequest {
+            space: _,
+            group: _,
+            audience: _,
+            compliance: _,
+            public: _,
+            deadline: _,
+            device_id: _,
+            username,
         } => to(vec![Target::User(username)]),
         WsEvent::E2eeDevice {
             username,

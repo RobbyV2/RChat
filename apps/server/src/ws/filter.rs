@@ -1013,6 +1013,26 @@ pub(super) fn wants(
             epoch: _,
             device_id: _,
             username,
+        }
+        | WsEvent::E2eeCommitRequest {
+            group: _,
+            epoch: _,
+            after: _,
+            refs: _,
+            reason: _,
+            deadline: _,
+            device_id: _,
+            username,
+        }
+        | WsEvent::E2eeCreateRequest {
+            space: _,
+            group: _,
+            audience: _,
+            compliance: _,
+            public: _,
+            deadline: _,
+            device_id: _,
+            username,
         } => Some(username.as_str()) == me,
         WsEvent::E2eeHandshake {
             group: _,

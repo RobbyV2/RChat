@@ -276,7 +276,9 @@ pub(crate) fn of(ev: &WsEvent) -> Audience<'_> {
         | WsEvent::E2eeIdentity { .. }
         | WsEvent::E2eeKeypackagesLow { .. }
         | WsEvent::E2eeHandshake { .. }
-        | WsEvent::E2eeWelcome { .. } => Audience::Routed,
+        | WsEvent::E2eeWelcome { .. }
+        | WsEvent::E2eeCommitRequest { .. }
+        | WsEvent::E2eeCreateRequest { .. } => Audience::Routed,
         WsEvent::P2pHosted { .. } => Audience::Routed,
         WsEvent::P2pPeer { .. } => Audience::Routed,
         WsEvent::Resync => Audience::Routed,
