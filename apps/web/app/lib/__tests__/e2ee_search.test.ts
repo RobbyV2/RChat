@@ -250,7 +250,7 @@ describe('encrypted DMs', () => {
     expect(asked).toEqual([])
   })
 
-  test('a DM without encrypted messages still searches the instance', () => {
+  test('a DM without encrypted messages searches the instance', () => {
     const asked: unknown[] = []
     useStore.setState({
       messages: { d9: [list[0]] },
