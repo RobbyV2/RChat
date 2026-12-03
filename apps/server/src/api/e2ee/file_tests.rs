@@ -139,7 +139,7 @@ async fn p2p_encrypted_metadata_neutral() {
     .await
     .expect("sent");
     let row = sqlx::query(
-        "SELECT media_filename, media_mime, media_size, media_kind FROM messages WHERE id = $1",
+        "SELECT media_filename, media_mime, media_size, media_kind, body FROM messages WHERE id = $1",
     )
     .bind(sent.id)
     .fetch_one(&state.db)
