@@ -325,6 +325,8 @@ mod tests {
             until: None,
             channel: None,
             problems: None,
+            device: None,
+            epoch: None,
         }
     }
 
@@ -810,6 +812,8 @@ mod tests {
                 until: None,
                 channel: None,
                 problems: None,
+                device: None,
+                epoch: None,
             }
         );
         assert!(

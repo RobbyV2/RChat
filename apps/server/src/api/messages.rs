@@ -146,6 +146,11 @@ pub struct SendReq {
     /// to `false`. Ignored with `forward_of`.
     #[serde(default)]
     pub(crate) no_previews: bool,
+    /// An end-to-end encrypted message, for a DM whose encryption group holds this session's
+    /// device. `content` is then empty, and `poll`, `forward_of`, `embeds` and attachments are
+    /// left out. Others see `content` as a line saying the message is encrypted.
+    #[serde(default)]
+    pub(crate) e2ee: Option<crate::api::e2ee::send::E2eeSend>,
 }
 
 impl SendReq {
@@ -164,6 +169,7 @@ impl SendReq {
             poll: None,
             embeds: Vec::new(),
             no_previews: false,
+            e2ee: None,
         }
     }
 }
@@ -1551,6 +1557,8 @@ pub(super) async fn place_writer(
 /// The posting entry point determines which channel rule admits a new message.
 pub(in crate::api) enum PostSource<'a> {
     Member,
+    /// A member's end-to-end encrypted message.
+    Sealed(&'a crate::api::e2ee::send::Sealed),
     Frame,
     Webhook(&'a crate::api::webhooks::HookPost),
     Follow(&'a super::follows::FollowSend<'a>),
@@ -1559,7 +1567,7 @@ pub(in crate::api) enum PostSource<'a> {
 impl PostSource<'_> {
     fn writer(&self) -> rchat_content::follows::Writer {
         match self {
-            Self::Member => rchat_content::follows::Writer::Member,
+            Self::Member | Self::Sealed(_) => rchat_content::follows::Writer::Member,
             Self::Frame => rchat_content::follows::Writer::Frame,
             Self::Webhook(_) => rchat_content::follows::Writer::Webhook,
             Self::Follow(_) => rchat_content::follows::Writer::Follow,
@@ -1598,12 +1606,13 @@ pub(in crate::api) async fn insert_message(
         poll,
         embeds: _,
         no_previews: _,
+        e2ee: _,
     } = req;
     let db = &state.db;
     let hook = match &source {
         PostSource::Webhook(hook) => Some(*hook),
         PostSource::Follow(send) => Some(&send.persona),
-        PostSource::Member | PostSource::Frame => None,
+        PostSource::Member | PostSource::Sealed(_) | PostSource::Frame => None,
     };
     let settings = Settings::cached(db).await;
     let poll = match poll {
@@ -1653,7 +1662,14 @@ pub(in crate::api) async fn insert_message(
         switches,
     )
     .await?;
-    let no_previews = text_only || plain || switches.part::<fs::AssetPreviews>().is_none();
+    let sealed = match &source {
+        PostSource::Sealed(sealed) => Some(*sealed),
+        PostSource::Member | PostSource::Frame | PostSource::Webhook(_) | PostSource::Follow(_) => {
+            None
+        }
+    };
+    let no_previews =
+        text_only || plain || sealed.is_some() || switches.part::<fs::AssetPreviews>().is_none();
     let media = match attachment {
         Attachment::Server(id, on, uploads) => {
             let keep = match channel_id {
@@ -1710,7 +1726,9 @@ pub(in crate::api) async fn insert_message(
     let t = state.clock.unix();
     let copied = match &source {
         PostSource::Follow(send) => send.file(),
-        PostSource::Member | PostSource::Frame | PostSource::Webhook(_) => None,
+        PostSource::Member | PostSource::Sealed(_) | PostSource::Frame | PostSource::Webhook(_) => {
+            None
+        }
     };
     let parts = Parts {
         content: content.clone(),
@@ -1780,6 +1798,9 @@ pub(in crate::api) async fn insert_message(
     if let Some(spec) = &poll {
         crate::api::polls::insert(&mut tx, id, spec, t, writer.as_ref()).await?;
     }
+    if let Some(sealed) = sealed {
+        sealed.store(&mut tx, id, t).await?;
+    }
     let later = crate::api::media::sealed::at_send(
         db,
         &mut tx,
@@ -1844,7 +1865,7 @@ pub(in crate::api) async fn insert_message(
             embeds: cards.list().to_vec(),
         }),
         rich_embeds: cards.list().to_vec(),
-        e2ee: None,
+        e2ee: sealed.map(|s| s.body(t)),
         annotations: Vec::new(),
         annotations_more: false,
     }];
@@ -2371,6 +2392,7 @@ fn placed<'a>(dest: &'a Dest<'a>) -> (Place, PingScope<'a>) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn deliver(
     state: &AppState,
     user: &User,
@@ -2379,6 +2401,7 @@ async fn deliver(
     settings: &Settings,
     switches: &Switches,
     claim: Option<&crate::api::scheduled::Claim>,
+    sealed: Option<&crate::api::e2ee::send::Sealed>,
 ) -> Result<Message, ApiError> {
     let (place, scope) = placed(&dest);
     if claim.is_some() && req.forward_of.is_some() {
@@ -2490,9 +2513,10 @@ async fn deliver(
                 req,
                 quote.as_ref(),
                 groups,
-                match dest {
-                    Dest::Frame(_) => PostSource::Frame,
-                    _ => PostSource::Member,
+                match (&dest, sealed) {
+                    (_, Some(sealed)) => PostSource::Sealed(sealed),
+                    (Dest::Frame(_), None) => PostSource::Frame,
+                    (_, None) => PostSource::Member,
                 },
                 cards,
                 plain,
@@ -2556,6 +2580,7 @@ pub(super) async fn post_frame(
         &settings,
         &switches,
         None,
+        None,
     )
     .await
 }
@@ -2610,7 +2635,13 @@ pub(crate) async fn send_to(
             Dest::Dm(write)
         }
     };
-    deliver(state, user, req, dest, &settings, &switches, claim).await
+    if req.e2ee.is_some() {
+        return Err(ApiError::invalid(
+            "This place doesn't take encrypted messages",
+            "e2ee",
+        ));
+    }
+    deliver(state, user, req, dest, &settings, &switches, claim, None).await
 }
 
 /// Checks `reply_to` for a message `user` would send to `to`, as sending does.
@@ -3182,7 +3213,23 @@ pub(crate) async fn dm_messages(
 /// of a message you can read (see `SendReq`) and pings nobody. Quotes require Replies at the
 /// destination. Copies require Forwarding at both the source and the destination. General
 /// rate-limit bucket.
-#[utoipa::path(post, path = "/api/v1/dms/{id}/messages", tag = "Direct messages", params(("id" = i64, Path, description = "DM conversation id")), request_body = SendReq, responses((status = 200, description = "The posted DM message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such DM, you are not a participant, or a participant's account is being deleted; identical responses", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket. Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(post, path = "/api/v1/dms/{id}/messages", tag = "Direct messages", operation_id = "send_dm_message", params(("id" = i64, Path, description = "DM conversation id")), request_body = SendReq, responses((status = 200, description = "The posted DM message; link previews arrive later as an `embeds_resolved` WebSocket event", body = Message), (status = 400, description = "With `e2ee`: `Invalid envelope`, `Timer mismatch`, `Register this device first`, or a body with text, a poll, a forward, embeds or an attachment. Text over `limits.message_chars` characters (by default 4000, `MESSAGE_MAX_CHARS`), empty message without attachment, both `media_id` and `p2p`, unknown or already attached `media_id`, an invalid `p2p` attachment, a `reply_to` you cannot reply to (`Cannot reply to that message`), or a `forward_of` you cannot forward (`Cannot forward that message`); both are the same for ids that do not exist. A non-numeric id, malformed JSON or a missing `Content-Type` give plain-text 400/415 framework errors", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 403, description = "`media_id` was uploaded by someone else, or that kind of attachment is turned off (`File uploads are turned off on this server`, `P2P attachments are turned off on this server`, or `Attachments are turned off on this server` when both are off), or a block between the DM participants (`This user is not accepting messages from you.` for the blocked side, `You blocked this user. Unblock them to send messages.` for the blocker)", body = ApiErrorBody), (status = 404, description = "`Not found`: no such DM, you are not a participant, or a participant's account is being deleted; identical responses. With `e2ee`, also while the site's `e2ee` switch is off", body = ApiErrorBody), (status = 409, description = "With `e2ee` (reason `encryption`): `Stale epoch` (control `stale_epoch`, the group's `epoch`), `Removal pending` (control `removal_pending`, the committing `device`), `Waiting for the other side` (control `peer_pending` or `peer_no_keypackage`), or `Set up encryption first` (control `no_group`)", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "Too many requests in the general bucket. Or `Sending too fast, try again in a moment` (JSON, reason `rate`, with `Retry-After`): more messages from your account than `MESSAGE_RATE_BURST` at once (by default 100) or `MESSAGE_RATE_PER_MINUTE` a minute after that (by default 2400), counted across copies when `REDIS_URL` is set", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn send_dm(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Authed(user): Authed,
+    headers: HeaderMap,
+    Json(req): Json<SendReq>,
+) -> Result<Json<Message>, ApiError> {
+    match req.e2ee.is_some() {
+        true => send_sealed_dm(&state, &user, &headers, id, req).await,
+        false => send_to(&state, &user, SendTo::Dm(id), req, None).await,
+    }
+    .map(Json)
+}
+
+/// `send_dm` for a plain message.
+#[cfg(test)]
 pub(crate) async fn send_dm_message(
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -3192,6 +3239,60 @@ pub(crate) async fn send_dm_message(
     send_to(&state, &user, SendTo::Dm(id), req, None)
         .await
         .map(Json)
+}
+
+/// Sends the end-to-end encrypted message `req` to DM `id`: the access gate, then the
+/// envelope's checks, then the usual send with the placeholder as its text.
+async fn send_sealed_dm(
+    state: &AppState,
+    user: &User,
+    headers: &HeaderMap,
+    id: i64,
+    mut req: SendReq,
+) -> Result<Message, ApiError> {
+    let db = &state.db;
+    let write = resolve_dm(db, id, user).await?.writable(db).await?;
+    let token = crate::api::bearer_token(headers).unwrap_or_default();
+    let device = crate::api::e2ee::bound_device(db, token)
+        .await?
+        .ok_or_else(|| ApiError::invalid("Register this device first", "device"))?;
+    let peer = write
+        .users()
+        .iter()
+        .find(|u| **u != user.username)
+        .cloned()
+        .unwrap_or_else(|| user.username.clone());
+    let Some(send) = req.e2ee.take() else {
+        return Err(ApiError::invalid("Missing e2ee", "e2ee"));
+    };
+    let sealed =
+        crate::api::e2ee::send::check(state, id, &peer, &device, &send, state.clock.unix()).await?;
+    let clear = req.content.is_empty()
+        && req.poll.is_none()
+        && req.forward_of.is_none()
+        && req.embeds.is_empty()
+        && req.media_id.is_none()
+        && req.p2p.is_none();
+    if !clear {
+        return Err(ApiError::invalid(
+            "An encrypted message carries everything in its envelope",
+            "e2ee",
+        ));
+    }
+    req.content = crate::e2ee::content::PLACEHOLDER.to_string();
+    let settings = Settings::cached(db).await;
+    let switches = write.switches(&settings);
+    deliver(
+        state,
+        user,
+        req,
+        Dest::Dm(write),
+        &settings,
+        &switches,
+        None,
+        Some(&sealed),
+    )
+    .await
 }
 
 /// Delete a message
@@ -6003,6 +6104,7 @@ mod tests {
                 poll: None,
                 embeds: Vec::new(),
                 no_previews: false,
+                e2ee: None,
             }),
         )
         .await
@@ -6054,6 +6156,7 @@ mod tests {
                 poll: None,
                 embeds: Vec::new(),
                 no_previews: false,
+                e2ee: None,
             }),
         )
         .await
@@ -6121,6 +6224,7 @@ mod tests {
                 poll: None,
                 embeds: Vec::new(),
                 no_previews: false,
+                e2ee: None,
             }),
         )
         .await;
@@ -6241,6 +6345,8 @@ mod tests {
             poll: None,
             embeds: Vec::new(),
             no_previews: false,
+
+            e2ee: None,
         }
     }
 
@@ -6691,6 +6797,7 @@ mod tests {
                     poll: None,
                     embeds: Vec::new(),
                     no_previews: false,
+                    e2ee: None,
                 }),
             )
         };
@@ -6723,6 +6830,7 @@ mod tests {
                     poll: None,
                     embeds: Vec::new(),
                     no_previews: false,
+                    e2ee: None,
                 }),
             )
         };
@@ -10959,6 +11067,7 @@ mod tests {
                         poll: None,
                         embeds: Vec::new(),
                         no_previews: false,
+                        e2ee: None,
                     }),
                 )
                 .await
@@ -11024,6 +11133,7 @@ mod tests {
             poll: None,
             embeds: Vec::new(),
             no_previews: false,
+            e2ee: None,
         };
         let user = Authed(mem_user(author, false));
         let sent = match to {
@@ -14083,6 +14193,7 @@ mod tests {
             poll: None,
             embeds: Vec::new(),
             no_previews: false,
+            e2ee: None,
         };
         let user = Authed(author);
         let sent = match to {
@@ -15601,6 +15712,7 @@ mod tests {
             poll: None,
             embeds: Vec::new(),
             no_previews: false,
+            e2ee: None,
         };
         send_channel_message(State(state.clone()), Path(cid), Authed(user), Json(req))
             .await

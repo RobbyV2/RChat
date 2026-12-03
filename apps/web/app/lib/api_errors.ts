@@ -201,6 +201,7 @@ export const refusalView = (r: Refusal): RefusalView => {
       return { ...base, where: 'control', line: 'You do not have permission to do that here.' }
     case 'forced':
     case 'service':
+    case 'encryption':
       return { ...base, where: 'control', line: r.message }
     case 'locked':
     case 'limit':

@@ -3540,6 +3540,7 @@ async fn stale_rows_are_swept() {
             e2ee_challenges: 0,
             e2ee_handshakes: 0,
             e2ee_welcomes: 0,
+            e2ee_expired: 0,
         }
     );
     assert_eq!(

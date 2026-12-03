@@ -13,6 +13,7 @@ use crate::state::AppState;
 pub mod devices;
 pub mod external;
 pub mod groups;
+pub mod send;
 pub mod spaces;
 pub mod upkeep;
 pub mod welcomes;
@@ -29,6 +30,8 @@ mod external_tests;
 mod group_tests;
 #[cfg(test)]
 mod request_tests;
+#[cfg(test)]
+mod send_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

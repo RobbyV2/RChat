@@ -46,6 +46,7 @@ const KINDS: Record<ReasonKind, true> = {
   forced: true,
   keys: true,
   service: true,
+  encryption: true,
   perm: true,
 }
 
@@ -269,6 +270,8 @@ describe('the shape', () => {
     expect(fields.sort()).toEqual([
       'channel',
       'control',
+      'device',
+      'epoch',
       'field',
       'kind',
       'problems',

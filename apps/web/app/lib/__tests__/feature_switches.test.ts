@@ -38,6 +38,8 @@ describe('feature switches', () => {
         until: null,
         channel: null,
         problems: null,
+        device: null,
+        epoch: null,
       },
     })
     expect(offLine(off)).toBe('Turned off in this server.')

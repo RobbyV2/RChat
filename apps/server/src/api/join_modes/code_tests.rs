@@ -339,6 +339,8 @@ async fn dead_and_unknown_codes_get_the_same_answer() {
                 until: None,
                 channel: None,
                 problems: None,
+                device: None,
+                epoch: None,
             })
         )
     );
@@ -597,6 +599,8 @@ async fn server_links_follow_the_join_mode() {
                 until: None,
                 channel: None,
                 problems: None,
+                device: None,
+                epoch: None,
             })
         )
     );

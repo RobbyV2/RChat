@@ -841,6 +841,7 @@ mod tests {
             poll: None,
             embeds: Vec::new(),
             no_previews: false,
+            e2ee: None,
         })
     }
 

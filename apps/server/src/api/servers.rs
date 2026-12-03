@@ -12915,6 +12915,8 @@ mod tests {
             until: None,
             channel: None,
             problems: None,
+            device: None,
+            epoch: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }

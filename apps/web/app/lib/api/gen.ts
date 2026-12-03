@@ -909,6 +909,12 @@ export interface E2eeMe {
   device: DeviceState | null
 }
 
+export interface E2eeSend {
+  env: string
+  expires_in?: number | null
+  frank: string
+}
+
 export interface EditReq {
   content?: string | null
   embeds?: RichEmbed[] | null
@@ -2625,6 +2631,8 @@ export interface Readiness {
 export interface Reason extends ReasonExtra {
   channel: number | null
   control: string | null
+  device: string | null
+  epoch: number | null
   field: string | null
   kind: ReasonKind
   problems: Problem[] | null
@@ -2632,7 +2640,7 @@ export interface Reason extends ReasonExtra {
   until: number | null
 }
 
-export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'ended' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys' | 'service'
+export type ReasonKind = 'off_site' | 'off_account' | 'off_server' | 'off_channel' | 'off_app' | 'app' | 'limit' | 'capacity' | 'invalid' | 'rate' | 'conflict' | 'sign_in' | 'ended' | 'unavailable' | 'perm' | 'locked' | 'confirm' | 'forced' | 'keys' | 'service' | 'encryption'
 
 export interface RecoverReq {
   new: AccountPassword
@@ -3185,6 +3193,7 @@ export interface SeenReq {
 
 export interface SendReq {
   content: string
+  e2ee?: E2eeSend | null
   embeds?: RichEmbed[]
   forward_of?: number | null
   include_attachments?: boolean | null
@@ -4654,6 +4663,7 @@ export interface Decoded {
   DmSummary: DmSummary
   E2eeLimits: E2eeLimits
   E2eeMe: E2eeMe
+  E2eeSend: E2eeSend
   EditReq: EditReq
   EditStub: EditStub
   Embed: Embed
@@ -5231,6 +5241,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: ref(() => decode.UserRef), seal: ref(() => decode.SealView) }) as Schema<DmSummary>),
   E2eeLimits: ref((): Schema<E2eeLimits> => obj({ backup_max_mib: int(), catchup_max_mib: int(), devices_per_account: int(), guests_per_group: int(), key_retention_days: int(), keypackage_days: int(), keypackages_per_device: int(), max_group_leaves: int(), message_chars: int(), small_group_leaves: int() }) as Schema<E2eeLimits>),
   E2eeMe: ref((): Schema<E2eeMe> => obj({ account: orNull(ref(() => decode.Account)), backup: orNull(ref(() => decode.BackupState)), device: orNull(ref(() => decode.DeviceState)) }) as Schema<E2eeMe>),
+  E2eeSend: ref((): Schema<E2eeSend> => obj({ env: str(), expires_in: opt(nullable(int())), frank: str() }) as Schema<E2eeSend>),
   EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
   EditStub: ref((): Schema<EditStub> => obj({ edited_at: orNull(int()), id: int(), stub: bool, thread_root_id: orNull(int()) }) as Schema<EditStub>),
   Embed: ref((): Schema<Embed> => obj({ banner_removed: bool, color: orNull(str()), description: orNull(str()), image_url: orNull(str()), media_kind: orNull(ref(() => decode.PreviewKind)), ord: int(), placeholder: orNull(ref(() => decode.FilePlaceholder)), site_name: orNull(str()), title: orNull(str()), url: str(), video: orNull(ref(() => decode.PreviewVideo)) }) as Schema<Embed>),
@@ -5490,8 +5501,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   ReadReq: ref((): Schema<ReadReq> => obj({ last_read: int(), pings_until: opt(nullable(int())), scope: str() }) as Schema<ReadReq>),
   ReadState: ref((): Schema<ReadState> => obj({ last_read: int(), scope: str() }) as Schema<ReadState>),
   Readiness: ref((): Schema<Readiness> => obj({ bus: bool, db: bool, ok: bool, sockets: bool }) as Schema<Readiness>),
-  Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), field: orNull(str()), kind: ref(() => decode.ReasonKind), problems: orNull(arr(ref(() => decode.Problem))), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
-  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys', 'service') as Schema<ReasonKind>),
+  Reason: ref((): Schema<Reason> => obj({ channel: orNull(int()), control: orNull(str()), device: orNull(str()), epoch: orNull(int()), field: orNull(str()), kind: ref(() => decode.ReasonKind), problems: orNull(arr(ref(() => decode.Problem))), retry_after: orNull(int()), until: orNull(int()) }) as Schema<Reason>),
+  ReasonKind: ref((): Schema<ReasonKind> => choice('off_site', 'off_account', 'off_server', 'off_channel', 'off_app', 'app', 'limit', 'capacity', 'invalid', 'rate', 'conflict', 'sign_in', 'ended', 'unavailable', 'perm', 'locked', 'confirm', 'forced', 'keys', 'service', 'encryption') as Schema<ReasonKind>),
   RecoverReq: ref((): Schema<RecoverReq> => obj({ new: ref(() => decode.AccountPassword), nonce: str(), sig: str(), username: str() }) as Schema<RecoverReq>),
   RecoveryRemove: ref((): Schema<RecoveryRemove> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoveryRemove>),
   RecoverySet: ref((): Schema<RecoverySet> => obj({ key: str(), reauth: ref(() => decode.ReAuthBody) }) as Schema<RecoverySet>),
@@ -5576,7 +5587,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SecretReset: ref((): Schema<SecretReset> => obj({ url: opt(nullable(str())) }) as Schema<SecretReset>),
   SecretsReset: ref((): Schema<SecretsReset> => obj({ at: int(), secrets: arr(str()) }) as Schema<SecretsReset>),
   SeenReq: ref((): Schema<SeenReq> => obj({ pings_until: opt(nullable(int())) }) as Schema<SeenReq>),
-  SendReq: ref((): Schema<SendReq> => obj({ content: str(), embeds: opt(arr(ref(() => decode.RichEmbed))), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), no_previews: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
+  SendReq: ref((): Schema<SendReq> => obj({ content: str(), e2ee: opt(nullable(ref(() => decode.E2eeSend))), embeds: opt(arr(ref(() => decode.RichEmbed))), forward_of: opt(nullable(int())), include_attachments: opt(nullable(bool)), media_alt: opt(nullable(str())), media_id: opt(nullable(str())), media_spoiler: opt(nullable(bool)), mention_reply: opt(bool), no_previews: opt(bool), p2p: opt(nullable(ref(() => decode.P2pAttachment))), poll: opt(nullable(ref(() => decode.PollReq))), reply_to: opt(nullable(int())), show_source: opt(nullable(bool)) }) as Schema<SendReq>),
   Separator: ref((): Schema<Separator> => obj({ after: int(), category_id: orNull(int()), id: int(), label: str(), style: ref(() => decode.SeparatorStyle) }) as Schema<Separator>),
   SeparatorPatch: ref((): Schema<SeparatorPatch> => obj({ label: opt(nullable(str())), style: opt(nullable(ref(() => decode.SeparatorStyle))) }) as Schema<SeparatorPatch>),
   SeparatorPlace: ref((): Schema<SeparatorPlace> => obj({ after: int(), category_id: opt(nullable(int())), id: int() }) as Schema<SeparatorPlace>),

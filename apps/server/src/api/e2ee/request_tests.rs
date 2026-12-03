@@ -17,7 +17,7 @@ use crate::fanout::Topic;
 use crate::state::AppState;
 use crate::ws::WsEvent;
 
-async fn switch(state: &AppState, on: bool) {
+pub(super) async fn switch(state: &AppState, on: bool) {
     sqlx::query("INSERT INTO settings(key, value) VALUES('e2ee', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(if on { "1" } else { "0" })
         .execute(&state.db)

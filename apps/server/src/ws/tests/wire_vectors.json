@@ -100,8 +100,8 @@
     "client": "{\"type\":\"embeds_resolved\",\"server\":\"s\",\"channel_id\":1,\"dm_id\":1,\"dm_users\":[\"s\"],\"message_id\":1,\"embeds\":[{\"ord\":1,\"url\":\"s\",\"site_name\":\"s\",\"title\":\"s\",\"description\":\"s\",\"image_url\":\"s\",\"placeholder\":{\"width\":1,\"height\":1,\"thumbhash\":\"s\"},\"banner_removed\":true,\"color\":\"s\",\"media_kind\":\"image\",\"video\":{\"url\":\"s\",\"looping\":true}}]}"
   },
   "error": {
-    "bus": "{\"type\":\"error\",\"message\":\"s\",\"request\":{\"type\":\"call\",\"attempt_id\":1},\"reason\":{\"kind\":\"off_site\",\"control\":\"s\",\"retry_after\":1,\"field\":\"s\",\"until\":1,\"channel\":1,\"problems\":[{\"path\":\"s\",\"reason\":\"s\"}]}}",
-    "client": "{\"type\":\"error\",\"message\":\"s\",\"request\":{\"type\":\"call\",\"attempt_id\":1},\"reason\":{\"kind\":\"off_site\",\"control\":\"s\",\"retry_after\":1,\"field\":\"s\",\"until\":1,\"channel\":1,\"problems\":[{\"path\":\"s\",\"reason\":\"s\"}]}}"
+    "bus": "{\"type\":\"error\",\"message\":\"s\",\"request\":{\"type\":\"call\",\"attempt_id\":1},\"reason\":{\"kind\":\"off_site\",\"control\":\"s\",\"retry_after\":1,\"field\":\"s\",\"until\":1,\"channel\":1,\"problems\":[{\"path\":\"s\",\"reason\":\"s\"}],\"device\":\"s\",\"epoch\":1}}",
+    "client": "{\"type\":\"error\",\"message\":\"s\",\"request\":{\"type\":\"call\",\"attempt_id\":1},\"reason\":{\"kind\":\"off_site\",\"control\":\"s\",\"retry_after\":1,\"field\":\"s\",\"until\":1,\"channel\":1,\"problems\":[{\"path\":\"s\",\"reason\":\"s\"}],\"device\":\"s\",\"epoch\":1}}"
   },
   "followers_changed": {
     "bus": "{\"type\":\"followers_changed\",\"server\":\"s\",\"channel_id\":1,\"count\":1}",

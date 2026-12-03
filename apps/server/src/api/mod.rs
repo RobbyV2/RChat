@@ -3525,7 +3525,7 @@ fn api_routes(
         .route("/dms", get(dms::list_dms).post(dms::open_dm))
         .route(
             "/dms/{id}/messages",
-            get(messages::dm_messages).post(messages::send_dm_message),
+            get(messages::dm_messages).post(messages::send_dm),
         )
         .route("/dms/{id}/pins", get(pins::dm_pins))
         .route("/dms/{id}/threads", get(threads::dm_threads))

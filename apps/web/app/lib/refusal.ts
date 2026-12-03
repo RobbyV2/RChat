@@ -11,6 +11,8 @@ const NONE = {
   until: null,
   channel: null,
   problems: null,
+  device: null,
+  epoch: null,
 }
 
 // A reason of `kind` with the parts it names; the others are null, as the server sends them.

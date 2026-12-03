@@ -1494,6 +1494,7 @@ async fn post(
         poll,
         embeds: Vec::new(),
         no_previews: false,
+        e2ee: None,
     };
     let extra = HookPost {
         id: hook.id,
@@ -5031,6 +5032,8 @@ mod tests {
                     until: None,
                     channel: None,
                     problems: None,
+                    device: None,
+                    epoch: None,
                 }),
             )
         };

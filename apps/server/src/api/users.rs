@@ -606,6 +606,8 @@ mod tests {
             until: None,
             channel: None,
             problems: None,
+            device: None,
+            epoch: None,
         };
         (StatusCode::BAD_REQUEST, text.to_string(), Some(reason))
     }
@@ -900,6 +902,8 @@ mod tests {
                 until: None,
                 channel: None,
                 problems: None,
+                device: None,
+                epoch: None,
             }),
         ));
         for target in ["bob", "nobody"] {
@@ -1600,6 +1604,8 @@ mod tests {
                 until: None,
                 channel: None,
                 problems: None,
+                device: None,
+                epoch: None,
             }),
         );
         for (who, ask) in &callers[1..] {

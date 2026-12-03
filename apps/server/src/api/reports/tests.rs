@@ -4450,6 +4450,8 @@ async fn refused_server_actions_say_which_value_is_wrong() {
             until: None,
             channel: None,
             problems: None,
+            device: None,
+            epoch: None,
         })
     };
     let ApiError(status, text, reason) = w

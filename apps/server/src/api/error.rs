@@ -66,6 +66,11 @@ pub enum ReasonKind {
     /// A service this needs is not running on this site. `control` is the setting that needs
     /// it.
     Service,
+    /// End-to-end encryption must catch up first. `control` says what: `stale_epoch` (the
+    /// group is at `epoch`; read its log and seal again), `removal_pending` (the device
+    /// `device` commits a removal first; send again after it lands), `peer_pending` or
+    /// `peer_no_keypackage` (the other side's devices aren't in the group yet).
+    Encryption,
 }
 
 /// Why a request was refused, for programs. An error without one is a denial about a server,
@@ -96,6 +101,12 @@ pub struct Reason {
     /// For an `invalid` config, each value that is wrong in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problems: Option<Vec<Problem>>,
+    /// For `encryption`, the device that commits first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// For `encryption`, the group's current epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<i64>,
 }
 
 /// One value that is wrong in a config: where, as a dotted path into it, and why.
@@ -195,6 +206,8 @@ impl Reason {
             until: None,
             channel: None,
             problems: None,
+            device: None,
+            epoch: None,
         }
     }
 
@@ -518,6 +531,22 @@ impl ApiError {
         )
     }
 
+    /// 409: end-to-end encryption must catch up first, as `control` says; `device` commits
+    /// first, `epoch` is the group's.
+    pub fn encryption(
+        error: impl Into<String>,
+        control: &str,
+        device: Option<String>,
+        epoch: Option<i64>,
+    ) -> ApiError {
+        let reason = Reason {
+            device,
+            epoch,
+            ..Reason::by(ReasonKind::Encryption, control)
+        };
+        ApiError::because(StatusCode::CONFLICT, error, reason)
+    }
+
     /// Whether the server failed, rather than the request being refused.
     pub fn failed(&self) -> bool {
         self.0.is_server_error()
@@ -801,6 +830,10 @@ mod tests {
                 "service",
             ),
             (ApiError::ended("a", "calls"), "ended"),
+            (
+                ApiError::encryption("a", "calls", Some("d".to_string()), Some(3)),
+                "encryption",
+            ),
         ];
         let mut kinds = Vec::new();
         for (ApiError(status, error, reason), kind) in made {
@@ -822,6 +855,7 @@ mod tests {
                     | ReasonKind::Locked
                     | ReasonKind::Ended
                     | ReasonKind::Service
+                    | ReasonKind::Encryption
             );
             assert_eq!(
                 reason.control.as_deref(),
@@ -850,7 +884,9 @@ mod tests {
                 ReasonKind::Unavailable => Some(StatusCode::SERVICE_UNAVAILABLE),
                 ReasonKind::Perm | ReasonKind::Locked => Some(StatusCode::FORBIDDEN),
                 ReasonKind::Forced => Some(StatusCode::FORBIDDEN),
-                ReasonKind::Keys | ReasonKind::Ended => Some(StatusCode::CONFLICT),
+                ReasonKind::Keys | ReasonKind::Ended | ReasonKind::Encryption => {
+                    Some(StatusCode::CONFLICT)
+                }
                 ReasonKind::OffSite
                 | ReasonKind::OffAccount
                 | ReasonKind::OffServer
@@ -871,7 +907,7 @@ mod tests {
         }
         kinds.sort();
         kinds.dedup();
-        assert_eq!(kinds.len(), 20);
+        assert_eq!(kinds.len(), 21);
     }
 
     #[test]

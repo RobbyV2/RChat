@@ -2227,6 +2227,8 @@ fn off(control: &'static str, message: &str) -> crate::ws::protocol::Refused {
             until: None,
             channel: None,
             problems: None,
+            device: None,
+            epoch: None,
         })),
     }
 }
