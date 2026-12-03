@@ -18,8 +18,8 @@ test('the admin root and every section round-trip', () => {
   }
 })
 
-test('accounts and servers have pages of their own', () => {
-  for (const section of ['users', 'servers'] as const)
+test('accounts, servers and reports have pages of their own', () => {
+  for (const section of ['users', 'servers', 'reports'] as const)
     for (const item of ['dana', 'my server', 'a/b?c#d', 'café']) {
       const path = adminPath(section, item)
       expect(path.startsWith(`/admin/${section}/`)).toBe(true)

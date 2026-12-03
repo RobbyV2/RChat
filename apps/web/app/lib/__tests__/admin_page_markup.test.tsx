@@ -55,6 +55,7 @@ test('the page lists every section and shows the open one', () => {
     'Users',
     'Servers',
     'Audit log',
+    'Reports',
     'Config',
     'Encryption',
     'Danger zone',

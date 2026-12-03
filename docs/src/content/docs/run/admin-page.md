@@ -15,6 +15,7 @@ The first account of an instance is its site admin. That account opens Site admi
 | Users       | Accounts: Create Account, New Temporary Password, Sign Out Everywhere, Remove Backup Phrase, Add to Server, Ban Site-wide and Delete User.                                                                                |
 | Servers     | Every server with its channels, roles, members and bans. Also the default servers new accounts join, creating a server for an account, and the built-in server.                                                           |
 | Audit log   | What the site admin and the server config changed, newest first.                                                                                                                                                          |
+| Reports     | Reports sent to the instance, newest first. Open one to see the reported content as it was sent and set its status. An encrypted DM message shows Verified when its text is what the author's device sent.                |
 | Config      | The settings and limits of the server config, marked Pinned or Differs, and this copy's database pools and index builds.                                                                                                  |
 | Danger zone | Delete a message for everyone, by its id.                                                                                                                                                                                 |
 

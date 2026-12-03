@@ -43,7 +43,7 @@ export const adminActions: Action[] = [
     title: 'Open site administration',
     scope: 'admin',
     icon: Shield,
-    keywords: ['admin', 'features', 'users', 'servers', 'audit'],
+    keywords: ['admin', 'features', 'users', 'servers', 'audit', 'reports'],
     available: ({ s }) => signedIn(s) && s.me?.is_site_admin === true,
     run: ({ acct }) => acct.store.getState().openAdmin(),
   },

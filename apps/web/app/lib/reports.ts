@@ -1,4 +1,5 @@
-import type { Form, ReportForms, ReportRow } from './api/gen'
+import type { Form, Franked, ReportForms, ReportRow } from './api/gen'
+import type { BadgeTone } from './controls'
 import { defaultForms } from './report_rules'
 
 // Reports in a hosted server or a P2P room, as one list and one dialog draw them: what a report
@@ -83,3 +84,42 @@ export const hostedItem = (r: ReportRow): ReportItem => ({
 
 export const openCount = (items: readonly Pick<ReportItem, 'status'>[]) =>
   items.filter(i => i.status === 'open' || i.status === 'in_review').length
+
+// What a report row is about, as the instance's list names it.
+export const rowAbout = (r: Pick<ReportRow, 'target_kind' | 'form_label'>) =>
+  r.target_kind === 'message'
+    ? 'Message'
+    : r.target_kind === 'member'
+      ? 'Member'
+      : r.target_kind === 'account'
+        ? 'Account'
+        : r.target_kind === 'server'
+          ? 'Server'
+          : r.form_label
+
+export interface ProofMark {
+  label: string
+  tone: BadgeTone
+  line: string
+}
+
+// What the check of an encrypted message's reveal says: verified when the text is what the
+// author's device signed and committed to. Null for a message that wasn't encrypted.
+export const proofMark = (f: Franked | null | undefined): ProofMark | null => {
+  if (!f) return null
+  if (f.verified && !f.author_mismatch)
+    return {
+      label: 'Verified',
+      tone: 'primary',
+      line: f.ping_mismatch
+        ? "Matches what the author's device sent. The reply shown with it differs."
+        : "Matches what the author's device sent.",
+    }
+  return {
+    label: 'Not verified',
+    tone: 'error',
+    line: f.author_mismatch
+      ? 'It names another sender than its author.'
+      : "It doesn't match what the author's device sent.",
+  }
+}

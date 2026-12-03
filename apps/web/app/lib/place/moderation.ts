@@ -184,7 +184,9 @@ export const openBan = (place: ModerationPlace, who: string, known?: UserRef) =>
   dialogs(place).openDialog({ kind: 'ban', place, who, ...(known ? { known } : {}) })
 export const openTimeout = (place: ModerationPlace, who: string, known?: UserRef) =>
   dialogs(place).openDialog({ kind: 'timeout', place, who, ...(known ? { known } : {}) })
-export const openReport = (place: ModerationPlace, about: import('../reports').ReportAbout) =>
-  dialogs(place).openDialog({ kind: 'report', place, about })
+export const openReport = (
+  place: import('./reports').ReportPlace,
+  about: import('../reports').ReportAbout
+) => place.account.store.getState().openDialog({ kind: 'report', place, about })
 export const openReports = (place: ModerationPlace) =>
   dialogs(place).openDialog({ kind: 'reports', place })

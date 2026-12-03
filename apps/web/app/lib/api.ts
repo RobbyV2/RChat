@@ -1440,6 +1440,8 @@ export const endpoints = (c: ApiClient) => ({
   adminDeleteUser: (username: string) => c.call(ops.admin_delete_user, { path: { username } }),
   adminRemovePhrase: (username: string) => c.call(ops.admin_remove_phrase, { path: { username } }),
   adminAudit: (cursor: string | null) => c.call(ops.admin_audit, { query: { cursor } }),
+  adminReports: (cursor: string | null) =>
+    c.call(ops.admin_list_reports, { query: { cursor, limit: 50 } }),
   adminUserServers: (username: string, cursor: string | null = null) =>
     c.call(ops.admin_user_servers, { path: { username }, query: { cursor } }),
   adminDeleteMessage: (id: number) => c.call(ops.admin_delete_message, { path: { id } }),

@@ -1,4 +1,4 @@
-import type { ReportForms, Target } from '../api/gen'
+import type { Evidence, ReportForms, ReportRow, Target } from '../api/gen'
 import { ask, sendTo } from '../asks'
 import type { AccountSession } from '../client/session'
 import { p2pName, personName, type NameValue } from '../names'
@@ -23,10 +23,17 @@ import { myPerms } from '../selectors'
 import { Perm, hasPerm } from '../types'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
+import type { HostedDm } from './place'
+import type { ModerationPlace } from './moderation'
+import type { Message } from '../types'
 
-// Reports in a server or a room: who may send one and who handles them, how many wait, sending
-// one, and the list a moderator works through. Hosted reports live on the instance; a P2P room's
-// go to its moderators' devices and never reach the instance.
+// Reports in a server, a room or a DM: who may send one and who handles them, how many wait,
+// sending one, and the list a moderator works through. Hosted reports live on the instance; a P2P
+// room's go to its moderators' devices and never reach the instance. A hosted DM's go to the
+// instance, an encrypted message's with the signed proof of what its author sent.
+
+// Where a report is sent from.
+export type ReportPlace = ModerationPlace | HostedDm
 
 export interface ReportsState {
   ready: boolean
@@ -73,6 +80,8 @@ export type Sent = { ok: true; line: string } | { ok: false; error: string }
 export interface Reports {
   state: Live<ReportsState>
   forms: () => Promise<ReportForms>
+  // What the dialog tells the reporter before sending a report about `about`, if anything.
+  notice: (about: ReportAbout) => string | null
   send: (about: ReportAbout, reason: string, note: string, context: boolean) => Promise<Sent>
   load: () => Promise<ShownReport[]>
   setStatus: (id: string, status: ReportStatus) => Promise<string | null>
@@ -83,7 +92,18 @@ export interface Reports {
   addNote: (r: ShownReport, text: string) => Promise<string | null>
 }
 
+// A report row of the instance as the lists draw it.
+export const shownRow = (r: ReportRow): ShownReport => ({
+  ...hostedItem(r),
+  fromName: r.reporter ? personName(shownUser(r.reporter, null)) : null,
+  targetName: r.target ? personName(shownUser(r.target, null)) : null,
+  messageId: null,
+})
+
 const HOSTED_ONLY = 'Not available in P2P servers'
+const SERVERS_ONLY = 'Not available in direct messages'
+
+export const REVEALS = 'Moderators will see this message and the context you include.'
 
 const WAITING: ReportsState = {
   ready: false,
@@ -180,6 +200,7 @@ const hosted = (account: AccountSession, server: string): Reports => {
       },
     },
     forms: () => sendTo(account, ask.reportForms()),
+    notice: () => null,
     send: async (about, reason, note, context) => {
       try {
         await sendTo(
@@ -200,12 +221,7 @@ const hosted = (account: AccountSession, server: string): Reports => {
     },
     load: async () => {
       const page = await sendTo(account, ask.serverReports(server))
-      return page.items.map(r => ({
-        ...hostedItem(r),
-        fromName: r.reporter ? personName(shownUser(r.reporter, null)) : null,
-        targetName: r.target ? personName(shownUser(r.target, null)) : null,
-        messageId: null,
-      }))
+      return page.items.map(shownRow)
     },
     setStatus: async (id, status) => {
       try {
@@ -299,6 +315,7 @@ const peer = (app: P2pApp, room: string): Reports => {
       },
     },
     forms: async () => p2pForms(),
+    notice: () => null,
     send: async (about, reason, note) => {
       const took = await p2pServer.report(room, aboutOf(about), reason, note)
       if (took === null) return { ok: false, error: "Couldn't send the report." }
@@ -343,10 +360,90 @@ const peer = (app: P2pApp, room: string): Reports => {
   }
 }
 
-// Reports in a server or a room; DMs report to the instance, not here.
+// Message `id` of DM `dm` as this tab holds it, and the up to `CONTEXT` messages before it.
+const CONTEXT = 10
+const heldIn = (lists: Record<string, Message[]>, dm: number, id: number) => {
+  for (const list of Object.values(lists)) {
+    const m = list.find(x => x.id === id && x.dm_id === dm)
+    if (m)
+      return {
+        m,
+        before: list
+          .filter(x => x.dm_id === dm && x.id < id)
+          .sort((a, b) => a.id - b.id)
+          .slice(-CONTEXT),
+      }
+  }
+  return null
+}
+
+// A hosted DM's messages go to the instance; nobody handles them here.
+const direct = (account: AccountSession, dm: number): Reports => {
+  const { store } = account
+  const state = (initial: boolean) =>
+    built(
+      () => {
+        const s = initial ? store.getInitialState() : store.getState()
+        return [!!s.me && !s.guest && !!s.settings.instance_reports] as const
+      },
+      ([may]): ReportsState => ({
+        ready: true,
+        canReport: may,
+        canManage: false,
+        open: 0,
+        rev: 0,
+        rights: NO_RIGHTS,
+      })
+    )
+  const held = (about: ReportAbout) =>
+    about.kind === 'message' ? heldIn(store.getState().messages, dm, Number(about.id)) : null
+  return {
+    state: {
+      get: state(false),
+      initial: state(true),
+      subscribe: changed => store.subscribe(changed),
+    },
+    forms: () => sendTo(account, ask.reportForms()),
+    notice: about => (held(about)?.m.e2ee ? REVEALS : null),
+    send: async (about, reason, note, context) => {
+      const at = held(about)
+      if (about.kind !== 'message' || !at) return { ok: false, error: 'That message is gone' }
+      try {
+        const evidence: Evidence | null = at.m.e2ee
+          ? await store.getState().e2eeEvidence(at.m, context ? at.before : [])
+          : null
+        if (at.m.e2ee && !evidence)
+          return { ok: false, error: "This message couldn't be opened on this device." }
+        await sendTo(
+          account,
+          ask.sendReport({
+            to: 'instance',
+            target: { kind: 'message', id: at.m.id },
+            form: formIdOf('message'),
+            reason,
+            ...(note.trim() ? { note: note.trim() } : {}),
+            ...(context ? { context: CONTEXT } : {}),
+            ...(evidence ? { evidence } : {}),
+          })
+        )
+        return { ok: true, line: SENT }
+      } catch (e) {
+        return { ok: false, error: errorOf(e, "Couldn't send the report.") }
+      }
+    },
+    load: async () => [],
+    setStatus: async () => SERVERS_ONLY,
+    remove: async () => SERVERS_ONLY,
+    muteReporter: async () => SERVERS_ONLY,
+    escalate: async () => SERVERS_ONLY,
+    addNote: async () => SERVERS_ONLY,
+  }
+}
+
+// Reports in a server, a room or a hosted DM. A P2P DM has nobody to report to.
 export const reports = defineFeature<Reports>('reports', {
   hostedServer: place => hosted(place.account, place.server),
   p2pRoom: place => peer(place.app, place.room),
-  hostedDm: () => notInDms(),
+  hostedDm: place => direct(place.account, place.dmId),
   p2pDm: () => notInDms(),
 })

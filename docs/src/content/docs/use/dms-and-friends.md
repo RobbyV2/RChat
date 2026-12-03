@@ -45,6 +45,10 @@ Settings → Privacy → Who can contact you holds three choices:
 
 With friends only for DMs, only friends can DM you or write in a DM you already have, and you can DM only your friends. Names next to messages and in member lists always show.
 
+## Reporting
+
+Report Message, in the menu of someone else's DM message, sends it to the instance's moderators with a reason, a note and, if you choose, up to 10 earlier messages. Reporting an encrypted message shows them its text and that of the encrypted messages you include, with a check that it is what the sender's device sent.
+
 ## Blocking
 
 Blocking an account (Settings → Privacy → Blocked users, or right-click the person) stops them from opening a new DM with you, writing in your DM, calling you or pinging you. A ringing or running call between you ends, and your DM with them closes. Their messages in servers can be hidden on your side. Unblocking lets DMs and pings work again from then on.

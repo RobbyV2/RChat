@@ -8,6 +8,7 @@ import type {
   Directory,
   DmSummary,
   E2eeSend,
+  Evidence,
   Message,
   ReAuthBody,
   UserRef,
@@ -388,6 +389,9 @@ export interface E2eeActions {
   // Forwards encrypted message `m` to `to` as `e2eeForwardMode` says, with its file unless
   // `files` is false.
   e2eeForward(m: Message, to: ForwardTarget, files: boolean): Promise<void>
+  // The reveal a report of encrypted message `m` carries, with those of the encrypted messages
+  // of `context` this device opened; null when `m` doesn't open here.
+  e2eeEvidence(m: Message, context: readonly Message[]): Promise<Evidence | null>
   // Opens the annotations encrypted message `m` carries, and follows its new ones.
   e2eeNotes(m: Message): void
   // Seals an edit of your encrypted message `m` and saves it.
@@ -1768,6 +1772,20 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         })
       )
     },
+    e2eeEvidence: async (m, context) => {
+      const r = running
+      if (!r || !m.e2ee) return null
+      const reveal = async (x: Message) => {
+        const proof = await proofOf(x, contentOf(r))
+        return proof && typeof proof.inner.fk === 'string'
+          ? { message_id: x.id, inner: revealOf(proof), fk: proof.inner.fk }
+          : null
+      }
+      const own = await reveal(m)
+      if (!own) return null
+      const earlier = await Promise.all(context.filter(x => x.e2ee).map(reveal))
+      return { ...own, context: earlier.filter(x => x !== null) }
+    },
     e2eeNotes: m => {
       const r = running
       if (!r || !m.e2ee || m.dm_id === null) return
@@ -1873,6 +1891,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, prefs }))
     },
   }
+
+
 
   return {
     handlers,

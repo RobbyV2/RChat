@@ -938,6 +938,34 @@ test('in a DM: threads and no moderation', () => {
   expect(labels(at(dmBob))).toEqual(dmBobRows)
 })
 
+test('in a DM with reports to the site on: Report Message on their messages once they open', async () => {
+  state({ view: 'd9' })
+  const sealedBob = { ...dmBob, id: 77, content: '', e2ee: {} as NonNullable<Message['e2ee']> }
+  useStore.setState(s => ({
+    settings: { ...s.settings, instance_reports: true },
+    messages: { ...s.messages, d9: [...(s.messages.d9 ?? []), sealedBob] },
+  }))
+  expect(labels(at(dmBob))).toContain('Report Message')
+  expect(labels(at(dmOwn))).not.toContain('Report Message')
+  expect(labels(at(sealedBob))).not.toContain('Report Message')
+  const opened = { kind: 'ok', text: 'hi', inner: { k: 'msg' }, mismatch: false }
+  useStore.setState(s => ({
+    e2ee: { ...s.e2ee, shown: { ...s.e2ee.shown, 77: opened as (typeof s.e2ee.shown)[number] } },
+  }))
+  expect(labels(at(sealedBob))).toContain('Report Message')
+  const calls = recorder()
+  row(at(dmBob), 'Report Message')?.action?.()
+  await drain()
+  const dialog = calls.find(c => c[0] === 'openDialog')?.[1] as {
+    kind: string
+    place: { kind: string; dmId: number }
+    about: unknown
+  }
+  expect(dialog.kind).toBe('report')
+  expect([dialog.place.kind, dialog.place.dmId]).toEqual(['hostedDm', 9])
+  expect(dialog.about).toEqual({ kind: 'message', id: String(dmBob.id), channel: '9' })
+})
+
 test('in a thread: no DM, moderation or pin; the root has no select or delete', () => {
   state({ thread: root })
   expect(labels(inThread(ownReply))).toEqual([

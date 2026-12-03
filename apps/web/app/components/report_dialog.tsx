@@ -2,8 +2,7 @@
 
 import { useState } from 'react'
 import { featureAt, isUnsupported } from '../lib/place/feature'
-import type { ModerationPlace } from '../lib/place/moderation'
-import { reports as reportsFeature, type Reports } from '../lib/place/reports'
+import { reports as reportsFeature, type ReportPlace, type Reports } from '../lib/place/reports'
 import { REPORT_NOTE_MAX, formFor, reasonsOf, type ReportAbout } from '../lib/reports'
 import { useStore } from '../lib/store'
 import { useSource, Loaded } from './loaded'
@@ -19,7 +18,8 @@ const TITLE: Record<ReportAbout['kind'], string> = {
   server: 'Report Server',
 }
 
-// Shows the report dialog for a message, member or server of a hosted server or a P2P room.
+// Shows the report dialog for a message, member or server of a hosted server or a P2P room, or
+// for a message of a hosted DM.
 export default function ReportDialogHost() {
   const dialog = useStore(s => s.activeDialog)
   const close = useStore(s => s.closeDialog)
@@ -38,7 +38,7 @@ export function ReportDialog({
   about,
   onClose,
 }: {
-  place: ModerationPlace
+  place: ReportPlace
   about: ReportAbout
   onClose: () => void
 }) {
@@ -48,7 +48,7 @@ export function ReportDialog({
     <ReportForm
       reports={here}
       about={about}
-      context={place.kind === 'hostedServer'}
+      context={place.kind === 'hostedServer' || place.kind === 'hostedDm'}
       onSent={line => {
         place.account.store.getState().showToast(line)
         onClose()
@@ -77,6 +77,7 @@ function ReportForm({
   const [context, setContext] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const notice = reports.notice(about)
   const send = async () => {
     if (!reason || busy) return
     setBusy(true)
@@ -138,6 +139,7 @@ function ReportForm({
                   </Row>
                 </label>
               )}
+              {notice && <p className="text-sm text-on-surface-variant">{notice}</p>}
               <FieldError message={error} />
               <Row gap="sm" justify="end">
                 <Button size="md" onClick={onClose}>

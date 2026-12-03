@@ -55,7 +55,8 @@ import { isWebhookMessage, webhookIdOf } from '../webhooks'
 import { messageFlags } from '../place/rows'
 import { publishIn } from '../place/following'
 import { openReport } from '../place/moderation'
-import { HostedServer, P2pRoom } from '../place/place'
+import { HostedDm, HostedServer, P2pRoom } from '../place/place'
+import type { ReportPlace } from '../place/reports'
 import { signedIn } from './global'
 import type { Action, ActionCtx } from './types'
 import { unnamed } from '../names'
@@ -107,19 +108,18 @@ const withMessage = (f: (m: Message, list: string, ctx: ActionCtx) => void) => (
 
 const message = { scope: 'message', targets: ['message'] } as const
 
-// The server a message may be reported to: a signed-in member's, about someone else's message.
-const reportServer = (ctx: ActionCtx, m: Message) => {
+// Where someone else's message may be reported from by a signed-in account: its server, or its
+// DM (to the instance), an encrypted one once it opened on this device.
+const reportPlace = (ctx: ActionCtx, m: Message): ReportPlace | null => {
   const { s } = ctx
+  if (!s.me || s.guest || isNotice(m) || isWebhookMessage(m) || m.author.username === s.me.username)
+    return null
   const server = messageServer(s, m)
-  return server &&
-    s.me &&
-    !s.guest &&
-    s.settings.server_reports &&
-    !isNotice(m) &&
-    !isWebhookMessage(m) &&
-    m.author.username !== s.me.username
-    ? server
-    : null
+  if (server && m.channel_id !== null)
+    return s.settings.server_reports ? HostedServer.open(ctx.acct, server) : null
+  if (m.dm_id === null || !s.settings.instance_reports) return null
+  if (m.e2ee && s.e2ee.shown[m.id]?.kind !== 'ok') return null
+  return HostedDm.open(ctx.acct, m.dm_id)
 }
 
 const publicationAction = (on: boolean): Action => ({
@@ -417,15 +417,15 @@ export const messageActions: Action[] = [
     order: 520,
     available: ctx => {
       const at = onMessage(ctx)
-      return !!at && reportServer(ctx, at.m) !== null
+      return !!at && reportPlace(ctx, at.m) !== null
     },
     run: withMessage((m, _list, ctx) => {
-      const server = reportServer(ctx, m)
-      if (server && m.channel_id !== null)
-        openReport(HostedServer.open(ctx.acct, server), {
+      const place = reportPlace(ctx, m)
+      if (place)
+        openReport(place, {
           kind: 'message',
           id: String(m.id),
-          channel: String(m.channel_id),
+          channel: String(m.channel_id ?? m.dm_id),
         })
     }),
   },

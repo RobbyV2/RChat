@@ -65,6 +65,7 @@ export const ADMIN_SECTIONS = [
   'users',
   'servers',
   'audit',
+  'reports',
   'config',
   'encryption',
   'danger',
@@ -73,14 +74,14 @@ export const ADMIN_SECTIONS = [
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]
 
 // A place in the site administration page: its list of sections (`section` null), a section, or
-// one account or server (`item`).
+// one account, server or report (`item`).
 export interface AdminTarget {
   kind: 'admin'
   section: AdminSection | null
   item: string | null
 }
 
-const ADMIN_ITEMS: readonly AdminSection[] = ['users', 'servers']
+const ADMIN_ITEMS: readonly AdminSection[] = ['users', 'servers', 'reports']
 
 export const adminPath = (
   section: AdminSection | null,

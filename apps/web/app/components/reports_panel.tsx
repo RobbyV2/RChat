@@ -9,7 +9,7 @@ import {
   type ShownReport,
 } from '../lib/place/reports'
 import { useLive } from '../lib/place/react'
-import { REPORT_STATUSES, STATUS_LABEL } from '../lib/reports'
+import { REPORT_STATUSES, STATUS_LABEL, type ReportStatus } from '../lib/reports'
 import { useStore } from '../lib/store'
 import { Loaded, useRefreshWhen, useSource } from './loaded'
 import { Button, Chip } from './controls'
@@ -95,18 +95,7 @@ function ReportRow({
   return (
     <Surface tone="low" pad="sm" radius="md" data-report={r.id} data-status={r.status}>
       <Stack gap="xs">
-        <Row gap="xs" wrap>
-          <span className="text-xs font-medium text-on-surface">{ABOUT[r.about]}</span>
-          {r.targetName && <Name of={r.targetName} look="text-xs text-on-surface" />}
-          <span className="text-xs text-on-surface-variant">· {r.reason}</span>
-        </Row>
-        {r.excerpt && <p className="text-sm break-words text-on-surface">{r.excerpt}</p>}
-        {r.note && <p className="text-sm break-words text-on-surface-variant">{r.note}</p>}
-        {r.fromName && (
-          <span className="text-xs text-on-surface-variant">
-            From <Name of={r.fromName} look="text-xs" />
-          </span>
-        )}
+        <ReportSummary about={ABOUT[r.about]} report={r} />
         <Row gap="xs" wrap>
           {who && rights.ban && (
             <Button size="sm" variant="danger" onClick={() => openBan(place, who)}>
@@ -185,14 +174,54 @@ function ReportRow({
             </Button>
           )}
         </Row>
-        <Row role="radiogroup" aria-label="Status" gap="xs" wrap>
-          {REPORT_STATUSES.map(s => (
-            <Chip key={s} radio on={r.status === s} onClick={() => void reports.setStatus(r.id, s)}>
-              {STATUS_LABEL[s]}
-            </Chip>
-          ))}
-        </Row>
+        <ReportStatuses status={r.status} onPick={s => void reports.setStatus(r.id, s)} />
       </Stack>
     </Surface>
+  )
+}
+
+// What a report is about, why, the reporter's note and who sent it: the part every list of
+// reports shows the same way.
+export function ReportSummary({
+  about,
+  report: r,
+}: {
+  about: string
+  report: Pick<ShownReport, 'targetName' | 'reason' | 'excerpt' | 'note' | 'fromName'>
+}) {
+  return (
+    <>
+      <Row gap="xs" wrap>
+        <span className="text-xs font-medium text-on-surface">{about}</span>
+        {r.targetName && <Name of={r.targetName} look="text-xs text-on-surface" />}
+        <span className="text-xs text-on-surface-variant">· {r.reason}</span>
+      </Row>
+      {r.excerpt && <p className="text-sm break-words text-on-surface">{r.excerpt}</p>}
+      {r.note && <p className="text-sm break-words text-on-surface-variant">{r.note}</p>}
+      {r.fromName && (
+        <span className="text-xs text-on-surface-variant">
+          From <Name of={r.fromName} look="text-xs" />
+        </span>
+      )}
+    </>
+  )
+}
+
+// The status a report is in, to pick another.
+export function ReportStatuses({
+  status,
+  onPick,
+}: {
+  status: ReportStatus
+  onPick: (s: ReportStatus) => void
+}) {
+  return (
+    <Row role="radiogroup" aria-label="Status" gap="xs" wrap>
+      {REPORT_STATUSES.map(s => (
+        <Chip key={s} radio on={status === s} onClick={() => onPick(s)}>
+          {STATUS_LABEL[s]}
+        </Chip>
+      ))}
+    </Row>
   )
 }

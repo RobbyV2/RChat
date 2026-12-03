@@ -192,10 +192,11 @@ export type ActiveDialog =
   | { kind: 'server_invite'; server: string; channel?: number }
   | { kind: 'profile_reset'; server: string; user: UserRef }
   | ({ kind: 'ban' } & ModerationTarget)
-  // A report about a message, member or server of a hosted server or P2P room, and their list.
+  // A report about a message, member or server of a hosted server or P2P room, or about a
+  // message of a hosted DM; and the list of a server's or room's reports.
   | {
       kind: 'report'
-      place: import('./place/moderation').ModerationPlace
+      place: import('./place/reports').ReportPlace
       about: import('./reports').ReportAbout
     }
   | { kind: 'reports'; place: import('./place/moderation').ModerationPlace }

@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react'
 import {
+  Flag,
   KeyRound,
   LayoutDashboard,
   Palette,
@@ -28,6 +29,7 @@ import { ComplianceExport } from './compliance'
 import { COMPLIANCE_LINE, COMPLIANCE_TITLE } from '../../lib/admin_compliance'
 import { FeaturesSection } from './features'
 import { OverviewSection, OverviewSummary } from './overview'
+import { ReportPage, ReportsSection } from './reports'
 import { ServerPage, ServersSection } from './servers'
 import { UserPage, UsersSection } from './users'
 
@@ -38,6 +40,7 @@ const SECTIONS: Record<AdminSection, { label: string; icon: LucideIcon }> = {
   users: { label: 'Users', icon: Users },
   servers: { label: 'Servers', icon: Server },
   audit: { label: 'Audit log', icon: ScrollText },
+  reports: { label: 'Reports', icon: Flag },
   config: { label: 'Config', icon: SlidersHorizontal },
   encryption: { label: 'Encryption', icon: KeyRound },
   danger: { label: 'Danger zone', icon: TriangleAlert },
@@ -61,6 +64,7 @@ function Page() {
       users: () => (item === null ? <UsersSection /> : <UserPage key={item} username={item} />),
       servers: () => (item === null ? <ServersSection /> : <ServerPage key={item} name={item} />),
       audit: () => <AuditSection />,
+      reports: () => (item === null ? <ReportsSection /> : <ReportPage key={item} id={item} />),
       config: () => <ConfigSection />,
       encryption: () => (
         <>
@@ -180,8 +184,8 @@ function Page() {
       sections={sections}
       active={place.section}
       row={place.row}
-      heading={item ?? undefined}
-      headingName
+      heading={item === null ? undefined : place.section === 'reports' ? `Report ${item}` : item}
+      headingName={place.section !== 'reports'}
       summary={<OverviewSummary />}
       onSection={(id, row) => openAdmin(isSection(id) ? id : null, null, row ?? null)}
       onBack={item === null ? undefined : () => openAdmin(place.section)}
