@@ -41,13 +41,20 @@ function Rules({
   place,
   channel,
   category,
+  changed,
 }: {
   place: ChannelPlace
   channel?: string
   category?: string
+  changed: () => void
 }) {
   return isHosted(place) ? (
-    <HostedPlaceRules server={place.server} channel={channel} category={category} />
+    <HostedPlaceRules
+      server={place.server}
+      channel={channel}
+      category={category}
+      changed={changed}
+    />
   ) : (
     <PeerRules room={place.room} channel={channel} category={category} />
   )
@@ -57,16 +64,18 @@ function HostedPlaceRules({
   server,
   channel,
   category,
+  changed,
 }: {
   server: string
   channel?: string
   category?: string
+  changed: () => void
 }) {
   const detail = useStore(s => s.servers[server])
   const c = detail?.channels.find(x => String(x.id) === channel)
   const cat = detail?.categories?.find(x => String(x.id) === category)
-  if (c) return <HostedRules server={server} target={{ channel: c }} />
-  return cat ? <HostedRules server={server} target={{ category: cat }} /> : null
+  if (c) return <HostedRules server={server} target={{ channel: c }} refresh={changed} />
+  return cat ? <HostedRules server={server} target={{ category: cat }} refresh={changed} /> : null
 }
 
 function PeerRulesBody({
@@ -288,7 +297,7 @@ function ChannelCard({
           <Button onClick={() => setTopic(!topic)} aria-expanded={topic}>
             {topic ? 'Hide topic' : 'Topic'}
           </Button>
-          <Button onClick={openFeatures}>Features</Button>
+          {state.inSettings && <Button onClick={openFeatures}>Features</Button>}
           <Button onClick={() => setRules(!rules)} aria-expanded={rules}>
             {rules ? 'Hide permissions' : 'Permissions'}
           </Button>
@@ -338,7 +347,7 @@ function ChannelCard({
         />
       )}
       {!isHosted(place) && <PeerMembers room={place.room} channel={row.key} />}
-      {rules && <Rules place={place} channel={row.key} />}
+      {rules && <Rules place={place} channel={row.key} changed={settings.reread} />}
     </Surface>
   )
 }
@@ -349,12 +358,14 @@ function CategoryCard({
   keyOf,
   synced,
   own,
+  changed,
 }: {
   place: ChannelPlace
   name: string
   keyOf: string
   synced: number
   own: boolean
+  changed: () => void
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -370,7 +381,7 @@ function CategoryCard({
           {open ? 'Hide permissions' : 'Permissions'}
         </Button>
       </Row>
-      {open && <Rules place={place} category={keyOf} />}
+      {open && <Rules place={place} category={keyOf} changed={changed} />}
     </Surface>
   )
 }
@@ -447,6 +458,7 @@ function Body({ place, settings }: { place: ChannelPlace; settings: ChannelSetti
           keyOf={c.key}
           synced={c.synced}
           own={state.own}
+          changed={settings.reread}
         />
       ))}
       {state.rows.map(r => (
@@ -468,4 +480,15 @@ function Body({ place, settings }: { place: ChannelPlace; settings: ChannelSetti
 export function ChannelsSection({ place }: { place: ChannelPlace }) {
   const here = featureAt(settingsFeature, place)
   return isUnsupported(here) ? null : <Body place={place} settings={here} />
+}
+
+// The same list over channels a caller builds (a staff page's copy of a server's details).
+export function ChannelsSectionOf({
+  place,
+  settings,
+}: {
+  place: ChannelPlace
+  settings: ChannelSettings
+}) {
+  return <Body place={place} settings={settings} />
 }

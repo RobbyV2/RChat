@@ -11,7 +11,7 @@ import { canDeleteChannel, NAME_MAX } from '../rules'
 import { myPerms, myTimeoutEnds } from '../selectors'
 import { errorText } from '../slices/ctx'
 import { TOPIC_MAX } from '../topic'
-import { Perm, hasPerm } from '../types'
+import { Perm, hasPerm, type ServerDetail } from '../types'
 import { voiceLimitProblem } from '../voice_capacity'
 import { defineFeature, notInDms } from './feature'
 import { built, type Live } from './live'
@@ -51,6 +51,9 @@ export interface ChannelSettingsState {
   locked: string | null
   // The names are the reader's own text.
   own: boolean
+  // The list is part of the place's settings, so what it opens beside itself (a channel's
+  // features) comes back to them.
+  inSettings: boolean
   nameMax: number
   topicMax: number
   maxUserLimit: number
@@ -81,6 +84,9 @@ export interface ChannelSettings {
   remove: (key: string) => void
   create: (name: string, kind: 'text' | 'voice', checked?: boolean) => Promise<void>
   createCategory: (name: string) => void
+  // Something beside the list changed a channel (its permission rules): a list over a copy of
+  // the details reads them again.
+  reread: () => void
 }
 
 const WAITING: ChannelSettingsState = {
@@ -88,6 +94,7 @@ const WAITING: ChannelSettingsState = {
   canManage: false,
   locked: null,
   own: false,
+  inSettings: true,
   nameMax: NAME_MAX,
   topicMax: TOPIC_MAX,
   maxUserLimit: voiceUserLimitMax(null),
@@ -117,14 +124,33 @@ const setVoiceLimit =
     return voiceLimitProblem(limit, state.maxUserLimit) ?? save(key, limit)
   }
 
-const hosted = (account: AccountSession, server: string): ChannelSettings => {
+// A staff page's own copy of a server's details, and what the page runs once a change is through.
+export interface DetailCopy {
+  read: () => ServerDetail | undefined
+  after: () => void
+}
+
+// The channels of hosted `server`: from the account's store in the server's settings, or from
+// the copy a staff page keeps of its details.
+export const hostedChannelSettings = (
+  account: AccountSession,
+  server: string,
+  copy?: DetailCopy
+): ChannelSettings => {
   const { store } = account
-  const done = account.lifetime.inSession(() => {})
+  const done = account.lifetime.inSession(copy?.after ?? (() => {}))
+  const told = <T>(change: Promise<T>) =>
+    change.then(result => {
+      done()
+      return result
+    })
+  const detailOf = (s: ReturnType<typeof store.getState>) =>
+    copy ? copy.read() : s.servers[server]
   const state = (initial: boolean) =>
     built(
       () => {
         const s = initial ? store.getInitialState() : store.getState()
-        const detail = s.servers[server]
+        const detail = detailOf(s)
         const perms =
           s.me && !s.me.is_site_admin && myTimeoutEnds(s, server) === null
             ? (detail?.my_perms ?? myPerms(s, server))
@@ -145,6 +171,7 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
           canManage,
           locked: canManage ? null : 'Only members with Manage channels can change channels.',
           own: me !== null && detail.creator === me.username,
+          inSettings: copy === undefined,
           nameMax: NAME_MAX,
           topicMax: TOPIC_MAX,
           maxUserLimit,
@@ -176,7 +203,7 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
       }
     )
   const channel = (key: string) =>
-    store.getState().servers[server]?.channels.find(c => String(c.id) === key)
+    detailOf(store.getState())?.channels.find(c => String(c.id) === key)
   const get = state(false)
   return {
     state: {
@@ -184,25 +211,27 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
       initial: state(true),
       subscribe: changed => store.subscribe(changed),
     },
-    rename: (key, name) => failed(store.getState().renameChannel(Number(key), name)),
-    setTopic: (key, topic) => store.getState().setChannelTopic(server, Number(key), topic),
+    rename: (key, name) => told(failed(store.getState().renameChannel(Number(key), name))),
+    setTopic: (key, topic) => told(store.getState().setChannelTopic(server, Number(key), topic)),
     setAnnouncement: (key, change) =>
-      store.getState().setChannelIntake(server, Number(key), {
-        announcement: change.announcement,
-        auto_publish: change.autoPublish,
-      }),
+      told(
+        store.getState().setChannelIntake(server, Number(key), {
+          announcement: change.announcement,
+          auto_publish: change.autoPublish,
+        })
+      ),
     setMemberPosts: (key, on) =>
-      store.getState().setChannelIntake(server, Number(key), { member_posts: on }),
+      told(store.getState().setChannelIntake(server, Number(key), { member_posts: on })),
     setFollowsMax: (key, limit) =>
-      store.getState().setChannelIntake(server, Number(key), { follows_max: limit }),
+      told(store.getState().setChannelIntake(server, Number(key), { follows_max: limit })),
     setSensitive: (key, on) =>
       void store.getState().setChannelSensitive(server, Number(key), on).then(done),
     setTextOnly: (key, on) =>
       void store.getState().setChannelTextOnly(server, Number(key), on).then(done),
     setSlowmode: (key, seconds, checked) =>
-      store.getState().setSlowmode(Number(key), seconds, checked),
+      told(store.getState().setSlowmode(Number(key), seconds, checked)),
     setUserLimit: setVoiceLimit(get, (key, limit) =>
-      store.getState().setVoiceUserLimit(server, Number(key), limit)
+      told(store.getState().setVoiceUserLimit(server, Number(key), limit))
     ),
     remove: key => {
       const c = channel(key)
@@ -211,12 +240,13 @@ const hosted = (account: AccountSession, server: string): ChannelSettings => {
         title: 'Delete Channel',
         body: `Delete ${c.kind === 'voice' ? c.name : `#${c.name}`} and everything in it?`,
         confirm: 'Delete',
-        action: () => void store.getState().deleteChannel(c.id),
+        action: () => void store.getState().deleteChannel(c.id).then(done),
       })
     },
     create: (name, kind, checked) =>
-      store.getState().createChannel(server, name, kind, null, false, checked),
-    createCategory: name => void store.getState().createCategory(server, name),
+      told(store.getState().createChannel(server, name, kind, null, false, checked)),
+    createCategory: name => void store.getState().createCategory(server, name).then(done),
+    reread: done,
   }
 }
 
@@ -247,6 +277,7 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
           canManage: edit,
           locked: edit ? null : 'Only members with Manage channels can change channels.',
           own: ownsP2pServer(v, me),
+          inSettings: true,
           nameMax,
           topicMax,
           maxUserLimit,
@@ -337,12 +368,13 @@ const peer = (app: P2pApp, room: string): ChannelSettings => {
     create: async (name, kind, checked) =>
       void (await p2pServer.addChannel(room, name, kind, checked)),
     createCategory: name => void p2pServer.createCategory(room, name),
+    reread: () => {},
   }
 }
 
 // The channels and categories of a server or a room as its settings change them.
 export const channelSettings = defineFeature<ChannelSettings>('channelSettings', {
-  hostedServer: place => hosted(place.account, place.server),
+  hostedServer: place => hostedChannelSettings(place.account, place.server),
   p2pRoom: place => peer(place.app, place.room),
   hostedDm: () => notInDms(),
   p2pDm: () => notInDms(),

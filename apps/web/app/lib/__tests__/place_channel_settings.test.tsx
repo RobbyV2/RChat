@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ChannelsSection } from '../../components/channels_section'
+import { ChannelsSection, ChannelsSectionOf } from '../../components/channels_section'
 import { P2pProvider } from '../client/p2p_react'
 import { AccountProvider } from '../client/react'
 import type { ServerView } from '../p2p/server'
 import { P } from '../p2p/state'
-import { channelSettings } from '../place/channel_settings'
+import { channelSettings, hostedChannelSettings } from '../place/channel_settings'
 import { featureAt, isUnsupported } from '../place/feature'
 import type { RChatState } from '../store_types'
 import type { Channel, InstanceInfo } from '../types'
 import { serverDetail, textChannel, user } from './fixtures'
-import { placeContract, type ContractWorld } from './helpers/place_contract'
+import { contractWorld, placeContract, type ContractWorld } from './helpers/place_contract'
 
 // Ann's side of a server or room she manages, with #deck and #dock, and what the side is asked.
 const seat = (world: ContractWorld, calls: unknown[][]) => {
@@ -166,4 +166,45 @@ placeContract(channelSettings, (kind, world) => {
     expect(render()).not.toContain('Participant limit')
     expect(calls).toHaveLength(2)
   })
+})
+
+test('a list over a copy of a server reads the copy, tells its page of a change and opens no features', async () => {
+  const world = contractWorld('hostedServer')
+  const { account, place } = world.ann
+  const calls: unknown[][] = []
+  account.store.setState({
+    servers: {},
+    me: { ...user('ann'), is_site_admin: true, servers: [] },
+    renameChannel: async (...a: unknown[]) => void calls.push(['rename', ...a]),
+    createCategory: async (...a: unknown[]) => void calls.push(['category', ...a]),
+  } as unknown as Partial<RChatState>)
+  Object.assign(account.store.getInitialState(), account.store.getState())
+  let copy = serverDetail(world.server, {
+    channels: [{ ...textChannel(4), name: 'quay' }] as unknown as Channel[],
+  })
+  let told = 0
+  const here = hostedChannelSettings(account, world.server, {
+    read: () => copy,
+    after: () => void told++,
+  })
+  expect(here.state.get().rows.map(r => r.name)).toEqual(['quay'])
+  expect(here.state.get().canManage).toBe(true)
+  expect(here.state.get().inSettings).toBe(false)
+  expect(await here.rename('4', 'wharf')).toBeNull()
+  expect(calls).toEqual([['rename', 4, 'wharf']])
+  expect(told).toBe(1)
+  here.reread()
+  expect(told).toBe(2)
+  copy = { ...copy, channels: [{ ...textChannel(4), name: 'wharf' }] as unknown as Channel[] }
+  expect(here.state.get().rows.map(r => r.name)).toEqual(['wharf'])
+  const html = renderToStaticMarkup(
+    <AccountProvider session={account}>
+      <ChannelsSectionOf place={place as never} settings={here} />
+    </AccountProvider>
+  )
+  expect(html).toContain('aria-label="Name of #wharf"')
+  expect(html).toContain('Permissions')
+  expect(html).not.toContain('Features')
+  const own = featureAt(channelSettings, place)
+  expect(!isUnsupported(own) && own.state.get().ready).toBe(false)
 })

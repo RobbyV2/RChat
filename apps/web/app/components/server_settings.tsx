@@ -11,7 +11,6 @@ import { ServerStorage } from './server_storage'
 import { useAccount } from '../lib/client/react'
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Hash, Lock, Volume2 } from 'lucide-react'
 import { openChoiceMenu } from '../lib/actions/menu'
 import { REASON_MAX } from '../lib/reasons'
 import {
@@ -37,19 +36,17 @@ import { goingPublic, protectedDetail, publicDetail } from '../lib/joining'
 import { readableNow, type PublicRead } from '../lib/public_reading'
 import { hasBit } from '../lib/perms'
 import { ALL_PERMS, Perm, hasPerm } from '../lib/types'
-import type { Channel, ConfirmChoice, Member, ServerDetail } from '../lib/types'
+import type { ConfirmChoice, Member, ServerDetail } from '../lib/types'
 import { UserAvatar } from './user_avatar'
-import { PermChecks, SlowmodeField } from './settings_fields'
+import { PermChecks } from './settings_fields'
 import { passwordName } from './server_access'
 import { MEMBER_SEARCH_PERMS } from '../lib/member_filters'
 import { WidgetSettings } from './widget_settings'
-import { HostedRules } from './perm_dialog'
 import { MemberSearchField, useMemberSearch } from './member_search'
 import { ServerColorsField } from './server_colors_field'
 import { PlaceProvider } from '../lib/place/react'
 import { ProfilesModeField } from './server_profile_dialog'
 import { useShownMembers } from './shown_user'
-import { TopicEditor } from './channel_topic'
 import { Row, Stack, Surface, Inset } from './layout'
 import { serverCalled } from '../lib/names'
 import { Dialog, FieldError, Sentinel, fieldCls, sectionCls, useOwnServer } from './ui'
@@ -65,116 +62,6 @@ function LockedNote() {
       This admin has permissions you don&apos;t have. You can take permissions away, but you can
       only give permissions you have.
     </p>
-  )
-}
-
-function ChannelSlowmode({ channel, refresh }: { channel: Channel; refresh?: () => void }) {
-  const {
-    lifetime: { inSession },
-  } = useAccount()
-  const setSlowmode = useStore(s => s.setSlowmode)
-  return (
-    <SlowmodeField
-      current={channel.slowmode_seconds}
-      onApply={n => void setSlowmode(channel.id, n).then(inSession(() => refresh?.()))}
-    />
-  )
-}
-
-export function ChannelControls({
-  server,
-  channel,
-  refresh,
-  lead,
-}: {
-  server: string
-  channel: Channel
-  refresh?: () => void
-  lead?: ReactNode
-}) {
-  const {
-    store,
-    lifetime: { inSession },
-  } = useAccount()
-  const [open, setOpen] = useState(false)
-  const [topicOpen, setTopicOpen] = useState(false)
-  return (
-    <Surface pad="sm" gap="xs" tone="plain" radius="lg">
-      <Row gap="sm" wrap>
-        {lead ?? (
-          <span className="flex min-w-0 flex-1 basis-full text-sm sm:basis-0">
-            <Row as="span" gap="xs" place="flex-1">
-              {channel.kind === 'voice' ? (
-                <Volume2 size={14} className="shrink-0 text-on-surface-variant" />
-              ) : (
-                <Hash size={14} className="shrink-0 text-on-surface-variant" />
-              )}
-              <span className="truncate">{channel.name}</span>
-              {channel.restrict_view && (
-                <span
-                  title="Private channel"
-                  aria-label="Private channel"
-                  role="img"
-                  className="flex shrink-0 text-on-surface-variant"
-                >
-                  <Lock size={12} />
-                </span>
-              )}
-            </Row>
-          </span>
-        )}
-        <label className="flex min-h-11 cursor-pointer items-center text-sm">
-          <Row as="span" gap="xs">
-            <input
-              type="checkbox"
-              className="cursor-pointer accent-primary"
-              checked={channel.sensitive === true}
-              onChange={() =>
-                void store
-                  .getState()
-                  .setChannelSensitive(server, channel.id, !channel.sensitive)
-                  .then(inSession(() => refresh?.()))
-              }
-            />
-            Sensitive channel
-          </Row>
-        </label>
-        {channel.kind === 'text' && (
-          <label className="flex min-h-11 cursor-pointer items-center text-sm">
-            <Row as="span" gap="xs">
-              <input
-                type="checkbox"
-                className="cursor-pointer accent-primary"
-                checked={channel.text_only === true}
-                onChange={() =>
-                  void store
-                    .getState()
-                    .setChannelTextOnly(server, channel.id, !channel.text_only)
-                    .then(inSession(() => refresh?.()))
-                }
-              />
-              Text only
-            </Row>
-          </label>
-        )}
-        {channel.kind === 'text' && <ChannelSlowmode channel={channel} refresh={refresh} />}
-        <Button onClick={() => setTopicOpen(!topicOpen)} aria-expanded={topicOpen}>
-          {topicOpen ? 'Hide topic' : 'Topic'}
-        </Button>
-        <Button onClick={() => setOpen(!open)}>{open ? 'Hide permissions' : 'Permissions'}</Button>
-      </Row>
-      {topicOpen && (
-        <TopicEditor
-          saved={channel.topic ?? ''}
-          save={async text => {
-            const err = await store.getState().setChannelTopic(server, channel.id, text)
-            if (err === null) refresh?.()
-            return err
-          }}
-        />
-      )}
-      {open && <HostedRules server={server} target={{ channel }} refresh={refresh} />}
-    </Surface>
   )
 }
 

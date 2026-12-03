@@ -2,29 +2,24 @@
 import { CustomCodeField } from '../server_access'
 import { ask, sendTo } from '../../lib/asks'
 import { Name, NameInput } from '../name'
-import { personCalled, notAName } from '../../lib/names'
+import { personCalled } from '../../lib/names'
 import { asAccount } from '../../lib/people'
 import { askKick } from '../../lib/place/moderation'
 import { HostedServer } from '../../lib/place/place'
 import { useAccount } from '../../lib/client/react'
 import { hostedRoles } from '../../lib/place/roles'
+import { hostedChannelSettings } from '../../lib/place/channel_settings'
 import { RolesEditorOf } from '../roles_section'
+import { ChannelsSectionOf } from '../channels_section'
 import { BanList } from '../ban_list'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Trash2 } from 'lucide-react'
 import type { ServerDetail } from '../../lib/types'
 import { errorText, useStore } from '../../lib/store'
 import { isBuiltin } from '../../lib/admin_servers'
-import { canDeleteChannel } from '../../lib/rules'
 import { UserAvatar } from '../user_avatar'
-import {
-  AdminPermsEditor,
-  ChannelControls,
-  ServerAppearance,
-  ServerPasswordField,
-} from '../server_settings'
+import { AdminPermsEditor, ServerAppearance, ServerPasswordField } from '../server_settings'
 import { MemberSearchField, useMemberSearch } from '../member_search'
-import { Button, IconButton, SectionHeading } from '../controls'
+import { Button, SectionHeading } from '../controls'
 import { Inset, Row, Surface } from '../layout'
 import { Sentinel } from '../ui'
 import { ServerEncryption } from './encryption'
@@ -79,10 +74,6 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
   const custom = useStore(s => s.settings.vanity_links === true)
   const setError = useStore(s => s.setError)
   const renameServer = useStore(s => s.renameServer)
-  const createChannel = useStore(s => s.createChannel)
-  const renameChannel = useStore(s => s.renameChannel)
-  const deleteChannel = useStore(s => s.deleteChannel)
-  const askConfirm = useStore(s => s.askConfirm)
   const banMember = useStore(s => s.banMember)
   const grantAdmin = useStore(s => s.grantAdmin)
   const cache = useStore(s => s.members[name])
@@ -106,6 +97,7 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
     void refresh()
     void loadMembers(name)
   }, [refresh, name, loadMembers])
+  const reread = useCallback(() => void refresh(), [refresh])
   const moreMembers = useCallback(() => void loadMembers(name), [name, loadMembers])
   const reloadSearch = found.reload
   const reloadMembers = useCallback(() => {
@@ -152,59 +144,9 @@ export function ServerManage({ name, onCollapse }: { name: string; onCollapse: (
       <ServerAppearance server={name} detail={detail} refresh={() => void refresh()} />
       <ServerEncryption server={name} seal={detail.seal} refresh={() => void refresh()} />
       <SectionHeading as="p">Roles</SectionHeading>
-      <AdminRoles server={name} detail={detail} refresh={() => void refresh()} />
+      <AdminRoles server={name} detail={detail} refresh={reread} />
       <SectionHeading as="p">Channels</SectionHeading>
-      {detail.channels.map(c => {
-        const deletable = canDeleteChannel(detail.channels, c)
-        return (
-          <ChannelControls
-            key={c.id}
-            server={name}
-            channel={c}
-            refresh={refresh}
-            lead={
-              <Row gap="sm" place="w-full">
-                <NameForm
-                  initial={c.name}
-                  placeholder="Channel name"
-                  submitLabel="Rename"
-                  onSubmit={v => run(() => renameChannel(c.id, v))}
-                />
-                <IconButton
-                  icon={Trash2}
-                  label={notAName(`Delete ${c.name}`)}
-                  tooltip={
-                    deletable
-                      ? notAName(`Delete ${c.name}`)
-                      : c.kind === 'text'
-                        ? 'Cannot delete the only text channel'
-                        : 'Cannot delete the only channel'
-                  }
-                  tone="danger"
-                  size="sm"
-                  disabled={!deletable}
-                  onClick={() =>
-                    askConfirm({
-                      title: 'Delete Channel',
-                      body:
-                        c.kind === 'text'
-                          ? `Delete #${c.name}? Its messages are deleted for everyone.`
-                          : `Delete the voice channel ${c.name}?`,
-                      confirm: 'Delete',
-                      action: () => run(() => deleteChannel(c.id)),
-                    })
-                  }
-                />
-              </Row>
-            }
-          />
-        )
-      })}
-      <NameForm
-        placeholder="New channel"
-        submitLabel="Add"
-        onSubmit={v => run(() => createChannel(name, v))}
-      />
+      <AdminChannels server={name} detail={detail} refresh={reread} />
       <SectionHeading as="p">Bans</SectionHeading>
       <BanList place={HostedServer.open(ownerSession, name)} />
       <SectionHeading as="p">Members ({detail.member_count})</SectionHeading>
@@ -307,4 +249,22 @@ function AdminRoles({
     [account, server, detail, refresh]
   )
   return <RolesEditorOf roles={roles} />
+}
+
+// The channels of a server as this page's copy of its details has them.
+function AdminChannels({
+  server,
+  detail,
+  refresh,
+}: {
+  server: string
+  detail: ServerDetail
+  refresh: () => void
+}) {
+  const account = useAccount()
+  const settings = useMemo(
+    () => hostedChannelSettings(account, server, { read: () => detail, after: refresh }),
+    [account, server, detail, refresh]
+  )
+  return <ChannelsSectionOf place={HostedServer.open(account, server)} settings={settings} />
 }
