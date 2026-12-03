@@ -15,6 +15,8 @@ import { P } from '../../lib/p2p/state'
 import { KeyAvatar } from './p2p_badge'
 import { useP2pPictureMaker } from '../../lib/client/p2p_picture'
 import { parsePic, picWire } from '../../lib/p2p/pictures'
+import { looksAt } from '../../lib/place/looks'
+import { P2pRoom } from '../../lib/place/place'
 
 // A P2P identity's picture: its key's identicon, under the avatar set for the server.
 const keyAvatar = (user: Person, size: number) => <KeyAvatar person={user} size={size} />
@@ -88,11 +90,11 @@ function ServerProfileDialogBody({ room }: { room: string }) {
 // A moderator's reset of a member's profile in a P2P server, signed as a `profile_reset`.
 function ProfileResetDialogBody({ room, ik }: { room: string; ik: string }) {
   const identity = useP2pApp()!
-  const { p2p, p2pServer, memberUser, profileName } = identity
+  const { p2p, p2pServer, profileName } = identity
   const v = useP2p(s => s.servers[room])
   const m = v?.members.find(x => x.ik === ik)
   if (!v || !m?.resetProfile) return null
-  const user = memberUser(room, ik)
+  const user = looksAt(P2pRoom.open(identity, room)).person(ik)
   // Under a nickname (or our name for them), the name they give themselves.
   const own = profileName(ik, room)
   return (

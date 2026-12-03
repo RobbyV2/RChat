@@ -189,16 +189,6 @@ test('a name that is not loaded reads as no look, so the account name shows', ()
   expect(shownUser(typer, lookOf({}, { server: 'club' }, 'bob')).display_name).toBe('Bob')
 })
 
-test('a room look comes from the room', () => {
-  const robert = look({ name: 'Robert' })
-  const source = {
-    roomLook: (room: string, who: string) => (room === 'r1' && who === 'ik1' ? robert : null),
-  }
-  expect(lookOf(source, { room: 'r1' }, 'ik1')).toEqual(robert)
-  expect(lookOf(source, { room: 'r2' }, 'ik1')).toBeNull()
-  expect(lookOf({}, { room: 'r1' }, 'ik1')).toBeNull()
-})
-
 test('an account update merged into a member keeps the look', () => {
   const robert = look({ name: 'Robert' })
   const renamed: UserRef = { ...bob, display_name: 'Bobby' }

@@ -19,7 +19,7 @@ import {
   serverAdminPerms,
   userRefFor,
 } from '../selectors'
-import { eachShownTyper, lookKnown, lookOf } from '../server_profile'
+import { eachShownTyper, lookKnown } from '../server_profile'
 import { badgeOf, mutedOf, type NotifyScope } from '../notify'
 import { channelScope, serverScope } from '../p2p/app'
 import { scopePings } from '../pings'
@@ -33,6 +33,8 @@ import { hostedSwitches, roomSwitches } from './features'
 import { invitePerms } from './invites'
 import { defineFeature, notInDms } from './feature'
 import { built, constant, type Live } from './live'
+import { looksAt } from './looks'
+import { HostedServer, P2pRoom } from './place'
 
 // A channel of a server or room as its list shows it; `key` names it to the place.
 export interface ChannelEntry {
@@ -214,6 +216,7 @@ export const unfoldedRows = (category: CategoryEntry) =>
 
 const hosted = (account: AccountSession, server: string): Channels => {
   const { store } = account
+  const people = looksAt(HostedServer.open(account, server))
   const subscribeViewing = (changed: () => void) => {
     const stops = [store.subscribe(changed), account.viewing.useViewing.subscribe(changed)]
     return () => stops.forEach(stop => stop())
@@ -338,7 +341,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
             for (const who of users) if (!lookKnown(s, server, who)) ask.add(who)
             voices.set(
               String(c.id),
-              users.map(who => shownUser(userRefFor(s, who), lookOf(s, { server }, who)))
+              users.map(who => people.person(who, initial))
             )
             continue
           }
@@ -507,6 +510,7 @@ const hosted = (account: AccountSession, server: string): Channels => {
 
 const peer = (app: P2pApp, room: string): Channels => {
   const { useP2p, p2pServer } = app
+  const people = looksAt(P2pRoom.open(app, room))
   // The categories folded here; a room's list keeps them only while it is open.
   let shut: ReadonlySet<string> = new Set()
   const listeners = new Set<() => void>()
@@ -623,7 +627,7 @@ const peer = (app: P2pApp, room: string): Channels => {
             if (seats?.length && calls && app.peerVisible(s, room, c.id) && membersVisible(c.id))
               voices.set(
                 c.id,
-                seats.map(seat => app.memberUser(room, seat.ik))
+                seats.map(seat => people.person(seat.ik))
               )
             continue
           }
@@ -639,7 +643,7 @@ const peer = (app: P2pApp, room: string): Channels => {
             typers = p2pRowTypers(keys, blocked, who => ({
               who,
               name: app.memberName(room, who),
-              person: pictures ? app.memberUser(room, who) : null,
+              person: pictures ? people.person(who) : null,
             }))
           }
           of.set(c.id, {

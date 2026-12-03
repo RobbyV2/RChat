@@ -16,8 +16,8 @@ import {
 } from '../../notify'
 import type { RoomExtras } from '../../profile_fields'
 import type { LockSecs, LockState, ResetField } from '../../profile_reset'
-import { lookOf, roomLookOf, shownUser } from '../../server_profile'
-import type { ProfilesMode, SeparatorStyle } from '../../types'
+import { roomLookOf, shownUser } from '../../server_profile'
+import type { ProfilesMode, SeparatorStyle, UserRef } from '../../types'
 import type { CategoryPatch, SeparatorPatch } from '../server/categories'
 import { BanExpiry } from '../ban_expiry'
 import type { P2pStore, RoomRecord, ServerCache } from '../db'
@@ -663,17 +663,10 @@ export function createServersPart(
     'Member'
 
   // A member as a server shows them: their name there, and the avatar they set for it.
-  const memberUser = (room: string, ik: string): ShownPerson =>
+  const memberUser = (room: string, ik: string): UserRef & ShownPerson =>
     shownUser(
       parts.dms.p2pUser(ik, memberName(room, ik)),
-      lookOf(
-        {
-          roomLook: (id, who) =>
-            roomLookOf(useP2p.getState().servers[id]?.members.find(m => m.ik === who)),
-        },
-        { room },
-        ik
-      )
+      roomLookOf(useP2p.getState().servers[room]?.members.find(m => m.ik === ik))
     )
 
   // The name an author gives themselves (never our petname, never masked): a forward carries it.

@@ -56,6 +56,7 @@ import { identityScopeKey } from '../p2p/app/host'
 import { defineFeature } from './feature'
 import { dmLockOf, dmSendOf } from '../slices/e2ee'
 import { built, type Live } from './live'
+import { looksAt } from './looks'
 import { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
 import { namePasted } from '../pasted_files'
@@ -1621,7 +1622,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           return {
             ...empty,
             names: visible.map(ik => app.memberName(room, ik)),
-            pictures: pictures ? visible.map(ik => app.memberUser(room, ik)) : [],
+            pictures: pictures ? visible.map(ik => looksAt(place).person(ik)) : [],
           }
         }
         const peerIk = s.chat?.room === room ? s.chat.peer : s.rooms[room]?.peer

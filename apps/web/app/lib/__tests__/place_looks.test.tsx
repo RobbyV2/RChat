@@ -99,6 +99,47 @@ placeContract(looks, (kind, world) => {
     expect(nameText(now.name).toLowerCase()).toContain('bob')
   })
 
+  test('someone is drawn by what the place knows them by, with the look they have there', () => {
+    seat(world())
+    const { ann, server, room } = world()
+    const here = featureAt(looks, ann.place)
+    if (isUnsupported(here)) throw new Error(here.line)
+    const plain = here.person(hosted ? 'bob' : 'B')
+    expect(plain.username).toBe(hosted ? 'bob' : 'B')
+    expect(here.person(hosted ? 'bob' : 'B')).toEqual(plain)
+    if (kind === 'hostedServer') {
+      const profile = {
+        name: 'Robert',
+        avatar_kind: 'color' as const,
+        avatar_color: '#112233',
+        avatar_image: null,
+      }
+      const { settings } = ann.account.store.getState()
+      ann.account.store.setState({
+        settings: { ...settings, server_profiles: true, display_names: true },
+        members: { [server]: paged([{ ...member('bob'), profile }]) },
+      })
+      expect(here.person('bob').display_name).toBe('Robert')
+      expect(here.person('bob').avatar_kind).toBe('color')
+      expect(here.person('bob', true).display_name).not.toBe('Robert')
+    }
+    if (kind === 'p2pRoom' && ann.place.kind === 'p2pRoom') {
+      const { useP2p } = ann.place.app
+      const view = useP2p.getState().servers[room]
+      expect(plain.display_name).toBe('Bob')
+      useP2p.setState({
+        servers: {
+          [room]: {
+            ...view,
+            members: [{ ...view.members[0], av: { kind: 'color', bg: '#112233' } }],
+          },
+        },
+      } as never)
+      expect(here.person('B').avatar_kind).toBe('color')
+      expect(here.person('B').avatar_color).toBe('#112233')
+    }
+  })
+
   test('roles color a name only where the place has roles', () => {
     const { here, m, event } = seat(world())
     const colored = kind === 'hostedServer' || kind === 'p2pRoom'

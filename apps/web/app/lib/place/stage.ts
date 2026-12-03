@@ -11,14 +11,14 @@ import type { VoiceUser } from '../p2p/voice'
 import { asAccount } from '../people'
 import type { RtcManager } from '../rtc'
 import type { WatchControl } from '../media_watch'
-import { channelCan, hostedVoiceFull, userRefFor, voiceHushedIn, voiceMutedIn } from '../selectors'
-import { shownIn } from '../server_profile'
+import { channelCan, hostedVoiceFull, voiceHushedIn, voiceMutedIn } from '../selectors'
 import type { RChatState } from '../store_types'
 import type { SelfAudio } from '../voice_layout'
 import type { Channel, UserRef } from '../types'
 import type { SeatAudio } from '../voice_status'
 import { VOICE_CHANNEL_FULL } from '../voice_capacity'
 import { defineFeature } from './feature'
+import { looksAt } from './looks'
 import { built, type Live } from './live'
 import type { HostedDm, HostedServer, P2pDm, P2pRoom } from './place'
 
@@ -186,8 +186,10 @@ const p2pOwn = (p2p: P2pManager): SeatMedia => ({
   live: null,
 })
 
-const hostedVoice = ({ account, server }: HostedServer, channel: string | null): StageMedia => {
+const hostedVoice = (place: HostedServer, channel: string | null): StageMedia => {
+  const { account, server } = place
   const { store, rtc } = account
+  const people = looksAt(place)
   const id = channel === null ? null : Number(channel)
   const muted = keep()
   const hushed = keep()
@@ -259,10 +261,7 @@ const hostedVoice = ({ account, server }: HostedServer, channel: string | null):
       initial: state(true),
       subscribe: changed => store.subscribe(changed),
     },
-    user: who => {
-      const s = store.getState()
-      return shownIn(s, server, userRefFor(s, who)).user
-    },
+    user: who => people.person(who),
     own: quiet => rtcOwn(rtc, voiceSelf(store.getState()) ?? '', quiet),
     seat: (who, quiet, hidden) =>
       rtcSeat(rtc, id !== null && store.getState().voice?.channelId === id, who, quiet, hidden),
@@ -273,8 +272,10 @@ const hostedVoice = ({ account, server }: HostedServer, channel: string | null):
   }
 }
 
-const hostedCall = ({ account, dmId }: HostedDm): StageMedia => {
+const hostedCall = (place: HostedDm): StageMedia => {
+  const { account, dmId } = place
   const { store, rtc, files: p2p } = account
+  const people = looksAt(place)
   const callOf = (s: RChatState) => (s.call?.dmId === dmId ? s.call : null)
   const state = (initial: boolean) =>
     built(
@@ -341,10 +342,7 @@ const hostedCall = ({ account, dmId }: HostedDm): StageMedia => {
       initial: state(true),
       subscribe: changed => store.subscribe(changed),
     },
-    user: who => {
-      const s = store.getState()
-      return shownIn(s, null, userRefFor(s, who)).user
-    },
+    user: who => people.person(who),
     own: quiet => (direct() ? p2pOwn(p2p) : rtcOwn(rtc, voiceSelf(store.getState()) ?? '', quiet)),
     seat: (who, quiet, hidden) => {
       const joined = state(false)().joined
@@ -379,6 +377,7 @@ const roomVoice = (place: P2pRoom, channel: string | null): StageMedia => {
   const { app, account, room } = place
   const { useP2p } = app
   const { store } = account
+  const people = looksAt(place)
   const unseen = keep()
   const unheard = keep()
   const ch = channel ?? ''
@@ -444,7 +443,7 @@ const roomVoice = (place: P2pRoom, channel: string | null): StageMedia => {
     },
     user: who => {
       const p: PeerState = useP2p.getState()
-      const user = app.memberUser(room, who)
+      const user = people.person(who)
       return who === p.me ? { ...user, display_name: p.name || 'You' } : user
     },
     own: quiet => rtcOwn(app.callRtc, useP2p.getState().me ?? '', quiet),

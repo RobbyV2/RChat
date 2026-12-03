@@ -4,7 +4,6 @@ import { shownUser, type ShownPerson } from './people'
 import { bannerColor } from './profile'
 import type { Paged } from './store_types'
 import { isKeyedAuthor } from './webhooks'
-import type { Place } from './profile_fields'
 import type { AvatarKind, Member, MemberLook, ProfilesMode, UserRef } from './types'
 
 export { shownUser }
@@ -19,8 +18,8 @@ export {
   type RoomExtras,
 } from './profile_fields'
 
-// What a look is read from: the hosted member lists under their server's mode and the site's
-// switches, and the P2P rooms' admitted profiles.
+// What a hosted look is read from: the member lists under their server's mode and the site's
+// switches.
 export interface LookSource {
   members?: Record<string, Paged<Member> | undefined>
   memberInfo?: Record<string, Record<string, Member | null> | undefined>
@@ -28,7 +27,6 @@ export interface LookSource {
   // Your servers: the mode of one whose detail isn't loaded.
   me?: { servers: readonly { name: string; profiles_mode?: ProfilesMode }[] } | null
   settings?: { server_profiles?: boolean; display_names?: boolean }
-  roomLook?: (room: string, who: string) => MemberLook | null
 }
 
 // Which parts of the looks of a hosted server show: none while the site switch is off or the
@@ -87,12 +85,11 @@ export const lookKnown = (s: LookSource, server: string, who: string) =>
   Object.hasOwn(s.memberInfo?.[server] ?? {}, who) ||
   listed(s.members?.[server]?.list, who) !== undefined
 
-// The look `who` (a username, or an identity key in a room) set for `place`, when it is known
-// here. A hosted look that isn't loaded yet reads as none: callers show the account name and
-// ask for the member through the batched lookup, never once per event. A hosted look loaded
-// before the server's mode or the site's switches changed shows only what they let through.
-export function lookOf(s: LookSource, place: Place, who: string): MemberLook | null {
-  if ('room' in place) return s.roomLook?.(place.room, who) ?? null
+// The look `who` set for a hosted server, when it is known here. A look that isn't loaded yet
+// reads as none: callers show the account name and ask for the member through the batched
+// lookup, never once per event. A look loaded before the server's mode or the site's switches
+// changed shows only what they let through.
+export function lookOf(s: LookSource, place: { server: string }, who: string): MemberLook | null {
   const known = s.memberInfo?.[place.server]
   const look =
     known && Object.hasOwn(known, who)

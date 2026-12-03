@@ -5,13 +5,13 @@ import { memberLooks } from '../p2p/roles'
 import { ownsP2pServer } from '../p2p/server/types'
 import { shownUser, type ShownPerson } from '../people'
 import type { Look } from '../role_looks'
-import { byUsername, roleLook } from '../selectors'
+import { byUsername, roleLook, userRefFor } from '../selectors'
 import { lookOf } from '../server_profile'
 import { maskOf } from '../store'
 import type { MemberLook, Message, UserRef } from '../types'
-import { defineFeature } from './feature'
+import { defineFeature, featureAt, isUnsupported } from './feature'
 import { built, type Live } from './live'
-import type { P2pDm, P2pRoom } from './place'
+import type { P2pDm, P2pRoom, Place } from './place'
 import { shownOf } from './shown'
 
 // Someone as a place draws them beside what they wrote: their picture and name, and the color
@@ -38,6 +38,10 @@ export interface Looks {
   look: (username: string) => Live<MemberLook | null>
   // The color the roles of `user` give their name here.
   color: (user: UserRef) => Live<string | undefined>
+  // Someone as the place draws them now, by what the place knows them by (a username, or an
+  // identity key on P2P): the name and the picture they have there. `initial`: as a server
+  // render has them.
+  person: (who: string, initial?: boolean) => UserRef & ShownPerson
   // Loads what the place needs to draw the people called `names`, and again when what it keeps
   // of them was dropped, until the returned function is called.
   load: (names: readonly string[]) => () => void
@@ -138,6 +142,10 @@ const hosted = (account: AccountSession, server: string | null): Looks => {
     author: m => of(m.author),
     of,
     look,
+    person: (who, initial = false) => {
+      const s = now(initial)
+      return shownUser(userRefFor(s, who), server === null ? null : lookOf(s, { server }, who))
+    },
     color: user => ({
       get: () => {
         const [serverRoles, held] = roles(now(false), user.username)
@@ -209,6 +217,10 @@ const peer = (place: P2pRoom | P2pDm): Looks => {
     of: user => face(user, () => undefined),
     look: () => NO_LOOK,
     color: () => NO_COLOR,
+    // A room shows a member under the name and avatar they have there; a conversation shows the
+    // contact.
+    person: who =>
+      place.kind === 'p2pRoom' ? app.memberUser(room, who) : shownUser(app.p2pUser(who), null),
     load: () => idle,
   }
 }
@@ -231,4 +243,10 @@ export const accountLooks = (account: AccountSession): Looks => {
     own.set(account, known)
   }
   return known
+}
+
+// The looks of `place`.
+export const looksAt = (place: Place): Looks => {
+  const here = featureAt(looks, place)
+  return isUnsupported(here) ? accountLooks(place.account) : here
 }
