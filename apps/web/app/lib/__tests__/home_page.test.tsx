@@ -13,6 +13,7 @@ import { HomePage } from '../../components/home'
 import type { Contact } from '../p2p/contacts'
 import type { Channel, DmSummary } from '../types'
 import { me, memoryStorage, serverDetail, user } from './fixtures'
+import { peerServerView } from './peer_fixture'
 import { Secret } from '../secret'
 import { writeJson } from '../api/masks'
 
@@ -366,6 +367,87 @@ describe('home markup', () => {
       'P2P',
     ])
       expect(html.includes(word)).toBe(false)
+  })
+})
+
+describe('rows of places', () => {
+  afterEach(() => useStore.setState({ settings: saved.settings }))
+
+  test('Jump back in and Unread draw the places of the instance and of P2P alike', () => {
+    useStore.setState({
+      me: me('alice', {
+        servers: [
+          {
+            name: 's',
+            display_name: 'Space',
+            creator: null,
+            is_admin: false,
+            banner_color: null,
+            icon_image: null,
+            icon_kind: 'identicon' as const,
+            name_color: null,
+            profiles_mode: 'all' as const,
+            timed_out_remaining: null,
+            timed_out_until: null,
+          },
+        ],
+      }),
+      servers: {
+        s: serverDetail('s', {
+          display_name: 'Space',
+          channels: [{ id: 1, name: 'general', kind: 'text' } as Channel],
+        }),
+      },
+      readsReady: true,
+      reads: {
+        c1: { lastRead: 1, latest: 2, server: 's' },
+        d2: { lastRead: 1, latest: 2 },
+      },
+    })
+    Object.assign(p2pInitial(), {
+      enabled: true,
+      loading: false,
+      status: 'online',
+      me: 'me',
+      contacts: [contact('dana')],
+      rooms: { dm: { id: 'dm', peer: 'dana', seq: 1, unread: 1, pings: 0, lastTs: 0 } },
+      servers: {
+        club: peerServerView('club', 'me', {
+          name: 'Club',
+          channels: [{ id: 'talk', name: 'talk', kind: 'text' }],
+          chans: { talk: { unread: 1, pings: 0, readSeq: 0 } },
+        } as never),
+      },
+    })
+    useHome.setState({
+      prefs: {
+        v: 1,
+        tips: [],
+        recents: [
+          {
+            kind: 'channel',
+            server: 's',
+            channelId: 1,
+            channel: 'general',
+            serverName: 'Space',
+            at: 4,
+          },
+          { kind: 'dm', dmId: 2, at: 3 },
+          { kind: 'p2p', room: 'club', ch: 'talk', at: 2 },
+          { kind: 'p2p', room: 'dm', ch: null, at: 1 },
+        ],
+      },
+    })
+    const html = render()
+    const row = (mark: string) => new RegExp(`<[^>]*${mark}[^>]*>.*?</(button|div)>`).exec(html)
+    for (const key of ['c1', 'd2', 'pclub/talk', 'pdm'])
+      expect(html).toContain(`data-recent="${key}"`)
+    for (const id of ['dms', 'p2p_dms', 's', 'p2p:club'])
+      expect(html).toContain(`data-unread-server="${id}"`)
+    expect(row('data-recent="c1"')?.[0]).toContain('general')
+    expect(row('data-recent="pclub/talk"')?.[0]).toContain('talk')
+    expect(html).toContain('P2P direct message')
+    expect(html).toContain('1 unread channel')
   })
 })
 

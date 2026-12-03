@@ -8,12 +8,9 @@ import {
   labelWith,
   p2pName,
   personCalled,
-  roomName,
   serverCalled,
-  serverName,
   type NameValue,
   type Label,
-  unnamed,
 } from '../lib/names'
 import { asAccount, identityPerson } from '../lib/people'
 import { openPeerLink } from '../lib/client/peer_links'
@@ -46,15 +43,7 @@ import {
   Waypoints,
   X,
 } from 'lucide-react'
-import {
-  allPings,
-  dmsMarkTargets,
-  scopeMarkTargets,
-  scopePingCount,
-  scopeUnread,
-  serversMarkTargets,
-  useStore,
-} from '../lib/store'
+import { allPings, scopePingCount, scopeUnread, useStore } from '../lib/store'
 import {
   INBOX_SHOWN,
   PINNED_SHOWN,
@@ -66,7 +55,7 @@ import {
   shownTips,
   type Recent,
 } from '../lib/home'
-import { parseSummary, useHome } from '../lib/home_store'
+import { useHome } from '../lib/home_store'
 import { isMac, paletteShortcut, usePalette } from '../lib/palette'
 import { openActionMenu } from '../lib/actions/menu'
 import type { Target } from '../lib/actions/types'
@@ -86,20 +75,16 @@ import { ServerGlyph } from './server_rail'
 import StatusClock from './status_clock'
 import { UserAvatar } from './user_avatar'
 import { Button, IconButton, ListRow, Chip, LinkButton, CardButton, MediaButton } from './controls'
-import { Masked, fieldCls, useOwnServer } from './ui'
+import { Masked, fieldCls } from './ui'
 import { RowsSkeleton } from './skeletons'
 import { Row, Stack, Surface, Inset, Grid } from './layout'
 import { type P2pState } from '../lib/p2p/app'
 import type { P2pDialog } from '../lib/p2p/app/store'
 import { cardRows, homeCard, onlineText, p2pEntry, type CardState } from '../lib/p2p/home_card'
-import { p2pUnread, type P2pUnreadRow } from '../lib/p2p/alerts'
 import { displayName } from '../lib/p2p/contacts'
-import { ownsP2pServer } from '../lib/p2p/server/types'
 import { placesOf } from '../lib/p2p/palette_source'
-import { mutedOf, badgeOf } from '../lib/notify'
 import { ServerIcon } from './server_about'
 import { P2pServerGlyph } from './p2p/p2p_server_glyph'
-import { hex } from '../lib/p2p/roles'
 import { KeyAvatar, P2pBadge, PresenceDot } from './p2p/p2p_badge'
 import { ElsewhereNotice } from './p2p/p2p_home'
 import { LabelText, useInstanceLabel } from './instance_badge'
@@ -115,6 +100,13 @@ import { useAddingAllowed } from './add_instance'
 import { AccountTag, ActorAvatar } from './account_tag'
 import { holder } from '../lib/stable_key'
 import { time } from '../lib/platform/time'
+import { featureAt, isUnsupported } from '../lib/place/feature'
+import { featureOf, HostedAccount, P2pIdentity, type Holder } from '../lib/place/holder'
+import { constant, type Live } from '../lib/place/live'
+import { HostedDm, HostedServer, P2pDm, P2pRoom, isHosted, type Place } from '../lib/place/place'
+import { placeRow, type PlaceRow, type RowFace, type SeenNames } from '../lib/place/place_row'
+import { useLive } from '../lib/place/react'
+import { unreadPlaces, type UnreadPlacesState } from '../lib/place/unread_places'
 
 function showOwner(account: AccountSession, peer?: P2pApp | null) {
   if (client.shown() !== account) client.show(account)
@@ -510,38 +502,99 @@ function PlaceGlyph({ p2p = false, children }: { p2p?: boolean; children: ReactN
 // What a card's menu marks read and forgets.
 type CardMenu = Pick<Extract<Target, { kind: 'card' }>, 'read' | 'markRead' | 'forget'>
 
-// One Jump back in row, instance or P2P.
+// The identity a P2P place belongs to; null for a place of the instance.
+const peerOf = (place: Place) => (isHosted(place) ? null : place.app)
+
+// What leads a row of a list of places: a person, a channel's sign or a server's picture.
+function RowGlyph({ face, dashed }: { face: RowFace; dashed: boolean }) {
+  switch (face.kind) {
+    case 'account':
+      return <UserAvatar person={face.user} size={32} />
+    case 'key':
+      return <KeyAvatar person={identityPerson(face.ik, 'contact')} size={32} />
+    case 'server':
+      return (
+        <PlaceGlyph>
+          <span className="flex h-full w-full rounded-inherit text-on-surface">
+            <ServerGlyph name={face.server} displayName={face.display} />
+          </span>
+        </PlaceGlyph>
+      )
+    case 'room':
+      return (
+        <PlaceGlyph p2p>
+          <span className="flex h-full w-full rounded-inherit text-on-surface">
+            <P2pServerGlyph pic={face.pic}>
+              <ServerIcon
+                seed={face.id}
+                name={face.name}
+                kind={face.icon}
+                color={face.color}
+                own={face.own}
+              />
+            </P2pServerGlyph>
+          </span>
+        </PlaceGlyph>
+      )
+    case 'channel':
+    case 'none':
+      return (
+        <PlaceGlyph p2p={dashed}>
+          {face.kind === 'channel' && face.voice ? <Volume2 size={16} /> : <Hash size={16} />}
+        </PlaceGlyph>
+      )
+  }
+}
+
+// The place a visit was to: a conversation, or a server with the channel visited.
+const visitedAt = (
+  account: AccountSession,
+  r: Recent
+): { place: Place; channel: string | null; seen?: SeenNames } | null => {
+  if (r.kind === 'dm') return { place: HostedDm.open(account, r.dmId), channel: null }
+  if (r.kind === 'channel')
+    return {
+      place: HostedServer.open(account, r.server),
+      channel: String(r.channelId),
+      seen: { channel: r.channel, server: r.serverName },
+    }
+  const app = account.identities.get(r.local ?? 'main')
+  if (!app) return null
+  return r.ch === null
+    ? { place: P2pDm.open(app, r.room), channel: null }
+    : { place: P2pRoom.open(app, r.room), channel: r.ch }
+}
+
+// One Jump back in row: a channel or a conversation, of the instance or P2P.
 function RecentItem({
   id,
-  title,
-  glyph,
-  label,
-  where,
-  p2p = false,
-  unread,
-  pings,
-  open,
-  card,
+  place,
+  rows,
+  channel,
+  seen,
 }: {
   id: string
-  title: Label
-  glyph: ReactNode
-  // The name, drawn: a person's or a channel's.
-  label: ReactNode
-  where: ReactNode
-  p2p?: boolean
-  unread: boolean
-  pings: number
-  open: () => void
-  card: () => CardMenu
+  place: Place
+  rows: PlaceRow
+  channel: string | null
+  seen?: SeenNames
 }) {
   const acct = useAccount()
-  const identity = useP2pApp()
+  const row = useLive(rows.row(channel, seen))
+  const say = useNameLabels()
   const navigate = () => {
-    showOwner(acct, p2p ? identity : null)
-    open()
+    showOwner(acct, peerOf(place))
+    rows.open(channel)
   }
-
+  const { label, where } = row
+  const title =
+    label.kind === 'name'
+      ? say(label.of, row.generic)
+      : say.line(row.generic, () =>
+          typeof where === 'string'
+            ? say.covered(label.text, row.generic, label.own)
+            : labelWith`${say.covered(label.text, row.generic, label.own)}, ${say(where)}`
+        )
   return (
     <ListRow
       data-recent={id}
@@ -551,185 +604,60 @@ function RecentItem({
         openActionMenu(
           x,
           y,
-          { kind: 'card', key: id, open: navigate, ...card() },
+          {
+            kind: 'card',
+            key: id,
+            open: navigate,
+            read: rows.read(channel),
+            markRead: () => rows.markRead(channel),
+            forget: acct.lifetime.inSession(() => acct.home.forgetRecent(id)),
+          },
           undefined,
           acct,
-          p2p ? identity : undefined
+          peerOf(place) ?? undefined
         )
       )}
-      leading={glyph}
-      label={<span className={unread || pings ? 'font-semibold' : undefined}>{label}</span>}
+      leading={<RowGlyph face={row.face} dashed={!isHosted(place)} />}
+      label={
+        <span className={row.unread || row.pings ? 'font-semibold' : undefined}>
+          {label.kind === 'name' ? (
+            <Name of={label.of} />
+          ) : (
+            <Covered what="channel">
+              <Masked text={label.text} own={label.own} />
+            </Covered>
+          )}
+        </span>
+      }
       description={
         <Row as="span" gap="xs">
-          <span className="truncate">{where}</span>
-          {p2p && <P2pBadge />}
+          <span className="truncate">
+            {typeof where === 'string' ? where : <Name of={where} />}
+          </span>
+          {row.peer && <P2pBadge />}
         </Row>
       }
-      trailing={<UnreadMark unread={unread} pings={pings} />}
+      trailing={<UnreadMark unread={row.unread} pings={row.pings} />}
     />
   )
 }
 
-function RecentRow({ recent }: { recent: Exclude<Recent, { kind: 'p2p' }> }) {
+function RecentRow({ recent }: { recent: Recent }) {
   const acct = useAccount()
-  const key = recentKey(recent)
-  const dm = useStore(s =>
-    recent.kind === 'dm' ? s.dms.find(d => d.id === recent.dmId) : undefined
-  )
-  const channel = useStore(s =>
-    recent.kind === 'channel'
-      ? s.servers[recent.server]?.channels.find(c => c.id === recent.channelId)
-      : undefined
-  )
-  const serverName = useStore(s =>
-    recent.kind === 'channel'
-      ? (s.me?.servers.find(x => x.name === recent.server)?.display_name ??
-        s.servers[recent.server]?.display_name ??
-        recent.serverName ??
-        recent.server)
-      : ''
-  )
-  const unread = useStore(s => scopeUnread(s, key))
-  const pings = useStore(s => scopePingCount(s, key))
-  const markScopesRead = useStore(s => s.markScopesRead)
-  const say = useNameLabels()
-  const ownServer = useOwnServer(recent.kind === 'channel' ? recent.server : null)
-  const open = () => {
-    const s = acct.store.getState()
-    if (recent.kind === 'dm') void s.openDm(recent.dmId)
-    else void s.openServer(recent.server, recent.channelId)
-  }
-  const label =
-    recent.kind === 'dm' ? (dm?.other.display_name ?? '') : (channel?.name ?? recent.channel ?? '')
-  return (
+  const at = visitedAt(acct, recent)
+  const rows = at ? featureAt(placeRow, at.place) : null
+  if (!at || !rows || isUnsupported(rows)) return null
+  const peer = peerOf(at.place)
+  const item = (
     <RecentItem
-      id={key}
-      title={
-        recent.kind === 'dm'
-          ? say(personCalled(label, null, dm?.is_self === true), 'Direct message')
-          : say.line(
-              'Channel',
-              () =>
-                labelWith`${say.covered(label, 'Channel', ownServer)}, ${say(serverCalled(serverName, ownServer))}`
-            )
-      }
-      glyph={
-        recent.kind === 'dm' && dm ? (
-          <UserAvatar person={asAccount(dm.other, 'dm')} size={32} />
-        ) : (
-          <PlaceGlyph>
-            {channel?.kind === 'voice' ? <Volume2 size={16} /> : <Hash size={16} />}
-          </PlaceGlyph>
-        )
-      }
-      label={
-        recent.kind === 'dm' ? (
-          <Name of={personCalled(label, null, dm?.is_self === true)} />
-        ) : (
-          <Covered what="channel">
-            <Masked text={label} own={ownServer} />
-          </Covered>
-        )
-      }
-      where={
-        recent.kind === 'dm' ? (
-          dm?.is_self ? (
-            'Notes to yourself'
-          ) : (
-            'Direct message'
-          )
-        ) : (
-          <Name of={serverCalled(serverName, ownServer)} />
-        )
-      }
-      unread={unread}
-      pings={pings}
-      open={open}
-      card={() => ({
-        read: scopeMarkTargets(acct.store.getState(), key),
-        markRead: () => void markScopesRead([key]),
-        forget: acct.lifetime.inSession(() => acct.home.forgetRecent(key)),
-      })}
+      id={recentKey(recent)}
+      place={at.place}
+      rows={rows}
+      channel={at.channel}
+      seen={at.seen}
     />
   )
-}
-
-// A P2P conversation or channel visited: names, counts and actions come from P2P.
-function P2pRecentRow({ recent }: { recent: Extract<Recent, { kind: 'p2p' }> }) {
-  const identity = useP2pApp()
-  const p2pServer = identity?.p2pServer
-  const p2p = identity?.p2p
-  const p2pDm = identity?.p2pDm
-
-  const acct = useAccount()
-  const key = recentKey(recent)
-  const { room, ch } = recent
-  const peer = useP2p(s =>
-    ch === null ? s.contacts.find(c => c.ik === s.rooms[room]?.peer) : null
-  )
-  const server = useP2p(s => (ch === null ? undefined : s.servers[room]))
-  const counts = useP2p(s => (ch === null ? s.rooms[room] : s.servers[room]?.chans[ch]))
-  const prefs = useStore(s => s.notifyPrefs)
-  const say = useNameLabels()
-  const own = useP2p(s => ch !== null && ownsP2pServer(s.servers[room], s.me))
-  const scope =
-    ch === null ? ({ kind: 'p2p', room } as const) : ({ kind: 'p2pc', room, ch } as const)
-  const pings = counts && badgeOf(prefs, scope) ? counts.pings : 0
-  const unread = !!counts?.unread && !mutedOf(prefs, scope, acct.time.now())
-  const label =
-    ch === null
-      ? peer
-        ? displayName(peer)
-        : ''
-      : (server?.channels.find(c => c.id === ch)?.name ?? '')
-  const open = () => {
-    if (ch !== null) return p2pServer?.open(room, ch)
-    if (!peer) return
-    p2p?.openHome()
-    void p2pDm?.openDm(peer.ik)
-  }
-  return (
-    <RecentItem
-      id={key}
-      title={
-        ch === null
-          ? say(p2pName(label), 'P2P direct message')
-          : say.line(
-              'Channel',
-              () =>
-                labelWith`${say.covered(label, 'Channel', own)}, ${say(roomName(server?.name ?? '', own))}`
-            )
-      }
-      glyph={
-        ch === null && peer ? (
-          <KeyAvatar person={identityPerson(peer.ik, 'contact')} size={32} />
-        ) : (
-          <PlaceGlyph p2p>
-            <Hash size={16} />
-          </PlaceGlyph>
-        )
-      }
-      label={
-        ch === null ? (
-          <Name of={p2pName(label, own)} />
-        ) : (
-          <Covered what="channel">
-            <Masked text={label} own={own} />
-          </Covered>
-        )
-      }
-      where={ch === null ? 'P2P direct message' : <Name of={roomName(server?.name ?? '', own)} />}
-      p2p={ch !== null}
-      unread={unread}
-      pings={pings}
-      open={open}
-      card={() => ({
-        read: unread || pings ? [key] : [],
-        markRead: () => p2pDm?.markRead(ch === null ? room : `${room}/${ch}`),
-        forget: acct.lifetime.inSession(() => acct.home.forgetRecent(key)),
-      })}
-    />
-  )
+  return peer ? <P2pProvider identity={peer}>{item}</P2pProvider> : item
 }
 
 const p2pPlaceKeys = (st: Pick<P2pState, 'rooms' | 'servers' | 'contacts'>, local?: string) =>
@@ -802,18 +730,9 @@ function JumpBackIn({ recents, action }: { recents: Recent[]; action?: ReactNode
         <Empty>Channels and DMs you open show up here.</Empty>
       ) : (
         <Stack gap="none">
-          {shown.map(r =>
-            r.kind === 'p2p' ? (
-              <P2pProvider
-                key={recentKey(r)}
-                identity={account.identities.get(r.local ?? 'main') ?? null}
-              >
-                <P2pRecentRow recent={r} />
-              </P2pProvider>
-            ) : (
-              <RecentRow key={recentKey(r)} recent={r} />
-            )
-          )}
+          {shown.map(r => (
+            <RecentRow key={recentKey(r)} recent={r} />
+          ))}
         </Stack>
       )}
     </Card>
@@ -825,7 +744,8 @@ function UnreadRow({
   id,
   glyph,
   name,
-  p2p = false,
+  peer,
+  badge,
   detail,
   pings,
   open,
@@ -837,7 +757,9 @@ function UnreadRow({
   glyph: ReactNode
   // A place's name, or the app's own words for a kind of place.
   name: NameValue | string
-  p2p?: boolean
+  // The identity the row belongs to; null for the account's own.
+  peer: P2pApp | null
+  badge: boolean
   detail: string
   pings: number
   open: () => void
@@ -846,9 +768,8 @@ function UnreadRow({
   card: () => CardMenu
 }) {
   const acct = useAccount()
-  const identity = useP2pApp()
   const navigate = () => {
-    showOwner(acct, p2p ? identity : null)
+    showOwner(acct, peer)
     open()
   }
 
@@ -863,7 +784,7 @@ function UnreadRow({
           { kind: 'card', key: id, open: navigate, ...card() },
           undefined,
           acct,
-          p2p ? identity : undefined
+          peer ?? undefined
         )
       )}
     >
@@ -877,7 +798,7 @@ function UnreadRow({
             ) : (
               <Name of={name} look="truncate font-semibold" />
             )}
-            {p2p && <P2pBadge />}
+            {badge && <P2pBadge />}
           </Row>
         }
         description={detail}
@@ -892,149 +813,97 @@ function UnreadRow({
 const serverDetail = (channels: number, pings: number) =>
   channels > 0 ? `${channels} unread ${channels === 1 ? 'channel' : 'channels'}` : pingLabel(pings)
 
-function ServerUnreadRow({
-  name,
+type ServerPlace = HostedServer | P2pRoom
+
+// A server or a room with something unread.
+function ServerUnreadItem({
+  place,
+  rows,
   pings,
   channels,
 }: {
-  name: string
+  place: ServerPlace
+  rows: PlaceRow
   pings: number
   channels: number
 }) {
-  const account = useAccount()
-  const display = useStore(
-    s =>
-      s.me?.servers.find(x => x.name === name)?.display_name ??
-      s.servers[name]?.display_name ??
-      name
-  )
-  const openServer = useStore(s => s.openServer)
-  const markServerRead = useStore(s => s.markServerRead)
-  const called = serverName({ name, display_name: display })
-  const shown = useNameLabel(called, 'this server')
+  const row = useLive(rows.row(null))
+  const called = row.label.kind === 'name' ? row.label.of : serverCalled(row.label.text)
+  const shown = useNameLabel(called, row.generic)
   return (
     <UnreadRow
-      id={name}
-      glyph={
-        <PlaceGlyph>
-          <span className="flex h-full w-full rounded-inherit text-on-surface">
-            <ServerGlyph name={name} displayName={display} />
-          </span>
-        </PlaceGlyph>
-      }
+      id={isHosted(place) ? place.server : `p2p:${place.room}`}
+      glyph={<RowGlyph face={row.face} dashed={!isHosted(place)} />}
       name={called}
+      peer={peerOf(place)}
+      badge={row.peer}
       detail={serverDetail(channels, pings)}
       pings={pings}
-      open={() => void openServer(name)}
-      mark={() => void markServerRead(name)}
+      open={() => rows.open(null)}
+      mark={() => rows.markRead(null)}
       markLabel={labelWith`Mark ${shown} as read`}
-      card={() => ({
-        read: serversMarkTargets(account.store.getState(), [name]),
-        markRead: () => void markServerRead(name),
-      })}
+      card={() => ({ read: rows.read(null), markRead: () => rows.markRead(null) })}
     />
   )
 }
 
-function DmUnreadRow({ pings }: { pings: number }) {
-  const account = useAccount()
-  const markDmsRead = useStore(s => s.markDmsRead)
-  const openLastDm = useStore(s => s.openLastDm)
+function ServerUnreadRow({
+  place,
+  pings,
+  channels,
+}: {
+  place: ServerPlace
+  pings: number
+  channels: number
+}) {
+  const rows = featureAt(placeRow, place)
+  return isUnsupported(rows) ? null : (
+    <ServerUnreadItem place={place} rows={rows} pings={pings} channels={channels} />
+  )
+}
+
+// A holder's conversations with something unread, as one row.
+function DirectUnreadRow({ holder, pings }: { holder: Holder; pings: number }) {
+  const unread = featureOf(unreadPlaces, holder)
+  if (isUnsupported(unread)) return null
+  const { direct } = unread
   return (
     <UnreadRow
-      id="dms"
+      id={direct.key}
       glyph={
-        <PlaceGlyph>
+        <PlaceGlyph p2p={direct.peer}>
           <MessageCircle size={16} className="text-on-surface" />
         </PlaceGlyph>
       }
-      name="Direct messages"
+      name={direct.name}
+      peer={holder.kind === 'p2pIdentity' ? holder.app : null}
+      badge={direct.peer}
       detail={pings > 0 ? pingLabel(pings) : 'Unread messages'}
       pings={pings}
-      open={openLastDm}
-      mark={() => void markDmsRead()}
-      markLabel={unnamed('Mark direct messages as read')}
-      card={() => ({
-        read: dmsMarkTargets(account.store.getState()),
-        markRead: () => void markDmsRead(),
-      })}
+      open={direct.open}
+      mark={direct.markRead}
+      markLabel={direct.markLabel}
+      card={() => ({ read: direct.read(), markRead: direct.markRead })}
     />
   )
 }
 
-const useP2pUnread = () => {
-  const servers = useP2p(s => s.servers)
-  const rooms = useP2p(s => s.rooms)
-  const contacts = useP2p(s => s.contacts)
-  const prefs = useStore(s => s.notifyPrefs)
-  return useMemo(
-    () => p2pUnread({ servers, rooms, contacts }, prefs, time().now()),
-    [servers, rooms, contacts, prefs]
-  )
+const NOTHING_UNREAD: Live<UnreadPlacesState> = constant({
+  ready: true,
+  direct: { unread: false, pings: 0 },
+  servers: [],
+})
+
+// What is unread across the places of `holder`; nothing for none.
+const useUnreadPlaces = (holder: Holder | null) => {
+  const unread = holder ? featureOf(unreadPlaces, holder) : null
+  const known = unread && !isUnsupported(unread) ? unread : null
+  return { unread: known, state: useLive(known?.state ?? NOTHING_UNREAD) }
 }
 
-function P2pServerUnreadRow({ v, pings, channels }: P2pUnreadRow) {
-  const identity = useP2pApp()
+const directShown = (state: UnreadPlacesState) => state.direct.unread || state.direct.pings > 0
 
-  const p2pServer = identity?.p2pServer
-
-  const own = useP2p(s => ownsP2pServer(v, s.me))
-  const called = roomName(v.name, own)
-  const shown = useNameLabel(called, 'this server')
-  return (
-    <UnreadRow
-      id={`p2p:${v.id}`}
-      glyph={
-        <PlaceGlyph p2p>
-          <span className="flex h-full w-full rounded-inherit text-on-surface">
-            <P2pServerGlyph pic={v.about.pic}>
-              <ServerIcon
-                seed={v.id}
-                name={v.name}
-                kind={v.about.icon}
-                color={hex(v.color)}
-                own={own}
-              />
-            </P2pServerGlyph>
-          </span>
-        </PlaceGlyph>
-      }
-      name={called}
-      p2p
-      detail={serverDetail(channels, pings)}
-      pings={pings}
-      open={() => p2pServer?.open(v.id)}
-      mark={() => p2pServer?.markAllRead(v.id)}
-      markLabel={labelWith`Mark ${shown} as read`}
-      card={() => ({ read: [v.id], markRead: () => p2pServer?.markAllRead(v.id) })}
-    />
-  )
-}
-
-function P2pDmUnreadRow({ pings }: { pings: number }) {
-  const identity = useP2pApp()
-  const p2p = identity?.p2p
-  const p2pDm = identity?.p2pDm
-
-  return (
-    <UnreadRow
-      id="p2p_dms"
-      glyph={
-        <PlaceGlyph p2p>
-          <MessageCircle size={16} className="text-on-surface" />
-        </PlaceGlyph>
-      }
-      name="P2P direct messages"
-      p2p
-      detail={pings > 0 ? pingLabel(pings) : 'Unread messages'}
-      pings={pings}
-      open={() => p2p?.openHome()}
-      mark={() => p2pDm?.markAllRead()}
-      markLabel={unnamed('Mark P2P direct messages as read')}
-      card={() => ({ read: ['p2p_dms'], markRead: () => p2pDm?.markAllRead() })}
-    />
-  )
-}
+const anyUnread = (state: UnreadPlacesState) => directShown(state) || state.servers.length > 0
 
 const UNREAD_SHOWN = 6
 
@@ -1043,20 +912,17 @@ function UnreadSummary() {
   const p2pMarkAll = identity?.p2pMarkAll
 
   const acct = useAccount()
-  const ready = useStore(s => s.readsReady)
-  const key = useStore(acct.home.unreadSummaryKey)
   const askMarkAllRead = useStore(s => s.askMarkAllRead)
   const [all, setAll] = useState(false)
-  const summary = useMemo(() => parseSummary(key), [key])
-  const p2pRows = useP2pUnread()
-  const dms = summary.dms.unread || summary.dms.pings > 0
-  const p2pDms = p2pRows.dms.unread || p2pRows.dms.pings > 0
-  const servers = [
-    ...summary.servers.map(r => <ServerUnreadRow key={r.name} {...r} />),
-    ...p2pRows.servers.map(r => <P2pServerUnreadRow key={`p2p:${r.v.id}`} {...r} />),
-  ]
+  const account = HostedAccount.of(acct)
+  const peer = identity ? P2pIdentity.of(identity) : null
+  const mine = useUnreadPlaces(account).state
+  const theirs = useUnreadPlaces(peer).state
+  const servers = [...mine.servers, ...theirs.servers].map(r => (
+    <ServerUnreadRow key={r.place.id} {...r} />
+  ))
   const rows = all ? servers : servers.slice(0, UNREAD_SHOWN)
-  const any = dms || p2pDms || servers.length > 0
+  const any = anyUnread(mine) || anyUnread(theirs)
   return (
     <Card
       title="Unread"
@@ -1071,14 +937,16 @@ function UnreadSummary() {
         )
       }
     >
-      {!ready && !any ? (
+      {!mine.ready && !any ? (
         <RowsSkeleton rows={2} label="Loading unread messages" />
       ) : !any ? (
         <Empty>Nothing unread.</Empty>
       ) : (
         <Stack gap="none">
-          {dms && <DmUnreadRow pings={summary.dms.pings} />}
-          {p2pDms && <P2pDmUnreadRow pings={p2pRows.dms.pings} />}
+          {directShown(mine) && <DirectUnreadRow holder={account} pings={mine.direct.pings} />}
+          {peer && directShown(theirs) && (
+            <DirectUnreadRow holder={peer} pings={theirs.direct.pings} />
+          )}
           {rows}
           {servers.length > UNREAD_SHOWN && (
             <Button onClick={() => setAll(a => !a)} place="self-start">
@@ -1449,15 +1317,11 @@ function ActorChips({
   )
 }
 function GroupUnread({ actor }: { actor: HomeActor }) {
-  const key = useStore(actor.account.home.unreadSummaryKey)
-  const summary = useMemo(() => parseSummary(key), [key])
-  const peerRows = useP2pUnread()
+  const holder = actor.peer ? P2pIdentity.of(actor.peer) : HostedAccount.of(actor.account)
+  const { unread, state } = useUnreadPlaces(holder)
   const [all, setAll] = useState(false)
-  const direct = actor.peer ? peerRows.dms : summary.dms
-  const servers = actor.peer
-    ? peerRows.servers.map(r => <P2pServerUnreadRow key={r.v.id} {...r} />)
-    : summary.servers.map(r => <ServerUnreadRow key={r.name} {...r} />)
-  if (!direct.pings && !direct.unread && !servers.length) return null
+  const servers = state.servers.map(r => <ServerUnreadRow key={r.place.id} {...r} />)
+  if (!anyUnread(state)) return null
   return (
     <section data-home-unread-owner={actor.key}>
       <h3>
@@ -1469,30 +1333,12 @@ function GroupUnread({ actor }: { actor: HomeActor }) {
               label="Mark all as read"
               size="sm"
               place="ml-auto"
-              onClick={() => {
-                const state = actor.account.store.getState()
-                if (!actor.peer) state.askMarkAllRead()
-                else {
-                  const extra = actor.peer.p2pMarkAll()
-                  if (extra.pending)
-                    state.askConfirm({
-                      title: 'Mark all as read?',
-                      body: 'Mark this identity’s unread messages as read.',
-                      confirm: 'Mark read',
-                      action: extra.mark,
-                    })
-                }
-              }}
+              onClick={() => unread?.markAll()}
             />
           </Row>
         </Surface>
       </h3>
-      {(direct.pings > 0 || direct.unread) &&
-        (actor.peer ? (
-          <P2pDmUnreadRow pings={direct.pings} />
-        ) : (
-          <DmUnreadRow pings={direct.pings} />
-        ))}
+      {directShown(state) && <DirectUnreadRow holder={holder} pings={state.direct.pings} />}
       {all ? servers : servers.slice(0, UNREAD_SHOWN)}
       {servers.length > UNREAD_SHOWN && (
         <Button onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show more'}</Button>
@@ -1688,15 +1534,10 @@ function MemberHome() {
   const recents = useHome(s => s.prefs.recents)
   const otherDms = useStore(s => s.dms.filter(d => !d.is_self).length)
   const servers = useStore(s => s.me?.servers.length ?? 0)
-  const p2pRows = useP2pUnread()
-  const unread =
-    useStore(s => {
-      const { dms, servers } = parseSummary(acct.home.unreadSummaryKey(s))
-      return dms.unread || dms.pings > 0 || servers.length > 0
-    }) ||
-    p2pRows.dms.unread ||
-    p2pRows.dms.pings > 0 ||
-    p2pRows.servers.length > 0
+  const identity = useP2pApp()
+  const mine = useUnreadPlaces(HostedAccount.of(acct)).state
+  const theirs = useUnreadPlaces(identity ? P2pIdentity.of(identity) : null).state
+  const unread = anyUnread(mine) || anyUnread(theirs)
   const p2pOn = useStore(s => s.settings.p2p)
   const fresh = isNewAccount(recents.length, otherDms, servers)
   const showUnread = !fresh || unread
