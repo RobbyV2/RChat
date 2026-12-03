@@ -1811,7 +1811,6 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     },
   }
 
-
   return {
     handlers,
     actions,
