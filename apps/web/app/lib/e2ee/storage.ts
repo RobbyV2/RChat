@@ -1,0 +1,284 @@
+// What a device keeps for end-to-end encryption, in one IndexedDB database per account: its
+// device keys, its MLS groups and each epoch's exports. Every secret is sealed with AES-GCM
+// under a non-extractable key of this browser profile (or, on a shared computer, under a key
+// that also needs the session's share), and every write asks for strict durability, so a power
+// loss never hands back a state older than one the device already used.
+import { deleteDB, openDB, type IDBPDatabase } from 'idb'
+import { cat, lp, u64, utf8 } from './bytes'
+
+export const DB_PREFIX = 'rchat_e2ee:'
+const VERSION = 1
+const STRICT = { durability: 'strict' } as const
+
+// A secret as stored: AES-GCM under the device's local key, bound to what it is.
+export interface Sealed {
+  iv: Uint8Array
+  ct: Uint8Array
+}
+
+export interface EpochExport {
+  epoch: number
+  content: Uint8Array
+  ephemeral: Uint8Array
+  call: Uint8Array
+  // When the epoch started and ended, in server seconds; null while it is the current one.
+  start: number
+  end: number | null
+}
+
+export interface LeafInterval {
+  leaf: number
+  device: string
+  signaturePub: string
+  from: number
+  to: number | null
+}
+
+export interface GroupRecord {
+  gid: string
+  blob: Uint8Array
+  epoch: number
+  exports: EpochExport[]
+  leafMap: LeafInterval[]
+  seen: { epoch: number; highestId: number; end: number | null }[]
+}
+
+// The device as stored. Its secrets are sealed.
+export interface DeviceRow {
+  v: 1
+  id: string
+  username: string
+  signaturePub: string
+  historyPub: string
+  shared: boolean
+  secret: Sealed
+  history: Sealed
+  packages: Sealed
+}
+
+interface StoredGroup {
+  gid: string
+  epoch: number
+  blob: Sealed
+  leafMap: LeafInterval[]
+  seen: GroupRecord['seen']
+}
+
+interface StoredExport {
+  gid: string
+  epoch: number
+  content: Sealed
+  ephemeral: Sealed
+  call: Sealed
+  start: number
+  end: number | null
+}
+
+export interface LocalKeys {
+  wrap: CryptoKey
+  hmac: CryptoKey
+}
+
+export type E2eeDb = IDBPDatabase
+
+export const dbName = (scope: string) => `${DB_PREFIX}${scope}`
+
+export const openStore = (scope: string): Promise<E2eeDb> =>
+  openDB(dbName(scope), VERSION, {
+    upgrade(db) {
+      db.createObjectStore('meta')
+      db.createObjectStore('groups', { keyPath: 'gid' })
+      db.createObjectStore('exports', { keyPath: ['gid', 'epoch'] })
+    },
+  })
+
+// Removes everything the device kept for the account.
+export const wipe = (scope: string) => deleteDB(dbName(scope))
+
+const tx = <M extends IDBTransactionMode>(db: E2eeDb, stores: string[], mode: M) =>
+  db.transaction(stores, mode, STRICT)
+
+const buf = (b: Uint8Array) => b.slice().buffer
+
+// The device's wrapping key (non-extractable AES-GCM) and its HMAC key `device_wrap_key`.
+export const wrapKey = async (): Promise<LocalKeys> => ({
+  wrap: await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt',
+  ]),
+  hmac: await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign']),
+})
+
+// The key a shared computer's device seals with: HMAC(device_wrap_key, lp("rchat shared local
+// v1") || share || 0x01), imported as a non-extractable AES-GCM key. Without the session's
+// share it can't be made again.
+export const sharedLocalKey = async (hmac: CryptoKey, share: Uint8Array): Promise<CryptoKey> => {
+  const raw = new Uint8Array(
+    await crypto.subtle.sign(
+      'HMAC',
+      hmac,
+      buf(cat(lp('rchat shared local v1'), share, new Uint8Array([1])))
+    )
+  )
+  return crypto.subtle.importKey('raw', buf(raw), { name: 'AES-GCM' }, false, [
+    'encrypt',
+    'decrypt',
+  ])
+}
+
+// The local keys, made the first time.
+export const localKeys = async (db: E2eeDb, make = wrapKey): Promise<LocalKeys> => {
+  const have = (await tx(db, ['meta'], 'readonly').objectStore('meta').get('keys')) as
+    LocalKeys | undefined
+  if (have) return have
+  const made = await make()
+  const t = tx(db, ['meta'], 'readwrite')
+  const meta = t.objectStore('meta')
+  const raced = (await meta.get('keys')) as LocalKeys | undefined
+  if (!raced) await meta.put(made, 'keys')
+  await t.done
+  return raced ?? made
+}
+
+const bound = (what: string, ...parts: Uint8Array[]) => cat(lp(what), ...parts)
+
+export const seal = async (key: CryptoKey, aad: Uint8Array, plain: Uint8Array): Promise<Sealed> => {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: buf(iv), additionalData: buf(aad) },
+      key,
+      buf(plain)
+    )
+  )
+  return { iv, ct }
+}
+
+export const unseal = async (key: CryptoKey, aad: Uint8Array, s: Sealed): Promise<Uint8Array> =>
+  new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: buf(s.iv), additionalData: buf(aad) },
+      key,
+      buf(s.ct)
+    )
+  )
+
+const deviceAad = (field: string, id: string) => bound(`rchat device ${field}`, utf8(id))
+const groupAad = (field: string, gid: string, epoch: number) =>
+  bound(`rchat group ${field}`, utf8(gid), u64(epoch))
+
+export interface DeviceSecrets {
+  secret: Uint8Array
+  history: Uint8Array
+  packages: Uint8Array
+}
+
+export const sealDevice = async (
+  key: CryptoKey,
+  info: Omit<DeviceRow, 'v' | 'secret' | 'history' | 'packages'>,
+  s: DeviceSecrets
+): Promise<DeviceRow> => ({
+  v: 1,
+  ...info,
+  secret: await seal(key, deviceAad('secret', info.id), s.secret),
+  history: await seal(key, deviceAad('history', info.id), s.history),
+  packages: await seal(key, deviceAad('packages', info.id), s.packages),
+})
+
+export const openDevice = async (key: CryptoKey, row: DeviceRow): Promise<DeviceSecrets> => ({
+  secret: await unseal(key, deviceAad('secret', row.id), row.secret),
+  history: await unseal(key, deviceAad('history', row.id), row.history),
+  packages: await unseal(key, deviceAad('packages', row.id), row.packages),
+})
+
+export const readDevice = async (db: E2eeDb): Promise<DeviceRow | null> => {
+  const row = (await tx(db, ['meta'], 'readonly').objectStore('meta').get('device')) as
+    DeviceRow | undefined
+  return row?.v === 1 ? row : null
+}
+
+export const writeDevice = async (db: E2eeDb, row: DeviceRow) => {
+  const t = tx(db, ['meta'], 'readwrite')
+  await t.objectStore('meta').put(row, 'device')
+  await t.done
+}
+
+const sealExport = async (key: CryptoKey, gid: string, e: EpochExport): Promise<StoredExport> => ({
+  gid,
+  epoch: e.epoch,
+  content: await seal(key, groupAad('content', gid, e.epoch), e.content),
+  ephemeral: await seal(key, groupAad('ephemeral', gid, e.epoch), e.ephemeral),
+  call: await seal(key, groupAad('call', gid, e.epoch), e.call),
+  start: e.start,
+  end: e.end,
+})
+
+// Writes a merge: the group's blob at its new epoch, the exports it brings (the new epoch's,
+// and the previous one with its end) and the leaf map's changes, in one transaction. A failure
+// leaves the previous epoch's record whole.
+export const writeMerge = async (db: E2eeDb, key: CryptoKey, rec: GroupRecord) => {
+  const group: StoredGroup = {
+    gid: rec.gid,
+    epoch: rec.epoch,
+    blob: await seal(key, groupAad('blob', rec.gid, rec.epoch), rec.blob),
+    leafMap: rec.leafMap,
+    seen: rec.seen,
+  }
+  const exports = await Promise.all(rec.exports.map(e => sealExport(key, rec.gid, e)))
+  const t = tx(db, ['groups', 'exports'], 'readwrite')
+  try {
+    await Promise.all([
+      t.objectStore('groups').put(group),
+      ...exports.map(e => t.objectStore('exports').put(e)),
+    ])
+  } catch (e) {
+    void t.done.catch(() => {})
+    try {
+      t.abort()
+    } catch {
+      // A transaction that already ended has nothing left to undo.
+    }
+    throw e
+  }
+  await t.done
+}
+
+// A group with every export kept for it, oldest first; null when there is none or it doesn't
+// open.
+export const readGroup = async (
+  db: E2eeDb,
+  key: CryptoKey,
+  gid: string
+): Promise<GroupRecord | null> => {
+  const t = tx(db, ['groups', 'exports'], 'readonly')
+  const group = (await t.objectStore('groups').get(gid)) as StoredGroup | undefined
+  if (!group) return null
+  const rows = (await t
+    .objectStore('exports')
+    .getAll(IDBKeyRange.bound([gid, 0], [gid, Number.MAX_SAFE_INTEGER]))) as StoredExport[]
+  try {
+    const exports = await Promise.all(
+      rows.map(async (e): Promise<EpochExport> => ({
+        epoch: e.epoch,
+        content: await unseal(key, groupAad('content', gid, e.epoch), e.content),
+        ephemeral: await unseal(key, groupAad('ephemeral', gid, e.epoch), e.ephemeral),
+        call: await unseal(key, groupAad('call', gid, e.epoch), e.call),
+        start: e.start,
+        end: e.end,
+      }))
+    )
+    return {
+      gid,
+      epoch: group.epoch,
+      blob: await unseal(key, groupAad('blob', gid, group.epoch), group.blob),
+      exports,
+      leafMap: group.leafMap,
+      seen: group.seen,
+    }
+  } catch {
+    return null
+  }
+}
+
+export const groupIds = async (db: E2eeDb): Promise<string[]> =>
+  (await tx(db, ['groups'], 'readonly').objectStore('groups').getAllKeys()) as string[]

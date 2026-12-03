@@ -5,6 +5,7 @@ import { hashBlob } from './hashing'
 import { runKdfJob, type KdfJob } from './kdf_job'
 import { serveAcl, type HostRequest } from './resolve_host'
 import { time } from '../platform/time'
+import { engine, serve, type Engine } from '../e2ee/engine'
 
 // The P2P worker, off the main thread. One script for every job, so the bundler gives every
 // instance the same bootstrap URL (two worker scripts behind one bootstrap URL can get each
@@ -14,6 +15,8 @@ import { time } from '../platform/time'
 // - The ACL evaluator of P2P servers (resolve_host.ts): an AclRoom per room, kept between
 //   requests, with the account's limits (`{op: 'local'}`, first). In: `{id, op, room, ...}`.
 // - The passphrase key where WebAssembly can't make it (kdf_job.ts). In: `{id, kdf}`.
+// - The MLS engine of the device's encryption, in the worker of the tab that owns it
+//   (e2ee/engine.ts). In: `{e2ee: {id, method, args}}`; out: `{e2ee: {id, ok, value | error}}`.
 
 interface HashJob {
   id: number
@@ -46,9 +49,12 @@ const hash = ({ id, file }: HashJob) => {
   )
 }
 
-self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob>) => {
+let mls: Engine | null = null
+
+self.onmessage = (e: MessageEvent<HashJob | HostRequest | KdfJob | { e2ee: unknown }>) => {
   const m = e.data
-  if ('op' in m && m.op === 'rules') {
+  if ('e2ee' in m) serve((mls ??= engine()), m, post)
+  else if ('op' in m && m.op === 'rules') {
     rules = loadPermissionRules(m.base)
     rules.catch(() => post({ id: 0, err: RULES_FAILED }))
   } else if ('op' in m)
