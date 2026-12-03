@@ -261,6 +261,11 @@ export interface AuthResp {
   user: Me
 }
 
+export interface AutomationChange {
+  body?: Record<string, unknown> | null
+  enabled?: boolean | null
+}
+
 export type AvatarKind = 'identicon' | 'color'
 
 export interface BackedUpReq {
@@ -1958,6 +1963,10 @@ export interface NewAccountReq {
   username: string
 }
 
+export interface NewAutomation {
+  body: Record<string, unknown>
+}
+
 export interface NewConfigShare {
   blob: string
   expires_in: number
@@ -2331,6 +2340,10 @@ export type PasswordKind = 'password' | 'link' | 'standing'
 export type PasswordMembers = 'keep' | 'remove'
 
 export type PasswordStatus = 'live' | 'expired' | 'used_up' | 'revoked'
+
+export interface PauseAutomations {
+  paused: boolean
+}
 
 export interface PauseInvites {
   hours: number | null
@@ -3320,6 +3333,29 @@ export interface SeparatorPlace {
 }
 
 export type SeparatorStyle = 'dots' | 'line' | 'plain'
+
+export interface ServerAutomation {
+  body: Record<string, unknown>
+  created_at: number
+  created_by: string | null
+  enabled: boolean
+  id: number
+  kit: string | null
+  last_run_at: number | null
+  name: string
+  owner: string | null
+  runs: number
+  status: string
+  status_detail: string | null
+  updated_at: number
+  updated_by: string | null
+}
+
+export interface ServerAutomations {
+  automations: ServerAutomation[]
+  paused: boolean
+  version: number
+}
 
 export interface ServerAvailable {
   available: boolean
@@ -4397,6 +4433,10 @@ export type WsEvent = {
   server: string
   type: 'pending_count'
 } | {
+  server: string
+  type: 'automations_changed'
+  version: number
+} | {
   server: string | null
   type: 'reports_changed'
 } | {
@@ -4685,6 +4725,7 @@ export interface Decoded {
   AuditTarget: AuditTarget
   AuthInfo: AuthInfo
   AuthResp: AuthResp
+  AutomationChange: AutomationChange
   AvatarKind: AvatarKind
   BackedUpReq: BackedUpReq
   BackedUpView: BackedUpView
@@ -4927,6 +4968,7 @@ export interface Decoded {
   MutedReporter: MutedReporter
   MyOnboarding: MyOnboarding
   NewAccountReq: NewAccountReq
+  NewAutomation: NewAutomation
   NewConfigShare: NewConfigShare
   NewFollow: NewFollow
   NewOutgoing: NewOutgoing
@@ -4988,6 +5030,7 @@ export interface Decoded {
   PasswordKind: PasswordKind
   PasswordMembers: PasswordMembers
   PasswordStatus: PasswordStatus
+  PauseAutomations: PauseAutomations
   PauseInvites: PauseInvites
   PeerWake: PeerWake
   PermMode: PermMode
@@ -5133,6 +5176,8 @@ export interface Decoded {
   SeparatorPatch: SeparatorPatch
   SeparatorPlace: SeparatorPlace
   SeparatorStyle: SeparatorStyle
+  ServerAutomation: ServerAutomation
+  ServerAutomations: ServerAutomations
   ServerAvailable: ServerAvailable
   ServerBan: ServerBan
   ServerCreation: ServerCreation
@@ -5256,6 +5301,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   AuditTarget: ref((): Schema<AuditTarget> => obj({ deleted: bool, id: orNull(int()), kind: str(), name: orNull(str()), staff: bool, user: orNull(ref(() => decode.UserRef)) }) as Schema<AuditTarget>),
   AuthInfo: ref((): Schema<AuthInfo> => obj({ client_return: orNull(bool), confirm_login: orNull(bool), password_login: bool, providers: arr(ref(() => decode.ProviderInfo)), registration: ref(() => decode.Registration) }) as Schema<AuthInfo>),
   AuthResp: ref((): Schema<AuthResp> => obj({ token: str(), user: ref(() => decode.Me) }) as Schema<AuthResp>),
+  AutomationChange: ref((): Schema<AutomationChange> => obj({ body: opt(nullable(jsonObject)), enabled: opt(nullable(bool)) }) as Schema<AutomationChange>),
   AvatarKind: ref((): Schema<AvatarKind> => choice('identicon', 'color') as Schema<AvatarKind>),
   BackedUpReq: ref((): Schema<BackedUpReq> => obj({ reauth: ref(() => decode.ReAuthBody) }) as Schema<BackedUpReq>),
   BackedUpView: ref((): Schema<BackedUpView> => obj({ backed_up_at: int() }) as Schema<BackedUpView>),
@@ -5519,6 +5565,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   MutedReporter: ref((): Schema<MutedReporter> => obj({ created_at: int(), user: ref(() => decode.UserRef) }) as Schema<MutedReporter>),
   MyOnboarding: ref((): Schema<MyOnboarding> => obj({ answers: record(arr(str())), application: record(str()), missing: arr(jsonObject), roles_added: opt(arr(int())), roles_removed: opt(arr(int())), rules_due: orNull(int()), rules_version: orNull(int()), state: ref(() => decode.GateState) }) as Schema<MyOnboarding>),
   NewAccountReq: ref((): Schema<NewAccountReq> => obj({ display_name: opt(nullable(str())), servers: opt(arr(ref(() => decode.ServerEntry))), username: str() }) as Schema<NewAccountReq>),
+  NewAutomation: ref((): Schema<NewAutomation> => obj({ body: jsonObject }) as Schema<NewAutomation>),
   NewConfigShare: ref((): Schema<NewConfigShare> => obj({ blob: str(), expires_in: int() }) as Schema<NewConfigShare>),
   NewFollow: ref((): Schema<NewFollow> => obj({ channel_id: int() }) as Schema<NewFollow>),
   NewOutgoing: ref((): Schema<NewOutgoing> => obj({ events: arr(str()), name: str(), url: str() }) as Schema<NewOutgoing>),
@@ -5580,6 +5627,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   PasswordKind: ref((): Schema<PasswordKind> => choice('password', 'link', 'standing') as Schema<PasswordKind>),
   PasswordMembers: ref((): Schema<PasswordMembers> => choice('keep', 'remove') as Schema<PasswordMembers>),
   PasswordStatus: ref((): Schema<PasswordStatus> => choice('live', 'expired', 'used_up', 'revoked') as Schema<PasswordStatus>),
+  PauseAutomations: ref((): Schema<PauseAutomations> => obj({ paused: bool }) as Schema<PauseAutomations>),
   PauseInvites: ref((): Schema<PauseInvites> => obj({ hours: nullable(int()) }) as Schema<PauseInvites>),
   PeerWake: ref((): Schema<PeerWake> => obj({ nonce: str(), proof: str(), sender: str(), site: str(), target: str(), ts: int() }) as Schema<PeerWake>),
   PermMode: ref((): Schema<PermMode> => choice('override', 'merge') as Schema<PermMode>),
@@ -5729,6 +5777,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   SeparatorPatch: ref((): Schema<SeparatorPatch> => obj({ label: opt(nullable(str())), style: opt(nullable(ref(() => decode.SeparatorStyle))) }) as Schema<SeparatorPatch>),
   SeparatorPlace: ref((): Schema<SeparatorPlace> => obj({ after: int(), category_id: opt(nullable(int())), id: int() }) as Schema<SeparatorPlace>),
   SeparatorStyle: ref((): Schema<SeparatorStyle> => choice('dots', 'line', 'plain') as Schema<SeparatorStyle>),
+  ServerAutomation: ref((): Schema<ServerAutomation> => obj({ body: jsonObject, created_at: int(), created_by: orNull(str()), enabled: bool, id: int(), kit: orNull(str()), last_run_at: orNull(int()), name: str(), owner: orNull(str()), runs: int(), status: str(), status_detail: orNull(str()), updated_at: int(), updated_by: orNull(str()) }) as Schema<ServerAutomation>),
+  ServerAutomations: ref((): Schema<ServerAutomations> => obj({ automations: arr(ref(() => decode.ServerAutomation)), paused: bool, version: int() }) as Schema<ServerAutomations>),
   ServerAvailable: ref((): Schema<ServerAvailable> => obj({ available: bool }) as Schema<ServerAvailable>),
   ServerBan: ref((): Schema<ServerBan> => merged(ref(() => decode.UserRef), obj({ banned_at: int(), can_unban: bool, expires_at: orNull(int()), reason: orNull(str()) })) as Schema<ServerBan>),
   ServerCreation: ref((): Schema<ServerCreation> => choice('everyone', 'nobody', 'some') as Schema<ServerCreation>),
@@ -5870,6 +5920,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
     member_timeout: obj({ reason: orNull(str()), remaining: int(), server: str(), type: choice('member_timeout'), until: orNull(int()), username: str() }),
     member_profile: obj({ bio: bool, profile: orNull(ref(() => decode.MemberLook)), server: str(), type: choice('member_profile'), username: str() }),
     pending_count: obj({ count: int(), server: str(), type: choice('pending_count') }),
+    automations_changed: obj({ server: str(), type: choice('automations_changed'), version: int() }),
     reports_changed: obj({ server: orNull(str()), type: choice('reports_changed') }),
     call_state: obj({ answered_at: orNull(int()), call_id: orNull(str()), dm_id: int(), dm_users: arr(str()), from: str(), kind: ref(() => decode.CallKind), peers: opt(arr(ref(() => decode.CallPeer))), relays: opt(arr(ref(() => decode.CallRelays))), state: ref(() => decode.CallPhase), type: choice('call_state'), video: opt(bool) }),
     p2p_availability: obj({ hoster: str(), ids: arr(str()), online: bool, peer_id: orNull(str()), type: choice('p2p_availability') }),
@@ -6008,6 +6059,7 @@ export const ops = {
   close_dm: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/dms/{id}/close', ok: ref(() => decode.OkResp), paged: false }),
   close_poll: op<{ id: number }, never, never, Poll, false>({ method: 'POST', path: '/polls/{id}/close', ok: ref(() => decode.Poll), paged: false }),
   confirm_role_order: op<{ name: string }, never, RoleOrderConfirmReq, RoleOrderConfirmed, false>({ method: 'POST', path: '/servers/{name}/roles/order/confirm', ok: ref(() => decode.RoleOrderConfirmed), paged: false }),
+  create_automation: op<{ name: string }, never, NewAutomation, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomation), paged: false }),
   create_category: op<{ name: string }, never, CategoryReq, Category, false>({ method: 'POST', path: '/servers/{name}/categories', ok: ref(() => decode.Category), paged: false }),
   create_channel: op<{ name: string }, never, CreateChannelReq, Channel, false>({ method: 'POST', path: '/servers/{name}/channels', ok: ref(() => decode.Channel), paged: false }),
   create_follow: op<{ id: number }, never, NewFollow, Follow, false>({ method: 'POST', path: '/channels/{id}/follow', ok: ref(() => decode.Follow), paged: false }),
@@ -6022,6 +6074,7 @@ export const ops = {
   create_server: op<never, never, CreateServerReq, CreatedServer, false>({ method: 'POST', path: '/servers', ok: ref(() => decode.CreatedServer), paged: false }),
   create_share: op<never, never, NewConfigShare, ConfigShare, false>({ method: 'POST', path: '/config_shares', ok: ref(() => decode.ConfigShare), paged: false }),
   create_webhook: op<{ name: string }, never, NewWebhook, WebhookSecret, false>({ method: 'POST', path: '/servers/{name}/webhooks', ok: ref(() => decode.WebhookSecret), paged: false }),
+  delete_automation: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_backup: op<{ ik: string }, never, BackupDelete, OkResp, false>({ method: 'DELETE', path: '/me/p2p_backup/{ik}', ok: ref(() => decode.OkResp), paged: false }),
   delete_category: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/categories/{id}', ok: ref(() => decode.OkResp), paged: false }),
   delete_channel: op<{ id: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/channels/{id}', ok: ref(() => decode.OkResp), paged: false }),
@@ -6106,6 +6159,7 @@ export const ops = {
   framing: op<{ id: string }, never, never, never, false>({ method: 'GET', path: '/widgets/{id}/framing', ok: null, paged: false }),
   friendship: op<{ username: string }, never, never, Friendship, false>({ method: 'GET', path: '/users/{username}/friendship', ok: ref(() => decode.Friendship), paged: false }),
   get_animated: op<{ id: string; size: number }, never, never, never, false>({ method: 'GET', path: '/avatars/{id}/{size}/animated', ok: null, paged: false }),
+  get_automation: op<{ name: string; id: number }, never, never, ServerAutomation, false>({ method: 'GET', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.ServerAutomation), paged: false }),
   get_avatar: op<{ id: string; size: number }, never, never, never, false>({ method: 'GET', path: '/avatars/{id}/{size}', ok: null, paged: false }),
   get_backup: op<{ ik: string }, never, never, never, false>({ method: 'GET', path: '/me/p2p_backup/{ik}', ok: null, paged: false }),
   get_brand: op<never, never, never, Brand, false>({ method: 'GET', path: '/brand', ok: ref(() => decode.Brand), paged: false }),
@@ -6142,6 +6196,7 @@ export const ops = {
   link_preview_image: op<never, { k: string }, never, never, false>({ method: 'GET', path: '/link_previews/image', ok: null, paged: false }),
   link_previews: op<never, never, LinkPreviewsReq, LinkPreview[], false>({ method: 'POST', path: '/link_previews', ok: arr(ref(() => decode.LinkPreview)), paged: false }),
   list_audit: op<{ name: string }, { action?: string | null; actor?: string | null; target?: string | null; from?: number | null; to?: number | null; cursor?: string | null; limit?: number | null }, never, AuditEntry[], true>({ method: 'GET', path: '/servers/{name}/audit', ok: arr(ref(() => decode.AuditEntry)), paged: true }),
+  list_automations: op<{ name: string }, never, never, ServerAutomations, false>({ method: 'GET', path: '/servers/{name}/automations', ok: ref(() => decode.ServerAutomations), paged: false }),
   list_backups: op<never, never, never, BackupEntry[], false>({ method: 'GET', path: '/me/p2p_backup', ok: arr(ref(() => decode.BackupEntry)), paged: false }),
   list_bans: op<{ name: string }, { offset?: number | null; limit?: number | null; cursor?: string | null }, never, ServerBan[], true>({ method: 'GET', path: '/servers/{name}/bans', ok: arr(ref(() => decode.ServerBan)), paged: true }),
   list_blocks: op<never, { cursor?: string | null; limit?: number | null; q?: string | null }, never, BlockedUser[], true>({ method: 'GET', path: '/blocks', ok: arr(ref(() => decode.BlockedUser)), paged: true }),
@@ -6202,6 +6257,7 @@ export const ops = {
   patch_profile: op<{ name: string }, never, ServerProfilePatch, ServerProfile, false>({ method: 'PATCH', path: '/servers/{name}/profile', ok: ref(() => decode.ServerProfile), paged: false }),
   patch_report: op<{ id: number }, never, ReportPatch, ReportRow, false>({ method: 'PATCH', path: '/reports/{id}', ok: ref(() => decode.ReportRow), paged: false }),
   pause: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/messages/{id}/pause-guest', ok: ref(() => decode.OkResp), paged: false }),
+  pause_automations: op<{ name: string }, never, PauseAutomations, ServerAutomations, false>({ method: 'PUT', path: '/servers/{name}/automations/paused', ok: ref(() => decode.ServerAutomations), paged: false }),
   pause_invites: op<{ name: string }, never, PauseInvites, JoinPause, false>({ method: 'PUT', path: '/servers/{name}/invites/pause', ok: ref(() => decode.JoinPause), paged: false }),
   pin_message: op<{ id: number }, never, never, OkResp, false>({ method: 'PUT', path: '/messages/{id}/pin', ok: ref(() => decode.OkResp), paged: false }),
   pipe: op<never, { id: string; to: string; kind?: string | null; answer?: number | null }, never, never, false>({ method: 'GET', path: '/p2p/pipe', ok: null, paged: false }),
@@ -6292,6 +6348,7 @@ export const ops = {
   suggest_dm_links: op<never, never, DmLinkQuery, DmLink[], false>({ method: 'POST', path: '/places/dms', ok: arr(ref(() => decode.DmLink)), paged: false }),
   summary: op<never, never, never, FriendSummary, false>({ method: 'GET', path: '/friends/summary', ok: ref(() => decode.FriendSummary), paged: false }),
   sync_channel_perms: op<{ id: number }, never, PermSyncReq, OkResp, false>({ method: 'POST', path: '/channels/{id}/perms/sync', ok: ref(() => decode.OkResp), paged: false }),
+  take_over_automation: op<{ name: string; id: number }, never, never, ServerAutomation, false>({ method: 'POST', path: '/servers/{name}/automations/{id}/takeover', ok: ref(() => decode.ServerAutomation), paged: false }),
   test_out_hook: op<{ id: number }, never, never, OkResp, false>({ method: 'POST', path: '/p2p/out_hooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
   test_outgoing: op<{ name: string; id: number }, never, never, OkResp, false>({ method: 'POST', path: '/servers/{name}/outgoing_webhooks/{id}/test', ok: ref(() => decode.OkResp), paged: false }),
   thread_messages: op<{ id: number }, { before?: number | null; after?: number | null; around?: number | null; limit?: number | null }, never, Message[], false>({ method: 'GET', path: '/messages/{id}/thread', ok: arr(ref(() => decode.Message)), paged: false }),
@@ -6311,6 +6368,7 @@ export const ops = {
   unread_count: op<{ scope: string }, { after?: number | null }, never, UnreadCount, false>({ method: 'GET', path: '/unreads/{scope}', ok: ref(() => decode.UnreadCount), paged: false }),
   unreads: op<never, { all?: boolean | null }, never, Unreads, false>({ method: 'GET', path: '/unreads', ok: ref(() => decode.Unreads), paged: false }),
   update: op<{ name: string; id: string }, never, WidgetConfig, Widget, false>({ method: 'PUT', path: '/servers/{name}/widgets/{id}', ok: ref(() => decode.Widget), paged: false }),
+  update_automation: op<{ name: string; id: number }, never, AutomationChange, ServerAutomation, false>({ method: 'PATCH', path: '/servers/{name}/automations/{id}', ok: ref(() => decode.ServerAutomation), paged: false }),
   update_channel: op<{ id: number }, never, ChannelPatch, Channel, false>({ method: 'PATCH', path: '/channels/{id}', ok: ref(() => decode.Channel), paged: false }),
   update_channel_features: op<{ id: number }, never, FeaturesPatch, PlaceFeatures, false>({ method: 'PATCH', path: '/channels/{id}/features', ok: ref(() => decode.PlaceFeatures), paged: false }),
   update_follow: op<{ id: number }, never, FollowPatch, Follow, false>({ method: 'PATCH', path: '/follows/{id}', ok: ref(() => decode.Follow), paged: false }),

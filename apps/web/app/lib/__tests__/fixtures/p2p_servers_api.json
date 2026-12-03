@@ -192,6 +192,7 @@
     "setAbout",
     "setAdmin",
     "setAnnouncement",
+    "setAutomationsPaused",
     "setCategoryOverwrite",
     "setChannelFeatures",
     "setChannelIntake",

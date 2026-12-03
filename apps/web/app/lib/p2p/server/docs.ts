@@ -2,7 +2,7 @@ import { ready } from '../../automation'
 import { rulesOf } from '../acl/rules'
 import { type DocEvent, type Docs, resolveDocs } from '../automation_docs'
 import { serverWire, type EventRecord } from '../db'
-import { managesAutomationsIn } from '../state'
+import { isOwner, managesAutomationsIn } from '../state'
 import type { ServerCtx } from './context'
 
 // The signed automation and onboarding docs of a room (content events no other kind reads).
@@ -40,7 +40,12 @@ export async function roomDocs(cx: ServerCtx, room: string): Promise<Docs> {
   const recs = await docRecords(cx, room)
   await ready()
   const s = cx.sumOf(room)
-  return resolveDocs(recs.map(docEvent), ik => managesAutomationsIn(s, ik), rulesOf(s.rules))
+  return resolveDocs(
+    recs.map(docEvent),
+    ik => managesAutomationsIn(s, ik),
+    ik => isOwner(s, ik),
+    rulesOf(s.rules)
+  )
 }
 
 // The events of the docs that apply. A device without the shared rules serves none of them.

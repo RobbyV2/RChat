@@ -674,6 +674,7 @@ export const RESIGN_ACL = [
   'join_mode',
   'joins',
   'files',
+  'auto_state',
   'visitors',
   'category',
   'chcat',

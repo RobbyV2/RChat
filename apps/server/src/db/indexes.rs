@@ -201,6 +201,13 @@ pub(super) const ONLINE_INDEXES: &[OnlineIndex] = &[
         extensions: &[],
     },
     OnlineIndex {
+        name: "idx_audit_log_automation",
+        table: "audit_log",
+        body: "ON audit_log(server, automation_id, created_at) WHERE automation_id IS NOT NULL",
+        replaces: &[],
+        extensions: &[],
+    },
+    OnlineIndex {
         name: "idx_members_gated",
         table: "members",
         body: "ON members(server, gate, username) WHERE gate <> 0",

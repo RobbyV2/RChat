@@ -1143,6 +1143,13 @@ export const joinsOk = aboutOk
 // kept until removed.
 export const filesOk = aboutOk
 
+// auto_state (whether the room's automations are paused) is a register on the role_meta pattern:
+// admitted, cut and live by the generic rule, with its Authority read only at display. A write
+// counts when its author, in St(w), may manage automations. Read at display, a malformed one as
+// not paused.
+export const autoStateOk = (e: AclEv, St: FactsQ) =>
+  St.owners.has(e.a) || (St.mem.has(e.a) && managesAutomations(St, e.a))
+
 // visitors (the bridges a room is published through, and what visitors may do there) is a
 // register on the role_meta pattern: admitted, cut and live by the generic rule, with its
 // Authority read only at display. A write counts when its author, in St(w), is an owner or holds

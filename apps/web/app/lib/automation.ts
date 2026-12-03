@@ -40,6 +40,9 @@ export interface AutomationModule {
   automation_onboarding_rules_changed(before: string, after: string): boolean
   automation_onboarding_answers(config: string, answers: string): string
   automation_onboarding_rules_due(config: string, facts: string): number | undefined
+  automation_check_save(body: string, place: string): string
+  automation_check_needs(body: string, place: string): string
+  automation_map_roles(body: string, roles: string): string | undefined
   OpCap: new () => OpCapHandle
 }
 
@@ -373,3 +376,64 @@ export const rulesChanged = (before: unknown, after: unknown) =>
 // them. `LOCAL.automation` carries the same values.
 export const p2pLimits = (): Record<string, unknown> =>
   jsonOr(rules().automation_p2p_limits(), jsonObject, {})
+
+// What an automation saved in a server may name: its channels and categories, its roles other
+// than @everyone with their bits, and the bits and the viewable channels of the member saving it.
+// Bits are wire bits of `rules` on a P2P server and hosted bits otherwise.
+export interface AutomationPlace {
+  // The P2P rules version, or null for a hosted server.
+  rules: number | null
+  textChannels: string[]
+  voiceChannels: string[]
+  categories: string[]
+  roles: Record<string, number>
+  ownerBits: number
+  views: string[]
+}
+
+// What a save checks on either side: the limits and the P2P rules, every channel and role the
+// automation names, and that the member saving it holds what each action needs. The automation
+// as it is saved, or what is wrong with it.
+const placeJson = (place: AutomationPlace) =>
+  JSON.stringify({
+    rules: place.rules,
+    text_channels: place.textChannels,
+    voice_channels: place.voiceChannels,
+    categories: place.categories,
+    roles: place.roles,
+    owner_bits: place.ownerBits,
+    views: place.views,
+  })
+
+export const checkSave = (
+  body: unknown,
+  place: AutomationPlace
+): { ok: Record<string, unknown> } | { problems: Problem[] } => {
+  const out = jsonOr(
+    rules().automation_check_save(JSON.stringify(body), placeJson(place)),
+    checked,
+    null
+  )
+  return out?.ok ? { ok: out.ok } : { problems: out?.problems ?? UNREAD }
+}
+
+// The actions of an automation whose needs the member saving it in `place` doesn't hold.
+export const needsProblems = (body: unknown, place: AutomationPlace): Problem[] =>
+  jsonOr(
+    rules().automation_check_needs(JSON.stringify(body), placeJson(place)),
+    arr(problem),
+    UNREAD
+  )
+
+// An automation with the roles it names as `roles` maps them (a room upgrade's carried roles):
+// a list drops a role that isn't mapped, and null when it names one on its own that isn't, or a
+// list loses every role it had.
+export const mapAutomationRoles = (
+  body: unknown,
+  roles: Record<string, string>
+): Record<string, unknown> | null =>
+  jsonOr(
+    rules().automation_map_roles(JSON.stringify(body), JSON.stringify(roles)) ?? null,
+    jsonObject,
+    null
+  )

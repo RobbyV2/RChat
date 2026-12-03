@@ -5,10 +5,13 @@ import {
   AUTOMATION_MODULE,
   type AutomationModule,
   applyWant,
+  checkSave,
   collapseSlots,
   keywordHit,
   loaded,
+  mapAutomationRoles,
   mayRun,
+  needsProblems,
   missing,
   NO_AUTOMATIONS,
   p2pLimits,
@@ -24,7 +27,8 @@ import {
 } from '../automation'
 import { KICK, P } from '../p2p/acl/rules'
 import { LOCAL } from '../p2p/limits'
-import type { Rank } from '../perms'
+import { Perm } from '../perm_bits'
+import { bit, type Rank, toWire } from '../perms'
 import { automationJs, automationWasm, loadAutomation } from './helpers/automation'
 import { built, wasmBuild } from './helpers/perms'
 
@@ -213,5 +217,80 @@ for (const [name, build] of builds)
         problems: [{ path: 'name', reason: 'too_short' }],
       })
       expect(validateP2p('nothing', 5)).toEqual({ problems: [{ path: '', reason: 'missing' }] })
+    })
+
+    test('the save check, the needs and the role map of both sides', async () => {
+      await load()
+      const place = {
+        rules: 5,
+        textChannels: ['c1', 'c2'],
+        voiceChannels: ['v1'],
+        categories: ['k1'],
+        roles: { r1: 0, r2: P.Kick },
+        ownerBits: toWire(bit('AssignRoles'), 5) | P.SendMessages,
+        views: ['c1', 'v1'],
+      }
+      const doc = {
+        name: 'Greeter',
+        trigger: { type: 'member_admitted' },
+        actions: [
+          { aid: 'a', type: 'add_role', role: 'r1' },
+          { aid: 'b', type: 'send_message', channel: { channel: 'c1' }, text: 'Hi' },
+        ],
+      }
+      const saved = checkSave(doc, place)
+      expect('ok' in saved && saved.ok.name).toBe('Greeter')
+      expect(
+        checkSave(
+          {
+            ...doc,
+            actions: [
+              ...doc.actions,
+              { aid: 'c', type: 'kick' },
+              { aid: 'd', type: 'send_message', channel: { channel: 'c2' }, text: 'Hi' },
+              { aid: 'e', type: 'counter_add', name: 'xp', amount: { fixed: 1 } },
+            ],
+          },
+          place
+        )
+      ).toEqual({
+        problems: [
+          { path: 'actions.4', reason: 'not_allowed' },
+          { path: 'actions.3.channel', reason: 'unknown_channel' },
+          { path: 'actions.2', reason: 'missing_permission' },
+          { path: 'actions.4', reason: 'missing_permission' },
+        ],
+      })
+      expect(
+        checkSave(
+          {
+            ...doc,
+            conditions: [{ type: 'keywords', list: ['x'], profanity_preset: true }],
+          },
+          place
+        )
+      ).toEqual({ problems: [{ path: 'conditions.0.profanity_preset', reason: 'not_allowed' }] })
+      expect(checkSave('nothing', place)).toEqual({ problems: [{ path: '', reason: 'missing' }] })
+      expect(needsProblems(doc, { ...place, ownerBits: 0 })).toEqual([
+        { path: 'actions.0', reason: 'missing_permission' },
+      ])
+      expect(needsProblems(doc, place)).toEqual([])
+      const hosted = { ...place, rules: null, textChannels: ['1'], views: ['1'], roles: { '5': 0 } }
+      const numbered = {
+        ...doc,
+        actions: [
+          { aid: 'a', type: 'add_role', role: 5 },
+          { aid: 'b', type: 'send_message', channel: { channel: 1 }, text: 'Hi' },
+        ],
+      }
+      expect('ok' in checkSave(numbered, { ...hosted, ownerBits: Number(Perm.AssignRoles) })).toBe(
+        true
+      )
+      expect(mapAutomationRoles(doc, { r1: 'R1' })?.actions).toMatchObject([
+        { aid: 'a', type: 'add_role', role: 'R1' },
+        { aid: 'b', type: 'send_message', channel: { channel: 'c1' }, text: 'Hi' },
+      ])
+      expect(mapAutomationRoles(doc, {})).toBeNull()
+      expect(mapAutomationRoles('nothing', {})).toBeNull()
     })
   })

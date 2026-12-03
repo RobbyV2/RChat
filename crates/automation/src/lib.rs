@@ -18,6 +18,7 @@ pub mod onboarding;
 pub mod panel;
 pub mod presets;
 pub mod regex;
+mod remap;
 pub mod runner;
 pub mod safety;
 pub mod schedule;

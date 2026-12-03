@@ -30,7 +30,7 @@ import {
   outranks,
 } from '../p2p/state'
 import { upgradeChanges, upgradeOffered } from '../p2p_upgrade'
-import { p2pOnboarding } from '../automation_source'
+import { p2pAutomations, p2pOnboarding } from '../automation_source'
 import { carriedOnboarding } from '../p2p/server/transfer'
 import { bit, toWire } from '../perms'
 import { loadPerms, wasmBuild } from './helpers/perms'
@@ -362,5 +362,62 @@ describe('onboarding at an upgrade', () => {
     expect(got.rules).toMatchObject({ version: 1, items: [{ id: 'kind', text: 'Be kind' }] })
     expect(got.questions?.[0]?.options?.[0]?.roles).toEqual([roleOf('Artists') ?? 'none'])
     expect((await theirs.load()).savedBy).toEqual([a.node.ik])
+  }, 600_000)
+})
+
+describe('automations at an upgrade', () => {
+  test('a rules-5 room keeps its automations with the new role ids, and its pause', async () => {
+    await loadPerms(wasmBuild)
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await rules5Room(a, clock)
+    const main = await a.servers.addChannel(room, 'general')
+    await joinWithCode(clock, a, room, b)
+    const artists = await a.servers.createRole(room, { name: 'Artists', color: null, bits: 0 })
+    const members = await a.servers.createRole(room, { name: 'Member', color: null, bits: 0 })
+    const source = p2pAutomations(a.servers, room)
+    const saved = await source.create({
+      name: 'Artists',
+      trigger: { type: 'member_admitted' },
+      conditions: [{ type: 'lacks_role', roles: [members] }],
+      actions: [
+        { aid: 'a', type: 'add_role', role: artists },
+        { aid: 'b', type: 'send_message', channel: { channel: main }, text: 'Welcome' },
+      ],
+    })
+    if (!('ok' in saved)) throw new Error(JSON.stringify(saved.problems))
+    await source.setPaused(true)
+    await a.servers.transfer(room, a.node.ik)
+    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy')
+    const next = a.servers.view(room)!.next!
+    await pump(
+      clock,
+      () => b.servers.myMembership(next) === 'join' && a.servers.view(next)?.carry === null,
+      'Bob in the new copy and the carry done',
+      1_000,
+      240_000
+    )
+    const roleOf = (name: string) =>
+      Object.entries(sumOf(a, next).roles).find(([, r]) => r.name === name)?.[0]
+    const theirs = p2pAutomations(b.servers, next)
+    await pump(
+      clock,
+      async () => (await theirs.list()).automations.length === 1,
+      'Bob reads the carried automation',
+      1_000,
+      120_000
+    )
+    const [got] = (await theirs.list()).automations
+    expect(got.id).toBe(saved.ok.id)
+    expect(got.owner).toBe(a.node.ik)
+    expect(got.body.conditions).toMatchObject([{ type: 'lacks_role', roles: [roleOf('Member')] }])
+    expect(got.body.actions).toMatchObject([
+      { aid: 'a', type: 'add_role', role: roleOf('Artists') },
+      { aid: 'b', type: 'send_message', channel: { channel: main }, text: 'Welcome' },
+    ])
+    expect(roleOf('Artists')).not.toBe(artists)
+    expect(await theirs.paused()).toBe(true)
   }, 600_000)
 })

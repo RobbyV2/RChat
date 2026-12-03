@@ -1,15 +1,21 @@
-// Where a server's onboarding is kept: on the instance for a hosted server, in signed `onb` docs
-// for a P2P one. Screens read and save it through `OnboardingSource` and never ask which.
+// Where a server's onboarding and automations are kept: on the instance for a hosted server, in
+// signed `onb` and `auto` docs for a P2P one. Screens read and save them through
+// `OnboardingSource` and `AutomationSource` and never ask which.
 import { refusalOf } from './api_errors'
 import {
   decode,
   type MyOnboarding,
   type OnboardingConfig,
+  type ServerAutomation,
+  type ServerAutomations,
   type ServerOnboarding,
   type WaitingMember as ApiWaiting,
 } from './api/gen'
 import {
   assembleOnboarding,
+  type AutomationPlace,
+  checkSave,
+  needsProblems,
   ONB_PARTS,
   type Problem,
   ready,
@@ -19,10 +25,18 @@ import {
 } from './automation'
 import { canView, everyoneSees, rulesOf } from './p2p/acl/rules'
 import type { Summary } from './p2p/acl/summary'
-import { type Docs, docFits, onboardingOf } from './p2p/automation_docs'
-import { canonical } from './p2p/canonical'
+import {
+  type AutoDoc,
+  autoPaused,
+  type Docs,
+  docFits,
+  type Held,
+  lockedDoc,
+  onboardingOf,
+} from './p2p/automation_docs'
+import { b64u, canonical, randomBytes } from './p2p/canonical'
 import type { Local } from './p2p/limits'
-import { chanFactsOf, channelsOf, managesAutomationsIn, permsOf } from './p2p/state'
+import { chanFactsOf, channelsOf, isOwner, managesAutomationsIn, permsOf } from './p2p/state'
 
 export type { OnboardingConfig }
 
@@ -87,7 +101,12 @@ export interface P2pDocHost {
   readonly local: Pick<Local, 'display'>
   sumOf(room: string): Summary
   docsOf(room: string): Promise<Docs>
-  postDoc(room: string, kind: 'onb', ch: string, content: Record<string, unknown>): Promise<string>
+  postDoc(
+    room: string,
+    kind: 'onb' | 'auto',
+    ch: string,
+    content: Record<string, unknown>
+  ): Promise<string>
 }
 
 const textChannels = (s: Summary, lim: Local['display']) =>
@@ -175,6 +194,243 @@ export const p2pOnboarding = (host: P2pDocHost, room: string): OnboardingSource 
       const saved = await write(before.config, true)
       if ('problems' in saved) throw new Error(NO_RULES)
       return saved.ok
+    },
+  }
+}
+
+// One automation of a server as its managers see it.
+export interface AutomationRow {
+  // The hosted id as text, or the P2P doc id.
+  id: string
+  name: string
+  enabled: boolean
+  // The kit that set it up, if one did.
+  kit: string | null
+  // The automation, in the shape the shared rules read. Channels and roles stay ids; a screen
+  // shows an id it doesn't know as one the reader can't see.
+  body: Record<string, unknown>
+  // `ok`, or why it is paused (hosted only; P2P docs are always `ok`).
+  status: string
+  statusDetail: string | null
+  // Who it runs as: the hosted owner (null while nobody owns it), or the P2P doc's author.
+  owner: string | null
+  // Runs so far and when it last ran (hosted only).
+  runs: number | null
+  lastRunAt: number | null
+  // Only the server creator, or a P2P room's owners, may change it.
+  locked: boolean
+}
+
+export interface AutomationState {
+  // Every automation paused at once; locked ones keep running.
+  paused: boolean
+  // Goes up on every hosted change; null on a P2P server.
+  version: number | null
+  automations: AutomationRow[]
+}
+
+export type AutomationSaved = { ok: AutomationRow } | { problems: Problem[] }
+
+export interface AutomationSource {
+  list(): Promise<AutomationState>
+  create(body: Record<string, unknown>): Promise<AutomationSaved>
+  update(id: string, body: Record<string, unknown>): Promise<AutomationSaved>
+  setEnabled(id: string, enabled: boolean): Promise<AutomationSaved>
+  remove(id: string): Promise<void>
+  // The caller becomes its owner.
+  takeover(id: string): Promise<AutomationSaved>
+  paused(): Promise<boolean>
+  setPaused(paused: boolean): Promise<void>
+}
+
+export const LOCKED = 'Only the server creator can change this'
+export const NO_AUTOMATION = 'That automation is gone'
+export const NEEDS_TEXT = "You don't have every permission this automation uses"
+
+export interface HostedAutomationApi {
+  automations(name: string): Promise<ServerAutomations>
+  createAutomation(name: string, body: Record<string, unknown>): Promise<ServerAutomation>
+  updateAutomation(
+    name: string,
+    id: number,
+    change: { enabled?: boolean; body?: Record<string, unknown> }
+  ): Promise<ServerAutomation>
+  deleteAutomation(name: string, id: number): Promise<unknown>
+  takeOverAutomation(name: string, id: number): Promise<ServerAutomation>
+  pauseAutomations(name: string, paused: boolean): Promise<unknown>
+}
+
+const isLocked = (body: Record<string, unknown>) => lockedDoc({ id: '', v: 1, body, gone: false })
+
+const hostedRow = (a: ServerAutomation): AutomationRow => ({
+  id: String(a.id),
+  name: a.name,
+  enabled: a.enabled,
+  kit: a.kit,
+  body: a.body,
+  status: a.status,
+  statusDetail: a.status_detail,
+  owner: a.owner,
+  runs: a.runs,
+  lastRunAt: a.last_run_at,
+  locked: isLocked(a.body),
+})
+
+const hostedSaved = async (save: () => Promise<ServerAutomation>): Promise<AutomationSaved> => {
+  try {
+    return { ok: hostedRow(await save()) }
+  } catch (e) {
+    const { problems } = refusalOf(e)
+    if (problems.length) return { problems: [...problems] }
+    throw e
+  }
+}
+
+export const hostedAutomations = (api: HostedAutomationApi, server: string): AutomationSource => {
+  const list = async (): Promise<AutomationState> => {
+    const all = await api.automations(server)
+    return {
+      paused: all.paused,
+      version: all.version,
+      automations: all.automations.map(hostedRow),
+    }
+  }
+  return {
+    list,
+    create: body => hostedSaved(() => api.createAutomation(server, body)),
+    update: (id, body) => hostedSaved(() => api.updateAutomation(server, Number(id), { body })),
+    setEnabled: (id, enabled) =>
+      hostedSaved(() => api.updateAutomation(server, Number(id), { enabled })),
+    remove: async id => {
+      await api.deleteAutomation(server, Number(id))
+    },
+    takeover: id => hostedSaved(() => api.takeOverAutomation(server, Number(id))),
+    paused: async () => (await list()).paused,
+    setPaused: async paused => {
+      await api.pauseAutomations(server, paused)
+    },
+  }
+}
+
+// What the P2P adapter needs of a device's P2P servers.
+export interface P2pAutomationHost extends P2pDocHost {
+  setAutomationsPaused(room: string, paused: boolean): Promise<unknown>
+}
+
+// What an automation saved by `me` may name in a P2P server.
+const automationPlaceOf = (s: Summary, me: string, lim: Local['display']): AutomationPlace => {
+  const facts = chanFactsOf(s)
+  const channels = channelsOf(s, lim)
+  const of = (kind: string) => channels.filter(c => c.kind === kind).map(c => c.id)
+  const text = of('text')
+  const voice = of('voice')
+  return {
+    rules: rulesOf(s.rules),
+    textChannels: text,
+    voiceChannels: voice,
+    categories: Object.keys(s.categories ?? {}),
+    roles: Object.fromEntries(Object.entries(s.roles).map(([id, r]) => [id, r.bits])),
+    ownerBits: permsOf(s, me),
+    views: [...text, ...voice].filter(ch => canView(facts, me, ch)),
+  }
+}
+
+const p2pRow = ({ doc, author }: Held<AutoDoc>): AutomationRow => ({
+  id: doc.id,
+  name: typeof doc.body.name === 'string' ? doc.body.name : '',
+  enabled: doc.body.enabled !== false,
+  kit:
+    typeof doc.body.kit === 'object' &&
+    doc.body.kit !== null &&
+    typeof (doc.body.kit as { kit?: unknown }).kit === 'string'
+      ? (doc.body.kit as { kit: string }).kit
+      : null,
+  body: doc.body,
+  status: 'ok',
+  statusDetail: null,
+  owner: author,
+  runs: null,
+  lastRunAt: null,
+  locked: lockedDoc(doc),
+})
+
+// A fresh automation id, as `auto` docs name one.
+const freshId = () => b64u(randomBytes(12))
+
+export const p2pAutomations = (host: P2pAutomationHost, room: string): AutomationSource => {
+  const held = async () => {
+    await ready()
+    return (await host.docsOf(room)).autos
+  }
+  const list = async (): Promise<AutomationState> => ({
+    paused: autoPaused(host.sumOf(room).autoState),
+    version: null,
+    automations: (await held()).map(p2pRow),
+  })
+  const managed = () => {
+    const s = host.sumOf(room)
+    if (!managesAutomationsIn(s, host.me)) throw new Error(NOT_MANAGER)
+    return s
+  }
+  const existing = async (id: string) => {
+    const doc = (await held()).find(a => a.doc.id === id)
+    if (!doc) throw new Error(NO_AUTOMATION)
+    return doc
+  }
+  // Only an owner changes a locked automation, or locks one.
+  const mayChange = (s: Summary, ...bodies: Record<string, unknown>[]) => {
+    if (bodies.some(isLocked) && !isOwner(s, host.me)) throw new Error(LOCKED)
+  }
+  const post = async (s: Summary, doc: Record<string, unknown>) => {
+    if (!docFits(doc)) return [{ path: '', reason: 'too_big' }]
+    const ch = docChannel(s, host.local.display)
+    if (!ch) throw new Error(NO_DOC_CHANNEL)
+    await host.postDoc(room, 'auto', ch, doc)
+    return []
+  }
+  // Checks `body` as the shared rules do for the caller and posts it under `id`: the caller is its
+  // author from then on.
+  const save = async (id: string, body: Record<string, unknown>): Promise<AutomationSaved> => {
+    const s = managed()
+    const checked = checkSave(body, automationPlaceOf(s, host.me, host.local.display))
+    if ('problems' in checked) return checked
+    const big = await post(s, { id, v: 1, body: checked.ok })
+    if (big.length) return { problems: big }
+    return { ok: p2pRow(await existing(id)) }
+  }
+  return {
+    list,
+    create: async body => {
+      mayChange(managed(), body)
+      return save(freshId(), body)
+    },
+    update: async (id, body) => {
+      const was = await existing(id)
+      mayChange(managed(), was.doc.body, body)
+      return save(id, body)
+    },
+    setEnabled: async (id, enabled) => {
+      const was = await existing(id)
+      mayChange(managed(), was.doc.body)
+      return save(id, { ...was.doc.body, enabled })
+    },
+    remove: async id => {
+      const was = await existing(id)
+      const s = managed()
+      mayChange(s, was.doc.body)
+      if (needsProblems(was.doc.body, automationPlaceOf(s, host.me, host.local.display)).length)
+        throw new Error(NEEDS_TEXT)
+      await post(s, { id, v: 1, gone: true })
+    },
+    takeover: async id => {
+      const was = await existing(id)
+      mayChange(managed(), was.doc.body)
+      return save(id, was.doc.body)
+    },
+    paused: async () => autoPaused(host.sumOf(room).autoState),
+    setPaused: async paused => {
+      managed()
+      await host.setAutomationsPaused(room, paused)
     },
   }
 }

@@ -1002,6 +1002,21 @@ export const endpoints = (c: ApiClient) => ({
   answerServerOnboarding: (name: string, answers: Record<string, string[]>) =>
     c.call(ops.put_answers, { path: { name }, body: { answers } }),
   checkServerOnboarding: (name: string) => c.call(ops.check_onboarding, { path: { name } }),
+  automations: (name: string) => c.call(ops.list_automations, { path: { name } }),
+  automation: (name: string, id: number) => c.call(ops.get_automation, { path: { name, id } }),
+  createAutomation: (name: string, body: Record<string, unknown>) =>
+    c.call(ops.create_automation, { path: { name }, body: { body } }),
+  updateAutomation: (
+    name: string,
+    id: number,
+    change: { enabled?: boolean; body?: Record<string, unknown> }
+  ) => c.call(ops.update_automation, { path: { name, id }, body: change }),
+  deleteAutomation: (name: string, id: number) =>
+    c.call(ops.delete_automation, { path: { name, id } }),
+  takeOverAutomation: (name: string, id: number) =>
+    c.call(ops.take_over_automation, { path: { name, id } }),
+  pauseAutomations: (name: string, paused: boolean) =>
+    c.call(ops.pause_automations, { path: { name }, body: { paused } }),
   waitingMembers: (name: string, cursor?: string) =>
     c.call(ops.list_waiting, { path: { name }, query: { cursor } }),
   letIn: (name: string, username: string, anyway: boolean) =>

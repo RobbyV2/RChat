@@ -3,6 +3,10 @@
     "bus": "{\"type\":\"admin_changed\",\"server\":\"s\",\"username\":\"s\",\"is_admin\":true,\"perms\":1}",
     "client": "{\"type\":\"admin_changed\",\"server\":\"s\",\"username\":\"s\",\"is_admin\":true,\"perms\":1}"
   },
+  "automations_changed": {
+    "bus": "{\"type\":\"automations_changed\",\"server\":\"s\",\"version\":1}",
+    "client": "{\"type\":\"automations_changed\",\"server\":\"s\",\"version\":1}"
+  },
   "banned": {
     "bus": "{\"type\":\"banned\",\"username\":\"s\"}",
     "client": "{\"type\":\"banned\",\"username\":\"s\"}"

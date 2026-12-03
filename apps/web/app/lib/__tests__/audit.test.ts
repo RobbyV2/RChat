@@ -52,6 +52,42 @@ const channelTarget = (name: string | null) => ({
 })
 
 describe('audit sentences', () => {
+  test('automation changes name the automation', () => {
+    const auto = {
+      kind: 'automation',
+      id: 4,
+      name: 'Greeter',
+      user: null,
+      staff: false,
+      deleted: false,
+    }
+    const said = (action: string, details: Record<string, unknown> = {}) =>
+      sentenceText(entry({ action, target: auto, details }))
+    expect(said('server.automation_create')).toBe('Alice created the automation "Greeter"')
+    expect(
+      said('server.automation_update', {
+        changes: [{ field: 'name', before: 'A', after: 'Greeter' }],
+      })
+    ).toBe('Alice changed the automation "Greeter"')
+    expect(
+      said('server.automation_update', {
+        changes: [{ field: 'enabled', before: true, after: false }],
+      })
+    ).toBe('Alice turned off the automation "Greeter"')
+    expect(said('server.automation_delete')).toBe('Alice deleted the automation "Greeter"')
+    expect(said('server.automation_takeover')).toBe('Alice took over the automation "Greeter"')
+    const all = (after: boolean) =>
+      sentenceText(
+        entry({
+          action: 'server.automations_pause',
+          target: null,
+          details: { changes: [{ field: 'paused', before: !after, after }] },
+        })
+      )
+    expect(all(true)).toBe('Alice paused all automations')
+    expect(all(false)).toBe('Alice resumed all automations')
+  })
+
   test('member actions name both sides with the streamer flag', () => {
     expect(sentence(entry({}))).toEqual([
       { text: 'Alice', name: true, by: 'alice', person: true },

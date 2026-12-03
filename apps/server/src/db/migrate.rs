@@ -247,6 +247,9 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("servers", "raid_until {INT}"),
     ("messages", "e2ee {INT} NOT NULL DEFAULT 0"),
     ("media", "e2ee {INT} NOT NULL DEFAULT 0"),
+    ("servers", "automations_paused {INT} NOT NULL DEFAULT 0"),
+    ("servers", "automations_version {INT} NOT NULL DEFAULT 0"),
+    ("audit_log", "automation_id {INT}"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -444,7 +447,9 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 106: end-to-end encryption tables, `messages.e2ee`, `media.e2ee`.
 /// 107: frames of published P2P rooms (`room_widgets`).
 /// 108: guest sessions of published P2P rooms (`room_guest_sessions`).
-pub const SCHEMA_VERSION: i64 = 108;
+/// 109: server automations (`automations`, `servers.automations_paused`,
+/// `servers.automations_version`, `audit_log.automation_id`).
+pub const SCHEMA_VERSION: i64 = 109;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;
@@ -487,6 +492,9 @@ pub(super) const MANAGE_AUTOMATIONS_VERSION: i64 = 100;
 /// The schema version that adds server onboarding.
 #[cfg(test)]
 pub(super) const ONBOARDING_VERSION: i64 = 103;
+/// The schema version that adds server automations.
+#[cfg(test)]
+pub(super) const AUTOMATIONS_VERSION: i64 = 109;
 /// The schema version whose init gives Ban to every holder of Kick.
 pub(super) const BAN_MEMBERS_VERSION: i64 = 78;
 /// The schema version whose init gives Create invites to every holder of Manage invites.

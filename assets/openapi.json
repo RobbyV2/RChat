@@ -30665,6 +30665,811 @@
         ]
       }
     },
+    "/api/v1/servers/{name}/automations": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "List a server's automations",
+        "description": "Returns every automation of the server with its status, owner and runs, and the server's\nPause all switch and version. A server has at most `AUTOMATIONS_PER_SERVER` automations, so\nthe list is not paged. Channels and roles in each body stay ids, also those the caller can't\nview. Requires Manage automations. Answers 404 while the site has automations off. General\nrate-limit bucket.",
+        "operationId": "list_automations",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The server's automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomations"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Create an automation",
+        "description": "Saves a new automation. Every channel it names must be one of the server's that you can\nview, every role one of its roles other than @everyone, and you must hold every permission\nits actions need: you become its owner and it runs with your rights. Counters, giveaways,\nstaff safety, voice rooms, feeds and outgoing webhooks are refused. A locked automation\n(`options.locked`) can be saved only by the server's creator, or with no creator by Delete\nserver holders. The name goes through the instance's profanity filter. Problems come back\ntogether in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "operationId": "create_automation",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAutomation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The saved automation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problems with the automation, listed in `reason.problems`, or the server has `AUTOMATIONS_PER_SERVER` automations (reason `limit`); or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, `Only the server creator can change this`, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/automations/paused": {
+      "put": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Pause all automations",
+        "description": "Pauses or resumes every automation of the server at once. Locked automations keep running\nwhile it is on. Requires Manage automations. Audited; emits `automations_changed`. Answers\n404 while the site has automations off. Strict rate-limit bucket.",
+        "operationId": "pause_automations",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PauseAutomations"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The server's automations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomations"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/automations/{id}": {
+      "get": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Read an automation",
+        "description": "Returns one automation of the server. Requires Manage automations. Answers 404 for an\nautomation the server doesn't have, and while the site has automations off. General\nrate-limit bucket.",
+        "operationId": "get_automation",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Automation id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The automation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Delete an automation",
+        "description": "Removes an automation. Needs every permission its actions need. A locked automation can be\ndeleted only by the server's creator, or with no creator by Delete server holders. Requires\nManage automations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "operationId": "delete_automation",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Automation id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Change an automation",
+        "description": "Turns an automation on or off (`enabled`), or replaces it (`body`), which makes you its\nowner. Turning one on or off needs every permission its actions need; a new body is checked\nas on create. A locked automation can be changed only by the server's creator, or with no\ncreator by Delete server holders, and only they may lock or unlock one. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "operationId": "update_automation",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Automation id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The automation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problems with the automation, listed in `reason.problems`; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed request body",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/servers/{name}/automations/{id}/takeover": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Take over an automation",
+        "description": "Makes you the automation's owner, so it runs with your rights, and clears a pause for a\nmissing right. Needs every permission its actions need. A locked automation can be taken over\nonly by the server's creator, or with no creator by Delete server holders. Requires Manage\nautomations. Audited; emits `automations_changed`. Answers 404 while the site has\nautomations off. Strict rate-limit bucket.",
+        "operationId": "take_over_automation",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Server name, case-insensitive",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Automation id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The automation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerAutomation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request: an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No access to the server, `Unknown automation`, or automations are off on this site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/servers/{name}/available": {
       "get": {
         "tags": [
@@ -46043,6 +46848,26 @@
           }
         }
       },
+      "AutomationChange": {
+        "type": "object",
+        "description": "What to change of an automation.",
+        "properties": {
+          "body": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Replaces it. You become its owner."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turns it on or off."
+          }
+        }
+      },
       "AvatarKind": {
         "type": "string",
         "description": "How an avatar is drawn: `identicon` is a pattern generated from the username (on the\n`avatar_color` background when one is set), `color` is a solid `avatar_color` circle.",
@@ -54595,6 +55420,19 @@
           }
         }
       },
+      "NewAutomation": {
+        "type": "object",
+        "description": "An automation to save.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "object",
+            "description": "The automation: its name, trigger, conditions, actions, options and kit."
+          }
+        }
+      },
       "NewConfigShare": {
         "type": "object",
         "description": "Request body for creating a config share link.",
@@ -56377,6 +57215,19 @@
           "used_up",
           "revoked"
         ]
+      },
+      "PauseAutomations": {
+        "type": "object",
+        "description": "Whether every automation of the server is paused.",
+        "required": [
+          "paused"
+        ],
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "Pause every automation of the server, or resume them."
+          }
+        }
       },
       "PauseInvites": {
         "type": "object",
@@ -61303,6 +62154,128 @@
           "line",
           "plain"
         ]
+      },
+      "ServerAutomation": {
+        "type": "object",
+        "description": "One automation of a server.",
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "body",
+          "status",
+          "runs",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "body": {
+            "type": "object",
+            "description": "The automation: its trigger, conditions, actions, options and kit, as the shared rules\nread it. Channels and roles are ids, also those the reader can't view."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who saved it first; empty for staff or a deleted account."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether it runs, as in its body."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The automation's id in the server."
+          },
+          "kit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The kit that set it up (`role_panel`, `tickets`, `starboard` or `sticky`), if one did."
+          },
+          "last_run_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it last ran, in Unix seconds."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, as in its body."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whose rights it runs with; empty while nobody owns it."
+          },
+          "runs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many times it ran."
+          },
+          "status": {
+            "type": "string",
+            "description": "`ok`, or `paused_owner` while its owner lacks a right it needs or is gone."
+          },
+          "status_detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is paused."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix seconds."
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who changed it last; empty for staff or a deleted account."
+          }
+        }
+      },
+      "ServerAutomations": {
+        "type": "object",
+        "description": "The automations of a server.",
+        "required": [
+          "automations",
+          "paused",
+          "version"
+        ],
+        "properties": {
+          "automations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerAutomation"
+            },
+            "description": "Every automation of the server. A server has at most `AUTOMATIONS_PER_SERVER`, so the\nlist comes whole."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Whether Pause all is on. Locked automations keep running while it is."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goes up by one on every change to the server's automations or to Pause all."
+          }
+        }
       },
       "ServerAvailable": {
         "type": "object",
@@ -67234,6 +68207,30 @@
                 "enum": [
                   "pending_count"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The automations of `server` changed, or Pause all did: ask for them again. Only to the\nmembers of the server who hold Manage automations there.",
+            "required": [
+              "server",
+              "version",
+              "type"
+            ],
+            "properties": {
+              "server": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "automations_changed"
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
               }
             }
           },

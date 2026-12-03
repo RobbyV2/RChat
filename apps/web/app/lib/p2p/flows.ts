@@ -228,6 +228,7 @@ export const actParts = (t: string, to?: string, ends = false): { act: string; w
     join_mode: 'Change how people join',
     joins: 'Pause or resume invites',
     files: 'Change how long files are kept',
+    auto_state: 'Pause or resume automations',
     hook: 'Change a webhook',
     visitors: 'Change who can visit',
     hook_out: 'Change an outgoing webhook',
@@ -364,6 +365,8 @@ export const effectHolds = (
       return same(s.joins, c)
     case 'files':
       return same(s.files, c)
+    case 'auto_state':
+      return same(s.autoState, c)
     case 'hook':
       return typeof c.id === 'string' && (c.gone ? !s.hooks[c.id] : same(s.hooks[c.id], c))
     case 'visitors':

@@ -1,4 +1,5 @@
 import { noteStored } from './out_hooks'
+import { autoStateContent } from '../automation_docs'
 import { roomPauseContent, type RoomPause } from '../../invite_rules'
 import { FILE_KEEP_TEXT, fileKeepContent, fileKeepOk } from '../file_expiry'
 import { VISITORS_FULL_TEXT, visitorsContent, type VisitorsChange } from '../visitors'
@@ -34,6 +35,7 @@ import {
   channelsOf,
   knownChannel,
   knownSettings,
+  managesAutomationsIn,
   P,
   type HistoryVis,
   type SystemContent,
@@ -455,6 +457,14 @@ export async function setJoinsPause(cx: ServerCtx, room: string, pause: RoomPaus
   if (!can(s, cx.me, P.ManageServer)) throw new ServerError(CANT_TEXT)
   await cx.emit(room, 'joins', () =>
     roomPauseContent(cx.sumOf(room).joins as Record<string, unknown> | null, pause)
+  )
+}
+
+// Pauses or resumes every automation of the room; locked ones keep running.
+export async function setAutomationsPaused(cx: ServerCtx, room: string, paused: boolean) {
+  if (!managesAutomationsIn(cx.sumOf(room), cx.me)) throw new ServerError(CANT_TEXT)
+  await cx.emit(room, 'auto_state', () =>
+    autoStateContent(cx.sumOf(room).autoState as Record<string, unknown> | null, paused)
   )
 }
 

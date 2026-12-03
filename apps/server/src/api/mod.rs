@@ -7,6 +7,7 @@ pub mod alt_text;
 pub mod announcements;
 pub mod audit;
 pub mod auth;
+pub(crate) mod automations;
 pub mod avatars;
 pub mod bans;
 pub mod blocks;
@@ -3022,6 +3023,22 @@ pub fn routes(
                 post(onboarding::reprompt),
             )
             .route(
+                "/servers/{name}/automations",
+                post(automations::create_automation),
+            )
+            .route(
+                "/servers/{name}/automations/paused",
+                put(automations::pause_automations),
+            )
+            .route(
+                "/servers/{name}/automations/{id}",
+                patch(automations::update_automation).delete(automations::delete_automation),
+            )
+            .route(
+                "/servers/{name}/automations/{id}/takeover",
+                post(automations::take_over_automation),
+            )
+            .route(
                 "/servers/{name}/features",
                 patch(place_features::update_server_features),
             )
@@ -3350,6 +3367,14 @@ fn api_routes(
         .route(
             "/servers/{name}/onboarding",
             get(onboarding::get_onboarding),
+        )
+        .route(
+            "/servers/{name}/automations",
+            get(automations::list_automations),
+        )
+        .route(
+            "/servers/{name}/automations/{id}",
+            get(automations::get_automation),
         )
         .route(
             "/servers/{name}/onboarding/rules",

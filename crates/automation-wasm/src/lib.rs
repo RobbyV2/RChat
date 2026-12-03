@@ -477,3 +477,110 @@ pub fn automation_onboarding_answers(config: &str, answers: &str) -> String {
 pub fn automation_onboarding_rules_due(config: &str, facts: &str) -> Option<u32> {
     onboarding::rules_due(&read::<Onboarding>(config)?, &read::<Facts>(facts)?)
 }
+
+/// What an automation saved in a server may name, with wire bits of `rules` on a P2P server
+/// (`rules` given) and hosted bits otherwise.
+#[derive(Deserialize)]
+struct StoredPlace {
+    #[serde(default)]
+    rules: Option<i64>,
+    text_channels: Vec<Id>,
+    #[serde(default)]
+    voice_channels: Vec<Id>,
+    #[serde(default)]
+    categories: Vec<Id>,
+    roles: std::collections::BTreeMap<String, u64>,
+    owner_bits: u64,
+    views: Vec<Id>,
+}
+
+impl StoredPlace {
+    fn bits(&self, bits: u64) -> Mask {
+        match self.rules {
+            Some(rules) => u32::try_from(bits).map_or(0, |wire| from_wire(wire, rules)),
+            None => bits as Mask,
+        }
+    }
+
+    /// An id as the place names it: hosted ids are numbers, also when they come as text.
+    fn id(&self, raw: &Id) -> Id {
+        match (self.rules, raw) {
+            (None, Id::Str(text)) => text.parse().map_or_else(|_| raw.clone(), Id::Num),
+            (_, _) => raw.clone(),
+        }
+    }
+
+    fn ids(&self, list: &[Id]) -> std::collections::BTreeSet<Id> {
+        list.iter().map(|raw| self.id(raw)).collect()
+    }
+
+    fn refs(&self) -> validate::Refs {
+        validate::Refs {
+            text_channels: self.ids(&self.text_channels),
+            voice_channels: self.ids(&self.voice_channels),
+            categories: self.ids(&self.categories),
+            roles: self
+                .roles
+                .iter()
+                .map(|(role, bits)| (self.id(&Id::Str(role.clone())), self.bits(*bits)))
+                .collect(),
+            owner_bits: self.bits(self.owner_bits),
+            views: self.ids(&self.views),
+        }
+    }
+}
+
+fn unread() -> Vec<validate::Problem> {
+    vec![validate::Problem {
+        path: String::new(),
+        reason: validate::Reason::Missing,
+    }]
+}
+
+/// What a save checks, on a hosted server and in a P2P one alike (`validate::check_save`): the
+/// automation as it is saved, or what is wrong with it. A hosted server is checked with the
+/// default limits.
+#[wasm_bindgen]
+pub fn automation_check_save(body: &str, place: &str) -> String {
+    let (Ok(a), Some(place)) = (
+        serde_json::from_str::<Automation>(body),
+        read::<StoredPlace>(place),
+    ) else {
+        return write(&Checked::Problems(unread()));
+    };
+    let caps = validate::Caps::default();
+    let at = match place.rules {
+        Some(rules) => validate::Saving::P2p { rules },
+        None => validate::Saving::Hosted(&caps),
+    };
+    write(&match validate::check_save(&a, at, &place.refs()) {
+        Ok(_) => Checked::Ok(Box::new(a)),
+        Err(problems) => Checked::Problems(problems),
+    })
+}
+
+/// The actions of an automation whose needs the member of `place` doesn't hold, as a JSON list
+/// of problems.
+#[wasm_bindgen]
+pub fn automation_check_needs(body: &str, place: &str) -> String {
+    let (Ok(a), Some(place)) = (
+        serde_json::from_str::<Automation>(body),
+        read::<StoredPlace>(place),
+    ) else {
+        return write(&unread());
+    };
+    write(&validate::check_needs(&a, place.refs().owner_bits))
+}
+
+/// An automation with the roles it names as `roles` maps them (`Automation::map_roles`), or no
+/// value when it can't be carried or read.
+#[wasm_bindgen]
+pub fn automation_map_roles(body: &str, roles: &str) -> Option<String> {
+    let a = serde_json::from_str::<Automation>(body).ok()?;
+    let roles = read::<std::collections::BTreeMap<String, String>>(roles)?;
+    let map = roles
+        .into_iter()
+        .map(|(from, to)| (Id::Str(from), Id::Str(to)))
+        .collect();
+    Some(write(&a.map_roles(&map)?))
+}

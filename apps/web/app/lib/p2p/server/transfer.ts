@@ -45,7 +45,7 @@ import { type Rt, syncPart, xferPart } from './rt'
 import { clip } from '../rate'
 import { roleMetaContent } from './roles'
 import { roomDocs } from './docs'
-import { ONB_PARTS } from '../../automation'
+import { mapAutomationRoles, ONB_PARTS } from '../../automation'
 import { malformed } from '../strike'
 
 // The `role_create` a new copy makes from a role of the old one: its position, bits, name, color
@@ -238,6 +238,12 @@ export const CARRY_REGISTERS: readonly CarryRegister[] = [
     'fk',
     s => s.files,
     cur => cur.files !== null
+  ),
+  once(
+    'auto_state',
+    'as',
+    s => s.autoState,
+    cur => cur.autoState !== null
   ),
   once(
     'visitors',
@@ -760,6 +766,25 @@ export async function carryOver(cx: ServerCtx, to: string) {
             body: carriedOnboarding(was.doc.body, carry.roles),
             ch: was.channel,
           })
+        },
+      ])
+    // The automations that apply in the old copy, signed again by the new owner in the channel
+    // their doc was in, naming the roles as the new copy has them. One that needs a role that
+    // wasn't carried stays behind.
+    const autos = await roomDocs(cx, from).then(
+      d => d.autos.map(a => a.doc.id),
+      () => []
+    )
+    for (const id of autos)
+      steps.push([
+        `auto:${id}`,
+        async () => {
+          const was = (await roomDocs(cx, from)).autos.find(a => a.doc.id === id)
+          if (!was?.channel || !cur().channels[was.channel]) return
+          if ((await roomDocs(cx, to)).autos.some(a => a.doc.id === id)) return
+          const body = mapAutomationRoles(was.doc.body, carry.roles)
+          if (!body) return
+          await cx.content(to, 'auto', { id, v: 1, body, ch: was.channel })
         },
       ])
     for (const ik of s.bans)

@@ -2138,7 +2138,7 @@ async fn audit_log_is_added_to_an_old_database() {
         );
         assert_eq!(
             count(&db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_audit_log_%'").await,
-            4
+            5
         );
         assert_eq!(
             count(
@@ -11379,6 +11379,71 @@ async fn onboarding_is_added_to_an_old_database_and_every_member_stays_in() {
                     count(&db, "SELECT COUNT(*) FROM member_onboarding WHERE answers = '{}' AND granted = '[]' AND channel_mode = 'all' AND todos = '[]' AND grandfathered = 0 AND approval_required = 0 AND sealed IS NULL").await,
                     1,
                     "the defaults of a member's onboarding"
+                );
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn automations_are_added_to_an_old_database_and_keep_its_servers_and_audit_log() {
+    on_each_database("automations_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "DROP TABLE automations",
+            "DROP INDEX idx_audit_log_automation",
+            "ALTER TABLE audit_log DROP COLUMN automation_id",
+            "ALTER TABLE servers DROP COLUMN automations_paused",
+            "ALTER TABLE servers DROP COLUMN automations_version",
+            "INSERT INTO servers(name, display_name, creator, created_at, joins_paused_until) VALUES('club', 'Club', 'alice', 7, 99)",
+            "INSERT INTO audit_log(server, actor, action, details, created_at) VALUES('club', 'alice', 'server.update', '{}', 8)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((super::migrate::AUTOMATIONS_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, &format!("SELECT COUNT(*) FROM servers WHERE name = 'club' AND automations_paused = {round} AND automations_version = {} AND joins_paused_until = 99 AND created_at = 7", 3 * round)).await,
+                1,
+                "{round}: the server keeps its row, with nothing paused at first"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM audit_log WHERE server = 'club' AND action = 'server.update' AND automation_id IS NULL AND created_at = 8").await,
+                1,
+                "{round}: the old entry is kept"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM audit_log WHERE automation_id IS NOT NULL").await,
+                round,
+                "{round}"
+            );
+            assert_eq!(index_count(&db, "idx_audit_log_automation").await, 1, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM automations").await,
+                round,
+                "{round}: the table is there and keeps what was written"
+            );
+            if round == 0 {
+                for sql in [
+                    "INSERT INTO automations(server, name, body, created_at, updated_at) VALUES('club', 'Welcome', '{}', 9, 9)",
+                    "INSERT INTO audit_log(server, actor, action, details, created_at, automation_id) SELECT 'club', 'alice', 'server.automation_create', '{}', 9, id FROM automations",
+                    "UPDATE servers SET automations_paused = 1, automations_version = 3 WHERE name = 'club'",
+                ] {
+                    sqlx::query(sql).execute(&db).await.expect(sql);
+                }
+                assert_eq!(
+                    count(&db, "SELECT COUNT(*) FROM automations WHERE enabled = 1 AND kit IS NULL AND events = 0 AND guard = 0 AND owner IS NULL AND status = 'ok' AND status_detail IS NULL AND runs = 0 AND last_run_at IS NULL").await,
+                    1,
+                    "the defaults of a new automation"
                 );
             }
             close(&db).await;

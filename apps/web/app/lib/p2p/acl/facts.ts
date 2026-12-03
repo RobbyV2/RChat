@@ -55,6 +55,8 @@ import {
   joinModeOk,
   joinsOk,
   filesOk,
+  autoStateOk,
+  automationManagerBits,
   visitorsOk,
   frameOk,
   guestModBits,
@@ -187,6 +189,8 @@ export interface Facts extends FactsQ {
   joins: AclContent | undefined
   // How long the room keeps its files (`files`, a display register).
   files: AclContent | undefined
+  // Whether the room's automations are paused (`auto_state`, a display register).
+  autoState: AclContent | undefined
   // The bridges the room is published through and what visitors may do (`visitors`, a display
   // register).
   visitors: AclContent | undefined
@@ -1032,6 +1036,18 @@ export abstract class View {
     const r = this.register(ws)
     return r && ix.ev[r.win].c
   }
+
+  // AutoState: the register over the live `auto_state` writes whose Authority holds in their own
+  // admission state and after the denies concurrent with them, as for RoleMeta.
+  autoStateOf(): AclContent | undefined {
+    const ix = this.ix
+    const ws = ix.autoStateEv.filter(x => {
+      const facts = ix.rec[x].local.facts
+      return autoStateOk(ix.ev[x], facts) && !this.metaDenied(x, automationManagerBits(facts.rules))
+    })
+    const r = this.register(ws)
+    return r && ix.ev[r.win].c
+  }
   // Visitors: the register over the live `visitors` writes whose Authority holds in their own
   // admission state and after the denies concurrent with them, as for RoleMeta.
   visitorsOf(): AclContent | undefined {
@@ -1673,6 +1689,7 @@ export function fullFacts(V: View): Facts {
     joinMode: V.joinModeOf(),
     joins: V.joinsOf(),
     files: V.filesOf(),
+    autoState: V.autoStateOf(),
     visitors: V.visitorsOf(),
     categories,
     chcats,
@@ -1768,6 +1785,7 @@ const EMPTY_FACTS: Facts = {
   joinMode: undefined,
   joins: undefined,
   files: undefined,
+  autoState: undefined,
   visitors: undefined,
   categories: new Map(),
   chcats: new Map(),

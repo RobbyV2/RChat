@@ -1,0 +1,922 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use rchat_automation::model::{Automation, Id};
+use rchat_automation::validate::{self, Refs, Saving};
+use rchat_perms::Mask;
+use rchat_settings::features::Automations as Switch;
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use utoipa::ToSchema;
+
+use crate::api::access::switches::On;
+use crate::api::access::{Proof, ServerAccess, grants, missing, resolve_server};
+use crate::api::audit::{self, Action, Details, Entry};
+use crate::api::servers::guard_rchat;
+use crate::api::{ApiError, ApiErrorBody, Authed, OkResp, Problem, ProfanityTarget, Settings, ok};
+use crate::db::{Db, User, lock_server};
+use crate::state::AppState;
+use crate::ws::WsEvent;
+
+#[cfg(test)]
+mod tests;
+
+const UNKNOWN: &str = "Unknown automation";
+const CREATOR_ONLY: &str = "Only the server creator can change this";
+const NEEDS: &str = "You don't have every permission this automation uses";
+
+/// One automation of a server.
+#[derive(Serialize, ToSchema)]
+pub struct ServerAutomation {
+    /// The automation's id in the server.
+    pub id: i64,
+    /// Its name, as in its body.
+    pub name: String,
+    /// Whether it runs, as in its body.
+    pub enabled: bool,
+    /// The kit that set it up (`role_panel`, `tickets`, `starboard` or `sticky`), if one did.
+    pub kit: Option<String>,
+    /// The automation: its trigger, conditions, actions, options and kit, as the shared rules
+    /// read it. Channels and roles are ids, also those the reader can't view.
+    #[schema(value_type = Object)]
+    pub body: Automation,
+    /// `ok`, or `paused_owner` while its owner lacks a right it needs or is gone.
+    pub status: String,
+    /// Why it is paused.
+    pub status_detail: Option<String>,
+    /// Whose rights it runs with; empty while nobody owns it.
+    pub owner: Option<String>,
+    /// How many times it ran.
+    pub runs: i64,
+    /// When it last ran, in Unix seconds.
+    pub last_run_at: Option<i64>,
+    /// Who saved it first; empty for staff or a deleted account.
+    pub created_by: Option<String>,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// Who changed it last; empty for staff or a deleted account.
+    pub updated_by: Option<String>,
+    /// Unix seconds.
+    pub updated_at: i64,
+}
+
+/// The automations of a server.
+#[derive(Serialize, ToSchema)]
+pub struct ServerAutomations {
+    /// Every automation of the server. A server has at most `AUTOMATIONS_PER_SERVER`, so the
+    /// list comes whole.
+    pub automations: Vec<ServerAutomation>,
+    /// Whether Pause all is on. Locked automations keep running while it is.
+    pub paused: bool,
+    /// Goes up by one on every change to the server's automations or to Pause all.
+    pub version: i64,
+}
+
+/// An automation to save.
+#[derive(Deserialize, ToSchema)]
+pub struct NewAutomation {
+    /// The automation: its name, trigger, conditions, actions, options and kit.
+    #[schema(value_type = Object)]
+    pub body: Automation,
+}
+
+/// What to change of an automation.
+#[derive(Deserialize, ToSchema)]
+pub struct AutomationChange {
+    /// Turns it on or off.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    /// Replaces it. You become its owner.
+    #[serde(default)]
+    #[schema(value_type = Option<Object>)]
+    pub body: Option<Automation>,
+}
+
+/// Whether every automation of the server is paused.
+#[derive(Deserialize, ToSchema)]
+pub struct PauseAutomations {
+    /// Pause every automation of the server, or resume them.
+    pub paused: bool,
+}
+
+/// An automation as a server keeps it.
+struct Stored {
+    row: ServerAutomation,
+}
+
+impl Stored {
+    fn locked(&self) -> bool {
+        self.row.body.options.locked
+    }
+}
+
+const COLUMNS: &str = "id, name, enabled, kit, body, status, status_detail, owner, runs, last_run_at, created_by, created_at, updated_by, updated_at";
+
+fn stored(r: &sqlx::any::AnyRow) -> Result<Stored, ApiError> {
+    let body: String = r.try_get(4)?;
+    Ok(Stored {
+        row: ServerAutomation {
+            id: r.try_get(0)?,
+            name: r.try_get(1)?,
+            enabled: r.try_get::<i64, _>(2)? != 0,
+            kit: r.try_get(3)?,
+            body: serde_json::from_str(&body).map_err(ApiError::internal)?,
+            status: r.try_get(5)?,
+            status_detail: r.try_get(6)?,
+            owner: r.try_get(7)?,
+            runs: r.try_get(8)?,
+            last_run_at: r.try_get(9)?,
+            created_by: r.try_get(10)?,
+            created_at: r.try_get(11)?,
+            updated_by: r.try_get(12)?,
+            updated_at: r.try_get(13)?,
+        },
+    })
+}
+
+/// The automations of a server, read while the site has automations on.
+async fn all_of<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
+    ex: E,
+    _on: &On<'_, Switch>,
+    server: &str,
+) -> Result<Vec<Stored>, ApiError> {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM automations WHERE server = $1 ORDER BY id"
+    )))
+    .bind(server)
+    .fetch_all(ex)
+    .await?
+    .iter()
+    .map(stored)
+    .collect()
+}
+
+async fn one_of<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
+    ex: E,
+    _on: &On<'_, Switch>,
+    server: &str,
+    id: i64,
+) -> Result<Stored, ApiError> {
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM automations WHERE server = $1 AND id = $2"
+    )))
+    .bind(server)
+    .bind(id)
+    .fetch_optional(ex)
+    .await?;
+    match row {
+        Some(r) => stored(&r),
+        None => Err(missing(UNKNOWN)),
+    }
+}
+
+/// The server's Pause all switch and version.
+async fn state_of<'e, E: sqlx::Executor<'e, Database = sqlx::Any>>(
+    ex: E,
+    server: &str,
+) -> Result<(bool, i64), ApiError> {
+    let r =
+        sqlx::query("SELECT automations_paused, automations_version FROM servers WHERE name = $1")
+            .bind(server)
+            .fetch_one(ex)
+            .await?;
+    Ok((r.try_get::<i64, _>(0)? != 0, r.try_get(1)?))
+}
+
+/// The server, for a caller who manages its automations while the site has them on. Never the
+/// built-in server.
+async fn server(state: &AppState, user: &User, name: &str) -> Result<ServerAccess, ApiError> {
+    let access = resolve_server(&state.db, name, Some(user), &Proof::none()).await?;
+    guard_rchat(&state.db, access.name()).await?;
+    Ok(access)
+}
+
+/// The decision that the caller may change a locked automation, or lock or unlock one: they made
+/// the server, or nobody did (or the account is gone) and they hold Delete server. Only `creator`
+/// makes one.
+struct Creator(());
+
+async fn creator(db: &Db, access: &ServerAccess, user: &User) -> Result<Creator, ApiError> {
+    let made_by: Option<String> = sqlx::query("SELECT creator FROM servers WHERE name = $1")
+        .bind(access.name())
+        .fetch_one(db)
+        .await?
+        .try_get(0)?;
+    match made_by {
+        Some(name) if name == user.username => Ok(Creator(())),
+        Some(_) => Err(ApiError::perm(CREATOR_ONLY, "creator")),
+        None => match access.grant::<grants::DeleteServer>(db).await {
+            Ok(_) => Ok(Creator(())),
+            Err(_) => Err(ApiError::perm(CREATOR_ONLY, "creator")),
+        },
+    }
+}
+
+/// The creator's right when any of `locked` is set.
+async fn creator_if(
+    db: &Db,
+    access: &ServerAccess,
+    user: &User,
+    locked: &[bool],
+) -> Result<Option<Creator>, ApiError> {
+    match locked.iter().any(|l| *l) {
+        true => Ok(Some(creator(db, access, user).await?)),
+        false => Ok(None),
+    }
+}
+
+/// The caller's own bits as a member of the server: what an automation they own runs with.
+async fn member_bits(db: &Db, access: &ServerAccess, user: &User) -> Result<Mask, ApiError> {
+    Ok(access.member_perms(db, &user.username).await? as Mask)
+}
+
+/// The decision that the caller holds, as a member, every permission an automation's actions
+/// need. Only `covers` makes one.
+struct Covers(());
+
+async fn covers(
+    db: &Db,
+    access: &ServerAccess,
+    user: &User,
+    a: &Automation,
+) -> Result<Covers, ApiError> {
+    match validate::check_needs(a, member_bits(db, access, user).await?).is_empty() {
+        true => Ok(Covers(())),
+        false => Err(ApiError::perm(NEEDS, "needs")),
+    }
+}
+
+/// What a saved automation may name: the server's text and voice channels, its categories, its
+/// roles with their bits, and the caller's member bits and viewable channels.
+async fn refs_of(db: &Db, access: &ServerAccess, user: &User) -> Result<Refs, ApiError> {
+    let channels: Vec<(i64, String)> =
+        sqlx::query("SELECT id, kind FROM channels WHERE server = $1")
+            .bind(access.name())
+            .fetch_all(db)
+            .await?
+            .iter()
+            .map(|r| Ok((r.try_get(0)?, r.try_get(1)?)))
+            .collect::<sqlx::Result<_>>()?;
+    let of = |kind: &str| -> BTreeSet<Id> {
+        channels
+            .iter()
+            .filter(|(_, k)| k == kind)
+            .map(|(id, _)| Id::Num(*id))
+            .collect()
+    };
+    let categories: BTreeSet<Id> =
+        sqlx::query("SELECT id FROM channel_categories WHERE server = $1")
+            .bind(access.name())
+            .fetch_all(db)
+            .await?
+            .iter()
+            .map(|r| Ok(Id::Num(r.try_get(0)?)))
+            .collect::<sqlx::Result<_>>()?;
+    let roles: BTreeMap<Id, Mask> = sqlx::query("SELECT id, perms FROM roles WHERE server = $1")
+        .bind(access.name())
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|r| Ok((Id::Num(r.try_get(0)?), r.try_get::<i64, _>(1)? as Mask)))
+        .collect::<sqlx::Result<_>>()?;
+    let rights = access.channel_rights(db).await?;
+    Ok(Refs {
+        text_channels: of("text"),
+        voice_channels: of("voice"),
+        categories,
+        roles,
+        owner_bits: member_bits(db, access, user).await?,
+        views: channels
+            .iter()
+            .filter(|(id, _)| rights.get(id).is_some_and(|a| a.view()))
+            .map(|(id, _)| Id::Num(*id))
+            .collect(),
+    })
+}
+
+fn problem(path: &str, reason: impl Serialize) -> Problem {
+    Problem {
+        path: path.to_string(),
+        reason: serde_json::to_value(reason)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default(),
+    }
+}
+
+/// An automation the shared save check took, with what the server keeps of it. Only `check`
+/// makes one.
+struct Checked {
+    body: Automation,
+    events: i64,
+    guard: bool,
+}
+
+/// The shared save check (`validate::check_save` with the instance's limits), and the instance's
+/// profanity filter on the name, as for role names.
+async fn check(
+    state: &AppState,
+    access: &ServerAccess,
+    user: &User,
+    body: Automation,
+) -> Result<Checked, ApiError> {
+    let db = &state.db;
+    let caps = state.limits.automation_caps();
+    let refs = refs_of(db, access, user).await?;
+    let compiled = validate::check_save(&body, Saving::Hosted(&caps), &refs);
+    let mut problems: Vec<Problem> = match &compiled {
+        Ok(_) => Vec::new(),
+        Err(list) => list.iter().map(|p| problem(&p.path, p.reason)).collect(),
+    };
+    if Settings::cached(db)
+        .await
+        .blocks(ProfanityTarget::RoleNames, &body.name)
+    {
+        problems.push(Problem {
+            path: "name".into(),
+            reason: "blocked".into(),
+        });
+    }
+    match (compiled, problems.is_empty()) {
+        (Ok(c), true) => Ok(Checked {
+            events: i64::from(c.event),
+            guard: c.guard,
+            body,
+        }),
+        (_, _) => Err(ApiError::problems(
+            "Fix the problems in the automation",
+            "body",
+            problems,
+        )),
+    }
+}
+
+fn kit_of(a: &Automation) -> Option<&'static str> {
+    a.kit.as_ref().map(|k| k.name())
+}
+
+/// Bumps the server's version on the write's transaction.
+async fn bump(conn: &mut sqlx::AnyConnection, server: &str) -> Result<i64, ApiError> {
+    Ok(sqlx::query("UPDATE servers SET automations_version = automations_version + 1 WHERE name = $1 RETURNING automations_version")
+        .bind(server)
+        .fetch_one(conn)
+        .await?
+        .try_get(0)?)
+}
+
+fn changed(state: &AppState, server: &str, version: i64) {
+    state.hub.broadcast(WsEvent::AutomationsChanged {
+        server: server.to_string(),
+        version,
+    });
+}
+
+/// The parts of a change the audit log keeps.
+fn summary(before: &Automation, after: &Automation) -> Details {
+    Details::new()
+        .change("name", before.name.as_str(), after.name.as_str())
+        .change("enabled", before.enabled, after.enabled)
+        .change("locked", before.options.locked, after.options.locked)
+        .change("trigger", before.trigger.name(), after.trigger.name())
+        .change(
+            "actions",
+            before
+                .actions
+                .iter()
+                .map(|x| x.kind.name())
+                .collect::<Vec<_>>(),
+            after
+                .actions
+                .iter()
+                .map(|x| x.kind.name())
+                .collect::<Vec<_>>(),
+        )
+}
+
+/// List a server's automations
+///
+/// Returns every automation of the server with its status, owner and runs, and the server's
+/// Pause all switch and version. A server has at most `AUTOMATIONS_PER_SERVER` automations, so
+/// the list is not paged. Channels and roles in each body stay ids, also those the caller can't
+/// view. Requires Manage automations. Answers 404 while the site has automations off. General
+/// rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/servers/{name}/automations", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    responses((status = 200, description = "The server's automations", body = ServerAutomations),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, or automations are off on this site", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn list_automations(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+) -> Result<Json<ServerAutomations>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let automations = all_of(db, &on, manage.server()).await?;
+    let (paused, version) = state_of(db, manage.server()).await?;
+    Ok(Json(ServerAutomations {
+        automations: automations.into_iter().map(|s| s.row).collect(),
+        paused,
+        version,
+    }))
+}
+
+/// Read an automation
+///
+/// Returns one automation of the server. Requires Manage automations. Answers 404 for an
+/// automation the server doesn't have, and while the site has automations off. General
+/// rate-limit bucket.
+#[utoipa::path(get, path = "/api/v1/servers/{name}/automations/{id}", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive"),
+           ("id" = i64, Path, description = "Automation id")),
+    responses((status = 200, description = "The automation", body = ServerAutomation),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn get_automation(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path((name, id)): Path<(String, i64)>,
+) -> Result<Json<ServerAutomation>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    Ok(Json(one_of(db, &on, manage.server(), id).await?.row))
+}
+
+/// Create an automation
+///
+/// Saves a new automation. Every channel it names must be one of the server's that you can
+/// view, every role one of its roles other than @everyone, and you must hold every permission
+/// its actions need: you become its owner and it runs with your rights. Counters, giveaways,
+/// staff safety, voice rooms, feeds and outgoing webhooks are refused. A locked automation
+/// (`options.locked`) can be saved only by the server's creator, or with no creator by Delete
+/// server holders. The name goes through the instance's profanity filter. Problems come back
+/// together in `reason.problems`. At most `AUTOMATIONS_PER_SERVER` per server. Requires Manage
+/// automations. Audited; emits `automations_changed`. Answers 404 while the site has
+/// automations off. Strict rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/automations", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = NewAutomation,
+    responses((status = 200, description = "The saved automation", body = ServerAutomation),
+              (status = 400, description = "Problems with the automation, listed in `reason.problems`, or the server has `AUTOMATIONS_PER_SERVER` automations (reason `limit`)", body = ApiErrorBody),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, or automations are off on this site", body = ApiErrorBody),
+              (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn create_automation(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(req): Json<NewAutomation>,
+) -> Result<Json<ServerAutomation>, ApiError> {
+    Box::pin(create(state, user, name, req.body)).await
+}
+
+async fn create(
+    state: AppState,
+    user: User,
+    name: String,
+    body: Automation,
+) -> Result<Json<ServerAutomation>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let creator = creator_if(db, &access, &user, &[body.options.locked]).await?;
+    let checked = check(&state, &access, &user, body).await?;
+    let saved = insert(&state, &on, &manage, creator.as_ref(), checked).await?;
+    Ok(Json(saved))
+}
+
+async fn insert(
+    state: &AppState,
+    on: &On<'_, Switch>,
+    manage: &grants::Granted<'_, grants::ManageAutomations>,
+    _creator: Option<&Creator>,
+    checked: Checked,
+) -> Result<ServerAutomation, ApiError> {
+    let server = manage.server();
+    let actor = manage.actor();
+    let now = state.clock.unix();
+    let Checked {
+        body,
+        events,
+        guard,
+    } = checked;
+    let json = serde_json::to_string(&body).map_err(ApiError::internal)?;
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let max = state.limits.automations_per_server;
+    let count: i64 = sqlx::query("SELECT COUNT(*) FROM automations WHERE server = $1")
+        .bind(server)
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get(0)?;
+    if count >= max {
+        return Err(ApiError::limit(
+            StatusCode::BAD_REQUEST,
+            format!("A server can have at most {max} automations"),
+            &rchat_settings::items::AUTOMATIONS_PER_SERVER,
+        ));
+    }
+    let id: i64 = sqlx::query("INSERT INTO automations(server, name, enabled, kit, body, events, guard, owner, status, created_by, created_at, updated_by, updated_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8, 'ok', $8, $9, $8, $9) RETURNING id")
+        .bind(server)
+        .bind(&body.name)
+        .bind(i64::from(body.enabled))
+        .bind(kit_of(&body))
+        .bind(&json)
+        .bind(events)
+        .bind(i64::from(guard))
+        .bind(actor.named())
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get(0)?;
+    let version = bump(&mut tx, server).await?;
+    audit::record(
+        &mut tx,
+        Entry::new(server, actor, Action::AutomationCreate)
+            .automation(id, &body.name)
+            .details(
+                Details::new()
+                    .set("trigger", body.trigger.name())
+                    .set("enabled", body.enabled)
+                    .set("locked", body.options.locked),
+            ),
+    )
+    .await?;
+    let saved = one_of(&mut *tx, on, server, id).await?.row;
+    tx.commit().await?;
+    changed(state, server, version);
+    Ok(saved)
+}
+
+/// Change an automation
+///
+/// Turns an automation on or off (`enabled`), or replaces it (`body`), which makes you its
+/// owner. Turning one on or off needs every permission its actions need; a new body is checked
+/// as on create. A locked automation can be changed only by the server's creator, or with no
+/// creator by Delete server holders, and only they may lock or unlock one. Requires Manage
+/// automations. Audited; emits `automations_changed`. Answers 404 while the site has
+/// automations off. Strict rate-limit bucket.
+#[utoipa::path(patch, path = "/api/v1/servers/{name}/automations/{id}", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive"),
+           ("id" = i64, Path, description = "Automation id")),
+    request_body = AutomationChange,
+    responses((status = 200, description = "The automation", body = ServerAutomation),
+              (status = 400, description = "Problems with the automation, listed in `reason.problems`", body = ApiErrorBody),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn update_automation(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path((name, id)): Path<(String, i64)>,
+    Json(req): Json<AutomationChange>,
+) -> Result<Json<ServerAutomation>, ApiError> {
+    Box::pin(update(state, user, name, id, req)).await
+}
+
+/// What a change does.
+enum Change {
+    Body(Box<Checked>),
+    Enabled(bool, Covers),
+}
+
+async fn update(
+    state: AppState,
+    user: User,
+    name: String,
+    id: i64,
+    req: AutomationChange,
+) -> Result<Json<ServerAutomation>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let was = one_of(db, &on, manage.server(), id).await?;
+    let change = match req {
+        AutomationChange {
+            body: Some(body), ..
+        } => {
+            let creator =
+                creator_if(db, &access, &user, &[was.locked(), body.options.locked]).await?;
+            let checked = check(&state, &access, &user, body).await?;
+            (Change::Body(Box::new(checked)), creator)
+        }
+        AutomationChange {
+            body: None,
+            enabled: Some(enabled),
+        } => {
+            let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
+            let covers = covers(db, &access, &user, &was.row.body).await?;
+            (Change::Enabled(enabled, covers), creator)
+        }
+        AutomationChange {
+            body: None,
+            enabled: None,
+        } => return Ok(Json(was.row)),
+    };
+    let (change, creator) = change;
+    let saved = write(&state, &on, &manage, creator.as_ref(), was, change).await?;
+    Ok(Json(saved))
+}
+
+async fn write(
+    state: &AppState,
+    on: &On<'_, Switch>,
+    manage: &grants::Granted<'_, grants::ManageAutomations>,
+    _creator: Option<&Creator>,
+    was: Stored,
+    change: Change,
+) -> Result<ServerAutomation, ApiError> {
+    let server = manage.server();
+    let actor = manage.actor();
+    let now = state.clock.unix();
+    let id = was.row.id;
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let before = one_of(&mut *tx, on, server, id).await?.row.body;
+    let after = match change {
+        Change::Body(checked) => {
+            let Checked {
+                body,
+                events,
+                guard,
+            } = *checked;
+            let json = serde_json::to_string(&body).map_err(ApiError::internal)?;
+            sqlx::query("UPDATE automations SET name = $3, enabled = $4, kit = $5, body = $6, events = $7, guard = $8, owner = $9, status = 'ok', status_detail = NULL, updated_by = $9, updated_at = $10 WHERE server = $1 AND id = $2")
+                .bind(server)
+                .bind(id)
+                .bind(&body.name)
+                .bind(i64::from(body.enabled))
+                .bind(kit_of(&body))
+                .bind(&json)
+                .bind(events)
+                .bind(i64::from(guard))
+                .bind(actor.named())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            body
+        }
+        Change::Enabled(enabled, Covers(())) => {
+            let body = Automation {
+                enabled,
+                ..before.clone()
+            };
+            let json = serde_json::to_string(&body).map_err(ApiError::internal)?;
+            sqlx::query("UPDATE automations SET enabled = $3, body = $4, updated_by = $5, updated_at = $6 WHERE server = $1 AND id = $2")
+                .bind(server)
+                .bind(id)
+                .bind(i64::from(enabled))
+                .bind(&json)
+                .bind(actor.named())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            body
+        }
+    };
+    let version = bump(&mut tx, server).await?;
+    audit::record(
+        &mut tx,
+        Entry::new(server, actor, Action::AutomationUpdate)
+            .automation(id, &after.name)
+            .details(summary(&before, &after)),
+    )
+    .await?;
+    let saved = one_of(&mut *tx, on, server, id).await?.row;
+    tx.commit().await?;
+    changed(state, server, version);
+    Ok(saved)
+}
+
+/// Delete an automation
+///
+/// Removes an automation. Needs every permission its actions need. A locked automation can be
+/// deleted only by the server's creator, or with no creator by Delete server holders. Requires
+/// Manage automations. Audited; emits `automations_changed`. Answers 404 while the site has
+/// automations off. Strict rate-limit bucket.
+#[utoipa::path(delete, path = "/api/v1/servers/{name}/automations/{id}", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive"),
+           ("id" = i64, Path, description = "Automation id")),
+    responses((status = 200, description = "Deleted", body = OkResp),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn delete_automation(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path((name, id)): Path<(String, i64)>,
+) -> Result<Json<OkResp>, ApiError> {
+    Box::pin(delete(state, user, name, id)).await
+}
+
+async fn delete(
+    state: AppState,
+    user: User,
+    name: String,
+    id: i64,
+) -> Result<Json<OkResp>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let was = one_of(db, &on, manage.server(), id).await?;
+    let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
+    let covers = covers(db, &access, &user, &was.row.body).await?;
+    remove(&state, &manage, creator.as_ref(), &covers, was).await?;
+    Ok(ok())
+}
+
+async fn remove(
+    state: &AppState,
+    manage: &grants::Granted<'_, grants::ManageAutomations>,
+    _creator: Option<&Creator>,
+    _covers: &Covers,
+    was: Stored,
+) -> Result<(), ApiError> {
+    let server = manage.server();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let gone = sqlx::query("DELETE FROM automations WHERE server = $1 AND id = $2")
+        .bind(server)
+        .bind(was.row.id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if gone == 0 {
+        return Err(missing(UNKNOWN));
+    }
+    let version = bump(&mut tx, server).await?;
+    audit::record(
+        &mut tx,
+        Entry::new(server, manage.actor(), Action::AutomationDelete)
+            .automation(was.row.id, &was.row.name)
+            .details(Details::new().set("trigger", was.row.body.trigger.name())),
+    )
+    .await?;
+    tx.commit().await?;
+    changed(state, server, version);
+    Ok(())
+}
+
+/// Take over an automation
+///
+/// Makes you the automation's owner, so it runs with your rights, and clears a pause for a
+/// missing right. Needs every permission its actions need. A locked automation can be taken over
+/// only by the server's creator, or with no creator by Delete server holders. Requires Manage
+/// automations. Audited; emits `automations_changed`. Answers 404 while the site has
+/// automations off. Strict rate-limit bucket.
+#[utoipa::path(post, path = "/api/v1/servers/{name}/automations/{id}/takeover", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive"),
+           ("id" = i64, Path, description = "Automation id")),
+    responses((status = 200, description = "The automation", body = ServerAutomation),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations or a permission the automation uses, `Only the server creator can change this`, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, `Unknown automation`, or automations are off on this site", body = ApiErrorBody),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn take_over_automation(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path((name, id)): Path<(String, i64)>,
+) -> Result<Json<ServerAutomation>, ApiError> {
+    Box::pin(take_over(state, user, name, id)).await
+}
+
+async fn take_over(
+    state: AppState,
+    user: User,
+    name: String,
+    id: i64,
+) -> Result<Json<ServerAutomation>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let was = one_of(db, &on, manage.server(), id).await?;
+    let creator = creator_if(db, &access, &user, &[was.locked()]).await?;
+    let covers = covers(db, &access, &user, &was.row.body).await?;
+    let saved = own(&state, &on, &manage, creator.as_ref(), &covers, was).await?;
+    Ok(Json(saved))
+}
+
+async fn own(
+    state: &AppState,
+    on: &On<'_, Switch>,
+    manage: &grants::Granted<'_, grants::ManageAutomations>,
+    _creator: Option<&Creator>,
+    _covers: &Covers,
+    was: Stored,
+) -> Result<ServerAutomation, ApiError> {
+    let server = manage.server();
+    let actor = manage.actor();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    sqlx::query("UPDATE automations SET owner = $3, status = 'ok', status_detail = NULL, updated_by = $3, updated_at = $4 WHERE server = $1 AND id = $2")
+        .bind(server)
+        .bind(was.row.id)
+        .bind(actor.named())
+        .bind(state.clock.unix())
+        .execute(&mut *tx)
+        .await?;
+    let version = bump(&mut tx, server).await?;
+    audit::record(
+        &mut tx,
+        Entry::new(server, actor, Action::AutomationTakeover)
+            .automation(was.row.id, &was.row.name)
+            .details(Details::new().change("owner", was.row.owner.as_deref(), actor.named())),
+    )
+    .await?;
+    let saved = one_of(&mut *tx, on, server, was.row.id).await?.row;
+    tx.commit().await?;
+    changed(state, server, version);
+    Ok(saved)
+}
+
+/// Pause all automations
+///
+/// Pauses or resumes every automation of the server at once. Locked automations keep running
+/// while it is on. Requires Manage automations. Audited; emits `automations_changed`. Answers
+/// 404 while the site has automations off. Strict rate-limit bucket.
+#[utoipa::path(put, path = "/api/v1/servers/{name}/automations/paused", tag = "Servers",
+    params(("name" = String, Path, description = "Server name, case-insensitive")),
+    request_body = PauseAutomations,
+    responses((status = 200, description = "The server's automations", body = ServerAutomations),
+              (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody),
+              (status = 403, description = "Missing Manage automations, or the built-in server", body = ApiErrorBody),
+              (status = 404, description = "No access to the server, or automations are off on this site", body = ApiErrorBody),
+              (status = 422, description = "Malformed request body", content_type = "text/plain", body = String),
+              (status = 429, description = "Too many requests", body = ApiErrorBody)),
+    security(("bearer" = [])))]
+pub(crate) async fn pause_automations(
+    State(state): State<AppState>,
+    Authed(user): Authed,
+    Path(name): Path<String>,
+    Json(req): Json<PauseAutomations>,
+) -> Result<Json<ServerAutomations>, ApiError> {
+    Box::pin(pause(state, user, name, req.paused)).await
+}
+
+async fn pause(
+    state: AppState,
+    user: User,
+    name: String,
+    paused: bool,
+) -> Result<Json<ServerAutomations>, ApiError> {
+    let db = &state.db;
+    let access = server(&state, &user, &name).await?;
+    let switches = access.switches(&Settings::cached(db).await);
+    let on = switches.on::<Switch>()?;
+    let manage = access.grant::<grants::ManageAutomations>(db).await?;
+    let server = manage.server();
+    let mut tx = state.db.begin().await?;
+    lock_server(&mut tx, server).await?;
+    let (was, _) = state_of(&mut *tx, server).await?;
+    sqlx::query("UPDATE servers SET automations_paused = $2 WHERE name = $1")
+        .bind(server)
+        .bind(i64::from(paused))
+        .execute(&mut *tx)
+        .await?;
+    let version = bump(&mut tx, server).await?;
+    audit::record(
+        &mut tx,
+        Entry::new(server, manage.actor(), Action::AutomationPauseAll)
+            .details(Details::new().change("paused", was, paused)),
+    )
+    .await?;
+    let automations = all_of(&mut *tx, &on, server).await?;
+    tx.commit().await?;
+    changed(&state, server, version);
+    Ok(Json(ServerAutomations {
+        automations: automations.into_iter().map(|s| s.row).collect(),
+        paused,
+        version,
+    }))
+}

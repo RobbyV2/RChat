@@ -600,6 +600,25 @@ export function sentence(entry: AuditEntry): Part[] {
             : ' asked everyone to agree to the rules again'
         ),
       ]
+    case 'server.automation_create':
+      return [...actor, t(` created the automation ${label}`)]
+    case 'server.automation_update': {
+      const on = changesOf(entry).find(c => c.field === 'enabled')
+      const only = changesOf(entry).length === 1 && on
+      if (only) return [...actor, t(` turned ${on.after ? 'on' : 'off'} the automation ${label}`)]
+      return [...actor, t(` changed the automation ${label}`)]
+    }
+    case 'server.automation_delete':
+      return [...actor, t(` deleted the automation ${label}`)]
+    case 'server.automation_takeover':
+      return [...actor, t(` took over the automation ${label}`)]
+    case 'server.automations_pause': {
+      const paused = changesOf(entry).find(c => c.field === 'paused')?.after
+      return [
+        ...actor,
+        t(paused === false ? ' resumed all automations' : ' paused all automations'),
+      ]
+    }
     case 'server.features':
     case 'channel.features':
       return serverFeatures(entry, actor)

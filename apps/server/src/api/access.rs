@@ -4285,6 +4285,20 @@ pub(crate) async fn ws_sees_waiting(
         && member_perms(db, server, username).await? & Perm::Kick as i64 != 0)
 }
 
+/// `automations_changed` fan-out: whether `username` holds Manage automations in `server` as a
+/// member who acts there now. Being a site admin gives nothing here: the event would show who
+/// they are. Never answers a client.
+pub(crate) async fn ws_sees_automations(
+    _: &crate::ws::Layer,
+    db: &Db,
+    server: &str,
+    username: &str,
+) -> sqlx::Result<bool> {
+    let settings = crate::api::Settings::cached(db).await;
+    Ok(rules::joined(db, server, username, &settings).await?.acts()
+        && member_perms(db, server, username).await? & Perm::ManageAutomations as i64 != 0)
+}
+
 /// `reports_changed` fan-out: whether `username` handles the reports of `server`, which takes
 /// their own Manage reports permission as a member, and may see a report from `channel` (its
 /// id and whether it was private), as the report list decides it: a channel they can view, or

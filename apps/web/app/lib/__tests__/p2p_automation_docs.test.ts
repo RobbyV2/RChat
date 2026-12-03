@@ -20,7 +20,7 @@ import { loadAutomation } from './helpers/automation'
 await loadAutomation()
 
 const resolveDocs = (events: DocEvent[], manages: (author: string) => boolean) =>
-  resolveUnder(events, manages, 5)
+  resolveUnder(events, manages, () => false, 5)
 
 const vectors = (name: string) =>
   JSON.parse(
@@ -265,6 +265,26 @@ describe('doc resolution', () => {
     expect(names(events, staff('dave', 'mallory'))).toEqual([])
     const back = [...events, ev('e3', ['e2'], 'dave', named('again'))]
     expect(names(back, staff('dave', 'mallory'))).toEqual(['w:again@e3'])
+  })
+
+  test('a locked automation counts only from an owner, and only an owner replaces or removes it', () => {
+    const locked = (name: string) =>
+      auto('w', { body: { ...welcome, name, options: { locked: true } } })
+    const owns = (author: string) => author === 'olga'
+    const read = (events: DocEvent[]) =>
+      resolveUnder(events, () => true, owns, 5).autos.map(
+        a => `${a.doc.id}:${String(a.doc.body.name)}@${a.event}`
+      )
+    const events = [
+      ev('e1', [], 'dave', locked('by dave')),
+      ev('e2', ['e1'], 'olga', locked('by olga')),
+      ev('e3', ['e2'], 'dave', named('open again')),
+      ev('e4', ['e3'], 'dave', { id: 'w', v: 1, gone: true }),
+    ]
+    for (const p of perms(events)) expect(read(p)).toEqual(['w:by olga@e2'])
+    expect(read(events.slice(0, 1))).toEqual([])
+    expect(read([...events, ev('e5', ['e4'], 'olga', named('open'))])).toEqual(['w:open@e5'])
+    expect(read([...events, ev('e5', ['e4'], 'olga', { id: 'w', v: 1, gone: true })])).toEqual([])
   })
 
   test('each id resolves by itself, and the result keeps who saved it and where', () => {

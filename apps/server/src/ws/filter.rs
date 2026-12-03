@@ -7,7 +7,8 @@ use super::conn::{forget_server, join, leave};
 use super::event::{EditStub, Updated, WsEvent};
 
 use crate::api::access::{
-    typing_scope, ws_is_member, ws_sees_reports, ws_sees_timeouts, ws_sees_waiting,
+    typing_scope, ws_is_member, ws_sees_automations, ws_sees_reports, ws_sees_timeouts,
+    ws_sees_waiting,
 };
 use crate::db::MediaKind;
 use crate::state::AppState;
@@ -76,6 +77,16 @@ pub(super) async fn on_event(
     {
         let started = Instant::now();
         match ws_sees_waiting(&crate::ws::LAYER, &state.read(), server, me).await {
+            Ok(sees) => deliver = sees,
+            Err(e) => return access.hold(e, started).then_some(false),
+        }
+    }
+    if deliver
+        && let WsEvent::AutomationsChanged { server, version: _ } = ev
+        && let Some(me) = access.user.as_deref()
+    {
+        let started = Instant::now();
+        match ws_sees_automations(&crate::ws::LAYER, &state.read(), server, me).await {
             Ok(sees) => deliver = sees,
             Err(e) => return access.hold(e, started).then_some(false),
         }
@@ -953,6 +964,9 @@ pub(super) fn wants(
             channel: _,
         } => me.is_some() && about.as_deref() != me && member_servers.contains(server),
         WsEvent::PendingCount { server, count: _ } => {
+            me.is_some() && member_servers.contains(server)
+        }
+        WsEvent::AutomationsChanged { server, version: _ } => {
             me.is_some() && member_servers.contains(server)
         }
         WsEvent::ReportsChanged {

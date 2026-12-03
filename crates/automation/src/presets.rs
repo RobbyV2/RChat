@@ -23,7 +23,7 @@ pub struct Preset {
 }
 
 /// The preset files, in gallery order.
-pub static FILES: [(&str, &str); 29] = [
+pub static FILES: [(&str, &str); 23] = [
     ("honeypot", include_str!("../presets/honeypot.json")),
     ("welcome", include_str!("../presets/welcome.json")),
     ("leave", include_str!("../presets/leave.json")),
@@ -45,7 +45,6 @@ pub static FILES: [(&str, &str); 29] = [
         "raid_protection",
         include_str!("../presets/raid_protection.json"),
     ),
-    ("staff_safety", include_str!("../presets/staff_safety.json")),
     ("logs", include_str!("../presets/logs.json")),
     (
         "scheduled_message",
@@ -57,27 +56,35 @@ pub static FILES: [(&str, &str); 29] = [
         "channel_cleanup",
         include_str!("../presets/channel_cleanup.json"),
     ),
-    ("levels", include_str!("../presets/levels.json")),
     ("member_count", include_str!("../presets/member_count.json")),
-    ("strikes", include_str!("../presets/strikes.json")),
     ("self_roles", include_str!("../presets/self_roles.json")),
-    ("thanks", include_str!("../presets/thanks.json")),
     ("role_panel", include_str!("../presets/role_panel.json")),
     ("tickets", include_str!("../presets/tickets.json")),
-    ("rooms", include_str!("../presets/rooms.json")),
     ("starboard", include_str!("../presets/starboard.json")),
     ("sticky", include_str!("../presets/sticky.json")),
+];
+
+/// The presets of features neither a hosted nor a P2P server runs (staff safety, counters,
+/// voice rooms and giveaways). The gallery leaves them out, and a save refuses them.
+pub static HELD: [(&str, &str); 6] = [
+    ("staff_safety", include_str!("../presets/staff_safety.json")),
+    ("levels", include_str!("../presets/levels.json")),
+    ("strikes", include_str!("../presets/strikes.json")),
+    ("thanks", include_str!("../presets/thanks.json")),
+    ("rooms", include_str!("../presets/rooms.json")),
     ("giveaway", include_str!("../presets/giveaway.json")),
 ];
 
-static GALLERY: LazyLock<Vec<Preset>> = LazyLock::new(|| {
-    FILES
+fn read(files: &[(&str, &str)]) -> Vec<Preset> {
+    files
         .iter()
         .map(|(id, json)| {
             serde_json::from_str(json).unwrap_or_else(|e| panic!("presets/{id}.json: {e}"))
         })
         .collect()
-});
+}
+
+static GALLERY: LazyLock<Vec<Preset>> = LazyLock::new(|| read(&FILES));
 
 pub fn gallery() -> &'static [Preset] {
     &GALLERY
@@ -122,23 +129,17 @@ mod tests {
                 "new_account_gate",
                 "name_filter",
                 "raid_protection",
-                "staff_safety",
                 "logs",
                 "scheduled_message",
                 "suggestions",
                 "auto_thread",
                 "channel_cleanup",
-                "levels",
                 "member_count",
-                "strikes",
                 "self_roles",
-                "thanks",
                 "role_panel",
                 "tickets",
-                "rooms",
                 "starboard",
                 "sticky",
-                "giveaway",
             ]
         );
         assert_eq!(FILES.len(), ids.len());
@@ -147,10 +148,7 @@ mod tests {
             .filter(|p| p.gated)
             .map(|p| p.id.as_str())
             .collect();
-        assert_eq!(
-            gated,
-            ["staff_safety", "rooms", "starboard", "sticky", "giveaway"]
-        );
+        assert_eq!(gated, ["starboard", "sticky"]);
     }
 
     #[test]
@@ -219,7 +217,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 37);
+        assert_eq!(checked, 29);
     }
 
     #[test]
@@ -229,7 +227,7 @@ mod tests {
             .filter(|p| p.offer_locked)
             .map(|p| p.id.as_str())
             .collect();
-        assert_eq!(locked, ["honeypot", "raid_protection", "staff_safety"]);
+        assert_eq!(locked, ["honeypot", "raid_protection"]);
     }
 
     #[test]
@@ -256,10 +254,7 @@ mod tests {
         assert_eq!(names("welcome"), [["member_admitted", "send_message"]]);
         assert_eq!(names("leave"), [["member_left", "send_message"]]);
         assert_eq!(names("auto_role"), [["member_admitted", "add_role"]]);
-        assert_eq!(
-            names("spam_filter"),
-            [["message_sent", "block", "timeout", "counter_add"]]
-        );
+        assert_eq!(names("spam_filter"), [["message_sent", "block", "timeout"]]);
         assert_eq!(
             names("mention_spam"),
             [["message_sent", "block", "timeout"]]
@@ -281,10 +276,6 @@ mod tests {
             [["join_rate", "pause_joins", "require_approval", "alert"]]
         );
         assert_eq!(
-            names("staff_safety"),
-            [["staff_action_rate", "quarantine", "alert"]]
-        );
-        assert_eq!(
             names("logs").iter().map(|n| n[0]).collect::<Vec<&str>>(),
             [
                 "audit_entry",
@@ -303,22 +294,26 @@ mod tests {
         );
         assert_eq!(names("auto_thread"), [["message_sent", "start_thread"]]);
         assert_eq!(names("channel_cleanup"), [["schedule", "delete_older"]]);
-        assert_eq!(
-            names("levels"),
-            [
-                vec!["message_sent", "counter_add"],
-                vec!["counter_reached", "send_message"]
-            ]
-        );
         assert_eq!(names("member_count"), [["schedule", "rename_channel"]]);
-        assert_eq!(names("strikes"), [["counter_reached", "timeout"]]);
         assert_eq!(names("self_roles"), [["command", "toggle_role"]]);
-        assert_eq!(names("thanks"), [["command", "counter_add", "notify"]]);
         assert_eq!(names("role_panel"), [["component", "post_panel"]]);
         assert_eq!(names("tickets"), [["component", "open_ticket"]]);
-        assert_eq!(names("rooms"), [["voice_joined", "create_room"]]);
         assert_eq!(names("starboard"), [["reaction_added", "repost"]]);
         assert_eq!(names("sticky"), [["message_sent", "sticky"]]);
-        assert_eq!(names("giveaway"), [["component", "post_giveaway"]]);
+    }
+
+    #[test]
+    fn the_held_presets_are_refused_where_they_name_what_no_server_runs() {
+        for p in read(&HELD) {
+            assert!(!gallery().iter().any(|g| g.id == p.id), "{}", p.id);
+            let refused: Vec<String> = p
+                .automations
+                .iter()
+                .flat_map(|a| validate(a, &Caps::default()).err().unwrap_or_default())
+                .filter(|problem| problem.reason == crate::validate::Reason::NotAllowed)
+                .map(|problem| problem.path)
+                .collect();
+            assert!(!refused.is_empty(), "{}", p.id);
+        }
     }
 }

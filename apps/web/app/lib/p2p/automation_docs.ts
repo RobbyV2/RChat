@@ -98,6 +98,16 @@ export const parsePress = (c: unknown): PressDoc | null =>
     ? { target: c.target, cid: c.cid, want: c.want }
     : null
 
+// Whether a room's automations are paused, from its `auto_state` register: a malformed one reads
+// as not paused.
+export const autoPaused = (state: unknown) => isRecord(state) && state.paused === true
+
+// The `auto_state` register's content with `paused`, keeping the fields it does not change.
+export const autoStateContent = (
+  current: Record<string, unknown> | null,
+  paused: boolean
+): Record<string, unknown> => ({ ...(current ?? {}), paused })
+
 // Whether a doc is within the size of one content event.
 export const docFits = (c: unknown) => {
   try {
@@ -128,14 +138,21 @@ export interface Docs {
   onboarding: Partial<Record<OnbPart, Held<OnbDoc>>>
 }
 
+// Whether an automation may be changed only by the room's owners (`options.locked`).
+export const lockedDoc = (doc: AutoDoc) =>
+  !doc.gone && isRecord(doc.body.options) && doc.body.options.locked === true
+
 // The docs that apply: per automation id and per onboarding part, the newest valid doc in the
 // reader's causal order whose author may manage automations in the final ACL state. A doc
 // whose author lost it, or that the shared rules refuse under the server's `rules`, is passed
-// over and the one before applies. An automation is read without the instance's profanity
-// preset, which never runs on P2P content; an onboarding part is read with the P2P limits.
+// over and the one before applies. A locked automation counts only from an owner (`owns`), and
+// only an owner's doc replaces or removes one. An automation is read without the instance's
+// profanity preset, which never runs on P2P content; an onboarding part is read with the P2P
+// limits.
 export const resolveDocs = (
   events: DocEvent[],
   managesAutomations: (author: string) => boolean,
+  owns: (author: string) => boolean,
   rules: number
 ): Docs => {
   const byId = new Map(events.map(e => [e.id, e]))
@@ -156,12 +173,17 @@ export const resolveDocs = (
     if (e.kind === 'auto') {
       const doc = parseAuto(e.content)
       if (!doc) continue
+      const was = autos.get(doc.id)
+      if (was && lockedDoc(was.doc) && !owns(e.author)) continue
       if (doc.gone) {
         autos.set(doc.id, { ...held, doc })
         continue
       }
       const read = validateP2p(doc.body, rules)
-      if ('ok' in read) autos.set(doc.id, { ...held, doc: { ...doc, body: read.ok } })
+      if (!('ok' in read)) continue
+      const next = { ...doc, body: read.ok }
+      if (lockedDoc(next) && !owns(e.author)) continue
+      autos.set(doc.id, { ...held, doc: next })
     } else {
       const doc = parseOnb(e.content)
       const read = doc && onboardingPart(doc.part, doc.body)

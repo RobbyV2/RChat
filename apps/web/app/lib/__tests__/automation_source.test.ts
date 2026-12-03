@@ -1,14 +1,23 @@
 import { describe, expect, test } from 'bun:test'
 import { ApiError } from '../api'
-import type { OnboardingConfig, ServerOnboarding } from '../api/gen'
+import type { OnboardingConfig, ServerAutomation, ServerOnboarding } from '../api/gen'
 import {
+  type AutomationRow,
+  type AutomationSaved,
+  hostedAutomations,
   hostedOnboarding,
+  LOCKED,
+  NEEDS_TEXT,
   NOT_MANAGER,
+  p2pAutomations,
   p2pOnboarding,
   type OnboardingState,
   type Saved,
 } from '../automation_source'
+import { automationManagerBits, RULES_VERSION } from '../p2p/acl/rules'
+import type { Summary } from '../p2p/acl/summary'
 import type { EventRecord } from '../p2p/db'
+import { managesAutomationsIn } from '../p2p/state'
 import { loadAutomation } from './helpers/automation'
 import { general, Hub, joinWithCode, makeMember, ManualClock, pump } from './p2p_server_net'
 
@@ -217,4 +226,235 @@ describe('serving docs under history `joined`', () => {
     for (const id of liveIds) expect(mine.has(id)).toBe(true)
     for (const id of [superseded, hidden, old]) expect(mine.has(id)).toBe(false)
   }, 90_000)
+})
+
+const row = (o: Partial<ServerAutomation> = {}): ServerAutomation => ({
+  id: 7,
+  name: 'Welcome',
+  enabled: true,
+  kit: null,
+  body: { name: 'Welcome', trigger: { type: 'member_admitted' }, actions: [] },
+  status: 'ok',
+  status_detail: null,
+  owner: 'alice',
+  runs: 3,
+  last_run_at: 9,
+  created_by: 'alice',
+  created_at: 1,
+  updated_by: 'alice',
+  updated_at: 2,
+  ...o,
+})
+
+const saved = (s: AutomationSaved): AutomationRow => {
+  if (!('ok' in s)) throw new Error(JSON.stringify(s.problems))
+  return s.ok
+}
+
+describe('automations on a hosted server', () => {
+  test('every call goes through the API and a refusal with problems comes back as them', async () => {
+    const calls: unknown[] = []
+    let answer: ServerAutomation | ApiError = row()
+    const answered = async () => {
+      if (answer instanceof ApiError) throw answer
+      return answer
+    }
+    const source = hostedAutomations(
+      {
+        automations: async name => {
+          calls.push(['list', name])
+          return {
+            automations: [row({ body: { options: { locked: true } } })],
+            paused: true,
+            version: 4,
+          }
+        },
+        createAutomation: async (name, body) => {
+          calls.push(['create', name, body])
+          return answered()
+        },
+        updateAutomation: async (name, id, change) => {
+          calls.push(['update', name, id, change])
+          return answered()
+        },
+        deleteAutomation: async (name, id) => {
+          calls.push(['delete', name, id])
+          return { ok: true }
+        },
+        takeOverAutomation: async (name, id) => {
+          calls.push(['takeover', name, id])
+          return answered()
+        },
+        pauseAutomations: async (name, paused) => {
+          calls.push(['pause', name, paused])
+          return {}
+        },
+      },
+      'club'
+    )
+    const listed = await source.list()
+    expect(listed).toMatchObject({ paused: true, version: 4 })
+    expect(listed.automations[0]).toMatchObject({
+      id: '7',
+      owner: 'alice',
+      runs: 3,
+      lastRunAt: 9,
+      locked: true,
+      statusDetail: null,
+    })
+    const body = { name: 'Welcome' }
+    expect(saved(await source.create(body))).toMatchObject({ id: '7', locked: false })
+    answer = new ApiError('Fix the problems in the automation', 400, {
+      error: 'Fix the problems in the automation',
+      reason: {
+        kind: 'invalid',
+        field: 'body',
+        problems: [{ path: 'actions.0', reason: 'missing_permission' }],
+      },
+    })
+    expect(await source.update('7', body)).toEqual({
+      problems: [{ path: 'actions.0', reason: 'missing_permission' }],
+    })
+    answer = new ApiError(LOCKED, 403, {
+      error: LOCKED,
+      reason: { kind: 'perm', control: 'creator' },
+    })
+    expect(await failure(source.setEnabled('7', false))).toBe(LOCKED)
+    answer = row({ owner: 'bob' })
+    expect(saved(await source.takeover('7')).owner).toBe('bob')
+    await source.remove('7')
+    await source.setPaused(false)
+    expect(await source.paused()).toBe(true)
+    expect(calls).toEqual([
+      ['list', 'club'],
+      ['create', 'club', body],
+      ['update', 'club', 7, { body }],
+      ['update', 'club', 7, { enabled: false }],
+      ['takeover', 'club', 7],
+      ['delete', 'club', 7],
+      ['pause', 'club', false],
+      ['list', 'club'],
+    ])
+  })
+})
+
+const sumOf = (s: { sumOf(room: string): Summary }, room: string) => s.sumOf(room)
+
+describe('automations on a P2P server', () => {
+  test('signed docs save, list, change, turn off, hand over, remove and pause them', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await a.servers.create('Guild')
+    const ch = general(a, room)
+    const mine = p2pAutomations(a.servers, room)
+    expect(await mine.list()).toEqual({ paused: false, version: null, automations: [] })
+    const greet = {
+      name: 'Greeter',
+      trigger: { type: 'member_admitted' },
+      actions: [{ aid: 'a', type: 'send_message', channel: { channel: ch }, text: 'Hi' }],
+    }
+    const made = saved(await mine.create(greet))
+    expect(made).toMatchObject({
+      name: 'Greeter',
+      enabled: true,
+      owner: a.node.ik,
+      locked: false,
+      status: 'ok',
+      runs: null,
+    })
+    expect(/^[A-Za-z0-9_-]{16}$/.test(made.id)).toBe(true)
+    expect((await docs(a.store.db, 'auto')).map(e => e.chan)).toEqual([ch])
+    expect(
+      await mine.create({
+        ...greet,
+        actions: [{ aid: 'a', type: 'send_message', channel: { channel: 'nope' }, text: 'Hi' }],
+      })
+    ).toEqual({ problems: [{ path: 'actions.0.channel', reason: 'unknown_channel' }] })
+    expect(
+      await mine.create({
+        ...greet,
+        actions: [{ aid: 'a', type: 'counter_add', name: 'xp', amount: { fixed: 1 } }],
+      })
+    ).toEqual({ problems: [{ path: 'actions.0', reason: 'not_allowed' }] })
+    expect(saved(await mine.update(made.id, { ...greet, name: 'Hello' })).name).toBe('Hello')
+    expect(saved(await mine.setEnabled(made.id, false)).enabled).toBe(false)
+    expect((await mine.list()).automations.map(x => [x.id, x.name, x.enabled])).toEqual([
+      [made.id, 'Hello', false],
+    ])
+
+    await joinWithCode(clock, a, room, b)
+    const theirs = p2pAutomations(b.servers, room)
+    await pump(
+      clock,
+      async () => (await theirs.list()).automations.length === 1,
+      'Bob reads the automation'
+    )
+    expect(await failure(theirs.create(greet))).toBe(NOT_MANAGER)
+    const managers = await a.servers.createRole(room, {
+      name: 'Managers',
+      color: null,
+      bits: automationManagerBits(RULES_VERSION),
+    })
+    await a.servers.assignRole(room, b.node.ik, managers)
+    await pump(
+      clock,
+      () => managesAutomationsIn(sumOf(b.servers, room), b.node.ik),
+      'Bob manages automations'
+    )
+    expect(saved(await theirs.takeover(made.id)).owner).toBe(b.node.ik)
+    await pump(
+      clock,
+      async () => (await mine.list()).automations[0]?.owner === b.node.ik,
+      'Alice sees Bob own it'
+    )
+
+    expect(await failure(theirs.create({ ...greet, options: { locked: true } }))).toBe(LOCKED)
+    await b.servers.postDoc(room, 'auto', ch, {
+      id: 'forged',
+      v: 1,
+      body: { ...greet, options: { locked: true } },
+    })
+    expect((await theirs.list()).automations.map(x => x.id)).toEqual([made.id])
+    expect(saved(await mine.update(made.id, { ...greet, options: { locked: true } })).locked).toBe(
+      true
+    )
+    await pump(
+      clock,
+      async () => (await theirs.list()).automations[0]?.locked === true,
+      'Bob sees it locked'
+    )
+    expect(await failure(theirs.setEnabled(made.id, false))).toBe(LOCKED)
+    expect(await failure(theirs.remove(made.id))).toBe(LOCKED)
+    await b.servers.postDoc(room, 'auto', ch, { id: made.id, v: 1, gone: true })
+    expect((await theirs.list()).automations.map(x => [x.id, x.owner])).toEqual([
+      [made.id, a.node.ik],
+    ])
+
+    const kicker = saved(
+      await mine.create({
+        name: 'Bouncer',
+        trigger: { type: 'message_sent' },
+        conditions: [{ type: 'keywords', list: ['spam'] }],
+        actions: [{ aid: 'k', type: 'kick' }],
+      })
+    )
+    await pump(
+      clock,
+      async () => (await theirs.list()).automations.some(x => x.id === kicker.id),
+      'Bob reads the bouncer'
+    )
+    expect(await failure(theirs.remove(kicker.id))).toBe(NEEDS_TEXT)
+    await mine.remove(kicker.id)
+    expect((await mine.list()).automations.map(x => x.id)).toEqual([made.id])
+
+    expect(await mine.paused()).toBe(false)
+    await theirs.setPaused(true)
+    expect(await theirs.paused()).toBe(true)
+    await pump(clock, () => mine.paused(), 'Alice sees every automation paused')
+    expect((await mine.list()).paused).toBe(true)
+    await mine.setPaused(false)
+    expect(await mine.paused()).toBe(false)
+  }, 120_000)
 })

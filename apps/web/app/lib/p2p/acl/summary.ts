@@ -195,6 +195,7 @@ export interface Summary {
   joinMode: AclContent | null
   joins: AclContent | null
   files: AclContent | null
+  autoState: AclContent | null
   visitors: AclContent | null
   codes: Record<string, CodeSum>
   upgraded: boolean
@@ -289,6 +290,7 @@ export const emptySummary = (): Summary => ({
   joinMode: null,
   joins: null,
   files: null,
+  autoState: null,
   visitors: null,
   codes: dict(),
   upgraded: false,
@@ -624,6 +626,7 @@ export function buildSummary(
       joinMode: F.joinMode ?? null,
       joins: F.joins ?? null,
       files: F.files ?? null,
+      autoState: F.autoState ?? null,
       visitors: F.visitors ?? null,
       codes,
       upgraded: F.upgraded.length > 0,

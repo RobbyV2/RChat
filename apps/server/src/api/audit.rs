@@ -142,6 +142,11 @@ pub enum Action {
     InvitesResume,
     OnboardingUpdate,
     OnboardingReprompt,
+    AutomationCreate,
+    AutomationUpdate,
+    AutomationDelete,
+    AutomationTakeover,
+    AutomationPauseAll,
     MemberAdmit,
     MemberAdmitOverride,
     MemberHold,
@@ -230,6 +235,11 @@ pub const ACTIONS: &[Action] = &[
     Action::InvitesResume,
     Action::OnboardingUpdate,
     Action::OnboardingReprompt,
+    Action::AutomationCreate,
+    Action::AutomationUpdate,
+    Action::AutomationDelete,
+    Action::AutomationTakeover,
+    Action::AutomationPauseAll,
     Action::MemberAdmit,
     Action::MemberAdmitOverride,
     Action::MemberHold,
@@ -331,6 +341,11 @@ impl Action {
             Action::InvitesResume => "access.invites_resume",
             Action::OnboardingUpdate => "server.onboarding",
             Action::OnboardingReprompt => "server.onboarding_reprompt",
+            Action::AutomationCreate => "server.automation_create",
+            Action::AutomationUpdate => "server.automation_update",
+            Action::AutomationDelete => "server.automation_delete",
+            Action::AutomationTakeover => "server.automation_takeover",
+            Action::AutomationPauseAll => "server.automations_pause",
             Action::MemberAdmit => "member.admit",
             Action::MemberAdmitOverride => "member.admit_override",
             Action::MemberHold => "member.hold",
@@ -455,6 +470,7 @@ pub enum TargetKind {
     Webhook,
     Guest,
     Report,
+    Automation,
 }
 
 impl TargetKind {
@@ -471,6 +487,7 @@ impl TargetKind {
             TargetKind::Webhook => "webhook",
             TargetKind::Guest => "guest",
             TargetKind::Report => "report",
+            TargetKind::Automation => "automation",
         }
     }
 }
@@ -677,6 +694,8 @@ pub struct Entry {
     pub action: Action,
     pub target: Option<Target>,
     pub details: Details,
+    /// The automation the entry is about.
+    pub automation: Option<i64>,
 }
 
 impl Entry {
@@ -687,6 +706,7 @@ impl Entry {
             action,
             target: None,
             details: Details::new(),
+            automation: None,
         }
     }
 
@@ -698,6 +718,12 @@ impl Entry {
     pub fn details(mut self, details: Details) -> Entry {
         self.details = details;
         self
+    }
+
+    /// An entry about the automation `id`, named `name` (its target).
+    pub fn automation(mut self, id: i64, name: &str) -> Entry {
+        self.automation = Some(id);
+        self.target(Target::with_id(TargetKind::Automation, id, Some(name)))
     }
 }
 
@@ -740,6 +766,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         action,
         target,
         details: Details { mut map, channels },
+        automation,
     } = entry;
     if action.takes_reason()
         && !map.contains_key("reason")
@@ -756,7 +783,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         Who::Staff => (None, 1),
         Who::System => (None, 0),
     };
-    let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id")
+    let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at, automation_id) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id")
         .bind(server)
         .bind(actor)
         .bind(staff)
@@ -767,6 +794,7 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         .bind(0i64)
         .bind(Details::encode(map))
         .bind(now())
+        .bind(automation)
         .fetch_one(&mut *conn)
         .await?
         .try_get(0)?;

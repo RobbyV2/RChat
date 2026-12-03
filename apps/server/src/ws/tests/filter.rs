@@ -536,6 +536,64 @@ async fn reports_changed_reaches_only_holders() {
     crate::api::test_util::done(state, path).await;
 }
 
+#[tokio::test]
+async fn automations_changed_reaches_only_members_who_manage_automations() {
+    let (state, path) = crate::api::test_util::temp_state("ws_automations_changed").await;
+    let db = &state.db;
+    for name in ["builder", "boss", "plain", "held"] {
+        add_user(db, name).await;
+    }
+    add_user_row(db, "root").await;
+    for (name, admin) in [("builder", 0), ("boss", 1), ("plain", 0), ("held", 0)] {
+        crate::api::test_util::add_member(db, "rchat", name, admin, 0, 0).await;
+    }
+    let role = insert_id(db, "INSERT INTO roles(server, name, color, perms) VALUES('rchat', 'builders', '#ffffff', 2048) RETURNING id").await;
+    for name in ["builder", "held"] {
+        sqlx::query("INSERT INTO user_roles(server, username, role_id) VALUES('rchat', $1, $2)")
+            .bind(name)
+            .bind(role)
+            .execute(db)
+            .await
+            .expect("role");
+    }
+    sqlx::query("UPDATE members SET gate = 2 WHERE username = 'held'")
+        .execute(db)
+        .await
+        .expect("held");
+    let ev = WsEvent::AutomationsChanged {
+        server: s("rchat"),
+        version: 3,
+    };
+    assert_eq!(
+        serde_json::to_value(&ev).expect("json"),
+        serde_json::json!({"type": "automations_changed", "server": "rchat", "version": 3})
+    );
+    let conn = state.hub.next_conn();
+    for (user, site_admin, member, sees) in [
+        ("builder", false, true, true),
+        ("boss", false, true, true),
+        ("plain", false, true, false),
+        ("held", false, true, false),
+        ("root", true, false, false),
+    ] {
+        let servers = match member {
+            true => set(&["rchat"]),
+            false => set(&[]),
+        };
+        let mut access = Access::new(Some(s(user)), site_admin, servers);
+        access.subs = set(&["rchat"]);
+        assert_eq!(
+            on_event(&state, conn, &mut access, &ev).await,
+            Some(sees),
+            "{user}"
+        );
+    }
+    let mut guest = Access::new(None, false, set(&[]));
+    guest.subs = set(&["rchat"]);
+    assert_eq!(on_event(&state, conn, &mut guest, &ev).await, Some(false));
+    crate::api::test_util::done(state, path).await;
+}
+
 fn every_event() -> Vec<WsEvent> {
     let dm = || Some(vec![s("alice"), s("bob")]);
     let chan = Channel {

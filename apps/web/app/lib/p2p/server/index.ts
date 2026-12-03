@@ -1480,6 +1480,11 @@ export class Servers {
     return emitter.setJoinsPause(ctx(this), room, pause)
   }
 
+  // Pauses or resumes the room's automations (the `auto_state` register).
+  setAutomationsPaused(room: string, paused: boolean) {
+    return emitter.setAutomationsPaused(ctx(this), room, paused)
+  }
+
   setFileKeep(room: string, keep: number) {
     return emitter.setFileKeep(ctx(this), room, keep)
   }

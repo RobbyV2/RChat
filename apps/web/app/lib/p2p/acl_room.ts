@@ -408,6 +408,7 @@ export interface Carried {
   joinMode?: AclContent | null
   joins?: AclContent | null
   files?: AclContent | null
+  autoState?: AclContent | null
   visitors?: AclContent | null
   // The `profile_mode`, `about` and `store` registers as written, the resets of members' room
   // profiles that count, and when each member's timeout in force ends (ms).

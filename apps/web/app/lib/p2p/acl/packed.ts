@@ -438,6 +438,9 @@ class SnapFacts implements Facts {
   get files() {
     return this.V.filesOf()
   }
+  get autoState() {
+    return this.V.autoStateOf()
+  }
   get visitors() {
     return this.V.visitorsOf()
   }

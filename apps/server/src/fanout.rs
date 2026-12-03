@@ -359,6 +359,7 @@ pub fn route(ev: &WsEvent) -> Route<'_> {
             channel: _,
         } => to(vec![Target::Server(server)]),
         WsEvent::PendingCount { server, count: _ } => to(vec![Target::Server(server)]),
+        WsEvent::AutomationsChanged { server, version: _ } => to(vec![Target::Server(server)]),
         WsEvent::ReportsChanged {
             server: None,
             about: _,

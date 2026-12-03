@@ -2,7 +2,7 @@
   "id": "spam_filter",
   "name": "Spam filter",
   "summary": "Block fast or repeated messages and time the sender out",
-  "needs": ["Manage messages", "Timeout members", "Manage automations"],
+  "needs": ["Manage messages", "Timeout members"],
   "automations": [
     {
       "name": "Spam filter",
@@ -47,15 +47,6 @@
           "aid": "a2",
           "type": "timeout",
           "seconds": 600
-        },
-        {
-          "aid": "a3",
-          "type": "counter_add",
-          "name": "strikes",
-          "amount": {
-            "fixed": 1
-          },
-          "after_post": true
         }
       ]
     }

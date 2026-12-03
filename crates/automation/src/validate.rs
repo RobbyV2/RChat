@@ -99,10 +99,11 @@ pub enum Reason {
     UnknownRole,
     GivesPermissions,
     OwnerCantGrant,
+    MissingPermission,
 }
 
 impl Reason {
-    pub const ALL: [Reason; 16] = [
+    pub const ALL: [Reason; 17] = [
         Reason::TooFew,
         Reason::TooMany,
         Reason::TooShort,
@@ -119,6 +120,7 @@ impl Reason {
         Reason::UnknownRole,
         Reason::GivesPermissions,
         Reason::OwnerCantGrant,
+        Reason::MissingPermission,
     ];
 }
 
@@ -141,6 +143,7 @@ impl fmt::Display for Reason {
             Reason::UnknownRole => "not a role of this server",
             Reason::GivesPermissions => "the role gives permissions",
             Reason::OwnerCantGrant => "the role is above what its owner can give",
+            Reason::MissingPermission => "needs a permission its owner lacks",
         })
     }
 }
@@ -1493,6 +1496,186 @@ fn p2p(check: &mut Check, a: &Automation, rules: i64) {
     }
 }
 
+fn unrun_trigger(t: &Trigger) -> bool {
+    match t {
+        Trigger::CounterReached { .. }
+        | Trigger::StaffActionRate { .. }
+        | Trigger::FeedItem { .. } => true,
+        Trigger::MessageSent { .. }
+        | Trigger::MessageEdited { .. }
+        | Trigger::MessageDeleted { .. }
+        | Trigger::ReactionAdded { .. }
+        | Trigger::ReactionRemoved { .. }
+        | Trigger::MemberJoined { .. }
+        | Trigger::MemberAdmitted
+        | Trigger::MemberLeft { .. }
+        | Trigger::ProfileUpdated
+        | Trigger::RoleAdded { .. }
+        | Trigger::RoleRemoved { .. }
+        | Trigger::VoiceJoined { .. }
+        | Trigger::VoiceLeft { .. }
+        | Trigger::Schedule { .. }
+        | Trigger::Command { .. }
+        | Trigger::Component { .. }
+        | Trigger::JoinRate { .. }
+        | Trigger::AuditEntry { .. }
+        | Trigger::ReportFiled => false,
+    }
+}
+
+fn unrun_condition(check: &mut Check, path: &str, c: &Condition) {
+    match c {
+        Condition::Counter { .. } => check.add(path, Reason::NotAllowed),
+        Condition::Any { of } => {
+            for (j, child) in of.iter().enumerate() {
+                unrun_condition(check, &format!("{path}.of.{j}"), child);
+            }
+        }
+        Condition::Not { of } => unrun_condition(check, &format!("{path}.of"), of),
+        Condition::Channel { .. }
+        | Condition::HasRole { .. }
+        | Condition::LacksRole { .. }
+        | Condition::HasPerm { .. }
+        | Condition::IsStaff
+        | Condition::AccountAge { .. }
+        | Condition::MemberTime { .. }
+        | Condition::Pending
+        | Condition::AuthorKind { .. }
+        | Condition::HasAttachment { .. }
+        | Condition::HasPoll
+        | Condition::IsReply
+        | Condition::InThread
+        | Condition::Keywords { .. }
+        | Condition::Regex { .. }
+        | Condition::Links { .. }
+        | Condition::Mentions { .. }
+        | Condition::Caps { .. }
+        | Condition::Emoji { .. }
+        | Condition::Lines { .. }
+        | Condition::Length { .. }
+        | Condition::Rate { .. }
+        | Condition::Duplicates { .. }
+        | Condition::Name { .. }
+        | Condition::TimeWindow { .. }
+        | Condition::Cooldown { .. }
+        | Condition::Reactions { .. }
+        | Condition::Chance { .. } => {}
+    }
+}
+
+fn unrun_action(kind: &ActionKind) -> bool {
+    match kind {
+        ActionKind::CounterAdd { .. }
+        | ActionKind::CounterSet { .. }
+        | ActionKind::PostGiveaway
+        | ActionKind::Quarantine { .. }
+        | ActionKind::CreateRoom
+        | ActionKind::WebhookOut { .. } => true,
+        ActionKind::Block { .. }
+        | ActionKind::DeleteMessage
+        | ActionKind::Timeout { .. }
+        | ActionKind::Kick
+        | ActionKind::Ban { .. }
+        | ActionKind::Hold { .. }
+        | ActionKind::StripRoles
+        | ActionKind::AddRole { .. }
+        | ActionKind::RemoveRole { .. }
+        | ActionKind::ToggleRole { .. }
+        | ActionKind::Notify { .. }
+        | ActionKind::Reply { .. }
+        | ActionKind::SendMessage { .. }
+        | ActionKind::React { .. }
+        | ActionKind::StartThread { .. }
+        | ActionKind::Pin
+        | ActionKind::Log { .. }
+        | ActionKind::Alert { .. }
+        | ActionKind::LockChannel { .. }
+        | ActionKind::UnlockChannel { .. }
+        | ActionKind::Slowmode { .. }
+        | ActionKind::PauseJoins { .. }
+        | ActionKind::RequireApproval { .. }
+        | ActionKind::RenameChannel { .. }
+        | ActionKind::DeleteOlder { .. }
+        | ActionKind::Report { .. }
+        | ActionKind::PostPanel { .. }
+        | ActionKind::OpenTicket
+        | ActionKind::Repost
+        | ActionKind::Sticky => false,
+    }
+}
+
+fn unrun_kit(kit: &Kit) -> bool {
+    match kit {
+        Kit::Giveaway { .. } | Kit::Rooms { .. } => true,
+        Kit::RolePanel { .. }
+        | Kit::Tickets { .. }
+        | Kit::Starboard { .. }
+        | Kit::Sticky { .. } => false,
+    }
+}
+
+/// What neither a hosted nor a P2P server runs: counters, giveaways, staff safety, voice rooms,
+/// feeds and outgoing webhooks. Each is refused where the automation names it.
+fn not_run(check: &mut Check, a: &Automation) {
+    if unrun_trigger(&a.trigger) {
+        check.add("trigger", Reason::NotAllowed);
+    }
+    for (i, c) in a.conditions.iter().enumerate() {
+        unrun_condition(check, &format!("conditions.{i}"), c);
+    }
+    for (i, x) in a.actions.iter().enumerate() {
+        if unrun_action(&x.kind) {
+            check.add(&format!("actions.{i}"), Reason::NotAllowed);
+        }
+    }
+    if a.kit.as_ref().is_some_and(unrun_kit) {
+        check.add("kit", Reason::NotAllowed);
+    }
+}
+
+/// What the owner of an automation must hold: the needs of all its actions.
+pub fn needs(a: &Automation) -> Needs {
+    a.actions
+        .iter()
+        .fold(Needs(0), |all, x| all.with(needs_of(&x.kind)))
+}
+
+/// The actions whose needs `owner_bits` don't cover.
+pub fn check_needs(a: &Automation, owner_bits: Mask) -> Vec<Problem> {
+    let mut check = Check::default();
+    for (i, x) in a.actions.iter().enumerate() {
+        if !needs_of(&x.kind).met_by(owner_bits) {
+            check.add(&format!("actions.{i}"), Reason::MissingPermission);
+        }
+    }
+    check.done()
+}
+
+/// Where an automation is saved, with the limits that hold there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Saving<'a> {
+    Hosted(&'a Caps),
+    P2p { rules: i64 },
+}
+
+/// The check of every save, on a hosted server and in a P2P one alike: the limits and the
+/// place's own rules (`validate`, `validate_p2p`), every channel and role it names against the
+/// server and the member saving it (`check_refs`), and the needs of each action, which that
+/// member must hold (`check_needs` with `Refs::owner_bits`).
+pub fn check_save(a: &Automation, at: Saving<'_>, refs: &Refs) -> Result<Compiled, Vec<Problem>> {
+    let compiled = match at {
+        Saving::Hosted(caps) => validate(a, caps),
+        Saving::P2p { rules } => validate_p2p(a, rules),
+    };
+    let mut problems = compiled.as_ref().err().cloned().unwrap_or_default();
+    problems.extend(check_refs(a, refs));
+    problems.extend(check_needs(a, refs.owner_bits));
+    match (compiled, problems.is_empty()) {
+        (Ok(compiled), true) => Ok(compiled),
+        (_, _) => Err(problems),
+    }
+}
+
 /// Checks an automation against the limits and compiles its matchers. References to channels
 /// and roles are the server's to check: see `check_refs`.
 pub fn validate(a: &Automation, caps: &Caps) -> Result<Compiled, Vec<Problem>> {
@@ -1506,6 +1689,17 @@ pub fn validate_p2p(a: &Automation, rules: i64) -> Result<Compiled, Vec<Problem>
 
 fn validate_at(a: &Automation, caps: &Caps, site: Site) -> Result<Compiled, Vec<Problem>> {
     let mut check = Check::default();
+    not_run(&mut check, a);
+    compile(check, a, caps, site)
+}
+
+/// The checks of every feature, those no server runs included, with what `check` holds.
+fn compile(
+    mut check: Check,
+    a: &Automation,
+    caps: &Caps,
+    site: Site,
+) -> Result<Compiled, Vec<Problem>> {
     match site {
         Site::Hosted => {}
         Site::P2p { rules } => p2p(&mut check, a, rules),
@@ -1557,7 +1751,7 @@ fn validate_at(a: &Automation, caps: &Caps, site: Site) -> Result<Compiled, Vec<
     let action_needs: Vec<Needs> = a.actions.iter().map(|x| needs_of(&x.kind)).collect();
     let names: Vec<&str> = a.actions.iter().map(|x| x.kind.name()).collect();
     Ok(Compiled {
-        needs: action_needs.iter().fold(Needs(0), |all, n| all.with(*n)),
+        needs: needs(a),
         action_needs,
         guard: a.trigger.is_guard(),
         event: event_bit(a.trigger.name()).unwrap_or(0),
@@ -2154,8 +2348,13 @@ mod tests {
         Caps::default()
     }
 
+    /// `validate` without refusing what no server runs, for the checks those features keep.
+    fn validate_unrun(a: &Automation, caps: &Caps) -> Result<Compiled, Vec<Problem>> {
+        compile(Check::default(), a, caps, Site::Hosted)
+    }
+
     fn paths(a: &Automation) -> Vec<String> {
-        match validate(a, &caps()) {
+        match validate_unrun(a, &caps()) {
             Ok(_) => vec![],
             Err(problems) => problems.into_iter().map(|p| p.path).collect(),
         }
@@ -2403,7 +2602,7 @@ mod tests {
         let with_kit = |trigger: Trigger, kind: ActionKind, kit: Kit| {
             let mut a = auto(trigger, vec![], vec![kind]);
             a.kit = Some(kit);
-            validate(&a, &caps()).expect("valid").sends
+            validate_unrun(&a, &caps()).expect("valid").sends
         };
         let star = Trigger::ReactionAdded {
             message: None,
@@ -2449,7 +2648,7 @@ mod tests {
             assert_eq!(sends, [Place::Channel(Id::Num(7))]);
         }
         let sends = |kinds: Vec<ActionKind>| {
-            validate(&auto(sent(), vec![], kinds), &caps())
+            validate_unrun(&auto(sent(), vec![], kinds), &caps())
                 .expect("valid")
                 .sends
         };
@@ -2484,7 +2683,7 @@ mod tests {
             ]
         );
         assert!(sends(vec![ActionKind::Kick, notify(), ActionKind::DeleteMessage]).is_empty());
-        let c = validate(&panel(Mode::Toggle, vec![panel_role(5, false)]), &caps());
+        let c = validate_unrun(&panel(Mode::Toggle, vec![panel_role(5, false)]), &caps());
         assert_eq!(c.expect("valid").sends, [Place::Channel(Id::Num(3))]);
     }
 
@@ -3572,7 +3771,7 @@ mod tests {
                 list: vec!["nitro".into()],
             },
         ]);
-        let c = validate(&ok, &caps()).expect("valid");
+        let c = validate_unrun(&ok, &caps()).expect("valid");
         assert!(c.keywords(0).is_some());
         assert!(c.keywords(2).is_some());
         assert_eq!(check_refs(&ok, &refs()), []);
@@ -3774,7 +3973,7 @@ mod tests {
                 vec![],
                 vec![add(23), toggle(20), remove(22), add(6)],
             );
-            let c = validate(&a, &caps()).expect(name);
+            let c = validate_unrun(&a, &caps()).expect(name);
             assert_eq!(c.self_served, [23, 20, 6], "{name}");
             let out: Vec<(String, Reason)> = check_refs(&a, &creator)
                 .into_iter()
@@ -3810,11 +4009,11 @@ mod tests {
             let a = auto(trigger, vec![], vec![add(23), toggle(20)]);
             match a.trigger.has_member() {
                 true => assert_eq!(
-                    validate(&a, &caps()).expect(name).self_served,
+                    validate_unrun(&a, &caps()).expect(name).self_served,
                     [] as [i64; 0],
                     "{name}"
                 ),
-                false => assert!(validate(&a, &caps()).is_err(), "{name}"),
+                false => assert!(validate_unrun(&a, &caps()).is_err(), "{name}"),
             }
             assert_eq!(check_refs(&a, &creator), [], "{name}");
             let above = auto(a.trigger.clone(), vec![], vec![add(21)]);
@@ -3833,7 +4032,8 @@ mod tests {
         let fired: Vec<(&str, Fired)> = all
             .iter()
             .map(|t| {
-                let c = validate(&auto(t.clone(), vec![], vec![notify()]), &caps()).expect("ok");
+                let c =
+                    validate_unrun(&auto(t.clone(), vec![], vec![notify()]), &caps()).expect("ok");
                 assert_eq!(c.fired, t.fired(), "{}", t.name());
                 (t.name(), c.fired)
             })
@@ -4226,7 +4426,7 @@ mod tests {
 
     fn compiled(body: serde_json::Value) -> Compiled {
         let a: Automation = serde_json::from_value(body).expect("body");
-        validate(&a, &caps()).expect("valid")
+        validate_unrun(&a, &caps()).expect("valid")
     }
 
     /// A member who is in, with these bits.
@@ -4412,10 +4612,10 @@ mod tests {
         assert_eq!(check_refs(&strike, &refs()), []);
         assert_eq!(check_refs(&mute, &refs()), []);
         assert_eq!(
-            validate(&strike, &caps()).expect("valid").reach,
+            validate_unrun(&strike, &caps()).expect("valid").reach,
             [Reach::Own]
         );
-        let mute = validate(&mute, &caps()).expect("valid");
+        let mute = validate_unrun(&mute, &caps()).expect("valid");
         assert_eq!(mute.fired, Fired::Mover);
         assert_eq!(mute.reach, [Reach::Grant]);
         assert_eq!(mute.self_served, [5]);
@@ -5363,9 +5563,9 @@ mod tests {
         ];
         for (a, path) in &cases {
             assert!(
-                validate(a, &caps()).is_ok(),
+                validate_unrun(a, &caps()).is_ok(),
                 "{path}: {:?}",
-                validate(a, &caps()).err()
+                validate_unrun(a, &caps()).err()
             );
             let out: Vec<(String, Reason)> = check_refs(a, &seen(&[7]))
                 .into_iter()
@@ -5418,7 +5618,7 @@ mod tests {
 
     #[test]
     fn views_name_where_it_reads_and_acts() {
-        let views = |a: &Automation| validate(a, &caps()).expect("valid").views;
+        let views = |a: &Automation| validate_unrun(a, &caps()).expect("valid").views;
         let on_message = auto(
             Trigger::MessageEdited {
                 channels: only(&[7]),
@@ -5862,7 +6062,7 @@ mod tests {
         assert_eq!(a.actions[3].after, 5);
         assert!(a.trigger.scope().expect("scope").covers(&Id::Num(5), None));
         assert!(!a.trigger.scope().expect("scope").covers(&Id::Num(4), None));
-        let c = validate(&a, &caps()).expect("valid");
+        let c = validate_unrun(&a, &caps()).expect("valid");
         assert_eq!(
             c.needs,
             Needs(DELETE_MESSAGES | TIMEOUT_MEMBERS | MANAGE_AUTOMATIONS)
@@ -6285,5 +6485,187 @@ mod tests {
         };
         assert_eq!(p2p_paths(posts(8), 5), [] as [&str; 0]);
         assert_eq!(p2p_paths(posts(9), 5), [""]);
+    }
+
+    fn refused(body: serde_json::Value) -> (Vec<String>, Vec<String>) {
+        let a: Automation = serde_json::from_value(body).expect("body");
+        let not_allowed = |r: Result<Compiled, Vec<Problem>>| -> Vec<String> {
+            r.err()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|p| p.reason == Reason::NotAllowed)
+                .map(|p| p.path)
+                .collect()
+        };
+        (
+            not_allowed(validate(&a, &caps())),
+            not_allowed(validate_p2p(&a, 5)),
+        )
+    }
+
+    #[test]
+    fn what_no_server_runs_is_refused_where_it_is_named_on_both_sides() {
+        let notify = serde_json::json!({"aid": "n", "type": "notify", "text": "hi"});
+        let cases = [
+            (
+                serde_json::json!({"type": "counter_reached", "counter": "xp", "value": 1}),
+                vec![],
+                vec![notify.clone()],
+                None,
+                vec!["trigger"],
+            ),
+            (
+                serde_json::json!({"type": "staff_action_rate", "actions": ["member.ban"], "count": 3, "minutes": 5}),
+                vec![],
+                vec![serde_json::json!({"aid": "q", "type": "quarantine"})],
+                None,
+                vec!["trigger", "actions.0"],
+            ),
+            (
+                serde_json::json!({"type": "feed_item", "url": "https://example.com/feed"}),
+                vec![],
+                vec![notify.clone()],
+                None,
+                vec!["trigger"],
+            ),
+            (
+                serde_json::json!({"type": "message_sent"}),
+                vec![
+                    serde_json::json!({"type": "counter", "name": "xp", "at_least": 1}),
+                    serde_json::json!({"type": "any", "of": [{"type": "is_reply"}, {"type": "counter", "name": "xp", "at_least": 2}]}),
+                    serde_json::json!({"type": "not", "of": {"type": "counter", "name": "xp", "at_least": 3}}),
+                ],
+                vec![
+                    serde_json::json!({"aid": "a", "type": "counter_add", "name": "xp", "amount": {"fixed": 1}}),
+                    serde_json::json!({"aid": "b", "type": "counter_set", "name": "xp", "value": 0}),
+                    serde_json::json!({"aid": "c", "type": "webhook_out", "hook": 1}),
+                ],
+                None,
+                vec![
+                    "conditions.0",
+                    "conditions.1.of.1",
+                    "conditions.2.of",
+                    "actions.0",
+                    "actions.1",
+                    "actions.2",
+                ],
+            ),
+            (
+                serde_json::json!({"type": "voice_joined"}),
+                vec![],
+                vec![serde_json::json!({"aid": "r", "type": "create_room"})],
+                Some(
+                    serde_json::json!({"kit": "rooms", "hub_channel": 7, "category": 9, "name": "Room", "delete_after_empty_seconds": 60, "max_rooms": 5}),
+                ),
+                vec!["actions.0", "kit"],
+            ),
+            (
+                serde_json::json!({"type": "component", "panel": "giveaway"}),
+                vec![],
+                vec![serde_json::json!({"aid": "g", "type": "post_giveaway"})],
+                Some(
+                    serde_json::json!({"kit": "giveaway", "prize": "A hat", "winners": 1, "ends_at": 9, "channel": 1}),
+                ),
+                vec!["actions.0", "kit"],
+            ),
+        ];
+        for (trigger, conditions, actions, kit, want) in cases {
+            let mut body = serde_json::json!({
+                "name": "Held",
+                "trigger": trigger,
+                "conditions": conditions,
+                "actions": actions,
+            });
+            if let Some(kit) = kit {
+                body["kit"] = kit;
+            }
+            let (hosted, p2p) = refused(body.clone());
+            assert_eq!(hosted, want, "{body}");
+            assert_eq!(p2p, want, "{body}");
+        }
+        let (hosted, p2p) = refused(serde_json::json!({
+            "name": "Fine",
+            "trigger": {"type": "member_admitted"},
+            "actions": [{"aid": "a", "type": "add_role", "role": 5}],
+        }));
+        assert_eq!((hosted, p2p), (vec![], vec![]));
+    }
+
+    #[test]
+    fn a_save_checks_the_rules_the_names_and_the_needs_on_both_sides() {
+        let save =
+            |body: serde_json::Value, at: Saving<'_>, refs: &Refs| -> Vec<(String, Reason)> {
+                let a: Automation = serde_json::from_value(body).expect("body");
+                match check_save(&a, at, refs) {
+                    Ok(_) => vec![],
+                    Err(problems) => problems.into_iter().map(|p| (p.path, p.reason)).collect(),
+                }
+            };
+        let caps = caps();
+        let hosted = Saving::Hosted(&caps);
+        let p2p = Saving::P2p { rules: 5 };
+        let good = serde_json::json!({
+            "name": "Welcome",
+            "trigger": {"type": "member_admitted"},
+            "actions": [
+                {"aid": "a", "type": "add_role", "role": 5},
+                {"aid": "b", "type": "send_message", "channel": {"channel": 1}, "text": "Hi"},
+                {"aid": "c", "type": "kick"},
+            ],
+        });
+        assert_eq!(save(good.clone(), hosted, &refs()), []);
+        assert_eq!(save(good.clone(), p2p, &refs()), []);
+        let a: Automation = serde_json::from_value(good.clone()).expect("body");
+        assert_eq!(
+            check_save(&a, hosted, &refs()).expect("saved").needs,
+            needs(&a)
+        );
+        let weak = Refs {
+            owner_bits: ASSIGN_ROLES,
+            ..refs()
+        };
+        let want = vec![("actions.2".to_string(), Reason::MissingPermission)];
+        assert_eq!(save(good.clone(), hosted, &weak), want);
+        assert_eq!(save(good.clone(), p2p, &weak), want);
+        assert_eq!(
+            check_needs(&a, 0)
+                .into_iter()
+                .map(|p| p.path)
+                .collect::<Vec<_>>(),
+            ["actions.0", "actions.2"]
+        );
+        let hidden = Refs {
+            views: [2, 3].map(Id::Num).into(),
+            ..refs()
+        };
+        assert_eq!(
+            save(good.clone(), hosted, &hidden),
+            [("actions.1.channel".to_string(), Reason::UnknownChannel)]
+        );
+        let preset = serde_json::json!({
+            "name": "Words",
+            "trigger": {"type": "message_sent", "guard": true},
+            "conditions": [{"type": "keywords", "list": ["w"], "profanity_preset": true}],
+            "actions": [{"aid": "a", "type": "block"}],
+        });
+        assert_eq!(save(preset.clone(), hosted, &refs()), []);
+        assert_eq!(
+            save(preset, p2p, &refs()),
+            [(
+                "conditions.0.profanity_preset".to_string(),
+                Reason::NotAllowed
+            )]
+        );
+        let held = serde_json::json!({
+            "name": "Thanks",
+            "trigger": {"type": "member_admitted"},
+            "actions": [{"aid": "a", "type": "counter_add", "name": "rep", "amount": {"fixed": 1}}],
+        });
+        for at in [hosted, p2p] {
+            assert!(
+                save(held.clone(), at, &refs())
+                    .contains(&("actions.0".to_string(), Reason::NotAllowed))
+            );
+        }
     }
 }

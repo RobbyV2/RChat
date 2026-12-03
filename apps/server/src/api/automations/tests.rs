@@ -1,0 +1,681 @@
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::api::access::perms::Perm;
+use crate::api::test_util::{add_member, each_db, mem_user, profanity_on};
+
+async fn exec(db: &Db, sql: &str) {
+    sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+        .execute(db)
+        .await
+        .expect(sql);
+}
+
+async fn int(db: &Db, sql: &str) -> i64 {
+    sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+        .fetch_one(db)
+        .await
+        .expect(sql)
+        .try_get(0)
+        .expect("value")
+}
+
+struct World {
+    state: AppState,
+    general: i64,
+    hidden: i64,
+    artists: i64,
+}
+
+/// Club, made by alice: alice is an admin; bob manages automations, kicks and deletes messages;
+/// carol only manages automations; dave also holds Delete server; erin is a plain member. All
+/// three managers may assign roles.
+/// `hidden` is a text channel only admins view. Vault is a password server alice alone is in.
+async fn world(state: AppState) -> World {
+    let db = &state.db;
+    exec(db, "INSERT INTO servers(name, display_name, creator, created_at) VALUES('club', 'Club', 'alice', 1)").await;
+    exec(db, "INSERT INTO servers(name, display_name, creator, password_hash, created_at) VALUES('vault', 'Vault', 'alice', 'hash', 1)").await;
+    for name in ["alice", "bob", "carol", "dave", "erin", "frank"] {
+        crate::db::NewUser::plain(name).add(db).await;
+    }
+    add_member(db, "club", "alice", 1, 0, 1).await;
+    for name in ["bob", "carol", "dave", "erin"] {
+        add_member(db, "club", name, 0, 0, 1).await;
+    }
+    add_member(db, "vault", "alice", 1, 0, 1).await;
+    let general = int(db, "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'general', 'text', 1) RETURNING id").await;
+    let hidden = int(db, "INSERT INTO channels(server, name, kind, restrict_view, created_at) VALUES('club', 'staff', 'text', 1, 1) RETURNING id").await;
+    let role = |name: &str, perms: i64, position: i64| {
+        format!(
+            "INSERT INTO roles(server, name, color, perms, position) VALUES('club', '{name}', '#ffffff', {perms}, {position}) RETURNING id"
+        )
+    };
+    let auto = Perm::ManageAutomations as i64;
+    let assign = Perm::AssignRoles as i64;
+    let mods = int(
+        db,
+        &role(
+            "mods",
+            auto | assign | Perm::Kick as i64 | Perm::DeleteMessages as i64,
+            9,
+        ),
+    )
+    .await;
+    let builders = int(db, &role("builders", auto | assign, 8)).await;
+    let owners = int(
+        db,
+        &role("owners", auto | assign | Perm::DeleteServer as i64, 7),
+    )
+    .await;
+    let artists = int(db, &role("artists", 0, 1)).await;
+    for (who, id) in [("bob", mods), ("carol", builders), ("dave", owners)] {
+        exec(
+            db,
+            &format!(
+                "INSERT INTO user_roles(server, username, role_id) VALUES('club', '{who}', {id})"
+            ),
+        )
+        .await;
+    }
+    World {
+        state,
+        general,
+        hidden,
+        artists,
+    }
+}
+
+fn body(v: Value) -> Automation {
+    serde_json::from_value(v).expect("automation")
+}
+
+fn welcome(w: &World) -> Automation {
+    body(json!({
+        "name": "Welcome",
+        "trigger": {"type": "member_admitted"},
+        "actions": [
+            {"aid": "a", "type": "send_message", "channel": {"channel": w.general}, "text": "Hi"},
+            {"aid": "b", "type": "add_role", "role": w.artists}
+        ]
+    }))
+}
+
+fn kicker() -> Automation {
+    body(json!({
+        "name": "Bouncer",
+        "trigger": {"type": "message_sent", "guard": true},
+        "conditions": [{"type": "keywords", "list": ["spam"]}],
+        "actions": [{"aid": "a", "type": "block"}, {"aid": "k", "type": "kick"}]
+    }))
+}
+
+fn locked(mut a: Automation) -> Automation {
+    a.options.locked = true;
+    a
+}
+
+async fn create_as(
+    w: &World,
+    who: &str,
+    server: &str,
+    a: Automation,
+) -> Result<ServerAutomation, ApiError> {
+    create_automation(
+        State(w.state.clone()),
+        Authed(mem_user(who, false)),
+        Path(server.to_string()),
+        Json(NewAutomation { body: a }),
+    )
+    .await
+    .map(|Json(a)| a)
+}
+
+async fn list_as(w: &World, who: &str, server: &str) -> Result<ServerAutomations, ApiError> {
+    list_automations(
+        State(w.state.clone()),
+        Authed(mem_user(who, false)),
+        Path(server.to_string()),
+    )
+    .await
+    .map(|Json(a)| a)
+}
+
+async fn get_as(w: &World, who: &str, id: i64) -> Result<ServerAutomation, ApiError> {
+    get_automation(
+        State(w.state.clone()),
+        Authed(mem_user(who, false)),
+        Path(("club".to_string(), id)),
+    )
+    .await
+    .map(|Json(a)| a)
+}
+
+async fn patch_as(
+    w: &World,
+    who: &str,
+    id: i64,
+    enabled: Option<bool>,
+    a: Option<Automation>,
+) -> Result<ServerAutomation, ApiError> {
+    update_automation(
+        State(w.state.clone()),
+        Authed(mem_user(who, false)),
+        Path(("club".to_string(), id)),
+        Json(AutomationChange { enabled, body: a }),
+    )
+    .await
+    .map(|Json(a)| a)
+}
+
+async fn delete_as(w: &World, who: &str, id: i64) -> Result<(), ApiError> {
+    delete_automation(
+        State(w.state.clone()),
+        Authed(mem_user(who, false)),
+        Path(("club".to_string(), id)),
+    )
+    .await
+    .map(|_| ())
+}
+
+async fn take_as(w: &World, who: &str, id: i64) -> Result<ServerAutomation, ApiError> {
+    take_over_automation(
+        State(w.state.clone()),
+        Authed(mem_user(who, false)),
+        Path(("club".to_string(), id)),
+    )
+    .await
+    .map(|Json(a)| a)
+}
+
+async fn pause_as(w: &World, who: &str, paused: bool) -> Result<ServerAutomations, ApiError> {
+    pause_automations(
+        State(w.state.clone()),
+        Authed(mem_user(who, false)),
+        Path("club".to_string()),
+        Json(PauseAutomations { paused }),
+    )
+    .await
+    .map(|Json(a)| a)
+}
+
+fn refusal(e: ApiError) -> (StatusCode, String, Option<String>, Vec<(String, String)>) {
+    let ApiError(code, error, reason) = e;
+    let reason = reason.map(|r| *r);
+    (
+        code,
+        error,
+        reason.as_ref().and_then(|r| r.control.clone()),
+        reason
+            .and_then(|r| r.problems)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.path, p.reason))
+            .collect(),
+    )
+}
+
+fn denied(e: ApiError) -> (StatusCode, String) {
+    let (code, error, _, _) = refusal(e);
+    (code, error)
+}
+
+#[tokio::test]
+async fn managers_create_read_change_and_delete_automations_and_each_write_is_counted_audited_and_sent()
+ {
+    for (state, _db) in each_db("automations_crud").await {
+        let w = world(state).await;
+        let db = &w.state.db;
+        let mut rx = w.state.hub.subscribe();
+        let made = create_as(&w, "carol", "club", welcome(&w))
+            .await
+            .expect("carol saves");
+        assert_eq!(
+            (
+                made.name.as_str(),
+                made.enabled,
+                made.owner.as_deref(),
+                made.status.as_str()
+            ),
+            ("Welcome", true, Some("carol"), "ok")
+        );
+        assert_eq!(made.created_by.as_deref(), Some("carol"));
+        assert_eq!(made.kit, None);
+        assert_eq!(
+            int(
+                db,
+                &format!("SELECT events FROM automations WHERE id = {}", made.id)
+            )
+            .await,
+            i64::from(validate::event_bit("member_admitted").expect("bit"))
+        );
+        let all = list_as(&w, "bob", "club").await.expect("bob lists");
+        assert_eq!(
+            (all.paused, all.version, all.automations.len()),
+            (false, 1, 1)
+        );
+        assert_eq!(
+            get_as(&w, "bob", made.id).await.expect("read").body,
+            welcome(&w)
+        );
+        let mut renamed = welcome(&w);
+        renamed.name = "Hello".into();
+        let changed = patch_as(&w, "bob", made.id, None, Some(renamed))
+            .await
+            .expect("bob edits");
+        assert_eq!(
+            (
+                changed.name.as_str(),
+                changed.owner.as_deref(),
+                changed.updated_by.as_deref()
+            ),
+            ("Hello", Some("bob"), Some("bob")),
+            "a new body makes its saver the owner"
+        );
+        let off = patch_as(&w, "carol", made.id, Some(false), None)
+            .await
+            .expect("off");
+        assert_eq!(
+            (off.enabled, off.body.enabled, off.owner.as_deref()),
+            (false, false, Some("bob"))
+        );
+        delete_as(&w, "carol", made.id).await.expect("deleted");
+        assert_eq!(list_as(&w, "carol", "club").await.expect("list").version, 4);
+        assert_eq!(int(db, "SELECT COUNT(*) FROM automations").await, 0);
+        let gone = get_as(&w, "carol", made.id).await.err().expect("gone");
+        assert_eq!(denied(gone), (StatusCode::NOT_FOUND, UNKNOWN.to_string()));
+        let rows = sqlx::query("SELECT action, automation_id, target_name, actor FROM audit_log WHERE server = 'club' ORDER BY id")
+            .fetch_all(db)
+            .await
+            .expect("audit");
+        type Row = (String, Option<i64>, Option<String>, Option<String>);
+        let got: Vec<Row> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.try_get(0).expect("action"),
+                    r.try_get(1).expect("automation"),
+                    r.try_get(2).expect("name"),
+                    r.try_get(3).expect("actor"),
+                )
+            })
+            .collect();
+        let entry = |action: &str, name: &str, actor: &str| {
+            (
+                action.to_string(),
+                Some(made.id),
+                Some(name.to_string()),
+                Some(actor.to_string()),
+            )
+        };
+        assert_eq!(
+            got,
+            [
+                entry("server.automation_create", "Welcome", "carol"),
+                entry("server.automation_update", "Hello", "bob"),
+                entry("server.automation_update", "Hello", "carol"),
+                entry("server.automation_delete", "Hello", "carol"),
+            ]
+        );
+        let details: String = sqlx::query("SELECT details FROM audit_log WHERE action = 'server.automation_update' ORDER BY id LIMIT 1")
+            .fetch_one(db)
+            .await
+            .expect("details")
+            .try_get(0)
+            .expect("text");
+        assert!(details.contains(r#""field":"name""#), "{details}");
+        let mut versions = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let WsEvent::AutomationsChanged { server, version } = ev {
+                assert_eq!(server, "club");
+                versions.push(version);
+            }
+        }
+        assert_eq!(versions, [1, 2, 3, 4]);
+        assert_eq!(
+            serde_json::to_value(WsEvent::AutomationsChanged {
+                server: "club".into(),
+                version: 4,
+            })
+            .expect("json"),
+            json!({"type": "automations_changed", "server": "club", "version": 4})
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_save_lists_its_problems_and_refuses_what_no_server_runs() {
+    for (state, _db) in each_db("automations_problems").await {
+        let w = world(state).await;
+        let db = &w.state.db;
+        let bad = body(json!({
+            "name": "Mixed",
+            "trigger": {"type": "counter_reached", "counter": "xp", "value": 3},
+            "actions": [
+                {"aid": "a", "type": "send_message", "channel": {"channel": w.hidden}, "text": "Hi"},
+                {"aid": "b", "type": "add_role", "role": 99999},
+                {"aid": "c", "type": "kick"},
+                {"aid": "d", "type": "counter_add", "name": "xp", "amount": {"fixed": 1}}
+            ]
+        }));
+        let e = create_as(&w, "carol", "club", bad)
+            .await
+            .err()
+            .expect("refused");
+        let (code, error, _, problems) = refusal(e);
+        assert_eq!(
+            (code, error.as_str()),
+            (
+                StatusCode::BAD_REQUEST,
+                "Fix the problems in the automation"
+            )
+        );
+        let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|(p, r)| (p.to_string(), r.to_string()))
+                .collect()
+        };
+        assert_eq!(
+            problems,
+            pairs(&[
+                ("trigger", "not_allowed"),
+                ("actions.3", "not_allowed"),
+                ("actions.0.channel", "unknown_channel"),
+                ("actions.1.role", "unknown_role"),
+                ("actions.2", "missing_permission"),
+            ])
+        );
+        profanity_on(db).await;
+        let mut rude = welcome(&w);
+        rude.name = "shit list".into();
+        let (_, _, _, problems) = refusal(
+            create_as(&w, "carol", "club", rude)
+                .await
+                .err()
+                .expect("rude"),
+        );
+        assert_eq!(problems, pairs(&[("name", "blocked")]));
+        assert_eq!(int(db, "SELECT COUNT(*) FROM automations").await, 0);
+        let mut capped = w.state.clone();
+        let mut limits = (*capped.limits).clone();
+        limits.automations_per_server = 1;
+        capped.limits = std::sync::Arc::new(limits);
+        let w = World { state: capped, ..w };
+        create_as(&w, "carol", "club", welcome(&w))
+            .await
+            .expect("first");
+        let (code, _, control, _) = refusal(
+            create_as(&w, "carol", "club", welcome(&w))
+                .await
+                .err()
+                .expect("full"),
+        );
+        assert_eq!(
+            (code, control.as_deref()),
+            (StatusCode::BAD_REQUEST, Some("automations_per_server"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn turning_off_deleting_and_taking_over_need_what_the_automation_uses() {
+    for (state, _db) in each_db("automations_needs").await {
+        let w = world(state).await;
+        let made = create_as(&w, "bob", "club", kicker())
+            .await
+            .expect("bob kicks");
+        let needs = |e: ApiError| denied(e) == (StatusCode::FORBIDDEN, NEEDS.to_string());
+        assert!(needs(
+            patch_as(&w, "carol", made.id, Some(false), None)
+                .await
+                .err()
+                .expect("off")
+        ));
+        assert!(needs(
+            delete_as(&w, "carol", made.id).await.expect_err("delete")
+        ));
+        assert!(needs(
+            take_as(&w, "carol", made.id).await.err().expect("take")
+        ));
+        let (code, _, control, _) = refusal(list_as(&w, "erin", "club").await.err().expect("erin"));
+        assert_eq!(
+            (code, control.as_deref()),
+            (StatusCode::FORBIDDEN, Some("ManageAutomations"))
+        );
+        exec(
+            &w.state.db,
+            &format!(
+                "UPDATE automations SET status = 'paused_owner', status_detail = 'x' WHERE id = {}",
+                made.id
+            ),
+        )
+        .await;
+        let taken = take_as(&w, "alice", made.id)
+            .await
+            .expect("alice takes over");
+        assert_eq!(
+            (
+                taken.owner.as_deref(),
+                taken.status.as_str(),
+                taken.status_detail
+            ),
+            (Some("alice"), "ok", None)
+        );
+        assert_eq!(
+            int(&w.state.db, "SELECT COUNT(*) FROM audit_log WHERE action = 'server.automation_takeover' AND automation_id IS NOT NULL").await,
+            1
+        );
+        patch_as(&w, "bob", made.id, Some(false), None)
+            .await
+            .expect("bob turns it off");
+        delete_as(&w, "bob", made.id).await.expect("bob deletes it");
+    }
+}
+
+#[tokio::test]
+async fn only_the_creator_changes_a_locked_automation_and_without_one_delete_server_holders() {
+    for (state, _db) in each_db("automations_locked").await {
+        let w = world(state).await;
+        let creator_only =
+            |e: ApiError| denied(e) == (StatusCode::FORBIDDEN, CREATOR_ONLY.to_string());
+        assert!(creator_only(
+            create_as(&w, "bob", "club", locked(kicker()))
+                .await
+                .err()
+                .expect("bob")
+        ));
+        let made = create_as(&w, "alice", "club", locked(kicker()))
+            .await
+            .expect("the creator locks");
+        assert!(creator_only(
+            patch_as(&w, "bob", made.id, Some(false), None)
+                .await
+                .err()
+                .expect("off")
+        ));
+        assert!(creator_only(
+            patch_as(&w, "bob", made.id, None, Some(kicker()))
+                .await
+                .err()
+                .expect("unlock")
+        ));
+        assert!(creator_only(
+            delete_as(&w, "bob", made.id).await.expect_err("delete")
+        ));
+        assert!(creator_only(
+            take_as(&w, "bob", made.id).await.err().expect("take")
+        ));
+        assert!(creator_only(
+            take_as(&w, "dave", made.id)
+                .await
+                .err()
+                .expect("dave while alice made it")
+        ));
+        let open = create_as(&w, "bob", "club", kicker()).await.expect("open");
+        assert!(creator_only(
+            patch_as(&w, "bob", open.id, None, Some(locked(kicker())))
+                .await
+                .err()
+                .expect("lock")
+        ));
+        exec(
+            &w.state.db,
+            "UPDATE servers SET creator = NULL WHERE name = 'club'",
+        )
+        .await;
+        assert!(creator_only(
+            patch_as(&w, "bob", made.id, Some(false), None)
+                .await
+                .err()
+                .expect("bob still")
+        ));
+        let mut dave = locked(welcome(&w));
+        dave.name = "Dave's".into();
+        patch_as(&w, "dave", made.id, None, Some(dave))
+            .await
+            .expect("dave holds Delete server");
+        patch_as(&w, "alice", made.id, Some(false), None)
+            .await
+            .expect("an admin holds it too");
+        let paused = pause_as(&w, "bob", true).await.expect("pause all");
+        assert!(paused.paused);
+        assert!(
+            paused.automations.iter().any(|a| a.body.options.locked),
+            "a locked automation is listed while all are paused; it keeps running"
+        );
+    }
+}
+
+#[tokio::test]
+async fn pause_all_is_a_switch_that_is_counted_audited_and_sent() {
+    for (state, _db) in each_db("automations_pause").await {
+        let w = world(state).await;
+        let db = &w.state.db;
+        let mut rx = w.state.hub.subscribe();
+        let on = pause_as(&w, "carol", true).await.expect("paused");
+        assert_eq!((on.paused, on.version), (true, 1));
+        assert_eq!(
+            int(
+                db,
+                "SELECT automations_paused FROM servers WHERE name = 'club'"
+            )
+            .await,
+            1
+        );
+        let off = pause_as(&w, "carol", false).await.expect("resumed");
+        assert_eq!((off.paused, off.version), (false, 2));
+        assert_eq!(
+            int(db, "SELECT COUNT(*) FROM audit_log WHERE action = 'server.automations_pause' AND automation_id IS NULL").await,
+            2
+        );
+        let mut versions = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let WsEvent::AutomationsChanged { version, .. } = ev {
+                versions.push(version);
+            }
+        }
+        assert_eq!(versions, [1, 2]);
+        let (code, _, control, _) = refusal(pause_as(&w, "erin", true).await.err().expect("erin"));
+        assert_eq!(
+            (code, control.as_deref()),
+            (StatusCode::FORBIDDEN, Some("ManageAutomations"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn people_outside_get_the_same_404_and_the_site_switch_off_answers_404() {
+    for (state, _db) in each_db("automations_outside").await {
+        let w = world(state).await;
+        made_and_kept(&w).await;
+        for who in ["frank", "erin"] {
+            let vault = list_as(&w, who, "vault").await.err().expect("vault");
+            let missing = list_as(&w, who, "nowhere").await.err().expect("missing");
+            assert_eq!(vault.0, StatusCode::NOT_FOUND, "{who}");
+            assert_eq!(
+                (vault.0, vault.1, vault.2),
+                (missing.0, missing.1, missing.2),
+                "{who}"
+            );
+            let vault = create_as(&w, who, "vault", welcome(&w))
+                .await
+                .err()
+                .expect("vault");
+            assert_eq!(vault.0, StatusCode::NOT_FOUND, "{who}");
+            assert_eq!(vault.2, None, "{who}: a denial names no reason");
+        }
+        let builtin = list_as(&w, "alice", "rchat").await.err().expect("built-in");
+        assert_ne!(builtin.0, StatusCode::OK);
+        exec(
+            &w.state.db,
+            "UPDATE settings SET value = '0' WHERE key = 'automations'",
+        )
+        .await;
+        crate::api::Settings::forget(&w.state.db);
+        for refused in [
+            list_as(&w, "alice", "club").await.err(),
+            create_as(&w, "alice", "club", welcome(&w)).await.err(),
+            pause_as(&w, "alice", true).await.err(),
+        ] {
+            let (code, _, control, _) = refusal(refused.expect("refused"));
+            assert_eq!(
+                (code, control.as_deref()),
+                (StatusCode::NOT_FOUND, Some("automations"))
+            );
+        }
+        exec(
+            &w.state.db,
+            "UPDATE settings SET value = '1' WHERE key = 'automations'",
+        )
+        .await;
+        crate::api::Settings::forget(&w.state.db);
+        assert_eq!(
+            list_as(&w, "alice", "club")
+                .await
+                .expect("back")
+                .automations
+                .len(),
+            1
+        );
+    }
+}
+
+async fn made_and_kept(w: &World) {
+    create_as(w, "carol", "club", welcome(w))
+        .await
+        .expect("saved");
+}
+
+#[tokio::test]
+async fn a_deleted_account_leaves_its_automations_without_an_owner_and_paused() {
+    for (state, _db) in each_db("automations_deleted_owner").await {
+        let w = world(state).await;
+        let made = create_as(&w, "carol", "club", welcome(&w))
+            .await
+            .expect("saved");
+        let other = create_as(&w, "bob", "club", kicker()).await.expect("bob's");
+        let _ = crate::api::admin::delete_user(
+            State(w.state.clone()),
+            Authed(mem_user("root", true)),
+            Path("carol".to_string()),
+        )
+        .await
+        .expect("deleted");
+        let row = get_as(&w, "bob", made.id).await.expect("kept");
+        assert_eq!(
+            (
+                row.owner,
+                row.status.as_str(),
+                row.created_by,
+                row.updated_by
+            ),
+            (None, "paused_owner", None, None)
+        );
+        let kept = get_as(&w, "bob", other.id).await.expect("bob's");
+        assert_eq!(
+            (kept.owner.as_deref(), kept.status.as_str()),
+            (Some("bob"), "ok")
+        );
+        assert_eq!(list_as(&w, "bob", "club").await.expect("list").version, 3);
+    }
+}

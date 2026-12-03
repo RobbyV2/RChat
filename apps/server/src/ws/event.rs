@@ -535,6 +535,12 @@ pub enum WsEvent {
         server: String,
         count: i64,
     },
+    /// The automations of `server` changed, or Pause all did: ask for them again. Only to the
+    /// members of the server who hold Manage automations there.
+    AutomationsChanged {
+        server: String,
+        version: i64,
+    },
     ReportsChanged {
         server: Option<String>,
         #[serde(default, skip_serializing_if = "routing_only")]

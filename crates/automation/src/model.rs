@@ -1189,3 +1189,17 @@ pub enum Kit {
         channel: Id,
     },
 }
+
+impl Kit {
+    /// The kit's name, as stored in `kit`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Kit::RolePanel { .. } => "role_panel",
+            Kit::Tickets { .. } => "tickets",
+            Kit::Starboard { .. } => "starboard",
+            Kit::Sticky { .. } => "sticky",
+            Kit::Rooms { .. } => "rooms",
+            Kit::Giveaway { .. } => "giveaway",
+        }
+    }
+}
