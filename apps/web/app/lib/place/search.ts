@@ -10,6 +10,10 @@ import { defineFeature } from './feature'
 import { fromLive, type Load, type LoadMaker } from '../load'
 import { time } from '../platform/time'
 import { built, type Live } from './live'
+import { create } from 'zustand'
+import { INDEX_OFF, SEALED_NOTE, SEARCH_OFF, dmHits, sealedDm } from '../e2ee/search'
+import type { IndexDoc } from '../palette_index'
+import type { RChatState } from '../store_types'
 
 // The filters as typed; `channel` is a channel id ('' for any).
 export interface SearchFilters {
@@ -31,7 +35,7 @@ export interface SearchHit {
   // An account opens its profile card in `server`; a key shows the picture and name its room
   // has for it; null for a hit whose room is closed here.
   author:
-    | { kind: 'account'; user: UserRef; server: string }
+    | { kind: 'account'; user: UserRef; server: string | null }
     | { kind: 'key'; ik: string; name: string; of: readonly MemberView[] | undefined }
     | null
   createdAt: number
@@ -229,6 +233,121 @@ const hosted = (account: AccountSession, server: string | null): Search => {
   })
 }
 
+// Who wrote a message of DM `dmId`: the other person, or yourself.
+const dmAuthor = (s: RChatState, dmId: number, username: string): UserRef | null => {
+  const dm = s.dms.find(d => d.id === dmId)
+  if (dm?.other.username === username) return dm.other
+  return s.me?.username === username ? s.me : null
+}
+
+const dmFile = (s: RChatState, dmId: number, id: number) =>
+  Object.values(s.messages).some(list =>
+    list.some(m => m.id === id && m.dm_id === dmId && !!m.media)
+  )
+
+// An encrypted DM's search: what this device's index holds of it, never the server.
+const sealed = (account: AccountSession, dmId: number): Omit<Search, 'results'> => {
+  const { store, indexer } = account
+  const found = create<{ docs: readonly IndexDoc[]; n: number }>(() => ({ docs: [], n: 0 }))
+  const parts = (initial: boolean) => () => {
+    const s = initial ? store.getInitialState() : store.getState()
+    return [
+      found.getState(),
+      s.e2ee.prefs.search,
+      indexer.useIndexStatus.getState().mode,
+      s.dms,
+      s.me,
+    ] as const
+  }
+  const state = (initial: boolean) =>
+    built(parts(initial), ([res, on, mode]): SearchState => {
+      const s = initial ? store.getInitialState() : store.getState()
+      return {
+        off: !on ? SEARCH_OFF : mode === 'off' ? INDEX_OFF : null,
+        channels: undefined,
+        hits: res.docs.map((d): SearchHit => {
+          const user = dmAuthor(s, dmId, d.author)
+          return {
+            key: d.id,
+            channel: '',
+            server: '',
+            ownPlace: false,
+            author: user && { kind: 'account', user, server: null },
+            createdAt: d.at,
+            content: d.text,
+            own: d.author === s.me?.username,
+            forwarded: false,
+            file: null,
+            onOpen: () => {
+              if (d.msg !== null) void store.getState().openMessage(d.msg)
+            },
+          }
+        }),
+        loading: false,
+        hasMore: false,
+        pageKey: `${res.n}:${res.docs.length}`,
+        seed: null,
+        note: SEALED_NOTE,
+        byIdentity: false,
+        failure: null,
+      }
+    })
+  return {
+    state: {
+      get: state(false),
+      initial: state(true),
+      subscribe: changed => {
+        const stops = [
+          store.subscribe(changed),
+          found.subscribe(changed),
+          indexer.useIndexStatus.subscribe(changed),
+        ]
+        return () => stops.forEach(stop => stop())
+      },
+    },
+    run: f => {
+      const s = store.getState()
+      const ix = indexer.paletteIndex()
+      const docs = ix
+        ? dmHits(
+            ix.where(d => d.dm === dmId && indexer.docVisible(s, d)),
+            dmId,
+            f,
+            id => dmFile(s, dmId, id)
+          )
+        : []
+      found.setState(r => ({ docs, n: r.n + 1 }))
+    },
+    close: () => store.getState().closePanel(),
+    steps: () => false,
+    watch: () => () => {},
+  }
+}
+
+// A hosted DM searches the instance, or only this device once it has had encrypted messages.
+const hostedDm = (account: AccountSession, dmId: number): Search => {
+  const server = hosted(account, null)
+  const local = sealed(account, dmId)
+  const side = (initial = false) => {
+    const { store } = account
+    return sealedDm(initial ? store.getInitialState() : store.getState(), dmId) ? local : server
+  }
+  return withResults({
+    state: {
+      get: () => side().state.get(),
+      initial: () => (side(true).state.initial ?? side(true).state.get)(),
+      subscribe: changed => {
+        const stops = [server.state.subscribe(changed), local.state.subscribe(changed)]
+        return () => stops.forEach(stop => stop())
+      },
+    },
+    run: (f, fresh) => side().run(f, fresh),
+    close: () => side().close(),
+    steps: q => side().steps(q),
+    watch: () => side().watch(),
+  })
+}
+
 const peer = (app: P2pApp, room: string | null): Search => {
   const { useP2p, memberName, p2pSearch } = app
   const parts = (initial: boolean) => () => {
@@ -322,7 +441,7 @@ const peer = (app: P2pApp, room: string | null): Search => {
 export const search = defineFeature<Search>('search', {
   hostedServer: place => hosted(place.account, place.server),
   p2pRoom: place => peer(place.app, place.room),
-  hostedDm: place => hosted(place.account, null),
+  hostedDm: place => hostedDm(place.account, place.dmId),
   p2pDm: place => peer(place.app, null),
 })
 

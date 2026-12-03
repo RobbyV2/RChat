@@ -14,13 +14,16 @@ import {
   PhoneOff,
   RefreshCw,
   Repeat,
+  Search,
   ShieldCheck,
   ShieldX,
   Smartphone,
+  TextSearch,
   Upload,
 } from 'lucide-react'
 import { backupOffered, dmLockOf, dmSendOf } from '../slices/e2ee'
 import { e2eeSupported } from '../sfu/e2ee'
+import { sealedDm } from '../e2ee/search'
 import { notAName } from '../names'
 import type { RChatState } from '../store_types'
 import type { Action, ActionCtx } from './types'
@@ -182,6 +185,7 @@ export const e2eeActions: Action[] = [
     keywords: ['encryption', 'devices', 'approve'],
     icon: ShieldCheck,
     scope: 'global',
+    slash: 'approvedonly',
     available: ({ s }) => approvedHere(s) && s.e2ee.holdsKey,
     checked: ({ s }) => s.e2ee.approvedOnly,
     run: ({ acct, s }) =>
@@ -374,6 +378,21 @@ export const e2eeActions: Action[] = [
     run: ctx => void ctx.acct.store.getState().e2eeCallSwitch(),
   },
   {
+    id: 'e2ee_search_dm',
+    title: 'Search this DM',
+    keywords: ['search', 'find', 'encrypted'],
+    icon: Search,
+    scope: 'dm',
+    targets: ['dm'],
+    order: 469,
+    available: ctx => {
+      const dm = ctx.dm ?? (ctx.target.kind === 'dm' ? ctx.target.dm : null)
+      const v = ctx.s.view
+      return !!dm && v?.kind === 'dm' && v.dmId === dm.id && sealedDm(ctx.s, dm.id)
+    },
+    run: ({ acct }) => acct.store.getState().openSearch(),
+  },
+  {
     id: 'e2ee_require_encrypted_calls',
     title: 'Require encrypted calls',
     keywords: ['encryption', 'call', 'dm', 'plain'],
@@ -384,6 +403,17 @@ export const e2eeActions: Action[] = [
     checked: ({ s }) => s.e2ee.prefs.requireEncryptedCalls,
     run: ({ acct, s }) =>
       acct.store.getState().e2eeRequireEncryptedCalls(!s.e2ee.prefs.requireEncryptedCalls),
+  },
+  {
+    id: 'e2ee_local_search',
+    title: 'Search encrypted messages',
+    keywords: ['encryption', 'search', 'index', 'local', 'device'],
+    icon: TextSearch,
+    scope: 'global',
+    slash: 'encryptedsearch',
+    available: ({ s }) => s.e2ee.device !== null && s.settings.e2ee === true,
+    checked: ({ s }) => s.e2ee.prefs.search,
+    run: ({ acct, s }) => acct.store.getState().e2eeLocalSearch(!s.e2ee.prefs.search),
   },
   {
     id: 'e2ee_dm_default',

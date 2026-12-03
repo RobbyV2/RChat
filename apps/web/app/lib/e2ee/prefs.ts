@@ -9,12 +9,15 @@ export interface E2eePrefs {
   backupAsked: boolean
   // DM calls never fall back to plain: a plain switch can only be left.
   requireEncryptedCalls: boolean
+  // Opened encrypted messages join this device's search, in memory only.
+  search: boolean
 }
 
 export const E2EE_PREFS: E2eePrefs = {
   verifiedOnly: false,
   backupAsked: false,
   requireEncryptedCalls: false,
+  search: false,
 }
 
 export const e2eePrefsKey = (username: string) => `rchat_e2ee_prefs:${username}`
@@ -30,12 +33,14 @@ export function parseE2eePrefs(raw: string | null): E2eePrefs {
   const verifiedOnly = bool.parse(data.verifiedOnly)
   const backupAsked = bool.parse(data.backupAsked)
   const requireEncryptedCalls = bool.parse(data.requireEncryptedCalls)
+  const search = bool.parse(data.search)
   return {
     verifiedOnly: verifiedOnly.ok ? verifiedOnly.value : E2EE_PREFS.verifiedOnly,
     backupAsked: backupAsked.ok ? backupAsked.value : E2EE_PREFS.backupAsked,
     requireEncryptedCalls: requireEncryptedCalls.ok
       ? requireEncryptedCalls.value
       : E2EE_PREFS.requireEncryptedCalls,
+    search: search.ok ? search.value : E2EE_PREFS.search,
   }
 }
 

@@ -13,11 +13,11 @@ import { PLAIN_FORM, sealingOf, searchForm, storedSealed, type SearchForm } from
 import type { Keyed } from './search_keys'
 import { isEventId, type EditContent, type MsgContent } from './content'
 import { LOCAL, type Local } from './limits'
+import { matches, words } from '../local_search'
 
-// Local search over P2P server messages (store `search`): one row per word and
-// message, written with the message in the transaction that stores, purges or drops it, and
-// counted in the room's and every server's storage. Words are lowercase NFKD without marks; a
-// query word of three characters or more matches any word it starts, a shorter one only itself.
+// Local search over P2P server messages (store `search`): one row per word and message, written
+// with the message in the transaction that stores, purges or drops it, and counted in the room's
+// and every server's storage. Words are those of local_search.ts.
 // An edit's words count for its message, and hidden content keeps its rows (visibility changes
 // after storage), so hits are checked against what shows before they are listed. A message any
 // text of which is stored sealed has keyed rows (search_keys.ts), which hold no words; a room that
@@ -27,32 +27,9 @@ import { LOCAL, type Local } from './limits'
 // made: an index made with another cut is built again (rebuildStep).
 export type SearchLimits = Local['search']
 export type Cut = Pick<SearchLimits, 'word' | 'words'>
-type Query = Pick<SearchLimits, 'word' | 'words' | 'exact'>
 export type IndexCut = Pick<SearchLimits, 'word' | 'words' | 'exact'>
 
-export const words = (text: string, cut: Cut = LOCAL.search): string[] => {
-  const norm = text
-    .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
-    .toLowerCase()
-  const out = new Set<string>()
-  for (const w of norm.split(/[^\p{L}\p{N}]+/u)) {
-    if (!w) continue
-    out.add(Array.from(w).slice(0, cut.word).join(''))
-    if (out.size >= cut.words) break
-  }
-  return [...out]
-}
-
-const wordMatches = (w: string, q: string, exact: number) =>
-  q.length <= exact ? w === q : w.startsWith(q)
-
-// Whether every query word matches a word of `text`.
-export const matches = (text: string, query: readonly string[], lim: Query = LOCAL.search) => {
-  if (!query.length) return true
-  const have = words(text, lim)
-  return query.every(q => have.some(w => wordMatches(w, q, lim.exact)))
-}
+export { matches, words }
 
 // What a row costs in storage, about: its key and value.
 export const rowBytes = (k: SearchKey, v: string) =>

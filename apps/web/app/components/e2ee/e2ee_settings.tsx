@@ -54,6 +54,8 @@ export function EncryptionSection() {
   const setVerifiedOnly = useStore(s => s.e2eeVerifiedOnly)
   const requireCalls = useStore(s => s.e2ee.prefs.requireEncryptedCalls)
   const setRequireCalls = useStore(s => s.e2eeRequireEncryptedCalls)
+  const localSearch = useStore(s => s.e2ee.prefs.search)
+  const setLocalSearch = useStore(s => s.e2eeLocalSearch)
   if (!on) return null
   const shown = own.filter(d => d.kind === 'device')
   const menu = (d: Device) => (x: number, y: number) =>
@@ -133,6 +135,13 @@ export function EncryptionSection() {
             hint="In DMs, a call that switches to plain can only be left."
             hintId="e2ee-require-calls"
             onClick={() => setRequireCalls(!requireCalls)}
+          />
+          <SwitchRow
+            checked={localSearch}
+            label="Search encrypted messages"
+            hint="Messages you open join this device's search, in memory only. The server never searches them."
+            hintId="e2ee-local-search"
+            onClick={() => setLocalSearch(!localSearch)}
           />
           <BackupStatus />
           <Row gap="sm" wrap>

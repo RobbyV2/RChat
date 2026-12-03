@@ -1,4 +1,5 @@
 'use client'
+import { sealedDm } from '../lib/e2ee/search'
 import { JoinBanner } from './onboarding_join'
 import { Name } from './name'
 import { asAccount } from '../lib/people'
@@ -309,6 +310,7 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
   const askMarkAllRead = useStore(s => s.askMarkAllRead)
   const openSearch = useStore(s => s.openSearch)
   const searchOn = useStore(s => hostedViewSwitches(s).part('message_search') !== null)
+  const dmSearch = useStore(s => s.view?.kind === 'dm' && sealedDm(s, s.view.dmId))
   const call = useStore(s => s.call)
   const listRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -475,6 +477,16 @@ export function MessagePane({ onMenu, onMembers }: { onMenu: () => void; onMembe
           {scope && <ThreadsButton narrowHidden />}
           {!guest && <InboxButton />}
           {view?.kind === 'channel' && !isVoice && searchOn && (
+            <IconButton
+              icon={Search}
+              label="Search"
+              onClick={() => openSearch()}
+              size="lg"
+              tone="inherit"
+              place="@max-sm:hidden"
+            />
+          )}
+          {dmSearch && (
             <IconButton
               icon={Search}
               label="Search"

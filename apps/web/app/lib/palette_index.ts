@@ -1,8 +1,8 @@
 // The palette's local search index: messages the client has seen and members of servers, built
 // in the browser with MiniSearch. "Loaded only" keeps it in memory for the session; "Full" also
 // keeps it on this device through the platform BlobStore (one record per conversation plus a
-// manifest), so it survives a reload. It never holds more than `maxBytes` (the oldest messages go
-// first). What may be shown is decided again at query time by the caller (`visible`).
+// manifest), so it survives a reload; the opened text of encrypted messages stays in memory. It
+// never holds more than `maxBytes` (the oldest messages go first). What may be shown is decided again at query time by the caller (`visible`).
 
 import MiniSearch from 'minisearch'
 import type { BlobStore } from './platform/blobs'
@@ -28,6 +28,8 @@ export interface IndexDoc {
   name: string
   text: string
   at: number
+  // Kept in memory only, never saved on this device: the opened text of an encrypted message.
+  memory?: true
 }
 
 export const FULL_MAX_BYTES = 50 * 1024 * 1024
@@ -158,6 +160,10 @@ export class PaletteIndex {
 
   bucketNames() {
     return [...this.buckets.keys()]
+  }
+
+  where(pred: (d: IndexDoc) => boolean): IndexDoc[] {
+    return [...this.docs.values()].filter(pred)
   }
 
   docsIn(bucket: string): IndexDoc[] {
@@ -318,7 +324,7 @@ export class PaletteIndex {
     try {
       for (const b of dirty) {
         if (!live()) return
-        const list = this.docsIn(b)
+        const list = this.docsIn(b).filter(d => !d.memory)
         const key = `${prefix}${encodeURIComponent(b)}`
         if (list.length)
           await store.put(key, new Blob([JSON.stringify(list)], { type: 'application/json' }), live)

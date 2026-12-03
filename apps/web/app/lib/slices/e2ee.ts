@@ -375,6 +375,9 @@ export interface E2eeActions {
   e2eeCallConsent(): Promise<void>
   // "Require encrypted calls" in DMs, on this device.
   e2eeRequireEncryptedCalls(on: boolean): void
+  // "Search encrypted messages" on this device. Turning it on also turns on the palette index
+  // (in memory) when it is off.
+  e2eeLocalSearch(on: boolean): void
   // Forwards encrypted message `m` to `to` as `e2eeForwardMode` says, with its file unless
   // `files` is false.
   e2eeForward(m: Message, to: ForwardTarget, files: boolean): Promise<void>
@@ -1644,6 +1647,17 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       const prefs = { ...get().e2ee.prefs, requireEncryptedCalls: on }
       e2eePrefsSetting.write(acct.conn, prefs, username)
       patch(e => ({ ...e, prefs }))
+    },
+    e2eeLocalSearch: on => {
+      const username = get().me?.username
+      if (!username) return
+      const prefs = { ...get().e2ee.prefs, search: on }
+      e2eePrefsSetting.write(acct.conn, prefs, username)
+      patch(e => ({ ...e, prefs }))
+      if (on && acct.palettePrefs.usePaletteUi.getState().prefs.index === 'off') {
+        acct.palettePrefs.setIndexMode('loaded')
+        acct.indexer.setIndexModeNow('loaded')
+      }
     },
     e2eeForwardMode: to => {
       const s = get()

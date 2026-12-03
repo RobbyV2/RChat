@@ -30,6 +30,7 @@ import { hostedSwitches } from './place/features'
 import type { ServerDetail, Member, Message, UserRef, WsEvent } from './types'
 import { sleep, type Cancel } from './clock'
 import { statusOf } from './api_errors'
+import { sealedSearchText } from './e2ee/search'
 
 export interface IndexSource {
   id: string
@@ -78,8 +79,10 @@ export const messageDoc = (
   server: string | null
 ): IndexDoc | null => {
   if ((m.kind !== 'user' && m.kind !== 'poll') || m.id <= 0) return null
+  const sealed = m.e2ee ? sealedSearchText(s, m) : m.content
+  if (sealed === null) return null
   // Spoiler text is never indexed, so a search can't confirm what a spoiler hides.
-  const text = replaceSpoilers(m.content, () => '\u2588\u2588\u2588').trim()
+  const text = replaceSpoilers(sealed, () => '\u2588\u2588\u2588').trim()
   if (!text || Object.hasOwn(s.blocked, m.author.username)) return null
   if (m.dm_id === null && !server) return null
   return {
@@ -96,6 +99,7 @@ export const messageDoc = (
     name: nameWithUsername(m.author),
     text,
     at: m.created_at,
+    ...(m.e2ee ? { memory: true as const } : {}),
   }
 }
 
@@ -260,7 +264,11 @@ export function createPaletteIndexer(acct: AccountSession) {
     if (Object.hasOwn(s.blocked, d.author)) return false
     if (d.kind === 'member') return d.server !== null && channelIds(s, d.server) !== null
     if (d.dm !== null)
-      return hostedSwitches(s, null).part('message_search') !== null && !dmBlocked(s, d.dm)
+      return (
+        hostedSwitches(s, null).part('message_search') !== null &&
+        !dmBlocked(s, d.dm) &&
+        (!d.memory || s.e2ee.prefs.search)
+      )
     if (d.server === null || d.channel === null) return false
     const detail = s.servers[d.server] ?? verified.get(d.server)
     if (!hostedSwitches(s, d.server, d.channel, detail).part('message_search')) return false
@@ -300,6 +308,42 @@ export function createPaletteIndexer(acct: AccountSession) {
       map ??= channelServers(s)
       n += index.reconcile(key, docsFor(s, key, list, map), msgIds(list))
     }
+    return n
+  }
+
+  // Encrypted messages: what stopped showing (expired, keys forgotten) leaves, wherever it was
+  // listed; conversations whose messages opened or took an edit are indexed again; search turned
+  // off here drops every opened text.
+  const sealedChanges = (s: RChatState, prev: RChatState) => {
+    if (!index) return 0
+    const now = s.e2ee.shown
+    const before = prev.e2ee.shown
+    if (!s.e2ee.prefs.search) {
+      if (!prev.e2ee.prefs.search) return 0
+      return index.dropWhere(d => d.memory === true)
+    }
+    if (!prev.e2ee.prefs.search) {
+      forgetSeen(k => k[0] !== 'c')
+      return 1
+    }
+    if (now === before && s.e2ee.notes === prev.e2ee.notes) return 0
+    let n = 0
+    const opened = new Set<number>()
+    for (const [id, is] of Object.entries(s.e2ee.notes))
+      if (prev.e2ee.notes[Number(id)] !== is) opened.add(Number(id))
+    for (const [id, was] of Object.entries(before)) {
+      const is = now[Number(id)]
+      if (is === was) continue
+      if (was.kind === 'ok' && is?.kind !== 'ok') {
+        index.remove([messageDocId(Number(id))])
+        n += 1
+      }
+    }
+    for (const [id, is] of Object.entries(now))
+      if (before[Number(id)] !== is) opened.add(Number(id))
+    if (opened.size)
+      for (const [key, list] of Object.entries(s.messages))
+        if (key[0] !== 'c' && list.some(m => opened.has(m.id))) seenMessages.delete(key)
     return n
   }
 
@@ -379,6 +423,7 @@ export function createPaletteIndexer(acct: AccountSession) {
     if (prev.blocked !== s.blocked)
       for (const u of Object.keys(prev.blocked))
         if (!Object.hasOwn(s.blocked, u)) seenMessages = new Map()
+    n += sealedChanges(s, prev)
     n += indexMessages(s)
     if (prev.members !== s.members || prev.memberInfo !== s.memberInfo) n += indexMembers(s)
     if (n) changed()

@@ -325,16 +325,18 @@ function Hits({
           className="block w-full rounded-xl text-left hover:bg-surface-container-high"
         >
           <Surface pad="md" gap="2xs" tone="plain" radius="none">
-            <p className="text-xs text-on-surface-variant">
-              <Row as="span" gap="2xs">
-                <Hash size={12} className="shrink-0" />
-                <span className="truncate">
-                  <Masked text={r.channel} own={r.ownPlace} />
-                </span>
-                <span className="shrink-0">·</span>
-                <Name of={serverCalled(r.server, r.ownPlace)} look="truncate" />
-              </Row>
-            </p>
+            {(r.channel || r.server) && (
+              <p className="text-xs text-on-surface-variant">
+                <Row as="span" gap="2xs">
+                  <Hash size={12} className="shrink-0" />
+                  <span className="truncate">
+                    <Masked text={r.channel} own={r.ownPlace} />
+                  </span>
+                  <span className="shrink-0">·</span>
+                  <Name of={serverCalled(r.server, r.ownPlace)} look="truncate" />
+                </Row>
+              </p>
+            )}
             <Row gap="sm">
               <HitAuthor r={r} />
               <MessageTime ts={r.createdAt} className="shrink-0 text-xs text-on-surface-variant" />
