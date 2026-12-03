@@ -401,7 +401,6 @@ function OverlayLayer() {
       <CategoryDialog />
       <SeparatorDialog />
       <SealEarlierDialog />
-      <E2eeDialogs />
       <AddFriendsDialog />
       <PollVotersDialog />
       <ScheduledDialog />
@@ -420,6 +419,7 @@ function OverlayLayer() {
       <ExternalLinkDialog />
       <SettingsMenu />
       <MediaLightbox />
+      <E2eeDialogs />
       <ConfirmDialog />
       <ProfileCard />
       <ContextMenu />

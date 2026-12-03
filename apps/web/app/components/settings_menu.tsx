@@ -516,6 +516,8 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
   const savedKind = useStore(s => s.me?.password_kind ?? 'text')
   const changePassword = useStore(s => s.changePassword)
   const refreshAccount = useStore(s => s.refreshAccount)
+  const e2eeOn = useStore(s => s.settings.e2ee === true)
+  const [removeE2ee, setRemoveE2ee] = useState(false)
   const [currentKind, setCurrentKind] = useState<PassKind>(savedKind)
   const [newKind, setNewKind] = useState<PassKind>(savedKind)
   const [seenKind, setSeenKind] = useState<PassKind>(savedKind)
@@ -578,7 +580,8 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
       first ? undefined : secretOf(currentKind, current, currentWords),
       secretOf(newKind, next, newWords),
       newKind,
-      reauth
+      reauth,
+      e2eeOn && removeE2ee
     )
     if (!currentDialog()) return
     setBusy(false)
@@ -664,6 +667,24 @@ function PasswordSection({ links }: { links: LinkedProvider[] }) {
             <p className="text-xs text-on-surface-variant">
               Other devices and browsers are signed out when you change your password.
             </p>
+            {e2eeOn && !first && (
+              <Row
+                as="label"
+                gap="md"
+                text="sm"
+                ink="strong"
+                look="min-h-11 cursor-pointer"
+                place="md:min-h-0"
+              >
+                <input
+                  type="checkbox"
+                  data-e2ee-remove
+                  checked={removeE2ee}
+                  onChange={e => setRemoveE2ee(e.target.checked)}
+                />
+                Also remove other devices&apos; encryption access
+              </Row>
+            )}
             <FieldError message={error} />
             {done && (
               <p role="status" className="text-xs text-primary">

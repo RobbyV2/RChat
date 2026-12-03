@@ -48,6 +48,8 @@ const CALLS = [
   'noteMarks',
   'newIdentity',
   'certifySelf',
+  'rotateTo',
+  'signAccount',
   'keepIdentity',
   'dropIdentity',
   'signRevoke',

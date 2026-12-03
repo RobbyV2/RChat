@@ -3263,6 +3263,7 @@ fn api_routes(
             post(e2ee::devices::upload_keypackages),
         )
         .route("/e2ee/devices/{id}/approval", get(e2ee::devices::approval))
+        .route("/e2ee/devices/{id}", patch(e2ee::devices::rename))
         .route("/e2ee/devices/{id}/revoke", post(e2ee::devices::revoke))
         .route("/e2ee/devices/{id}/share", get(e2ee::devices::share))
         .route(

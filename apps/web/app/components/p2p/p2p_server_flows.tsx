@@ -2,7 +2,7 @@
 import { Name } from '../name'
 import { useAccount } from '../../lib/client/react'
 import { openActionMenu } from '../../lib/actions/menu'
-import { longPress } from '../context_menu'
+import { DeviceRows } from '../device_list'
 import { useConfirmation } from '../sso/use_confirmation'
 import { p2pName, roomName } from '../../lib/names'
 import { identityPerson } from '../../lib/people'
@@ -624,13 +624,16 @@ function DevicesSectionBody({ sessions = false }: { sessions?: boolean }) {
         )}
       </p>
       {!sessions && <p className="text-xs text-on-surface-variant">{DEVICES_TEXT}</p>}
-      <Stack as="ul" gap="2xs">
-        {list.map(d => (
-          <Surface
-            as="li"
-            key={d.dk}
-            {...(sessions && d.dk !== mine
-              ? longPress((x, y) => {
+      <DeviceRows
+        rows={list.map(d => ({
+          key: d.dk,
+          label: <Masked text={d.label} />,
+          mine: d.dk === mine,
+          meta: `${d.dk.slice(0, 12)} · ${d.rooms.length} ${d.rooms.length === 1 ? 'server' : 'servers'}${d.created ? ` · added ${when(d.created)}` : ''}`,
+          data: { 'data-p2p-device': d.dk === mine ? 'this' : 'other' },
+          ...(sessions && d.dk !== mine
+            ? {
+                menu: (x: number, y: number) => {
                   if (current())
                     openActionMenu(
                       x,
@@ -644,38 +647,20 @@ function DevicesSectionBody({ sessions = false }: { sessions?: boolean }) {
                       account,
                       identity
                     )
-                })
-              : {})}
-            data-p2p-device={d.dk === mine ? 'this' : 'other'}
-            pad="md"
-            tone="base"
-            radius="lg"
-          >
-            <Row gap="sm" wrap>
-              <div className="min-w-0 flex-1">
-                <Row as="p" gap="sm" align="baseline">
-                  <span className="truncate text-sm">
-                    <Masked text={d.label} />
-                  </span>
-                  {d.dk === mine && (
-                    <span className="shrink-0 text-xs text-on-surface-variant">This device</span>
-                  )}
-                </Row>
-                <p className="font-mono text-2xs text-on-surface-variant">
-                  {d.dk.slice(0, 12)} · {d.rooms.length}{' '}
-                  {d.rooms.length === 1 ? 'server' : 'servers'}
-                  {d.created ? ` · added ${when(d.created)}` : ''}
-                </p>
-              </div>
-              {d.dk !== mine && (
-                <Button variant="danger" onClick={() => remove(d.dk)}>
-                  {sessions ? 'Remove device' : 'Lost or stolen'}
-                </Button>
-              )}
-            </Row>
-          </Surface>
-        ))}
-      </Stack>
+                },
+              }
+            : {}),
+          ...(d.dk !== mine
+            ? {
+                action: (
+                  <Button variant="danger" onClick={() => remove(d.dk)}>
+                    {sessions ? 'Remove device' : 'Lost or stolen'}
+                  </Button>
+                ),
+              }
+            : {}),
+        }))}
+      />
       {others.length > 0 && (
         <Button onClick={() => openOver(identity)({ kind: 'recover' })} place="self-start">
           <ShieldCheck size={16} />

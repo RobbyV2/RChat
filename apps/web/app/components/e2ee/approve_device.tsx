@@ -20,7 +20,7 @@ const dateOf = (secs: number) =>
 function SetUpKey({ onClose }: { onClose: () => void }) {
   const setUp = useStore(s => s.e2eeSetUp)
   return (
-    <Dialog title="Set up encryption" onClose={onClose}>
+    <Dialog title="Set up encryption" onClose={onClose} layer="confirm">
       <Stack gap="lg">
         <p className="text-sm text-on-surface">
           Confirm it&apos;s you to make this account&apos;s encryption key on this device.
@@ -51,7 +51,7 @@ function ShowCode({ onClose }: { onClose: () => void }) {
   const text = useStore(s => s.e2ee.ask)
   const pending = useStore(s => s.e2ee.device?.state === 'pending')
   return (
-    <Dialog title="Approve this device" onClose={onClose}>
+    <Dialog title="Approve this device" onClose={onClose} layer="confirm">
       <Stack gap="lg" align="center">
         {pending && text ? (
           <>
@@ -114,7 +114,7 @@ function Scan({ onClose }: { onClose: () => void }) {
     }
   }
   return (
-    <Dialog title="Approve a device" onClose={onClose}>
+    <Dialog title="Approve a device" onClose={onClose} layer="confirm">
       <Stack gap="lg">
         {done ? (
           <>
@@ -169,11 +169,196 @@ function Scan({ onClose }: { onClose: () => void }) {
   )
 }
 
+// Revoking another device of the account: lost or retired, with a new key by default when lost.
+function Revoke({ id, label, onClose }: { id: string; label: string | null; onClose: () => void }) {
+  const revoke = useStore(s => s.e2eeRevoke)
+  const holdsKey = useStore(s => s.e2ee.holdsKey)
+  const openE2ee = useStore(s => s.e2eeDialog)
+  const [reason, setReason] = useState<'lost' | 'retired'>('lost')
+  const [newKey, setNewKey] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const after = () => (reason === 'lost' && newKey ? openE2ee({ kind: 'new_key' }) : onClose())
+  const signed = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      if ((await revoke(id, reason)) === 'revoked') after()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pick = (value: 'lost' | 'retired', text: string) => (
+    <Row
+      as="label"
+      gap="md"
+      text="sm"
+      ink="strong"
+      look="min-h-11 cursor-pointer"
+      place="md:min-h-0"
+    >
+      <input
+        type="radio"
+        name="e2ee-revoke-reason"
+        checked={reason === value}
+        onChange={() => {
+          setReason(value)
+          setNewKey(value === 'lost')
+        }}
+      />
+      {text}
+    </Row>
+  )
+  return (
+    <Dialog title="Revoke device" onClose={onClose} layer="confirm">
+      <Stack gap="lg">
+        <p className="text-sm text-on-surface">
+          Revoke {label ?? 'this device'}? It can&apos;t read new messages after this.
+        </p>
+        <Stack as="fieldset" gap="2xs">
+          <legend className="text-xs text-on-surface-variant">Why</legend>
+          {pick('lost', 'Lost or stolen')}
+          {pick('retired', 'No longer used')}
+        </Stack>
+        {reason === 'lost' && (
+          <Row
+            as="label"
+            gap="md"
+            text="sm"
+            ink="strong"
+            look="min-h-11 cursor-pointer"
+            place="md:min-h-0"
+          >
+            <input type="checkbox" checked={newKey} onChange={e => setNewKey(e.target.checked)} />
+            Make a new encryption key
+          </Row>
+        )}
+        {holdsKey ? (
+          <>
+            <FieldError message={error} />
+            <Row gap="sm" justify="end">
+              <Button onClick={onClose} disabled={busy}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => void signed()} disabled={busy}>
+                Revoke
+              </Button>
+            </Row>
+          </>
+        ) : (
+          <SignInLinks>
+            {(links, list) => (
+              <>
+                {list.notice}
+                <ReAuthPrompt
+                  purpose="revoke_device"
+                  context={id}
+                  links={links ?? []}
+                  onBody={async reauth => {
+                    if ((await revoke(id, reason, reauth)) === 'revoked') after()
+                  }}
+                />
+              </>
+            )}
+          </SignInLinks>
+        )}
+      </Stack>
+    </Dialog>
+  )
+}
+
+// Replacing the account's key with one made here, once you confirm it's you.
+function NewKey({ onClose }: { onClose: () => void }) {
+  const make = useStore(s => s.e2eeNewKey)
+  return (
+    <Dialog title="Make a new encryption key" onClose={onClose} layer="confirm">
+      <Stack gap="lg">
+        <p className="text-sm text-on-surface">
+          Your approved devices move to the new key. The people you message see that your key
+          changed.
+        </p>
+        <SignInLinks>
+          {(links, list) => (
+            <>
+              {list.notice}
+              <ReAuthPrompt
+                purpose="rotate_e2ee_identity"
+                ways={['password', 'idp']}
+                links={links ?? []}
+                onBody={async reauth => {
+                  await make(reauth)
+                  onClose()
+                }}
+              />
+            </>
+          )}
+        </SignInLinks>
+      </Stack>
+    </Dialog>
+  )
+}
+
+function Rename({ id, label, onClose }: { id: string; label: string | null; onClose: () => void }) {
+  const rename = useStore(s => s.e2eeRename)
+  const [text, setText] = useState(label ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await rename(id, text)
+      onClose()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog title="Rename device" onClose={onClose} layer="confirm">
+      <Stack as="form" gap="md" onSubmit={e => (e.preventDefault(), void save())}>
+        <input
+          aria-label="Device name"
+          className={fieldCls}
+          maxLength={64}
+          value={text}
+          onChange={e => setText(e.target.value)}
+        />
+        <FieldError message={error} />
+        <Row gap="sm" justify="end">
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="filled" disabled={busy || !text.trim()}>
+            Save
+          </Button>
+        </Row>
+      </Stack>
+    </Dialog>
+  )
+}
+
 export function E2eeDialogs() {
-  const kind = useStore(s => s.activeDialog?.kind)
-  const closeDialog = useStore(s => s.closeDialog)
-  if (kind === 'e2ee_setup') return <SetUpKey onClose={closeDialog} />
-  if (kind === 'e2ee_ask') return <ShowCode onClose={closeDialog} />
-  if (kind === 'e2ee_scan') return <Scan onClose={closeDialog} />
-  return null
+  const d = useStore(s => s.e2ee.dialog)
+  const open = useStore(s => s.e2eeDialog)
+  const closeDialog = () => open(null)
+  switch (d?.kind) {
+    case 'setup':
+      return <SetUpKey onClose={closeDialog} />
+    case 'ask':
+      return <ShowCode onClose={closeDialog} />
+    case 'scan':
+      return <Scan onClose={closeDialog} />
+    case 'revoke':
+      return <Revoke key={d.id} id={d.id} label={d.label} onClose={closeDialog} />
+    case 'rename':
+      return <Rename key={d.id} id={d.id} label={d.label} onClose={closeDialog} />
+    case 'new_key':
+      return <NewKey onClose={closeDialog} />
+    default:
+      return null
+  }
 }

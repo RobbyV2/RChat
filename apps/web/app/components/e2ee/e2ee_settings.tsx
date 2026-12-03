@@ -1,0 +1,125 @@
+'use client'
+import { MoreHorizontal } from 'lucide-react'
+import type { Device } from '../../lib/api/gen'
+import { openActionMenu } from '../../lib/actions/menu'
+import { useAccount, useStore } from '../../lib/client/react'
+import { deviceFingerprint } from '../../lib/e2ee/devices'
+import { errorText } from '../../lib/slices/ctx'
+import { Button, IconButton, SwitchRow } from '../controls'
+import { DeviceRows } from '../device_list'
+import { Row, Stack } from '../layout'
+import { Masked } from '../ui'
+
+const day = (secs: number) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(secs * 1000)
+
+const REASONS: Record<string, string> = {
+  signout: 'signed out',
+  lost: 'lost',
+  retired: 'retired',
+  idle: 'unused',
+  deleted: 'account deleted',
+  replaced: 'replaced',
+}
+
+const markOf = (d: Device) =>
+  d.state === 'pending'
+    ? 'Unapproved'
+    : d.state === 'revoked'
+      ? `Revoked${d.revoked_reason ? ` (${REASONS[d.revoked_reason] ?? d.revoked_reason})` : ''}`
+      : undefined
+
+const metaOf = (d: Device) =>
+  [
+    deviceFingerprint(d.signature_pub),
+    `added ${day(d.created_at)}`,
+    ...(d.approved_at ? [`approved ${day(d.approved_at)}`] : []),
+  ].join(' · ')
+
+// This account's encryption devices, their names and states, and what the account's key allows:
+// a new key, and whether only approved devices can read.
+export function EncryptionSection() {
+  const acct = useAccount()
+  const on = useStore(s => s.settings.e2ee === true)
+  const own = useStore(s => s.e2ee.own)
+  const mine = useStore(s => s.e2ee.device)
+  const approvedOnly = useStore(s => s.e2ee.approvedOnly)
+  const holdsKey = useStore(s => s.e2ee.holdsKey)
+  const setup = useStore(s => s.e2ee.setup)
+  const openE2ee = useStore(s => s.e2eeDialog)
+  const setError = useStore(s => s.setError)
+  const switchOnly = useStore(s => s.e2eeApprovedOnly)
+  if (!on) return null
+  const shown = own.filter(d => d.kind === 'device')
+  const menu = (d: Device) => (x: number, y: number) =>
+    openActionMenu(
+      x,
+      y,
+      {
+        kind: 'e2ee_device',
+        id: d.id,
+        label: d.label,
+        pending: d.state === 'pending',
+        revoked: d.state === 'revoked',
+      },
+      {},
+      acct
+    )
+  return (
+    <Stack as="section" gap="md" data-e2ee-devices>
+      <h3 className="text-sm font-medium">Encryption devices</h3>
+      {!mine ? (
+        <Row gap="md" wrap>
+          <p className="text-sm text-on-surface-variant">
+            {setup === 'working'
+              ? 'Setting up encryption on this device'
+              : 'Encryption isn’t set up on this device.'}
+          </p>
+          {setup === 'needs_key' && (
+            <Button onClick={() => openE2ee({ kind: 'setup' })}>Set up</Button>
+          )}
+        </Row>
+      ) : (
+        <>
+          <DeviceRows
+            rows={shown.map(d => ({
+              key: d.id,
+              label: <Masked text={d.label ?? 'Unnamed device'} />,
+              mine: d.id === mine.id,
+              meta: metaOf(d),
+              mark: markOf(d),
+              data: { 'data-e2ee-device': d.state },
+              ...(d.state === 'revoked'
+                ? {}
+                : {
+                    menu: menu(d),
+                    action: (
+                      <IconButton
+                        icon={MoreHorizontal}
+                        label="Device actions"
+                        onClick={e => {
+                          const r = e.currentTarget.getBoundingClientRect()
+                          menu(d)(r.left, r.bottom)
+                        }}
+                      />
+                    ),
+                  }),
+            }))}
+          />
+          {mine.state === 'active' && holdsKey && (
+            <SwitchRow
+              checked={approvedOnly}
+              label="Only approved devices can read"
+              hint="New devices wait for approval before they get any messages."
+              hintId="e2ee-approved-only"
+              onClick={() => void switchOnly(!approvedOnly).catch(e => setError(errorText(e)))}
+            />
+          )}
+          <Row gap="sm" wrap>
+            <Button onClick={() => openE2ee({ kind: 'new_key' })}>Make a new encryption key</Button>
+          </Row>
+        </>
+      )}
+    </Stack>
+  )
+}

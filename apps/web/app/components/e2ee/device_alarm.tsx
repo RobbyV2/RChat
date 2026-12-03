@@ -20,13 +20,13 @@ const dateOf = (secs: number) =>
 // one. A dialog hides them.
 export function E2eeBanners() {
   const acct = useAccount()
-  const covered = useStore(s => s.activeDialog !== null)
+  const covered = useStore(s => s.activeDialog !== null || s.e2ee.dialog !== null)
   const setup = useStore(s => s.e2ee.setup)
   const pending = useStore(s => s.e2ee.device?.state === 'pending' && s.e2ee.ask !== null)
   const bad = useStore(s => s.e2ee.badApproval)
   const e2ee = useStore(s => s.e2ee)
   const list = useMemo(() => alarms(e2ee), [e2ee])
-  const openDialog = useStore(s => s.openDialog)
+  const openE2ee = useStore(s => s.e2eeDialog)
   if (covered) return null
   return (
     <>
@@ -38,11 +38,7 @@ export function E2eeBanners() {
           <Row gap="md" lineGap="2xs" wrap justify="center">
             <ViewActorTag />
             <span className="min-w-0">Set up encryption on this device</span>
-            <LinkButton
-              onClick={() => openDialog({ kind: 'e2ee_setup' })}
-              tone="inherit"
-              underlined
-            >
+            <LinkButton onClick={() => openE2ee({ kind: 'setup' })} tone="inherit" underlined>
               Set up
             </LinkButton>
           </Row>
@@ -70,11 +66,7 @@ export function E2eeBanners() {
               <span className="min-w-0">
                 Approve this device from another device, or with your backup phrase
               </span>
-              <LinkButton
-                onClick={() => openDialog({ kind: 'e2ee_ask' })}
-                tone="inherit"
-                underlined
-              >
+              <LinkButton onClick={() => openE2ee({ kind: 'ask' })} tone="inherit" underlined>
                 Show code
               </LinkButton>
             </Row>
@@ -102,11 +94,7 @@ export function E2eeBanners() {
               <span className="min-w-0">{alarmText(a, dateOf(a.at))}</span>
               {a.kind === 'own_unapproved' && (
                 <>
-                  <LinkButton
-                    onClick={() => openDialog({ kind: 'e2ee_scan' })}
-                    tone="inherit"
-                    underlined
-                  >
+                  <LinkButton onClick={() => openE2ee({ kind: 'scan' })} tone="inherit" underlined>
                     Approve
                   </LinkButton>
                   <LinkButton

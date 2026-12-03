@@ -27,6 +27,8 @@ export const e2eeApi = {
   revoke: (id: string, body: Body<typeof ops.e2ee_revoke>) =>
     operation(ops.e2ee_revoke, { path: { id }, body }),
   share: (id: string) => operation(ops.e2ee_share, { path: { id } }),
+  rename: (id: string, body: Body<typeof ops.e2ee_rename_device>) =>
+    operation(ops.e2ee_rename_device, { path: { id }, body }),
   group: (gid: string) => operation(ops.e2ee_group, { path: { gid } }),
   createGroup: (gid: string, body: Body<typeof ops.e2ee_create_group>) =>
     operation(ops.e2ee_create_group, { path: { gid }, body }),

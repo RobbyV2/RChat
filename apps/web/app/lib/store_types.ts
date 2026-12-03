@@ -222,11 +222,6 @@ export type ActiveDialog =
   // This account's scheduled messages, hosted and P2P; `focus`: a row to edit.
   | { kind: 'scheduled'; focus?: string }
   | { kind: 'seal_earlier'; place: string }
-  // This browser's encryption: making the account's key, the code this pending device shows,
-  // and scanning another device's code to approve it.
-  | { kind: 'e2ee_setup' }
-  | { kind: 'e2ee_ask' }
-  | { kind: 'e2ee_scan' }
 
 export type Panel =
   { kind: 'thread'; root: Message } | { kind: 'search' } | { kind: 'friends'; tab: FriendsTab }
@@ -538,7 +533,9 @@ export interface RChatState extends E2eeActions {
     current: Secret | undefined,
     next: Secret,
     kind: PassKind,
-    reauth?: import('./types').ReAuthBody
+    reauth?: import('./types').ReAuthBody,
+    // Also take encryption from the account's other devices.
+    removeE2ee?: boolean
   ) => Promise<string | null>
   expireSession: () => void
   // Asks the instance to delete the account, optionally removes its P2P identities from this

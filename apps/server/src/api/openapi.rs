@@ -288,6 +288,7 @@ impl Modify for Bearer {
         super::e2ee::devices::approve,
         super::e2ee::devices::approval,
         super::e2ee::devices::revoke,
+        super::e2ee::devices::rename,
         super::e2ee::devices::share,
         super::e2ee::groups::get_group,
         super::e2ee::groups::put_group,

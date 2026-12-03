@@ -15,6 +15,7 @@ import { Row, Stack, Surface } from './layout'
 import { Loaded, More, useAccountPages } from './loaded'
 import { PeerSessionDevices } from './p2p/session_devices'
 import { ReAuthPrompt } from './backup_phrase/reauth_prompt'
+import { EncryptionSection } from './e2ee/e2ee_settings'
 import { SignInLinks } from './sso/sign_in_methods'
 import { useConfirmation } from './sso/use_confirmation'
 import { useLiveNow } from './timestamp'
@@ -117,6 +118,8 @@ function SignOutDialog({
   const account = useAccount()
   const current = useConfirmation()
   const self = target !== 'others' && target.current
+  const e2eeOn = useStore(s => s.settings.e2ee === true)
+  const [removeE2ee, setRemoveE2ee] = useState(false)
   return (
     <Dialog
       title={target === 'others' ? 'Sign out all other sessions?' : 'Sign out of this session?'}
@@ -142,6 +145,24 @@ function SignOutDialog({
             {(links, list) => (
               <>
                 {list.notice}
+                {target === 'others' && e2eeOn && (
+                  <Row
+                    as="label"
+                    gap="md"
+                    text="sm"
+                    ink="strong"
+                    look="min-h-11 cursor-pointer"
+                    place="md:min-h-0"
+                  >
+                    <input
+                      type="checkbox"
+                      data-e2ee-remove
+                      checked={removeE2ee}
+                      onChange={e => setRemoveE2ee(e.target.checked)}
+                    />
+                    Also remove their encryption access
+                  </Row>
+                )}
                 <ReAuthPrompt
                   purpose="sign_out_sessions"
                   context={target === 'others' ? '*' : target.id}
@@ -150,7 +171,11 @@ function SignOutDialog({
                     if (!current()) return
                     await sendTo(
                       account,
-                      signOutSessions(target === 'others' ? null : target.id, reauth)
+                      signOutSessions(
+                        target === 'others' ? null : target.id,
+                        reauth,
+                        target === 'others' && e2eeOn && removeE2ee
+                      )
                     )
                     if (current()) {
                       changed()
@@ -228,6 +253,7 @@ export function SessionsSection() {
         </p>
       )}
       {peers && <PeerSessionDevices />}
+      <EncryptionSection />
     </Stack>
   )
 }

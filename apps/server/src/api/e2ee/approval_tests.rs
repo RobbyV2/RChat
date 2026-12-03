@@ -6,7 +6,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 
 use super::commit_tests::live;
-use super::devices::{ApproveReq, RevokeReq, approval, approve, revoke, share};
+use super::devices::{
+    ApproveReq, DeviceLabel, RevokeReq, approval, approve, rename, revoke, share,
+};
 use super::tests::{Aek, Dev, refused, register, session, state_of, user};
 use crate::api::reauth::{AuthedSession, Session, issue_nonce};
 use crate::api::test_util::{PHRASE_KEY, done, phrase_sign};
@@ -397,5 +399,52 @@ async fn devices_outlive_their_sessions_but_shared_and_idle_ones_go() {
             .await
             .expect("idle");
     assert_eq!(idle, ("revoked".to_string(), Some("idle".to_string())));
+    done(state, path).await;
+}
+
+#[tokio::test]
+async fn device_label_rename_own_only() {
+    let (state, path, _aek, first, second) = alice("e2ee-rename").await;
+    user(&state, "bob").await;
+    let rename_as = |who: Session, id: String, label: &str| {
+        let state = state.clone();
+        let body = serde_json::from_value::<DeviceLabel>(json!({ "label": label })).expect("body");
+        async move {
+            rename(State(state), AuthedSession(who), Path(id), Json(body))
+                .await
+                .map(|Json(d)| d.device.label)
+        }
+    };
+    let renamed = rename_as(
+        session(&state, "alice", "t1", 0),
+        second.id.clone(),
+        "  Phone ",
+    )
+    .await
+    .expect("renamed");
+    assert_eq!(renamed.as_deref(), Some("Phone"));
+    assert_eq!(
+        refused(rename_as(session(&state, "alice", "t1", 0), first.id.clone(), "").await)
+            .map(|r| r.0),
+        Some(StatusCode::BAD_REQUEST)
+    );
+    assert_eq!(
+        refused(rename_as(session(&state, "bob", "b1", 0), first.id.clone(), "Mine").await)
+            .map(|r| r.0),
+        Some(StatusCode::NOT_FOUND)
+    );
+    revoke_as(
+        &state,
+        session(&state, "alice", "t2", 0),
+        &second.id,
+        json!({}),
+    )
+    .await
+    .expect("signed out");
+    assert_eq!(
+        refused(rename_as(session(&state, "alice", "t1", 0), second.id.clone(), "Old").await)
+            .map(|r| r.0),
+        Some(StatusCode::NOT_FOUND)
+    );
     done(state, path).await;
 }

@@ -1418,6 +1418,43 @@ pub(crate) async fn revoke(
     Ok(crate::api::ok())
 }
 
+/// A device's new name.
+#[derive(Deserialize, ToSchema)]
+pub struct DeviceLabel {
+    /// 1 to 64 visible characters, shown only to its account.
+    pub label: String,
+}
+
+/// Rename a device
+///
+/// Renames a live device of your account. Requires a bearer token. General rate-limit bucket.
+#[utoipa::path(patch, path = "/api/v1/e2ee/devices/{id}", tag = "End-to-end encryption", operation_id = "e2ee_rename_device", params(("id" = String, Path, description = "Device id")), request_body = DeviceLabel, responses((status = 200, description = "The device", body = DeviceOut), (status = 400, description = "A name that isn't 1 to 64 visible characters", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: no live device of your account with this id", body = ApiErrorBody), (status = 429, description = "Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+pub(crate) async fn rename(
+    State(state): State<AppState>,
+    AuthedSession(session): AuthedSession,
+    Path(id): Path<String>,
+    Json(req): Json<DeviceLabel>,
+) -> Result<Json<DeviceOut>, ApiError> {
+    let DeviceLabel { label } = req;
+    own_device(&state.db, &session, &id).await?;
+    let label = label_of(&label)?;
+    let mut conn = state.db.acquire().await?;
+    let done = sqlx::query("UPDATE e2ee_devices SET label = $3 WHERE id = $1 AND username = $2 AND kind = 'device' AND state <> 'revoked'")
+        .bind(&id)
+        .bind(&session.user.username)
+        .bind(&label)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    if done != 1 {
+        return Err(crate::api::access::not_found());
+    }
+    let device = device_row(&mut conn, &id, true)
+        .await?
+        .ok_or_else(crate::api::access::not_found)?;
+    Ok(Json(DeviceOut { device }))
+}
+
 /// A shared computer's share.
 #[derive(Serialize, ToSchema)]
 pub struct Share {

@@ -117,7 +117,16 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       id: 'user_sessions',
       label: 'Signed-in devices',
       line: 'See your sessions and sign out a device.',
-      keywords: ['sessions', 'devices', 'last active', 'IP address', 'sign out', 'linked devices'],
+      keywords: [
+        'sessions',
+        'devices',
+        'last active',
+        'IP address',
+        'sign out',
+        'linked devices',
+        'encryption devices',
+        'approve device',
+      ],
     },
   ],
   privacy: [

@@ -11,8 +11,11 @@ import {
   approveQr,
   checkScan,
   deviceLabel,
+  makeNewKey,
   ownKeyAlarm,
   receiveApproval,
+  revokeOther,
+  setApprovedOnly,
   setUp,
   unapprovedAlarms,
   type Alarm,
@@ -20,6 +23,7 @@ import {
   type Checked,
   type DevicesApi,
   type DevicesDeps,
+  type Revoked,
 } from '../e2ee/devices'
 import { directoryTrust, type Holds } from '../e2ee/leaf_policy'
 import { mls, scopeOf, type Mls } from '../e2ee/mls_client'
@@ -37,6 +41,12 @@ export interface E2eeState {
   device: { id: string; state: 'pending' | 'active' } | null
   // The account's devices as the directory lists them, with their names.
   own: Device[]
+  // The account's record says only approved devices may read.
+  approvedOnly: boolean
+  // This device holds the account's key.
+  holdsKey: boolean
+  // The encrypted group of each DM this device knows.
+  dms: Record<number, string>
   // The account's key isn't the one this device holds and no rotation it can check explains it.
   keyAlarm: Alarm | null
   // `needs_key`: the account has no encryption key yet and making one needs a confirmation.
@@ -45,7 +55,19 @@ export interface E2eeState {
   ask: string | null
   // An approval arrived that didn't come from the device that read this one's code.
   badApproval: boolean
+  dialog: E2eeDialog | null
 }
+
+// The encryption dialogs: making the account's key, the code this pending device shows,
+// scanning another device's code, revoking or renaming a device, and replacing the key. They
+// open over whatever dialog is open.
+export type E2eeDialog =
+  | { kind: 'setup' }
+  | { kind: 'ask' }
+  | { kind: 'scan' }
+  | { kind: 'revoke'; id: string; label: string | null }
+  | { kind: 'rename'; id: string; label: string | null }
+  | { kind: 'new_key' }
 
 export const E2EE_EMPTY: E2eeState = {
   groups: {},
@@ -53,13 +75,18 @@ export const E2EE_EMPTY: E2eeState = {
   holds: {},
   device: null,
   own: [],
+  approvedOnly: false,
+  holdsKey: false,
+  dms: {},
   keyAlarm: null,
   setup: 'idle',
   ask: null,
   badApproval: false,
+  dialog: null,
 }
 
 export interface E2eeActions {
+  e2eeDialog(d: E2eeDialog | null): void
   // Sets this browser's device up; `reauth` confirms making the account's first key.
   e2eeSetUp(reauth?: ReAuthBody): Promise<void>
   // Marks the device the next sign-in sets up as a shared computer.
@@ -67,8 +94,15 @@ export interface E2eeActions {
   // Reads a scanned code: a pending device of this account the directory lists with that key.
   e2eeCheckScan(q: ApproveQr): Promise<Checked>
   e2eeApprove(q: ApproveQr): Promise<'approved' | 'mismatch' | 'not_pending'>
-  // Revokes another device of the account as lost, signed with the account's key.
-  e2eeRevoke(deviceId: string): Promise<void>
+  // Revokes another device of the account, signed with the account's key when this device
+  // holds it, else with `reauth`.
+  e2eeRevoke(deviceId: string, reason: 'lost' | 'retired', reauth?: ReAuthBody): Promise<Revoked>
+  // Replaces the account's key with a new one made on this device.
+  e2eeNewKey(reauth: ReAuthBody): Promise<void>
+  e2eeApprovedOnly(on: boolean): Promise<void>
+  e2eeRename(deviceId: string, label: string): Promise<void>
+  // Renews this device's keys in the encrypted group of DM `dm`.
+  e2eeRotateNow(dm: number): Promise<void>
 }
 
 // What should show on every screen of an approved device: unapproved devices of the account a
@@ -138,6 +172,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     approval: id => ask(e2eeApi.approval(id)),
     share: id => ask(e2eeApi.share(id)),
     revoke: (id, body) => ask(e2eeApi.revoke(id, body)),
+    putAccount: body => ask(e2eeApi.putAccount(body)),
+    rename: (id, label) => ask(e2eeApi.rename(id, { label })),
   }
 
   const devicesOf = (engine: Mls): DevicesDeps => ({
@@ -157,7 +193,13 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     const keyAlarm = ownKeyAlarm(username, held, marks?.identitySeq ?? 0, dir)
     if (!keyAlarm && dir.identity_seq !== null)
       await engine.noteMarks(dir.identity_seq, dir.account?.at ?? 0)
-    patch(e => ({ ...e, own: dir.devices, keyAlarm }))
+    patch(e => ({
+      ...e,
+      own: dir.devices,
+      approvedOnly: dir.account?.approved_only ?? false,
+      holdsKey: held !== null && held.pub === dir.identity_pub,
+      keyAlarm,
+    }))
   }
 
   // What this device shows while it waits for approval, or takes the approval that waits.
@@ -306,6 +348,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           }),
         progress: p => patch(e => ({ ...e, progress: p })),
         holds: (gid, h) => patch(e => ({ ...e, holds: { ...e.holds, [gid]: h } })),
+        dm: (dm, gid) =>
+          patch(e => (e.dms[dm] === gid ? e : { ...e, dms: { ...e.dms, [dm]: gid } })),
       })
       if (!current()) {
         engine.close()
@@ -389,10 +433,9 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   // Another device of the account revoked this one: its keys go, and it stays without a device
   // until set up again.
   const signedOut = async (r: NonNullable<typeof running>) => {
-    const scope = r.scope
     const engine = r.mls
+    idle = r.scope
     stop()
-    idle = scope
     await engine.forget().catch(() => {})
   }
 
@@ -402,6 +445,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   }
 
   const actions: E2eeActions = {
+    e2eeDialog: d => patch(e => ({ ...e, dialog: d })),
     e2eeSetUp: async reauth => {
       const at = scopeNow()
       if (!at) return
@@ -440,12 +484,35 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       await readOwn(r.mls, r.username).catch(() => {})
       return out
     },
-    e2eeRevoke: async deviceId => {
+    e2eeRevoke: async (deviceId, reason, reauth) => {
+      const r = running
+      if (!r) return 'needs_reauth'
+      const out = await revokeOther(devicesOf(r.mls), deviceId, reason, reauth)
+      await readOwn(r.mls, r.username).catch(() => {})
+      return out
+    },
+    e2eeNewKey: async reauth => {
+      const r = running
+      if (!r) throw new Error('Set up encryption on this device first')
+      await makeNewKey(devicesOf(r.mls), r.username, reauth)
+      await readOwn(r.mls, r.username).catch(() => {})
+    },
+    e2eeApprovedOnly: async on => {
       const r = running
       if (!r) return
-      const record = await r.mls.signRevoke(deviceId, Math.floor(acct.time.now() / 1000))
-      await devicesApi.revoke(deviceId, { reason: 'lost', record })
+      await setApprovedOnly(devicesOf(r.mls), on)
       await readOwn(r.mls, r.username).catch(() => {})
+    },
+    e2eeRename: async (deviceId, label) => {
+      const r = running
+      if (!r) return
+      await devicesApi.rename(deviceId, label)
+      await readOwn(r.mls, r.username).catch(() => {})
+    },
+    e2eeRotateNow: async dm => {
+      const s = owned()
+      const gid = s?.groupOf(`d:${dm}`)
+      if (s && gid) await s.rotateNow(gid)
     },
   }
 

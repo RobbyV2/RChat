@@ -2021,10 +2021,10 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         )
     },
 
-    changePassword: async (current, next, kind, reauth) => {
+    changePassword: async (current, next, kind, reauth, removeE2ee) => {
       const at = sessionMark()
       try {
-        await api.changePassword(current, next, reauth)
+        await api.changePassword(current, next, reauth, removeE2ee)
         if (at !== sessionMark()) return null
         // The change ended the other sessions, which pauses what the account scheduled.
         scheduledHub.reload()

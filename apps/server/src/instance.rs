@@ -628,6 +628,10 @@ pub struct E2eeLimits {
     /// (`E2EE_CATCHUP_MAX_MIB`).
     #[schema(example = 64)]
     pub catchup_max_mib: u32,
+    /// Key updates a day each device may ask for in a group larger than `small_group_leaves`:
+    /// by default 1 (`E2EE_ROTATIONS_PER_DAY`); 0 for none.
+    #[schema(example = 1)]
+    pub rotations_per_day: u32,
     /// Longest text of an encrypted message, in characters: `message_chars`, at most 12288.
     #[schema(example = 4000)]
     pub message_chars: usize,
@@ -651,6 +655,7 @@ impl E2eeLimits {
             backup_max_mib: limits.e2ee_backup_max_mib,
             small_group_leaves: limits.e2ee_small_group_leaves,
             catchup_max_mib: limits.e2ee_catchup_max_mib,
+            rotations_per_day: limits.e2ee_rotations_per_day,
             message_chars: limits.e2ee_message_chars(),
         }
     }

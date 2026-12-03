@@ -801,8 +801,15 @@ export const endpoints = (c: ApiClient) => ({
     c.call(ops.set_phrase, { body: { key, reauth } }),
   deleteAccount: (reauth: ReAuthBody) => c.call(ops.request, { body: { reauth } }),
   keepAccount: () => c.call(ops.cancel, {}),
-  changePassword: (current: Secret | undefined, next: Secret, reauth?: ReAuthBody) =>
-    c.call(ops.change_password, { body: { current, new: next, reauth } }),
+  changePassword: (
+    current: Secret | undefined,
+    next: Secret,
+    reauth?: ReAuthBody,
+    removeE2ee = false
+  ) =>
+    c.call(ops.change_password, {
+      body: { current, new: next, reauth, ...(removeE2ee ? { remove_e2ee: true } : {}) },
+    }),
   userProfile: (username: string, server?: string | null) =>
     c.call(ops.profile, { path: { username }, query: { server } }),
   serverProfile: (server: string) => c.call(ops.get_profile, { path: { name: server } }),

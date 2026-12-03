@@ -803,6 +803,7 @@ fn every_e2ee_route_is_documented() {
         ("/api/v1/e2ee/devices/{id}/approve", "post"),
         ("/api/v1/e2ee/devices/{id}/approval", "get"),
         ("/api/v1/e2ee/devices/{id}/revoke", "post"),
+        ("/api/v1/e2ee/devices/{id}", "patch"),
         ("/api/v1/e2ee/devices/{id}/share", "get"),
         ("/api/v1/messages/{id}/annotations", "post"),
         ("/api/v1/messages/{id}/annotations", "get"),

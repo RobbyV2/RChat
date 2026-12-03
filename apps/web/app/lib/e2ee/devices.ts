@@ -3,6 +3,7 @@
 // approving a new device of the account by its QR.
 import { ed25519 } from '@noble/curves/ed25519.js'
 import type {
+  AccountRecord,
   Approval,
   BindChallenge,
   Cert,
@@ -20,6 +21,8 @@ import type {
 import { statusOf } from '../api_errors'
 import { b64u, unb64u } from './bytes'
 import { bindBytes, certBytes, rotateBytes } from './certs'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { hex } from './bytes'
 import type { Mls } from './mls_client'
 
 export type Setup =
@@ -47,6 +50,8 @@ export interface DevicesApi {
   approval(id: string): Promise<Approval>
   share(id: string): Promise<Share>
   revoke(id: string, body: RevokeReq): Promise<unknown>
+  putAccount(body: AccountRecord): Promise<unknown>
+  rename(id: string, label: string): Promise<DeviceOut>
 }
 
 type DeviceCalls = Pick<
@@ -66,6 +71,8 @@ type DeviceCalls = Pick<
   | 'ask'
   | 'sealApproval'
   | 'openApproval'
+  | 'rotateTo'
+  | 'signAccount'
 >
 
 export interface DevicesDeps {
@@ -380,3 +387,74 @@ export const alarmText = (a: Alarm, date: string) =>
   a.kind === 'own_unapproved'
     ? `A device you haven't approved can read your messages: ${a.label ?? 'Unnamed device'}, added ${date}.`
     : `Your encryption key was replaced on ${date} by ${a.label ?? 'another device'}. If this wasn't you, revoke that device and make a new key.`
+
+// How a device's signature key reads in the device list: the first 16 bytes of its SHA-256, in
+// groups of four hex digits.
+export const deviceFingerprint = (signaturePub: string) => {
+  const raw = unb64u(signaturePub)
+  if (!raw) return ''
+  return (hex(sha256(raw).subarray(0, 16)).match(/.{4}/g) ?? []).join(' ')
+}
+
+export type Revoked = 'revoked' | 'needs_reauth'
+
+// Revokes another device of the account: with a record signed by the account's key when this
+// device holds it, else with `reauth`; without either nothing is sent.
+export async function revokeOther(
+  d: DevicesDeps,
+  id: string,
+  reason: 'lost' | 'retired',
+  reauth?: ReAuthBody
+): Promise<Revoked> {
+  if (reauth) {
+    await d.ds.revoke(id, { reason, reauth })
+    return 'revoked'
+  }
+  if (!(await d.mls.identity())) return 'needs_reauth'
+  const record = await d.mls.signRevoke(id, secs(d))
+  await d.ds.revoke(id, { reason, record })
+  return 'revoked'
+}
+
+// Replaces the account's key with a new one made here. The approved devices that remain are
+// certified again under it; pending and revoked ones are left out. The old key signs the
+// handover when this device holds it.
+export async function makeNewKey(
+  d: DevicesDeps,
+  username: string,
+  reauth: ReAuthBody
+): Promise<number> {
+  const dir = await d.ds.directory(username)
+  if (!dir.identity_pub || dir.identity_seq === null) throw new Error('This account has no key')
+  const now = secs(d)
+  const approvedOnly = dir.account?.approved_only ?? false
+  const made = await d.mls.newIdentity(username, now, approvedOnly)
+  try {
+    const keep = dir.devices.filter(x => x.kind === 'device' && x.state === 'active')
+    const { rotation, certs } = await d.mls.rotateTo(
+      username,
+      dir.identity_pub,
+      dir.identity_seq + 1,
+      now,
+      keep.map(x => ({ id: x.id, signaturePub: x.signature_pub, historyPub: x.history_pub }))
+    )
+    const out = await d.ds.putIdentity({ ...made, rotation, certs, reauth })
+    await d.mls.keepIdentity(out.identity_seq)
+    return out.identity_seq
+  } catch (e) {
+    await d.mls.dropIdentity()
+    throw e
+  }
+}
+
+// Signs and stores the account record saying whether only approved devices may read.
+export async function setApprovedOnly(d: DevicesDeps, on: boolean) {
+  await d.ds.putAccount(await d.mls.signAccount(on, secs(d)))
+}
+
+// Whether "Rotate keys now" is offered for a group of `leaves` devices: always in small groups,
+// in larger ones only while the instance allows key updates there.
+export const rotateNowShown = (
+  leaves: number,
+  limits: { small_group_leaves: number; rotations_per_day: number }
+) => leaves <= limits.small_group_leaves || limits.rotations_per_day > 0

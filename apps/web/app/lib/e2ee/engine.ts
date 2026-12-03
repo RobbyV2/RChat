@@ -3,7 +3,7 @@
 // calls the page sends through `mls_client.ts`. Raw key bytes exist only here.
 import { ed25519, x25519 } from '@noble/curves/ed25519.js'
 import { b64u, hex, unb64u, unhex, utf8 } from './bytes'
-import { accountBytes, certBytes, revokeBytes } from './certs'
+import { accountBytes, certBytes, revokeBytes, rotateBytes } from './certs'
 import {
   dropGroup,
   groupFacts,
@@ -500,7 +500,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     },
     // Makes the first identity key of account `username`, held here until `keepIdentity`;
     // answers it with the account record it signs at `at` (server seconds).
-    async newIdentity(username: string, at: number) {
+    async newIdentity(username: string, at: number, approvedOnly = false) {
       const o = opened()
       o.fresh?.fill(0)
       const { secretKey, publicKey } = ed25519.keygen()
@@ -508,9 +508,9 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       return {
         identity_pub: b64u(publicKey),
         account: {
-          approved_only: false,
+          approved_only: approvedOnly,
           at,
-          sig: b64u(ed25519.sign(accountBytes(username, false, at), secretKey)),
+          sig: b64u(ed25519.sign(accountBytes(username, approvedOnly, at), secretKey)),
         },
       }
     },
@@ -528,6 +528,64 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         seq
       )
       return { issued_at: issuedAt, identity_seq: seq, sig: b64u(ed25519.sign(bytes, o.fresh)) }
+    },
+    // Hands the account over from `oldPub` to the key `newIdentity` made, as `newSeq`: the old
+    // key's signature when this device holds it, and certificates of `devices` under the new key
+    // issued at `issuedAt`.
+    async rotateTo(
+      username: string,
+      oldPub: string,
+      newSeq: number,
+      issuedAt: number,
+      devices: { id: string; signaturePub: string; historyPub: string }[]
+    ) {
+      const o = opened()
+      if (!o.fresh) throw new Error(NO_IDENTITY)
+      const fresh = o.fresh
+      const newKey = ed25519.getPublicKey(fresh)
+      const id = o.row && o.sealing ? await readIdentity(o.db) : null
+      let sig: string | undefined
+      if (id && o.row && o.sealing && id.pub === oldPub) {
+        const sk = await openIdentity(o.sealing, o.row.id, id)
+        sig = b64u(ed25519.sign(rotateBytes(username, key32(oldPub), newKey, newSeq), sk))
+        sk.fill(0)
+      }
+      const certs = devices.map(d => ({
+        device_id: d.id,
+        cert: {
+          issued_at: issuedAt,
+          identity_seq: newSeq,
+          sig: b64u(
+            ed25519.sign(
+              certBytes(
+                'd',
+                username,
+                d.id,
+                key32(d.signaturePub),
+                key32(d.historyPub),
+                issuedAt,
+                newSeq
+              ),
+              fresh
+            )
+          ),
+        },
+      }))
+      return { rotation: { old_pub: oldPub, ...(sig ? { sig } : {}) }, certs }
+    },
+    // The account record saying whether only approved devices may read, signed at `at` by the
+    // key this device holds.
+    async signAccount(approvedOnly: boolean, at: number) {
+      const { row, sk } = await heldKey()
+      try {
+        return {
+          approved_only: approvedOnly,
+          at,
+          sig: b64u(ed25519.sign(accountBytes(row.username, approvedOnly, at), sk)),
+        }
+      } finally {
+        sk.fill(0)
+      }
     },
     // Keeps the key `newIdentity` made, which the server took as `seq`.
     async keepIdentity(seq: number): Promise<void> {

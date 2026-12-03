@@ -41,6 +41,7 @@ const DEFAULT_E2EE: Readonly<E2eeLimits> = Object.freeze({
   backup_max_mib: D.E2EE_BACKUP_MAX_MIB,
   small_group_leaves: D.E2EE_SMALL_GROUP_LEAVES,
   catchup_max_mib: D.E2EE_CATCHUP_MAX_MIB,
+  rotations_per_day: D.E2EE_ROTATIONS_PER_DAY,
   message_chars: Math.min(D.MESSAGE_MAX_CHARS, E2EE_MESSAGE_CHARS_MAX),
 })
 

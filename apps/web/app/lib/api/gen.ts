@@ -866,6 +866,10 @@ export interface DeviceCert {
   device_id: string
 }
 
+export interface DeviceLabel {
+  label: string
+}
+
 export interface DeviceNew {
   cert?: Cert | null
   device_id: string
@@ -948,6 +952,7 @@ export interface E2eeLimits {
   keypackages_per_device: number
   max_group_leaves: number
   message_chars: number
+  rotations_per_day: number
   small_group_leaves: number
 }
 
@@ -4830,6 +4835,7 @@ export interface Decoded {
   Delivery: Delivery
   Device: Device
   DeviceCert: DeviceCert
+  DeviceLabel: DeviceLabel
   DeviceNew: DeviceNew
   DeviceOut: DeviceOut
   DeviceState: DeviceState
@@ -5429,6 +5435,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   Delivery: ref((): Schema<Delivery> => obj({ attempts: int(), created_at: int(), event: str(), finished_at: orNull(int()), id: int(), last_code: orNull(int()), last_error: orNull(str()), last_ms: orNull(int()), next_at: orNull(int()), status: str() }) as Schema<Delivery>),
   Device: ref((): Schema<Device> => obj({ approved_at: orNull(int()), cert: orNull(ref(() => decode.Cert)), created_at: int(), history_pub: str(), id: str(), kind: str(), label: orNull(str()), revoked_at: orNull(int()), revoked_reason: orNull(str()), signature_pub: str(), state: str(), username: str() }) as Schema<Device>),
   DeviceCert: ref((): Schema<DeviceCert> => obj({ cert: ref(() => decode.Cert), device_id: str() }) as Schema<DeviceCert>),
+  DeviceLabel: ref((): Schema<DeviceLabel> => obj({ label: str() }) as Schema<DeviceLabel>),
   DeviceNew: ref((): Schema<DeviceNew> => obj({ cert: opt(nullable(ref(() => decode.Cert))), device_id: str(), history_pub: str(), keypackages: arr(str()), label: str(), last_resort: str(), replaces: opt(nullable(ref(() => decode.Replaces))), share: opt(nullable(str())), shared: opt(bool), signature_pub: str() }) as Schema<DeviceNew>),
   DeviceOut: ref((): Schema<DeviceOut> => obj({ device: ref(() => decode.Device) }) as Schema<DeviceOut>),
   DeviceState: ref((): Schema<DeviceState> => obj({ id: str(), keypackages: int(), last_resort_at: orNull(int()), state: str() }) as Schema<DeviceState>),
@@ -5442,7 +5449,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   DmLinkQuery: ref((): Schema<DmLinkQuery> => obj({ query: str() }) as Schema<DmLinkQuery>),
   DmPolicy: ref((): Schema<DmPolicy> => choice('everyone', 'friends') as Schema<DmPolicy>),
   DmSummary: ref((): Schema<DmSummary> => obj({ closed: bool, friend: bool, id: int(), is_self: bool, last_message_at: orNull(int()), last_message_id: orNull(int()), other: ref(() => decode.UserRef), seal: ref(() => decode.SealView) }) as Schema<DmSummary>),
-  E2eeLimits: ref((): Schema<E2eeLimits> => obj({ backup_max_mib: int(), catchup_max_mib: int(), devices_per_account: int(), guests_per_group: int(), key_retention_days: int(), keypackage_days: int(), keypackages_per_device: int(), max_group_leaves: int(), message_chars: int(), small_group_leaves: int() }) as Schema<E2eeLimits>),
+  E2eeLimits: ref((): Schema<E2eeLimits> => obj({ backup_max_mib: int(), catchup_max_mib: int(), devices_per_account: int(), guests_per_group: int(), key_retention_days: int(), keypackage_days: int(), keypackages_per_device: int(), max_group_leaves: int(), message_chars: int(), rotations_per_day: int(), small_group_leaves: int() }) as Schema<E2eeLimits>),
   E2eeMe: ref((): Schema<E2eeMe> => obj({ account: orNull(ref(() => decode.Account)), backup: orNull(ref(() => decode.BackupState)), device: orNull(ref(() => decode.DeviceState)) }) as Schema<E2eeMe>),
   E2eeSend: ref((): Schema<E2eeSend> => obj({ env: str(), expires_in: opt(nullable(int())), frank: str() }) as Schema<E2eeSend>),
   EditReq: ref((): Schema<EditReq> => obj({ content: opt(nullable(str())), e2ee: opt(nullable(ref(() => decode.SealedEdit))), embeds: opt(nullable(arr(ref(() => decode.RichEmbed)))), embeds_hidden: opt(nullable(bool)), media_alt: opt(nullable(str())) }) as Schema<EditReq>),
@@ -6172,6 +6179,7 @@ export const ops = {
   e2ee_register_device: op<never, never, DeviceNew, DeviceOut, false>({ method: 'POST', path: '/e2ee/devices', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_rejoin: op<{ gid: string }, never, never, OkResp, false>({ method: 'POST', path: '/e2ee/groups/{gid}/rejoin', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_remove_annotation: op<{ id: number; aid: number }, never, never, OkResp, false>({ method: 'DELETE', path: '/messages/{id}/annotations/{aid}', ok: ref(() => decode.OkResp), paged: false }),
+  e2ee_rename_device: op<{ id: string }, never, DeviceLabel, DeviceOut, false>({ method: 'PATCH', path: '/e2ee/devices/{id}', ok: ref(() => decode.DeviceOut), paged: false }),
   e2ee_revoke: op<{ id: string }, never, RevokeReq, OkResp, false>({ method: 'POST', path: '/e2ee/devices/{id}/revoke', ok: ref(() => decode.OkResp), paged: false }),
   e2ee_self_update: op<{ gid: string }, never, never, Slot, false>({ method: 'POST', path: '/e2ee/groups/{gid}/self_update', ok: ref(() => decode.Slot), paged: false }),
   e2ee_share: op<{ id: string }, never, never, Share, false>({ method: 'GET', path: '/e2ee/devices/{id}/share', ok: ref(() => decode.Share), paged: false }),

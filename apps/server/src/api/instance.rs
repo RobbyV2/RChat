@@ -742,6 +742,7 @@ mod tests {
                 "backup_max_mib": 64,
                 "small_group_leaves": 50,
                 "catchup_max_mib": 64,
+                "rotations_per_day": 1,
                 "message_chars": 4000
             })
         );

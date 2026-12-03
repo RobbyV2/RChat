@@ -114,6 +114,8 @@ export interface SyncDeps {
   status?: (gid: string, s: GroupStatus | null) => void
   progress?: (p: Progress | null) => void
   holds?: (gid: string, h: Holds) => void
+  // The encrypted group of a DM, as the sync learns it.
+  dm?: (dm: number, gid: string) => void
 }
 
 export const SYNC_TRIES = 5
@@ -238,7 +240,10 @@ export function sync(deps: SyncDeps) {
     if (!v) {
       v = await ds.group(gid)
       views.set(gid, v)
-      if (v.dm_id !== null) dms.set(v.dm_id, gid)
+      if (v.dm_id !== null) {
+        dms.set(v.dm_id, gid)
+        deps.dm?.(v.dm_id, gid)
+      }
     }
     return v
   }
@@ -519,8 +524,11 @@ export function sync(deps: SyncDeps) {
 
   const handle = {
     // Reads what this device keeps, then catches every group up.
+    // Takes up the groups the worker kept, and learns which DM each belongs to.
     async start() {
-      for (const m of await mls.groups()) track(m.gid, m.epoch, m.after, m.at, m.ownAt)
+      const kept = await mls.groups()
+      for (const m of kept) track(m.gid, m.epoch, m.after, m.at, m.ownAt)
+      for (const m of kept) void viewOf(m.gid).catch(() => {})
     },
     stop() {
       stopped = true
@@ -635,6 +643,11 @@ export function sync(deps: SyncDeps) {
         await queued(gid, () => renew(gid)).catch(() => {})
       }
     },
+    // Renews this device's keys in the group now.
+    async rotateNow(gid: string) {
+      if (!groups.has(gid) || stopped) return
+      await queued(gid, () => renew(gid))
+    },
     // A message of the group's current epoch failed to open; past three in a row it joins again.
     noteDecrypt(gid: string, ok: boolean) {
       const g = groups.get(gid)
@@ -661,6 +674,7 @@ export function sync(deps: SyncDeps) {
     },
     noteDm(dm: number, gid: string) {
       dms.set(dm, gid)
+      deps.dm?.(dm, gid)
     },
   }
 

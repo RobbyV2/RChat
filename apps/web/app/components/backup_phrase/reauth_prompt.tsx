@@ -43,6 +43,7 @@ export function ReAuthPrompt({
     | 'keys-saved'
     | 'rotate-keys'
     | 'rotate_e2ee_identity'
+    | 'revoke_device'
   context?: string
   links: LinkedProvider[]
   ways?: Way[]

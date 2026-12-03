@@ -23,6 +23,8 @@ An account created by the instance's admin starts with a temporary password, and
 
 When the instance has end-to-end encryption on, each browser you sign in on becomes an encryption device of your account. The first one makes your account's encryption key at sign-in. Every later one starts unapproved and shows Approve this device with a code: on an approved device, open Approve a device (from the palette or the alarm banner) and scan the code with the camera, pick a picture of it, or paste it. Until then, your approved devices show an alarm naming the new device, with Approve and Revoke.
 
+Settings → Sessions → Encryption devices lists them with a fingerprint of each key. Its menus rename a device or revoke it (lost or no longer used); revoking a lost one also offers Make a new encryption key. Only approved devices can read keeps new devices out of every conversation until you approve them. Sign out all other sessions, and changing your password, can also remove the other devices' encryption access.
+
 Signing in again in the same browser reuses its device. Tick Shared computer at sign-in on a computer others use: its keys open only while that session lasts, and the server revokes the device when the session ends. Without it, the keys stay in that browser after the session ends, until the device is used again, revoked, or unused for `E2EE_DEVICE_IDLE_DAYS` (default 90).
 
 ## Backup phrase

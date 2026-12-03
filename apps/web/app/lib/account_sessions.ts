@@ -18,7 +18,9 @@ export const newSignIn = (signal: AbortSignal) =>
 export const dismissSignIn = (id: string) => operation(ops.dismiss_session_notice, { body: { id } })
 
 // A null handle signs out all sessions except the one proving the request.
-export const signOutSessions = (id: string | null, reauth: ReAuthBody) =>
+export const signOutSessions = (id: string | null, reauth: ReAuthBody, removeE2ee = false) =>
   id === null
-    ? operation(ops.sign_out_others, { body: { reauth } })
+    ? operation(ops.sign_out_others, {
+        body: { reauth, ...(removeE2ee ? { remove_e2ee: true } : {}) },
+      })
     : operation(ops.revoke_session, { path: { id }, body: { reauth } })

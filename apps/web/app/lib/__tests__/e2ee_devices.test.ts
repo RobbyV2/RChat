@@ -7,6 +7,9 @@ import type { Device, Directory, E2eeMe, ReAuthBody, RotationRecord } from '../a
 import { b64u, unb64u } from '../e2ee/bytes'
 import { rotateBytes } from '../e2ee/certs'
 import {
+  makeNewKey,
+  revokeOther,
+  rotateNowShown,
   approveByQr,
   approveQr,
   certified,
@@ -74,6 +77,32 @@ const server = (username: string) => {
     },
     putIdentity: async body => {
       calls.push('putIdentity')
+      if (body.rotation && account && body.rotation.old_pub === account.pub) {
+        const seq = account.seq + 1
+        const sig = body.rotation.sig ?? null
+        if (sig) {
+          const bytes = rotateBytes(username, unb64u(account.pub)!, unb64u(body.identity_pub)!, seq)
+          if (!ed25519.verify(unb64u(sig)!, bytes, unb64u(account.pub)!))
+            throw refused(400, 'Bad rotation')
+        }
+        for (const c of body.certs ?? []) {
+          const d = devices.find(x => x.id === c.device_id && x.state !== 'revoked')
+          if (!d) throw refused(400, 'Unknown device')
+          if (!certified(username, { ...d, cert: c.cert }, body.identity_pub))
+            throw refused(400, 'Bad cert')
+          d.cert = c.cert
+        }
+        rotations.push({
+          seq,
+          old_pub: account.pub,
+          new_pub: body.identity_pub,
+          sig,
+          device_id: sessions.get(session) ?? null,
+          at: NOW / 1000,
+        })
+        account = { pub: body.identity_pub, seq }
+        return { identity_pub: body.identity_pub, identity_seq: seq }
+      }
       if (account) throw refused(409, 'Identity changed. Try again.')
       if (!('fresh_session' in body.reauth)) throw refused(400, 'Confirm')
       account = { pub: body.identity_pub, seq: 1 }
@@ -136,10 +165,17 @@ const server = (username: string) => {
       return { secrets }
     },
     share: async () => ({ share: b64u(new Uint8Array(32)) }),
-    revoke: async id => {
+    revoke: async (id, body) => {
+      calls.push(body.record ? 'revoke:record' : body.reauth ? 'revoke:reauth' : 'revoke:own')
       const d = devices.find(x => x.id === id)
       if (d) d.state = 'revoked'
       return { ok: true }
+    },
+    putAccount: async () => ({ ok: true }),
+    rename: async (id, label) => {
+      const d = devices.find(x => x.id === id)!
+      d.label = label
+      return { device: d }
     },
   })
   return { as, devices, calls, account: () => account, rotations }
@@ -355,3 +391,62 @@ describe('alarms', () => {
     expect(ownKeyAlarm('alice', null, 0, rotated)).toBe(null)
   })
 })
+
+describe('the device list', () => {
+  test('revoke signs the record when the AEK is held, else asks for a reauth', async () => {
+    const ds = server('alice')
+    const e = depsOf(ds.as('s1'), await realEngine())
+    await setUp(e, { username: 'alice', shared: false, reauth: fresh })
+    const d = depsOf(ds.as('s2'), await realEngine())
+    await setUp(d, { username: 'alice', shared: false })
+    const third = depsOf(ds.as('s3'), await realEngine())
+    await setUp(third, { username: 'alice', shared: false })
+    const [, two, three] = ds.devices
+    expect(await revokeOther(e, two.id, 'lost')).toBe('revoked')
+    expect(await revokeOther(d, three.id, 'retired')).toBe('needs_reauth')
+    expect(await revokeOther(d, three.id, 'retired', { password: 'pw' })).toBe('revoked')
+    expect(ds.calls.filter(c => c.startsWith('revoke'))).toEqual(['revoke:record', 'revoke:reauth'])
+  })
+
+  test('rotation recertifies the remaining devices and skips revoked ones', async () => {
+    const ds = server('alice')
+    const e = depsOf(ds.as('s1'), await realEngine())
+    await setUp(e, { username: 'alice', shared: false, reauth: fresh })
+    const two = depsOf(ds.as('s2'), await realEngine())
+    await setUp(two, { username: 'alice', shared: false })
+    const dev2 = (await two.mls.device())!
+    const ask = await two.mls.ask()
+    const q = parseApproveQr(
+      approveQr({ username: 'alice', deviceId: dev2.id, signaturePub: dev2.signaturePub, ...ask })
+    )!
+    expect(await approveByQr(e, 'alice', q)).toBe('approved')
+    const gone = depsOf(ds.as('s3'), await realEngine())
+    await setUp(gone, { username: 'alice', shared: false })
+    const pending = depsOf(ds.as('s4'), await realEngine())
+    await setUp(pending, { username: 'alice', shared: false })
+    await revokeOther(e, ds.devices[2].id, 'lost')
+    const oldPub = ds.account()!.pub
+    expect(await makeNewKey(e, 'alice', fresh_())).toBe(2)
+    const now = ds.account()!
+    expect(now.pub).not.toBe(oldPub)
+    expect((await e.mls.identity())?.pub).toBe(now.pub)
+    const [one, second, revoked, waiting] = ds.devices
+    expect(certified('alice', one, now.pub)).toBe(true)
+    expect(certified('alice', second, now.pub)).toBe(true)
+    expect(revoked.cert).toBeNull()
+    expect(waiting.cert).toBeNull()
+    expect(ds.rotations[0].sig).not.toBeNull()
+    const dir = await ds.as('s1').directory('alice')
+    expect(ownKeyAlarm('alice', { pub: oldPub, seq: 1 }, 1, dir)).toBe(null)
+  })
+
+  test('rotateNow is hidden for large groups when rotations_per_day is 0', () => {
+    const limits = { small_group_leaves: 50, rotations_per_day: 0 }
+    expect(rotateNowShown(2, limits)).toBe(true)
+    expect(rotateNowShown(50, limits)).toBe(true)
+    expect(rotateNowShown(51, limits)).toBe(false)
+    expect(rotateNowShown(51, { ...limits, rotations_per_day: 1 })).toBe(true)
+  })
+})
+
+const fresh_ = (): ReAuthBody => ({ fresh_session: true })

@@ -6684,6 +6684,113 @@
         ]
       }
     },
+    "/api/v1/e2ee/devices/{id}": {
+      "patch": {
+        "tags": [
+          "End-to-end encryption"
+        ],
+        "summary": "Rename a device",
+        "description": "Renames a live device of your account. Requires a bearer token. General rate-limit bucket.",
+        "operationId": "e2ee_rename_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audit-Reason",
+            "in": "header",
+            "description": "Why, for the server's audit log: percent-encoded UTF-8, at most 300 characters once decoded and trimmed, no control characters. Kept with every audit log entry the request writes",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A name that isn't 1 to 64 visible characters; or an `X-Audit-Reason` header that is not percent-encoded text (`The audit reason must be percent-encoded text`) or is longer than 300 characters (`The audit reason is too long`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or unknown bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`Not found`: no live device of your account with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests in the general bucket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/e2ee/devices/{id}/approval": {
       "get": {
         "tags": [
@@ -43738,6 +43845,19 @@
           }
         }
       },
+      "DeviceLabel": {
+        "type": "object",
+        "description": "A device's new name.",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "1 to 64 visible characters, shown only to its account."
+          }
+        }
+      },
       "DeviceNew": {
         "type": "object",
         "description": "Registering this session's encryption device.",
@@ -44078,6 +44198,7 @@
           "backup_max_mib",
           "small_group_leaves",
           "catchup_max_mib",
+          "rotations_per_day",
           "message_chars"
         ],
         "properties": {
@@ -44141,6 +44262,13 @@
             "type": "integer",
             "description": "Longest text of an encrypted message, in characters: `message_chars`, at most 12288.",
             "example": 4000,
+            "minimum": 0
+          },
+          "rotations_per_day": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Key updates a day each device may ask for in a group larger than `small_group_leaves`:\nby default 1 (`E2EE_ROTATIONS_PER_DAY`); 0 for none.",
+            "example": 1,
             "minimum": 0
           },
           "small_group_leaves": {
