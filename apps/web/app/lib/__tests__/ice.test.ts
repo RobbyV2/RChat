@@ -105,7 +105,7 @@ describe('ICE config', () => {
     expect(made.map(o => o.f.slice(o.f.lastIndexOf('/lib/')))).toEqual(['/lib/api/peer.ts'])
     const rtc = files.find(({ f }) => f.endsWith('/lib/rtc.ts'))
     const connections = [...(rtc?.src ?? '').matchAll(/new RTCPeerConnection\((.*)\)/g)]
-    expect(connections.map(match => match[1])).toEqual(['this.ice()'])
+    expect(connections.map(match => match[1])).toEqual(['this.ice(user)'])
     for (const name of ['/lib/p2p.ts', '/p2p/transport.ts']) {
       const file = files.find(({ f }) => f.endsWith(name))
       const peers = [...(file?.src ?? '').matchAll(/\bopenPeer\s*\(([^;]*?)\)\s*(?:\n|;|$)/g)]
@@ -132,12 +132,14 @@ describe('ICE config', () => {
     const calls = files.find(({ f }) => f.endsWith('/p2p/calls.ts'))?.src ?? ''
     const voice = files.find(({ f }) => f.endsWith('/p2p/voice.ts'))?.src ?? ''
     const rtc = files.find(({ f }) => f.endsWith('/lib/rtc.ts'))?.src ?? ''
-    // rtc.ts builds every connection: the instance config, or the one its owner passes.
-    expect(/new RTCPeerConnection\(this\.ice\(\)\)/.test(rtc)).toBe(true)
-    // The P2P media manager passes the plan of the voice channel it is in, else the call's;
-    // relays.ts resolved both (relay only, manual relays). Without either there is no path.
+    // rtc.ts builds every connection: the instance config, or the one its owner passes for
+    // that peer.
+    expect(/new RTCPeerConnection\(this\.ice\(user\)\)/.test(rtc)).toBe(true)
+    // The P2P media manager passes the plan of the voice channel it is in (a guest's leg
+    // through our relay only), else the call's; relays.ts resolved both (relay only, manual
+    // relays). Without either there is no path.
     expect(
-      /ice:\s*\(\)\s*=>\s*state\.servers\?\.voice\.current\(\)\s*\?\s*state\.servers\.voice\.config\(\)\s*:\s*\(state\.calls\?\.config\(\)/.test(
+      /ice:\s*user\s*=>\s*state\.servers\?\.voice\.current\(\)\s*\?\s*guestIdOf\(user\) !== null\s*\?\s*guestLeg\(state\.servers\.voice\.config\(\)\)\s*:\s*state\.servers\.voice\.config\(\)\s*:\s*\(state\.calls\?\.config\(\)/.test(
         app
       )
     ).toBe(true)
