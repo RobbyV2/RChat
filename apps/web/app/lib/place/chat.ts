@@ -1,4 +1,4 @@
-import { hostedPoll, peerPollOps, type PollOps } from './polls'
+import { hostedPoll, peerPollOps, sealedPollOps, type PollOps } from './polls'
 import { removalKey } from '../p2p/embed_removal'
 import type { AccountSession } from '../client/session'
 import { groupPillKeys } from '../group_pings'
@@ -80,7 +80,7 @@ const hosted = (
   const card = { server }
   const people: Partial<Record<ListKind, MentionPeople>> = {}
   return {
-    poll: m => hostedPoll(account, m),
+    poll: m => (m.e2ee ? sealedPollOps(account, m) : hostedPoll(account, m)),
     toggleReaction: (m, emoji, note) => store.getState().toggleReaction(m, emoji, note),
     loadReactors: (id, emoji) => store.getState().loadReactors(id, emoji),
     openReactPicker: (m, anchor) => store.getState().openReactPicker(m, anchor),

@@ -97,7 +97,8 @@ import {
 } from '../search'
 import { clockSample } from '../send_clock'
 import { type Sed, applySed, lastEditable } from '../sed'
-import { channelCan, scopeRule } from '../selectors'
+import { channelCan, scopeRule, userRefFor } from '../selectors'
+import { sealedEditable, sealedTextOf, sealedViewOf } from './e2ee'
 import { hashBlob } from '../sha256'
 import {
   beginChannelPost,
@@ -2277,11 +2278,13 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (guest || !me || m.author.username !== me.username || m.kind !== 'user' || m.forward)
         return
       if (!describable(m.media) && editOff(key)) return
+      const sealed = m.e2ee ? sealedTextOf(get(), m) : m.content
+      if (sealed === null || (m.e2ee && !sealedEditable(get(), m))) return
       set({
         editing: {
           key,
           id: m.id,
-          text: m.content,
+          text: sealed,
           ...(describable(m.media) ? { alt: m.media?.alt ?? '' } : {}),
         },
       })
@@ -2313,6 +2316,25 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         return
       }
       const text = ed.text
+      if (m.e2ee) {
+        const before = sealedTextOf(get(), m)
+        if (before === null) return
+        if (text !== before && editOff(ed.key)) return
+        if (!text.trim()) {
+          confirmDeleteMessage(m.id)
+          return
+        }
+        if (charCount(text) > limitsOf(get().instance).message_chars) return
+        get().cancelEdit(refocus)
+        if (text === before) return
+        get()
+          .e2eeEdit(m, text)
+          .then(saved => applyUpdated(saved))
+          .catch(e => {
+            if (!(e instanceof Ended)) fail(e)
+          })
+        return
+      }
       if (text !== m.content && editOff(ed.key)) return
       if (!text.trim() && !attached(m)) {
         confirmDeleteMessage(m.id)
@@ -2348,7 +2370,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
         set({ editing: { ...ed, focus: (ed.focus ?? 0) + 1 } })
         return true
       }
-      if (ed && ed.text !== findMessage(ed.id)?.content) {
+      const was = ed && findMessage(ed.id)
+      if (ed && ed.text !== (was?.e2ee ? sealedTextOf(get(), was) : was?.content)) {
         fail(new Error('Finish your other edit first'))
         return true
       }
@@ -2715,8 +2738,19 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       const { me, guest } = get()
       if (!me || guest) return
       const cur = findMessage(m.id) ?? m
-      const adding = !reacted(cur, emoji)
       const place = messageKey(cur.channel_id, cur.dm_id)
+      if (cur.e2ee) {
+        const adding = !sealedViewOf(get(), cur)?.mine[emoji]
+        if (adding && draftSwitches(get(), place).part('reactions') === null) return
+        if (adding && note) get().noteEmoji(emojiBase(get().emoji, emoji), emoji)
+        return get()
+          .e2eeReact(cur, emoji)
+          .catch(e => {
+            if (checked) throw e
+            fail(e)
+          })
+      }
+      const adding = !reacted(cur, emoji)
       if (
         adding &&
         (!canAddEmoji(cur, emoji) || draftSwitches(get(), place).part('reactions') === null)
@@ -2754,6 +2788,11 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     },
 
     loadReactors: (messageId, emoji) => {
+      const sealed = findMessage(messageId)
+      if (sealed?.e2ee) {
+        const who = sealedViewOf(get(), sealed)?.reactors[emoji] ?? []
+        return Promise.resolve(who.map(u => userRefFor(get(), u)))
+      }
       const key = reactorKey(messageId, emoji)
       const known = reactorCache.get(key)
       if (known) return known

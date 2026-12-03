@@ -60,6 +60,7 @@ import {
   type AadFields,
   type Inner,
   type Opened as OpenedContent,
+  type Row,
   type Scope,
 } from './envelope'
 import { e2eeModule, loadE2ee, type E2eeWasm, type MlsCommit, type MlsDevice } from './wasm'
@@ -842,9 +843,15 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       const { mls } = await ready()
       return mls.sign(input)
     },
-    // Seals `inner` as a new message of `scope` in group `gid` at its current epoch, signed by
-    // this device's leaf. Null when it doesn't fit or the device holds no leaf there.
-    async sealContent(gid: string, scope: Scope, inner: Inner): Promise<SealedContent | null> {
+    // Seals `inner` for `scope` in group `gid` at its current epoch, signed by this device's
+    // leaf: a new message, or with `about` an edit, reaction, vote or poll close of message
+    // `about.target`. Null when it doesn't fit or the device holds no leaf there.
+    async sealContent(
+      gid: string,
+      scope: Scope,
+      inner: Inner,
+      about: { row: Row; target: number } = { row: 1, target: 0 }
+    ): Promise<SealedContent | null> {
       const { mls } = await ready()
       const g = hexBytes(gid)
       const leaf = mls.ownLeaf(g)
@@ -857,10 +864,10 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         leaf,
         timer: 0,
         window: 0,
-        row: 1,
+        row: about.row,
         scope,
         threadRoot: 0,
-        target: 0,
+        target: about.target,
       }
       const out = await seal({ root, f, inner, sign: async m => mls.sign(m), pad: 'standard' })
       root.fill(0)

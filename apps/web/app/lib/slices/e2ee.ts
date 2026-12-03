@@ -3,6 +3,7 @@
 // delivery service's requests and keeps its KeyPackages stocked. The groups' states show here.
 import { sendTo } from '../asks'
 import type {
+  Annotation,
   Device,
   Directory,
   DmSummary,
@@ -53,7 +54,21 @@ import {
   type TrustRecord,
 } from '../e2ee/trust'
 import { b64u, unb64u } from '../e2ee/bytes'
-import { messageInner, openMessage, type Shown } from '../e2ee/content'
+import { messageInner, openMessage, type ContentDeps, type Shown } from '../e2ee/content'
+import {
+  MissingEpoch,
+  NOTE_ROW,
+  noteInner,
+  noteKind,
+  openNote,
+  view,
+  type Note,
+  type NoteBody,
+  type SealedView,
+} from '../e2ee/annotations'
+import type { Inner, Row } from '../e2ee/envelope'
+import { sealedPoll } from '../e2ee/polls'
+import type { PeerPoll, PollDef } from '../p2p/polls'
 import {
   DM_MODES,
   decide,
@@ -98,6 +113,8 @@ export interface E2eeState {
   ownAek: string | null
   // This tab runs the device's encryption.
   owned: boolean
+  // This tab can open encrypted content: its device's sync started here or in another tab.
+  reads: boolean
   // What this device trusts about other accounts, by username.
   trust: Record<string, TrustRecord>
   // The emoji check under way with another account, or the one that just ended.
@@ -107,6 +124,9 @@ export interface E2eeState {
   modes: DmModes
   // Encrypted messages as this device opened them, by message id.
   shown: Record<number, Shown>
+  // The edits, reactions, votes and poll closes of encrypted messages as this device opened
+  // them: by message id, then annotation id.
+  notes: Record<number, Record<number, Note>>
   // Other accounts' devices as the directory lists them: live ones and unapproved ones.
   peers: Record<string, { live: string[]; pending: string[] }>
   // A send held, waiting for an answer: send it plain or keep it.
@@ -116,7 +136,14 @@ export interface E2eeState {
   // DMs where an own encrypted send came back plain.
   downgraded: Record<number, true>
   // The first encrypted send in a DM, waiting until what encryption means here was read.
-  intro: { dm: number; send: () => void } | null
+  intro: E2eeIntro | null
+}
+
+export interface E2eeIntro {
+  dm: number
+  send: () => void
+  // Cancelled: nothing is sent.
+  kept?: () => void
 }
 
 export interface HeldSend {
@@ -126,6 +153,8 @@ export interface HeldSend {
   // The send, once answered: plain, or encrypted after the reason was cleared.
   plain: () => void
   encrypted?: () => void
+  // The send stays unsent.
+  kept?: () => void
 }
 
 export interface VerifyView {
@@ -173,11 +202,13 @@ export const E2EE_EMPTY: E2eeState = {
   dialog: null,
   ownAek: null,
   owned: false,
+  reads: false,
   trust: {},
   verify: null,
   prefs: E2EE_PREFS,
   modes: DM_MODES,
   shown: {},
+  notes: {},
   peers: {},
   hold: null,
   confirmed: {},
@@ -220,15 +251,27 @@ export interface E2eeActions {
   e2eeDmDefault(on: boolean): void
   // Opens an encrypted DM message on this device; `again` retries one that failed.
   e2eeOpen(m: Message, again?: boolean): void
-  // Seals `text` for DM `dm` and posts it with `post`, waiting while the group gets ready.
+  // Seals `text` for DM `dm` and posts it with `post`, waiting while the group gets ready;
+  // with `poll` the message is a poll asking `text`.
   e2eeSendDm(
     dm: number,
     text: string,
     replyTo: number | null,
-    post: (e2ee: E2eeSend) => Promise<Message>
+    post: (e2ee: E2eeSend) => Promise<Message>,
+    poll?: PollDef
   ): Promise<Message>
+  // Opens the annotations encrypted message `m` carries, and follows its new ones.
+  e2eeNotes(m: Message): void
+  // Seals an edit of your encrypted message `m` and saves it.
+  e2eeEdit(m: Message, text: string): Promise<Message>
+  // Seals a reaction, vote or poll close of encrypted message `m` and posts it.
+  e2eeAnnotate(m: Message, body: Exclude<NoteBody, { kind: 'edit' }>): Promise<void>
+  // Takes back your reaction or vote `aid` on encrypted message `m`.
+  e2eeUnannotate(m: Message, aid: number): Promise<void>
+  // Adds your reaction `emoji` to encrypted message `m`, or takes it back.
+  e2eeReact(m: Message, emoji: string): Promise<void>
   e2eeHold(h: HeldSend | null): void
-  e2eeIntro(i: { dm: number; send: () => void } | null): void
+  e2eeIntro(i: E2eeIntro | null): void
   // Stops showing what encryption means before a DM's first encrypted message.
   e2eeIntroSeen(): void
   // Lets sends go on in DM `dm` after the peer's key changed, or after their new device.
@@ -268,6 +311,64 @@ export const dmSendOf = (s: RChatState, dm: DmSummary, want: boolean, file = fal
   decide(s.e2ee.modes.dms[dm.id], want, dmViewOf(s, dm, file))
 
 export const dmLockOf = (s: RChatState, dm: number) => localOf(s.e2ee.modes, dm)
+
+const NO_NOTES: Record<number, Note> = {}
+const views = new WeakMap<object, { me: string | null; author: string; v: SealedView }>()
+
+// What the opened annotations of encrypted message `m` show: the same value until they change.
+export const sealedViewOf = (
+  s: RChatState,
+  m: Pick<Message, 'id' | 'author'>
+): SealedView | null => {
+  const notes = s.e2ee.notes[m.id]
+  if (!notes) return null
+  const me = s.me?.username ?? null
+  const author = m.author.username
+  const held = views.get(notes)
+  if (held && held.me === me && held.author === author) return held.v
+  const v = view(author, Object.values(notes), me)
+  views.set(notes, { me, author, v })
+  return v
+}
+
+// The text encrypted message `m` shows now: its newest edit, else what it was sent with.
+export const sealedTextOf = (s: RChatState, m: Message): string | null => {
+  const shown = s.e2ee.shown[m.id]
+  if (shown?.kind !== 'ok') return null
+  return sealedViewOf(s, m)?.text ?? shown.text
+}
+
+// Whether your encrypted message `m` takes an edit here: opened, and not a poll.
+export const sealedEditable = (s: RChatState, m: Message) => {
+  const shown = s.e2ee.shown[m.id]
+  return shown?.kind === 'ok' && shown.inner.poll === undefined
+}
+
+const polls = new WeakMap<object, WeakMap<object, { me: string | null; p: PeerPoll | undefined }>>()
+
+// The poll encrypted message `m` carries, counted from the votes this device opened.
+export const sealedPollOf = (s: RChatState, m: Message): PeerPoll | undefined => {
+  const shown = s.e2ee.shown[m.id]
+  if (shown?.kind !== 'ok' || shown.inner.poll === undefined) return undefined
+  const notes = s.e2ee.notes[m.id] ?? NO_NOTES
+  const me = s.me?.username ?? null
+  const byShown = polls.get(shown) ?? new WeakMap()
+  polls.set(shown, byShown)
+  const held = byShown.get(notes)
+  if (held && held.me === me) return held.p
+  const v = view(m.author.username, Object.values(notes), me)
+  const p = sealedPoll({
+    question: shown.text,
+    def: shown.inner.poll,
+    sentMs: shown.inner.ts,
+    votes: v.votes,
+    closedBy: v.closedBy,
+    me: me ?? '',
+    nowMs: 0,
+  })
+  byShown.set(notes, { me, p })
+  return p
+}
 
 // What should show on every screen of an approved device: unapproved devices of the account a
 // commit put into a group, and a replaced account key.
@@ -406,6 +507,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     starting = null
     sas?.cancel()
     sas = null
+    synced.clear()
+    if (!local) followed.clear()
     if (!running) return
     running.sync.stop()
     running.mls.close()
@@ -413,7 +516,14 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     if (!local) localFor = null
     patch(e =>
       local
-        ? { ...E2EE_EMPTY, modes: e.modes, prefs: e.prefs, trust: e.trust, shown: e.shown }
+        ? {
+            ...E2EE_EMPTY,
+            modes: e.modes,
+            prefs: e.prefs,
+            trust: e.trust,
+            shown: e.shown,
+            notes: e.notes,
+          }
         : E2EE_EMPTY
     )
   }
@@ -555,6 +665,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       }
       running = { sync: s, mls: engine, scope, owned: false, username, device: device.id, book }
       starting = null
+      patch(e => ({ ...e, reads: true }))
       await takeOver()
     } catch {
       engine?.close()
@@ -631,6 +742,22 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
           .directory(ev.username)
           .then(dir => r.book.see(ev.username, dir))
           .catch(() => {})
+    },
+    e2ee_annotation: ev => {
+      const r = running
+      const m = followed.get(ev.message_id)
+      if (!r || !m || get().e2ee.notes[m.id]?.[ev.annotation.id]) return
+      void noteOf(r, m, ev.annotation).then(n => {
+        if (n && running === r) putNotes(m.id, x => ({ ...x, [n.id]: n }))
+      })
+    },
+    e2ee_annotation_removed: ev => {
+      if (!get().e2ee.notes[ev.message_id]?.[ev.id]) return
+      putNotes(ev.message_id, n => {
+        const next = { ...n }
+        delete next[ev.id]
+        return next
+      })
     },
     e2ee_approval: ev => {
       const r = running
@@ -776,6 +903,94 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   const OPEN_RETRY_MS = 1000
   const SEND_WAIT_MS = 60_000
 
+  const contentOf = (r: NonNullable<typeof running>): ContentDeps => ({
+    open: (f, env, frank, signer) => r.mls.openContent(f, env, frank, signer),
+    signerOf: async (username, device) => {
+      const find = (dir: Directory | null) => dir?.devices.find(d => d.id === device)
+      const dev = find(await dirOf(username)) ?? find(await dirOf(username, true))
+      return dev ? unb64u(dev.signature_pub) : null
+    },
+  })
+
+  // Seals what `inner` makes for DM `dm` at its group's current epoch and posts it, waiting
+  // while the group gets ready and sealing again when the group moved on. `create` asks for the
+  // DM's group when it has none.
+  const sealedPost = async <T>(
+    dm: number,
+    about: { row: Row; target: number },
+    inner: (r: NonNullable<typeof running>) => Inner,
+    post: (e2ee: E2eeSend) => Promise<T>,
+    create: boolean
+  ): Promise<{ out: T; inner: Inner }> => {
+    const r = running
+    if (!r?.owned) throw new Error('Encryption runs in another tab')
+    const s = r.sync
+    const started = acct.time.now()
+    let asked = !create
+    for (let attempt = 0; ; attempt++) {
+      const gid = s.groupOf(`d:${dm}`)
+      if (!gid && !asked) {
+        asked = true
+        await ask(
+          e2eeApi.dmGroup(dm, { compliance_seen: !!get().settings.e2ee_compliance_key })
+        ).catch(e => {
+          if (statusOf(e) !== 409) throw e
+        })
+      }
+      if (gid && s.status(gid)?.state === 'live') {
+        const made = inner(r)
+        const sealed = await r.mls.sealContent(gid, `d:${dm}`, made, about)
+        if (sealed) {
+          try {
+            return { out: await post({ env: sealed.env, frank: sealed.frank }), inner: made }
+          } catch (e) {
+            const why = refusalOf(e)
+            if (why.status !== 409 || why.kind !== 'encryption') throw e
+          }
+        }
+      }
+      if (acct.time.now() - started > SEND_WAIT_MS)
+        throw new Error("Can't send right now. Try again.")
+      await new Promise<void>(done =>
+        acct.time.after(Math.min(4000, 250 * 2 ** Math.min(attempt, 4)), done)
+      )
+    }
+  }
+
+  // Encrypted messages whose annotations this tab follows, and the list each was read from.
+  const followed = new Map<number, Message>()
+  const synced = new Map<number, Annotation[] | undefined>()
+
+  const putNotes = (id: number, fn: (n: Record<number, Note>) => Record<number, Note>) =>
+    patch(e => ({ ...e, notes: { ...e.notes, [id]: fn(e.notes[id] ?? {}) } }))
+
+  // Opens annotation `a` of `m`, trying again while its epoch arrives.
+  const noteOf = async (
+    r: NonNullable<typeof running>,
+    m: Message,
+    a: Annotation
+  ): Promise<Note | null> => {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await openNote(m, a, contentOf(r))
+      } catch (e) {
+        if (!(e instanceof MissingEpoch) || tries >= OPEN_TRIES || running !== r)
+          return { id: a.id, kind: kindOf(a), author: a.author, at: a.created_at, inner: null }
+        await new Promise<void>(done => acct.time.after(OPEN_RETRY_MS * (tries + 1), done))
+      }
+    }
+  }
+
+  const kindOf = (a: Annotation) => noteKind(a.kind) ?? 'react'
+
+  const ownNote = (m: Message, a: Annotation, inner: Inner) =>
+    putNotes(m.id, n => ({
+      ...n,
+      [a.id]: { id: a.id, kind: kindOf(a), author: a.author, at: a.created_at, inner },
+    }))
+
+  const annotating = new Set<string>()
+
   const actions: E2eeActions = {
     e2eeDialog: d => patch(e => ({ ...e, dialog: d })),
     e2eeSetUp: async reauth => {
@@ -889,14 +1104,7 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       if (!again && get().e2ee.shown[m.id]) return
       opening.add(m.id)
       patch(e => ({ ...e, shown: { ...e.shown, [m.id]: { kind: 'pending' } } }))
-      void openMessage(m, {
-        open: (f, env, frank, signer) => r.mls.openContent(f, env, frank, signer),
-        signerOf: async (username, device) => {
-          const find = (dir: Directory | null) => dir?.devices.find(d => d.id === device)
-          const dev = find(await dirOf(username)) ?? find(await dirOf(username, true))
-          return dev ? unb64u(dev.signature_pub) : null
-        },
-      })
+      void openMessage(m, contentOf(r))
         .catch((): Shown => ({ kind: 'failed', reason: 'decrypt' }))
         .then(shown => {
           opening.delete(m.id)
@@ -914,54 +1122,114 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
             saveModes(x => withLocal(x, dm, { ever: true }))
         })
     },
-    e2eeSendDm: async (dm, text, replyTo, post) => {
-      const r = running
-      if (!r?.owned) throw new Error('Encryption runs in another tab')
-      const s = r.sync
-      const started = acct.time.now()
-      let asked = false
-      for (let attempt = 0; ; attempt++) {
-        const gid = s.groupOf(`d:${dm}`)
-        if (!gid && !asked) {
-          asked = true
-          await ask(
-            e2eeApi.dmGroup(dm, { compliance_seen: !!get().settings.e2ee_compliance_key })
-          ).catch(e => {
-            if (statusOf(e) !== 409) throw e
-          })
-        }
-        if (gid && s.status(gid)?.state === 'live') {
-          const inner = messageInner({
+    e2eeSendDm: async (dm, text, replyTo, post, poll) => {
+      const { out: sent, inner } = await sealedPost(
+        dm,
+        { row: 1, target: 0 },
+        r =>
+          messageInner({
             username: r.username,
             device: r.device,
             text,
             replyTo,
             now: acct.time.now(),
-          })
-          const sealed = await r.mls.sealContent(gid, `d:${dm}`, inner)
-          if (sealed) {
-            try {
-              const sent = await post({ env: sealed.env, frank: sealed.frank })
-              patch(e => ({
-                ...e,
-                shown: {
-                  ...e.shown,
-                  [sent.id]: { kind: 'ok', text: inner.text as string, inner, mismatch: false },
-                },
-              }))
-              saveModes(x => withOwnSend(withLocal(x, dm, { ever: true }), dm, sent.id))
-              return sent
-            } catch (e) {
-              const why = refusalOf(e)
-              if (why.status !== 409 || why.kind !== 'encryption') throw e
-            }
-          }
+            ...(poll ? { poll } : {}),
+          }),
+        post,
+        true
+      )
+      patch(e => ({
+        ...e,
+        shown: {
+          ...e.shown,
+          [sent.id]: { kind: 'ok', text: inner.text as string, inner, mismatch: false },
+        },
+      }))
+      saveModes(x => withOwnSend(withLocal(x, dm, { ever: true }), dm, sent.id))
+      return sent
+    },
+    e2eeNotes: m => {
+      const r = running
+      if (!r || !m.e2ee || m.dm_id === null) return
+      followed.set(m.id, m)
+      if (synced.has(m.id) && synced.get(m.id) === m.annotations) return
+      synced.set(m.id, m.annotations)
+      void (async () => {
+        const list = [...(m.annotations ?? [])]
+        let after = Math.max(0, ...list.filter(a => a.kind !== 'edit').map(a => a.id))
+        for (let more = !!m.annotations_more; more;) {
+          const page = await ask(e2eeApi.annotations(m.id, { after })).catch(() => [])
+          list.push(...page)
+          more = page.length >= 50
+          after = page.at(-1)?.id ?? after
         }
-        if (acct.time.now() - started > SEND_WAIT_MS)
-          throw new Error("Can't send right now. Try again.")
-        await new Promise<void>(done =>
-          acct.time.after(Math.min(4000, 250 * 2 ** Math.min(attempt, 4)), done)
+        const top = Math.max(0, ...list.map(a => a.id))
+        const held = get().e2ee.notes[m.id] ?? {}
+        const opened = await Promise.all(list.filter(a => !held[a.id]).map(a => noteOf(r, m, a)))
+        if (running !== r) return
+        const fresh = new Map(opened.flatMap(n => (n ? [[n.id, n] as const] : [])))
+        putNotes(m.id, cur => {
+          const next: Record<number, Note> = {}
+          for (const n of Object.values(cur)) if (n.id > top) next[n.id] = n
+          for (const a of list) {
+            const n = cur[a.id] ?? fresh.get(a.id)
+            if (n) next[a.id] = n
+          }
+          return next
+        })
+      })()
+    },
+    e2eeEdit: async (m, text) => {
+      const dm = m.dm_id
+      if (dm === null || !m.e2ee) throw new Error('This message is no longer here')
+      const { out: saved, inner } = await sealedPost(
+        dm,
+        { row: NOTE_ROW.edit, target: m.id },
+        r =>
+          noteInner(
+            { username: r.username, device: r.device, now: acct.time.now() },
+            { kind: 'edit', text }
+          ),
+        e2ee => ask(e2eeApi.edit(m.id, e2ee)),
+        false
+      )
+      const edit = saved.annotations?.findLast(a => a.kind === 'edit')
+      if (edit) ownNote(m, edit, inner)
+      return saved
+    },
+    e2eeAnnotate: async (m, body) => {
+      const dm = m.dm_id
+      if (dm === null || !m.e2ee) throw new Error('This message is no longer here')
+      const { out, inner } = await sealedPost(
+        dm,
+        { row: NOTE_ROW[body.kind], target: m.id },
+        r => noteInner({ username: r.username, device: r.device, now: acct.time.now() }, body),
+        e2ee => ask(e2eeApi.annotate(m.id, { kind: body.kind, ...e2ee })),
+        false
+      )
+      ownNote(m, out.annotation, inner)
+    },
+    e2eeUnannotate: async (m, aid) => {
+      await ask(e2eeApi.removeAnnotation(m.id, aid))
+      putNotes(m.id, n => {
+        const next = { ...n }
+        delete next[aid]
+        return next
+      })
+    },
+    e2eeReact: async (m, emoji) => {
+      const me = get().me?.username
+      const key = `${m.id}:${emoji}`
+      if (!me || annotating.has(key)) return
+      annotating.add(key)
+      try {
+        const mine = Object.values(get().e2ee.notes[m.id] ?? {}).filter(
+          n => n.kind === 'react' && n.author === me && n.inner?.emoji === emoji
         )
+        if (!mine.length) return await get().e2eeAnnotate(m, { kind: 'react', emoji })
+        for (const n of mine) await get().e2eeUnannotate(m, n.id)
+      } finally {
+        annotating.delete(key)
       }
     },
     e2eeHold: h => patch(e => ({ ...e, hold: h })),
@@ -981,7 +1249,6 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       patch(e => ({ ...e, prefs }))
     },
   }
-
 
   return {
     handlers,

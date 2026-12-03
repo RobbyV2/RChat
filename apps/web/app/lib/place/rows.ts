@@ -13,6 +13,7 @@ import { messageActs, type P2pMessage } from '../p2p/dm'
 import { canPin, isPinned } from '../pins'
 import { canQuote, repliesToMe } from '../replies'
 import { canEdit as ownEditable } from '../sed'
+import { sealedEditable } from '../slices/e2ee'
 import {
   byUsername,
   channelCan,
@@ -194,8 +195,10 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     m.thread_root_id == null &&
     (m.kind === 'user' || m.kind === 'poll')
   const member = server !== null && w.acts
-  // Encrypted messages take no plain edits, reactions or forwards.
+  // Encrypted messages take only encrypted edits and reactions, from an approved device, and no
+  // forwards.
   const sealed = !!m.e2ee
+  const sealedOk = !sealed || s.e2ee.device?.state === 'active'
   return {
     server,
     ...(announcement && w.features.publish && mayAct
@@ -208,7 +211,7 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
         }
       : {}),
     mentioned: mentionsMe(m, me?.username) || (!thread && groupMentionsMe(s, m)),
-    canEdit: edit && w.features.edit && !sealed,
+    canEdit: edit && w.features.edit && sealedOk && (!sealed || sealedEditable(s, m)),
     ...(!w.features.edit ? { editsOff: true } : {}),
     canEditAlt: edit && !w.features.edit && describable(m.media) && !sealed,
     ...(m.embeds_hidden
@@ -228,8 +231,8 @@ const hostedFlags = (s: RChatState, m: Message, w: HostedWhere, timedOut: boolea
     chip: !thread,
     canDelete: canDelete && !(thread && m.id === w.rootId),
     canTrim: canDelete,
-    canReact: w.features.react && acting && can.react && !sealed,
-    canUnreact: signed && !sealed,
+    canReact: w.features.react && acting && can.react && sealedOk,
+    canUnreact: signed && sealedOk,
     canVote: w.features.poll && canWrite,
     canPin: w.pins && !timedOut && canPin(m) && (isPinned(m) || w.features.pin),
   }

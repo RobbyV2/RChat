@@ -11,6 +11,8 @@ import { roomSwitches } from './features'
 import { constant, fromStore, type Live } from './live'
 import type { P2pDm, P2pRoom } from './place'
 import { shownOf } from './shown'
+import { sealedPollOf, sealedViewOf } from '../slices/e2ee'
+import { userRefFor } from '../selectors'
 
 export interface PollOps {
   me: string | null
@@ -50,6 +52,67 @@ export const hostedPoll = (account: AccountSession, m: Message): PollOps => {
     setOpen: open =>
       ok(open ? store.getState().reopenPoll(m.id) : store.getState().closePoll(m.id)),
     voters: (option, cursor) => sendTo(account, ask.pollVoters(m.id, option, cursor)),
+  }
+}
+
+// A poll inside an encrypted message: its votes and close are encrypted annotations.
+export const sealedPollOps = (account: AccountSession, m: Message): PollOps => {
+  const { store } = account
+  const held = () => sealedPollOf(store.getState(), m)
+  const now = () => Math.floor(account.time.now() / 1000)
+  const act = async (fn: () => Promise<void>) => {
+    try {
+      await fn()
+      return null
+    } catch (error) {
+      return errorText(error)
+    }
+  }
+  return {
+    me: store.getState().me?.username ?? null,
+    peer: true,
+    optionsKey: '',
+    readable: fromStore(store, s => {
+      const p = sealedPollOf(s, m)
+      return !!p && !!pollAtTime(p, now()).results
+    }),
+    manage: fromStore(store, s => {
+      const p = sealedPollOf(s, m)
+      return (
+        !!p &&
+        s.me?.username === m.author.username &&
+        s.e2ee.device?.state === 'active' &&
+        !pollAtTime(p, now()).closed
+      )
+    }),
+    reopen: constant(false),
+    at: nowSec => {
+      const p = held()
+      return p ? pollAtTime(p, nowSec) : null
+    },
+    vote: picked =>
+      act(async () => {
+        const p = held()
+        if (!p) throw new Error('Poll not found')
+        await store.getState().e2eeAnnotate(m, { kind: 'vote', choices: sentChoices(p, picked) })
+      }),
+    retract: () =>
+      act(async () => {
+        const s = store.getState()
+        const mine = sealedViewOf(s, m)?.myVote
+        if (mine) await s.e2eeUnannotate(m, mine)
+      }),
+    add: () => Promise.resolve('This poll does not allow more options'),
+    setOpen: open =>
+      open
+        ? Promise.resolve("Encrypted polls can't be reopened")
+        : act(() => store.getState().e2eeAnnotate(m, { kind: 'poll_close' })),
+    voters: async (option, cursor) => {
+      const p = held()
+      if (!p) throw new Error('Votes are unavailable')
+      const s = store.getState()
+      return pollVoters({ ...p, poll: pollAtTime(p, now()) }, option, cursor, u => userRefFor(s, u))
+    },
   }
 }
 

@@ -3,7 +3,7 @@
 import { Name } from './name'
 import { handleName, personCalled, personName, notAName } from '../lib/names'
 import { nameWithUsername } from '../lib/display_name'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SmilePlus } from 'lucide-react'
 import { useMask, useStore } from '../lib/store'
@@ -30,6 +30,14 @@ import { time } from '../lib/platform/time'
 import { Chip, IconButton } from './controls'
 import { Tooltip } from './tooltip'
 import { plays, playsOn } from '../lib/motion/play'
+import { sealedViewOf } from '../lib/slices/e2ee'
+
+// The message with the reactions this device shows: an encrypted one's as this device opened
+// them.
+export function useShownReactions(m: Message): Message {
+  const sealed = useStore(s => (m.e2ee ? sealedViewOf(s, m)?.reactions : undefined))
+  return useMemo(() => (m.e2ee ? { ...m, reactions: sealed ?? [] } : m), [m, sealed])
+}
 
 const EMPTY: Reaction[] = []
 
@@ -188,7 +196,7 @@ function AddReactionChip({ m }: { m: Message }) {
 }
 
 export function ReactionBar({
-  m,
+  m: stored,
   canReact,
   canRemove,
 }: {
@@ -196,6 +204,7 @@ export function ReactionBar({
   canReact: boolean
   canRemove: boolean
 }) {
+  const m = useShownReactions(stored)
   const list = m.reactions ?? EMPTY
   const [sheet, setSheet] = useState<string | null>(null)
   useEffect(centerEmoji, [])
@@ -339,7 +348,8 @@ function ReactorsSheet({ m, start, onClose }: { m: Message; start: string; onClo
   )
 }
 
-export function QuickReactions({ m, anchor }: { m: Message; anchor: HTMLElement | null }) {
+export function QuickReactions({ m: stored, anchor }: { m: Message; anchor: HTMLElement | null }) {
+  const m = useShownReactions(stored)
   const top = useTopEmojis(3)
   const coarse = useMedia(COARSE_QUERY)
   const { toggleReaction: toggle, openReactPicker: openPicker } = useChat()

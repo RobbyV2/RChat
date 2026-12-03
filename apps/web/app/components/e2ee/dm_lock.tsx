@@ -11,10 +11,11 @@ import { useStore } from '../../lib/client/react'
 import { failedText } from '../../lib/e2ee/content'
 import { holdParts, toggle } from '../../lib/e2ee/dm_mode'
 import { P2pDm, type Place } from '../../lib/place/place'
-import { dmLockOf, dmViewOf } from '../../lib/slices/e2ee'
+import { dmLockOf, dmViewOf, sealedPollOf, sealedViewOf } from '../../lib/slices/e2ee'
 import { Button, IconButton } from '../controls'
 import { Row, Stack } from '../layout'
 import { MarkdownMessage } from '../markdown_message'
+import { PollCard } from '../poll_card'
 import { Dialog } from '../ui'
 
 export const ALWAYS_ENCRYPTED = 'Always end-to-end encrypted'
@@ -89,13 +90,17 @@ export function HoldSheet() {
   const unacked = useStore(s => (hold && dm ? dmViewOf(s, dm).unackedDevice : undefined))
   if (!hold) return null
   const close = () => setHold(null)
+  const keep = () => {
+    close()
+    hold.kept?.()
+  }
   const parts = holdParts(hold.reason)
   const name = dm ? <Name of={personName(asAccount(dm.other, 'dm'))} /> : hold.peer
   const anyway =
     hold.encrypted &&
     (hold.reason === 'key_changed' || hold.reason === 'new_device' || hold.reason === 'unverified')
   return (
-    <Dialog title="Send without encryption?" onClose={close} layer="confirm">
+    <Dialog title="Send without encryption?" onClose={keep} layer="confirm">
       <Stack gap="lg" data-e2ee-hold={hold.reason}>
         <p className="text-sm text-on-surface">
           {hold.reason === 'no_keypackage' ? (
@@ -114,14 +119,14 @@ export function HoldSheet() {
               hold.reason === 'unverified') && (
               <Button
                 onClick={() => {
-                  close()
+                  keep()
                   openE2ee({ kind: 'verify', user: dm.other, tab: 'emoji' })
                 }}
               >
                 Verify
               </Button>
             )}
-          <Button onClick={close}>Keep</Button>
+          <Button onClick={keep}>Keep</Button>
           {anyway && (
             <Button
               onClick={() => {
@@ -170,8 +175,12 @@ export function IntroDialog() {
   const [again, setAgain] = useState(false)
   if (!intro) return null
   const close = () => setIntro(null)
+  const cancel = () => {
+    close()
+    intro.kept?.()
+  }
   return (
-    <Dialog title="Send encrypted" onClose={close} layer="confirm">
+    <Dialog title="Send encrypted" onClose={cancel} layer="confirm">
       <Stack gap="lg" data-e2ee-intro>
         <Stack as="ul" gap="xs">
           {INTRO.map(line => (
@@ -197,7 +206,7 @@ export function IntroDialog() {
           Don&apos;t show again
         </Row>
         <Row gap="sm" justify="end" wrap>
-          <Button onClick={close}>Cancel</Button>
+          <Button onClick={cancel}>Cancel</Button>
           <Button
             variant="filled"
             size="md"
@@ -219,25 +228,40 @@ export function IntroDialog() {
 export function EncryptedBody({
   m,
   canDelete,
+  canVote,
   event,
   editor,
 }: {
   m: Message
   canDelete: boolean
+  canVote: boolean
   event?: string
   editor?: React.ReactNode
 }) {
   const shown = useStore(s => s.e2ee.shown[m.id])
-  const ready = useStore(s => s.e2ee.device?.state === 'active')
+  const edited = useStore(s => sealedViewOf(s, m)?.text ?? null)
+  const poll = useStore(s => sealedPollOf(s, m)?.poll)
+  const ready = useStore(s => s.e2ee.device?.state === 'active' && s.e2ee.reads)
   const open = useStore(s => s.e2eeOpen)
+  const notes = useStore(s => s.e2eeNotes)
   useEffect(() => {
     if (ready && !shown) open(m)
   }, [ready, shown, open, m])
+  useEffect(() => {
+    if (ready) notes(m)
+  }, [ready, notes, m])
+  if (shown?.kind === 'ok' && poll)
+    return (
+      <Stack gap="2xs" data-e2ee-body="ok">
+        <PollCard m={{ ...m, kind: 'poll', poll }} canVote={canVote} event={event} />
+        {shown.mismatch && <p className="text-xs text-error">Sender doesn&apos;t match</p>}
+      </Stack>
+    )
   if (shown?.kind === 'ok')
     return (
       <Stack gap="2xs" data-e2ee-body="ok">
         <MarkdownMessage
-          message={{ ...m, content: shown.text, no_previews: true }}
+          message={{ ...m, content: edited ?? shown.text, no_previews: true }}
           canDelete={canDelete}
           event={event}
           editor={editor}

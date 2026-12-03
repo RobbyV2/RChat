@@ -66,6 +66,8 @@ export const e2eeApi = {
     operation(ops.e2ee_annotations, { path: { id }, query }),
   removeAnnotation: (id: number, aid: number) =>
     operation(ops.e2ee_remove_annotation, { path: { id, aid } }),
+  edit: (id: number, e2ee: NonNullable<Body<typeof ops.edit_message>['e2ee']>) =>
+    operation(ops.edit_message, { path: { id }, body: { e2ee } }),
   forwardPlain: (id: number, body: Body<typeof ops.e2ee_forward_plain>) =>
     operation(ops.e2ee_forward_plain, { path: { id }, body }),
 }

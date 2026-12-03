@@ -16,7 +16,8 @@ import {
   writtenKind,
   type PollDraft,
 } from '../lib/polls'
-import { pollStop, pollTargetSwitches, type PollTarget } from '../lib/polls_store'
+import { dmPollSealed, pollStop, pollTargetSwitches, type PollTarget } from '../lib/polls_store'
+import { SEALED_POLL_PRIVACY } from '../lib/e2ee/polls'
 import { useAccount } from '../lib/client/react'
 import { useStore } from '../lib/store'
 import type { PollKind, ShowResults } from '../lib/types'
@@ -137,12 +138,15 @@ function HostedCreate({ target, onClose }: { target: PollTarget; onClose: () => 
   const canSchedule = useStore(
     s => pollTargetSwitches(s, target).part('scheduled_messages') !== null
   )
+  const sealed = useStore(s => target.kind === 'dm' && dmPollSealed(s, target.id))
   return (
     <PollForm
       onClose={onClose}
       stopped={stopped}
       create={req => createPoll(target, req)}
-      schedule={canSchedule ? (req, at) => schedulePoll(target, req, at) : undefined}
+      schedule={canSchedule && !sealed ? (req, at) => schedulePoll(target, req, at) : undefined}
+      privacy={sealed ? SEALED_POLL_PRIVACY : undefined}
+      fixedOptions={sealed}
     />
   )
 }
@@ -153,12 +157,15 @@ function PollForm({
   create,
   schedule,
   privacy,
+  fixedOptions = false,
 }: {
   onClose: () => void
   stopped: string | null
   create: (req: PollReq) => Promise<string | null>
   schedule?: (req: PollReq, at: number) => Promise<string | null>
   privacy?: string
+  // Only the author's options: nobody adds more.
+  fixedOptions?: boolean
 }) {
   const { inSession } = useAccount().lifetime
   const [later, setLater] = useState(false)
@@ -397,7 +404,7 @@ function PollForm({
             on={d.allowChange}
             onChange={allowChange => patch({ allowChange })}
           />
-          {written && (
+          {written && !fixedOptions && (
             <Toggle
               label="Let others add options"
               hint={`Anyone who can vote can add options, up to ${POLL_OPTIONS_MAX}.`}

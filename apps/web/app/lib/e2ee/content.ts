@@ -1,6 +1,7 @@
 // Encrypted messages on the page: what a stored message shows once opened, and the inner payload
 // a new one carries. The keys stay in the worker; the page names the place and the signer.
 import type { Message } from '../api/gen'
+import type { PollDef } from '../p2p/polls'
 import { b64u, hex, unb64u } from './bytes'
 import { cleanText, decodeEnvelope, type AadFields, type Inner, type Opened } from './envelope'
 
@@ -67,30 +68,39 @@ export async function openMessage(m: Message, d: ContentDeps): Promise<Shown> {
   )
 }
 
-// The inner payload of a new message.
-export const messageInner = (o: {
+export interface InnerFrom {
   username: string
   device: string
-  text: string
-  replyTo: number | null
   now: number
   random?: (n: number) => Uint8Array
-}): Inner => {
+}
+
+// The fields every inner payload of kind `k` carries, with a new id and franking key.
+export const innerOf = (k: string, o: InnerFrom, fields: Record<string, unknown>): Inner => {
   const random = o.random ?? (n => crypto.getRandomValues(new Uint8Array(n)))
   return {
     v: 1,
-    k: 'msg',
+    k,
     id: hex(random(16)),
     ts: o.now,
     from: { u: o.username, d: o.device },
     exp: 0,
     fk: b64u(random(32)),
+    ...fields,
+  }
+}
+
+// The inner payload of a new message; `poll` makes it a poll whose question is `text`.
+export const messageInner = (
+  o: InnerFrom & { text: string; replyTo: number | null; poll?: PollDef }
+): Inner =>
+  innerOf('msg', o, {
     text: cleanText(o.text),
     mentions: [],
     group_mentions: [],
     ...(o.replyTo !== null ? { reply_to: o.replyTo } : {}),
-  }
-}
+    ...(o.poll ? { poll: o.poll } : {}),
+  })
 
 export const failedText = (r: Failure) =>
   r === 'unknown_kind'

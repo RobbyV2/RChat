@@ -7,7 +7,7 @@ import type { Poll, PollReq, PollVoter, UserRef } from '../api/gen'
 import { serverWire, type EventRecord } from './db'
 
 const option = obj({ id: str(), text: str(), emoji: opt(str()) })
-const definition = obj({
+export const pollDefinition = obj({
   kind: decode.PollKind,
   options: arr(option, { max: POLL_OPTIONS_MAX }),
   anonymous: bool,
@@ -21,9 +21,9 @@ const definition = obj({
 })
 const choices = arr(obj({ option: str(), value: int() }), { max: POLL_OPTIONS_MAX })
 const addedOption = obj({ text: str(), emoji: nullable(str()), folded: str() })
-const prepared = obj({ question: str(), def: definition })
+const prepared = obj({ question: str(), def: pollDefinition })
 const invalid = obj({ error: str() })
-export type PollDef = Infer<typeof definition>
+export type PollDef = Infer<typeof pollDefinition>
 export type PollChoice = Infer<typeof choices>[number]
 
 export const PEER_POLL_PRIVACY = "In P2P servers, members' apps can see who voted."
@@ -37,7 +37,7 @@ export function preparePoll(req: PollReq, signedMs: number) {
   throw new Error(jsonOr(raw, invalid, null)?.error ?? 'Invalid poll')
 }
 
-interface Voted {
+export interface Voted {
   who: string
   at: number
   picked: number[]
@@ -85,7 +85,7 @@ export function sentChoices(p: PeerPoll, picked: number[]): PollChoice[] {
   })
 }
 
-function checkedRows(
+export function checkedRows(
   raw: unknown,
   def: Pick<PollDef, 'kind'>,
   keys: string[],
@@ -143,7 +143,7 @@ export function peerPoll(
     JSON.stringify(c.poll),
     Math.floor(wire.ev.ts / 1000)
   )
-  const def = jsonOr(raw, definition, null)
+  const def = jsonOr(raw, pollDefinition, null)
   if (!def || def.anonymous) return
   const rules = JSON.stringify({
     kind: def.kind,

@@ -436,7 +436,13 @@ export const MessageRow = memo(function MessageRow(props: RowProps) {
       ) : m.kind === 'poll' ? (
         <PollCard m={m} canVote={props.canVote ?? false} event={props.event} />
       ) : m.e2ee ? (
-        <EncryptedBody m={m} canDelete={canTrim} event={props.event} editor={editor} />
+        <EncryptedBody
+          m={m}
+          canDelete={canTrim}
+          canVote={props.canVote ?? false}
+          event={props.event}
+          editor={editor}
+        />
       ) : (
         (!local || m.content.trim() !== '' || !!m.rich_embeds?.length || editor) && (
           <MarkdownMessage

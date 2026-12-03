@@ -12,6 +12,8 @@ import { isOff, offText, type Switches } from './features/switches'
 import type { RChatState } from './store_types'
 import type { Message, Poll, WsEvent } from './types'
 import type { Cancel } from './clock'
+import { preparePoll } from './p2p/polls'
+import { dmLockOf, dmSendOf } from './slices/e2ee'
 
 // Where a new poll goes.
 export type PollTarget =
@@ -28,6 +30,16 @@ export const pollStop = (switches: Switches) => {
 
 export const pollOpenHere = (s: RChatState, m: Message) =>
   draftSwitches(s, m.channel_id === null ? null : 'c' + m.channel_id).part('polls') !== null
+
+// Whether a new poll in DM `id` goes out encrypted, or asks first.
+export const dmPollSealed = (s: RChatState, id: number) => {
+  const dm = s.dms.find(x => x.id === id)
+  if (!dm || dm.is_self || s.guest) return false
+  const out = dmSendOf(s, dm, dmLockOf(s, id).encrypt)
+  return 'hold' in out || out.send === 'encrypted'
+}
+
+const NOT_SENT = 'Not sent'
 
 export const managesPoll = (s: RChatState, m: Message) => {
   if (!s.me || s.guest || m.kind !== 'poll' || m.poll?.snapshot) return false
@@ -79,14 +91,56 @@ export const pollsSlice = (d: PollsDeps) => {
   const run = (id: number, call: () => Promise<Poll>) =>
     act(async () => setPoll(id, await live(call())))
 
+  // A poll in DM `id`, sealed when the DM's lock says so; a send that can't be encrypted asks.
+  const dmPoll = async (id: number, req: PollReq): Promise<string | null> => {
+    const s = d.get()
+    const plain = async () => {
+      await api.sendDmMessage(id, '', { poll: req })
+      return null
+    }
+    const dm = s.dms.find(x => x.id === id)
+    if (!dm || !dmPollSealed(s, id)) return plain()
+    const sealed = async () => {
+      const { question, def } = preparePoll(
+        { ...req, anonymous: false, allow_add: false },
+        acct.time.now()
+      )
+      await d.get().e2eeSendDm(id, question, null, e2ee => api.sendDmMessage(id, '', { e2ee }), def)
+      return null
+    }
+    const out = dmSendOf(s, dm, dmLockOf(s, id).encrypt)
+    if ('hold' in out) {
+      const answer = await new Promise<'plain' | 'encrypted' | null>(done =>
+        s.e2eeHold({
+          dm: id,
+          peer: dm.other.username,
+          reason: out.hold,
+          plain: () => done('plain'),
+          encrypted: () => done('encrypted'),
+          kept: () => done(null),
+        })
+      )
+      return answer === 'plain' ? plain() : answer === 'encrypted' ? sealed() : NOT_SENT
+    }
+    if (!s.e2ee.modes.told && !dmLockOf(s, id).ever) {
+      const go = await new Promise<boolean>(done =>
+        s.e2eeIntro({ dm: id, send: () => done(true), kept: () => done(false) })
+      )
+      if (!go) return NOT_SENT
+    }
+    return sealed()
+  }
+
   const actions = {
     createPoll: async (target: PollTarget, req: PollReq): Promise<string | null> => {
       const stopped = pollStop(pollTargetSwitches(d.get(), target))
       if (stopped) return stopped
       try {
         const opts = { poll: req }
-        if (target.kind === 'dm') await api.sendDmMessage(target.id, '', opts)
-        else
+        if (target.kind === 'dm') {
+          const out = await dmPoll(target.id, req)
+          if (out) return out
+        } else
           await sendChannelPost(acct, (target.kind === 'channel' ? 'c' : 't') + target.id, () =>
             target.kind === 'channel'
               ? api.sendChannelMessage(target.id, '', opts)

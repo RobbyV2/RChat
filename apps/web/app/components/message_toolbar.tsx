@@ -13,6 +13,7 @@ import type { Message } from '../lib/types'
 import { FULL_TITLE, canAddEmoji, reacted, reactionsFull } from '../lib/reactions'
 import { keptWhenTight, toolbarFit } from '../lib/toolbar_fit'
 import { EmojiPicker, useTopEmojis } from './emoji_picker'
+import { useShownReactions } from './reactions'
 import { time } from '../lib/platform/time'
 import { messageToolbarLook } from '../lib/controls'
 import { IconButton } from './controls'
@@ -84,7 +85,7 @@ export interface ToolbarAction {
 }
 
 export function MessageToolbar({
-  m,
+  m: stored,
   react,
   actions,
   onMore,
@@ -94,6 +95,7 @@ export function MessageToolbar({
   actions: ToolbarAction[]
   onMore?: (x: number, y: number) => void
 }) {
+  const m = useShownReactions(stored)
   const top = useTopEmojis(3)
   const { toggleReaction: toggle } = useChat()
   const addRef = useRef<HTMLButtonElement>(null)

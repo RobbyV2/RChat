@@ -41,6 +41,9 @@ import { openMessageLink } from '../link_open'
 import { copyText } from '../clipboard'
 import { pollClosed, votersShown } from '../polls'
 import { managesPoll, pollOpenHere } from '../polls_store'
+import { pollAtTime } from '../p2p/polls'
+import { sealedPollOps } from '../place/polls'
+import { sealedPollOf, sealedTextOf } from '../slices/e2ee'
 export { managesPoll } from '../polls_store'
 import { selectable } from '../selection'
 import { canDeleteIn } from '../selection_store'
@@ -70,6 +73,8 @@ const threadRow = (ctx: ActionCtx) => {
   const at = onMessage(ctx)
   return at && at.list.startsWith('t') ? { root: at.m.id === Number(at.list.slice(1)) } : null
 }
+
+const nowSec = (ctx: ActionCtx) => Math.floor(ctx.acct.time.now() / 1000)
 
 // What the message's row may do.
 const flags = (ctx: ActionCtx) => {
@@ -318,13 +323,23 @@ export const messageActions: Action[] = [
     order: 310,
     available: ctx => {
       const at = onMessage(ctx)
+      const sealed = at?.m.e2ee ? sealedPollOf(ctx.s, at.m) : undefined
       return (
-        !!at && at.m.kind === 'poll' && votersShown(at.m.poll) && (!!ctx.s.me || !!threadRow(ctx))
+        !!at &&
+        (sealed
+          ? votersShown(pollAtTime(sealed, nowSec(ctx)))
+          : at.m.kind === 'poll' && votersShown(at.m.poll)) &&
+        (!!ctx.s.me || !!threadRow(ctx))
       )
     },
-    run: withMessage((m, _list, ctx) =>
-      ctx.acct.store.getState().openDialog({ kind: 'poll_voters', message: m })
-    ),
+    run: withMessage((m, _list, ctx) => {
+      const sealed = m.e2ee ? sealedPollOf(ctx.s, m) : undefined
+      ctx.acct.store.getState().openDialog({
+        kind: 'poll_voters',
+        message: sealed ? { ...m, kind: 'poll', poll: sealed.poll } : m,
+        ...(sealed ? { source: sealedPollOps(ctx.acct, m) } : {}),
+      })
+    }),
   },
   {
     id: 'poll_close',
@@ -334,9 +349,20 @@ export const messageActions: Action[] = [
     order: 320,
     available: ctx => {
       const at = onMessage(ctx)
+      const sealed = at?.m.e2ee ? sealedPollOf(ctx.s, at.m) : undefined
+      if (at && sealed)
+        return (
+          at.m.author.username === ctx.s.me?.username &&
+          ctx.s.e2ee.device?.state === 'active' &&
+          !pollAtTime(sealed, nowSec(ctx)).closed
+        )
       return !!at?.m.poll && managesPoll(ctx.s, at.m) && !pollClosed(at.m.poll)
     },
-    run: withMessage((m, _list, ctx) => void ctx.acct.store.getState().closePoll(m.id)),
+    run: withMessage((m, _list, ctx) => {
+      const s = ctx.acct.store.getState()
+      if (!m.e2ee) return void s.closePoll(m.id)
+      void s.e2eeAnnotate(m, { kind: 'poll_close' }).catch((e: unknown) => s.setError(errorText(e)))
+    }),
   },
   {
     id: 'poll_reopen',
@@ -409,8 +435,12 @@ export const messageActions: Action[] = [
     icon: Copy,
     ...message,
     order: 900,
-    available: ctx => copiesAll(ctx) && !!ctx.message?.content.trim(),
-    run: withMessage(m => void copyText(m.content)),
+    available: ctx =>
+      copiesAll(ctx) &&
+      !!(ctx.message?.e2ee ? sealedTextOf(ctx.s, ctx.message) : ctx.message?.content)?.trim(),
+    run: withMessage(
+      (m, _list, ctx) => void copyText((m.e2ee ? sealedTextOf(ctx.s, m) : m.content) ?? '')
+    ),
   },
   {
     id: 'message_copy_link',
