@@ -44,6 +44,8 @@ import { SYNC_TEXT, OLD_GONE_TEXT, ServerError, type Migrated } from './types'
 import { type Rt, syncPart, xferPart } from './rt'
 import { clip } from '../rate'
 import { roleMetaContent } from './roles'
+import { roomDocs } from './docs'
+import { ONB_PARTS } from '../../automation'
 import { malformed } from '../strike'
 
 // The `role_create` a new copy makes from a role of the old one: its position, bits, name, color
@@ -559,6 +561,35 @@ export async function followTo(cx: ServerCtx, room: string, g: WireV2) {
   cx.changed(next)
 }
 
+// A part of a room's onboarding as the new copy carries it: the roles it names (the Member role,
+// the roles a choice gives and those marked as given with their permissions) are the carried
+// roles; one that wasn't carried drops out.
+export const carriedOnboarding = (
+  body: Record<string, unknown>,
+  roles: Record<string, string>
+): Record<string, unknown> => {
+  const one = (id: unknown) => (typeof id === 'string' ? (roles[id] ?? null) : null)
+  const many = (ids: unknown) =>
+    Array.isArray(ids) ? ids.map(one).filter((id): id is string => id !== null) : ids
+  const out: Record<string, unknown> = { ...body }
+  if (out.member_role !== undefined) {
+    const role = one(out.member_role)
+    if (role === null) delete out.member_role
+    else out.member_role = role
+  }
+  if (out.may_give !== undefined) out.may_give = many(out.may_give)
+  if (Array.isArray(out.items))
+    out.items = out.items.map(q =>
+      isRecord(q) && Array.isArray(q.options)
+        ? {
+            ...q,
+            options: q.options.map(o => (isRecord(o) ? { ...o, roles: many(o.roles) } : o)),
+          }
+        : q
+    )
+  return out
+}
+
 // The new owner carries the old copy over (as owner events), as it
 // was at the upgrade (project(Eval_S(B(u))), not as it is now): first the `migrate` content
 // (who was a member, who banned, and each device's last message at the transfer: the old copy
@@ -714,6 +745,23 @@ export async function carryOver(cx: ServerCtx, to: string) {
           },
         ])
     for (const reg of CARRY_REGISTERS) if (reg.afterRoles) register(reg)
+    // The onboarding that applies in the old copy, signed again by the new owner, in the channel
+    // its doc was in (channels keep their ids).
+    for (const part of ONB_PARTS)
+      steps.push([
+        `onb:${part}`,
+        async () => {
+          const was = (await roomDocs(cx, from)).onboarding[part]
+          if (!was?.channel || !cur().channels[was.channel]) return
+          if ((await roomDocs(cx, to)).onboarding[part]) return
+          await cx.content(to, 'onb', {
+            part,
+            v: 1,
+            body: carriedOnboarding(was.doc.body, carry.roles),
+            ch: was.channel,
+          })
+        },
+      ])
     for (const ik of s.bans)
       steps.push([
         `b:${ik}`,

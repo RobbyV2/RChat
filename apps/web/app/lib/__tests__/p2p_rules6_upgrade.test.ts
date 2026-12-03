@@ -30,6 +30,8 @@ import {
   outranks,
 } from '../p2p/state'
 import { upgradeChanges, upgradeOffered } from '../p2p_upgrade'
+import { p2pOnboarding } from '../automation_source'
+import { carriedOnboarding } from '../p2p/server/transfer'
 import { bit, toWire } from '../perms'
 import { loadPerms, wasmBuild } from './helpers/perms'
 import {
@@ -286,5 +288,79 @@ describe('a rules-5 room upgraded to rules 6', () => {
     await a.servers.setRoleBit(next, 'everyone', POLLS(), false)
     await pump(clock, () => !abilities(sumOf(d, next), d.node.ik, main).poll, 'polls are off')
     expect(abilities(sumOf(d, next), d.node.ik, main).send).toBe(true)
+  }, 600_000)
+})
+
+describe('onboarding at an upgrade', () => {
+  test('names the carried roles, and drops a role that was not carried', () => {
+    const body = {
+      enabled: true,
+      member_role: 'm1',
+      may_give: ['a1', 'gone'],
+      items: [{ id: 'why', options: [{ id: 'art', roles: ['a1', 'gone'] }, 'odd'] }],
+    }
+    expect(carriedOnboarding(body, { m1: 'M2', a1: 'A2' })).toEqual({
+      enabled: true,
+      member_role: 'M2',
+      may_give: ['A2'],
+      items: [{ id: 'why', options: [{ id: 'art', roles: ['A2'] }, 'odd'] }],
+    })
+    expect(carriedOnboarding({ member_role: 'gone' }, {})).toEqual({})
+  })
+
+  test('a rules-5 room keeps its onboarding in the new copy', async () => {
+    await loadPerms(wasmBuild)
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    const room = await rules5Room(a, clock)
+    await a.servers.addChannel(room, 'general')
+    await joinWithCode(clock, a, room, b)
+    const members = await a.servers.createRole(room, { name: 'Member', color: null, bits: 0 })
+    const artists = await a.servers.createRole(room, { name: 'Artists', color: null, bits: 0 })
+    const saved = await p2pOnboarding(a.servers, room).save({
+      enabled: true,
+      member_role: members,
+      rules: { intro: 'Read these', items: [{ id: 'kind', text: 'Be kind' }] },
+      questions: [
+        {
+          id: 'why',
+          title: 'Why are you here?',
+          kind: 'single',
+          required: true,
+          when: 'before',
+          options: [{ id: 'art', label: 'Art', roles: [artists] }],
+        },
+      ],
+      welcome: { message: 'Hello' },
+    })
+    expect('ok' in saved).toBe(true)
+    await a.servers.transfer(room, a.node.ik)
+    await pump(clock, () => !!a.servers.view(room)?.next, 'new copy')
+    const next = a.servers.view(room)!.next!
+    await pump(
+      clock,
+      () => b.servers.myMembership(next) === 'join' && a.servers.view(next)?.carry === null,
+      'Bob in the new copy and the carry done',
+      1_000,
+      240_000
+    )
+    const roleOf = (name: string) =>
+      Object.entries(sumOf(a, next).roles).find(([, r]) => r.name === name)?.[0]
+    const theirs = p2pOnboarding(b.servers, next)
+    await pump(
+      clock,
+      async () => (await theirs.load()).config.welcome?.message === 'Hello',
+      'Bob reads the carried onboarding',
+      1_000,
+      120_000
+    )
+    const got = (await theirs.load()).config
+    expect(got.enabled).toBe(true)
+    expect(got.member_role).toBe(roleOf('Member'))
+    expect(got.rules).toMatchObject({ version: 1, items: [{ id: 'kind', text: 'Be kind' }] })
+    expect(got.questions?.[0]?.options?.[0]?.roles).toEqual([roleOf('Artists') ?? 'none'])
+    expect((await theirs.load()).savedBy).toEqual([a.node.ik])
   }, 600_000)
 })
