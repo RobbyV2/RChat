@@ -76,6 +76,9 @@ const CALLS = [
   'sealKeys',
   'openKeys',
   'forgetBefore',
+  'callWatch',
+  'callState',
+  'callKeys',
 ] as const satisfies readonly (keyof Calls)[]
 
 type Listed = (typeof CALLS)[number]

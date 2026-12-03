@@ -57,6 +57,14 @@ import {
 import { KEYS, openBox, sealBox, type KeysImported } from './keys_payload'
 import { advance, firstRatchets, keyOf, windowNow, type Ratchet } from './windows'
 import { isTimer } from './ephemeral'
+import {
+  FRAME_KEY_GRACE_MS,
+  MODE_SEQ_LIMIT,
+  callSecret,
+  frameKeyBytes,
+  type CallEpochs,
+  type CallKeyAsk,
+} from './frame_keys'
 import { time } from '../platform/time'
 import {
   EPOCHS,
@@ -385,6 +393,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
         // A group that doesn't load is read again from the log or joined again.
       }
       if (rec) await windowsFromRoots(o.db, o.sealing, rec)
+      if (rec) await endedCallRoots(o.db, o.sealing, rec)
     }
     o.mls = mls
   }
@@ -409,6 +418,18 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       rooted.map(e => ({ ...e, ephemeral: new Uint8Array() }))
     )
     rooted.forEach(e => e.ephemeral.fill(0))
+  }
+  // Call roots of ended epochs kept by an earlier version are wiped.
+  const endedCallRoots = async (db: E2eeDb, sealing: CryptoKey, rec: GroupRecord) => {
+    const ended = rec.exports.filter(e => e.end !== null && e.call.length)
+    if (!ended.length) return
+    await replaceExports(
+      db,
+      sealing,
+      rec.gid,
+      ended.map(e => ({ ...e, ephemeral: new Uint8Array(), call: new Uint8Array() }))
+    )
+    ended.forEach(e => e.call.fill(0))
   }
   const ready = async () => {
     const o = opened()
@@ -475,6 +496,10 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     const leaves = read(mls.members(g), LEAVES)
     const seen = o.seen.get(gid)
     const prevEpoch = facts?.meta.epoch
+    if (calls.has(gid) && prevEpoch !== undefined && prevEpoch !== secrets.epoch) {
+      const prev = (await readExports(o.db, sealing, gid)).find(e => e.epoch === prevEpoch)
+      if (prev?.call.length) holdCallRoot(gid, prevEpoch, prev.call)
+    }
     await writeMerge(
       o.db,
       sealing,
@@ -515,6 +540,91 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
       }
       throw e
     }
+  }
+  // Calls: the current epoch's call root is kept with the group; while a call watches a group,
+  // the root of an epoch that ends stays in memory for FRAME_KEY_GRACE_MS, never stored.
+  const calls = new Set<string>()
+  const heldRoots = new Map<string, Map<number, { root: Uint8Array; until: number }>>()
+  const nowMs = () => (deps.now ? deps.now() : time().now())
+  const holdCallRoot = (gid: string, epoch: number, root: Uint8Array) => {
+    const m = heldRoots.get(gid) ?? new Map<number, { root: Uint8Array; until: number }>()
+    m.set(epoch, { root: root.slice(), until: nowMs() + FRAME_KEY_GRACE_MS })
+    heldRoots.set(gid, m)
+  }
+  const heldOf = (gid: string) => {
+    const m = heldRoots.get(gid)
+    if (!m) return new Map<number, Uint8Array>()
+    const t = nowMs()
+    for (const [e, h] of m)
+      if (h.until <= t) {
+        h.root.fill(0)
+        m.delete(e)
+      }
+    return new Map([...m].map(([e, h]) => [e, h.root]))
+  }
+  const callMethods = {
+    // Starts or stops holding the call roots of `gid`'s ended epochs for the grace window.
+    async callWatch(gid: string, on: boolean): Promise<void> {
+      if (on) return void calls.add(gid)
+      calls.delete(gid)
+      for (const h of heldRoots.get(gid)?.values() ?? []) h.root.fill(0)
+      heldRoots.delete(gid)
+    },
+    // The epochs of `gid` this device can make call keys for, with their device leaves.
+    async callState(gid: string): Promise<CallEpochs | null> {
+      const { o, mls } = await ready()
+      const g = hexBytes(gid)
+      let epoch: number
+      let members: MemberLeaf[]
+      try {
+        epoch = read(mls.exports(g), SECRETS).epoch
+        members = read(mls.members(g), LEAVES)
+      } catch {
+        return null
+      }
+      const names = new Map(members.map(m => [m.device_id, m.username]))
+      const map = (await groupFacts(o.db, gid))?.leafMap ?? []
+      const at = (e: number) =>
+        e === epoch
+          ? members.filter(m => m.kind === 'd').map(m => ({ leaf: m.index, username: m.username }))
+          : map
+              .filter(l => l.from <= e && (l.to === null || l.to >= e) && names.has(l.device))
+              .map(l => ({ leaf: l.leaf, username: names.get(l.device) ?? '' }))
+      const own = mls.ownLeaf(g)
+      return {
+        epoch,
+        leaf: own ?? null,
+        epochs: [epoch, ...heldOf(gid).keys()].map(e => ({ epoch: e, leaves: at(e) })),
+      }
+    },
+    // Non-extractable AES-GCM keys of call `callId` (hex) in `scope`; null where this device
+    // holds no root for the epoch.
+    async callKeys(
+      gid: string,
+      scope: Scope,
+      callId: string,
+      asks: CallKeyAsk[]
+    ): Promise<(CryptoKey | null)[]> {
+      const { mls } = await ready()
+      const cur = read(mls.exports(hexBytes(gid)), SECRETS)
+      const past = heldOf(gid)
+      const id = hexBytes(callId)
+      return Promise.all(
+        asks.map(async a => {
+          const root = a.epoch === cur.epoch ? hexBytes(cur.call) : past.get(a.epoch)
+          if (!root || a.modeSeq < 0 || a.modeSeq >= MODE_SEQ_LIMIT) return null
+          const secret = callSecret(root, scope, id, a.modeSeq)
+          const raw = frameKeyBytes(secret, a.leaf, a.source, a.instance)
+          secret.fill(0)
+          if (a.epoch === cur.epoch) root.fill(0)
+          try {
+            return await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, [a.use])
+          } finally {
+            raw.fill(0)
+          }
+        })
+      )
+    },
   }
   const ownCommit = (c: MlsCommit): OwnCommit => {
     try {
@@ -1465,6 +1575,7 @@ export function engine(deps: EngineDeps = webEngineDeps()) {
     },
     ...groupMethods,
     ...identityMethods,
+    ...callMethods,
   }
   return methods
 }

@@ -300,6 +300,54 @@ pub fn open_item(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, Error> {
         .map_err(|_| Error::Decrypt)
 }
 
+/// A call's secret at one epoch and `mode_seq`, from that epoch's `call_root`.
+pub fn call_secret(
+    call_root: &[u8; 32],
+    scope: &str,
+    call_id: &[u8; 16],
+    mode_seq: u32,
+) -> Result<[u8; 32], Error> {
+    let mut info = Vec::new();
+    lp(&mut info, b"rchat sframe v1")?;
+    lp(&mut info, scope.as_bytes())?;
+    info.extend_from_slice(call_id);
+    info.extend_from_slice(&mode_seq.to_be_bytes());
+    let mut out = [0u8; 32];
+    Hkdf::<Sha256>::from_prk(call_root)
+        .map_err(|_| Error::TooLong)?
+        .expand(&info, &mut out)
+        .map_err(|_| Error::TooLong)?;
+    Ok(out)
+}
+
+/// The AES-128-GCM key of one sender transform: a leaf's source with its instance.
+pub fn frame_key(
+    call_secret: &[u8; 32],
+    leaf: u32,
+    source: u8,
+    instance: &[u8; 12],
+) -> Result<[u8; 16], Error> {
+    let mut info = Vec::new();
+    lp(&mut info, b"rchat sframe key v2")?;
+    info.extend_from_slice(&leaf.to_be_bytes());
+    info.push(source);
+    info.extend_from_slice(instance);
+    let mut out = [0u8; 16];
+    Hkdf::<Sha256>::from_prk(call_secret)
+        .map_err(|_| Error::TooLong)?
+        .expand(&info, &mut out)
+        .map_err(|_| Error::TooLong)?;
+    Ok(out)
+}
+
+/// The key id a frame header carries: leaf, `mode_seq` parity, source and epoch low byte.
+pub fn frame_id(leaf: u32, mode_seq: u32, source: u8, epoch: u64) -> u64 {
+    (u64::from(leaf) << 16)
+        | (u64::from(mode_seq % 2) << 15)
+        | (u64::from(source) << 8)
+        | (epoch % 256)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

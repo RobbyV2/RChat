@@ -1,0 +1,227 @@
+{
+  "id": "v6",
+  "in": {
+    "call_id": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+    "call_root_300": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "call_root_301": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "frame_counters": [0, 300],
+    "frame_payload": "000102030405060708090a0b0c0d0e0f",
+    "rows": [
+      {
+        "epoch": 300,
+        "instance": "010101010101010101010101",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6",
+        "source": 1
+      },
+      {
+        "epoch": 301,
+        "instance": "010101010101010101010101",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6b audio",
+        "source": 1
+      },
+      {
+        "epoch": 301,
+        "instance": "020202020202020202020202",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6b share",
+        "source": 3
+      },
+      {
+        "epoch": 300,
+        "instance": "010101010101010101010101",
+        "leaf": 3,
+        "mode_seq": 1,
+        "name": "v6d audio",
+        "source": 1
+      },
+      {
+        "epoch": 300,
+        "instance": "020202020202020202020202",
+        "leaf": 3,
+        "mode_seq": 1,
+        "name": "v6d share",
+        "source": 3
+      },
+      {
+        "epoch": 300,
+        "instance": "010101010101010101010101",
+        "leaf": 3,
+        "mode_seq": 2,
+        "name": "v6e audio",
+        "source": 1
+      },
+      {
+        "epoch": 300,
+        "instance": "020202020202020202020202",
+        "leaf": 3,
+        "mode_seq": 2,
+        "name": "v6e camera",
+        "source": 2
+      },
+      {
+        "epoch": 300,
+        "instance": "030303030303030303030303",
+        "leaf": 3,
+        "mode_seq": 2,
+        "name": "v6e share",
+        "source": 3
+      },
+      {
+        "epoch": 300,
+        "instance": "040404040404040404040404",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6f",
+        "source": 1
+      },
+      {
+        "epoch": 300,
+        "instance": "050505050505050505050505",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6g",
+        "source": 1
+      },
+      {
+        "epoch": 300,
+        "instance": "060606060606060606060606",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6h tab 1",
+        "source": 1
+      },
+      {
+        "epoch": 300,
+        "instance": "070707070707070707070707",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6h tab 2",
+        "source": 1
+      },
+      {
+        "epoch": 300,
+        "instance": "080808080808080808080808",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6i",
+        "source": 1
+      },
+      {
+        "epoch": 300,
+        "instance": "090909090909090909090909",
+        "leaf": 3,
+        "mode_seq": 0,
+        "name": "v6j",
+        "source": 1
+      },
+      {
+        "epoch": 255,
+        "instance": "000000000000000000000000",
+        "leaf": 16777215,
+        "mode_seq": 1,
+        "name": "v6c",
+        "source": 4
+      }
+    ],
+    "scope": "c:42"
+  },
+  "out": {
+    "call_secret_300_0": "cb062387e05f7c434606f21f94ebdba7003ba5b8cecd671f0a6db9c473a91143",
+    "frames": [
+      {
+        "counter": 0,
+        "header": "018003012c01010101010101010101010100",
+        "nonce": "000000000000000000000000",
+        "sealed": "a4b7340e9c3fc62a3c2aff8b7846b52e7710a935212f7cb129cbaa7730fddb87"
+      },
+      {
+        "counter": 300,
+        "header": "018003012c010101010101010101010101412c",
+        "nonce": "00000000000000000000012c",
+        "sealed": "8608d3c63df364e459e2be7d6585d9c925c43446adf531b1567dacea60e67d71"
+      }
+    ],
+    "rows": [
+      {
+        "id": 196908,
+        "key": "3b50f4d950c61c0f0f630ca99703db71",
+        "name": "v6"
+      },
+      {
+        "id": 196909,
+        "key": "9706877689c9bf7fb64d85766328cee0",
+        "name": "v6b audio"
+      },
+      {
+        "id": 197421,
+        "key": "69cda7eac4125c44d9464d449c0f16f0",
+        "name": "v6b share"
+      },
+      {
+        "id": 229676,
+        "key": "91d4a4d8ec3c2e248de37e5328f1aadf",
+        "name": "v6d audio"
+      },
+      {
+        "id": 230188,
+        "key": "97f197865b8f44042a8504e44da45528",
+        "name": "v6d share"
+      },
+      {
+        "id": 196908,
+        "key": "d95b01d41fd77ede2c7bcc06ecd667a7",
+        "name": "v6e audio"
+      },
+      {
+        "id": 197164,
+        "key": "5e79c7a91eb5345b60d9a08bf3e245fb",
+        "name": "v6e camera"
+      },
+      {
+        "id": 197420,
+        "key": "d1c1a792f517f329d6c4e6d5021af258",
+        "name": "v6e share"
+      },
+      {
+        "id": 196908,
+        "key": "058e1624ea472123e25e59f6110475ee",
+        "name": "v6f"
+      },
+      {
+        "id": 196908,
+        "key": "5e6ff858a55582405c9fe50b2e72ba27",
+        "name": "v6g"
+      },
+      {
+        "id": 196908,
+        "key": "55310aa03a6325eb4184a3f8ec329103",
+        "name": "v6h tab 1"
+      },
+      {
+        "id": 196908,
+        "key": "25a04cb2dc00467fa330ebfaa28814f3",
+        "name": "v6h tab 2"
+      },
+      {
+        "id": 196908,
+        "key": "fd139fb3f5228269f5655f24f3c04834",
+        "name": "v6i"
+      },
+      {
+        "id": 196908,
+        "key": "137bcb0f8c9a6e7101b15d82c81cba25",
+        "name": "v6j"
+      },
+      {
+        "id": 1099511596287,
+        "key": "2da398612a56436dd52a98e5989cb08b",
+        "name": "v6c"
+      }
+    ]
+  }
+}

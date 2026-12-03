@@ -306,12 +306,15 @@ export const writeMerge = async (
   }
   const exports = await Promise.all(rec.exports.map(e => sealExport(key, rec.gid, e)))
   const windows = await Promise.all((rec.windows ?? []).map(r => sealWindow(key, r)))
+  // An ended epoch keeps no call root.
+  const noCall =
+    closing && (await seal(key, groupAad('call', rec.gid, closing.epoch), new Uint8Array()))
   const t = tx(db, ['groups', 'exports', 'windows'], 'readwrite')
   const ending = async () => {
-    if (!closing) return
+    if (!closing || !noCall) return
     const store = t.objectStore('exports')
     const kept = (await store.get([rec.gid, closing.epoch])) as StoredExport | undefined
-    if (kept && kept.end === null) await store.put({ ...kept, end: closing.end })
+    if (kept) await store.put({ ...kept, end: kept.end ?? closing.end, call: noCall })
     const ratchets = t.objectStore('windows')
     const open = (await ratchets.getAll(
       IDBKeyRange.bound(

@@ -2,7 +2,7 @@
 //! client's own implementation checks too.
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Nonce};
+use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -12,9 +12,9 @@ use rchat_e2ee::codec::{
     cert_bytes, hex, replace_bytes, revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
 };
 use rchat_e2ee::derive::{
-    FILE_CHUNK, SasSide, file_chunks, fingerprint, header_info, item_key, open_file, open_item,
-    phrase_key, safety_number, sas_bytes, sas_commit, sas_emoji, sas_mac, sas_mac_key, sas_shared,
-    sas_start_bytes, sas_transcript, seal_file, seal_item,
+    FILE_CHUNK, SasSide, call_secret, file_chunks, fingerprint, frame_id, frame_key, header_info,
+    item_key, open_file, open_item, phrase_key, safety_number, sas_bytes, sas_commit, sas_emoji,
+    sas_mac, sas_mac_key, sas_shared, sas_start_bytes, sas_transcript, seal_file, seal_item,
 };
 use rchat_e2ee::envelope::{
     Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input,
@@ -781,9 +781,259 @@ fn v15(i: &Value) -> Value {
     json!({ "key": hex(&key), "aad": aad, "ct": URL_SAFE_NO_PAD.encode(ct) })
 }
 
+// Each row: name, epoch (300 or 301, with its call root), mode_seq, leaf, source, instance byte,
+// and the id and key the spec prints.
+type V6Row = (&'static str, u64, u32, u32, u8, u8, u64, &'static str);
+
+const V6_ROWS: [V6Row; 15] = [
+    (
+        "v6",
+        300,
+        0,
+        3,
+        1,
+        1,
+        196_908,
+        "3b50f4d950c61c0f0f630ca99703db71",
+    ),
+    (
+        "v6b audio",
+        301,
+        0,
+        3,
+        1,
+        1,
+        196_909,
+        "9706877689c9bf7fb64d85766328cee0",
+    ),
+    (
+        "v6b share",
+        301,
+        0,
+        3,
+        3,
+        2,
+        197_421,
+        "69cda7eac4125c44d9464d449c0f16f0",
+    ),
+    (
+        "v6d audio",
+        300,
+        1,
+        3,
+        1,
+        1,
+        229_676,
+        "91d4a4d8ec3c2e248de37e5328f1aadf",
+    ),
+    (
+        "v6d share",
+        300,
+        1,
+        3,
+        3,
+        2,
+        230_188,
+        "97f197865b8f44042a8504e44da45528",
+    ),
+    (
+        "v6e audio",
+        300,
+        2,
+        3,
+        1,
+        1,
+        196_908,
+        "d95b01d41fd77ede2c7bcc06ecd667a7",
+    ),
+    (
+        "v6e camera",
+        300,
+        2,
+        3,
+        2,
+        2,
+        197_164,
+        "5e79c7a91eb5345b60d9a08bf3e245fb",
+    ),
+    (
+        "v6e share",
+        300,
+        2,
+        3,
+        3,
+        3,
+        197_420,
+        "d1c1a792f517f329d6c4e6d5021af258",
+    ),
+    (
+        "v6f",
+        300,
+        0,
+        3,
+        1,
+        4,
+        196_908,
+        "058e1624ea472123e25e59f6110475ee",
+    ),
+    (
+        "v6g",
+        300,
+        0,
+        3,
+        1,
+        5,
+        196_908,
+        "5e6ff858a55582405c9fe50b2e72ba27",
+    ),
+    (
+        "v6h tab 1",
+        300,
+        0,
+        3,
+        1,
+        6,
+        196_908,
+        "55310aa03a6325eb4184a3f8ec329103",
+    ),
+    (
+        "v6h tab 2",
+        300,
+        0,
+        3,
+        1,
+        7,
+        196_908,
+        "25a04cb2dc00467fa330ebfaa28814f3",
+    ),
+    (
+        "v6i",
+        300,
+        0,
+        3,
+        1,
+        8,
+        196_908,
+        "fd139fb3f5228269f5655f24f3c04834",
+    ),
+    (
+        "v6j",
+        300,
+        0,
+        3,
+        1,
+        9,
+        196_908,
+        "137bcb0f8c9a6e7101b15d82c81cba25",
+    ),
+    ("v6c", 255, 1, (1 << 24) - 1, 4, 0, 1_099_511_596_287, ""),
+];
+
+fn v6_inputs() -> Value {
+    let rows: Vec<Value> = V6_ROWS
+        .iter()
+        .map(|(name, epoch, mode_seq, leaf, source, instance, ..)| {
+            json!({
+                "name": name, "epoch": epoch, "mode_seq": mode_seq, "leaf": leaf,
+                "source": source, "instance": hex(&[*instance; 12]),
+            })
+        })
+        .collect();
+    json!({
+        "call_root_300": hex(&(0x00..0x20).collect::<Vec<u8>>()),
+        "call_root_301": hex(&(0x20..0x40).collect::<Vec<u8>>()),
+        "scope": "c:42",
+        "call_id": hex(&(0xa0..0xb0).collect::<Vec<u8>>()),
+        "rows": rows,
+        "frame_payload": hex(&(0x00..0x10).collect::<Vec<u8>>()),
+        "frame_counters": [0, 300],
+    })
+}
+
+fn quic(n: u64) -> Vec<u8> {
+    match n {
+        0..64 => vec![u8::try_from(n).unwrap()],
+        64..16_384 => (u16::try_from(n).unwrap() | 0x4000).to_be_bytes().to_vec(),
+        16_384..0x4000_0000 => (u32::try_from(n).unwrap() | 0x8000_0000)
+            .to_be_bytes()
+            .to_vec(),
+        _ => (n | 0xc000_0000_0000_0000).to_be_bytes().to_vec(),
+    }
+}
+
+fn v6(i: &Value) -> Value {
+    let call_id: [u8; 16] = unhex(text(i, "call_id")).unwrap().try_into().unwrap();
+    let scope = text(i, "scope");
+    let root = |epoch: u64| {
+        key32(
+            i,
+            if epoch == 301 {
+                "call_root_301"
+            } else {
+                "call_root_300"
+            },
+        )
+    };
+    let rows: Vec<Value> = i["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(V6_ROWS)
+        .map(|(r, (name, .., want_id, want_key))| {
+            let epoch = number(r, "epoch");
+            let mode_seq = u32::try_from(number(r, "mode_seq")).unwrap();
+            let leaf = u32::try_from(number(r, "leaf")).unwrap();
+            let source = u8::try_from(number(r, "source")).unwrap();
+            let instance: [u8; 12] = unhex(text(r, "instance")).unwrap().try_into().unwrap();
+            let id = frame_id(leaf, mode_seq, source, epoch);
+            assert_eq!(id, want_id, "{name}");
+            let secret = call_secret(&root(epoch), scope, &call_id, mode_seq).unwrap();
+            let key = hex(&frame_key(&secret, leaf, source, &instance).unwrap());
+            if !want_key.is_empty() {
+                assert_eq!(key, want_key, "{name}");
+            }
+            json!({ "name": name, "id": id, "key": key })
+        })
+        .collect();
+    let secret = hex(&call_secret(&root(300), scope, &call_id, 0).unwrap());
+    assert_eq!(
+        secret,
+        "cb062387e05f7c434606f21f94ebdba7003ba5b8cecd671f0a6db9c473a91143"
+    );
+    let key: [u8; 16] = unhex(text(&rows[0], "key")).unwrap().try_into().unwrap();
+    let payload = unhex(text(i, "frame_payload")).unwrap();
+    let frames: Vec<Value> = i["frame_counters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let counter = c.as_u64().unwrap();
+            let mut header = vec![1u8];
+            header.extend(quic(number(&rows[0], "id")));
+            header.extend([1u8; 12]);
+            header.extend(quic(counter));
+            let mut nonce = [0u8; 12];
+            nonce[4..].copy_from_slice(&counter.to_be_bytes());
+            let sealed = Aes128Gcm::new(&key.into())
+                .encrypt(
+                    Nonce::from_slice(&nonce),
+                    Payload { msg: &payload, aad: &header },
+                )
+                .unwrap();
+            json!({ "counter": counter, "header": hex(&header), "nonce": hex(&nonce), "sealed": hex(&sealed) })
+        })
+        .collect();
+    assert_eq!(
+        text(&frames[1], "sealed"),
+        "8608d3c63df364e459e2be7d6585d9c925c43446adf531b1567dacea60e67d71"
+    );
+    json!({ "call_secret_300_0": secret, "rows": rows, "frames": frames })
+}
+
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);
 
-const VECTORS: [Vector; 15] = [
+const VECTORS: [Vector; 16] = [
+    ("v6", v6_inputs, v6),
     ("v15", v15_inputs, v15),
     ("v7", v7_inputs, v7),
     ("v8", v8_inputs, v8),
