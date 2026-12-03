@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { BUILDS } from './build_stamp'
 import {
   TEMPLATES,
   altstoreSource,
@@ -142,10 +143,11 @@ describe('app builds', () => {
     expect(stamp.startsWith('bun scripts/build_stamp.ts tauri ')).toBe(true)
     const steps = command.replace(/^'|'$/g, '').split(' && ')
     expect(steps).toEqual([
-      'bun run build:wasm',
+      'bun scripts/build_stamp.ts wasm',
       'bun run build:desktop',
       'bun scripts/bundle_docs.ts',
     ])
+    expect(BUILDS.wasm.command).toBe('bun run build:wasm')
     for (const crate of ['wasm', 'picture-wasm', 'automation-wasm', 'e2ee-wasm'])
       expect(scripts['build:wasm']).toContain(
         `wasm-pack build crates/${crate} --mode no-install --target web --out-dir ../../apps/web/public/wasm --release`

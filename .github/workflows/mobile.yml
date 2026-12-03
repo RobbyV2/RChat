@@ -68,8 +68,11 @@ jobs:
       - uses: ./.github/actions/next-cache
         with:
           mode: client
-      # The profanity filter's wasm, built by the Tauri beforeBuildCommand (`bun run build:tauri`).
+      # The wasm modules. The Tauri beforeBuildCommand (`bun run build:tauri`) finds them up to date.
       - run: bash scripts/install-wasm-tools.sh
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: wasm
       - run: bun apps/desktop/scripts/mobile.ts init android
       - name: Cache Android build dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -164,6 +167,9 @@ jobs:
       - run: brew install xcodegen
       - run: echo "$GITHUB_WORKSPACE/apps/desktop/scripts/ios" >> "$GITHUB_PATH"
       - run: bash scripts/install-wasm-tools.sh
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: wasm
       - name: Typecheck the opt-in notification service
         run: |
           sdk=$(xcrun --sdk iphoneos --show-sdk-path)

@@ -80,6 +80,8 @@ describe('ci flags', () => {
     expect(flags({ MESSAGE: 'x', CHANGED: 'crates/profanity/src/lib.rs' })).toEqual(all)
     for (const path of [
       '.github/actions/next-cache/action.yml',
+      '.github/actions/reuse-build/action.yml',
+      'scripts/build_stamp.ts',
       'scripts/install-wasm-tools.sh',
       'scripts/wasm_js.ts',
       'scripts/bundle_docs.ts',

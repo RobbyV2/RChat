@@ -100,7 +100,9 @@ jobs:
       # The web tests load the shared permission rules from the built wasm module.
       - run: rustup target add wasm32-unknown-unknown
       - run: bash scripts/install-wasm-tools.sh
-      - run: bun run build:wasm
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: wasm
       # In a new random order each run (scripts/test-ui.sh); a failure prints the seed.
       - run: bun run test:ui
       - run: bun test scripts
@@ -117,7 +119,9 @@ jobs:
         with:
           mode: hosted
       - run: bash scripts/install-wasm-tools.sh
-      - run: bun run build:wasm
+      - uses: ./.github/actions/reuse-build
+        with:
+          build: wasm
       # The compiled matcher against the Rust fixture, failing if the module is missing.
       - run: bun test app/lib/__tests__/profanity.test.tsx
         working-directory: apps/web

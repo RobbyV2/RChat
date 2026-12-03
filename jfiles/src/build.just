@@ -6,11 +6,11 @@ build:
 
 # Build WASM module (release)
 build-wasm: deps
-  cd {{ROOT}} && {{STAMP}} wasm {{WASM_IN}} --out apps/web/public/wasm -- 'wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/automation-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/e2ee-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && bun scripts/wasm_opt.ts && bun scripts/wasm_js.ts'
+  cd {{ROOT}} && {{STAMP}} wasm
 
 # Build WASM module (dev, faster)
 build-wasm-dev: deps
-  cd {{ROOT}} && {{STAMP}} wasm-dev {{WASM_IN}} --out apps/web/public/wasm -- 'bun scripts/wasm_dev.ts && bun scripts/wasm_js.ts --dev'
+  cd {{ROOT}} && {{STAMP}} wasm-dev
 
 # Rebuild the committed proof-of-work solver (apps/web/public/pow) and its source hash
 pow-wasm:
@@ -18,7 +18,7 @@ pow-wasm:
 
 # Build the documentation site into docs/dist (the server serves it at /docs)
 build-docs: deps
-  cd {{ROOT}} && {{STAMP}} docs {{DOCS_IN}} --out docs/dist -- 'bun run build:docs'
+  cd {{ROOT}} && {{STAMP}} docs
   @echo "Docs in {{ROOT}}/docs/dist. A running server serves them at http://localhost:${SERVER_PORT:-3000}/docs/."
 
 # Refresh docs/generated (the REST API and command line descriptions) from the server's code
@@ -36,16 +36,16 @@ build-frontend: deps build-wasm
 # Usage: just src build-static https://api.example.com
 [doc("Build the static frontend baked with a remote API URL (for an api-only server)")]
 build-static api_url: deps build-wasm
-  cd {{ROOT}} && {{STAMP}} static {{WEB_IN}} --in docs scripts/bundle_docs.ts --out apps/web/out/index.html apps/web/out/404.html -- 'STATIC_EXPORT=true NEXT_PUBLIC_API_URL={{api_url}} bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
+  cd {{ROOT}} && {{STAMP}} static {{WEB_IN}} --in docs assets scripts/bundle_docs.ts --out apps/web/out/index.html apps/web/out/404.html -- 'STATIC_EXPORT=true NEXT_PUBLIC_API_URL={{api_url}} bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
   @echo "Static site in {{WEB}}/out (API: {{api_url}}); serve it on any static host."
 
 # Build the client-only app for a static host
 build-client: deps build-wasm
-  cd {{ROOT}} && {{STAMP}} client {{WEB_IN}} --in docs scripts/bundle_docs.ts --out apps/web/out/index.html apps/web/out/404.html -- 'STATIC_EXPORT=true NEXT_PUBLIC_CLIENT_ONLY=true bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
+  cd {{ROOT}} && {{STAMP}} client {{WEB_IN}} --in docs assets scripts/bundle_docs.ts --out apps/web/out/index.html apps/web/out/404.html -- 'STATIC_EXPORT=true NEXT_PUBLIC_CLIENT_ONLY=true bun run build && cp apps/web/out/index.html apps/web/out/404.html && {{DOTENVX}} bun scripts/bundle_docs.ts'
 
 # Build everything for production (full mode); DOCS_BUILD=off skips the docs
 build-all: build-wasm build-api build-frontend
-  cd {{ROOT}} && {{DOTENVX}} bash -c 'if [ "${DOCS_BUILD:-on}" != off ]; then {{STAMP}} docs {{DOCS_IN}} --out docs/dist -- "bun run build:docs"; fi'
+  cd {{ROOT}} && {{DOTENVX}} bash -c 'if [ "${DOCS_BUILD:-on}" != off ]; then {{STAMP}} docs; fi'
   @echo ""
   @echo "Production build complete!"
   @echo "  API binary:  {{CARGO_TARGET}}/release/server"

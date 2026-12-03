@@ -1,0 +1,37 @@
+name: Reuse a build
+description: Run a shared build of scripts/build_stamp.ts, reusing the cached result when nothing it uses changed.
+inputs:
+  build:
+    description: A build named in scripts/build_stamp.ts
+    required: true
+runs:
+  using: composite
+  steps:
+    # The key is the hash of the build's inputs, the same one its stamp holds.
+    - id: stamp
+      shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
+      run: |
+        entry=$(bun scripts/build_stamp.ts "$BUILD" --cache)
+        {
+          echo "key=${entry%%$'\n'*}"
+          echo 'paths<<END_OF_PATHS'
+          echo "${entry#*$'\n'}"
+          echo END_OF_PATHS
+        } >> "$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.stamp.outputs.paths }}
+        key: build-${{ inputs.build }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.stamp.outputs.key }}
+    # The stamp decides, after a restore too: this builds unless the inputs and the outputs match it.
+    - shell: bash
+      env:
+        BUILD: ${{ inputs.build }}
+      run: bun scripts/build_stamp.ts "$BUILD"
+    - if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.stamp.outputs.paths }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}

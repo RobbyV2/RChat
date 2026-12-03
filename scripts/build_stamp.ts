@@ -1,13 +1,20 @@
 // Runs a build command only when its inputs or outputs changed since the last successful run.
 //
 //   bun scripts/build_stamp.ts <name> [--in <path>]... [--file <path>]... [--env <NAME or PREFIX*>]...
-//     [--out <path>]... -- <shell command>
+//     [--tool <command>]... [--out <path>]... -- <shell command>
+//   bun scripts/build_stamp.ts <shared build>
 //
 // --in paths are read through git: tracked and untracked files that git does not ignore, by content.
 // --file paths are hashed directly, for ignored inputs (built wasm, .env files). --env names settings
-// that change the result. --out paths must exist and still be the ones the last run wrote (so another
+// that change the result. --tool commands print the version of a compiler the build uses; they run
+// without a shell. --out paths must exist and still be the ones the last run wrote (so another
 // build that overwrote them causes a rebuild). RCHAT_REBUILD=1 always builds. The stamp is kept under
 // CARGO_TARGET_DIR (or target/) in rchat-stamps/.
+//
+// A shared build is one of BUILDS, named alone: the just recipes, package.json and the CI workflows
+// run the same definition. --cache before the double dash builds nothing: it prints the hash of the
+// build's inputs, then one line for each path a cache keeps (the outputs and the stamp file). The
+// stamp is still checked after a cache restores them.
 import { spawnSync } from 'node:child_process'
 import {
   existsSync,
@@ -18,7 +25,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 
 // Callers run from the repository root (the just recipes and package.json scripts both do).
 const ROOT = process.cwd()
@@ -28,20 +35,77 @@ export interface StampArgs {
   inputs: string[]
   files: string[]
   env: string[]
+  tools: string[]
   outputs: string[]
   command: string
 }
 
+// The crates, and the files outside them that their sources include.
+const WASM_IN = [
+  'crates',
+  'assets/*_cases.json',
+  'assets/avatar_images.json',
+  'apps/web/app/lib/__tests__/fixtures/profanity.json',
+  'Cargo.toml',
+  'Cargo.lock',
+  'package.json',
+  'bun.lock',
+  'scripts/wasm_opt.ts',
+  'scripts/wasm_js.ts',
+  'scripts/wasm_dev.ts',
+]
+
+export const BUILDS: Record<string, Omit<StampArgs, 'name'>> = {
+  wasm: {
+    inputs: WASM_IN,
+    files: [],
+    env: [],
+    tools: ['rustc -V'],
+    outputs: ['apps/web/public/wasm'],
+    command: 'bun run build:wasm',
+  },
+  'wasm-dev': {
+    inputs: WASM_IN,
+    files: [],
+    env: [],
+    tools: ['rustc -V'],
+    outputs: ['apps/web/public/wasm'],
+    command: 'bun scripts/wasm_dev.ts && bun scripts/wasm_js.ts --dev',
+  },
+  // The site compiles the app's shared components and reads its theme and the registries in assets.
+  docs: {
+    inputs: [
+      'docs',
+      'apps/web/app',
+      'apps/web/package.json',
+      'apps/web/tsconfig.json',
+      'assets',
+      'package.json',
+      'bun.lock',
+    ],
+    files: [],
+    env: ['PUBLIC_URL'],
+    tools: [],
+    outputs: ['docs/dist'],
+    command: 'bun run build:docs',
+  },
+}
+
+const USAGE =
+  'usage: build_stamp.ts <name> [options] -- <command>, or build_stamp.ts <shared build>'
+
 export const parseArgs = (argv: string[]): StampArgs => {
   const split = argv.indexOf('--')
-  if (split < 1 || split === argv.length - 1)
-    throw new Error('usage: build_stamp.ts <name> [options] -- <command>')
+  if (split < 0 && argv.length === 1 && Object.hasOwn(BUILDS, argv[0]))
+    return { name: argv[0], ...BUILDS[argv[0]] }
+  if (split < 1 || split === argv.length - 1) throw new Error(USAGE)
   const [name, ...opts] = argv.slice(0, split)
   const out: StampArgs = {
     name,
     inputs: [],
     files: [],
     env: [],
+    tools: [],
     outputs: [],
     command: argv.slice(split + 1).join(' '),
   }
@@ -49,6 +113,7 @@ export const parseArgs = (argv: string[]): StampArgs => {
     '--in': out.inputs,
     '--file': out.files,
     '--env': out.env,
+    '--tool': out.tools,
     '--out': out.outputs,
   }
   let into: string[] | null = null
@@ -106,6 +171,11 @@ export const inputHash = (a: StampArgs): string => {
       : names.filter(n => n === pattern)
     for (const n of wanted) h.update(`${n}=${process.env[n]}\0`)
   }
+  for (const tool of a.tools) {
+    const [program, ...args] = tool.split(' ')
+    const r = spawnSync(program, args, { cwd: ROOT, encoding: 'utf8' })
+    h.update(`${tool}\0${r.status}\0${r.stdout ?? ''}\0`)
+  }
   return h.digest('hex')
 }
 
@@ -124,6 +194,17 @@ export const outputMark = (a: StampArgs): string | null => {
 }
 
 const stampDir = () => join(process.env.CARGO_TARGET_DIR || join(ROOT, 'target'), 'rchat-stamps')
+
+const stampPath = (a: StampArgs) => join(stampDir(), `${a.name}.json`)
+
+// What a cache keeps so that a later run of the same inputs finds the build up to date.
+export const cacheEntry = (a: StampArgs): { key: string; paths: string[] } => ({
+  key: inputHash(a),
+  paths: [...a.outputs.map(out => resolve(ROOT, out)), stampPath(a)].map(path => {
+    const inside = relative(ROOT, path)
+    return inside.startsWith('..') || isAbsolute(inside) ? path : inside
+  }),
+})
 
 const read = (file: string): { inputs: string; outputs: string } | null => {
   try {
@@ -145,9 +226,17 @@ export const upToDate = (a: StampArgs, stampFile: string, inputs: string): boole
 }
 
 if (import.meta.main) {
-  const a = parseArgs(process.argv.slice(2))
+  const argv = process.argv.slice(2)
+  const split = argv.indexOf('--')
+  const cache = argv.slice(0, split < 0 ? argv.length : split).indexOf('--cache')
+  const a = parseArgs(argv.filter((_, i) => i !== cache))
+  if (cache >= 0) {
+    const entry = cacheEntry(a)
+    console.log([entry.key, ...entry.paths].join('\n'))
+    process.exit(0)
+  }
   const dir = stampDir()
-  const file = join(dir, `${a.name}.json`)
+  const file = stampPath(a)
   const inputs = inputHash(a)
   if (upToDate(a, file, inputs)) {
     console.log(

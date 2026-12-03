@@ -2,9 +2,16 @@ import { describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join, relative, resolve } from 'node:path'
+import { BUILDS } from './build_stamp'
 
 const read = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
+
+// The shared builds a workflow runs through the reuse-build action, in order.
+const uses = (workflow: string) =>
+  [
+    ...workflow.matchAll(/uses: \.\/\.github\/actions\/reuse-build\n +with:\n +build: (\S+)\n/g),
+  ].map(m => m[1])
 
 const bindgen = /name = "wasm-bindgen"\nversion = "([^"]+)"/.exec(read('Cargo.lock'))?.[1]
 const builds = [
@@ -27,13 +34,30 @@ describe('wasm builds', () => {
       const text = read(file)
       const jobs = file === 'Dockerfile' ? [text] : text.split(/\n {2}(?=[\w-]+:\n)/)
       const builders = jobs.filter(job =>
-        /wasm-pack build|bun run build:wasm|bun run tauri |apps\/desktop\/scripts\/smoke\.sh/.test(
-          job
-        )
+        /wasm-pack build|build: wasm\n|bun run tauri |apps\/desktop\/scripts\/smoke\.sh/.test(job)
       )
       expect(builders.length).toBeGreaterThan(0)
       for (const job of builders) expect(job).toContain('install-wasm-tools.sh')
     }
+  })
+
+  test('every file a crate includes from outside crates is an input of the wasm build', () => {
+    const root = join(import.meta.dir, '..')
+    const tracked = (...paths: string[]) =>
+      spawnSync('git', ['ls-files', '-z', '--', ...paths], { cwd: root, encoding: 'utf8' })
+        .stdout.split('\0')
+        .filter(Boolean)
+    const inputs = new Set(tracked(...BUILDS.wasm.inputs))
+    const included = tracked('crates')
+      .filter(file => file.endsWith('.rs'))
+      .flatMap(file =>
+        [...read(file).matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"/g)].map(m =>
+          relative(root, resolve(root, dirname(file), m[1]))
+        )
+      )
+    expect(included.length).toBeGreaterThan(0)
+    expect(included.filter(file => !inputs.has(file))).toEqual([])
+    expect(BUILDS['wasm-dev'].inputs).toEqual(BUILDS.wasm.inputs)
   })
 
   test('every WebAssembly package ships the project license', () => {
@@ -52,20 +76,25 @@ describe('wasm builds', () => {
 
   // package.json's build:wasm is what Tauri's beforeBuildCommand runs for the desktop and mobile apps.
   test('wasm-pack never downloads tools in the image, checks or app builds', () => {
-    for (const file of ['Dockerfile', 'package.json', 'jfiles/src/build.just']) {
+    for (const file of ['Dockerfile', 'package.json']) {
       const lines = read(file)
         .split('\n')
         .filter(l => l.includes('wasm-pack build'))
       expect(lines.length > 0).toBe(true)
       for (const line of lines) expect(line).toContain('--mode no-install')
     }
+    expect(BUILDS.wasm.command).toBe('bun run build:wasm')
+    const recipes = read('jfiles/src/build.just')
+    expect(recipes).not.toContain('wasm-pack build')
+    expect(recipes).toContain('cd {{ROOT}} && {{STAMP}} wasm\n')
     const run = read('jfiles/src/run.just')
     expect(run).not.toContain('wasm-pack build')
     expect(run).toContain('dev: build-wasm-dev')
     expect(run).toContain('"{{just_executable()}}" src build-all')
     const checks = read('.github/workflows/checks.yml')
     expect(checks).not.toContain('wasm-pack build')
-    expect(checks.split('bun run build:wasm').length - 1).toBe(2)
+    expect(checks).not.toContain('bun run build:wasm')
+    expect(uses(checks)).toEqual(['wasm', 'wasm'])
   })
 
   test('release downloads keep the checksum on fallback and source builds pin the version', () => {
@@ -147,17 +176,100 @@ printf damaged > "$2"`
   test('every build of the wasm modules builds and optimizes the encryption module', () => {
     const pack =
       'wasm-pack build crates/e2ee-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release'
-    for (const file of ['package.json', 'jfiles/src/build.just']) {
-      const line = read(file)
-        .split('\n')
-        .find(l => l.includes('wasm-pack build crates/wasm '))
-      expect(line).toContain(`${pack} && bun scripts/wasm_opt.ts && bun scripts/wasm_js.ts`)
-    }
+    const line = read('package.json')
+      .split('\n')
+      .find(l => l.includes('wasm-pack build crates/wasm '))
+    expect(line).toContain(`${pack} && bun scripts/wasm_opt.ts && bun scripts/wasm_js.ts`)
     const image = read('Dockerfile')
     expect(image).toContain(`RUN ${pack}\n`)
     expect(image.indexOf('RUN bun scripts/wasm_opt.ts\n')).toBeGreaterThan(
       image.indexOf('COPY --from=rust-builder /app/apps/web/public/wasm ./apps/web/public/wasm')
     )
     expect(read('scripts/wasm_dev.ts')).toContain("'crates/e2ee-wasm'")
+  })
+})
+
+describe('builds reused in CI', () => {
+  interface Step {
+    id?: string
+    if?: string
+    uses?: string
+    run?: string
+    with?: Record<string, string>
+  }
+  const action = Bun.YAML.parse(read('.github/actions/reuse-build/action.yml')) as {
+    runs: { steps: Step[] }
+  }
+  const [stamp, restore, build, save] = action.runs.steps
+
+  test('the action restores by the hash of the inputs, lets the stamp decide, then saves a new build', () => {
+    expect(action.runs.steps.map(s => s.uses?.replace(/@.*/, '') ?? 'run')).toEqual([
+      'run',
+      'actions/cache/restore',
+      'run',
+      'actions/cache/save',
+    ])
+    expect(restore.with).toEqual({
+      path: '${{ steps.stamp.outputs.paths }}',
+      key: 'build-${{ inputs.build }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.stamp.outputs.key }}',
+    })
+    expect(build.if).toBeUndefined()
+    expect(build.run).toBe('bun scripts/build_stamp.ts "$BUILD"')
+    expect(save.if).toBe("steps.restore.outputs.cache-hit != 'true'")
+    expect(save.with).toEqual({
+      path: restore.with?.path ?? '',
+      key: '${{ steps.restore.outputs.cache-primary-key }}',
+    })
+  })
+
+  test('the key and the paths of a shared build reach the cache steps', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rchat-reuse-'))
+    try {
+      const output = join(dir, 'output')
+      const env = { ...process.env, BUILD: 'docs', GITHUB_OUTPUT: output, CARGO_TARGET_DIR: '' }
+      const ran = spawnSync('bash', ['-eo', 'pipefail', '-c', stamp.run ?? ''], {
+        cwd: join(import.meta.dir, '..'),
+        env,
+        encoding: 'utf8',
+      })
+      expect(ran.status).toBe(0)
+      expect(readFileSync(output, 'utf8')).toMatch(
+        /^key=[0-9a-f]{64}\npaths<<END_OF_PATHS\ndocs\/dist\ntarget\/rchat-stamps\/docs\.json\nEND_OF_PATHS\n$/
+      )
+      expect(
+        spawnSync('bash', ['-eo', 'pipefail', '-c', stamp.run ?? ''], {
+          cwd: join(import.meta.dir, '..'),
+          env: { ...env, BUILD: 'missing' },
+        }).status
+      ).not.toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  test('workflows run the wasm and docs builds only through the action', () => {
+    const builds: Record<string, string[]> = {}
+    for (const f of readdirSync(join(import.meta.dir, '..', '.github/workflows'))) {
+      const text = read(`.github/workflows/${f}`)
+      expect(text).not.toMatch(/bun run build:(wasm|docs)|build_stamp\.ts/)
+      expect(uses(text).length).toBe(text.split('actions/reuse-build').length - 1)
+      for (const name of uses(text)) expect(Object.keys(BUILDS)).toContain(name)
+      if (uses(text).length > 0) builds[f] = uses(text)
+    }
+    expect(builds).toEqual({
+      'checks.yml': ['wasm', 'wasm'],
+      'ci.yml': ['wasm'],
+      'docs.yml': ['docs'],
+      'mobile.yml': ['wasm', 'wasm'],
+    })
+    const mobile = read('.github/workflows/mobile.yml')
+      .split(/\n {2}(?=[\w-]+:\n)/)
+      .filter(job => job.includes('bun run tauri'))
+    expect(mobile.length).toBe(2)
+    for (const job of mobile) {
+      expect(uses(job)).toEqual(['wasm'])
+      expect(job.indexOf('actions/reuse-build')).toBeLessThan(job.indexOf('bun run tauri'))
+      expect(job.indexOf('install-wasm-tools.sh')).toBeLessThan(job.indexOf('actions/reuse-build'))
+    }
   })
 })
