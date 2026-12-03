@@ -997,7 +997,8 @@ export interface RChatState extends E2eeActions {
   toggleCamera: () => Promise<void>
   toggleShare: () => Promise<void>
   canStartCall: (dmId: number) => boolean
-  startCall: (dmId: number, video: boolean) => Promise<void>
+  // `mode`: a call with signed frames in that mode instead of the DM's default.
+  startCall: (dmId: number, video: boolean, mode?: 'encrypted' | 'plain') => Promise<void>
   startP2pCall: (dmId: number, video: boolean, relay?: RelayChoice) => Promise<void>
   setCallRoute: (route: CallRoute) => void
   acceptCall: () => Promise<void>

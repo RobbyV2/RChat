@@ -9,6 +9,8 @@ import {
   Lock,
   LockKeyhole,
   Pencil,
+  Phone,
+  PhoneCall,
   RefreshCw,
   ShieldCheck,
   ShieldX,
@@ -293,6 +295,55 @@ export const e2eeActions: Action[] = [
       const dm = dmOf(ctx)
       if (dm) ctx.acct.store.getState().e2eeDmLock(dm.id, !dmLockOf(ctx.s, dm.id).encrypt)
     },
+  },
+  {
+    id: 'e2ee_call_encrypted',
+    title: 'Encrypted call',
+    keywords: ['encryption', 'call', 'voice', 'encrypted'],
+    icon: PhoneCall,
+    scope: 'dm',
+    targets: ['dm'],
+    order: 465,
+    available: ctx => {
+      const dm = dmOf(ctx)
+      return !!dm && ctx.s.call === null && ctx.s.e2eeCallChoice(dm.id) !== null
+    },
+    run: ctx => {
+      const dm = dmOf(ctx)
+      if (dm) void ctx.acct.store.getState().startCall(dm.id, false, 'encrypted')
+    },
+  },
+  {
+    id: 'e2ee_call_plain',
+    title: 'Plain call',
+    keywords: ['call', 'voice', 'unencrypted', 'plain'],
+    icon: Phone,
+    scope: 'dm',
+    targets: ['dm'],
+    order: 466,
+    available: ctx => {
+      const dm = dmOf(ctx)
+      return !!dm && ctx.s.call === null && ctx.s.e2eeCallChoice(dm.id) !== null
+    },
+    run: ctx => {
+      const dm = dmOf(ctx)
+      if (dm) void ctx.acct.store.getState().startCall(dm.id, false, 'plain')
+    },
+  },
+  {
+    id: 'e2ee_call_refresh_keys',
+    title: 'Refresh call keys',
+    keywords: ['encryption', 'call', 'keys', 'rekey'],
+    icon: RefreshCw,
+    scope: 'dm',
+    targets: ['dm'],
+    order: 467,
+    available: ctx => {
+      const dm = dmOf(ctx)
+      const call = ctx.s.e2ee.call
+      return !!dm && call?.dm === dm.id && call.mode === 'e2ee' && call.ring === null
+    },
+    run: ctx => void ctx.acct.store.getState().e2eeCallRekey(),
   },
   {
     id: 'e2ee_dm_default',

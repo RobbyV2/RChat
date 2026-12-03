@@ -62,6 +62,7 @@ import { displayName } from '../lib/p2p/contacts'
 import { AccountLabel } from './instance_badge'
 import { KeyAvatar, P2pBadge } from './p2p/p2p_badge'
 import { userRefFor, useStore } from '../lib/store'
+import { CallModeMark, CallNotices } from './e2ee/call_badge'
 import { STAFF_MUTED, isGuestName } from '../lib/guest_voice'
 import { useGuestMenu, useGuestMenuOpen, useRoomGuestMenu } from './guest_voice_menu'
 import { bannerColor, cachedProfile, profileKey } from '../lib/profile'
@@ -1139,6 +1140,7 @@ function Stage({
     })
   }
   const head = st.head
+  const callDm = useStore(s => (s.call?.kind === 'rtc' ? s.call.dmId : null))
 
   const [focusRaw, setFocus] = useState<string | null>(null)
   const focus = keepFocus(
@@ -1269,6 +1271,7 @@ function Stage({
               <span aria-hidden>·</span>
               <span className="shrink-0">{head.video ? 'Video call' : 'Voice call'}</span>
               {head.direct && <DirectBadge />}
+              {!head.direct && callDm !== null && <CallModeMark dm={callDm} />}
               {head.active && head.since !== null && (
                 <span
                   title="Call length"
@@ -1287,6 +1290,7 @@ function Stage({
         </Surface>
       )}
       {st.mesh && <MeshNotice users={st.mesh} at="stage" />}
+      {head?.kind === 'dm' && !head.direct && callDm !== null && <CallNotices dm={callDm} />}
       {joined && <SharePill />}
       <div
         ref={area}
@@ -1487,6 +1491,8 @@ function CallBannerBody() {
         />
         {!shown && <AccountLabel />}
         <CallType video={call.video} p2p={p2pCall} incoming />
+        {!p2pCall && <CallModeMark dm={call.dmId} />}
+        {!p2pCall && <CallNotices dm={call.dmId} />}
         <span className="flex max-w-full min-w-0 text-xs">
           <LinkButton title="Go to DM" onClick={go} tone="muted">
             <MessageCircle size={12} aria-hidden className="shrink-0" />

@@ -12,9 +12,10 @@ use rchat_e2ee::codec::{
     cert_bytes, hex, replace_bytes, revoke_bytes, rotate_bytes, unhex, verify, viewset_hash,
 };
 use rchat_e2ee::derive::{
-    FILE_CHUNK, SasSide, call_secret, file_chunks, fingerprint, frame_id, frame_key, header_info,
-    item_key, open_file, open_item, phrase_key, safety_number, sas_bytes, sas_commit, sas_emoji,
-    sas_mac, sas_mac_key, sas_shared, sas_start_bytes, sas_transcript, seal_file, seal_item,
+    FILE_CHUNK, SasSide, call_secret, call_sig_input, file_chunks, fingerprint, frame_id,
+    frame_key, header_info, item_key, open_file, open_item, phrase_key, safety_number, sas_bytes,
+    sas_commit, sas_emoji, sas_mac, sas_mac_key, sas_shared, sas_start_bytes, sas_transcript,
+    seal_file, seal_item,
 };
 use rchat_e2ee::envelope::{
     Aad, Envelope, Row, content_key, frank, open, scope_secret, seal, sig_input,
@@ -1030,9 +1031,45 @@ fn v6(i: &Value) -> Value {
     json!({ "call_secret_300_0": secret, "rows": rows, "frames": frames })
 }
 
+fn v17_inputs() -> Value {
+    let head = r#""call_id":"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf","scope":"d:7","device":"0123456789abcdef0123456789abcdef","ts":1700000000000"#;
+    let bodies = [
+        r#""kind":"start","mode":"e2ee""#,
+        r#""kind":"offer","mode":"e2ee","dm_id":7,"to":"bob","nonce":"b0b1b2b3b4b5b6b7b8b9babbbcbdbebf","exp":1700000060000"#,
+        r#""kind":"answer","mode":"e2ee","dm_id":7,"to":"alice","offer_nonce":"b0b1b2b3b4b5b6b7b8b9babbbcbdbebf""#,
+        r#""kind":"state","mode_seq":1,"mode":"e2ee","proof":null"#,
+        r#""kind":"encrypted","mode_seq":1"#,
+        r#""kind":"rekey","mode_seq":2"#,
+        r#""kind":"plain","reason":"chosen","mode_seq":2"#,
+        r#""kind":"ack_plain","plain_device":"fedcba9876543210fedcba9876543210","plain_seq":7"#,
+        r#""kind":"heartbeat""#,
+    ];
+    let bodies: Vec<String> = bodies
+        .iter()
+        .enumerate()
+        .map(|(seq, b)| format!(r#"{{"v":1,{b},{head},"seq":{seq}}}"#))
+        .collect();
+    json!({ "device_sk": hex(&[0x17; 32]), "bodies": bodies })
+}
+
+fn v17(i: &Value) -> Value {
+    let key = signer(i, "device_sk");
+    let frames: Vec<Value> = i["bodies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            let input = call_sig_input(b.as_str().unwrap()).unwrap();
+            json!({ "input": hex(&input), "sig": signed(&key, &input) })
+        })
+        .collect();
+    json!({ "signature_pub": hex(&key.verifying_key().to_bytes()), "frames": frames })
+}
+
 type Vector = (&'static str, fn() -> Value, fn(&Value) -> Value);
 
-const VECTORS: [Vector; 16] = [
+const VECTORS: [Vector; 17] = [
+    ("v17", v17_inputs, v17),
     ("v6", v6_inputs, v6),
     ("v15", v15_inputs, v15),
     ("v7", v7_inputs, v7),

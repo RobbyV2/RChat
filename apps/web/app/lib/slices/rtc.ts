@@ -559,6 +559,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     release('hostedDm')
     if (owner.kind === 'p2p') p2p.endMedia()
     else rtc.leave()
+    get().e2eeCallEnd()
     set({ selfAudio: SELF_AUDIO_IDLE })
   }
 
@@ -569,6 +570,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
     if (voice && home.ws.sendVoice({ type: 'voice_leave' })) joins.left()
     if (ours) home.ws.sendVoice({ type: 'call_leave', dm_id: call.dmId })
     rtc.leave()
+    get().e2eeCallEnd()
     p2p.endMedia()
     set({ voice: null, selfAudio: SELF_AUDIO_IDLE, ...(ours ? { call: null } : {}) })
   }
@@ -731,9 +733,12 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
       const { call } = get()
       return !call || (call.dmId !== dmId && ownsCall(call))
     },
-    startCall: (dmId, video) =>
+    startCall: (dmId, video, mode) =>
       act(async () => {
         const me = caller()
+        const choice = get().e2eeCallChoice(dmId)
+        if (mode === 'encrypted' && choice === null)
+          throw new Error("Encrypted calls aren't available in this DM")
         const off = video && offHere(hostedSwitches(get(), null), 'video')
         if (off) throw new Error(off)
         const claim = await acquire(HostedDm.open(acct, dmId), {
@@ -747,9 +752,12 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         })
         if (!claim?.current()) return
         const at = sessionMark()
+        let placed: Awaited<ReturnType<RChatState['e2eeCallPlace']>> = null
         try {
           p2p.endMedia()
-          await rtc.join(me.username, { dmId }, get().selfAudio.muted)
+          if (choice) placed = await get().e2eeCallPlace(dmId, mode ?? choice)
+          if (!claim.current()) return
+          await rtc.join(me.username, { dmId }, get().selfAudio.muted, placed?.keys ?? null)
           applyMic()
           if (!claim.current()) return
           if (video && !(await rtc.camera(true))) {
@@ -763,6 +771,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         }
         if (!claim.current() || at !== sessionMark()) return
         sendOrAbandon({ type: 'call_start', dm_id: dmId, video })
+        void placed?.sendOffer()
         set({ voice: null })
       }),
 
@@ -839,6 +848,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         const accepting: Attempt = { ...call, confirmed: false, id: null, ack: 'active' }
         const claim = await acquire(HostedDm.open(acct, call.dmId), accepting, ringingNow)
         if (!claim?.current()) return
+        let answered: Awaited<ReturnType<RChatState['e2eeCallAnswer']>> | null = null
         try {
           if (call.kind === 'p2p') {
             rtc.leave()
@@ -847,7 +857,9 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
             p2p.setCallIce(plan)
           } else {
             p2p.endMedia()
-            await rtc.join(me.username, { dmId: call.dmId }, get().selfAudio.muted)
+            answered = await get().e2eeCallAnswer(call.dmId)
+            if (!claim.current()) return
+            await rtc.join(me.username, { dmId: call.dmId }, get().selfAudio.muted, answered.keys)
           }
           applyMic()
         } catch (e) {
@@ -871,6 +883,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
               }
             : { type: 'call_accept', dm_id: call.dmId }
         )
+        void answered?.sendAnswer()
         set({ voice: null })
       }),
 
@@ -938,6 +951,7 @@ export const rtcSlice = (set: SetState, get: GetState, deps: RtcDeps) => {
         if (owner !== attempt) return
       }
       if (ev.state === 'ended') {
+        if (get().e2ee.call?.dm === ev.dm_id) get().e2eeCallEnd()
         if (get().call?.dmId === ev.dm_id) dialing = null
         if (attempt && (attempt.confirmed || attempt.ack === 'active') && matches(attempt, ev))
           endCallMedia(attempt)

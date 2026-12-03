@@ -86,7 +86,6 @@ export const IGNORED = [
   'reports_changed',
   'tokens_revoked',
   'user_shown',
-  'e2ee_call',
 ] as const satisfies readonly WsEvent['type'][]
 type Ignored = (typeof IGNORED)[number]
 

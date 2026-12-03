@@ -15,6 +15,10 @@ import type {
 import { refusalOf, statusOf } from '../api_errors'
 import type { AccountSession } from '../client/session'
 import { e2eeApi, treeOf } from '../e2ee/api'
+import { parseCallFrame, wireFrame, type SeenOffers } from '../e2ee/call_frames'
+import { defaultChoice, type DmCallChoice } from '../e2ee/call_mode'
+import { dmCalls, type DmCallView } from '../e2ee/dm_call'
+import type { LinkKeys } from '../rtc'
 import {
   approveByQr,
   approveQr,
@@ -109,6 +113,8 @@ import { errorText, type GetState, type Handlers, type SetState } from './ctx'
 
 export interface E2eeState {
   groups: Record<string, GroupStatus>
+  // This device's DM call with signed frames, while it rings or runs.
+  call: DmCallView | null
   // Groups catching up after this device was away, while it lasts.
   progress: Progress | null
   holds: Record<string, Holds>
@@ -247,6 +253,7 @@ export type VerifyTab = 'number' | 'show' | 'scan' | 'emoji'
 const NOT_SET_UP = 'Set up encryption on this device first'
 
 export const E2EE_EMPTY: E2eeState = {
+  call: null,
   groups: {},
   progress: null,
   holds: {},
@@ -346,6 +353,21 @@ export interface E2eeActions {
   // How a forward of encrypted message `m` goes to `to`: sealed for an encrypted DM, else as a
   // plain copy the server can read (which asks first).
   e2eeForwardMode(to: ForwardTarget): 'encrypted' | 'plain'
+  // How a call in DM `dm` goes when its frames apply: the DM's default mode; null for a call
+  // without frames (a side without a device, or encryption off).
+  e2eeCallChoice(dm: number): DmCallChoice | null
+  // Signs the offer of a call in `dm`: the links' keys (null for a plain call), and the offer to
+  // send once the server knows the call.
+  e2eeCallPlace(
+    dm: number,
+    choice: DmCallChoice
+  ): Promise<{ keys: LinkKeys | null; sendOffer: () => Promise<unknown> } | null>
+  // Answers the ringing call in `dm`: the links' keys and the signed answer to send.
+  e2eeCallAnswer(dm: number): Promise<{ keys: LinkKeys | null; sendAnswer: () => Promise<unknown> }>
+  // The call ended here: its keys are wiped.
+  e2eeCallEnd(): void
+  // "Refresh call keys".
+  e2eeCallRekey(): Promise<boolean>
   // Forwards encrypted message `m` to `to` as `e2eeForwardMode` says, with its file unless
   // `files` is false.
   e2eeForward(m: Message, to: ForwardTarget, files: boolean): Promise<void>
@@ -509,6 +531,11 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     device: string
     book: TrustBook
   } | null = null
+  // Signed DM calls of this device, made for the running engine.
+  let calls: ReturnType<typeof dmCalls> | null = null
+  let callsFor: object | null = null
+  const seenOffers: SeenOffers = new Map()
+  const epochSubs = new Set<(gid: string) => void>()
   // The emoji check under way.
   let sas: Sas | null = null
   let starting: string | null = null
@@ -719,6 +746,8 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
     sas = null
     synced.clear()
     if (!local) followed.clear()
+    calls?.end()
+    calls = null
     if (!running) return
     running.sync.stop()
     running.mls.close()
@@ -859,13 +888,15 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
         now: () => acct.time.now(),
         wait: ms => new Promise(resolve => acct.time.after(ms, () => resolve())),
         status: (gid, st) => {
-          if (st && get().e2ee.groups[gid]?.epoch !== st.epoch) uploadSoon()
+          const moved = !!st && get().e2ee.groups[gid]?.epoch !== st.epoch
+          if (moved) uploadSoon()
           patch(e => {
             const groups = { ...e.groups }
             if (st) groups[gid] = st
             else delete groups[gid]
             return { ...e, groups }
           })
+          if (moved) for (const cb of epochSubs) cb(gid)
         },
         gap: async gid => {
           if (!get().e2ee.backup.live) return
@@ -919,7 +950,63 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
   }
 
   const owned = () => (running?.owned ? running.sync : null)
+  const CALL_GROUP_WAIT_MS = 20_000
+  const callsOf = () => {
+    const r = running
+    if (!r) return null
+    if (calls && callsFor === r) return calls
+    calls?.end()
+    callsFor = r
+    const live = (dm: number) => {
+      const gid = r.sync.groupOf(`d:${dm}`)
+      return gid && r.sync.status(gid)?.state === 'live' ? gid : null
+    }
+    const wait = (ms: number) => new Promise<void>(done => acct.time.after(ms, done))
+    calls = dmCalls({
+      me: { username: r.username, device: r.device },
+      mls: r.mls,
+      devices: async username =>
+        ((await dirOf(username))?.devices ?? [])
+          .filter(d => d.state !== 'revoked')
+          .map(d => ({ username, device: d.id, approved: d.state === 'active' })),
+      signerOf: contentOf(r).signerOf,
+      send: (scope, frame) =>
+        acct.conn.ws.sendCallFrame({
+          type: 'e2ee_call',
+          scope,
+          payload: wireFrame(frame),
+        }),
+      group: async (dm, create) => {
+        if (live(dm) || !create) return live(dm)
+        if (!r.sync.groupOf(`d:${dm}`))
+          await ask(
+            e2eeApi.dmGroup(dm, { compliance_seen: !!get().settings.e2ee_compliance_key })
+          ).catch(e => {
+            if (statusOf(e) !== 409) throw e
+          })
+        const until = acct.time.now() + CALL_GROUP_WAIT_MS
+        while (!live(dm) && acct.time.now() < until && running === r) await wait(250)
+        return live(dm)
+      },
+      onEpoch: cb => (epochSubs.add(cb), () => epochSubs.delete(cb)),
+      ever: dm => localOf(get().e2ee.modes, dm).ever,
+      now: () => acct.time.now(),
+      wait,
+      show: v => patch(e => ({ ...e, call: v })),
+      seen: seenOffers,
+    })
+    return calls
+  }
   const handlers = {
+    e2ee_call: ev => {
+      const c = callsOf()
+      const dm = Number(ev.scope.startsWith('d:') ? ev.scope.slice(2) : NaN)
+      const frame = parseCallFrame(ev.payload)
+      if (!c || !Number.isSafeInteger(dm) || !frame) return
+      const peer = get().dms.find(d => d.id === dm)?.other.username
+      if (!peer) return
+      void c.receive(dm, peer, ev.from, ev.device, frame).catch(() => {})
+    },
     e2ee_handshake: ev =>
       void owned()
         ?.onHandshake(ev)
@@ -1504,6 +1591,31 @@ export function e2eeSlice(set: SetState, get: GetState, { acct }: { acct: Accoun
       saveModes(x => withOwnSend(withLocal(x, dm, { ever: true }), dm, sent.id))
       return sent
     },
+    e2eeCallChoice: dmId => {
+      const s = get()
+      const dm = s.dms.find(d => d.id === dmId)
+      if (!dm || dm.is_self || !running) return null
+      const how = dmSendOf(s, dm, true)
+      if (!('send' in how) || how.send !== 'encrypted') return null
+      return defaultChoice(localOf(s.e2ee.modes, dmId))
+    },
+    e2eeCallPlace: async (dmId, choice) => {
+      const peer = get().dms.find(d => d.id === dmId)?.other.username
+      const c = callsOf()
+      if (!c || !peer) return null
+      const placed = await c.place(dmId, peer, choice)
+      return { keys: placed.keys, sendOffer: placed.sendOffer }
+    },
+    e2eeCallAnswer: async dmId => {
+      const c = callsOf()
+      if (!c) return { keys: null, sendAnswer: async () => null }
+      const a = await c.answer(dmId)
+      if (a.keys === null && get().e2ee.call?.ring === 'ring_encrypted')
+        throw new Error('Waiting for encryption keys')
+      return a
+    },
+    e2eeCallEnd: () => calls?.end(),
+    e2eeCallRekey: async () => (await calls?.rekey()) ?? false,
     e2eeForwardMode: to => {
       const s = get()
       if (to.kind !== 'dm') return 'plain'

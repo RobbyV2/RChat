@@ -348,6 +348,14 @@ pub fn frame_id(leaf: u32, mode_seq: u32, source: u8, epoch: u64) -> u64 {
         | (epoch % 256)
 }
 
+/// The bytes a device signs for a call frame: the label, then the frame's JSON body.
+pub fn call_sig_input(body: &str) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    lp(&mut out, b"rchat call v1")?;
+    out.extend_from_slice(body.as_bytes());
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

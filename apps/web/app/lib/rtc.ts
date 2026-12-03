@@ -43,6 +43,22 @@ import { cause, label, logError } from './log'
 import { time } from './platform/time'
 import type { Cancel } from './clock'
 import { gateMic, type MicGateView } from './mic_gate'
+import { frameConfig, protectReceiver, protectSender } from './sfu/e2ee'
+import type { FrameKeys, FrameSource } from './sfu/keys'
+
+// The keys a call's links seal and open frames with: senders per source, and the frames of one
+// peer per link.
+export interface LinkKeys {
+  forSender: FrameKeys['forSender']
+  from(username: string): FrameKeys
+}
+
+const SOURCE_OF: Record<Slot, FrameSource> = {
+  mic: 'audio',
+  cam: 'camera',
+  screen: 'screen',
+  screenAudio: 'screen_audio',
+}
 
 export type RtcTarget =
   | { channelId: number; dmId?: undefined; p2pRoom?: undefined; ch?: undefined }
@@ -157,6 +173,8 @@ export class RtcManager {
   localSpeaking = false
   private detector: Detector
   private signaler: Signaler
+  private frames: LinkKeys | null = null
+  private readonly protectedLinks = new WeakSet<RTCRtpTransceiver>()
   private readonly ice: (user: string) => RTCConfiguration
   private readonly gate: MicGateView
   private offGate: Cancel | null = null
@@ -215,8 +233,10 @@ export class RtcManager {
     return user === this.me ? this.localSpeaking : (this.peers.get(user)?.speaking ?? false)
   }
 
-  async join(me: string, target: RtcTarget, muted = false) {
+  // `frames`: every link of the call seals and opens its media with these keys.
+  async join(me: string, target: RtcTarget, muted = false, frames: LinkKeys | null = null) {
     this.leave()
+    this.frames = frames
     const gen = this.gen
     const local = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((e: unknown) => {
       const voice = target.channelId !== undefined || target.ch !== undefined
@@ -266,9 +286,24 @@ export class RtcManager {
     this.shareId = null
     this.me = null
     this.target = null
+    this.frames = null
     this.muted = false
     this.localSpeaking = false
     this.onChange()
+  }
+
+  get encrypted(): boolean {
+    return this.frames !== null
+  }
+
+  // Seals what a slot sends and opens what it receives from `user`, once per transceiver, before
+  // any media flows on it.
+  private guard(user: string, slot: Slot, t: RTCRtpTransceiver) {
+    const frames = this.frames
+    if (!frames || this.protectedLinks.has(t)) return
+    this.protectedLinks.add(t)
+    protectSender(t.sender, frames.forSender(SOURCE_OF[slot]))
+    protectReceiver(t.receiver, frames.from(user))
   }
 
   sync(users: string[]) {
@@ -504,7 +539,9 @@ export class RtcManager {
   }
 
   private connect(user: string, target: RtcTarget): Peer {
-    const pc = new RTCPeerConnection(this.ice(user))
+    const pc = new RTCPeerConnection(
+      this.frames ? { ...this.ice(user), ...frameConfig() } : this.ice(user)
+    )
     const peer: Peer = {
       pc,
       target,
@@ -545,11 +582,13 @@ export class RtcManager {
         const streams = local && slot !== 'screenAudio' ? [local] : []
         const sendEncodings =
           slot === 'screen' ? [{ maxBitrate: SCREEN_BITRATE, maxFramerate: SCREEN_FPS }] : undefined
-        peer.slots[slot] = pc.addTransceiver(this.trackFor(slot, peer) ?? SLOT_KIND[slot], {
+        const t = pc.addTransceiver(this.trackFor(slot, peer) ?? SLOT_KIND[slot], {
           direction: 'sendrecv',
           streams,
           ...(sendEncodings ? { sendEncodings } : {}),
         })
+        peer.slots[slot] = t
+        this.guard(user, slot, t)
       }
     }
     pc.onicecandidate = e => {
@@ -570,7 +609,16 @@ export class RtcManager {
       this.watch(user, peer)
       this.onChange()
     }
-    pc.ontrack = () => {
+    pc.ontrack = e => {
+      if (this.frames && peer.polite) {
+        const all = pc.getTransceivers()
+        const at = slotLayout(
+          all.map(t => t.receiver.track.kind),
+          peer.remoteSid === null
+        )
+        const slot = SLOTS.find(s => all[at[s] ?? -1] === e.transceiver)
+        if (slot) this.guard(user, slot, e.transceiver)
+      }
       this.hear(user, peer)
       this.onChange()
     }
@@ -691,9 +739,13 @@ export class RtcManager {
         fresh.push(t)
       }
     }
+    const user = [...this.peers].find(([, p]) => p === peer)?.[0]
     for (const slot of SLOTS) {
       const t = peer.slots[slot]
       if (!t) continue
+      if (user !== undefined) this.guard(user, slot, t)
+      // An encrypted call never puts media on a sender without its frame transform.
+      if (this.frames && !this.protectedLinks.has(t)) continue
       if (fresh.includes(t)) {
         t.direction = 'sendrecv'
         if (this.local && slot !== 'screenAudio') t.sender.setStreams?.(this.local)

@@ -208,7 +208,8 @@ pub async fn verify(
 
 /// Relays a signed frame from `user`'s device bound to `token` in the call of `scope` to the
 /// call's other participants, within `pace`, and keeps it for joiners. Only DM calls the sender
-/// is in take frames; anything else is dropped. Whether it was relayed.
+/// is in take frames, relayed also to the people it rings; anything else is dropped. Whether
+/// it was relayed.
 pub async fn call(
     state: &AppState,
     (user, token): (&str, &str),
@@ -417,11 +418,11 @@ mod tests {
         assert_eq!(
             frames,
             [
-                ("start".to_string(), Vec::new()),
+                ("start".to_string(), bob.clone()),
                 ("start".to_string(), bob.clone()),
                 ("rekey".to_string(), bob)
             ],
-            "the joiner gets the kept start, then the live frames"
+            "the callee gets frames while it rings, the kept start again on accept, then the live frames"
         );
         done(state, path).await;
     }

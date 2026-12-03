@@ -101,7 +101,7 @@ pub(super) struct Call {
 }
 
 impl Call {
-    fn people(&self) -> BTreeSet<String> {
+    pub(super) fn people(&self) -> BTreeSet<String> {
         self.dm_users
             .iter()
             .chain(self.occupants.iter().map(|(u, _)| u))

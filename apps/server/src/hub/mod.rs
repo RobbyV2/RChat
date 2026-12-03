@@ -1119,20 +1119,15 @@ impl Hub {
         self.replica(|r| r.in_p2p_call(a, b))
     }
 
-    /// The others in the call of DM `dm_id`, when `user` is in it, ringing or answered.
+    /// The other people of the call of DM `dm_id` (also the ones it rings), when `user` is in
+    /// it, ringing or answered.
     pub fn call_others(&self, dm_id: i64, user: &str) -> Option<Vec<String>> {
         self.replica(|r| {
             let call = r.calls.get(&dm_id)?;
-            call.occupants.iter().any(|(u, _)| u == user).then(|| {
-                let mut others: Vec<String> = call
-                    .occupants
-                    .iter()
-                    .map(|(u, _)| u.clone())
-                    .filter(|u| u != user)
-                    .collect();
-                others.dedup();
-                others
-            })
+            call.occupants
+                .iter()
+                .any(|(u, _)| u == user)
+                .then(|| call.people().into_iter().filter(|u| u != user).collect())
         })
     }
 

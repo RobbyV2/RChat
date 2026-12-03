@@ -204,6 +204,11 @@ export class WsClient {
     this.send(msg)
   }
 
+  // A signed call frame, relayed to the call's other participants.
+  sendCallFrame(msg: Extract<ClientMsg, { type: 'e2ee_call' }>): boolean {
+    return this.send(msg)
+  }
+
   // One step of verifying another account, relayed to its devices.
   sendVerify(msg: Extract<ClientMsg, { type: 'e2ee_verify' }>): boolean {
     return this.send(msg)
