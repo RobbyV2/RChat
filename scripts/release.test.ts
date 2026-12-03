@@ -137,7 +137,10 @@ describe('app builds', () => {
     const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>
     const tauri = JSON.parse(read('apps/desktop/src-tauri/tauri.conf.json'))
     const run = (tauri.build.beforeBuildCommand.script as string).match(/^bun run ([\w:]+)$/)?.[1]
-    const steps = (scripts[run ?? ''] ?? '').split(' && ')
+    // The steps run through build_stamp.ts, which skips them when nothing they use changed.
+    const [stamp, command = ''] = (scripts[run ?? ''] ?? '').split(' -- ')
+    expect(stamp.startsWith('bun scripts/build_stamp.ts tauri ')).toBe(true)
+    const steps = command.replace(/^'|'$/g, '').split(' && ')
     expect(steps).toEqual([
       'bun run build:wasm',
       'bun run build:desktop',

@@ -16,7 +16,7 @@
     "build": "dotenvx run --convention=nextjs --quiet -- bun run --cwd apps/web build",
     "build:desktop": "bun run --cwd apps/web build:desktop",
     "build:wasm": "wasm-pack build crates/wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/picture-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/automation-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && wasm-pack build crates/e2ee-wasm --mode no-install --target web --out-dir ../../apps/web/public/wasm --release && bun scripts/wasm_opt.ts && bun scripts/wasm_js.ts",
-    "build:tauri": "bun run build:wasm && bun run build:desktop && bun scripts/bundle_docs.ts",
+    "build:tauri": "bun scripts/build_stamp.ts tauri --in crates apps/web docs Cargo.toml Cargo.lock package.json bun.lock scripts --file .env .env.local --env NEXT_PUBLIC_* PUBLIC_URL --out apps/web/out/index.html apps/web/public/wasm -- 'bun run build:wasm && bun run build:desktop && bun scripts/bundle_docs.ts'",
     "build:docs": "bun run --cwd docs build",
     "start": "dotenvx run --convention=nextjs --quiet -- bun run --cwd apps/web start",
     "test:ui": "bun run --cwd apps/web test:ui",

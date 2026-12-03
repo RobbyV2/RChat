@@ -17,7 +17,7 @@ The recipe builds the WebAssembly module, the Next.js app (standalone), these do
 - The separate PeerJS server from `deploy/peer`, only when the settings ask for one: `PEERJS_BUILTIN=false`, or `PEERJS_PORT`, `PUBLIC_PEERJS_URL`, `NEXT_PUBLIC_PEERJS_HOST` or `NEXT_PUBLIC_PEERJS_PORT` set.
 - The Rust server on `SERVER_PORT` (3000) at `HOST`.
 
-Open `http://<HOST>:<SERVER_PORT>`, by default http://localhost:3000. When nothing changed since the last build, the recipe asks whether to start that build again. `just src prod rebuild` always builds, and `just src prod reuse` starts the last build without asking. `DOCS_BUILD=off` skips the docs, and the server then answers `/docs` with a page saying they are not built.
+Open `http://<HOST>:<SERVER_PORT>`, by default http://localhost:3000. Each build step is skipped when nothing it uses changed since its last build. `just src prod rebuild`, or `RCHAT_REBUILD=1` before any build recipe, builds everything again. `DOCS_BUILD=off` skips the docs, and the server then answers `/docs` with a page saying they are not built.
 
 `just src build-all` builds the same pieces without starting them, and `just src start-prod` starts the last build. The server binary is at `target/release/server`.
 

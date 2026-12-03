@@ -7,49 +7,15 @@ import "../common.just"
 dev: build-wasm-dev
   cd {{ROOT}} && exec bun scripts/full_stack.ts dev
 
-# Usage: just src prod, just src prod rebuild, just src prod reuse
-[doc("Build and run full-stack production; asks to reuse the last build when nothing changed")]
+# Usage: just src prod, just src prod rebuild
+[doc("Build what changed and run full-stack production; rebuild builds everything again")]
 [continue]
-prod mode="ask": deps
+prod mode="auto": deps
   #!/usr/bin/env bash
   set -euo pipefail
   cd "{{ROOT}}"
-  case "{{mode}}" in ask|rebuild|reuse) ;; *) echo "Usage: just src prod [ask|rebuild|reuse]"; exit 2 ;; esac
-  server_bin="{{CARGO_TARGET}}/release/server"
-  stamp_file="{{CARGO_TARGET}}/release/.rchat-prod-stamp"
-  tree_stamp() {
-    {
-      git rev-parse HEAD
-      git diff HEAD --binary
-      git ls-files --others --exclude-standard
-      git ls-files --others --exclude-standard | git hash-object --no-filters --stdin-paths
-      for f in .env .env.local .env.production .env.production.local; do
-        if [ -f "$f" ]; then printf '%s\n' "$f"; git hash-object --no-filters -- "$f"; fi
-      done
-      env | grep -E '^(NEXT_PUBLIC_[^=]*|APP_MODE|DOCS_BUILD|PUBLIC_URL|STATIC_EXPORT|HOST|SERVER_PORT)=' | LC_ALL=C sort || true
-    } | git hash-object --stdin
-  }
-  stamp=$(tree_stamp)
-  build=1
-  if [ "{{mode}}" != rebuild ] && [ -f "$stamp_file" ] && [ "$(cat "$stamp_file")" = "$stamp" ] \
-    && [ -x "$server_bin" ] && [ -f apps/web/.next/standalone/apps/web/server.js ]; then
-    if [ "{{mode}}" = reuse ] || [ ! -t 0 ]; then
-      build=0
-    else
-      echo "Nothing changed since the last production build."
-      read -r -p "Rebuild everything [r] or start the last build [S]? " answer
-      case "$answer" in [rR]*) build=1 ;; *) build=0 ;; esac
-    fi
-  elif [ "{{mode}}" = reuse ]; then
-    echo "The last production build is missing or out of date. Rebuilding."
-  fi
-  if [ "$build" = 1 ]; then
-    rm -f "$stamp_file"
-    "{{just_executable()}}" src build-all
-    printf '%s\n' "$stamp" > "$stamp_file"
-  else
-    echo "Starting the last production build."
-  fi
+  case "{{mode}}" in auto|ask|reuse) ;; rebuild) export RCHAT_REBUILD=1 ;; *) echo "Usage: just src prod [rebuild]"; exit 2 ;; esac
+  "{{just_executable()}}" src build-all
   exec "{{just_executable()}}" src start-prod
 
 # API-only mode
@@ -85,7 +51,7 @@ docs port="4321": deps
   #!/usr/bin/env bash
   set -euo pipefail
   cd "{{ROOT}}"
-  bun run build:docs
+  "{{just_executable()}}" src build-docs
   echo "Docs at http://localhost:{{port}}/docs/"
   cd docs
   ASTRO_TELEMETRY_DISABLED=1 exec sh "{{ROOT}}/scripts/foreground.sh" bun --bun astro preview --ignore-lock --host 127.0.0.1 --port {{port}}

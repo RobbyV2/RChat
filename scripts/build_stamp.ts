@@ -1,0 +1,171 @@
+// Runs a build command only when its inputs or outputs changed since the last successful run.
+//
+//   bun scripts/build_stamp.ts <name> [--in <path>]... [--file <path>]... [--env <NAME or PREFIX*>]...
+//     [--out <path>]... -- <shell command>
+//
+// --in paths are read through git: tracked and untracked files that git does not ignore, by content.
+// --file paths are hashed directly, for ignored inputs (built wasm, .env files). --env names settings
+// that change the result. --out paths must exist and still be the ones the last run wrote (so another
+// build that overwrote them causes a rebuild). RCHAT_REBUILD=1 always builds. The stamp is kept under
+// CARGO_TARGET_DIR (or target/) in rchat-stamps/.
+import { spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+
+// Callers run from the repository root (the just recipes and package.json scripts both do).
+const ROOT = process.cwd()
+
+export interface StampArgs {
+  name: string
+  inputs: string[]
+  files: string[]
+  env: string[]
+  outputs: string[]
+  command: string
+}
+
+export const parseArgs = (argv: string[]): StampArgs => {
+  const split = argv.indexOf('--')
+  if (split < 1 || split === argv.length - 1)
+    throw new Error('usage: build_stamp.ts <name> [options] -- <command>')
+  const [name, ...opts] = argv.slice(0, split)
+  const out: StampArgs = {
+    name,
+    inputs: [],
+    files: [],
+    env: [],
+    outputs: [],
+    command: argv.slice(split + 1).join(' '),
+  }
+  const lists: Record<string, string[]> = {
+    '--in': out.inputs,
+    '--file': out.files,
+    '--env': out.env,
+    '--out': out.outputs,
+  }
+  let into: string[] | null = null
+  for (const opt of opts) {
+    if (opt in lists) into = lists[opt]
+    else if (into) into.push(opt)
+    else throw new Error(`unexpected argument ${opt}`)
+  }
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`bad stamp name ${name}`)
+  return out
+}
+
+const git = (args: string[], input?: string) => {
+  const r = spawnSync('git', args, { cwd: ROOT, input, encoding: 'utf8', maxBuffer: 256 << 20 })
+  if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr}`)
+  return r.stdout
+}
+
+const lines = (s: string) => s.split('\0').filter(Boolean)
+
+const walk = (path: string, each: (file: string) => void) => {
+  if (!existsSync(path)) return
+  if (statSync(path).isDirectory()) {
+    for (const entry of readdirSync(path).sort()) walk(join(path, entry), each)
+  } else each(path)
+}
+
+// The content of every input, as one hash.
+export const inputHash = (a: StampArgs): string => {
+  const h = new Bun.CryptoHasher('sha256')
+  h.update(`rchat-build-stamp1\0${a.command}\0`)
+  if (a.inputs.length) {
+    // Index blobs for unchanged tracked files; worktree content for changed and untracked ones.
+    h.update(git(['ls-files', '-s', '-z', '--', ...a.inputs]))
+    const changed = [
+      ...lines(git(['diff', '--name-only', '-z', '--', ...a.inputs])),
+      ...lines(git(['ls-files', '--others', '--exclude-standard', '-z', '--', ...a.inputs])),
+    ]
+      .filter(f => existsSync(join(ROOT, f)))
+      .sort()
+    if (changed.length) {
+      h.update(changed.join('\0'))
+      h.update(git(['hash-object', '--no-filters', '--stdin-paths'], changed.join('\n') + '\n'))
+    }
+  }
+  for (const file of a.files)
+    walk(resolve(ROOT, file), path => {
+      h.update(`${relative(ROOT, path)}\0`)
+      h.update(readFileSync(path))
+    })
+  const names = Object.keys(process.env).sort()
+  for (const pattern of a.env) {
+    const wanted = pattern.endsWith('*')
+      ? names.filter(n => n.startsWith(pattern.slice(0, -1)))
+      : names.filter(n => n === pattern)
+    for (const n of wanted) h.update(`${n}=${process.env[n]}\0`)
+  }
+  return h.digest('hex')
+}
+
+// What the outputs are now: names, sizes and modification times, or null when one is missing.
+export const outputMark = (a: StampArgs): string | null => {
+  const h = new Bun.CryptoHasher('sha256')
+  for (const out of a.outputs) {
+    const path = resolve(ROOT, out)
+    if (!existsSync(path)) return null
+    walk(path, file => {
+      const s = statSync(file)
+      h.update(`${relative(ROOT, file)}\0${s.size}\0${s.mtimeMs}\0`)
+    })
+  }
+  return h.digest('hex')
+}
+
+const stampDir = () => join(process.env.CARGO_TARGET_DIR || join(ROOT, 'target'), 'rchat-stamps')
+
+const read = (file: string): { inputs: string; outputs: string } | null => {
+  try {
+    const v = JSON.parse(readFileSync(file, 'utf8')) as unknown
+    if (v && typeof v === 'object' && 'inputs' in v && 'outputs' in v) {
+      const { inputs, outputs } = v as Record<string, unknown>
+      if (typeof inputs === 'string' && typeof outputs === 'string') return { inputs, outputs }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export const upToDate = (a: StampArgs, stampFile: string, inputs: string): boolean => {
+  if (process.env.RCHAT_REBUILD === '1') return false
+  const last = read(stampFile)
+  return last !== null && last.inputs === inputs && last.outputs === outputMark(a)
+}
+
+if (import.meta.main) {
+  const a = parseArgs(process.argv.slice(2))
+  const dir = stampDir()
+  const file = join(dir, `${a.name}.json`)
+  const inputs = inputHash(a)
+  if (upToDate(a, file, inputs)) {
+    console.log(
+      `${a.name}: up to date, nothing changed since the last build (RCHAT_REBUILD=1 rebuilds)`
+    )
+    process.exit(0)
+  }
+  rmSync(file, { force: true })
+  // bash where it exists (Linux, macOS, Git Bash on Windows); Bun's own shell otherwise.
+  const status = Bun.which('bash')
+    ? (spawnSync('bash', ['-c', a.command], { cwd: ROOT, stdio: 'inherit' }).status ?? 1)
+    : (await Bun.$`${{ raw: a.command }}`.cwd(ROOT).nothrow()).exitCode
+  if (status !== 0) process.exit(status)
+  const outputs = outputMark(a)
+  if (outputs === null) {
+    console.error(`${a.name}: the build finished but an expected output is missing`)
+    process.exit(1)
+  }
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(file, JSON.stringify({ inputs: inputHash(a), outputs }) + '\n')
+}
