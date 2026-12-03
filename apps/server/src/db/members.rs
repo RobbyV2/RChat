@@ -1,11 +1,11 @@
 //! Moderation writes on one member, each made only with the decision to moderate them.
 
-use crate::api::access::grants::{BanMembers, Lifted, Moderated, TimeoutMembers};
+use crate::api::access::grants::{Acting, BanMembers, Lifted, TimeoutMembers};
 
 /// Bans the member until `expires_at` (`None`: until lifted), replacing a ban they hold.
 pub(crate) async fn ban(
     conn: &mut sqlx::AnyConnection,
-    ban: &Moderated<'_, BanMembers>,
+    ban: &Acting<BanMembers>,
     by: &str,
     at: i64,
     expires_at: Option<i64>,
@@ -28,7 +28,7 @@ pub(crate) async fn ban(
 /// Times the member out until `until`, replacing a timeout they hold.
 pub(crate) async fn time_out(
     conn: &mut sqlx::AnyConnection,
-    timeout: &Moderated<'_, TimeoutMembers>,
+    timeout: &Acting<TimeoutMembers>,
     by: &str,
     until: i64,
     reason: Option<&str>,
@@ -51,7 +51,7 @@ pub(crate) async fn time_out(
 /// Ends the member's timeout; the end and reason it had, if any.
 pub(crate) async fn lift_timeout(
     conn: &mut sqlx::AnyConnection,
-    untimeout: &Moderated<'_, TimeoutMembers>,
+    untimeout: &Acting<TimeoutMembers>,
 ) -> sqlx::Result<Option<(i64, Option<String>)>> {
     sqlx::query_as(
         "DELETE FROM member_timeouts WHERE server = $1 AND username = $2 RETURNING until, reason",

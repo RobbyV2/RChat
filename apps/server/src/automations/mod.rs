@@ -2,6 +2,7 @@
 //! that events and timers queue, and the workers that run them.
 
 pub mod cache;
+pub mod chain;
 pub mod exec;
 pub mod facts;
 pub mod members;

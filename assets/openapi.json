@@ -46924,7 +46924,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UserRef",
-                "description": "Who did it; `null` when `staff` is true, or when the account was deleted since."
+                "description": "Who did it; `null` when `staff` is true, when the account was deleted since, or when an\nautomation did it (`details.automation`)."
               },
               {
                 "type": "null"
@@ -46938,7 +46938,7 @@
           },
           "details": {
             "type": "object",
-            "description": "Small JSON object with what changed: `changes` (a list of `field`, `before`, `after`),\n`channel` (`id`, `name`, `private`) for actions in a channel, `subject` for channel rules\n(`kind` with `name`, or `staff: true` or `deleted: true` instead of a user's name), and\nother facts. Empty when\n`hidden`."
+            "description": "Small JSON object with what changed: `changes` (a list of `field`, `before`, `after`),\n`channel` (`id`, `name`, `private`) for actions in a channel, `subject` for channel rules\n(`kind` with `name`, or `staff: true` or `deleted: true` instead of a user's name),\n`automation` (`id`, `name`, and `owner`: the username of the member it acts for, `null`\nonce their account is deleted) for what an automation did, and other facts. Only\n`automation` is kept when `hidden`."
           },
           "hidden": {
             "type": "boolean",

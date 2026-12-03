@@ -1,0 +1,194 @@
+import type { AutoEvent } from '../../automation'
+import { isRecord } from '../../bytes'
+import { canView, MESSAGES, ROLES, timeouts } from '../acl/rules'
+import type { Summary } from '../acl/summary'
+import { mayRun, needsOf, type Standing } from '../automation_runner'
+import { chanFactsOf, memberOf, membershipOf, permsOf, rankOf, roleRank } from '../state'
+import type { ServerCtx } from './context'
+import { redact } from './messages'
+import { ban, kick, revokeRole, timeout } from './roles'
+import { carry, type Carried } from './runner'
+
+// The moderation actions of an automation doc as a runner carries them out on an event: within
+// the doc author's rights and the runner's (`mayRun`, the shared rule), through the room's own
+// ops, each op saying which doc it ran (`via`). A kick, ban, timeout, hold or role strip acts on
+// the event's member, a delete on the event's message.
+
+export type ModKind = 'kick' | 'ban' | 'timeout' | 'hold' | 'strip_roles' | 'delete_message'
+
+export interface ModAction {
+  aid: string
+  kind: ModKind
+  seconds: number
+  purgeH: number
+  thenUnban: boolean
+  reason: string
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0)
+
+// The actions of a doc a runner carries out.
+export const modActions = (body: Record<string, unknown>): ModAction[] =>
+  (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
+    isRecord(a) &&
+    typeof a.type === 'string' &&
+    typeof a.aid === 'string' &&
+    carry(a.type) === 'moderation'
+      ? [
+          {
+            aid: a.aid,
+            kind: a.type as ModKind,
+            seconds: num(a.seconds),
+            purgeH: num(a.purge_hours),
+            thenUnban: a.then_unban === true,
+            reason: typeof a.reason === 'string' ? a.reason : '',
+          },
+        ]
+      : []
+  )
+
+// One event of a doc, as its runners see it.
+export interface ModRun {
+  s: Summary
+  author: string
+  me: string
+  event: AutoEvent
+  // The onboarding Member role: a hold takes it.
+  memberRole: string | null
+  // Who wrote the event's message.
+  writer?: string
+}
+
+const standingOf = (s: Summary, ik: string): Standing => ({
+  bits: permsOf(s, ik),
+  rank: rankOf(s, ik),
+})
+
+// The member an action acts on: the event's member, or for a delete the message's writer.
+const targetOf = (r: ModRun, a: ModAction) =>
+  a.kind === 'delete_message' ? r.writer : r.event.member?.name
+
+// Whether the author and the runner may both take role `role` from the event's member.
+const mayTake = (r: ModRun, target: string, role: string) =>
+  mayRun(
+    standingOf(r.s, r.author),
+    standingOf(r.s, r.me),
+    ROLES,
+    { rank: rankOf(r.s, target) },
+    { rank: roleRank(r.s, role) },
+    r.s.rules ?? undefined
+  )
+
+// The roles a strip takes: each the target holds below the author and the runner, but the
+// Member role, which only a hold takes.
+const strippable = (r: ModRun, target: string) => {
+  const m = memberOf(r.s, target)
+  const roles = m?.m === 'join' ? [...m.roles] : []
+  return roles.filter(role => role !== r.memberRole && mayTake(r, target, role))
+}
+
+const holds = (r: ModRun, target: string, role: string) => {
+  const m = memberOf(r.s, target)
+  return m?.m === 'join' && m.roles.includes(role)
+}
+
+// Whether the author and this runner may both carry out `a` on the event here: each views the
+// event's channel, holds what it needs and outranks the member it acts on (`mayRun`). A timeout
+// needs a room whose rules read timeouts; a hold needs the Member role.
+export const mayCarry = (r: ModRun, a: ModAction): boolean => {
+  const needs = needsOf(a.kind)
+  const target = targetOf(r, a)
+  if (needs === null || !target) return false
+  const ch = r.event.channel
+  if (ch && ![r.author, r.me].every(ik => canView(chanFactsOf(r.s), ik, ch))) return false
+  const joined = membershipOf(r.s, target) === 'join'
+  const ranks = mayRun(
+    standingOf(r.s, r.author),
+    standingOf(r.s, r.me),
+    needs,
+    { rank: rankOf(r.s, target) },
+    a.kind === 'hold' && r.memberRole ? { rank: roleRank(r.s, r.memberRole) } : undefined,
+    r.s.rules ?? undefined
+  )
+  switch (a.kind) {
+    case 'ban':
+      return ranks && !a.thenUnban
+    case 'timeout':
+      return ranks && joined && timeouts(r.s.rules)
+    case 'hold':
+      return ranks && joined && !!r.memberRole
+    case 'strip_roles':
+      return ranks && joined
+    case 'kick':
+    case 'delete_message':
+      return ranks
+  }
+}
+
+// Whether the effect of `a` is there already: the member gone, banned, timed out or held, no
+// role left to strip, the message deleted. The next runner in the election then stands down.
+export async function effectOf(cx: ServerCtx, r: ModRun, room: string, a: ModAction) {
+  const target = targetOf(r, a)
+  if (!target) return true
+  switch (a.kind) {
+    case 'kick':
+      return membershipOf(r.s, target) !== 'join'
+    case 'ban':
+      return membershipOf(r.s, target) === 'ban'
+    case 'timeout':
+      return (r.s.members[target]?.timeoutUntil ?? -Infinity) > cx.clock.now()
+    case 'hold':
+      return !r.memberRole || !holds(r, target, r.memberRole)
+    case 'strip_roles':
+      return strippable(r, target).length === 0
+    case 'delete_message': {
+      if (!r.event.message) return true
+      const msg = await cx.db.get('events', r.event.message)
+      return !msg || msg.room !== room || !!msg.redacted || !!msg.purged
+    }
+  }
+}
+
+// Carries out `a` for doc `doc` on this device.
+export async function carryOut(
+  cx: ServerCtx,
+  room: string,
+  r: ModRun,
+  a: ModAction,
+  doc: string
+): Promise<Carried> {
+  const target = targetOf(r, a)
+  if (!target || !mayCarry(r, a)) return 'refused'
+  if (await effectOf(cx, r, room, a)) return 'skipped'
+  const both = (bits: number) =>
+    (permsOf(r.s, r.author) & bits) === bits && (permsOf(r.s, r.me) & bits) === bits
+  const reason = a.reason.trim() || undefined
+  try {
+    switch (a.kind) {
+      case 'kick':
+        await kick(cx, room, target, undefined, doc)
+        break
+      case 'ban': {
+        const wipe = a.purgeH > 0 && both(MESSAGES)
+        await ban(cx, room, target, undefined, wipe, wipe ? { purgeH: a.purgeH } : {}, doc)
+        break
+      }
+      case 'timeout':
+        await timeout(cx, room, target, a.seconds, undefined, doc)
+        break
+      case 'hold':
+        await revokeRole(cx, room, target, r.memberRole as string, reason, doc)
+        break
+      case 'strip_roles':
+        for (const role of strippable(r, target))
+          await revokeRole(cx, room, target, role, undefined, doc)
+        break
+      case 'delete_message':
+        await redact(cx, room, r.event.message as string, doc)
+        break
+    }
+  } catch {
+    return 'failed'
+  }
+  return 'done'
+}

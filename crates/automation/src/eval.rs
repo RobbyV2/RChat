@@ -163,6 +163,17 @@ pub fn chained(id: &Id, react_to_automations: bool, author: &Author, cause: &[Id
     by_automation && cause.len() < CHAIN_MAX && !cause.contains(id)
 }
 
+/// The member whose own act the event is, for `access::actor`: whoever removed the member or
+/// deleted the message (`by`) when that was someone else, else the event's member. Instance
+/// staff and automations (`@staff`, `@auto:`) are no member.
+pub fn acted(ev: &Event) -> Option<&str> {
+    match ev.by.as_deref() {
+        Some(by) if by.starts_with('@') => None,
+        Some(by) => Some(by),
+        None => ev.member.as_ref().map(|m| m.name.as_str()),
+    }
+}
+
 fn in_scope(scope: &Scope, ev: &Event) -> bool {
     match &ev.channel {
         Some(channel) => scope.covers(channel, ev.category.as_ref()),
@@ -695,6 +706,23 @@ mod tests {
 
     fn body(v: serde_json::Value) -> Automation {
         serde_json::from_value(v).expect("automation")
+    }
+
+    #[test]
+    fn the_member_who_acted_is_who_removed_or_deleted_else_the_member() {
+        let ev = |member: Option<&str>, by: Option<&str>| Event {
+            member: member.map(|name| Member {
+                name: name.to_string(),
+                ..Member::default()
+            }),
+            by: by.map(str::to_string),
+            ..Event::default()
+        };
+        assert_eq!(acted(&ev(Some("carol"), None)), Some("carol"));
+        assert_eq!(acted(&ev(Some("carol"), Some("bob"))), Some("bob"));
+        assert_eq!(acted(&ev(Some("carol"), Some("@staff"))), None);
+        assert_eq!(acted(&ev(Some("carol"), Some("@auto:4"))), None);
+        assert_eq!(acted(&ev(None, None)), None);
     }
 
     #[test]

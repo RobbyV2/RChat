@@ -177,10 +177,18 @@ pub(crate) async fn update_server_features(
         .lite()
         .clone();
     let off = |key: &str| plan.iter().any(|(f, on)| f.key == key && !on);
+    let user_name = user.username.clone();
     if off(fs::CALLS.key) && recorded(&lite.features, fs::CALLS.key) == Value::Bool(false) {
         for (channel_id, users) in state.hub.rooms_in(&server, None) {
             for user in users {
                 state.hub.end_voice(&user, channel_id, CALLS_ENDED_HERE);
+                crate::automations::produce::voice_out(
+                    &state,
+                    channel_id,
+                    &user,
+                    Some(user_name.clone()),
+                )
+                .await;
             }
         }
     }

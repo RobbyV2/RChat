@@ -148,13 +148,7 @@ pub(super) async fn insert(
         let ev = crate::automations::produce::Event::new("report_filed", id.to_string())
             .about(reporter)
             .with(|e| e.reason = Some(reason.to_string()));
-        crate::automations::produce::later(
-            &mut tx,
-            server,
-            &ev,
-            &crate::automations::queue::Cause::none(),
-        )
-        .await?;
+        crate::automations::produce::later(&mut tx, server, &ev).await?;
     }
     tx.commit().await?;
     Ok(Some(id))

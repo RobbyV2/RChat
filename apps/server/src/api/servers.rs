@@ -5249,37 +5249,52 @@ pub(crate) async fn kick_member(
     let user = acting_on(&user, &target);
     let access = resolve_server(&state.db, &name, Some(&user), &Proof::none()).await?;
     let granted = access.grant::<grants::Kick>(&state.db).await?;
-    let kick = granted.moderate(&state.db, &target).await?;
-    let (key, target) = (kick.server().to_string(), kick.target().to_string());
+    let kick = granted.moderate(&state.db, &target).await?.acting();
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
-    let by = kick
-        .actor()
-        .named()
-        .unwrap_or(crate::automations::produce::STAFF);
+    let ended = kick_in(&mut tx, &kick).await?;
+    tx.commit().await?;
+    match ended {
+        None => Err(not_found("Not a member")),
+        Some(ended) => {
+            kicked(&state, &kick, ended).await;
+            Ok(ok())
+        }
+    }
+}
+
+/// Removes the member of `kick` on the caller's transaction: their membership ends as on a
+/// leave, with its audit entry. `None` when they were not a member. Tell everyone with `kicked`
+/// once it commits.
+pub(crate) async fn kick_in(
+    conn: &mut AnyConnection,
+    kick: &grants::Acting<grants::Kick>,
+) -> sqlx::Result<Option<Ended>> {
+    let (key, target) = (kick.server(), kick.target());
+    lock_server(&mut *conn, key).await?;
+    let by = kick.actor().by();
+    let by = by.as_deref().unwrap_or(crate::automations::produce::STAFF);
     let ended = end_membership(
-        &mut tx,
-        &key,
-        &target,
+        &mut *conn,
+        key,
+        target,
         crate::automations::members::Left::Kick(by),
     )
     .await?;
     if ended.is_some() {
         audit::record(
-            &mut tx,
-            Entry::new(&key, kick.actor(), audit::Action::MemberKick).target(Target::user(&target)),
+            &mut *conn,
+            Entry::new(key, kick.actor(), audit::Action::MemberKick).target(Target::user(target)),
         )
         .await?;
     }
-    tx.commit().await?;
-    match ended {
-        None => Err(not_found("Not a member")),
-        Some(Ended { notice }) => {
-            announce_system(&state, &key, notice).await;
-            announce_kick(&state.hub, &key, &target, false);
-            Ok(ok())
-        }
-    }
+    Ok(ended)
+}
+
+/// The leave message and `member_kicked` of a kick `kick_in` made.
+pub(crate) async fn kicked(state: &AppState, kick: &grants::Acting<grants::Kick>, ended: Ended) {
+    let Ended { notice } = ended;
+    announce_system(state, kick.server(), notice).await;
+    announce_kick(&state.hub, kick.server(), kick.target(), false);
 }
 
 /// Ban a user
@@ -5340,17 +5355,13 @@ pub(crate) async fn ban_member(
         return Err(ApiError::invalid("Invalid username", "username"));
     }
     let t = state.clock.unix();
-    let BanOptions {
-        expires_at,
-        reason,
-        purge_hours,
-    } = bans::options(duration_secs, reason, purge_hours, t)?;
+    let options = bans::options(duration_secs, reason, purge_hours, t)?;
     let held = match access.member_in(&state.db, &target).await? {
         true => None,
         false => Some(lookup::outside_ban(&state, &user)?),
     };
-    let ban = granted.moderate(&state.db, &target).await?;
-    let (key, target, actor) = (ban.server().to_string(), ban.target(), ban.actor());
+    let ban = granted.moderate(&state.db, &target).await?.acting();
+    let (key, target) = (ban.server().to_string(), ban.target());
     let standing = standing_banner(&state.db, &key, target, t).await?;
     if let Some(Some(banner)) = &standing
         && *banner != user.username
@@ -5359,84 +5370,17 @@ pub(crate) async fn ban_member(
         return Err(ApiError::perm("You can't change this ban", "rank"));
     }
     let mut tx = state.db.begin().await?;
-    lock_server(&mut tx, &key).await?;
-    let before = sqlx::query(
-        "SELECT expires_at, reason, banned_by FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)",
-    )
-    .bind(&key)
-    .bind(target)
-    .bind(t)
-    .fetch_optional(&mut *tx)
-    .await?
-    .map(|r| {
-        Ok::<_, sqlx::Error>((
-            (r.try_get::<Option<i64>, _>(0)?, r.try_get::<Option<String>, _>(1)?),
-            r.try_get::<Option<String>, _>(2)?,
-        ))
-    })
-    .transpose()?;
-    let (before, banner) = before.unzip();
-    if banner != standing {
-        return Err(ApiError::conflict(
-            StatusCode::CONFLICT,
-            "The ban changed. Try again.",
-        ));
-    }
-    let changed = before.as_ref() != Some(&(expires_at, reason.clone()));
-    if changed {
-        crate::db::members::ban(
-            &mut tx,
-            &ban,
-            &user.username,
-            t,
-            expires_at,
-            reason.as_deref(),
-        )
-        .await?;
-    }
-    let by = actor.named().unwrap_or(crate::automations::produce::STAFF);
-    let ended = end_membership(
-        &mut tx,
-        &key,
-        target,
-        crate::automations::members::Left::Ban(by),
-    )
-    .await?;
-    if changed || ended.is_some() {
-        audit::record(
-            &mut tx,
-            Entry::new(&key, actor, audit::Action::MemberBan)
-                .target(Target::user(target))
-                .details(
-                    Details::new()
-                        .set("was_member", ended.is_some())
-                        .set("expires_at", expires_at)
-                        .set("reason", reason.clone())
-                        .set("purge_hours", purge_hours),
-                ),
-        )
-        .await?;
-    }
+    let Banned {
+        ended,
+        changed,
+        before,
+    } = ban_in(&mut tx, &ban, &user.username, t, &options, &standing).await?;
     tx.commit().await?;
-    match ended {
-        None => state.hub.broadcast(WsEvent::ServerBanned {
-            server: key.clone(),
-            username: target.to_string(),
-        }),
-        Some(Ended { notice }) => {
-            announce_system(&state, &key, notice).await;
-            announce_kick(&state.hub, &key, target, true);
-        }
-    }
-    for (cid, users) in state.hub.rooms_in(&key, None) {
-        if users.iter().any(|u| u == target) {
-            state.hub.evict_voice(target, cid);
-        }
-    }
+    banned_out(&state, &ban, ended).await;
     if let Some(held) = held {
         held.spend();
     }
-    let purge = match purge_hours {
+    let purge = match options.purge_hours {
         0 => bans::Purge::default(),
         hours => bans::enqueue_purge(&state.db, &user, &key, target, t - hours * 3600).await?,
     };
@@ -5448,7 +5392,7 @@ pub(crate) async fn ban_member(
     let purge_places = jobs.len() as i64;
     bans::spawn_purge(&state, jobs);
     let still = match changed {
-        true => expires_at,
+        true => options.expires_at,
         false => before.and_then(|(until, _)| until),
     };
     Ok(Json(BanResp {
@@ -5458,6 +5402,116 @@ pub(crate) async fn ban_member(
         purge_skipped,
         purge_busy,
     }))
+}
+
+/// What `ban_in` did: the membership it ended, whether the ban changed, and the ban in force
+/// before it (its end and reason).
+pub(crate) struct Banned {
+    pub(crate) ended: Option<Ended>,
+    pub(crate) changed: bool,
+    pub(crate) before: Option<(Option<i64>, Option<String>)>,
+}
+
+/// Bans the member of `ban` on the caller's transaction as `by` (who the ban row names), ends
+/// their membership, and writes the audit entry. `standing` is who set the ban in force when
+/// the decision was made (`standing_banner`): a ban set since then is a conflict. Tell everyone
+/// with `banned_out` once it commits.
+pub(crate) async fn ban_in(
+    conn: &mut AnyConnection,
+    ban: &grants::Acting<grants::BanMembers>,
+    by: &str,
+    t: i64,
+    options: &BanOptions,
+    standing: &Option<Option<String>>,
+) -> Result<Banned, ApiError> {
+    let BanOptions {
+        expires_at,
+        reason,
+        purge_hours,
+    } = options;
+    let (key, target, actor) = (ban.server(), ban.target(), ban.actor());
+    lock_server(&mut *conn, key).await?;
+    let before = sqlx::query(
+        "SELECT expires_at, reason, banned_by FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)",
+    )
+    .bind(key)
+    .bind(target)
+    .bind(t)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| {
+        Ok::<_, sqlx::Error>((
+            (r.try_get::<Option<i64>, _>(0)?, r.try_get::<Option<String>, _>(1)?),
+            r.try_get::<Option<String>, _>(2)?,
+        ))
+    })
+    .transpose()?;
+    let (before, banner) = before.unzip();
+    if banner != *standing {
+        return Err(ApiError::conflict(
+            StatusCode::CONFLICT,
+            "The ban changed. Try again.",
+        ));
+    }
+    let changed = before.as_ref() != Some(&(*expires_at, reason.clone()));
+    if changed {
+        crate::db::members::ban(&mut *conn, ban, by, t, *expires_at, reason.as_deref()).await?;
+    }
+    let by = actor.by();
+    let by = by.as_deref().unwrap_or(crate::automations::produce::STAFF);
+    let ended = end_membership(
+        &mut *conn,
+        key,
+        target,
+        crate::automations::members::Left::Ban(by),
+    )
+    .await?;
+    if changed || ended.is_some() {
+        audit::record(
+            &mut *conn,
+            Entry::new(key, actor, audit::Action::MemberBan)
+                .target(Target::user(target))
+                .details(
+                    Details::new()
+                        .set("was_member", ended.is_some())
+                        .set("expires_at", *expires_at)
+                        .set("reason", reason.clone())
+                        .set("purge_hours", *purge_hours),
+                ),
+        )
+        .await?;
+    }
+    Ok(Banned {
+        ended,
+        changed,
+        before,
+    })
+}
+
+/// The events of a ban `ban_in` made: the leave message and `member_kicked` for a member, else
+/// `server_banned`, and the user taken out of the server's voice.
+pub(crate) async fn banned_out(
+    state: &AppState,
+    ban: &grants::Acting<grants::BanMembers>,
+    ended: Option<Ended>,
+) {
+    let (key, target) = (ban.server(), ban.target());
+    match ended {
+        None => state.hub.broadcast(WsEvent::ServerBanned {
+            server: key.to_string(),
+            username: target.to_string(),
+        }),
+        Some(Ended { notice }) => {
+            announce_system(state, key, notice).await;
+            announce_kick(&state.hub, key, target, true);
+        }
+    }
+    for (cid, users) in state.hub.rooms_in(key, None) {
+        if users.iter().any(|u| u == target) {
+            state.hub.evict_voice(target, cid);
+            crate::automations::produce::voice_out(state, cid, target, ban.actor().by()).await;
+        }
+    }
 }
 
 /// Unban a user
@@ -6266,6 +6320,39 @@ async fn channel_limits(
         }
     }
     Ok(out)
+}
+
+/// Whether taking role `id` of `server` off a member can widen their channel access: one of its
+/// channel rules denies something its channel gives everyone who views it (`rule_narrows`).
+/// Taking it off needs Manage channels then, as `unassign_role` asks.
+pub(crate) async fn role_narrows(db: &Db, server: &str, id: i64) -> sqlx::Result<bool> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT cp.channel_id, {}, c.restrict_view, c.restrict_send, s.everyone_perms FROM channel_perms cp JOIN channels c ON c.id = cp.channel_id JOIN servers s ON s.name = c.server WHERE c.server = $1 AND cp.channel_id IN (SELECT channel_id FROM channel_perms WHERE subject = $2)",
+        perm_columns("cp")
+    )))
+    .bind(server)
+    .bind(format!("r:{id}"))
+    .fetch_all(db)
+    .await?;
+    let mut channels: HashMap<i64, (Vec<PermRow>, Restrict, Mask)> = HashMap::new();
+    for r in &rows {
+        channels
+            .entry(r.try_get(0)?)
+            .or_insert((
+                Vec::new(),
+                Restrict::read(r, 8)?,
+                everyone_mask(r.try_get(10)?),
+            ))
+            .0
+            .push(perm_row(r, 1)?);
+    }
+    let subject = format!("r:{id}");
+    Ok(channels.values().any(|(rules, restrict, everyone)| {
+        rules
+            .iter()
+            .filter(|rule| rule.subject == subject)
+            .any(|rule| rule_narrows(rule, rules, *everyone, *restrict))
+    }))
 }
 
 /// Which of `roles` (id and permission bits) the viewer can't hand out, as `assign_role` refuses
@@ -7296,8 +7383,8 @@ async fn rule_subject(
     })
 }
 
-async fn record_role_member(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+pub(crate) async fn record_role_member(
+    tx: &mut AnyConnection,
     server: &str,
     actor: &audit::Actor,
     action: audit::Action,
@@ -7306,7 +7393,7 @@ async fn record_role_member(
 ) -> Result<(), ApiError> {
     let name: Option<String> = sqlx::query("SELECT name FROM roles WHERE id = $1")
         .bind(role)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *tx)
         .await?
         .map(|r| r.try_get(0))
         .transpose()?;

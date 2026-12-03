@@ -113,6 +113,7 @@ pub(crate) async fn evict_unviewable(state: &AppState, server: &str, channel_id:
         for user in users {
             if !may_stay(state, server, cid, &user).await {
                 state.hub.evict_voice(&user, cid);
+                crate::automations::produce::voice_out(state, cid, &user, None).await;
             }
         }
     }
@@ -149,6 +150,7 @@ pub(crate) async fn member_voice_changed(state: &AppState, server: &str, usernam
         }
         if !may_stay(state, server, cid, username).await {
             state.hub.evict_voice(username, cid);
+            crate::automations::produce::voice_out(state, cid, username, None).await;
             continue;
         }
         let one = [username.to_string()];

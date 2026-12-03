@@ -250,6 +250,7 @@ pub(super) async fn voice_msg(
             let switches = channel.switches(&settings);
             let on = switches.on::<Calls>()?;
             let server = channel.server().name().to_string();
+            let was = state.hub.voice_rooms_of(user);
             let ends = state
                 .hub
                 .voice_join_with(
@@ -275,6 +276,10 @@ pub(super) async fn voice_msg(
             if let Err(refusal) = allowed {
                 state.hub.end_voice(user, channel_id, refusal.error());
                 return Err(Refused::AfterJoin(Box::new(refusal.into())));
+            }
+            let now = state.hub.voice_rooms_of(user);
+            for left in was.into_iter().filter(|c| !now.contains(c)) {
+                crate::automations::produce::voice(state, left, user, false).await;
             }
             crate::automations::produce::voice(state, channel_id, user, true).await;
             if !rights.holds(held::SPEAK)

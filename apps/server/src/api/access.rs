@@ -2331,6 +2331,20 @@ async fn configured_channel(
     })
 }
 
+/// Whether `username` views channel `channel` of `server` now as a member: by membership alone,
+/// never through instance powers (an automation's owner).
+pub(crate) async fn member_views(
+    db: &Db,
+    server: &str,
+    channel: i64,
+    username: &str,
+) -> sqlx::Result<bool> {
+    let one = [username.to_string()];
+    Ok(!channel_viewers(db, server, channel, &one, None)
+        .await?
+        .is_empty())
+}
+
 /// `plain_member_perms` on a connection already in use.
 pub(crate) async fn plain_member_perms_in(
     conn: &mut AnyConnection,

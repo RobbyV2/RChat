@@ -214,46 +214,88 @@ pub(crate) async fn set_timeout(
     if !access.member_in(&state.db, &target).await? {
         return Err(crate::api::access::missing("Not a member"));
     }
-    let timeout = granted.moderate(&state.db, &target).await?;
-    let (key, target, actor) = (timeout.server(), timeout.target(), timeout.actor());
+    let timeout = granted.moderate(&state.db, &target).await?.acting();
     let t = state.clock.unix();
-    let until = t + seconds;
     let mut tx = state.db.begin().await?;
-    lock_member(&mut tx, key, target).await?;
-    let before = stored(&mut tx, key, target).await?;
-    crate::db::members::time_out(
-        &mut tx,
-        &timeout,
-        &user.username,
-        until,
-        reason.as_deref(),
-        t,
-    )
-    .await?;
+    lock_member(&mut tx, timeout.server(), timeout.target()).await?;
+    let set = time_out(&mut tx, &timeout, &user.username, t, t + seconds, reason).await?;
+    tx.commit().await?;
+    announce_timeout(&state.hub, &timeout, &set);
+    Ok(Json(set))
+}
+
+/// Times the member of `timeout` out from `t` until `until`, replacing a running timeout, with
+/// its audit entry, on the caller's transaction (which locked the member, `lock_timeout`). `by`
+/// is who the row names. Tell them with `announce_timeout` once it commits.
+pub(crate) async fn time_out(
+    conn: &mut sqlx::AnyConnection,
+    timeout: &grants::Acting<grants::TimeoutMembers>,
+    by: &str,
+    t: i64,
+    until: i64,
+    reason: Option<String>,
+) -> Result<MemberTimeout, ApiError> {
+    let (key, target, actor) = (timeout.server(), timeout.target(), timeout.actor());
+    let before = stored(&mut *conn, key, target).await?;
+    crate::db::members::time_out(&mut *conn, timeout, by, until, reason.as_deref(), t).await?;
     let before_until = before.map(|b| b.until);
     audit::record(
-        &mut tx,
+        &mut *conn,
         Entry::new(key, actor, audit::Action::MemberTimeout)
             .target(Target::user(target))
             .details(
                 Details::new()
                     .change("until", before_until, until)
-                    .set("duration", seconds)
+                    .set("duration", until - t)
                     .set_some("reason", reason.clone()),
             ),
     )
     .await?;
-    tx.commit().await?;
-    let timeout = MemberTimeout {
+    Ok(MemberTimeout {
         until,
-        remaining: seconds,
+        remaining: until - t,
         reason,
-    };
-    state
-        .hub
-        .broadcast(timeout_event(key, target, Some(timeout.clone())));
-    announce_voice_mute(&state.hub, key, target, true);
-    Ok(Json(timeout))
+    })
+}
+
+/// The end of the member's running timeout, if one runs at `t`.
+pub(crate) async fn running_until(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+    t: i64,
+) -> sqlx::Result<Option<i64>> {
+    sqlx::query(
+        "SELECT until FROM member_timeouts WHERE server = $1 AND username = $2 AND until > $3",
+    )
+    .bind(server)
+    .bind(username)
+    .bind(t)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| r.try_get(0))
+    .transpose()
+}
+
+/// Locks the member's timeout row for a change (`time_out`).
+pub(crate) async fn lock_timeout(
+    conn: &mut sqlx::AnyConnection,
+    server: &str,
+    username: &str,
+) -> Result<(), ApiError> {
+    lock_member(conn, server, username).await
+}
+
+/// Tells the member, the members who hold Timeout members and their voice channel about a
+/// timeout `time_out` set.
+pub(crate) fn announce_timeout(
+    hub: &Hub,
+    timeout: &grants::Acting<grants::TimeoutMembers>,
+    set: &MemberTimeout,
+) {
+    let (key, target) = (timeout.server(), timeout.target());
+    hub.broadcast(timeout_event(key, target, Some(set.clone())));
+    announce_voice_mute(hub, key, target, true);
 }
 
 /// Remove a timeout
@@ -293,7 +335,7 @@ pub(crate) async fn remove_timeout(
             "username",
         ));
     }
-    let untimeout = granted.moderate(&state.db, &target).await?;
+    let untimeout = granted.moderate(&state.db, &target).await?.acting();
     let (key, target, actor) = (untimeout.server(), untimeout.target(), untimeout.actor());
     let mut tx = state.db.begin().await?;
     lock_member(&mut tx, key, target).await?;

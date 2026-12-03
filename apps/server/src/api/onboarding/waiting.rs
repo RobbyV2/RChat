@@ -382,35 +382,65 @@ pub(crate) async fn hold(
     let db = &state.db;
     let access = resolve_server(db, &name, Some(&user), &Proof::none()).await?;
     let granted = access.grant::<grants::Kick>(db).await?;
-    let kick = granted.moderate(db, &target).await?;
-    let server = kick.server().to_string();
+    let kick = granted.moderate(db, &target).await?.acting();
     if !granted.has_member(db, &target).await? {
         return Err(crate::api::access::not_found());
     }
     let now = state.clock.unix();
     let mut tx = db.begin().await?;
-    lock_server(&mut tx, &server).await?;
-    sqlx::query("INSERT INTO member_onboarding(server, username, hold_kind, held_by, held_at, hold_reason, grandfathered, created_at) VALUES($1, $2, 'moderator', $3, $4, $5, 1, $4) ON CONFLICT(server, username) DO UPDATE SET hold_kind = 'moderator', held_by = excluded.held_by, held_at = excluded.held_at, hold_reason = excluded.hold_reason")
-        .bind(&server)
-        .bind(&target)
-        .bind(kick.actor().named())
+    let gate = hold_in(db, &mut tx, &kick, Holder::Moderator, reason, now).await?;
+    tx.commit().await?;
+    held(&state, &kick, &gate).await;
+    Ok(Json(gate))
+}
+
+/// Who holds a member: a moderator, or an automation for its owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Holder {
+    Moderator,
+    Automation,
+}
+
+/// Holds the member of `kick` on the caller's transaction, with its audit entry, as
+/// `hold_kind` `moderator` or `automation`. Tell everyone with `held` once it commits.
+pub(crate) async fn hold_in(
+    db: &Db,
+    conn: &mut AnyConnection,
+    kick: &grants::Acting<grants::Kick>,
+    holder: Holder,
+    reason: Option<String>,
+    now: i64,
+) -> Result<MemberGate, ApiError> {
+    let (server, target) = (kick.server(), kick.target());
+    lock_server(&mut *conn, server).await?;
+    let (kind, by) = match holder {
+        Holder::Moderator => ("moderator", kick.actor().named().map(str::to_string)),
+        Holder::Automation => ("automation", kick.actor().by()),
+    };
+    sqlx::query("INSERT INTO member_onboarding(server, username, hold_kind, held_by, held_at, hold_reason, grandfathered, created_at) VALUES($1, $2, $6, $3, $4, $5, 1, $4) ON CONFLICT(server, username) DO UPDATE SET hold_kind = excluded.hold_kind, held_by = excluded.held_by, held_at = excluded.held_at, hold_reason = excluded.hold_reason")
+        .bind(server)
+        .bind(target)
+        .bind(by)
         .bind(now)
         .bind(reason.as_deref())
-        .execute(&mut *tx)
+        .bind(kind)
+        .execute(&mut *conn)
         .await?;
-    set_gate(&mut tx, &server, &target, Gate::Held, now).await?;
+    set_gate(&mut *conn, server, target, Gate::Held, now).await?;
     audit::record(
-        &mut tx,
-        Entry::new(&server, kick.actor(), Action::MemberHold)
-            .target(Target::user(&target))
-            .details(Details::new().set_some("reason", reason.clone())),
+        &mut *conn,
+        Entry::new(server, kick.actor(), Action::MemberHold)
+            .target(Target::user(target))
+            .details(Details::new().set_some("reason", reason)),
     )
     .await?;
-    let gate = moved_gate(db, &mut tx, &server, &target, Gate::Held, now).await?;
-    tx.commit().await?;
-    announce_gate(&state, &server, &target, &gate);
-    announce_count(&state, &server).await;
-    Ok(Json(gate))
+    moved_gate(db, &mut *conn, server, target, Gate::Held, now).await
+}
+
+/// The gate and waiting count events of a hold `hold_in` made.
+pub(crate) async fn held(state: &AppState, kick: &grants::Acting<grants::Kick>, gate: &MemberGate) {
+    announce_gate(state, kick.server(), kick.target(), gate);
+    announce_count(state, kick.server()).await;
 }
 
 #[cfg(test)]

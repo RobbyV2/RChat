@@ -12,7 +12,7 @@ import {
   type AuditFilters,
   type AuditGroup,
 } from '../audit'
-import { logLines, type LogEvent } from '../audit_format'
+import { automationBy, logLines, type LogEvent } from '../audit_format'
 import type { AccountSession } from '../client/session'
 import { fromPages, type PagesSource } from '../load'
 import {
@@ -159,6 +159,13 @@ const hosted = (account: AccountSession, server: string): Modlog => ({
   },
 })
 
+// Who a P2P log line says did it: the poster, or the automation they ran it for.
+const actorOf = (auto: string | null, poster: NameValue): LogPart[] => {
+  if (auto === null) return [{ name: poster }]
+  const [before, after] = automationBy(auto, 'run by')
+  return [{ text: before }, { name: poster }, { text: after }]
+}
+
 const peer = (app: P2pApp, room: string): Modlog => {
   const { useP2p, p2p, p2pServer, memberName } = app
   const site = app.owner.store
@@ -191,7 +198,7 @@ const peer = (app: P2pApp, room: string): Modlog => {
       group: null,
       actor: { ik: l.a, of: v.members },
       parts: [
-        { name: name(l.a) },
+        ...actorOf(l.auto === null ? null : mask(l.auto), name(l.a)),
         { text: ` ${l.act}` },
         ...(l.target === null
           ? []

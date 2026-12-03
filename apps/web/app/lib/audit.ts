@@ -3,7 +3,7 @@ import { ICON_KINDS } from './server_about'
 import { guestLabel } from './guest_voice'
 import { MODE_LABELS, isProfilesMode } from './profile_fields'
 import { FOREVER, RESET_FIELDS, RESET_LABELS, isResetField } from './profile_reset'
-import { diffFacts, permsDiffOf } from './audit_format'
+import { automationBy, diffFacts, permsDiffOf } from './audit_format'
 import { HOSTED, hasBit, loaded } from './perms'
 import { permItems } from './perm_source'
 import { PERM_ITEMS } from './rules'
@@ -241,6 +241,17 @@ export const factsOf = (entry: AuditEntry): [string, string][] => {
 export const isNameFact = (label: string) => label === FIELD_LABELS.authors
 
 const actorParts = (entry: AuditEntry): Part[] => {
+  const auto = obj(entry.details.automation)
+  const named = auto && str(auto.name)
+  if (named) {
+    const [before, after] = automationBy(named, 'set up by')
+    const owner = str(auto.owner)
+    return [
+      { text: before },
+      owner ? { text: owner, name: true, by: owner, person: true } : { text: 'a deleted user' },
+      { text: after },
+    ]
+  }
   if (entry.action === 'follow.end' && !entry.actor) return [{ text: 'Automatic' }]
   if (entry.staff) return [{ text: 'Instance staff' }]
   if (entry.actor)

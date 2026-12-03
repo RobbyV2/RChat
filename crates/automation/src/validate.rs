@@ -1406,18 +1406,8 @@ fn views_of(a: &Automation) -> Vec<Place> {
         add(Place::Here);
     }
     for action in &a.actions {
-        match &action.kind {
-            kind if on_message(kind) => add(Place::Here),
-            ActionKind::Log { channel, .. }
-            | ActionKind::Alert { channel, .. }
-            | ActionKind::PostPanel { channel, .. }
-            | ActionKind::RenameChannel { channel, .. }
-            | ActionKind::DeleteOlder { channel, .. } => add(Place::Channel(channel.clone())),
-            kind => {
-                if let Some(place) = place_of(kind) {
-                    add(place);
-                }
-            }
+        if let Some(place) = action_view(&action.kind) {
+            add(place);
         }
     }
     match &a.kit {
@@ -1433,6 +1423,20 @@ fn views_of(a: &Automation) -> Vec<Place> {
         Some(Kit::RolePanel { .. } | Kit::Tickets { .. }) | None => {}
     }
     out
+}
+
+/// The channel one action reads or acts in, besides its kit's: `Here` for the event's channel.
+/// Its owner must be able to view it when it runs.
+pub fn action_view(kind: &ActionKind) -> Option<Place> {
+    match kind {
+        kind if on_message(kind) => Some(Place::Here),
+        ActionKind::Log { channel, .. }
+        | ActionKind::Alert { channel, .. }
+        | ActionKind::PostPanel { channel, .. }
+        | ActionKind::RenameChannel { channel, .. }
+        | ActionKind::DeleteOlder { channel, .. } => Some(Place::Channel(channel.clone())),
+        kind => place_of(kind),
+    }
 }
 
 /// Where an automation is saved: a hosted server, or a P2P one under its rules version.
@@ -5639,6 +5643,15 @@ mod tests {
         );
         assert_eq!(views(&on_message), [Place::Here]);
         assert_eq!(views(&auto(schedule(), vec![], vec![notify()])), []);
+        assert_eq!(action_view(&ActionKind::DeleteMessage), Some(Place::Here));
+        assert_eq!(action_view(&ActionKind::Kick), None);
+        assert_eq!(
+            action_view(&ActionKind::DeleteOlder {
+                channel: Id::Num(3),
+                age_seconds: 60
+            }),
+            Some(Place::Channel(Id::Num(3)))
+        );
         assert_eq!(
             views(&auto(
                 Trigger::MemberAdmitted,

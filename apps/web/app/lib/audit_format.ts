@@ -12,6 +12,14 @@ export { REASON_MAX, reasonOf }
 // reason a moderator gave, which permissions a change turned on and off, and the roles a run of
 // moves placed.
 
+// How a log names what an automation did for someone: "Automation Honeypot (set up by alice)" on
+// hosted servers, "(run by alice)" for the device that carried it out on P2P. The person's name
+// goes between the two parts.
+export const automationBy = (name: string, how: 'set up by' | 'run by'): [string, string] => [
+  `Automation ${name} (${how} `,
+  ')',
+]
+
 // A moderator's reason as the content of a P2P change carries it: none when blank.
 export const reasonField = (reason?: string | null): { reason?: string } => {
   const text = reasonOf(reason)
@@ -64,6 +72,8 @@ export interface LogEvent {
   aseq: number
   order?: { before: string[]; after: string[] }
   undone?: boolean
+  // The automation this device believes the op ran for, by its name.
+  auto?: string
 }
 
 // A line of the moderation log: what was done, to whom or what, why, and what changed. `run`:
@@ -79,6 +89,8 @@ export interface LogLine {
   facts: [string, string][]
   run: number
   undone: boolean
+  // The automation it ran for, by its name: the line names it, run by the author.
+  auto: string | null
 }
 
 export interface LogNames {
@@ -145,6 +157,7 @@ const lineOf = (e: LogEvent, n: LogNames): LogLine => {
     facts: [] as [string, string][],
     run: 1,
     undone: e.undone === true,
+    auto: e.auto ?? null,
   }
   const member = { target: to ? n.member(to) : null, targetKind: to ? ('member' as const) : null }
   const ofRole = (id: string | null) => ({

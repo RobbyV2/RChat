@@ -8,7 +8,6 @@ use sqlx::{AnyConnection, Row};
 
 use super::exec::queue_owner_checks;
 use super::produce::{Event, join, later, nonce};
-use super::queue::Cause;
 
 /// A member joined: `member_joined` (and `join_rate`), and `member_admitted` when they are in at
 /// once.
@@ -19,7 +18,7 @@ pub async fn joined(
     via: &str,
     gate: Gate,
 ) -> sqlx::Result<()> {
-    later(conn, server, &join(member, via), &Cause::none()).await?;
+    later(conn, server, &join(member, via)).await?;
     if gate == Gate::In {
         admitted(conn, server, member).await?;
     }
@@ -30,7 +29,7 @@ pub async fn joined(
 /// A member was let in.
 pub async fn admitted(conn: &mut AnyConnection, server: &str, member: &str) -> sqlx::Result<()> {
     let ev = Event::new("member_admitted", format!("{member}:{}", nonce())).about(member);
-    later(conn, server, &ev, &Cause::none()).await?;
+    later(conn, server, &ev).await?;
     queue_owner_checks(conn, server, member).await?;
     Ok(())
 }
@@ -65,7 +64,7 @@ pub async fn left(
                 e.by = Some(by.to_string());
             }
         });
-    later(conn, server, &ev, &Cause::none()).await?;
+    later(conn, server, &ev).await?;
     queue_owner_checks(conn, server, member).await?;
     Ok(())
 }
@@ -90,7 +89,7 @@ pub async fn role(
             e.role = Some(Id::Num(role));
             e.by = by.map(str::to_string);
         });
-    later(conn, server, &ev, &Cause::none()).await?;
+    later(conn, server, &ev).await?;
     queue_owner_checks(conn, server, member).await?;
     Ok(())
 }
@@ -123,7 +122,7 @@ pub async fn role_deleted(conn: &mut AnyConnection, server: &str, role: i64) -> 
             let ev = Event::new("role_removed", format!("{name}:{role}:{}", nonce()))
                 .about(name.as_str())
                 .with(|e| e.role = Some(Id::Num(role)));
-            if !later(conn, server, &ev, &Cause::none()).await? {
+            if !later(conn, server, &ev).await? {
                 return Ok(());
             }
         }

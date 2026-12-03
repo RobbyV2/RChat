@@ -17,10 +17,11 @@ import { randomBytes } from '../canonical'
 import { shownReaction, type MsgContent } from '../content'
 import { serverWire, type EventRecord } from '../db'
 import { readPurge } from '../purge'
-import { isOwner, memberOf, outranks, permsOf } from '../state'
+import { isOwner, memberOf, permsOf } from '../state'
 import { assembled, memberRole, waits } from './admission'
 import type { ServerCtx } from './context'
 import { roomDocs } from './docs'
+import { effectOf, carryOut, mayCarry, modActions, type ModRun } from './moderation_runs'
 import { carry, type Carried, managesHere, take, type Taken, type Turn } from './runner'
 
 // The events of a P2P server as its automations read them, from the records this device admits,
@@ -257,21 +258,6 @@ export interface AutomationRan {
   carried: { aid: string; kind: string; carried: Carried }[]
 }
 
-const MEMBER_ACTIONS = new Set([
-  'block',
-  'delete_message',
-  'timeout',
-  'kick',
-  'ban',
-  'hold',
-  'quarantine',
-  'strip_roles',
-  'add_role',
-  'remove_role',
-  'toggle_role',
-])
-const MODERATION = new Set(['kick', 'ban', 'delete_message', 'timeout'])
-
 const actionsOf = (body: Record<string, unknown>) =>
   (Array.isArray(body.actions) ? body.actions : []).flatMap(a =>
     isRecord(a) && typeof a.type === 'string' && typeof a.aid === 'string'
@@ -282,9 +268,9 @@ const actionsOf = (body: Record<string, unknown>) =>
 const DRAWS = 10
 const draws = () => [...randomBytes(DRAWS)].map(b => b % 100)
 
-// Whether the doc's author and this runner both hold what its actions need and outrank the
-// member they act on.
-const allowedOf = (doc: Held<AutoDoc>, me: string, target: string | undefined) => (s: Summary) => {
+// Whether the doc's author and this runner both hold what its actions need, and may both carry
+// out each moderation action on the event (`mayCarry`).
+const allowedOf = (doc: Held<AutoDoc>, me: string, run: (s: Summary) => ModRun) => (s: Summary) => {
   const body = doc.doc.body
   const rules = rulesOf(s.rules)
   const covers = (ik: string) =>
@@ -298,9 +284,15 @@ const allowedOf = (doc: Held<AutoDoc>, me: string, target: string | undefined) =
       ownerBits: permsOf(s, ik),
       views: [],
     }).length === 0
-  const onMember = actionsOf(body).some(a => MEMBER_ACTIONS.has(a.kind))
-  const above = (ik: string) => !onMember || !target || outranks(s, ik, target)
-  return covers(doc.author) && covers(me) && above(doc.author) && above(me)
+  const r = run(s)
+  return covers(doc.author) && covers(me) && modActions(body).every(a => mayCarry(r, a))
+}
+
+// What a turn needs to know besides the doc and the event: the onboarding Member role, and who
+// wrote the event's message.
+export interface TurnFacts {
+  memberRole: string | null
+  writer?: string
 }
 
 // The turn of a doc that an event fired.
@@ -309,10 +301,20 @@ export const turnOf = (
   room: string,
   doc: Held<AutoDoc>,
   e: Keyed,
-  verdict: Verdict
+  verdict: Verdict,
+  facts: TurnFacts = { memberRole: null }
 ): Turn => {
   const actions = actionsOf(doc.doc.body)
+  const mods = modActions(doc.doc.body)
   const options = doc.doc.body.options
+  const run = (s: Summary): ModRun => ({
+    s,
+    author: doc.author,
+    me: cx.me,
+    event: e.event,
+    memberRole: facts.memberRole,
+    writer: facts.writer,
+  })
   return {
     room,
     event: `${e.key}\n${doc.doc.id}`,
@@ -320,18 +322,26 @@ export const turnOf = (
     automation: doc.doc.id,
     locked: isRecord(options) && options.locked === true,
     pausable: true,
-    moderation: actions.some(a => MODERATION.has(a.kind)),
-    allowed: allowedOf(doc, cx.me, e.event.member?.name),
+    moderation: mods.length > 0,
+    allowed: allowedOf(doc, cx.me, run),
     eligible: managesHere,
-    done: () => false,
-    act: () => {
-      cx.deps.automationRan?.(room, {
-        automation: doc.doc.id,
-        event: e.key,
-        verdict,
-        carried: actions.map(a => ({ ...a, carried: carry(a.kind) })),
-      })
-      return Promise.resolve()
+    done: async s => {
+      if (!mods.length) return false
+      for (const a of mods) if (!(await effectOf(cx, run(s), room, a))) return false
+      return true
+    },
+    act: async () => {
+      const carried: AutomationRan['carried'] = []
+      for (const a of actions) {
+        const mod = mods.find(m => m.aid === a.aid)
+        const how: Carried = mod
+          ? await carryOut(cx, room, run(cx.sumOf(room)), mod, doc.doc.id)
+          : carry(a.kind) === 'unknown'
+            ? 'unknown'
+            : 'not_built'
+        carried.push({ ...a, carried: how })
+      }
+      cx.deps.automationRan?.(room, { automation: doc.doc.id, event: e.key, verdict, carried })
     },
   }
 }
@@ -417,8 +427,14 @@ async function fire(
   e: Keyed,
   once = false
 ): Promise<Taken[]> {
-  const rules = cx.sumOf(room).rules
+  const s = cx.sumOf(room)
+  const rules = s.rules
   const taken: Promise<Taken>[] = []
+  const msg = e.event.message ? await cx.db.get('events', e.event.message) : undefined
+  const facts: TurnFacts = {
+    memberRole: memberRole(assembled(docs), s),
+    ...(msg && msg.room === room ? { writer: msg.sender } : {}),
+  }
   for (const doc of docs.autos) {
     const body = doc.doc.body
     const verdict = st.d.fires(room, {
@@ -430,7 +446,7 @@ async function fire(
       local: localTime(typeof body.tz === 'string' ? body.tz : 'UTC', e.event.at),
     })
     if (!verdict.fires) continue
-    const turn = turnOf(cx, room, doc, e, verdict)
+    const turn = turnOf(cx, room, doc, e, verdict, facts)
     if (!once || firstTime(st, room, turn.event)) taken.push(take(cx, turn))
   }
   return Promise.all(taken)

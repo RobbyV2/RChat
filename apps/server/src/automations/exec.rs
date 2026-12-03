@@ -1,9 +1,14 @@
 //! Running a claimed job: the checks before an automation runs, its owner's authority before
 //! each action, the actions, and the run it leaves in `automation_runs`.
 
+mod moderation;
+
+pub use moderation::Allowed;
+
+use rchat_automation::access;
 use rchat_automation::detect::{Detectors, Env};
 use rchat_automation::eval::{self, Checked, Id, Verdict};
-use rchat_automation::model::{Action, ActionKind, Automation};
+use rchat_automation::model::{Action, ActionKind, Automation, Place};
 use rchat_automation::onboarding::Gate;
 use rchat_automation::schedule::{self, Clock, Day};
 use rchat_automation::validate::{self, Compiled, Needs};
@@ -13,10 +18,11 @@ use serde::Serialize;
 use sqlx::{AnyConnection, Row};
 
 use super::cache::{Entry, Status};
-use super::queue::{Cause, EXPIRES, Job, Kind};
+use super::chain::{self, Chain};
+use super::queue::{EXPIRES, Job, Kind};
 use crate::api::Settings;
-use crate::api::access::plain_member_perms_in;
 use crate::api::access::switches::On;
+use crate::api::access::{member_views, plain_member_perms_in};
 use crate::db::{db_now, lock_server};
 use crate::state::AppState;
 use crate::ws::WsEvent;
@@ -58,6 +64,16 @@ pub enum Skip {
     Trigger,
     /// A condition is not met.
     Conditions,
+    /// Its owner can't view the channel it reads or acts in.
+    Unseen,
+    /// The owner, or the member the run answers to, can't act on that member.
+    CantAct,
+    /// There is nothing to act on: no member, not a member any more, the message gone.
+    Gone,
+    /// It is in effect already.
+    Already,
+    /// The automation punished that member within the same minute already.
+    Merged,
 }
 
 /// What a run came to, as `automation_runs.outcome` keeps it.
@@ -88,6 +104,9 @@ impl Outcome {
 pub struct Skipped {
     pub aid: String,
     pub why: Skip,
+    /// The member it could not act on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 /// What `automation_runs.detail` keeps of a run.
@@ -205,6 +224,28 @@ pub async fn expired(conn: &mut AnyConnection, job: &Job, now: i64) -> sqlx::Res
 pub struct Owner {
     pub name: String,
     pub bits: Mask,
+}
+
+/// The decision that an automation acts now, as itself for its owner: its owner may run it.
+/// Only `automation` makes one; audit entries name it (`audit::Actor::automation`).
+pub struct Acts {
+    id: i64,
+    name: String,
+    owner: String,
+}
+
+impl Acts {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn owner(&self) -> &str {
+        &self.owner
+    }
 }
 
 pub const OWNER_GONE: &str = "Its owner is gone";
@@ -425,10 +466,8 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
             return Ok(RunOutcome::Done);
         }
     };
-    let verdict = match job.kind {
-        Kind::Event => {
-            Some(Box::pin(evaluate(state, &mut conn, &server, id, body, compiled, job)).await?)
-        }
+    let mut ev = match job.kind {
+        Kind::Event => Some(event_of(job)),
         Kind::Schedule
         | Kind::Undo
         | Kind::Finish
@@ -436,6 +475,24 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         | Kind::Personal
         | Kind::OwnerCheck
         | Kind::Fanout => None,
+    };
+    drop(conn);
+    if let Some(Id::Num(channel)) = ev.as_ref().and_then(|e| e.channel.clone())
+        && !member_views(&state.db, &server, channel, &owner.name).await?
+    {
+        let detail = Detail {
+            why: Some(Skip::Unseen),
+            ..Detail::of(job)
+        };
+        record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
+        return Ok(RunOutcome::Done);
+    }
+    let mut conn = state.db.acquire().await?;
+    let verdict = match &mut ev {
+        Some(ev) => {
+            Some(Box::pin(evaluate(state, &mut conn, &server, id, body, compiled, ev)).await?)
+        }
+        None => None,
     };
     drop(conn);
     if let Some(v) = &verdict
@@ -454,13 +511,27 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         record_on(state, id, now, Outcome::Skipped, &detail, false).await?;
         return Ok(RunOutcome::Done);
     }
+    let caused = (!job.cause.ids().is_empty()).then(|| super::produce::answers(&job.payload));
+    let acted = ev.as_ref().and_then(eval::acted).map(str::to_string);
+    let answers = access::actor(compiled.fired, acted, caused);
     let run = Run {
         state,
         server: &server,
         automation: body,
+        compiled,
         owner: &owner,
+        acts: Acts {
+            id,
+            name: body.name.clone(),
+            owner: owner.name.clone(),
+        },
         job,
-        cause: job.cause.then(id),
+        ev: ev.as_ref(),
+        at: now,
+        chain: Chain {
+            cause: job.cause.then(id),
+            answers,
+        },
         _on: &on,
     };
     let mut detail = Detail {
@@ -468,7 +539,7 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
         ..Detail::of(job)
     };
     let mut outcome = Outcome::Ok;
-    for action in &body.actions {
+    for (i, action) in body.actions.iter().enumerate() {
         let needs = validate::needs_of(&action.kind);
         if !needs.met_by(owner.bits) {
             let why = lacks(&owner, needs);
@@ -477,19 +548,41 @@ async fn automation(state: &AppState, job: &Job, now: i64) -> sqlx::Result<RunOu
             outcome = Outcome::Paused;
             break;
         }
-        match Box::pin(act(&run, action)).await {
+        let acted = match run.views(&action.kind).await? {
+            false => Acted::Skipped(Skip::Unseen),
+            true => chain::within(run.chain.clone(), Box::pin(act(&run, i, action))).await,
+        };
+        let skipped = |why, target| Skipped {
+            aid: action.aid.clone(),
+            why,
+            target,
+        };
+        match acted {
             Acted::Done => detail.done.push(action.aid.clone()),
-            Acted::Skipped(why) => detail.skipped.push(Skipped {
-                aid: action.aid.clone(),
-                why,
-            }),
+            Acted::Skipped(why) => detail.skipped.push(skipped(why, None)),
+            Acted::CantAct(target) => detail.skipped.push(skipped(Skip::CantAct, Some(target))),
+            Acted::Failed(e) => detail.errors.push(e),
         }
     }
-    if outcome == Outcome::Ok && detail.done.is_empty() && !detail.skipped.is_empty() {
+    if outcome == Outcome::Ok && detail.done.is_empty() && !detail.errors.is_empty() {
+        outcome = Outcome::Failed;
+    } else if outcome == Outcome::Ok && detail.done.is_empty() && !detail.skipped.is_empty() {
         outcome = Outcome::Skipped;
     }
     record_on(state, id, now, outcome, &detail, true).await?;
     Ok(RunOutcome::Done)
+}
+
+/// The event of an `event` job as its payload keeps it, with the job's cause chain.
+fn event_of(job: &Job) -> eval::Event {
+    let mut ev: eval::Event = job
+        .payload
+        .get("event")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    ev.cause = job.cause.ids().iter().map(|i| Id::Num(*i)).collect();
+    ev
 }
 
 /// What the server brings to the evaluator: a draw of its random source, the wall clock of the
@@ -510,7 +603,7 @@ impl Env for Here {
     }
 }
 
-/// Whether the event of `job` fires automation `id`, with its facts as they are now and the
+/// Whether `ev` fires automation `id`, with its facts read as they are now (into `ev`) and the
 /// detector windows of this copy.
 async fn evaluate(
     state: &AppState,
@@ -519,23 +612,16 @@ async fn evaluate(
     id: i64,
     body: &Automation,
     compiled: &Compiled,
-    job: &Job,
+    ev: &mut eval::Event,
 ) -> sqlx::Result<Verdict> {
-    let mut ev: eval::Event = job
-        .payload
-        .get("event")
-        .cloned()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
-    ev.cause = job.cause.ids().iter().map(|i| Id::Num(*i)).collect();
-    super::facts::load(conn, state, server, &mut ev).await?;
+    super::facts::load(conn, state, server, ev).await?;
     let mut windows = state.automations.windows();
     let mut stores = Detectors {
         memory: &mut windows,
         scope: server,
         env: Here,
     };
-    Ok(eval::fires(&Id::Num(id), body, compiled, &ev, &mut stores))
+    Ok(eval::fires(&Id::Num(id), body, compiled, ev, &mut stores))
 }
 
 /// Pauses or resumes an automation by its owner's rights now. Only an automation paused for its
@@ -587,11 +673,36 @@ pub struct Run<'a> {
     pub state: &'a AppState,
     pub server: &'a str,
     pub automation: &'a Automation,
+    pub compiled: &'a Compiled,
     pub owner: &'a Owner,
+    pub acts: Acts,
     pub job: &'a Job,
-    /// The cause of every event this run's actions make.
-    pub cause: Cause,
+    /// The event with its facts as the run read them, for an event job.
+    pub ev: Option<&'a eval::Event>,
+    /// The database's time at the claim.
+    pub at: i64,
+    /// What every event the run's actions make carries: the cause chain with this automation,
+    /// and the member the run answers to.
+    pub chain: Chain,
     _on: &'a On<'a, Automations>,
+}
+
+impl Run<'_> {
+    /// Whether the owner views the channel `kind` reads or acts in now (the event's for `Here`).
+    async fn views(&self, kind: &ActionKind) -> sqlx::Result<bool> {
+        let here = self.ev.and_then(|e| e.channel.clone());
+        let channel = match validate::action_view(kind) {
+            None => return Ok(true),
+            Some(Place::Here) => here,
+            Some(Place::Channel(id)) => Some(id),
+        };
+        match channel {
+            Some(Id::Num(channel)) => {
+                member_views(&self.state.db, self.server, channel, &self.owner.name).await
+            }
+            Some(Id::Str(_)) | None => Ok(false),
+        }
+    }
 }
 
 /// What one action came to.
@@ -599,10 +710,14 @@ pub struct Run<'a> {
 pub enum Acted {
     Done,
     Skipped(Skip),
+    /// The owner, or the member the run answers to, can't act on this member.
+    CantAct(String),
+    /// It failed; the run says why.
+    Failed(String),
 }
 
-/// Carries out one action after its owner's authority was checked.
-async fn act(run: &Run<'_>, action: &Action) -> Acted {
+/// Carries out action `i` after its owner's authority was checked.
+async fn act(run: &Run<'_>, i: usize, action: &Action) -> Acted {
     match &action.kind {
         ActionKind::Block { .. }
         | ActionKind::DeleteMessage
@@ -611,7 +726,9 @@ async fn act(run: &Run<'_>, action: &Action) -> Acted {
         | ActionKind::Ban { .. }
         | ActionKind::Hold { .. }
         | ActionKind::Quarantine { .. }
-        | ActionKind::StripRoles => moderation(run, action),
+        | ActionKind::StripRoles => Box::pin(moderation::act(run, i, &action.kind))
+            .await
+            .unwrap_or_else(|e| Acted::Failed(e.to_string())),
         ActionKind::AddRole { .. }
         | ActionKind::RemoveRole { .. }
         | ActionKind::ToggleRole { .. } => roles(run, action),
@@ -641,11 +758,6 @@ async fn act(run: &Run<'_>, action: &Action) -> Acted {
         | ActionKind::CreateRoom
         | ActionKind::PostGiveaway => kits(run, action),
     }
-}
-
-/// Timeouts, kicks, bans, holds and blocks.
-fn moderation(_run: &Run<'_>, _action: &Action) -> Acted {
-    Acted::Skipped(Skip::NotBuilt)
 }
 
 /// Roles given and taken.

@@ -28,6 +28,7 @@ import { ServerError, NO_ROOM_TEXT, newRolePos, type Outgoing, type Retired } fr
 import { ROLE_LOOKS, type RoleSum } from '../acl/summary'
 import { clip } from '../rate'
 import { reasonField } from '../../audit_format'
+import { viaField } from '../automation_via'
 
 // A new role goes to the bottom of the list.
 export async function createRole(
@@ -132,13 +133,21 @@ export function assignRole(cx: ServerCtx, room: string, ik: string, role: string
   return cx.emit(room, 'assign', () => ({ to: ik, role, ...reasonField(reason) }))
 }
 
-// Taking a role from someone else carries the watermark of a removal.
-export function revokeRole(cx: ServerCtx, room: string, ik: string, role: string, reason?: string) {
+// Taking a role from someone else carries the watermark of a removal. `via`: the automation doc
+// a runner takes it for.
+export function revokeRole(
+  cx: ServerCtx,
+  room: string,
+  ik: string,
+  role: string,
+  reason?: string,
+  via?: string
+) {
   if (ik === cx.me) return cx.emit(room, 'revoke', () => ({ to: ik, role, ...reasonField(reason) }))
   return cx.emit(
     room,
     'revoke',
-    plan => ({ to: ik, role, seen: plan.seen ?? {}, ...reasonField(reason) }),
+    plan => ({ to: ik, role, seen: plan.seen ?? {}, ...reasonField(reason), ...viaField(via) }),
     { to: ik }
   )
 }
@@ -153,14 +162,14 @@ export async function slowLeft(cx: ServerCtx, room: string, ch: string) {
   return last === null ? 0 : Math.max(0, last + c.slow * 1000 - cx.clock.now())
 }
 
-// Kicking someone invited withdraws the invite.
-export function kick(cx: ServerCtx, room: string, ik: string, reason?: string) {
+// Kicking someone invited withdraws the invite. `via`: the automation doc a runner kicks for.
+export function kick(cx: ServerCtx, room: string, ik: string, reason?: string, via?: string) {
   if (membershipOf(cx.sumOf(room), ik) === 'invite')
     return cx.emit(room, 'uninvite', () => ({ to: ik, ...reasonField(reason) }))
   return cx.emit(
     room,
     'kick',
-    plan => ({ to: ik, seen: plan.seen ?? {}, ...reasonField(reason) }),
+    plan => ({ to: ik, seen: plan.seen ?? {}, ...reasonField(reason), ...viaField(via) }),
     {
       to: ik,
     }
@@ -170,14 +179,16 @@ export function kick(cx: ServerCtx, room: string, ik: string, reason?: string) {
 // `wipe`: "Also hide all their messages" (needs Manage messages).
 // `terms`: an end (ms) and how many hours back the wipe reaches, written only in rooms whose
 // rules read them.
-// `terms.seconds`: how long the ban lasts from the time it is signed.
+// `terms.seconds`: how long the ban lasts from the time it is signed. `via`: the automation doc
+// a runner bans for.
 export function ban(
   cx: ServerCtx,
   room: string,
   ik: string,
   reason?: string,
   wipe = false,
-  terms: { seconds?: number; purgeH?: number } = {}
+  terms: { seconds?: number; purgeH?: number } = {},
+  via?: string
 ) {
   const next = timedBans(cx.sumOf(room).rules)
   return cx.emit(
@@ -192,6 +203,7 @@ export function ban(
         ? { until: Math.max(cx.clock.now(), plan.ts) + terms.seconds * 1000 }
         : {}),
       ...(next && wipe && terms.purgeH !== undefined ? { purge_h: terms.purgeH } : {}),
+      ...viaField(via),
     }),
     { to: ik }
   )
@@ -202,14 +214,22 @@ export function unban(cx: ServerCtx, room: string, ik: string) {
 }
 
 // Times a member out for `seconds` from the time it is signed, in rooms whose rules read
-// timeouts. 0 seconds ends the member's timeout.
-export function timeout(cx: ServerCtx, room: string, ik: string, seconds: number, reason?: string) {
+// timeouts. 0 seconds ends the member's timeout. `via`: the automation doc a runner times out for.
+export function timeout(
+  cx: ServerCtx,
+  room: string,
+  ik: string,
+  seconds: number,
+  reason?: string,
+  via?: string
+) {
   if (!timeouts(cx.sumOf(room).rules)) throw new ServerError(CANT_TEXT)
   const ms = Math.min(Math.max(0, Math.floor(seconds)) * 1000, TIMEOUT_MAX_MS)
   return cx.emit(room, 'timeout', plan => ({
     to: ik,
     until: Math.max(cx.clock.now(), plan.ts) + ms,
     ...(reason && ms > 0 ? { reason: [...reason].slice(0, BAN_REASON_MAX).join('') } : {}),
+    ...viaField(via),
   }))
 }
 

@@ -36,6 +36,7 @@ import {
 } from '../content'
 import { TIMED_OUT_TEXT, TOO_BIG_TEXT } from '../flows'
 import { removalProblem } from '../embed_removal'
+import { viaField } from '../automation_via'
 import { chanFactsOf, isOwner, membersOf, outranks } from '../state'
 import { DmError, mentionsIn } from '../dm'
 import { cleanName } from '../keys'
@@ -383,9 +384,10 @@ export async function removeEmbed(cx: ServerCtx, room: string, target: string, k
   return cx.content(room, 'unembed', { target, key, ch })
 }
 
-export async function redact(cx: ServerCtx, room: string, target: string) {
+// `via`: the automation doc a runner deletes it for.
+export async function redact(cx: ServerCtx, room: string, target: string, via?: string) {
   const r = await removable(cx, room, target)
-  const id = await cx.content(room, 'redact', { target, ch: r.chan })
+  const id = await cx.content(room, 'redact', { target, ch: r.chan, ...viaField(via) })
   cx.sync.redactWaiting(room, target)
   const o = await cx.db.get('outbox', target)
   if (o?.failed) await cx.db.delete('outbox', target)

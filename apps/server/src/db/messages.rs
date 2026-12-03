@@ -309,6 +309,23 @@ pub(crate) async fn delete(
     Ok(())
 }
 
+/// Deletes message `id` when `delete`'s member wrote it in a channel of its server. False when
+/// it is not there.
+pub(crate) async fn delete_of(
+    conn: &mut sqlx::AnyConnection,
+    delete: &crate::api::access::grants::Acting<crate::api::access::grants::DeleteMessages>,
+    id: i64,
+) -> sqlx::Result<bool> {
+    Ok(sqlx::query("DELETE FROM messages WHERE id = $1 AND author = $2 AND channel_id IN (SELECT id FROM channels WHERE server = $3)")
+        .bind(id)
+        .bind(delete.target())
+        .bind(delete.server())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+        > 0)
+}
+
 /// The kind, removed-file flag and forward source of a message about to be edited.
 pub(crate) async fn edit_facts(db: &Db, right: &EditRight<'_>) -> sqlx::Result<Option<AnyRow>> {
     sqlx::query("SELECT kind, media_removed, fwd_source_id FROM messages WHERE id = $1")

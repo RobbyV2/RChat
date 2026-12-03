@@ -71,6 +71,40 @@ pub struct Moderated<'a, B: Bit> {
     actor: Actor,
 }
 
+/// The decision that `actor` uses `B` on the member `target` of `server` now: a member's grant
+/// and rank (`Moderated::acting`), or an automation's run within its owner's rights
+/// (`Acting::automated`, from `automations::exec::Allowed`).
+pub struct Acting<B: Bit> {
+    server: String,
+    target: String,
+    actor: Actor,
+    _bit: PhantomData<fn() -> B>,
+}
+
+impl<B: Bit> Acting<B> {
+    /// What an automation's run was allowed to do.
+    pub fn automated(allowed: &crate::automations::exec::Allowed<B>) -> Acting<B> {
+        Acting {
+            server: allowed.server().to_string(),
+            target: allowed.target().to_string(),
+            actor: Actor::automation(allowed.acts()),
+            _bit: PhantomData,
+        }
+    }
+
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    pub fn actor(&self) -> &Actor {
+        &self.actor
+    }
+}
+
 /// The decision that the viewer may lift the ban of `target` that `banner` set: Ban, and a rank
 /// that lets them (`ServerAccess::lifts_from`). Only `Granted::lift` makes one.
 pub struct Lifted<'a> {
@@ -279,6 +313,16 @@ impl<'a, B: Bit> Moderated<'a, B> {
 
     pub fn actor(&self) -> &Actor {
         &self.actor
+    }
+
+    /// The decision as the shared moderation writes take it.
+    pub fn acting(&self) -> Acting<B> {
+        Acting {
+            server: self.server().to_string(),
+            target: self.target.clone(),
+            actor: self.actor.clone(),
+            _bit: PhantomData,
+        }
     }
 }
 

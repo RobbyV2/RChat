@@ -14,7 +14,19 @@ import {
   stable as settled,
 } from '../automation'
 import { isRecord } from '../bytes'
-import { BAN, KICK, P, type Rank, ROLES, RULES_VERSION, SEND, tiered, VIEW } from './acl/rules'
+import {
+  BAN,
+  KICK,
+  MESSAGES,
+  P,
+  type Rank,
+  ROLES,
+  RULES_VERSION,
+  SEND,
+  tiered,
+  TIMEOUT,
+  VIEW,
+} from './acl/rules'
 import { type AutoDoc, type Ev, type Held, type Want } from './automation_docs'
 import { LOCAL } from './limits'
 
@@ -94,6 +106,10 @@ const NEEDS = new Map<string, number>([
   ['toggle_role', ROLES],
   ['kick', KICK],
   ['ban', BAN],
+  ['timeout', TIMEOUT],
+  ['delete_message', MESSAGES],
+  ['hold', ROLES],
+  ['strip_roles', ROLES],
 ])
 
 // The bits an action needs, or null for one runners never carry out.

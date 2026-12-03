@@ -3600,6 +3600,72 @@ pub(crate) async fn delete_message(
     Ok(ok())
 }
 
+/// Deletes message `id` of `delete`'s member in a channel of its server, as `delete_message`
+/// deletes another member's message: the `message_deleted` trigger, the row, its audit entry,
+/// the ping counts and the event. False when no such message is there any more.
+pub(crate) async fn delete_moderated(
+    state: &AppState,
+    delete: &crate::api::access::grants::Acting<crate::api::access::grants::DeleteMessages>,
+    id: i64,
+) -> Result<bool, ApiError> {
+    let Some(row) = sqlx::query("SELECT channel_id, thread_root_id, kind FROM messages WHERE id = $1 AND author = $2 AND channel_id IN (SELECT id FROM channels WHERE server = $3)")
+        .bind(id)
+        .bind(delete.target())
+        .bind(delete.server())
+        .fetch_optional(&state.db)
+        .await?
+    else {
+        return Ok(false);
+    };
+    let (channel, thread_root_id, kind): (i64, Option<i64>, String) =
+        (row.try_get(0)?, row.try_get(1)?, row.try_get(2)?);
+    let Some(place) = audit::channel_ref(&state.db, channel).await? else {
+        return Ok(false);
+    };
+    let pinged = pinged_by(&state.db, id).await?;
+    let by = delete.actor().by();
+    let mut tx = state.db.begin().await?;
+    Box::pin(crate::automations::produce::message_deleted(
+        &mut tx,
+        state,
+        channel,
+        id,
+        delete.target(),
+        match &by {
+            Some(by) => crate::automations::produce::DeletedBy::Member(by),
+            None => crate::automations::produce::DeletedBy::Staff,
+        },
+    ))
+    .await?;
+    if !crate::db::messages::delete_of(&mut tx, delete, id).await? {
+        return Ok(false);
+    }
+    audit::record(
+        &mut tx,
+        audit::message_entry(
+            delete.server(),
+            delete.actor(),
+            audit::Action::MessageDelete,
+            id,
+            delete.target(),
+            &place,
+        ),
+    )
+    .await?;
+    tx.commit().await?;
+    announce_counts(state, pinged).await;
+    state.hub.broadcast(WsEvent::MessageDeleted {
+        server: Some(delete.server().to_string()),
+        channel_id: Some(channel),
+        dm_id: None,
+        dm_users: None,
+        id,
+        thread_root_id,
+        notice: Some(crate::api::access::is_membership_notice(&kind)),
+    });
+    Ok(true)
+}
+
 /// The audit log context of a moderator acting on a channel message: the server, the actor and
 /// the channel. `None` for DMs, and for your own messages when `others_only`.
 /// `others_only` is set for deletes (checked like `require_can_delete`), unset for pins (checked

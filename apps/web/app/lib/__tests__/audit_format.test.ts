@@ -6,6 +6,7 @@ import {
   bitNames,
   diffFacts,
   diffOf,
+  automationBy,
   logLines,
   permsDiffOf,
   reasonField,
@@ -169,6 +170,19 @@ describe('the P2P moderation log', () => {
       ['Move a channel to a category', '#general', 'channel', null, [['Category', 'Team']]],
       ['Move a channel to a category', '#general', 'channel', null, [['Category', 'None']]],
     ])
+  })
+
+  test('an op a reader believes an automation ran names it, run by its poster', () => {
+    const [ran, own] = logLines(
+      [
+        ev('kick', { to: 'IK_B', via: { auto: 'd1' } }, 'IK_A', { auto: 'Honeypot' }),
+        ev('kick', { to: 'IK_B' }),
+      ],
+      names
+    )
+    expect([ran.auto, own.auto]).toEqual(['Honeypot', null])
+    expect(automationBy('Honeypot', 'run by')).toEqual(['Automation Honeypot (run by ', ')'])
+    expect(automationBy('Honeypot', 'set up by')).toEqual(['Automation Honeypot (set up by ', ')'])
   })
 
   test('changes of one role by one author close together read as one, by what they leave', () => {

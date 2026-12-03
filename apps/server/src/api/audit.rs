@@ -389,7 +389,8 @@ impl Action {
 
 /// Who did it. Site admins acting through their instance powers are the unnamed staff. Only
 /// the code that decides an action makes one: the gate (`Actor::of` takes its `Decided`), the
-/// site admin's `Staff` handle, a member's own act, and a job's stored decision.
+/// site admin's `Staff` handle, a member's own act, a job's stored decision, and an automation's
+/// run (`Actor::automation` takes its `Acts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Actor(Who);
 
@@ -398,6 +399,16 @@ enum Who {
     User(String),
     Staff,
     System,
+    Automation {
+        id: i64,
+        name: String,
+        owner: String,
+    },
+}
+
+/// The key an automation acts under in the log and as `by`: no username can take it.
+pub fn automation_key(id: i64) -> String {
+    format!("@auto:{id}")
 }
 
 impl Actor {
@@ -418,6 +429,15 @@ impl Actor {
         Actor(Who::Staff)
     }
 
+    /// An automation acting for its owner.
+    pub fn automation(acts: &crate::automations::exec::Acts) -> Actor {
+        Actor(Who::Automation {
+            id: acts.id(),
+            name: acts.name().to_string(),
+            owner: acts.owner().to_string(),
+        })
+    }
+
     /// A job's actor as its row stored it when the request that started it was decided.
     pub fn recorded(username: &str, staff: bool) -> Actor {
         match staff {
@@ -426,11 +446,21 @@ impl Actor {
         }
     }
 
-    /// The name the entry shows, `None` for the unnamed staff.
+    /// The name the entry shows, `None` for the unnamed staff and an automation.
     pub fn named(&self) -> Option<&str> {
         match &self.0 {
             Who::User(name) => Some(name),
-            Who::Staff | Who::System => None,
+            Who::Staff | Who::System | Who::Automation { .. } => None,
+        }
+    }
+
+    /// Who the events of the action name as `by`: the member, `@staff` or `@auto:<id>`.
+    pub fn by(&self) -> Option<String> {
+        match &self.0 {
+            Who::User(name) => Some(name.clone()),
+            Who::Staff => Some(crate::automations::produce::STAFF.to_string()),
+            Who::Automation { id, .. } => Some(automation_key(*id)),
+            Who::System => None,
         }
     }
 
@@ -676,7 +706,7 @@ impl Details {
             false => {
                 let mut short = Map::new();
                 short.insert("truncated".to_string(), Value::Bool(true));
-                for kept in ["channel", "reason"] {
+                for kept in ["channel", "reason", "automation"] {
                     if let Some(value) = map.get(kept) {
                         short.insert(kept.to_string(), value.clone());
                     }
@@ -778,12 +808,19 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         Some(Target { kind, id, name }) => (Some(kind), id, name),
         None => (None, None, None),
     };
-    let (actor, staff) = match &actor.0 {
-        Who::User(name) => (Some(name), 0i64),
-        Who::Staff => (None, 1),
-        Who::System => (None, 0),
+    let by = actor.by();
+    let (actor, staff, automation) = match actor.0 {
+        Who::User(name) => (Some(name), 0i64, automation),
+        Who::Staff => (None, 1, automation),
+        Who::System => (None, 0, automation),
+        Who::Automation { id, name, owner } => {
+            map.insert(
+                "automation".to_string(),
+                json!({"id": id, "name": name, "owner": owner}),
+            );
+            (Some(automation_key(id)), 0, Some(id))
+        }
     };
-    let actor_name = actor.cloned();
     let server_name = server.clone();
     let entry: i64 = sqlx::query("INSERT INTO audit_log(server, actor, staff, action, target_kind, target_id, target_name, target_staff, details, created_at, automation_id) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id")
         .bind(server)
@@ -800,13 +837,14 @@ pub(crate) async fn record_id(conn: &mut AnyConnection, entry: Entry) -> sqlx::R
         .fetch_one(&mut *conn)
         .await?
         .try_get(0)?;
-    let by = match &actor_name {
-        Some(name) => Some(name.as_str()),
-        None if staff == 1 => Some(crate::automations::produce::STAFF),
-        None => None,
-    };
-    crate::automations::produce::audited(&mut *conn, &server_name, entry, action.as_str(), by)
-        .await?;
+    crate::automations::produce::audited(
+        &mut *conn,
+        &server_name,
+        entry,
+        action.as_str(),
+        by.as_deref(),
+    )
+    .await?;
     for (channel, private) in channels {
         sqlx::query("INSERT INTO audit_channels(entry_id, channel_id, private) VALUES($1, $2, $3)")
             .bind(entry)
@@ -890,6 +928,28 @@ pub(crate) async fn forget_user(conn: &mut AnyConnection, username: &str) -> sql
                 .execute(&mut *conn)
                 .await?;
         }
+    }
+    let rows = sqlx::query("SELECT id, details FROM audit_log WHERE automation_id IS NOT NULL AND details LIKE $1 ESCAPE '\\'")
+        .bind(&named)
+        .fetch_all(&mut *conn)
+        .await?;
+    for r in &rows {
+        let (id, text): (i64, String) = (r.try_get(0)?, r.try_get(1)?);
+        let Some(mut map) = Fields::parse(&text).map(Fields::into_map) else {
+            continue;
+        };
+        let Some(Value::Object(by)) = map.get_mut("automation") else {
+            continue;
+        };
+        if by.get("owner").and_then(Value::as_str) != Some(username) {
+            continue;
+        }
+        by.insert("owner".to_string(), Value::Null);
+        sqlx::query("UPDATE audit_log SET details = $1 WHERE id = $2")
+            .bind(Value::Object(map).to_string())
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
     }
     let rows = sqlx::query("SELECT id, details FROM audit_log WHERE action = 'message.bulk_delete' AND details LIKE $1 ESCAPE '\\'")
         .bind(&named)
@@ -982,7 +1042,8 @@ pub struct AuditEntry {
     /// unknown actions generically; new ones may be added.
     #[schema(example = "member.ban")]
     pub action: String,
-    /// Who did it; `null` when `staff` is true, or when the account was deleted since.
+    /// Who did it; `null` when `staff` is true, when the account was deleted since, or when an
+    /// automation did it (`details.automation`).
     pub actor: Option<UserRef>,
     /// Done by the instance staff. Staff are never named.
     pub staff: bool,
@@ -990,9 +1051,10 @@ pub struct AuditEntry {
     pub target: Option<AuditTarget>,
     /// Small JSON object with what changed: `changes` (a list of `field`, `before`, `after`),
     /// `channel` (`id`, `name`, `private`) for actions in a channel, `subject` for channel rules
-    /// (`kind` with `name`, or `staff: true` or `deleted: true` instead of a user's name), and
-    /// other facts. Empty when
-    /// `hidden`.
+    /// (`kind` with `name`, or `staff: true` or `deleted: true` instead of a user's name),
+    /// `automation` (`id`, `name`, and `owner`: the username of the member it acts for, `null`
+    /// once their account is deleted) for what an automation did, and other facts. Only
+    /// `automation` is kept when `hidden`.
     #[schema(value_type = Object)]
     pub details: Value,
     /// The entry concerns a channel you can't see; its names and details are left out.
@@ -1222,7 +1284,7 @@ pub(crate) async fn list_audit(
     };
     let mut names = Vec::new();
     for e in &raw {
-        names.extend(e.actor.clone());
+        names.extend(e.actor.clone().filter(|a| !a.starts_with('@')));
         if matches!(e.target_kind.as_deref(), Some("user") | Some("message")) {
             names.extend(e.target_name.clone());
         }
@@ -1264,11 +1326,17 @@ pub(crate) async fn list_audit(
         out.push(AuditEntry {
             id,
             action,
-            actor: actor.as_deref().map(|a| user_from(&refs, a)),
+            actor: actor
+                .as_deref()
+                .filter(|a| !a.starts_with('@'))
+                .map(|a| user_from(&refs, a)),
             staff,
             target,
             details: match hidden {
-                true => json!({}),
+                true => match details.get("automation") {
+                    Some(by) => json!({ "automation": by }),
+                    None => json!({}),
+                },
                 false => details,
             },
             hidden,

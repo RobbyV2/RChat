@@ -1,0 +1,528 @@
+//! Timeouts, kicks, bans, holds, role strips and message deletes, each through the internal
+//! function its endpoint uses, done as the automation for its owner. The owner must outrank the
+//! member by their ungated rank, and a run a member's act set off must also be within that
+//! member's rights (`access::may_run`); otherwise the action is skipped for that member.
+//! Punishments of one member merge per automation and minute.
+
+use std::marker::PhantomData;
+
+use rchat_automation::access::{self, Poster, Reach, Standing};
+use rchat_automation::model::ActionKind;
+use rchat_automation::onboarding::Gate;
+use rchat_perms::Mask;
+use rchat_perms::hier::{Rank, Tier};
+use sqlx::{AnyConnection, Row};
+
+use super::{Acted, Acts, Run, Skip};
+use crate::api::access::grants::{self, Acting, Bit};
+use crate::api::access::perms::Perm;
+use crate::api::access::{plain_member_perms_in, ranks};
+use crate::api::onboarding::waiting::{self, Holder};
+use crate::api::{ApiError, servers, timeouts};
+use crate::automations::queue;
+
+/// The decision that a run may use `B` on `target` in its server now: the owner holds the bits
+/// and outranks them, and the member the run answers to allows it (`access::may_run`). Only
+/// `allow` makes one.
+pub struct Allowed<'a, B: Bit> {
+    run: &'a Run<'a>,
+    target: String,
+    _bit: PhantomData<fn() -> B>,
+}
+
+impl<B: Bit> Allowed<'_, B> {
+    pub fn server(&self) -> &str {
+        self.run.server
+    }
+
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    pub fn acts(&self) -> &Acts {
+        &self.run.acts
+    }
+}
+
+/// Someone's standing in a server as moderation reads it: ungated bits, rank, and the gate
+/// (`None` for someone who is not a member).
+struct Seat {
+    standing: Standing<'static>,
+    gate: Option<Gate>,
+}
+
+async fn seat(conn: &mut AnyConnection, server: &str, name: &str) -> sqlx::Result<Seat> {
+    let gate: Option<i64> =
+        sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+            .bind(server)
+            .bind(name)
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|r| r.try_get(0))
+            .transpose()?;
+    let gate = gate.map(|g| {
+        u8::try_from(g)
+            .ok()
+            .and_then(|v| Gate::try_from(v).ok())
+            .unwrap_or(Gate::Held)
+    });
+    let standing = match gate {
+        None => Standing {
+            rank: Rank::of(Tier::Outside),
+            bits: 0,
+        },
+        Some(_) => Standing {
+            rank: ranks::rank_in(&mut *conn, server, name).await?,
+            bits: plain_member_perms_in(&mut *conn, server, name).await? as Mask,
+        },
+    };
+    Ok(Seat { standing, gate })
+}
+
+/// What `may_run` reads of a run besides the target: the owner's ungated standing, the member
+/// the run answers to (what they may do now and their rank), and the order guard.
+struct Sides {
+    owner: Standing<'static>,
+    actor: Option<access::Actor<'static, String>>,
+    guard: bool,
+}
+
+async fn sides(conn: &mut AnyConnection, run: &Run<'_>) -> sqlx::Result<Sides> {
+    let owner = Standing {
+        rank: ranks::rank_in(&mut *conn, run.server, &run.owner.name).await?,
+        bits: run.owner.bits,
+    };
+    let actor = match &run.chain.answers {
+        None => None,
+        Some(name) => {
+            let Seat { standing, gate } = seat(&mut *conn, run.server, name).await?;
+            Some(access::Actor {
+                id: name.clone(),
+                acting: match gate {
+                    Some(gate) => access::acting(standing.bits, gate),
+                    None => 0,
+                },
+                standing,
+            })
+        }
+    };
+    let guard = ranks::guard_in(&mut *conn, run.server).await?;
+    Ok(Sides {
+        owner,
+        actor,
+        guard,
+    })
+}
+
+/// Whether action `i` of the run may reach `target` (`None`: a post no member wrote) with
+/// `reach`, and for a role, its rank.
+fn may<'a>(
+    run: &Run<'_>,
+    i: usize,
+    sides: &Sides,
+    reach: Reach,
+    target: Option<(String, Standing<'a>)>,
+    role: Option<Rank<'a>>,
+) -> bool {
+    let Sides {
+        owner,
+        actor,
+        guard,
+    } = sides;
+    access::may_run(&access::Run {
+        reach,
+        needs: run.compiled.action_needs[i].bits(),
+        owner: *owner,
+        actor: actor.clone(),
+        target,
+        picked: run.compiled.picks[i],
+        runner: None,
+        role,
+        guard: *guard,
+    })
+}
+
+/// A name a member action may target: an account name, never a guest's or a key.
+fn member_name(name: &str) -> bool {
+    !name.starts_with('@') && !crate::ws::is_guest(name)
+}
+
+/// Decides whether action `i` may use `B` on the member `target` (`Reach::Member`): `Err` says
+/// what the action came to instead.
+async fn allow<'a, B: Bit>(
+    run: &'a Run<'a>,
+    i: usize,
+    target: &str,
+    member: bool,
+) -> sqlx::Result<Result<Allowed<'a, B>, Acted>> {
+    if !member_name(target) {
+        return Ok(Err(Acted::Skipped(Skip::Gone)));
+    }
+    let mut conn = run.state.db.acquire().await?;
+    let them = seat(&mut conn, run.server, target).await?;
+    if member && them.gate.is_none() {
+        return Ok(Err(Acted::Skipped(Skip::Gone)));
+    }
+    let sides = sides(&mut conn, run).await?;
+    let reach = run.compiled.reach[i];
+    match may(
+        run,
+        i,
+        &sides,
+        reach,
+        Some((target.to_string(), them.standing)),
+        None,
+    ) {
+        true => Ok(Ok(Allowed {
+            run,
+            target: target.to_string(),
+            _bit: PhantomData,
+        })),
+        false => Ok(Err(Acted::CantAct(target.to_string()))),
+    }
+}
+
+/// The key that merges the punishments of one automation on one member within a minute of the
+/// event: each punishment action of it at most once.
+fn merged(run: &Run<'_>, i: usize, target: &str) -> String {
+    let at = run.ev.map(|e| e.at).filter(|t| *t > 0).unwrap_or(run.at);
+    let aid = run.automation.actions.get(i).map_or("", |a| a.aid.as_str());
+    format!("{}:{target}:{}:{aid}", run.acts.id(), at.div_euclid(60))
+}
+
+/// The event's member, the target of a member action.
+fn member_of(run: &Run<'_>) -> Option<String> {
+    run.ev
+        .and_then(|e| e.member.as_ref())
+        .map(|m| m.name.clone())
+}
+
+/// Carries out moderation action `i`.
+pub(super) async fn act(run: &Run<'_>, i: usize, kind: &ActionKind) -> Result<Acted, ApiError> {
+    match kind {
+        ActionKind::Kick => kick(run, i).await,
+        ActionKind::Ban {
+            purge_hours,
+            then_unban,
+        } => match then_unban {
+            true => Ok(Acted::Skipped(Skip::NotBuilt)),
+            false => Box::pin(ban(run, i, i64::from(*purge_hours))).await,
+        },
+        ActionKind::Timeout { seconds } => timeout(run, i, i64::from(*seconds)).await,
+        ActionKind::Hold { reason } => hold(run, i, reason).await,
+        ActionKind::StripRoles => strip_roles(run, i).await,
+        ActionKind::DeleteMessage => delete_message(run, i).await,
+        ActionKind::Block { .. } | ActionKind::Quarantine { .. } => {
+            Ok(Acted::Skipped(Skip::NotBuilt))
+        }
+        ActionKind::AddRole { .. }
+        | ActionKind::RemoveRole { .. }
+        | ActionKind::ToggleRole { .. }
+        | ActionKind::CounterAdd { .. }
+        | ActionKind::CounterSet { .. }
+        | ActionKind::Notify { .. }
+        | ActionKind::Reply { .. }
+        | ActionKind::SendMessage { .. }
+        | ActionKind::React { .. }
+        | ActionKind::StartThread { .. }
+        | ActionKind::Pin
+        | ActionKind::Log { .. }
+        | ActionKind::Alert { .. }
+        | ActionKind::LockChannel { .. }
+        | ActionKind::UnlockChannel { .. }
+        | ActionKind::Slowmode { .. }
+        | ActionKind::PauseJoins { .. }
+        | ActionKind::RequireApproval { .. }
+        | ActionKind::RenameChannel { .. }
+        | ActionKind::DeleteOlder { .. }
+        | ActionKind::WebhookOut { .. }
+        | ActionKind::Report { .. }
+        | ActionKind::PostPanel { .. }
+        | ActionKind::OpenTicket
+        | ActionKind::CreateRoom
+        | ActionKind::Repost
+        | ActionKind::Sticky
+        | ActionKind::PostGiveaway => Ok(Acted::Skipped(Skip::NotBuilt)),
+    }
+}
+
+/// Writes the merge key of a punishment on its transaction: `false` when the automation
+/// punished that member within the minute already.
+async fn first_this_minute(
+    conn: &mut AnyConnection,
+    run: &Run<'_>,
+    i: usize,
+    target: &str,
+) -> sqlx::Result<bool> {
+    Ok(queue::effect(conn, &merged(run, i, target), run.at)
+        .await?
+        .is_some())
+}
+
+async fn kick(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
+    let Some(target) = member_of(run) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let allowed = match allow::<grants::Kick>(run, i, &target, true).await? {
+        Ok(allowed) => allowed,
+        Err(acted) => return Ok(acted),
+    };
+    let kick = Acting::automated(&allowed);
+    let mut tx = run.state.db.begin().await?;
+    if !first_this_minute(&mut tx, run, i, &target).await? {
+        return Ok(Acted::Skipped(Skip::Merged));
+    }
+    let Some(ended) = servers::kick_in(&mut tx, &kick).await? else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    tx.commit().await?;
+    servers::kicked(run.state, &kick, ended).await;
+    Ok(Acted::Done)
+}
+
+async fn ban(run: &Run<'_>, i: usize, purge_hours: i64) -> Result<Acted, ApiError> {
+    let Some(target) = member_of(run) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    if !crate::api::names::could_be_username(&target) {
+        return Ok(Acted::Skipped(Skip::Gone));
+    }
+    let allowed = match allow::<grants::BanMembers>(run, i, &target, false).await? {
+        Ok(allowed) => allowed,
+        Err(acted) => return Ok(acted),
+    };
+    let ban = Acting::automated(&allowed);
+    let t = run.state.clock.unix();
+    let banned = sqlx::query("SELECT 1 FROM server_bans WHERE server = $1 AND username = $2 AND (expires_at IS NULL OR expires_at > $3)")
+        .bind(run.server)
+        .bind(&target)
+        .bind(t)
+        .fetch_optional(&run.state.db)
+        .await?
+        .is_some();
+    if banned {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    let options = crate::api::bans::BanOptions {
+        expires_at: None,
+        reason: None,
+        purge_hours,
+    };
+    let mut tx = run.state.db.begin().await?;
+    if !first_this_minute(&mut tx, run, i, &target).await? {
+        return Ok(Acted::Skipped(Skip::Merged));
+    }
+    let done = servers::ban_in(&mut tx, &ban, &run.owner.name, t, &options, &None).await;
+    let servers::Banned { ended, .. } = match done {
+        Ok(done) => done,
+        Err(e) if e.failed() => return Err(e),
+        Err(_) => return Ok(Acted::Skipped(Skip::Already)),
+    };
+    tx.commit().await?;
+    servers::banned_out(run.state, &ban, ended).await;
+    if purge_hours > 0
+        && let Some(owner) = crate::db::get_user(&run.state.db, &run.owner.name).await?
+    {
+        let purge = crate::api::bans::enqueue_purge(
+            &run.state.db,
+            &owner.plain(),
+            run.server,
+            &target,
+            t - purge_hours * 3600,
+        )
+        .await?;
+        crate::api::bans::spawn_purge(run.state, purge.jobs);
+    }
+    Ok(Acted::Done)
+}
+
+async fn timeout(run: &Run<'_>, i: usize, seconds: i64) -> Result<Acted, ApiError> {
+    let Some(target) = member_of(run) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let allowed = match allow::<grants::TimeoutMembers>(run, i, &target, true).await? {
+        Ok(allowed) => allowed,
+        Err(acted) => return Ok(acted),
+    };
+    let timeout = Acting::automated(&allowed);
+    let t = run.state.clock.unix();
+    let from = run.ev.map(|e| e.at).filter(|at| *at > 0).unwrap_or(run.at);
+    let until = from + seconds.min(timeouts::TIMEOUT_MAX);
+    if until <= t {
+        return Ok(Acted::Skipped(Skip::Gone));
+    }
+    let mut tx = run.state.db.begin().await?;
+    timeouts::lock_timeout(&mut tx, run.server, &target).await?;
+    if timeouts::running_until(&mut tx, run.server, &target, t)
+        .await?
+        .is_some_and(|end| end >= until)
+    {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    if !first_this_minute(&mut tx, run, i, &target).await? {
+        return Ok(Acted::Skipped(Skip::Merged));
+    }
+    let set = timeouts::time_out(&mut tx, &timeout, &run.owner.name, t, until, None).await?;
+    tx.commit().await?;
+    timeouts::announce_timeout(&run.state.hub, &timeout, &set);
+    Ok(Acted::Done)
+}
+
+/// The longest reason a hold keeps, in characters.
+const HOLD_REASON_MAX: usize = 300;
+
+async fn hold(run: &Run<'_>, i: usize, reason: &str) -> Result<Acted, ApiError> {
+    let Some(target) = member_of(run) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let allowed = match allow::<grants::Kick>(run, i, &target, true).await? {
+        Ok(allowed) => allowed,
+        Err(acted) => return Ok(acted),
+    };
+    let held: Option<i64> =
+        sqlx::query("SELECT gate FROM members WHERE server = $1 AND username = $2")
+            .bind(run.server)
+            .bind(&target)
+            .fetch_optional(&run.state.db)
+            .await?
+            .map(|r| r.try_get(0))
+            .transpose()?;
+    if held == Some(i64::from(u8::from(Gate::Held))) {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    let kick = Acting::automated(&allowed);
+    let reason: String = reason.trim().chars().take(HOLD_REASON_MAX).collect();
+    let reason = (!reason.is_empty()).then_some(reason);
+    let t = run.state.clock.unix();
+    let mut tx = run.state.db.begin().await?;
+    if !first_this_minute(&mut tx, run, i, &target).await? {
+        return Ok(Acted::Skipped(Skip::Merged));
+    }
+    let gate =
+        waiting::hold_in(&run.state.db, &mut tx, &kick, Holder::Automation, reason, t).await?;
+    tx.commit().await?;
+    waiting::held(run.state, &kick, &gate).await;
+    Ok(Acted::Done)
+}
+
+/// Takes from the event's member every role the owner may take: each below the owner (and the
+/// member the run answers to), passing `access::revoke_of`. The roles left skip as one.
+async fn strip_roles(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
+    let Some(target) = member_of(run) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    if !member_name(&target) {
+        return Ok(Acted::Skipped(Skip::Gone));
+    }
+    let mut conn = run.state.db.acquire().await?;
+    let them = seat(&mut conn, run.server, &target).await?;
+    if them.gate.is_none() {
+        return Ok(Acted::Skipped(Skip::Gone));
+    }
+    let sides = sides(&mut conn, run).await?;
+    let held = sqlx::query("SELECT r.id, r.position, r.perms FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.server = $1 AND ur.username = $2 ORDER BY r.position DESC, r.id")
+        .bind(run.server)
+        .bind(&target)
+        .fetch_all(&mut *conn)
+        .await?;
+    drop(conn);
+    if held.is_empty() {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    let channels = run.owner.bits & Perm::ManageChannels as Mask != 0;
+    let mut taken = Vec::new();
+    for r in &held {
+        let (id, position, bits): (i64, i64, i64) = (r.try_get(0)?, r.try_get(1)?, r.try_get(2)?);
+        let widens = !channels && servers::role_narrows(&run.state.db, run.server, id).await?;
+        let reach = access::revoke_of(bits as Mask, run.owner.bits, widens);
+        let role = ranks::role_rank(position, id);
+        if may(
+            run,
+            i,
+            &sides,
+            reach,
+            Some((target.clone(), them.standing)),
+            Some(role),
+        ) {
+            taken.push(id);
+        }
+    }
+    if taken.is_empty() {
+        return Ok(Acted::CantAct(target));
+    }
+    let allowed: Allowed<'_, grants::AssignRoles> = Allowed {
+        run,
+        target: target.clone(),
+        _bit: PhantomData,
+    };
+    let strip = Acting::automated(&allowed);
+    let by = strip.actor().by();
+    let mut tx = run.state.db.begin().await?;
+    crate::db::lock_server(&mut tx, run.server).await?;
+    let mut removed = 0;
+    for id in taken {
+        if servers::revoke_role(&mut tx, run.server, &target, id, by.as_deref()).await? > 0 {
+            servers::record_role_member(
+                &mut tx,
+                run.server,
+                strip.actor(),
+                crate::api::audit::Action::RoleUnassign,
+                id,
+                &target,
+            )
+            .await?;
+            removed += 1;
+        }
+    }
+    tx.commit().await?;
+    if removed == 0 {
+        return Ok(Acted::Skipped(Skip::Already));
+    }
+    servers::announce_member_roles(run.state, run.server, &target).await;
+    Ok(Acted::Done)
+}
+
+/// Deletes the event's message. A post an automation or a webhook made counts as written by no
+/// member (`access::author`): the owner's rights decide.
+async fn delete_message(run: &Run<'_>, i: usize) -> Result<Acted, ApiError> {
+    let Some(rchat_automation::eval::Id::Num(id)) = run.ev.and_then(|e| e.message.clone()) else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let Some(row) = sqlx::query("SELECT m.author, m.webhook_id FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.id = $1 AND c.server = $2")
+        .bind(id)
+        .bind(run.server)
+        .fetch_optional(&run.state.db)
+        .await?
+    else {
+        return Ok(Acted::Skipped(Skip::Gone));
+    };
+    let (author, webhook): (String, Option<i64>) = (row.try_get(0)?, row.try_get(1)?);
+    let poster = match (author.starts_with("@auto:"), webhook) {
+        (true, _) => Poster::Automation,
+        (false, Some(_)) => Poster::Webhook,
+        (false, None) => Poster::Member(author.clone()),
+    };
+    let mut conn = run.state.db.acquire().await?;
+    let target = match access::author(Reach::Message, poster, None) {
+        Some(name) => Some((
+            name.clone(),
+            seat(&mut conn, run.server, &name).await?.standing,
+        )),
+        None => None,
+    };
+    let sides = sides(&mut conn, run).await?;
+    drop(conn);
+    if !may(run, i, &sides, run.compiled.reach[i], target, None) {
+        return Ok(Acted::CantAct(author));
+    }
+    let allowed: Allowed<'_, grants::DeleteMessages> = Allowed {
+        run,
+        target: author,
+        _bit: PhantomData,
+    };
+    let delete = Acting::automated(&allowed);
+    match crate::api::messages::delete_moderated(run.state, &delete, id).await? {
+        true => Ok(Acted::Done),
+        false => Ok(Acted::Skipped(Skip::Gone)),
+    }
+}

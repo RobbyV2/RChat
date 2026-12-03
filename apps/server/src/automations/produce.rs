@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::{AnyConnection, Row};
 
+use super::chain::{self, Chain};
 use super::exec::{Detail, Outcome, Skip, record};
 use super::queue::{self, Cause, Kind, NewJob};
 use crate::db::db_now;
@@ -76,10 +77,13 @@ impl Event {
         self.ev.member.as_ref().map(|m| m.name.as_str())
     }
 
-    fn payload(&self, old: bool) -> Value {
+    fn payload(&self, old: bool, chain: &Chain) -> Value {
         let mut v = serde_json::json!({"key": self.key(), "event": self.ev});
         if let (true, Some(text)) = (old, &self.old) {
             v["old"] = Value::String(text.clone());
+        }
+        if chain.caused() {
+            v["answers"] = serde_json::json!(chain.answers);
         }
         v
     }
@@ -113,14 +117,15 @@ pub struct Produced {
 /// `AUTOMATION_JOBS_PER_EVENT` the rest, in id order, are recorded as skipped; past
 /// `AUTOMATION_JOBS_PER_SERVER` queued event jobs, new ones are dropped. A replayed event whose
 /// jobs ran within a day queues nothing. A message sent and a join are observed by the detector
-/// windows of this copy first.
+/// windows of this copy first. The event carries the cause chain of the action that made it.
 pub async fn event(
     conn: &mut AnyConnection,
     state: &AppState,
     server: &str,
     ev: &Event,
-    cause: &Cause,
 ) -> sqlx::Result<Produced> {
+    let chain = chain::current();
+    let cause = &chain.cause;
     let mut out = Produced::default();
     let caps = state.limits.automation_caps();
     let Some(rules) = state.automations.cache.rules(conn, &caps, server).await? else {
@@ -166,7 +171,7 @@ pub async fn event(
             .await?
             .try_get(0)?;
     let mut room = (state.limits.automation_jobs_per_server - queued).max(0);
-    let payload = ev.payload(old);
+    let payload = ev.payload(old, &chain);
     let key = ev.key();
     for (i, (id, _)) in fired.into_iter().enumerate() {
         let skipped = |why| Detail {
@@ -227,11 +232,10 @@ pub async fn when(
     state: &AppState,
     server: &str,
     kind: &'static str,
-    cause: &Cause,
     ev: impl FnOnce() -> Event,
 ) -> sqlx::Result<()> {
     if state.automations.cache.wants(server, kind) {
-        event(conn, state, server, &ev(), cause).await?;
+        event(conn, state, server, &ev()).await?;
     }
     Ok(())
 }
@@ -243,7 +247,6 @@ pub async fn in_channel(
     state: &AppState,
     channel: i64,
     kind: &'static str,
-    cause: &Cause,
     ev: impl FnOnce(Spot) -> Event,
 ) -> sqlx::Result<()> {
     if !state.automations.cache.any(kind) {
@@ -264,7 +267,7 @@ pub async fn in_channel(
         channel,
         category: row.try_get(1)?,
     };
-    event(conn, state, &server, &ev(spot), cause).await?;
+    event(conn, state, &server, &ev(spot)).await?;
     Ok(())
 }
 
@@ -279,25 +282,18 @@ pub async fn message_sent(
     webhook: bool,
     text: Option<&str>,
 ) -> sqlx::Result<()> {
-    in_channel(
-        conn,
-        state,
-        channel,
-        "message_sent",
-        &Cause::none(),
-        |spot| {
-            let who = author_of(author, webhook);
-            let mut ev = Event::new("message_sent", id.to_string()).at(spot);
-            if who == Author::Member {
-                ev = ev.about(author);
-            }
-            ev.text = text.map(str::to_string);
-            ev.with(|e| {
-                e.message = Some(Id::Num(id));
-                e.author = who;
-            })
-        },
-    )
+    in_channel(conn, state, channel, "message_sent", |spot| {
+        let who = author_of(author, webhook);
+        let mut ev = Event::new("message_sent", id.to_string()).at(spot);
+        if who == Author::Member {
+            ev = ev.about(author);
+        }
+        ev.text = text.map(str::to_string);
+        ev.with(|e| {
+            e.message = Some(Id::Num(id));
+            e.author = who;
+        })
+    })
     .await
 }
 
@@ -310,24 +306,17 @@ pub async fn message_edited(
     author: &str,
     old: &str,
 ) -> sqlx::Result<()> {
-    in_channel(
-        conn,
-        state,
-        channel,
-        "message_edited",
-        &Cause::none(),
-        |spot| {
-            let mut ev = Event::new("message_edited", format!("{id}:{}", nonce()))
-                .at(spot)
-                .about(author)
-                .with(|e| {
-                    e.message = Some(Id::Num(id));
-                    e.author = author_of(author, false);
-                });
-            ev.old = Some(old.to_string());
-            ev
-        },
-    )
+    in_channel(conn, state, channel, "message_edited", |spot| {
+        let mut ev = Event::new("message_edited", format!("{id}:{}", nonce()))
+            .at(spot)
+            .about(author)
+            .with(|e| {
+                e.message = Some(Id::Num(id));
+                e.author = author_of(author, false);
+            });
+        ev.old = Some(old.to_string());
+        ev
+    })
     .await
 }
 
@@ -405,7 +394,7 @@ pub async fn message_deleted(
         e.message = Some(Id::Num(id));
         e.author = who;
     });
-    event(conn, state, &server, &ev, &Cause::none()).await?;
+    event(conn, state, &server, &ev).await?;
     Ok(())
 }
 
@@ -426,7 +415,7 @@ pub async fn reaction(
         true => "reaction_added",
         false => "reaction_removed",
     };
-    in_channel(conn, state, channel, kind, &Cause::none(), |spot| {
+    in_channel(conn, state, channel, kind, |spot| {
         Event::new(kind, format!("{message}:{member}:{}", nonce()))
             .at(spot)
             .about(member)
@@ -444,6 +433,19 @@ pub const VOICE_TRIES: usize = 3;
 /// A member joined or left a voice channel. Voice presence has no transaction of its own: the
 /// event is queued at once, tried `VOICE_TRIES` times, then logged.
 pub async fn voice(state: &AppState, channel: i64, member: &str, joined: bool) {
+    voice_event(state, channel, member, joined, None).await;
+}
+
+/// A member taken out of a voice channel by a ban, lost access or the calls switch: `voice_left`,
+/// `by` whoever did it when someone did. Guests start no run.
+pub async fn voice_out(state: &AppState, channel: i64, member: &str, by: Option<String>) {
+    if crate::ws::is_guest(member) {
+        return;
+    }
+    voice_event(state, channel, member, false, by.as_deref()).await;
+}
+
+async fn voice_event(state: &AppState, channel: i64, member: &str, joined: bool, by: Option<&str>) {
     let kind = match joined {
         true => "voice_joined",
         false => "voice_left",
@@ -456,8 +458,11 @@ pub async fn voice(state: &AppState, channel: i64, member: &str, joined: bool) {
     for _ in 0..VOICE_TRIES {
         let tried: sqlx::Result<()> = async {
             let mut tx = state.db.begin().await?;
-            in_channel(&mut tx, state, channel, kind, &Cause::none(), |spot| {
-                Event::new(kind, key.clone()).at(spot).about(member)
+            in_channel(&mut tx, state, channel, kind, |spot| {
+                Event::new(kind, key.clone())
+                    .at(spot)
+                    .about(member)
+                    .with(|e| e.by = by.map(str::to_string))
             })
             .await?;
             tx.commit().await
@@ -494,7 +499,6 @@ async fn joined_at(
     state: &AppState,
     server: &str,
     mut ev: Event,
-    cause: &Cause,
 ) -> sqlx::Result<()> {
     let cache = &state.automations.cache;
     let caps = state.limits.automation_caps();
@@ -511,7 +515,7 @@ async fn joined_at(
     let at = ev.ev.at;
     match joins {
         true => {
-            event(conn, state, server, &ev, cause).await?;
+            event(conn, state, server, &ev).await?;
         }
         false => state.automations.observe(server, &ev.ev),
     }
@@ -533,7 +537,7 @@ async fn joined_at(
                 old: None,
                 text: None,
             };
-            event(conn, state, server, &ev, cause).await?;
+            event(conn, state, server, &ev).await?;
         }
     }
     Ok(())
@@ -555,19 +559,16 @@ pub fn nonce() -> String {
 /// Queues `ev` on the change's transaction as one job that the workers turn into the jobs of the
 /// automations it fires (`event`), for a change made where the copy's cache is out of reach.
 /// Nothing is written unless an automation of `server` that runs switched on, `ok` and outside the
-/// send and join paths listens to its kind (and for a join, to `join_rate`).
-pub async fn later(
-    conn: &mut AnyConnection,
-    server: &str,
-    ev: &Event,
-    cause: &Cause,
-) -> sqlx::Result<bool> {
+/// send and join paths listens to its kind (and for a join, to `join_rate`). The job keeps the
+/// cause chain of the action that made the change.
+pub async fn later(conn: &mut AnyConnection, server: &str, ev: &Event) -> sqlx::Result<bool> {
+    let chain = chain::current();
     let bit = |k: &str| i64::from(rchat_automation::validate::event_bit(k).unwrap_or(0));
     let bits = match ev.kind {
         "member_joined" => bit("member_joined") | bit("join_rate"),
         kind => bit(kind),
     };
-    let mut payload = ev.payload(true);
+    let mut payload = ev.payload(true, &chain);
     payload["fan"] = Value::String("event".into());
     let clock = db_clock(conn);
     let sql = format!(
@@ -577,7 +578,7 @@ pub async fn later(
         .bind(server)
         .bind(ev.member())
         .bind(payload.to_string())
-        .bind(serde_json::to_string(cause.ids()).unwrap_or_else(|_| "[]".into()))
+        .bind(serde_json::to_string(chain.cause.ids()).unwrap_or_else(|_| "[]".into()))
         .bind(bits)
         .execute(&mut *conn)
         .await?;
@@ -596,7 +597,7 @@ pub async fn audited(
         e.action = Some(action.to_string());
         e.by = by.map(str::to_string);
     });
-    later(conn, server, &ev, &Cause::none()).await
+    later(conn, server, &ev).await
 }
 
 /// The servers a profile change is queued for in its own transaction; the rest go through a
@@ -637,7 +638,7 @@ async fn profile_from(
         .collect();
     for server in wanted.iter().take(PROFILE_BATCH) {
         let ev = Event::new("profile_updated", key).about(member);
-        event(conn, state, server, &ev, &Cause::none()).await?;
+        event(conn, state, server, &ev).await?;
     }
     if let Some(last) = wanted.get(PROFILE_BATCH - 1)
         && wanted.len() > PROFILE_BATCH
@@ -704,13 +705,18 @@ pub async fn fan_out(state: &AppState, job: &queue::Job) -> sqlx::Result<super::
                         old: text("old"),
                         text: None,
                     };
-                    let cause = job.cause.clone();
+                    let chain = Chain {
+                        cause: job.cause.clone(),
+                        answers: answers(p),
+                    };
                     match kind {
                         "member_joined" => {
-                            Box::pin(joined_at(&mut tx, state, server, ev, &cause)).await?
+                            chain::within(chain, Box::pin(joined_at(&mut tx, state, server, ev)))
+                                .await?
                         }
                         _ => {
-                            Box::pin(event(&mut tx, state, server, &ev, &cause)).await?;
+                            chain::within(chain, Box::pin(event(&mut tx, state, server, &ev)))
+                                .await?;
                         }
                     }
                 }
@@ -721,6 +727,14 @@ pub async fn fan_out(state: &AppState, job: &queue::Job) -> sqlx::Result<super::
     tx.commit().await?;
     state.automations.wake();
     Ok(super::exec::RunOutcome::Done)
+}
+
+/// The member a job's run answers to, as its event stored it: for an event an earlier run caused.
+pub fn answers(payload: &Value) -> Option<String> {
+    payload
+        .get("answers")
+        .and_then(Value::as_str)
+        .map(str::to_string)
 }
 
 /// The author of a post as the rules read it.
@@ -747,7 +761,7 @@ mod tests {
             })
             .about("bob");
         assert_eq!(ev.key(), "message_sent:41");
-        let v = ev.payload(false);
+        let v = ev.payload(false, &Chain::default());
         assert_eq!(v["key"], "message_sent:41");
         assert_eq!(v["event"]["kind"], "message_sent");
         assert_eq!(v["event"]["channel"], 5);
@@ -757,9 +771,14 @@ mod tests {
             text: Some("never stored".into()),
             ..ev
         };
-        assert_eq!(kept.payload(false).get("old"), None);
-        assert_eq!(kept.payload(true)["old"], "was");
-        assert!(!kept.payload(true).to_string().contains("never stored"));
+        assert_eq!(kept.payload(false, &Chain::default()).get("old"), None);
+        assert_eq!(kept.payload(true, &Chain::default())["old"], "was");
+        assert!(
+            !kept
+                .payload(true, &Chain::default())
+                .to_string()
+                .contains("never stored")
+        );
         assert_eq!(
             kept.seen().content.and_then(|c| c.text).as_deref(),
             Some("never stored")

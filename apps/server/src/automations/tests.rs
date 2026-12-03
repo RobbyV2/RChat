@@ -153,7 +153,7 @@ fn locked(mut v: Value) -> Value {
 
 async fn fire(w: &World, ev: &Event) -> Produced {
     let mut tx = w.db().begin().await.expect("tx");
-    let out = produce::event(&mut tx, &w.state, "club", ev, &Cause::none())
+    let out = produce::event(&mut tx, &w.state, "club", ev)
         .await
         .expect("produce");
     tx.commit().await.expect("commit");
@@ -622,8 +622,8 @@ async fn pause_all_keeps_locked_automations_running() {
             ("skipped", &json!("paused_all"))
         );
         let (outcome, detail) = runs(&w, kept).await.remove(0);
-        assert_eq!(outcome, "skipped", "it ran; kicks aren't built");
-        assert_eq!(detail["skipped"], json!([{"aid": "k", "why": "not_built"}]));
+        assert_eq!(outcome, "ok", "it ran");
+        assert_eq!(detail["done"], json!(["k"]));
         assert_eq!(
             int(
                 w.db(),
@@ -705,9 +705,16 @@ async fn chains_never_come_back_to_an_automation_and_stop_at_three() {
             let w = &w;
             async move {
                 let mut tx = w.db().begin().await.expect("tx");
-                let out = produce::event(&mut tx, &w.state, "club", &joined("carol"), &cause)
-                    .await
-                    .expect("produce");
+                let chain = super::chain::Chain {
+                    cause,
+                    answers: None,
+                };
+                let out = super::chain::within(
+                    chain,
+                    produce::event(&mut tx, &w.state, "club", &joined("carol")),
+                )
+                .await
+                .expect("produce");
                 tx.commit().await.expect("commit");
                 out.queued
             }
@@ -1248,7 +1255,12 @@ async fn members_and_roles_fire_their_triggers_and_owner_checks_resume_an_automa
         )
         .await;
         let taken = save(&w, Some("alice"), on(json!({"type": "role_removed"}))).await;
-        let bouncer = save(&w, Some("bob"), bouncer("Bouncer")).await;
+        let bouncer = save(
+            &w,
+            Some("bob"),
+            json!({"name": "Bouncer", "trigger": {"type": "member_left"}, "actions": [{"aid": "k", "type": "kick"}]}),
+        )
+        .await;
         let _ = crate::api::servers::join_server(
             State(w.state.clone()),
             as_user("dave"),
@@ -1356,11 +1368,7 @@ async fn audit_entries_and_server_reports_fire_their_triggers() {
             .about("bob")
             .with(|e| e.reason = Some("spam".into()));
         let mut tx = w.db().begin().await.expect("tx");
-        assert!(
-            produce::later(&mut tx, "club", &ev, &Cause::none())
-                .await
-                .expect("later")
-        );
+        assert!(produce::later(&mut tx, "club", &ev).await.expect("later"));
         tx.commit().await.expect("commit");
         assert_eq!(ran(&w, reports).await, vec!["report_filed:7".to_string()]);
         w.done().await;
@@ -1517,6 +1525,499 @@ async fn run_time_conditions_are_recorded_with_the_run() {
             all[1].1["skipped"],
             json!([{"aid": "n", "why": "not_built"}])
         );
+        w.done().await;
+    }
+}
+
+fn honeypot(w: &World, actions: Value) -> Value {
+    json!({
+        "name": "Honeypot",
+        "trigger": {"type": "message_sent", "channels": {"only": [{"channel": w.general}]}},
+        "actions": actions
+    })
+}
+
+/// Gives the mods role `bits` besides its own.
+async fn mods_also(w: &World, bits: i64) {
+    exec(
+        w.db(),
+        &format!(
+            "UPDATE roles SET perms = perms | {bits} WHERE id = {}",
+            w.mods
+        ),
+    )
+    .await;
+}
+
+async fn member(w: &World, name: &str) -> bool {
+    int(
+        w.db(),
+        &format!("SELECT COUNT(*) FROM members WHERE server = 'club' AND username = '{name}'"),
+    )
+    .await
+        == 1
+}
+
+/// The actor, automation and details of the newest audit entry of `action`.
+async fn audited(w: &World, action: &str) -> (Option<String>, Option<i64>, Value) {
+    let r = sqlx::query("SELECT actor, automation_id, details FROM audit_log WHERE server = 'club' AND action = $1 ORDER BY id DESC LIMIT 1")
+        .bind(action)
+        .fetch_one(w.db())
+        .await
+        .expect(action);
+    let details: String = r.try_get(2).expect("details");
+    (
+        r.try_get(0).expect("actor"),
+        r.try_get(1).expect("automation"),
+        serde_json::from_str(&details).expect("json"),
+    )
+}
+
+async fn last_run(w: &World, id: i64) -> (String, Value) {
+    runs(w, id).await.pop().expect("a run")
+}
+
+/// A message of `who` in general, written without the send path.
+async fn message(w: &World, who: &str) -> i64 {
+    int(
+        w.db(),
+        &format!("INSERT INTO messages(channel_id, author, content, created_at) VALUES({}, '{who}', 'hello', 1) RETURNING id", w.general),
+    )
+    .await
+}
+
+async fn sent_by(w: &World, who: &str, at: i64) -> i64 {
+    let id = message(w, who).await;
+    let ev = Event::new("message_sent", id.to_string())
+        .at(Spot {
+            channel: w.general,
+            category: None,
+        })
+        .about(who)
+        .with(|e| {
+            e.at = at;
+            e.message = Some(rchat_automation::eval::Id::Num(id));
+        });
+    fire(w, &ev).await;
+    id
+}
+
+#[tokio::test]
+async fn an_automation_kicks_as_itself_for_its_owner() {
+    for w in worlds("auto_mod_kick").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "k", "type": "kick"}])),
+        )
+        .await;
+        send(&w, "carol", w.general, "free stuff").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(!member(&w, "carol").await);
+        let (actor, automation, details) = audited(&w, "member.kick").await;
+        assert_eq!(actor, Some(format!("@auto:{id}")));
+        assert_eq!(automation, Some(id));
+        assert_eq!(
+            details["automation"],
+            json!({"id": id, "name": "Honeypot", "owner": "bob"})
+        );
+        let (outcome, detail) = last_run(&w, id).await;
+        assert_eq!((outcome.as_str(), &detail["done"]), ("ok", &json!(["k"])));
+        let mut conn = w.db().acquire().await.expect("conn");
+        crate::api::audit::forget_user(&mut conn, "bob")
+            .await
+            .expect("forget");
+        drop(conn);
+        let (_, _, details) = audited(&w, "member.kick").await;
+        assert_eq!(
+            details["automation"],
+            json!({"id": id, "name": "Honeypot", "owner": null})
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn an_automation_bans_with_a_purge_and_leaves_softbans_until_undo_exists() {
+    for w in worlds("auto_mod_ban").await {
+        mods_also(&w, Perm::BanMembers as i64).await;
+        let soft = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "s", "type": "ban", "then_unban": true}])),
+        )
+        .await;
+        send(&w, "carol", w.general, "first").await;
+        queue::run_due(&w.state).await.expect("run");
+        let (outcome, detail) = last_run(&w, soft).await;
+        assert_eq!(outcome, "skipped");
+        assert_eq!(detail["skipped"], json!([{"aid": "s", "why": "not_built"}]));
+        assert!(member(&w, "carol").await);
+        exec(
+            w.db(),
+            &format!("DELETE FROM automations WHERE id = {soft}"),
+        )
+        .await;
+        let id = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "b", "type": "ban", "purge_hours": 1}])),
+        )
+        .await;
+        send(&w, "carol", w.general, "second").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(!member(&w, "carol").await);
+        assert_eq!(
+            text(
+                w.db(),
+                "SELECT banned_by FROM server_bans WHERE server = 'club' AND username = 'carol'"
+            )
+            .await
+            .as_deref(),
+            Some("bob")
+        );
+        let (actor, automation, details) = audited(&w, "member.ban").await;
+        assert_eq!((actor, automation), (Some(format!("@auto:{id}")), Some(id)));
+        assert_eq!(details["purge_hours"], 1);
+        assert_eq!(details["automation"]["owner"], "bob");
+        assert!(
+            int(
+                w.db(),
+                "SELECT COUNT(*) FROM bulk_delete_jobs WHERE username = 'bob' AND author_filter = 'carol'"
+            )
+            .await
+                >= 1
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn an_automation_times_out_holds_strips_roles_and_deletes_the_message() {
+    for w in worlds("auto_mod_more").await {
+        mods_also(&w, Perm::TimeoutMembers as i64 | Perm::AssignRoles as i64).await;
+        let low = int(w.db(), "INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'low', '#ffffff', 0, 1) RETURNING id").await;
+        let high = int(w.db(), "INSERT INTO roles(server, name, color, perms, position) VALUES('club', 'high', '#ffffff', 0, 9) RETURNING id").await;
+        exec(w.db(), &format!("INSERT INTO user_roles(server, username, role_id) VALUES('club', 'carol', {low}), ('club', 'carol', {high})")).await;
+        let id = save(
+            &w,
+            Some("bob"),
+            honeypot(
+                &w,
+                json!([
+                    {"aid": "t", "type": "timeout", "seconds": 600},
+                    {"aid": "r", "type": "strip_roles"},
+                    {"aid": "d", "type": "delete_message"},
+                    {"aid": "h", "type": "hold", "reason": "Spam"}
+                ]),
+            ),
+        )
+        .await;
+        let at = now(w.db()).await;
+        let sent = sent_by(&w, "carol", at).await;
+        queue::run_due(&w.state).await.expect("run");
+        let (outcome, detail) = last_run(&w, id).await;
+        assert_eq!(
+            (outcome.as_str(), &detail["done"]),
+            ("ok", &json!(["t", "r", "d", "h"]))
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT until FROM member_timeouts WHERE server = 'club' AND username = 'carol'"
+            )
+            .await,
+            at + 600
+        );
+        assert_eq!(
+            text(
+                w.db(),
+                "SELECT set_by FROM member_timeouts WHERE server = 'club' AND username = 'carol'"
+            )
+            .await
+            .as_deref(),
+            Some("bob")
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT role_id FROM user_roles WHERE server = 'club' AND username = 'carol'"
+            )
+            .await,
+            high,
+            "a role above the owner stays"
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                &format!("SELECT COUNT(*) FROM messages WHERE id = {sent}")
+            )
+            .await,
+            0
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT gate FROM members WHERE server = 'club' AND username = 'carol'"
+            )
+            .await,
+            2
+        );
+        assert_eq!(
+            text(w.db(), "SELECT hold_kind FROM member_onboarding WHERE server = 'club' AND username = 'carol'").await.as_deref(),
+            Some("automation")
+        );
+        for action in [
+            "member.timeout",
+            "role.unassign",
+            "message.delete",
+            "member.hold",
+        ] {
+            let (actor, automation, _) = audited(&w, action).await;
+            assert_eq!(
+                (actor, automation),
+                (Some(format!("@auto:{id}")), Some(id)),
+                "{action}"
+            );
+        }
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn an_automation_skips_whom_its_owner_cant_moderate_and_a_pending_owner_keeps_rights() {
+    for w in worlds("auto_mod_rank").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "k", "type": "kick"}])),
+        )
+        .await;
+        send(&w, "alice", w.general, "hello").await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(member(&w, "alice").await);
+        let (outcome, detail) = last_run(&w, id).await;
+        assert_eq!(outcome, "skipped");
+        assert_eq!(
+            detail["skipped"],
+            json!([{"aid": "k", "why": "cant_act", "target": "alice"}])
+        );
+        assert_eq!(status(&w, id).await.0, "ok", "a skip never pauses");
+        let joins = save(&w, Some("bob"), bouncer("Bouncer")).await;
+        exec(
+            w.db(),
+            "UPDATE members SET gate = 1 WHERE server = 'club' AND username = 'bob'",
+        )
+        .await;
+        fire(&w, &joined("carol")).await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(!member(&w, "carol").await, "a pending owner keeps rights");
+        assert_eq!(last_run(&w, joins).await.0, "ok");
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_run_a_member_set_off_acts_only_within_their_rights() {
+    for w in worlds("auto_mod_member").await {
+        crate::db::NewUser::plain("dave").add(w.db()).await;
+        add_member(w.db(), "club", "dave", 0, 0, 1).await;
+        let id = save(
+            &w,
+            Some("bob"),
+            json!({"name": "Cleaner", "trigger": {"type": "message_deleted"}, "actions": [{"aid": "k", "type": "kick"}]}),
+        )
+        .await;
+        let deleted = |by: &'static str| {
+            let w = &w;
+            async move {
+                let mid = message(w, "carol").await;
+                let mut tx = w.db().begin().await.expect("tx");
+                produce::message_deleted(
+                    &mut tx,
+                    &w.state,
+                    w.general,
+                    mid,
+                    "carol",
+                    produce::DeletedBy::Member(by),
+                )
+                .await
+                .expect("produce");
+                tx.commit().await.expect("commit");
+                queue::run_due(&w.state).await.expect("run");
+            }
+        };
+        deleted("dave").await;
+        assert!(member(&w, "carol").await, "dave can't kick");
+        assert_eq!(
+            last_run(&w, id).await.1["skipped"],
+            json!([{"aid": "k", "why": "cant_act", "target": "carol"}])
+        );
+        deleted("bob").await;
+        assert!(!member(&w, "carol").await);
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn many_matches_by_one_member_are_one_punishment_and_a_replay_does_nothing_more() {
+    for w in worlds("auto_mod_merge").await {
+        mods_also(&w, Perm::TimeoutMembers as i64).await;
+        let id = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "t", "type": "timeout", "seconds": 600}])),
+        )
+        .await;
+        let t = now(w.db()).await;
+        let minute = t - t.rem_euclid(60);
+        for k in 0..20 {
+            sent_by(&w, "carol", minute + k).await;
+        }
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'member.timeout'"
+            )
+            .await,
+            1
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT until FROM member_timeouts WHERE username = 'carol'"
+            )
+            .await,
+            minute + 600
+        );
+        let all = runs(&w, id).await;
+        assert_eq!(all.len(), 20);
+        assert_eq!(all.iter().filter(|(o, _)| o == "ok").count(), 1);
+        assert!(
+            all[1..]
+                .iter()
+                .all(|(_, d)| d["skipped"][0]["why"] == "merged")
+        );
+        queue_job(&w, Kind::Event, Some(id), minute).await;
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(
+            last_run(&w, id).await.1["skipped"][0]["why"],
+            "already",
+            "the same timeout again changes nothing"
+        );
+        assert_eq!(
+            int(
+                w.db(),
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'member.timeout'"
+            )
+            .await,
+            1
+        );
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn what_an_action_causes_carries_its_chain_and_audit_entries_skip_their_own_chain() {
+    for w in worlds("auto_mod_chain").await {
+        let kicker = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "k", "type": "kick"}])),
+        )
+        .await;
+        let leaves = save(&w, Some("bob"), on(json!({"type": "member_left"}))).await;
+        send(&w, "carol", w.general, "spam").await;
+        let settings = Settings::cached(w.db()).await;
+        let queue::Claim { token, now, jobs } = queue::claim(w.db(), &Claimable::of(&settings), 10)
+            .await
+            .expect("claim");
+        assert_eq!(jobs.len(), 1);
+        queue::settle(&w.state, &token, &jobs[0], now)
+            .await
+            .expect("settle");
+        let r = sqlx::query("SELECT cause, payload FROM automation_jobs WHERE kind = 'fanout'")
+            .fetch_one(w.db())
+            .await
+            .expect("fanout");
+        let (cause, payload): (String, String) = (r.try_get(0).unwrap(), r.try_get(1).unwrap());
+        assert_eq!(cause, format!("[{kicker}]"));
+        let payload: Value = serde_json::from_str(&payload).expect("payload");
+        assert_eq!(payload["answers"], "carol");
+        assert_eq!(payload["event"]["by"], format!("@auto:{kicker}"));
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(runs(&w, leaves).await.len(), 1, "the leave fires the next");
+
+        let mine = save(&w, Some("bob"), on(json!({"type": "audit_entry"}))).await;
+        let theirs = save(&w, Some("bob"), on(json!({"type": "audit_entry"}))).await;
+        let before = (runs(&w, mine).await.len(), runs(&w, theirs).await.len());
+        let mut tx = w.db().begin().await.expect("tx");
+        let chain = super::chain::Chain {
+            cause: Cause::of(vec![mine]),
+            answers: None,
+        };
+        super::chain::within(
+            chain,
+            produce::audited(&mut tx, "club", 1, "member.kick", Some("bob")),
+        )
+        .await
+        .expect("audited");
+        tx.commit().await.expect("commit");
+        queue::run_due(&w.state).await.expect("run");
+        assert_eq!(runs(&w, mine).await.len(), before.0, "its own entry");
+        assert_eq!(runs(&w, theirs).await.len(), before.1 + 1);
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn a_channel_event_runs_only_where_the_owner_views_now() {
+    for w in worlds("auto_mod_view").await {
+        let id = save(
+            &w,
+            Some("bob"),
+            honeypot(&w, json!([{"aid": "k", "type": "kick"}])),
+        )
+        .await;
+        exec(
+            w.db(),
+            &format!(
+                "UPDATE channels SET restrict_view = 1 WHERE id = {}",
+                w.general
+            ),
+        )
+        .await;
+        let at = now(w.db()).await;
+        sent_by(&w, "carol", at).await;
+        queue::run_due(&w.state).await.expect("run");
+        assert!(member(&w, "carol").await);
+        assert_eq!(last_run(&w, id).await.1["why"], "unseen");
+        w.done().await;
+    }
+}
+
+#[tokio::test]
+async fn being_taken_out_of_voice_is_a_voice_left_by_whoever_did_it() {
+    for w in worlds("auto_mod_voice").await {
+        let voice = int(w.db(), "INSERT INTO channels(server, name, kind, created_at) VALUES('club', 'talk', 'voice', 1) RETURNING id").await;
+        let id = save(&w, Some("bob"), on(json!({"type": "voice_left"}))).await;
+        produce::voice_out(&w.state, voice, "carol", Some("bob".into())).await;
+        produce::voice_out(&w.state, voice, "@guest:0123456789abcdef", None).await;
+        let payloads: Vec<String> =
+            sqlx::query("SELECT payload FROM automation_jobs WHERE automation_id = $1")
+                .bind(id)
+                .fetch_all(w.db())
+                .await
+                .expect("jobs")
+                .iter()
+                .map(|r| r.try_get(0).expect("payload"))
+                .collect();
+        assert_eq!(payloads.len(), 1, "guests start no run");
+        let payload: Value = serde_json::from_str(&payloads[0]).expect("json");
+        assert_eq!(payload["event"]["member"]["name"], "carol");
+        assert_eq!(payload["event"]["by"], "bob");
+        assert_eq!(payload["event"]["channel"], voice);
         w.done().await;
     }
 }

@@ -88,6 +88,23 @@ describe('audit sentences', () => {
     expect(all(false)).toBe('Alice resumed all automations')
   })
 
+  test('what an automation did names it and the member who set it up', () => {
+    const auto = { automation: { id: 4, name: 'Honeypot', owner: 'alice' } }
+    expect(sentenceText(entry({ actor: null, details: auto }))).toBe(
+      'Automation Honeypot (set up by alice) banned Bob'
+    )
+    expect(sentence(entry({ actor: null, details: auto }))[1]).toEqual({
+      text: 'alice',
+      name: true,
+      by: 'alice',
+      person: true,
+    })
+    const gone = { automation: { id: 4, name: 'Honeypot', owner: null } }
+    expect(sentenceText(entry({ actor: null, details: gone }))).toBe(
+      'Automation Honeypot (set up by a deleted user) banned Bob'
+    )
+  })
+
   test('member actions name both sides with the streamer flag', () => {
     expect(sentence(entry({}))).toEqual([
       { text: 'Alice', name: true, by: 'alice', person: true },

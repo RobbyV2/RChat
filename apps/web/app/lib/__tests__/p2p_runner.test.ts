@@ -198,8 +198,10 @@ describe('the ACL rate', () => {
 })
 
 describe('actions of automation docs', () => {
-  test('none is carried out yet, and a kind this build does not know is skipped', () => {
-    for (const k of ['kick', 'ban', 'add_role', 'send_message', 'lock_channel', 'counter_add'])
+  test('moderation is carried out, the rest is not built, and a kind this build does not know is skipped', () => {
+    for (const k of ['kick', 'ban', 'timeout', 'hold', 'strip_roles', 'delete_message'])
+      expect(carry(k)).toBe('moderation')
+    for (const k of ['block', 'quarantine', 'add_role', 'send_message', 'lock_channel'])
       expect(carry(k)).toBe('not_built')
     expect(carry('teleport')).toBe('unknown')
   })

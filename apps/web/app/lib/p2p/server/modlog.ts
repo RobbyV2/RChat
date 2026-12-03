@@ -1,7 +1,12 @@
 import type { LogEvent } from '../../audit_format'
-import { timeouts } from '../acl/rules'
+import { ROLES, timeouts } from '../acl/rules'
+import type { Summary } from '../acl/summary'
+import { mayRun, needsOf } from '../automation_runner'
+import { viaOf } from '../automation_via'
 import { serverWire, type EventRecord } from '../db'
+import { permsOf, rankOf, roleRank } from '../state'
 import type { ServerCtx } from './context'
+import { roomDocs } from './docs'
 import { purgeLog } from './purges'
 
 // The moderation log of a server: its admitted ACL events that moderate or change the server,
@@ -127,6 +132,7 @@ export async function moderationLog(
     const at = events.findIndex(e => e.at <= p.at)
     events.splice(at < 0 ? events.length : at, 0, p)
   }
+  const autos = await automationsOf(cx, room, events)
   const { names, orders } = await roleHistory(cx, room)
   const acl = events.filter(e => e.t !== 'purge')
   const counts = acl.length
@@ -139,9 +145,72 @@ export async function moderationLog(
   return {
     events: events.map(e => {
       const order = orders.get(e.id)
-      return { ...e, ...(order ? { order } : {}), ...(undone.has(e.id) ? { undone: true } : {}) }
+      const auto = autos.get(e.id)
+      return {
+        ...e,
+        ...(order ? { order } : {}),
+        ...(undone.has(e.id) ? { undone: true } : {}),
+        ...(auto !== undefined ? { auto } : {}),
+      }
     }),
     next,
     roleNames: names,
   }
+}
+
+// The automation actions each op kind can be.
+const RAN_AS: Record<string, string[]> = {
+  kick: ['kick'],
+  ban: ['ban'],
+  timeout: ['timeout'],
+  revoke: ['hold', 'strip_roles'],
+}
+
+const standingOf = (s: Summary, ik: string) => ({ bits: permsOf(s, ik), rank: rankOf(s, ik) })
+
+// Whether the doc's author and the op's poster may both have run it for the doc: the doc has an
+// action the op can be, and both hold what it needs and outrank its member (and its role).
+const ranFor = (s: Summary, author: string, e: LogEvent, kinds: string[]) => {
+  const to = typeof e.c.to === 'string' ? e.c.to : null
+  const role = typeof e.c.role === 'string' ? e.c.role : null
+  return (
+    to !== null &&
+    kinds.some(kind => {
+      const needs = needsOf(kind) ?? ROLES
+      return mayRun(
+        standingOf(s, author),
+        standingOf(s, e.a),
+        needs,
+        { rank: rankOf(s, to) },
+        e.t === 'revoke' && role ? { rank: roleRank(s, role) } : undefined,
+        s.rules ?? undefined
+      )
+    })
+  )
+}
+
+// The name of the automation each op of `events` ran for, by op id: only an op whose `via` this
+// device believes, by its own copy of the doc and of the room's rights now. Any other op stays
+// its poster's own.
+async function automationsOf(
+  cx: ServerCtx,
+  room: string,
+  events: readonly LogEvent[]
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const claimed = events.filter(e => e.t in RAN_AS && viaOf(e.c) !== null)
+  if (!claimed.length) return out
+  const docs = await roomDocs(cx, room)
+  const s = cx.sumOf(room)
+  for (const e of claimed) {
+    const held = docs.autos.find(a => a.doc.id === viaOf(e.c))
+    if (!held) continue
+    const body = held.doc.body
+    const kinds = (Array.isArray(body.actions) ? body.actions : [])
+      .map(a => (a && typeof a === 'object' ? (a as { type?: unknown }).type : null))
+      .filter((k): k is string => typeof k === 'string' && RAN_AS[e.t].includes(k))
+    if (!kinds.length || !ranFor(s, held.author, e, kinds)) continue
+    out.set(e.id, typeof body.name === 'string' && body.name.trim() ? body.name : held.doc.id)
+  }
+  return out
 }

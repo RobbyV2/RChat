@@ -25,14 +25,15 @@ export interface Turn {
   locked: boolean
   // Whether Pause all stops it.
   pausable: boolean
-  // A kick or a ban: it may use the share of the ACL rate kept for them.
+  // A moderation op (a kick, ban, timeout, hold, role strip or redaction): it may use the share
+  // of the ACL rate kept for them.
   moderation: boolean
   // Whether the author and this runner both cover the action here.
   allowed: (s: Summary) => boolean
   // Whether a member may run it at all, by the ACL: who takes turns.
   eligible: (s: Summary, ik: string) => boolean
   // Whether the effect is there: someone acted already.
-  done: (s: Summary) => boolean
+  done: (s: Summary) => boolean | Promise<boolean>
   act: () => Promise<void>
 }
 
@@ -128,7 +129,7 @@ export function take(cx: ServerCtx, turn: Turn): Promise<Taken> {
   if (wait === null) return Promise.resolve('not_candidate')
   st.waiting.add(key)
   const go = async (): Promise<Taken> => {
-    if (turn.done(cx.sumOf(turn.room))) return 'seen'
+    if (await turn.done(cx.sumOf(turn.room))) return 'seen'
     const again = ready(cx, turn)
     if (again) return again
     try {
@@ -218,25 +219,32 @@ export type ActionKind =
   | 'sticky'
   | 'post_giveaway'
 
-export type Carried = 'not_built' | 'unknown'
+// What a runner does with one action of a doc: a moderation kind it carries out through the
+// ops the room has, or one it skips.
+export type Carry = 'moderation' | 'not_built' | 'unknown'
 
-const never = (kind: never): Carried => {
+// What came of one action on this device.
+export type Carried = 'done' | 'skipped' | 'refused' | 'failed' | 'not_built' | 'unknown'
+
+const never = (kind: never): Carry => {
   void kind
   return 'unknown'
 }
 
-// What a runner does with one action of a doc. No kind is carried out on P2P yet.
-export const carry = (kind: string): Carried => {
+// What a runner does with one action of a doc. Kicks, bans, timeouts, holds, role strips and
+// message deletes are carried out; the rest are not built on P2P yet.
+export const carry = (kind: string): Carry => {
   const k = kind as ActionKind
   switch (k) {
-    case 'block':
     case 'delete_message':
     case 'timeout':
     case 'kick':
     case 'ban':
     case 'hold':
-    case 'quarantine':
     case 'strip_roles':
+      return 'moderation'
+    case 'block':
+    case 'quarantine':
       return 'not_built'
     case 'add_role':
     case 'remove_role':
