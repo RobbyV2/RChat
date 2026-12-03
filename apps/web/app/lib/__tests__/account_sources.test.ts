@@ -35,9 +35,9 @@ test('home, palette preferences and search documents follow their own account', 
       expect(acct.indexer.paletteIndex()?.search(content).length).toBe(1)
     }
     expect(b.indexer.paletteIndex()?.search('sunrise')).toEqual([])
-    const source = { id: 'custom', visible: () => true, open: () => {} }
-    a.indexer.registerIndexSource(source)
-    expect(b.indexer.indexSource('custom')).toBeUndefined()
+    expect(a.indexer.indexSource('instance')).toBe(a.indexer.instanceSource)
+    expect(b.indexer.indexSource('instance')).toBe(b.indexer.instanceSource)
+    expect(b.indexer.instanceSource).not.toBe(a.indexer.instanceSource)
     a.store.setState({ me: me('other') })
     expect(b.palettePrefs.usePaletteUi.getState().open).toBe(true)
     a.indexer.dispose()

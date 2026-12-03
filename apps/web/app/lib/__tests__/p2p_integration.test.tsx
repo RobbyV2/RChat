@@ -53,6 +53,7 @@ import type { Fwd } from '../p2p/content'
 import { rowActs } from '../place/row_acts'
 import { channelSettings } from '../place/channel_settings'
 import { featureAt, isUnsupported } from '../place/feature'
+import { P2pIdentity } from '../place/holder'
 import { P2pDm, P2pRoom } from '../place/place'
 import { shownOf } from '../place/shown'
 import type { P2pApp } from '../p2p/app/runtime'
@@ -100,7 +101,6 @@ import {
   p2pDoc,
   p2pDocPlace,
   p2pDocVisible,
-  createIndexSource,
   placesOf,
 } from '../p2p/palette_source'
 const { __sync, indexDocs, paletteIndex, registerIndexSource } = peerOwner.indexer
@@ -2378,7 +2378,7 @@ describe('P2P in the palette index', () => {
   })
 
   test('the palette finds a P2P message, shows its place and opens it through P2P', () => {
-    const off = registerIndexSource(createIndexSource(peerApp))
+    const off = registerIndexSource(P2pIdentity.of(peerApp))
     try {
       p2pState({
         enabled: true,

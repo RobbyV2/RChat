@@ -1,4 +1,5 @@
 import { roomSwitches } from '../place/features'
+import { P2pIdentity } from '../place/holder'
 import type { IndexDoc, PaletteIndex } from '../palette_index'
 import type { AccountSession } from '../client/session'
 import type { IndexSource } from '../palette_sync'
@@ -216,7 +217,7 @@ export const startP2pIndex = (
 ) => {
   if (app.owner !== account) throw new Error('P2P palette owner mismatch')
   const { useP2p, p2p } = app
-  const source = createIndexSource(app)
+  const source = p2pSourceId(app)
   const bucket = (room: string, ch: string | null) => p2pBucket(room, ch, app)
   let stopped = false
   const active = () => !stopped && app.isCurrent()
@@ -309,7 +310,7 @@ export const startP2pIndex = (
       (prev.me !== null && st.me !== null && prev.me !== st.me)
     if (removed) {
       reset()
-      dropIndexWhere(d => d.source === source.id)
+      dropIndexWhere(d => d.source === source)
     }
     if (!active() || !ix) return
     // Left, removed, banned or forgotten here (not a tab handing P2P over).
@@ -331,7 +332,7 @@ export const startP2pIndex = (
           c.state === 'blocked' &&
           !prev.contacts.some(x => x.ik === c.ik && x.state === 'blocked')
         ) {
-          dropIndexWhere(d => d.source === source.id && d.author === c.ik)
+          dropIndexWhere(d => d.source === source && d.author === c.ik)
           dropDm(c.ik)
         }
       for (const c of same ? prev.contacts : [])
@@ -345,13 +346,7 @@ export const startP2pIndex = (
       backfill()
   })
 
-  const offSource = registerIndexSource({
-    ...source,
-    visible: (doc, state) => active() && source.visible(doc, state),
-    open: doc => {
-      if (active()) source.open(doc)
-    },
-  })
+  const offSource = registerIndexSource(P2pIdentity.of(app))
   ix = paletteIndex()
   if (ix) indexChat(useP2p.getState())
   backfill()
@@ -363,6 +358,6 @@ export const startP2pIndex = (
     offIndex()
     offP2p()
     offSource()
-    if (app) dropIndexWhere(d => d.source === source.id)
+    if (app) dropIndexWhere(d => d.source === source)
   }
 }

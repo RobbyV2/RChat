@@ -297,15 +297,8 @@ export const messageItems = (
   return ctx.index
     .search(q, { kind: 'message', limit, visible: ctx.visible })
     .map(({ doc, score }) => {
-      const source = doc.source === 'instance' ? null : acct.indexer.indexSource(doc.source)
-      const place = source
-        ? (source.place?.(doc) ?? '')
-        : doc.dm !== null
-          ? 'Direct message'
-          : doc.server !== null && doc.channel !== null
-            ? `#${channelName(s, doc.server, doc.channel) ?? 'channel'}${doc.thread !== null ? ' thread' : ''}`
-            : ''
-      const id = doc.msg
+      const source = acct.indexer.indexSource(doc.source)
+      const place = source?.place(doc, s) ?? ''
       const item: PaletteItem = {
         id: `message_${doc.id}`,
         // Streamer mode shows where, never what.
@@ -315,10 +308,7 @@ export const messageItems = (
         icon: AtSign,
         name: s.streamer,
         subtitleName: true,
-        run: () => {
-          if (source) source.open(doc)
-          else if (id !== null) void acct.store.getState().openMessage(id)
-        },
+        run: () => source?.open(doc),
       }
       return { item, score, hits: [] }
     })

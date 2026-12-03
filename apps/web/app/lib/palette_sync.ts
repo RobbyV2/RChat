@@ -3,8 +3,9 @@
 // hidden or deleted, deleted messages, blocked people), saves it on this device in "Full" mode and
 // backfills recent history there in the background, within the size cap.
 //
-// Sources: this instance's channels and DMs are the built-in source. Other sources (P2P chats)
-// register an adapter with `registerIndexSource` and feed their own documents.
+// Sources: an account's channels and DMs and each of its P2P identities are one source each
+// (`place/index_source.ts`). The instance's is always listed; an identity lists its own with
+// `registerIndexSource` while its index runs, and feeds its own documents.
 
 import { ask, sendTo } from './asks'
 import { create } from 'zustand'
@@ -26,7 +27,10 @@ import {
   type IndexDoc,
 } from './palette_index'
 import type { RChatState } from './store_types'
+import { isUnsupported } from './place/feature'
 import { hostedSwitches } from './place/features'
+import { featureOf, type Holder } from './place/holder'
+import { indexSource as holderSource } from './place/index_source'
 import type { ServerDetail, Member, Message, UserRef, WsEvent } from './types'
 import { sleep, type Cancel } from './clock'
 import { statusOf } from './api_errors'
@@ -39,7 +43,7 @@ export interface IndexSource {
   // Opens the place a document points to.
   open: (doc: IndexDoc) => void
   // Where a message document is, for its result row.
-  place?: (doc: IndexDoc) => string
+  place: (doc: IndexDoc, s: RChatState) => string
 }
 
 export type IndexState = 'idle' | 'loading' | 'backfilling' | 'error'
@@ -124,16 +128,21 @@ export function createPaletteIndexer(acct: AccountSession) {
   const { tapWs } = store
   const { canView } = acct.viewing
   const { loadPalettePrefs, usePaletteUi } = acct.palettePrefs
-  const sources = new Map<string, IndexSource>()
+  // The sources whose documents are listed now, each with what listed it.
+  const sources = new Map<string, { source: IndexSource; by: object }>()
 
-  const registerIndexSource = (source: IndexSource) => {
-    sources.set(source.id, source)
+  // Lists the documents of `holder` while its index runs; the returned function ends that.
+  const registerIndexSource = (holder: Holder) => {
+    const source = featureOf(holderSource, holder)
+    if (isUnsupported(source)) return () => {}
+    const by = {}
+    sources.set(source.id, { source, by })
     return () => {
-      if (sources.get(source.id) === source) sources.delete(source.id)
+      if (sources.get(source.id)?.by === by) sources.delete(source.id)
     }
   }
 
-  const indexSource = (id: string) => sources.get(id)
+  const sourceOf = (id: string) => sources.get(id)?.source
 
   // Lets other sources add and drop their documents.
   const indexDocs = (docs: IndexDoc[]) => {
@@ -257,10 +266,9 @@ export function createPaletteIndexer(acct: AccountSession) {
     return dm !== undefined && Object.hasOwn(s.blocked, dm.other.username)
   }
 
-  // Whether a document may be shown now: its server is known and still has its channel, or it is
-  // a DM with someone not blocked.
-  const docVisible = (s: RChatState, d: IndexDoc): boolean => {
-    if (d.source !== 'instance') return sources.get(d.source)?.visible(d, s) ?? false
+  // Whether a document of the instance may be shown now: its server is known and still has its
+  // channel, or it is a DM with someone not blocked.
+  const instanceVisible = (d: IndexDoc, s: RChatState): boolean => {
     if (Object.hasOwn(s.blocked, d.author)) return false
     if (d.kind === 'member') return d.server !== null && channelIds(s, d.server) !== null
     if (d.dm !== null)
@@ -278,6 +286,26 @@ export function createPaletteIndexer(acct: AccountSession) {
       !!canView(channelTarget(s.me?.username ?? null, 'instance', d.server, channel, home))
     )
   }
+
+  // The instance's own documents: the messages of its servers and DMs, and its members.
+  const instanceSource: IndexSource = {
+    id: 'instance',
+    visible: instanceVisible,
+    open: d => {
+      if (d.msg !== null) void store.getState().openMessage(d.msg)
+    },
+    place: (d, s) => {
+      if (d.dm !== null) return 'Direct message'
+      if (d.server === null || d.channel === null) return ''
+      const name = s.servers[d.server]?.channels.find(c => c.id === d.channel)?.name
+      return `#${name ?? 'channel'}${d.thread !== null ? ' thread' : ''}`
+    },
+  }
+  sources.set(instanceSource.id, { source: instanceSource, by: instanceSource })
+
+  // Whether a document may be shown now, by the rules of where it comes from.
+  const docVisible = (s: RChatState, d: IndexDoc): boolean =>
+    sourceOf(d.source)?.visible(d, s) ?? false
 
   // --- following the store ---------------------------------------------------------------------
 
@@ -781,8 +809,9 @@ export function createPaletteIndexer(acct: AccountSession) {
   return {
     useIndexStatus,
     __sync,
+    instanceSource,
     registerIndexSource,
-    indexSource,
+    indexSource: sourceOf,
     indexDocs,
     dropIndexBucket,
     dropIndexWhere,
@@ -798,13 +827,14 @@ export function createPaletteIndexer(acct: AccountSession) {
       if (stop) stop()
       else reset()
       sources.clear()
+      sources.set(instanceSource.id, { source: instanceSource, by: instanceSource })
       useIndexStatus.setState(IDLE)
     },
   }
 }
 export const useIndexStatus = accountBoundStore<IndexStatus>(acct => acct.indexer.useIndexStatus)
-export const registerIndexSource = (source: IndexSource) =>
-  client.shown().indexer.registerIndexSource(source)
+export const registerIndexSource = (holder: Holder) =>
+  client.shown().indexer.registerIndexSource(holder)
 export const indexSource = (id: string) => client.shown().indexer.indexSource(id)
 export const indexDocs = (docs: IndexDoc[]) => client.shown().indexer.indexDocs(docs)
 export const dropIndexBucket = (bucket: string) => client.shown().indexer.dropIndexBucket(bucket)
