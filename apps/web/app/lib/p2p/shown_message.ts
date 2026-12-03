@@ -109,7 +109,7 @@ export const asMessage = (
         content: m.reply.body === null ? '' : plainLine(m.reply.body),
         has_media: false,
         deleted: m.reply.body === null,
-        mention: m.reply.sender === me && m.sender !== me,
+        mention: m.reply.sender === me && m.sender !== me && !m.reply.quiet,
         forward: null,
       }
     : null,

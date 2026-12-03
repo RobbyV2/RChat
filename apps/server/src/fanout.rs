@@ -1221,6 +1221,7 @@ mod tests {
                     avatar_kind: crate::db::AvatarKind::Identicon,
                     avatar_color: None,
                     avatar_image: None,
+                    reply_preference: None,
                 },
                 is_admin: false,
                 is_creator: false,
@@ -1358,6 +1359,7 @@ mod tests {
                 avatar_kind: crate::db::AvatarKind::Identicon,
                 avatar_color: None,
                 avatar_image: None,
+                reply_preference: None,
             },
         });
         assert_eq!(drain(&mut early), vec![1, 2]);

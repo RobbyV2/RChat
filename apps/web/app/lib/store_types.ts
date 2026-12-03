@@ -1,6 +1,7 @@
 // State and UI types of the store; store.ts re-exports them.
 
 import type { RoomChannel } from './api/gen'
+import type { ReplyPreference } from './reply_preference'
 import type { AvatarCrop } from './avatar_images'
 import type { AvatarMode } from './avatar_setting'
 import type { AnimateMode } from './avatar_motion'
@@ -529,6 +530,8 @@ export interface RChatState extends E2eeActions {
     banner_color?: string | null
   ) => Promise<void>
   setAppearOffline: (appearOffline: boolean) => Promise<void>
+  // How this account asks to be answered; null for no preference.
+  setReplyPreference: (asked: ReplyPreference | null) => Promise<void>
   // How each server shows this account while it is connected, where that is not the default.
   presenceChoices: StoredChoices
   // Chooses it for `server`; the text of what went wrong, or null.

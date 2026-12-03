@@ -4,6 +4,7 @@ import { time } from '../platform/time'
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb'
 import type { Contact } from './contacts'
 import type { PicWire } from './pictures'
+import type { ReplyPreference } from '../reply_preference'
 import type { Summary } from './acl/summary'
 import type { RoomExtras } from '../profile_fields'
 import type { PackedRec } from './acl_room'
@@ -51,6 +52,8 @@ export interface SelfRecord {
   badge?: OwnBadge | null
   // Our profile picture, as our profile carries it (pictures.ts).
   pic?: PicWire | null
+  // How we ask to be answered, as our profile carries it; read with `replyPreference`.
+  rpref?: ReplyPreference | null
 }
 
 export interface OwnBadge {
@@ -369,6 +372,8 @@ export interface ScheduledRecord {
   body: string
   // An event id.
   reply?: string
+  // The reply does not ping the author it answers.
+  quiet?: true
   // Files kept on this device that go with it.
   att?: Attachment[]
   emb?: RichEmbed[]
@@ -383,7 +388,7 @@ export interface ScheduledRecord {
 
 // A scheduled message of a room or DM that stores its events sealed, as stored: its body and
 // reply and files are in the device record `box` (scheduled_rows.ts).
-export type SealedScheduled = Omit<ScheduledRecord, 'body' | 'reply' | 'att' | 'emb'> & {
+export type SealedScheduled = Omit<ScheduledRecord, 'body' | 'reply' | 'quiet' | 'att' | 'emb'> & {
   box: Uint8Array
 }
 

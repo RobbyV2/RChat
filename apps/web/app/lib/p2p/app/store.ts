@@ -1,4 +1,5 @@
 import type { P2pPic } from '../pictures'
+import type { ReplyPreference } from '../../reply_preference'
 import type { StoreRegister } from '../../sealing'
 import { create } from 'zustand'
 import { readLocal, sessionStore, writeLocal } from '../../instances'
@@ -172,6 +173,8 @@ export interface P2pState {
   name: string
   // Our profile picture.
   pic: P2pPic | null
+  // How we ask to be answered.
+  replyPreference: ReplyPreference | null
   fingerprint: string
   card: string | null
   contacts: Contact[]
@@ -208,7 +211,8 @@ export interface P2pState {
   drafts: Record<string, string>
   // When we may post again in a slow-mode channel, by draft key.
   slowUntil: Record<string, number>
-  replying: { room: string; id: string } | null
+  // The message being answered and whether the answer pings its author.
+  replying: { room: string; id: string; mention: boolean } | null
   // The composer asked to take the focus, by draft key; `n` rises with each ask.
   composerFocus: { key: string; n: number } | null
   // "Also hide what this server's rules flag" for this account's identity, and where it was
@@ -458,6 +462,7 @@ export const initialPeerState = (): P2pState => ({
   ik: null,
   name: '',
   pic: null,
+  replyPreference: null,
   fingerprint: '',
   card: null,
   contacts: [],

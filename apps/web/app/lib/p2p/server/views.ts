@@ -28,7 +28,7 @@ import { getEvents } from '../dag'
 import { serverWire, type EventRecord, type OutboxRecord, type RoomRecord } from '../db'
 import { reactionsOf, type P2pMessage } from '../dm'
 import { around, type PageOpts } from '../jump'
-import type { MsgContent } from '../content'
+import { replyPings, type MsgContent } from '../content'
 import { isLate } from '../event_v1'
 import { clip } from '../rate'
 import type { Local } from '../limits'
@@ -912,7 +912,12 @@ export async function rows(cx: ServerCtx, room: string, recs: EventRecord[]) {
         replies.set(c.reply, ts)
       }
       const tc = t && t.room === room ? (serverWire(t).c as MsgContent | null) : null
-      reply = { id: c.reply, sender: t?.room === room ? t.sender : null, body: null }
+      reply = {
+        id: c.reply,
+        sender: t?.room === room ? t.sender : null,
+        body: null,
+        ...(replyPings(c) ? {} : { quiet: true as const }),
+      }
       if (t && tc && !t.redacted && ts && !ts.hidden) {
         const tedit = !tc.fwd && ts.edit ? await cx.db.get('events', ts.edit) : undefined
         reply.body = (await cards(t, tc, tedit, ts)).body

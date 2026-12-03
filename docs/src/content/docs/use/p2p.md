@@ -13,6 +13,8 @@ The Peer-to-peer tile in the server rail opens your P2P contacts. The first time
 
 An account can show an account badge on its P2P identity ("Confirmed as alice@host"), signed by its instance.
 
+Settings → P2P → When people reply to me tells your contacts and the members of your P2P servers whether replies to your messages start with the ping on or off.
+
 ## Contacts and DMs
 
 Add contact takes another person's code (Show my code shows yours, also as a QR code). The contact gets a request and sees it the next time you are both online. Accepting it makes you contacts, and you can start a P2P DM. Requests from people you haven't added land in Message requests, where you accept, ignore or block them.

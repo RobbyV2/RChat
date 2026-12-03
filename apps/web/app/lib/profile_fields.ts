@@ -1,5 +1,6 @@
 import { cleanPic, parsePic, samePic, type PicWire } from './p2p/pictures'
 import type { AvatarKind, MemberLook, ProfilesMode } from './types'
+import { replyPreference, type ReplyPreference } from './reply_preference'
 
 // The limits of a server profile, the same for hosted servers and P2P rooms
 // (assets/profile_fields.json).
@@ -99,6 +100,13 @@ export const identityPic = (content: unknown) =>
   typeof content === 'object' && content !== null
     ? parsePic((content as { pic?: unknown }).pic)
     : undefined
+
+// How a member asks to be answered, as their `profile` write says it (`rpref`, beside their
+// name). It is their identity's choice, the same in every room.
+export const identityReplies = (content: unknown): ReplyPreference | null =>
+  typeof content === 'object' && content !== null
+    ? replyPreference((content as { rpref?: unknown }).rpref)
+    : null
 
 // The extras of a member's latest room `profile` write that count now. A write names the join
 // that started the membership it was made in (`in`), so what someone set before they left, were

@@ -116,7 +116,7 @@ pub(crate) async fn page(
     before: Option<(i64, &str)>,
     take: i64,
 ) -> sqlx::Result<Vec<AnyRow>> {
-    let base = "SELECT b.blocked, u.display_name, u.avatar_kind, u.avatar_color, b.created_at, u.avatar_image FROM blocks b JOIN users u ON u.username = b.blocked WHERE b.blocker = $1 AND u.password_hash <> '!purging' AND (lower(u.username) LIKE $2 ESCAPE '\\' OR lower(u.display_name) LIKE $2 ESCAPE '\\')";
+    let base = "SELECT b.blocked, u.display_name, u.avatar_kind, u.avatar_color, b.created_at, u.avatar_image, u.reply_preference FROM blocks b JOIN users u ON u.username = b.blocked WHERE b.blocker = $1 AND u.password_hash <> '!purging' AND (lower(u.username) LIKE $2 ESCAPE '\\' OR lower(u.display_name) LIKE $2 ESCAPE '\\')";
     match before {
         Some((at, name)) => {
             let sql = format!(

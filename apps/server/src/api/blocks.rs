@@ -284,6 +284,7 @@ pub(crate) async fn block_page(
                 avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
                 avatar_color: r.try_get(3)?,
                 avatar_image: r.try_get("avatar_image")?,
+                reply_preference: crate::db::ReplyPreference::of_row(r)?,
             },
             blocked_at: r.try_get(4)?,
         });

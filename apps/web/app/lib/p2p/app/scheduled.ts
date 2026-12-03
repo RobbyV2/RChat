@@ -120,7 +120,8 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
     if (state.scheduled) return
     const sch = new DeviceSchedule({
       db: s.db,
-      post: (key, body, reply, att, emb) => parts.dms.p2pDm.post(key, body, { reply, att, emb }),
+      post: (key, body, reply, att, emb, quiet) =>
+        parts.dms.p2pDm.post(key, body, { reply, quiet, att, emb }),
       sentSince: (key, body, since, emb) => sentSince(s, me, key, body, since, emb),
       onChange: publish,
     })
@@ -174,6 +175,7 @@ export function createScheduledPart(parts: Pick<P2pParts, 'store' | 'dms'>, scop
       m: {
         body: string
         reply?: string
+        quiet?: boolean
         at: number
         draft?: string
         att?: Attachment[]

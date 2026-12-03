@@ -93,6 +93,7 @@ import { BlockedUsersSection } from './blocking'
 import { PaletteSettingsSection } from './palette_settings'
 import { DisplaySection } from './display_settings'
 import { Choice, PrivacyChoices } from './friends'
+import { ReplyPreferenceChoice } from './reply_preference'
 import { LinkSafetySection } from './link_safety_settings'
 import { AccountWords, PassSwitch } from './word_grid'
 import { PageRow, SettingsPage, type PageSection } from './settings_page'
@@ -826,6 +827,18 @@ function StatusSection() {
   )
 }
 
+// How this account asks to be answered, told to everyone who may answer it.
+function RepliesChoice() {
+  const asked = useStore(s => (s.me ? (s.me.reply_preference ?? null) : undefined))
+  const setAsked = useStore(s => s.setReplyPreference)
+  if (asked === undefined) return null
+  return (
+    <PageRow id="user_replies">
+      <ReplyPreferenceChoice value={asked} onChange={v => void setAsked(v)} />
+    </PageRow>
+  )
+}
+
 function ChatSection() {
   const p2pOn = useP2p(s => s.account !== null)
   const on = useStore(s => s.typingOn)
@@ -855,6 +868,7 @@ function ChatSection() {
         <PageRow id="user_spoilers">
           <SpoilersChoice />
         </PageRow>
+        <RepliesChoice />
       </Stack>
     </section>
   )

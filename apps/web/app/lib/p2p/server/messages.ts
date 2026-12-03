@@ -209,6 +209,8 @@ export async function send(
     ch: string
     body: string
     reply?: string
+    // The reply does not ping the author it answers.
+    quiet?: boolean
     fwd?: Fwd
     att?: Attachment[]
     emb?: RichEmbed[]
@@ -241,7 +243,10 @@ export async function send(
       throw new ServerError(NO_THREAD_TEXT)
     content.thread = msg.thread
   }
-  if (msg.reply) content.reply = msg.reply
+  if (msg.reply) {
+    content.reply = msg.reply
+    if (msg.quiet) content.noping = true
+  }
   if (msg.att?.length) content.att = msg.att
   if (msg.fwd) content.fwd = msg.fwd
   else {

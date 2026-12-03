@@ -704,6 +704,29 @@ describe('P2P DMs', () => {
     expect(await bodies(b, a)).toEqual(['lost in transit'])
   })
 
+  test('a reply sent without its ping is unread for its author but pings nobody', async () => {
+    const { a, b, room } = await pair()
+    const mine = await b.dms.send(await b.dms.room(room), { body: 'from bob' })
+    await eventually(async () => (await bodies(a, b)).length === 1, 'bob msg')
+    await a.dms.send(await a.dms.room(room), { body: 'quiet answer', reply: mine, quiet: true })
+    await eventually(async () => (await bodies(b, a)).length === 2, 'the quiet answer')
+    const quiet = await roomOf(b, room)
+    expect(quiet.unread).toBe(1)
+    expect(quiet.pings).toBe(0)
+    expect((await view(b, a))[1].reply).toMatchObject({ id: mine, quiet: true })
+    await a.dms.send(await a.dms.room(room), { body: 'loud answer', reply: mine })
+    await eventually(async () => (await bodies(b, a)).length === 3, 'the loud answer')
+    const loud = await roomOf(b, room)
+    expect(loud.unread).toBe(2)
+    expect(loud.pings).toBe(1)
+    expect((await view(b, a))[2].reply).toMatchObject({ id: mine })
+    expect((await view(b, a))[2].reply?.quiet).toBeUndefined()
+    // The switch belongs to a reply: a message that answers nothing never carries it.
+    const plain = await a.dms.send(await a.dms.room(room), { body: 'plain', quiet: true })
+    const stored = await a.store.db.get('events', plain!)
+    expect((stored?.wire.c as { noping?: unknown }).noping).toBeUndefined()
+  })
+
   test('pings: mentions, replies and reactions to you; edits never ping', async () => {
     const { a, b, room } = await pair()
     const mine = await b.dms.send(await b.dms.room(room), { body: 'from bob' })

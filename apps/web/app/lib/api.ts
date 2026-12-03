@@ -19,6 +19,7 @@ import { apiRoot, versionedBase, type ApiPrefix } from './api_version'
 import { localUntil } from './timeouts'
 import { DEFAULT_DM_QUERY, type DmQuery } from './dm_list'
 import { ALL_PERMS, ROLE_BITS } from './types'
+import type { ReplyPreference } from './reply_preference'
 import { resetBody, type LockSecs, type ResetField } from './profile_reset'
 import type {
   AccountFilter,
@@ -791,6 +792,8 @@ export const endpoints = (c: ApiClient) => ({
   setBio: (bio: string | null) => c.call(ops.patch_me, { body: { bio } }),
   setDisplayName: (display_name: string) => c.call(ops.patch_me, { body: { display_name } }),
   setAppearOffline: (appear_offline: boolean) => c.call(ops.patch_me, { body: { appear_offline } }),
+  setReplyPreference: (reply_preference: ReplyPreference | null) =>
+    c.call(ops.patch_me, { body: { reply_preference } }),
   presenceChoices: () => c.call(ops.my_presence, {}),
   setPresenceChoice: (server: string, choice: StatusChoice) =>
     c.call(ops.put_presence, { path: { name: server }, body: { choice } }),

@@ -456,7 +456,7 @@ export const peerFlags = (p: P2pMessage, w: PeerWhere, at: RowAt): RowFlags => {
       !mine &&
       !w.blockedAuthors?.has(p.sender) &&
       !p.fwd &&
-      (p.mentions.includes(me) || p.reply?.sender === me || groupMentioned),
+      (p.mentions.includes(me) || (p.reply?.sender === me && !p.reply.quiet) || groupMentioned),
     canEdit: can.edit && !p.poll && w.features.edit,
     ...(p.poll
       ? { canVote: w.features.poll && write && held.send && !p.removed && !p.unavailable }

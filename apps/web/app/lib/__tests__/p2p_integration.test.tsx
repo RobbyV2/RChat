@@ -1797,7 +1797,12 @@ describe('P2P conversations in the DM list', () => {
 
   test('the P2P home opened over a conversation beside the DM list shows the contacts', () => {
     const room = dmRoomId(BOB, CAROL)
-    running({ home: true, dmList: true, chat: carolChat(), replying: { room, id: 'm1' } })
+    running({
+      home: true,
+      dmList: true,
+      chat: carolChat(),
+      replying: { room, id: 'm1', mention: true },
+    })
     p2p.openHome()
     expect(useP2p.getState()).toMatchObject({
       home: true,
@@ -1869,7 +1874,7 @@ describe('a tab that only reads', () => {
       reader: true,
       elsewhere: true,
       me: BOB,
-      replying: { room: ROOM, id: 'm1' },
+      replying: { room: ROOM, id: 'm1', mention: true },
       rooms: {
         [ROOM]: { id: ROOM, peer: ALICE, seq: 2, unread: 1, pings: 1, lastTs: NOW },
       } as unknown as P2pState['rooms'],
@@ -1882,7 +1887,7 @@ describe('a tab that only reads', () => {
     p2pHost.toast = text => toasts.push(text)
     try {
       expect(await p2pDm.send(ROOM, 'hello')).toBe(false)
-      expect(useP2p.getState().replying).toEqual({ room: ROOM, id: 'm1' })
+      expect(useP2p.getState().replying).toEqual({ room: ROOM, id: 'm1', mention: true })
       toasts.length = 0
       p2pDm.markAllRead()
       p2pServer.markAllRead(SRV)

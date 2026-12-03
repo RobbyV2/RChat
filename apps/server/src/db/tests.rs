@@ -11887,6 +11887,53 @@ async fn e2ee_schema_upgrades_from_previous() {
 }
 
 #[tokio::test]
+async fn reply_preference_is_added_to_an_old_database_and_keeps_its_accounts() {
+    on_each_database("reply_preference_upgrade", |url| async move {
+        let db = open_started(Some(&url)).await.expect("open");
+        for sql in [
+            "ALTER TABLE users DROP COLUMN reply_preference",
+            "INSERT INTO users(username, display_name, password_hash, password_kind, avatar_kind, bio, created_at) VALUES('alice', 'Alice', 'fixture', 'text', 'identicon', 'about alice', 5), ('bob', 'bob', 'fixture', 'text', 'identicon', NULL, 6)",
+        ] {
+            sqlx::query(sql).execute(&db).await.expect(sql);
+        }
+        sqlx::query("UPDATE settings SET value = $1 WHERE key = 'schema_version'")
+            .bind((SCHEMA_VERSION - 1).to_string())
+            .execute(&db)
+            .await
+            .expect("version");
+        close(&db).await;
+        for round in 0..2 {
+            let db = open_started(Some(&url)).await.expect("upgrade");
+            assert_eq!(count(&db, STORED_SCHEMA).await, SCHEMA_VERSION, "{round}");
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM users WHERE username = 'alice' AND display_name = 'Alice' AND bio = 'about alice' AND created_at = 5").await,
+                1,
+                "{round}: the old account stays as it was"
+            );
+            assert_eq!(
+                count(&db, "SELECT COUNT(*) FROM users WHERE username = 'bob' AND reply_preference IS NULL").await,
+                1,
+                "{round}: an old account has no preference"
+            );
+            let alice = get_user(&db, "alice").await.expect("load").expect("alice");
+            assert_eq!(
+                alice.reply_preference,
+                (round == 1).then_some(ReplyPreference::NoMention),
+                "{round}: the column keeps what was written"
+            );
+            if round == 0 {
+                sqlx::query("UPDATE users SET reply_preference = 'no_mention' WHERE username = 'alice'")
+                    .execute(&db)
+                    .await
+                    .expect("choice");
+            }
+            close(&db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn message_expiry_is_added_to_an_old_database_and_keeps_its_messages() {
     on_each_database("message_expiry_upgrade", |url| async move {
         let db = open_started(Some(&url)).await.expect("open");

@@ -41,6 +41,9 @@ import type { IdentityScope, P2pParts } from './scope'
 import { time } from '../../platform/time'
 import { markUnreadFrom, unreadHolds } from '../../mark_unread'
 import type { Cancel } from '../../clock'
+import { parseReplyMention, replyMentionKey, replyMentionValue } from '../../replies'
+import { replyPreference, startsMentioning, type ReplyPreference } from '../../reply_preference'
+import { readLocal, writeLocal } from '../../settings'
 
 export function createDmsPart(
   parts: Pick<P2pParts, 'store' | 'servers' | 'calls' | 'account' | 'attachments'>,
@@ -416,12 +419,35 @@ export function createDmsPart(
       : parts.servers.withServers(s => server(s, t.room, t.ch, t.thread), checked)
   }
 
-  // The message a draft key's place gets: `body`, a reply to `reply`, files `att`.
+  // How the author of a message in a draft key's place asks to be answered: in a server as
+  // their profile there says, in a conversation as they told us. Nothing for our own messages.
+  const askedBy = (key: string, sender: string): ReplyPreference | null => {
+    const st = useP2p.getState()
+    if (sender === st.me) return null
+    const t = targetOf(key)
+    return t.kind === 'server'
+      ? (state.servers?.replyPreferenceOf(t.room, sender) ?? null)
+      : replyPreference(st.contacts.find(c => c.ik === sender)?.rpref)
+  }
+
+  // Whether this identity's replies ping when their author asked for nothing: as it last chose.
+  const habitKey = () => {
+    const username = scope.owner.store.getState().me?.username
+    return username && scope.current(username) ? scope.scoped(replyMentionKey(username)) : null
+  }
+  const habit = () => {
+    const key = habitKey()
+    return key === null ? true : parseReplyMention(readLocal(key))
+  }
+
+  // The message a draft key's place gets: `body`, a reply to `reply` (`quiet`: without its
+  // ping), files `att`.
   const messageFor = (
     t: Target,
     body: string,
     opts: {
       reply?: string
+      quiet?: boolean
       att?: Attachment[]
       emb?: readonly RichEmbed[]
       prev?: readonly SenderPreview[]
@@ -429,6 +455,7 @@ export function createDmsPart(
   ) => ({
     body: sentBody(body, opts.emb ?? []),
     reply: opts.reply,
+    ...(opts.reply && opts.quiet ? { quiet: true } : {}),
     att: opts.att ?? [],
     ...embField(opts.emb ?? []),
     ...(opts.prev?.length ? { prev: opts.prev } : {}),
@@ -756,8 +783,15 @@ export function createDmsPart(
       const att = files ? await parts.attachments.p2pFiles.stage(room, text) : []
       if (!current() || att === null) return false
       const st = useP2p.getState()
-      const reply = st.replying?.room === room ? st.replying.id : undefined
-      const msg = messageFor(targetOf(room), text, { reply, att, emb, prev })
+      const answer = st.replying?.room === room ? st.replying : undefined
+      const reply = answer?.id
+      const msg = messageFor(targetOf(room), text, {
+        reply,
+        quiet: answer?.mention === false,
+        att,
+        emb,
+        prev,
+      })
       const id = await onTarget(
         room,
         (d, r) => d.send(r, exp ? { ...msg, exp } : msg),
@@ -780,7 +814,7 @@ export function createDmsPart(
     async post(
       key: string,
       body: string,
-      opts: { reply?: string; att?: Attachment[]; emb?: RichEmbed[] } = {}
+      opts: { reply?: string; quiet?: boolean; att?: Attachment[]; emb?: RichEmbed[] } = {}
     ) {
       const t = targetOf(key)
       const msg = messageFor(t, body, opts)
@@ -824,14 +858,36 @@ export function createDmsPart(
     },
 
     startReply(room: string, id: string) {
+      const m = findMessage(id)
+      const own = !m || m.sender === useP2p.getState().me
+      const mention = !own && startsMentioning(askedBy(room, m.sender), habit())
       useP2p.setState(s => ({
-        replying: { room, id },
+        replying: { room, id, mention },
         editing: null,
         composerFocus: { key: room, n: (s.composerFocus?.n ?? 0) + 1 },
       }))
     },
 
     cancelReply: () => useP2p.setState({ replying: null }),
+
+    // Turns the ping of the reply being written on or off. A choice made where the author asked
+    // for nothing becomes this identity's habit.
+    toggleReplyMention() {
+      const cur = useP2p.getState().replying
+      const m = cur && findMessage(cur.id)
+      if (!cur || !m) return
+      const mention = !cur.mention
+      useP2p.setState({ replying: { ...cur, mention } })
+      const key = habitKey()
+      if (key !== null && askedBy(cur.room, m.sender) === null)
+        writeLocal(key, replyMentionValue(mention))
+    },
+
+    // What the author of the message being answered in `room` asked for.
+    replyAsked(room: string, id: string): ReplyPreference | null {
+      const m = findMessage(id)
+      return m ? askedBy(room, m.sender) : null
+    },
 
     startEdit(room: string, id: string) {
       const m = findMessage(id)

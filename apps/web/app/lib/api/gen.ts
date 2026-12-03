@@ -1782,6 +1782,7 @@ export interface Me {
   is_site_admin: boolean
   password_kind: 'text' | 'words'
   password_temporary: TempView | null
+  reply_preference?: ReplyPreference
   servers: ServerSummary[]
   servers_cursor: string | null
   servers_more: boolean
@@ -1795,6 +1796,7 @@ export interface MePatch {
   banner_color?: string | null
   bio?: string | null
   display_name?: string | null
+  reply_preference?: ReplyPreference | null
 }
 
 export type MeUpdated = UserRef & {
@@ -2856,6 +2858,8 @@ export interface ReplicaStatus {
   host: string
   lag_ms: number | null
 }
+
+export type ReplyPreference = 'mention' | 'no_mention'
 
 export interface ReplyRef {
   author: UserRef | null
@@ -4047,6 +4051,7 @@ export interface UserRef extends UserRefExtra {
   avatar_image: string | null
   avatar_kind: AvatarKind
   display_name: string
+  reply_preference?: ReplyPreference
   username: string
 }
 
@@ -5165,6 +5170,7 @@ export interface Decoded {
   RelayStatus: RelayStatus
   Replaces: Replaces
   ReplicaStatus: ReplicaStatus
+  ReplyPreference: ReplyPreference
   ReplyRef: ReplyRef
   ReportDetail: ReportDetail
   ReportEvent: ReportEvent
@@ -5605,8 +5611,8 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   LoginReq: ref((): Schema<LoginReq> => obj({ password: opt(nullable(str())), username: str(), words: opt(nullable(arr(str()))) }) as Schema<LoginReq>),
   LogoutForm: ref((): Schema<LogoutForm> => obj({ logout_token: str() }) as Schema<LogoutForm>),
   LogoutResp: ref((): Schema<LogoutResp> => obj({ end_session_url: orNull(str()), ok: bool }) as Schema<LogoutResp>),
-  Me: ref((): Schema<Me> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), can_create_servers: bool, delete_at: orNull(int()), display_name: str(), dms: arr(ref(() => decode.DmSummary)), dms_cursor: orNull(str()), dms_more: bool, has_password: bool, is_site_admin: bool, password_kind: choice('text', 'words'), password_temporary: orNull(ref(() => decode.TempView)), servers: arr(ref(() => decode.ServerSummary)), servers_cursor: orNull(str()), servers_more: bool, username: str() }) as Schema<Me>),
-  MePatch: ref((): Schema<MePatch> => obj({ appear_offline: opt(nullable(bool)), avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), display_name: opt(nullable(str())) }) as Schema<MePatch>),
+  Me: ref((): Schema<Me> => obj({ appear_offline: bool, avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), banner_color: orNull(str()), bio: orNull(str()), can_create_servers: bool, delete_at: orNull(int()), display_name: str(), dms: arr(ref(() => decode.DmSummary)), dms_cursor: orNull(str()), dms_more: bool, has_password: bool, is_site_admin: bool, password_kind: choice('text', 'words'), password_temporary: orNull(ref(() => decode.TempView)), reply_preference: opt(ref(() => decode.ReplyPreference)), servers: arr(ref(() => decode.ServerSummary)), servers_cursor: orNull(str()), servers_more: bool, username: str() }) as Schema<Me>),
+  MePatch: ref((): Schema<MePatch> => obj({ appear_offline: opt(nullable(bool)), avatar_color: opt(nullable(str())), avatar_kind: opt(nullable(ref(() => decode.AvatarKind))), banner_color: opt(nullable(str())), bio: opt(nullable(str())), display_name: opt(nullable(str())), reply_preference: opt(nullable(ref(() => decode.ReplyPreference))) }) as Schema<MePatch>),
   MeUpdated: ref((): Schema<MeUpdated> => merged(ref(() => decode.UserRef), obj({ appear_offline: bool, banner_color: orNull(str()), bio: orNull(str()) })) as Schema<MeUpdated>),
   MediaKind: ref((): Schema<MediaKind> => choice('server', 'p2p') as Schema<MediaKind>),
   MediaRef: ref((): Schema<MediaRef> => obj({ alt: orNull(str()), expires_at: orNull(int()), filename: str(), hoster: orNull(str()), id: str(), kind: ref(() => decode.MediaKind), mime: orNull(str()), placeholder: orNull(ref(() => decode.FilePlaceholder)), removed: bool, removed_by_author: bool, sha256: orNull(str()), size: orNull(int()), spoiler: bool }) as Schema<MediaRef>),
@@ -5771,6 +5777,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   RelayStatus: ref((): Schema<RelayStatus> => obj({ allocations: orNull(int()), enabled: bool, port: orNull(int()), turn: bool }) as Schema<RelayStatus>),
   Replaces: ref((): Schema<Replaces> => obj({ device_id: str(), sig: str() }) as Schema<Replaces>),
   ReplicaStatus: ref((): Schema<ReplicaStatus> => obj({ healthy: bool, host: str(), lag_ms: orNull(int()) }) as Schema<ReplicaStatus>),
+  ReplyPreference: ref((): Schema<ReplyPreference> => choice('mention', 'no_mention') as Schema<ReplyPreference>),
   ReplyRef: ref((): Schema<ReplyRef> => obj({ author: orNull(ref(() => decode.UserRef)), content: str(), deleted: bool, forward: orNull(ref(() => decode.ForwardRef)), forwarded: opt(bool), has_media: bool, id: int(), mention: bool, partial: opt(bool) }) as Schema<ReplyRef>),
   ReportDetail: ref((): Schema<ReportDetail> => obj({ answers: arr(ref(() => decode.StoredAnswer)), events: arr(ref(() => decode.ReportEvent)), events_cursor: orNull(str()), franked: bool, note: orNull(str()), related: arr(ref(() => decode.ReportRow)), report: ref(() => decode.ReportRow), snapshot: ref(() => decode.Snapshot) }) as Schema<ReportDetail>),
   ReportEvent: ref((): Schema<ReportEvent> => obj({ actor: orNull(ref(() => decode.UserRef)), created_at: int(), detail: jsonObject, kind: str() }) as Schema<ReportEvent>),
@@ -5914,7 +5921,7 @@ export const decode: { readonly [K in keyof Decoded]: Schema<Decoded[K]> } = {
   UploadExpiry: ref((): Schema<UploadExpiry> => obj({ mode: ref(() => decode.ExpiryMode), seconds: opt(nullable(int())) }) as Schema<UploadExpiry>),
   UploadExpiryState: ref((): Schema<UploadExpiryState> => obj({ extended: orNull(ref(() => decode.Extended)), kept: ref(() => decode.KeptSpace), owner_kept: orNull(ref(() => decode.OwnerKept)), upload_expiry: ref(() => decode.UploadExpiry), upload_ttl: orNull(int()) }) as Schema<UploadExpiryState>),
   UserCard: ref((): Schema<UserCard> => obj({ member: orNull(ref(() => decode.MemberFacts)), profile: orNull(ref(() => decode.ProfileFacts)), user: ref(() => decode.UserRef) }) as Schema<UserCard>),
-  UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), display_name: str(), username: str() }) as Schema<UserRef>),
+  UserRef: ref((): Schema<UserRef> => obj({ avatar_color: orNull(str()), avatar_image: orNull(str()), avatar_kind: ref(() => decode.AvatarKind), display_name: str(), reply_preference: opt(ref(() => decode.ReplyPreference)), username: str() }) as Schema<UserRef>),
   UsernameReq: ref((): Schema<UsernameReq> => obj({ username: str() }) as Schema<UsernameReq>),
   View: ref((): Schema<View> => merged(ref(() => decode.RoomMetadata), obj({ messages: arr(ref(() => decode.Message)), name: str(), participate: bool, room_messages: opt(arr(ref(() => decode.RoomMessage))), screen_share_off: opt(bool), users: arr(str()), video_off: opt(bool) })) as Schema<View>),
   VoteReq: ref((): Schema<VoteReq> => obj({ options: opt(arr(int())), value: opt(nullable(int())) }) as Schema<VoteReq>),

@@ -20,10 +20,16 @@ import { ComposerStatus } from '../../components/typing_indicator'
 import { AttachButton, ComposerFiles } from '../../components/composer_files'
 import { placeContract, type ContractWorld } from './helpers/place_contract'
 import { peerServerView } from './peer_fixture'
+import { OVERRIDE_LINES, type ReplyPreference } from '../reply_preference'
 
 // Ann's side with the conversation on screen and a thread open beside it, a draft in each, and
 // what the side is asked recorded.
-const seat = (world: ContractWorld, calls: unknown[][], list: ComposerList = 'main') => {
+const seat = (
+  world: ContractWorld,
+  calls: unknown[][],
+  list: ComposerList = 'main',
+  asked: ReplyPreference | null = null
+) => {
   const { place } = world.ann
   if (place.kind === 'hostedServer' || place.kind === 'hostedDm') {
     const view: View =
@@ -36,7 +42,14 @@ const seat = (world: ContractWorld, calls: unknown[][], list: ComposerList = 'ma
       panel: { kind: 'thread', root: msg(5) },
       drafts: { [key]: 'see you at noon', t5: 'in the thread' },
       me: { ...user('ann'), servers: [] },
-      replying: { t5: { message: msg(6, { author: user('bob') }), mention: true } },
+      replying: {
+        t5: {
+          message: msg(6, {
+            author: { ...user('bob'), ...(asked ? { reply_preference: asked } : {}) },
+          }),
+          mention: true,
+        },
+      },
       setDraft: (...a: unknown[]) => void calls.push(['draft', ...a]),
       noteTyping: (...a: unknown[]) => void calls.push(['typing', ...a]),
       editLast: (k: string) => {
@@ -53,7 +66,7 @@ const seat = (world: ContractWorld, calls: unknown[][], list: ComposerList = 'ma
     const main = ch ? `${world.room}/${ch}` : world.room
     const thread = `${main}#e5`
     const state = {
-      chat: { room: world.room, ch },
+      chat: { room: world.room, ch, messages: [] },
       thread: {
         room: world.room,
         ch,
@@ -66,7 +79,7 @@ const seat = (world: ContractWorld, calls: unknown[][], list: ComposerList = 'ma
         loading: false,
       },
       drafts: { [main]: 'see you at noon', [thread]: 'in the thread' },
-      replying: { room: thread, id: 'e6' },
+      replying: { room: thread, id: 'e6', mention: true },
     }
     place.app.useP2p.setState(state as never)
     Object.assign(place.app.useP2p.getInitialState(), state)
@@ -79,6 +92,8 @@ const seat = (world: ContractWorld, calls: unknown[][], list: ComposerList = 'ma
         return true
       },
       cancelReply: () => void calls.push(['cancel']),
+      toggleReplyMention: () => void calls.push(['ping']),
+      replyAsked: () => asked,
     })
   }
   const here = featureAt(composer, place)
@@ -147,9 +162,10 @@ placeContract(composer, (kind, world) => {
     const { replying } = thread.state.get()
     expect(thread.state.get().replying).toBe(replying)
     expect(replying?.to.kind).toBe(hosted ? 'account' : 'named')
-    expect(replying?.mention).toBe(hosted ? true : null)
+    expect(replying?.mention).toBe(true)
+    expect(replying?.against).toBeNull()
     thread.toggleReplyMention()
-    expect(calls).toEqual(hosted ? [['ping', threadKey()]] : [])
+    expect(calls).toEqual([hosted ? ['ping', threadKey()] : ['ping']])
     const html = renderToStaticMarkup(
       <AccountProvider session={world().ann.account}>
         <P2pProvider identity={world().ann.app}>
@@ -162,7 +178,29 @@ placeContract(composer, (kind, world) => {
     )
     expect(html.match(/Replying to/g)?.length).toBe(1)
     expect(html).toContain('aria-label="Cancel reply"')
-    expect(html.includes('aria-pressed="true"')).toBe(hosted)
+    expect(html).toContain('aria-pressed="true"')
+    expect(html).not.toContain('data-reply-override')
+  })
+
+  test('a reply that goes against what its author asked says which way', () => {
+    const thread = seat(world(), [], 'thread', 'no_mention')
+    expect(thread.state.get().replying?.against).toBe('no_mention')
+    const html = renderToStaticMarkup(
+      <AccountProvider session={world().ann.account}>
+        <P2pProvider identity={world().ann.app}>
+          <PlaceProvider place={world().ann.place}>
+            <ReplyBar list="thread" />
+          </PlaceProvider>
+        </P2pProvider>
+      </AccountProvider>
+    )
+    expect(html).toContain('data-reply-override="no_mention"')
+    expect(html).toContain(OVERRIDE_LINES.no_mention)
+  })
+
+  test('a reply as its author asked says nothing more', () => {
+    const thread = seat(world(), [], 'thread', 'mention')
+    expect(thread.state.get().replying).toMatchObject({ mention: true, against: null })
   })
 
   test('the draft, the last edit and the reply change on the side of the place', () => {

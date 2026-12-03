@@ -52,6 +52,7 @@ pub fn author_ref(id: i64, name: Option<&str>, avatar: Option<&str>) -> crate::a
         },
         avatar_color: color,
         avatar_image: None,
+        reply_preference: None,
     }
 }
 

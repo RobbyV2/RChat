@@ -1,5 +1,6 @@
 import type { NameLabel } from '../names'
 import type { PicWire } from './pictures'
+import type { ReplyPreference } from '../reply_preference'
 import type { Card } from './card'
 import {
   cleanName,
@@ -44,6 +45,8 @@ export interface Contact {
   lastSeen: number | null
   // Their profile picture as they last sent it (pictures.ts); read with `parsePic`.
   pic?: PicWire | null
+  // How they ask to be answered, as they last sent it; read with `replyPreference`.
+  rpref?: ReplyPreference | null
 }
 
 // limits.ts `contacts`: the intro a request may carry and how many are kept, the petname, and the

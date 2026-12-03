@@ -2,6 +2,7 @@ import { replaceSpoilers, typedMarks } from './spoilers'
 import type { Message, ReplyRef } from './types'
 import { defineSetting } from './settings'
 import { jsonObject, jsonOr } from './schema'
+import { replyPreference, startsMentioning } from './reply_preference'
 
 export interface Replying {
   message: Message
@@ -30,6 +31,11 @@ export const replyMentionSetting = defineSetting<boolean, [string]>({
   decode: parseReplyMention,
   encode: replyMentionValue,
 })
+
+// Whether a reply to `m` starts with its ping on: as its author asked, else as the replier last
+// chose (`own`).
+export const replyStartsMentioning = (m: Message, own: boolean) =>
+  startsMentioning(replyPreference(m.author.reply_preference), own)
 
 const SNIPPET_MAX = 200
 const FENCE = /^(```|~~~)/

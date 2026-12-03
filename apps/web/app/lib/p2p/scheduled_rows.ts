@@ -30,25 +30,27 @@ export class ScheduledRows {
     if (room === null || typeof rest.id !== 'string') return null
     const inner = await this.sealing?.unbox(SCHEDULED_STORE, rest.id, room, box)
     if (typeof inner !== 'object' || inner === null) return null
-    const { body, reply, att, emb } = inner as {
+    const { body, reply, quiet, att, emb } = inner as {
       body?: unknown
       reply?: unknown
+      quiet?: unknown
       att?: unknown
       emb?: unknown
     }
-    return readScheduled({ ...rest, body, reply, att, emb })
+    return readScheduled({ ...rest, body, reply, quiet, att, emb })
   }
 
   // The row as it is stored now: boxed while its room stores its events sealed.
   private async stored(r: ScheduledRecord): Promise<StoredScheduled> {
     const room = roomOf(r.key)
-    const { body, reply, att, emb, ...rest } = r
+    const { body, reply, quiet, att, emb, ...rest } = r
     const box =
       room === null
         ? null
         : await this.sealing?.box(SCHEDULED_STORE, r.id, room, {
             body,
             ...(reply !== undefined ? { reply } : {}),
+            ...(quiet !== undefined ? { quiet } : {}),
             ...(att !== undefined ? { att } : {}),
             ...(emb !== undefined ? { emb } : {}),
           })

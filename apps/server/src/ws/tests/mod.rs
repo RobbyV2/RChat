@@ -55,6 +55,7 @@ fn message() -> Message {
             avatar_kind: AvatarKind::Identicon,
             avatar_color: None,
             avatar_image: None,
+            reply_preference: None,
         },
         content: "hi".to_string(),
         created_at: 1,

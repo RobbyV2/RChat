@@ -37,9 +37,15 @@ const said = (id: string, sender: string, over: Partial<P2pMessage> = {}) =>
   }) as P2pMessage
 
 // Ann's side as a member who may write, with her own message and one of Bob's that mentions her
-// in the conversation, and a thread open on Bob's with one reply of hers. Gives the rows of
+// in the conversation, and a thread open on Bob's with one reply of hers. With `answers`, Bob's
+// answers a message of hers instead of naming her, with its ping or without. Gives the rows of
 // `list` and the two messages as the list shows them.
-const seat = (world: ContractWorld, list: ComposerList, pinned = false) => {
+const seat = (
+  world: ContractWorld,
+  list: ComposerList,
+  pinned = false,
+  answers?: 'ping' | 'quiet'
+) => {
   const { place, account } = world.ann
   let own: Message
   let theirs: Message
@@ -51,8 +57,21 @@ const seat = (world: ContractWorld, list: ComposerList, pinned = false) => {
     const at = { channel_id: inServer ? 1 : null, dm_id: inServer ? null : world.dmId }
     theirs = msg(5, {
       author: user('bob'),
-      content: '@ann who brings the map',
+      content: answers ? 'who brings the map' : '@ann who brings the map',
       pinned_at: pinned ? 5 : null,
+      ...(answers
+        ? {
+            reply_to: {
+              id: 4,
+              author: user('ann'),
+              content: 'I bring the tent',
+              deleted: false,
+              forward: null,
+              has_media: false,
+              mention: answers === 'ping',
+            },
+          }
+        : {}),
       ...at,
     })
     own = msg(list === 'main' ? 6 : 7, { author: user('ann'), ...at })
@@ -72,7 +91,21 @@ const seat = (world: ContractWorld, list: ComposerList, pinned = false) => {
     Object.assign(account.store.getInitialState(), account.store.getState())
   } else {
     const ch = place.kind === 'p2pRoom' ? 'c1' : null
-    const head = said('e5', 'B', { mentions: ['A'], replies: 1, pinned: pinned ? 5 : null })
+    const head = said('e5', 'B', {
+      mentions: answers ? [] : ['A'],
+      replies: 1,
+      pinned: pinned ? 5 : null,
+      ...(answers
+        ? {
+            reply: {
+              id: 'e4',
+              sender: 'A',
+              body: 'I bring the tent',
+              ...(answers === 'quiet' ? { quiet: true as const } : {}),
+            },
+          }
+        : {}),
+    })
     const mine = said(list === 'main' ? 'e6' : 'e7', 'A')
     const state = {
       me: 'A',
@@ -175,6 +208,14 @@ placeContract(rows, (kind, world) => {
     })
     expect(state.of(own, free).local === true).toBe(!hosted)
     expect(state.of(own, free).sent).toBe(hosted ? undefined : 'delivered')
+  })
+
+  test('an answer marks the row of the person it answers only with its ping', () => {
+    const marked = (answers: 'ping' | 'quiet') => {
+      const { rows, theirs } = seat(world(), 'main', false, answers)
+      return rows.get().of(theirs, free).mentioned
+    }
+    expect([marked('ping'), marked('quiet')]).toEqual([true, false])
   })
 
   test('turning off replies and forwarding hides those message actions independently', () => {

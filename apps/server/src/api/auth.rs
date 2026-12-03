@@ -66,6 +66,11 @@ pub struct Me {
     pub is_site_admin: bool,
     /// Whether the user chose to appear offline: others do not see them as online.
     pub appear_offline: bool,
+    /// How the user asks to be answered (see `UserRef.reply_preference`); absent without a
+    /// preference.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = crate::db::ReplyPreference, required = false)]
+    pub reply_preference: Option<crate::db::ReplyPreference>,
     #[schema(schema_with = password_kind_schema)]
     pub password_kind: String,
     /// First page (up to 50) of the servers the user has joined, oldest join first.
@@ -574,6 +579,7 @@ pub(crate) async fn me_payload(db: &Db, user: &User) -> Result<Me, ApiError> {
         bio: crate::crypt::copies::bio_of(db, user).await?,
         is_site_admin: user.staff().is_some(),
         appear_offline: user.appear_offline,
+        reply_preference: user.reply_preference,
         password_kind: user.password_kind.clone(),
         servers,
         servers_more,
@@ -1226,6 +1232,11 @@ pub struct MePatch {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     bio: Option<Option<String>>,
+    /// How you ask to be answered: `mention` to be pinged by replies to your messages,
+    /// `no_mention` to be answered without a ping; `null` for no preference. Omit to keep it.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<crate::db::ReplyPreference>)]
+    reply_preference: Option<Option<crate::db::ReplyPreference>>,
 }
 
 /// The signed-in user's public profile after an update, plus their own settings.
@@ -1366,8 +1377,9 @@ pub(crate) fn check_banner(color: Option<String>) -> Result<Option<String>, ApiE
 
 /// Update the signed-in account
 ///
-/// Changes the display name, avatar, banner color, profile description and/or appear-offline
-/// preference; fields left out stay as they are. A new avatar, display name or description
+/// Changes the display name, avatar, banner color, profile description, reply preference and/or
+/// appear-offline preference; fields left out stay as they are. A new avatar, display name,
+/// description or reply preference
 /// emits `user_updated` to users who share a server or DM with the user; changing `appear_offline`
 /// emits `presence_mode` to the user's own connections, and the user then shows as offline
 /// (or online again) to others. Banner color changes emit no event. A `display_name` answers
@@ -1376,7 +1388,7 @@ pub(crate) fn check_banner(color: Option<String>) -> Result<Option<String>, ApiE
 /// A new `display_name` is a rare request: each account may try at most `RARE_REQUESTS_PER_HOUR`
 /// (20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default, taken or free; your own
 /// username and the name you have don't count.
-#[utoipa::path(patch, path = "/api/v1/me", tag = "Account", request_body(content = MePatch, description = "Every field is optional and only the fields present change. `avatar_color` is only read together with `avatar_kind`: the color of a `color` avatar, or the background of an `identicon` (left out or `null`: the default background). `banner_color` is a `#rrggbb` color, or `null` to go back to the default derived from the avatar. `bio` is the profile description: trimmed, control characters other than newlines removed, 3 or more newlines in a row collapsed to 2, at most 190 characters; empty or `null` clears it. It is checked by the profanity filter (`bios` target). `display_name` is trimmed, 1 to 32 characters, and checked by the profanity filter (`usernames` target)"), responses((status = 200, description = "Display name, avatar, banner color, description and/or appear-offline preference updated; returns the user's public profile plus their banner color, description and appear-offline flag", body = MeUpdated), (status = 400, description = "Invalid or missing avatar color for a `color` avatar, invalid background color for an `identicon`, invalid banner color, description over 190 characters, description blocked by the profanity filter, or a display name that is blank, over 32 characters, holds control, format or invisible characters (`Display name has invalid characters`), passes for the instance staff (`That name is reserved`), is blocked by the profanity filter, or is new and passes for another account's username, also in another case or in look-alike characters (`Username is taken`; your own username in another case is accepted unless its capitals pass for another account's username or make it pass for more names than an account stores; the name you already have is accepted). Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: `display_name` was sent while the `display_names` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
+#[utoipa::path(patch, path = "/api/v1/me", tag = "Account", request_body(content = MePatch, description = "Every field is optional and only the fields present change. `avatar_color` is only read together with `avatar_kind`: the color of a `color` avatar, or the background of an `identicon` (left out or `null`: the default background). `banner_color` is a `#rrggbb` color, or `null` to go back to the default derived from the avatar. `bio` is the profile description: trimmed, control characters other than newlines removed, 3 or more newlines in a row collapsed to 2, at most 190 characters; empty or `null` clears it. It is checked by the profanity filter (`bios` target). `display_name` is trimmed, 1 to 32 characters, and checked by the profanity filter (`usernames` target). `reply_preference` is `mention`, `no_mention`, or `null` for no preference"), responses((status = 200, description = "Display name, avatar, banner color, description, reply preference and/or appear-offline preference updated; returns the user's public profile plus their banner color, description and appear-offline flag", body = MeUpdated), (status = 400, description = "Invalid or missing avatar color for a `color` avatar, invalid background color for an `identicon`, invalid banner color, description over 190 characters, description blocked by the profanity filter, or a display name that is blank, over 32 characters, holds control, format or invisible characters (`Display name has invalid characters`), passes for the instance staff (`That name is reserved`), is blocked by the profanity filter, or is new and passes for another account's username, also in another case or in look-alike characters (`Username is taken`; your own username in another case is accepted unless its capitals pass for another account's username or make it pass for more names than an account stores; the name you already have is accepted). Malformed JSON or a missing `Content-Type` give a plain-text 400/415 instead", body = ApiErrorBody), (status = 401, description = "Missing or unknown bearer token", body = ApiErrorBody), (status = 404, description = "`Not found`: `display_name` was sent while the `display_names` switch is off", body = ApiErrorBody), (status = 422, description = "The body is not valid for this schema (plain-text framework error)", content_type = "text/plain", body = String), (status = 429, description = "`You've done this too often. Try again later.` (JSON, with `Retry-After`): past the rare requests of this kind. Too many requests in the general bucket", body = ApiErrorBody)), security(("bearer" = [])))]
 pub(crate) async fn patch_me(
     State(state): State<AppState>,
     Authed(user): Authed,
@@ -1389,6 +1401,7 @@ pub(crate) async fn patch_me(
         display_name,
         banner_color,
         bio,
+        reply_preference,
     } = req;
     let switches = Switches::site(&Settings::cached(&state.db).await);
     let display_name = match (display_name, switches.part::<DisplayNames>()) {
@@ -1447,6 +1460,13 @@ pub(crate) async fn patch_me(
         )
         .await?;
     }
+    if let Some(choice) = reply_preference {
+        sqlx::query("UPDATE users SET reply_preference = $1 WHERE username = $2")
+            .bind(choice.map(crate::db::ReplyPreference::as_str))
+            .bind(&user.username)
+            .execute(&mut *tx)
+            .await?;
+    }
     if let Some(hidden) = appear_offline {
         accounts::set_appear_offline(&mut tx, &user.username, hidden).await?;
     }
@@ -1473,7 +1493,11 @@ pub(crate) async fn patch_me(
         Some(_) => crate::crypt::copies::bio_of(&state.db, &user).await?,
         None => None,
     };
-    if avatar.is_some() || renamed || bio.as_ref().is_some_and(|b| *b != had) {
+    if avatar.is_some()
+        || renamed
+        || bio.as_ref().is_some_and(|b| *b != had)
+        || reply_preference.is_some_and(|choice| choice != user.reply_preference)
+    {
         state.hub.broadcast(WsEvent::UserUpdated {
             user: user_ref.clone(),
             scope: crate::api::access::user_scope(&state.read(), &stored.username).await,
@@ -2953,6 +2977,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reply_preference_is_kept_told_and_cleared() {
+        use crate::db::ReplyPreference;
+        let (state, path) = temp_state("reply_preference").await;
+        let _ = register_text(&state, "olive").await.expect("register");
+        let mut rx = state.hub.subscribe();
+        let patch = |body: &'static str| {
+            let state = state.clone();
+            async move {
+                let user = get_user(&state.db, "olive")
+                    .await
+                    .expect("load user")
+                    .expect("user exists");
+                let req: MePatch = serde_json::from_str(body).expect("body");
+                patch_me(State(state), Authed(user), Json(req))
+                    .await
+                    .expect("patch me")
+            }
+        };
+        let stored = |state: AppState| async move {
+            let user = get_user(&state.db, "olive")
+                .await
+                .expect("load user")
+                .expect("user exists");
+            let me = me_payload(&state.db, &user).await.expect("me payload");
+            let author = crate::api::user_refs(&state.db, &["olive".to_string()])
+                .await
+                .remove("olive")
+                .expect("author");
+            assert_eq!(author.reply_preference, me.reply_preference);
+            me.reply_preference
+        };
+        assert_eq!(stored(state.clone()).await, None);
+        let Json(updated) = patch(r#"{"reply_preference":"no_mention"}"#).await;
+        assert_eq!(
+            updated.user.reply_preference,
+            Some(ReplyPreference::NoMention)
+        );
+        assert_eq!(
+            serde_json::to_value(&updated).expect("json")["reply_preference"],
+            "no_mention"
+        );
+        assert_eq!(
+            stored(state.clone()).await,
+            Some(ReplyPreference::NoMention)
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(WsEvent::UserUpdated { user, scope: _ })
+                if user.reply_preference == Some(ReplyPreference::NoMention)
+        ));
+        let _ = patch(r#"{"reply_preference":"no_mention"}"#).await;
+        assert!(rx.try_recv().is_err(), "the same choice tells nobody");
+        let _ = patch(r##"{"banner_color":"#102030"}"##).await;
+        assert_eq!(
+            stored(state.clone()).await,
+            Some(ReplyPreference::NoMention),
+            "a patch without the field keeps it"
+        );
+        assert!(rx.try_recv().is_err());
+        let _ = patch(r#"{"reply_preference":"mention"}"#).await;
+        assert_eq!(stored(state.clone()).await, Some(ReplyPreference::Mention));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(WsEvent::UserUpdated { user: _, scope: _ })
+        ));
+        let Json(cleared) = patch(r#"{"reply_preference":null}"#).await;
+        assert_eq!(cleared.user.reply_preference, None);
+        assert!(
+            serde_json::to_value(&cleared)
+                .expect("json")
+                .get("reply_preference")
+                .is_none(),
+            "no preference is left out of a user"
+        );
+        assert_eq!(stored(state.clone()).await, None);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(WsEvent::UserUpdated { user, scope: _ }) if user.reply_preference.is_none()
+        ));
+        assert!(serde_json::from_str::<MePatch>(r#"{"reply_preference":"loud"}"#).is_err());
+        sqlx::query("UPDATE users SET reply_preference = 'later' WHERE username = 'olive'")
+            .execute(&state.db)
+            .await
+            .expect("unknown value");
+        assert_eq!(
+            stored(state.clone()).await,
+            None,
+            "a value this build does not know reads as no preference"
+        );
+        done(state, path).await;
+    }
+
+    #[tokio::test]
     async fn appear_offline_persists() {
         let (state, path) = temp_state("appear_offline").await;
         let _ = register_text(&state, "olive").await.expect("register");
@@ -2976,6 +3093,7 @@ mod tests {
                             display_name: None,
                             banner_color: None,
                             bio: None,
+                            reply_preference: None,
                         }),
                     )
                     .await
@@ -3058,6 +3176,7 @@ mod tests {
                         display_name: None,
                         banner_color: None,
                         bio: None,
+                        reply_preference: None,
                     }),
                 )
                 .await

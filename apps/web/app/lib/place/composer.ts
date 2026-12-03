@@ -87,6 +87,8 @@ import {
 import type { UploadMode } from '../attachments'
 import { roomGuards, type GuardDraft, type GuardHost } from '../p2p/rule_guard'
 import { MATCHES, MATCHES_TITLE, SEND_ANYWAY } from '../guard_text'
+import { overridden, replyPreference, type ReplyPreference } from '../reply_preference'
+import type { Replying as HostedReply } from '../replies'
 
 // Which of a place's lists a composer writes to: the conversation on screen or its open thread.
 export type ComposerList = 'main' | 'thread'
@@ -228,8 +230,10 @@ export interface Replying {
   to:
     { kind: 'account'; user: UserRef; server: string | null } | { kind: 'named'; name: PersonName }
   // Whether the answer pings the author; null where there is nothing to choose (your own
-  // message, or a place that has no such switch).
+  // message).
   mention: boolean | null
+  // What the author asked for, when the answer goes against it.
+  against: ReplyPreference | null
 }
 
 // Where a forwarded copy goes when it is sent from a list.
@@ -364,6 +368,20 @@ export interface GateState {
 }
 
 const OPEN: GateState = { first: null, until: null, then: null }
+
+// A hosted draft's answer as its bar shows it: nothing to choose on your own message.
+const hostedReplying = (
+  reply: HostedReply,
+  server: string | null,
+  me: string | undefined
+): Replying => {
+  const mention = reply.message.author.username === me ? null : reply.mention
+  return {
+    to: { kind: 'account', user: reply.message.author, server },
+    mention,
+    against: overridden(mention, replyPreference(reply.message.author.reply_preference)),
+  }
+}
 
 // The text being written to one list of a place.
 export interface Compose {
@@ -553,12 +571,7 @@ const hosted = (account: AccountSession): Composer => {
           slowUntil,
           slowSeconds,
           slowExempt,
-          replying: reply
-            ? {
-                to: { kind: 'account', user: reply.message.author, server },
-                mention: reply.message.author.username === me ? null : reply.mention,
-              }
-            : null,
+          replying: reply ? hostedReplying(reply, server, me) : null,
         })
       )
     }
@@ -1232,6 +1245,9 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
             key,
             key === null ? '' : (s.drafts[key] ?? ''),
             key !== null && s.replying?.room === key ? s.replying.id : null,
+            key !== null && s.replying?.room === key ? s.replying.mention : false,
+            key !== null && s.replying?.room === key ? p2pDm.replyAsked(key, s.replying.id) : null,
+            s.me,
             initial && shown.initial ? shown.initial() : shown.get(),
             key !== null && s.composerFocus?.key === key ? s.composerFocus.n : 0,
             // A thread's replies count in its channel's slow mode.
@@ -1249,6 +1265,9 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           key,
           text,
           id,
+          pings,
+          asked,
+          me,
           rows,
           focus,
           slowUntil,
@@ -1259,6 +1278,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
           poll,
         ]): ComposeState => {
           const answered = id === null ? undefined : rows.message(id)
+          const mention = answered?.sender === me ? null : pings
           return {
             key,
             text,
@@ -1278,7 +1298,8 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
                     kind: 'named',
                     name: personCalled(rows.name(answered.sender), answered.sender),
                   },
-                  mention: null,
+                  mention,
+                  against: overridden(mention, asked),
                 }
               : null,
           }
@@ -1599,7 +1620,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       const st = useP2p.getState()
       const { key, text } = get()
       if (key === null) return null
-      const reply = st.replying?.room === key ? st.replying.id : undefined
+      const answer = st.replying?.room === key ? st.replying : undefined
       const body = outgoing(place.account.store.getState().linkPrefs, text)
       // The files being attached stay on this device until the message is sent.
       const cards = cardsHeld.get(key)
@@ -1608,7 +1629,8 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
       if (att === null) return null
       const error = await app.p2pScheduled.add(key, {
         body,
-        reply,
+        reply: answer?.id,
+        quiet: answer?.mention === false,
         at,
         draft: text,
         att,
@@ -1925,12 +1947,12 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         const st = useP2p.getState()
         const { key, text, max } = get()
         if (key === null) return null
-        const reply = st.replying?.room === key ? st.replying.id : null
+        const reply = st.replying?.room === key ? st.replying : null
         return {
           side: 'device',
           place: key,
           text,
-          reply: reply ? { id: reply, mention: true } : null,
+          reply: reply ? { id: reply.id, mention: reply.mention } : null,
           blocked: laterBlocked({
             text,
             rich:
@@ -1979,7 +2001,7 @@ const peer = (place: P2pRoom | P2pDm): Composer =>
         return key !== null && p2pDm.editLast(key)
       },
       cancelReply: () => p2pDm.cancelReply(),
-      toggleReplyMention: () => {},
+      toggleReplyMention: () => p2pDm.toggleReplyMention(),
     }
   })
 

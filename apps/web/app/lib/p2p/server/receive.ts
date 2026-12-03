@@ -17,7 +17,7 @@ import {
 } from '../dag'
 import { serverWire, type ChanCounts, type EventRecord } from '../db'
 import { claimedId2, validate2, type CheckedWire2 } from '../event_v2'
-import { copyFiles, shownReaction, type Attachment, type MsgContent } from '../content'
+import { copyFiles, replyPings, shownReaction, type Attachment, type MsgContent } from '../content'
 import { addressedGroups, countedInRoom, shownGroups } from '../group_mentions'
 import { isLate, type CheckedWire } from '../event_v1'
 import { reachedBy } from '../flows'
@@ -599,7 +599,7 @@ export async function stored(cx: ServerCtx, room: string, added: Inserted[]) {
       cx.gossip.stopTyping(room, ch, rec.sender, thread)
       if (!blocked && !m.fwd) {
         if (m.mentions?.includes(cx.me)) ping = 'mention'
-        else if (m.reply) {
+        else if (m.reply && replyPings(m)) {
           const t = await cx.db.get('events', m.reply)
           if (t && t.room === room && t.type === 'msg' && t.sender === cx.me) ping = 'reply'
         }

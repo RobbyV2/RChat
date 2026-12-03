@@ -39,6 +39,7 @@ import { DevicesSection } from './p2p_server_flows'
 import { MyCode } from './add_contact'
 import { badgeDate, KeyAvatar, P2pBadge } from './p2p_badge'
 import { PictureField } from '../avatar_upload'
+import { ReplyPreferenceChoice } from '../reply_preference'
 import { useP2pPictureMaker } from '../../lib/client/p2p_picture'
 import { identityPerson } from '../../lib/people'
 import {
@@ -103,6 +104,13 @@ function PictureRow() {
       }}
     />
   )
+}
+
+// How this P2P identity asks to be answered: its contacts and the members of its servers learn it.
+function RepliesRow() {
+  const { p2p } = useP2pApp()!
+  const asked = useP2p(s => s.replyPreference)
+  return <ReplyPreferenceChoice value={asked} onChange={v => void p2p.setReplyPreference(v)} />
 }
 
 function P2pProfileRow({ room }: { room: string }) {
@@ -633,6 +641,9 @@ function P2pSectionBody() {
           </Surface>
           <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
             <PictureRow />
+          </Surface>
+          <Surface pad="sm" inset="bar" gap="sm" tone="plain" radius="none">
+            <RepliesRow />
           </Surface>
           <P2pServerProfiles />
           <P2pServerStatuses />

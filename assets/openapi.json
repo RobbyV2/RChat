@@ -16835,7 +16835,7 @@
           "Account"
         ],
         "summary": "Update the signed-in account",
-        "description": "Changes the display name, avatar, banner color, profile description and/or appear-offline\npreference; fields left out stay as they are. A new avatar, display name or description\nemits `user_updated` to users who share a server or DM with the user; changing `appear_offline`\nemits `presence_mode` to the user's own connections, and the user then shows as offline\n(or online again) to others. Banner color changes emit no event. A `display_name` answers\n404 while the `display_names` switch of `GET /api/v1/settings` is off, and then nothing\nchanges. Requires a bearer token. General rate-limit bucket.\nA new `display_name` is a rare request: each account may try at most `RARE_REQUESTS_PER_HOUR`\n(20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default, taken or free; your own\nusername and the name you have don't count.",
+        "description": "Changes the display name, avatar, banner color, profile description, reply preference and/or\nappear-offline preference; fields left out stay as they are. A new avatar, display name,\ndescription or reply preference\nemits `user_updated` to users who share a server or DM with the user; changing `appear_offline`\nemits `presence_mode` to the user's own connections, and the user then shows as offline\n(or online again) to others. Banner color changes emit no event. A `display_name` answers\n404 while the `display_names` switch of `GET /api/v1/settings` is off, and then nothing\nchanges. Requires a bearer token. General rate-limit bucket.\nA new `display_name` is a rare request: each account may try at most `RARE_REQUESTS_PER_HOUR`\n(20) an hour and `RARE_REQUESTS_PER_DAY` (100) a day by default, taken or free; your own\nusername and the name you have don't count.",
         "operationId": "patch_me",
         "parameters": [
           {
@@ -16849,7 +16849,7 @@
           }
         ],
         "requestBody": {
-          "description": "Every field is optional and only the fields present change. `avatar_color` is only read together with `avatar_kind`: the color of a `color` avatar, or the background of an `identicon` (left out or `null`: the default background). `banner_color` is a `#rrggbb` color, or `null` to go back to the default derived from the avatar. `bio` is the profile description: trimmed, control characters other than newlines removed, 3 or more newlines in a row collapsed to 2, at most 190 characters; empty or `null` clears it. It is checked by the profanity filter (`bios` target). `display_name` is trimmed, 1 to 32 characters, and checked by the profanity filter (`usernames` target)",
+          "description": "Every field is optional and only the fields present change. `avatar_color` is only read together with `avatar_kind`: the color of a `color` avatar, or the background of an `identicon` (left out or `null`: the default background). `banner_color` is a `#rrggbb` color, or `null` to go back to the default derived from the avatar. `bio` is the profile description: trimmed, control characters other than newlines removed, 3 or more newlines in a row collapsed to 2, at most 190 characters; empty or `null` clears it. It is checked by the profanity filter (`bios` target). `display_name` is trimmed, 1 to 32 characters, and checked by the profanity filter (`usernames` target). `reply_preference` is `mention`, `no_mention`, or `null` for no preference",
           "content": {
             "application/json": {
               "schema": {
@@ -16861,7 +16861,7 @@
         },
         "responses": {
           "200": {
-            "description": "Display name, avatar, banner color, description and/or appear-offline preference updated; returns the user's public profile plus their banner color, description and appear-offline flag",
+            "description": "Display name, avatar, banner color, description, reply preference and/or appear-offline preference updated; returns the user's public profile plus their banner color, description and appear-offline flag",
             "content": {
               "application/json": {
                 "schema": {
@@ -54808,6 +54808,10 @@
               }
             ]
           },
+          "reply_preference": {
+            "$ref": "#/components/schemas/ReplyPreference",
+            "description": "How the user asks to be answered (see `UserRef.reply_preference`); absent without a\npreference."
+          },
           "servers": {
             "type": "array",
             "items": {
@@ -54885,6 +54889,17 @@
             ],
             "description": "The name shown for you, 1 to 32 characters after trimming, without control, format or\ninvisible characters, never passing for the instance staff or for another account's\nusername, and checked by the profanity filter (`usernames` target). Not unique, and never\nused for mentions or sign-in. Omit to keep it.",
             "example": "Alice"
+          },
+          "reply_preference": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReplyPreference",
+                "description": "How you ask to be answered: `mention` to be pinged by replies to your messages,\n`no_mention` to be answered without a ping; `null` for no preference. Omit to keep it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -60250,6 +60265,14 @@
             "description": "How far it is behind, when known."
           }
         }
+      },
+      "ReplyPreference": {
+        "type": "string",
+        "description": "How an account asks to be answered: `mention` to be pinged by replies to its messages,\n`no_mention` to be answered without a ping.",
+        "enum": [
+          "mention",
+          "no_mention"
+        ]
       },
       "ReplyRef": {
         "type": "object",
@@ -66414,6 +66437,10 @@
             "type": "string",
             "description": "The name shown for the user: the username as registered until they change it.",
             "example": "Alice"
+          },
+          "reply_preference": {
+            "$ref": "#/components/schemas/ReplyPreference",
+            "description": "How the user asks to be answered: `mention` to be pinged by replies to their messages,\n`no_mention` to be answered without a ping. Absent without a preference. A reply still\npings or not as its sender chose (`mention_reply`)."
           },
           "username": {
             "type": "string",

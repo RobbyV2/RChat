@@ -6,6 +6,7 @@ import { publicPeerWake } from '../../api/public'
 import { PeerWakeRoutes } from '../wake_routes'
 import { pictureGate } from '../picture_gate'
 import type { P2pPic } from '../pictures'
+import type { ReplyPreference } from '../../reply_preference'
 import { pictureFactsReader } from './pictures'
 import { persistently } from '../../own_loads'
 import { BADGE_NOT_SPREAD } from './badge'
@@ -174,6 +175,7 @@ export function createAccountPart(
       me: v.ik,
       name: v.name,
       pic: v.pic,
+      replyPreference: v.replyPreference,
       fingerprint: fingerprint(v.ik),
       contacts: v.contacts,
       presence: v.presence,
@@ -1025,6 +1027,12 @@ export function createAccountPart(
     sasDismiss: () => state.node?.sasDismiss(),
     setName: (name: string) => withNode(n => n.setName(name)),
     setPic: (pic: P2pPic | null) => withNode(n => n.setPic(pic)),
+    // How this identity asks to be answered: told to its contacts, and written into the profile
+    // of every server it is in.
+    async setReplyPreference(asked: ReplyPreference | null) {
+      await withNode(n => n.setReplyPreference(asked))
+      state.servers?.refreshProfiles()
+    },
     async resetIdentity() {
       await withNode(n => n.resetIdentity())
       void state.keeper?.refresh().catch(() => {})

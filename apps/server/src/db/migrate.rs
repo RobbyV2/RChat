@@ -252,6 +252,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
     ("servers", "guards_timed_with TEXT"),
     ("audit_log", "automation_id {INT}"),
     ("messages", "expires_at {INT}"),
+    ("users", "reply_preference TEXT"),
 ];
 
 const BACKFILLS: &[(&str, &str, &str)] = &[
@@ -458,7 +459,8 @@ const CREATOR_CLEANUP: &str = "creator_cleanup_v1";
 /// 113: undo markers of automations' timed changes (`automation_marks`).
 /// 114: the version of the shared rules a server's guards were timed with
 /// (`servers.guards_timed_with`).
-pub const SCHEMA_VERSION: i64 = 114;
+/// 115: how an account asks to be answered (`users.reply_preference`).
+pub const SCHEMA_VERSION: i64 = 115;
 
 /// The schema version that has the Reset server profiles permission.
 pub(super) const MANAGE_PROFILES_SINCE: i64 = 48;

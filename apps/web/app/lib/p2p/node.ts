@@ -27,6 +27,7 @@ import {
 } from './contacts'
 import { hasSecrets, withoutSecrets, type OwnBadge, type P2pStore, type SelfRecord } from './db'
 import { cleanPic, parsePic, picWire, samePic, type P2pPic } from './pictures'
+import { replyPreference, type ReplyPreference } from '../reply_preference'
 import type { Me } from './handshake'
 import {
   bindingProof,
@@ -157,6 +158,8 @@ export interface NodeView {
   name: string
   // Our profile picture.
   pic: P2pPic | null
+  // How we ask to be answered.
+  replyPreference: ReplyPreference | null
   contacts: Contact[]
   presence: Record<string, Presence>
   // Message requests dropped or pruned to limit spam, until the user clears the count.
@@ -505,7 +508,8 @@ export class P2pNode {
     return null
   }
 
-  // The picture rides beside the signed profile: a peer that does not know it reads the rest.
+  // The picture and the reply preference ride beside the signed profile: a peer that does not
+  // know them reads the rest.
   private profileMsg(ik: string, peer: string): Message {
     const binding = this.bindingFor(ik, peer)
     const contact = this.contacts.get(ik)
@@ -513,11 +517,13 @@ export class P2pNode {
       contact?.state === 'mutual' ||
       (contact?.state !== 'blocked' && this.exts.some(x => x.member?.(ik) === true))
     const pic = seesPicture ? cleanPic(this.self.pic) : undefined
+    const rpref = contact?.state === 'mutual' ? this.replyPreference : null
     return {
       t: 'profile',
       profile: this.self.profile,
       ...(binding ? { binding } : {}),
       ...(pic ? { pic } : {}),
+      ...(rpref ? { rpref } : {}),
     }
   }
 
@@ -543,6 +549,7 @@ export class P2pNode {
       ik: this.ik,
       name: this.name,
       pic: this.pic,
+      replyPreference: this.replyPreference,
       contacts: [...this.contacts.values()],
       presence,
       dropped: this.dropped,
@@ -927,9 +934,9 @@ export class P2pNode {
     this.dials.delete(ik)
     this.touch(ik)
     this.changed()
-    // An explicit removal travels on reconnect too. An identity that never chose a picture
-    // already sent its profile in the hello.
-    if (this.self.pic !== undefined && this.contacts.get(ik)?.state === 'mutual')
+    // An explicit removal travels on reconnect too. An identity that never chose a picture or a
+    // reply preference already sent its profile in the hello.
+    if (this.besideProfile() && this.contacts.get(ik)?.state === 'mutual')
       void s.send(this.profileMsg(ik, s.peer)).catch(() => {})
     for (const x of this.exts) x.ready(s)
   }
@@ -1305,14 +1312,17 @@ export class P2pNode {
       return
     }
     const p = m.profile
-    // The picture this session's identity sends now; one that is malformed reads as none.
+    // The picture and the reply preference this session's identity sends now; one that is
+    // malformed reads as none.
     const pic = parsePic(m.pic)
+    const rpref = replyPreference(m.rpref)
     await this.update(c.ik, cur => {
       if (!cur) return null
       const named = withProfile(cur, p)
-      const next = samePic(parsePic(named.pic), pic)
+      const pictured = samePic(parsePic(named.pic), pic)
         ? named
         : { ...named, pic: pic ? picWire(pic) : null }
+      const next = replyPreference(pictured.rpref) === rpref ? pictured : { ...pictured, rpref }
       return next === cur ? null : recheckName(this.others(cur.ik), cur, next)
     })
     if (m.binding !== undefined && c.state !== 'blocked') this.heardBinding(c.ik, m.binding)
@@ -1628,7 +1638,7 @@ export class P2pNode {
     if (!contact) return
     this.dials.delete(ik)
     this.schedule(true)
-    if (contact.state === 'mutual' && (this.self.pic !== undefined || this.binding))
+    if (contact.state === 'mutual' && (this.besideProfile() || this.binding))
       for (const s of this.sessionsOf(ik)) void s.send(this.profileMsg(ik, s.peer)).catch(() => {})
   }
 
@@ -1685,6 +1695,22 @@ export class P2pNode {
   async setPic(pic: P2pPic | null) {
     if (this.self.moved || samePic(this.pic, pic)) return
     await this.writeSelf(cur => ({ ...cur, pic: pic ? picWire(pic) : null }))
+    this.broadcastProfile()
+    this.changed()
+  }
+
+  get replyPreference(): ReplyPreference | null {
+    return replyPreference(this.self.rpref)
+  }
+
+  // Whether something we chose rides beside our signed profile.
+  private besideProfile() {
+    return this.self.pic !== undefined || this.self.rpref !== undefined
+  }
+
+  async setReplyPreference(asked: ReplyPreference | null) {
+    if (this.self.moved || this.replyPreference === asked) return
+    await this.writeSelf(cur => ({ ...cur, rpref: asked }))
     this.broadcastProfile()
     this.changed()
   }

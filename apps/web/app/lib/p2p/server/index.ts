@@ -21,7 +21,8 @@ import { CANT_TEXT, cutOut, TOO_OFTEN_TEXT, type Reached } from '../flows'
 import type { Message } from '../frames'
 import { Gossip, type LinkKind } from '../gossip'
 import { cleanName, keyId, verifyProfile, liveCerts, type Cert, type Profile } from '../keys'
-import type { PlaceProfile, RoomExtras } from '../../profile_fields'
+import { identityReplies, type PlaceProfile, type RoomExtras } from '../../profile_fields'
+import type { ReplyPreference } from '../../reply_preference'
 import {
   nextLockEnd,
   roomLock,
@@ -1166,6 +1167,17 @@ export class Servers {
     return storage.profileContent(ctx(this), room)
   }
 
+  // Writes our profile again wherever what it says of our identity changed.
+  refreshProfiles() {
+    for (const id of this.rooms.keys()) void this.refreshMe(id).catch(() => {})
+  }
+
+  // How a member asks to be answered, as their profile in the server says.
+  replyPreferenceOf(room: string, ik: string): ReplyPreference | null {
+    if (ik === this.me) return this.deps.node.replyPreference
+    return identityReplies(memberOf(this.sumOf(room), ik)?.profile)
+  }
+
   // What we show in one server, over our global profile.
   setRoomProfile(room: string, intent: RoomExtras) {
     return storage.setRoomProfile(ctx(this), room, intent)
@@ -2224,6 +2236,7 @@ export class Servers {
       ch: string
       body: string
       reply?: string
+      quiet?: boolean
       fwd?: Fwd
       att?: Attachment[]
       emb?: RichEmbed[]

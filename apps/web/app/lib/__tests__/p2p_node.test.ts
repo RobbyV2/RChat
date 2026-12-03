@@ -117,6 +117,30 @@ describe('P2P node', () => {
     expect(b.contact(a.ik)?.pic).toBeNull()
   })
 
+  test('mutual contacts learn how each asks to be answered, and when that is cleared', async () => {
+    const { out } = await setup(['Alice', 'Bob'])
+    const [a, b] = out.map(x => x.node)
+    await a.setReplyPreference('no_mention')
+    expect(a.view().replyPreference).toBe('no_mention')
+    await a.addContact(await b.myCard())
+    await waitFor(() => b.contact(a.ik)?.state === 'incoming')
+    expect(b.contact(a.ik)?.rpref).toBeUndefined()
+    await b.accept(a.ik)
+    await waitFor(() => b.contact(a.ik)?.rpref === 'no_mention', 'the preference on pairing')
+    expect(a.contact(b.ik)?.rpref ?? null).toBeNull()
+
+    await b.setReplyPreference('mention')
+    await waitFor(() => a.contact(b.ik)?.rpref === 'mention', 'a change while connected')
+
+    await b.setPaused(true)
+    await waitFor(() => a.presence(b.ik) === 'offline')
+    await a.setReplyPreference(null)
+    expect(a.view().replyPreference).toBeNull()
+    await b.setPaused(false)
+    await waitFor(() => b.contact(a.ik)?.rpref === null, 'cleared on reconnection')
+    expect(a.contact(b.ik)?.rpref).toBe('mention')
+  })
+
   test('a peer session receives a picture when its identity shares a room with the owner', async () => {
     const { out } = await setup(['Alice', 'Bob'])
     const [a, b] = out.map(x => x.node)

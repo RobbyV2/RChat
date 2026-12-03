@@ -344,7 +344,7 @@ pub(crate) async fn page(
     after: Option<(&str, &str)>,
     take: i64,
 ) -> sqlx::Result<Vec<AnyRow>> {
-    let base = "SELECT f.friend, u.display_name, u.avatar_kind, u.avatar_color, f.created_at, u.appear_offline, lower(u.display_name), u.avatar_image FROM friends f JOIN users u ON u.username = f.friend WHERE f.username = $1 AND u.password_hash <> '!purging' AND (lower(u.username) LIKE $2 ESCAPE '\\' OR lower(u.display_name) LIKE $2 ESCAPE '\\')";
+    let base = "SELECT f.friend, u.display_name, u.avatar_kind, u.avatar_color, f.created_at, u.appear_offline, lower(u.display_name), u.avatar_image, u.reply_preference FROM friends f JOIN users u ON u.username = f.friend WHERE f.username = $1 AND u.password_hash <> '!purging' AND (lower(u.username) LIKE $2 ESCAPE '\\' OR lower(u.display_name) LIKE $2 ESCAPE '\\')";
     let order = "ORDER BY lower(u.display_name), f.friend";
     match after {
         Some((name, username)) => {
@@ -385,7 +385,7 @@ pub(crate) async fn requests(
         false => ("r.sender", "r.recipient"),
     };
     let base = format!(
-        "SELECT {other}, u.display_name, u.avatar_kind, u.avatar_color, r.created_at, u.avatar_image FROM friend_requests r JOIN users u ON u.username = {other} WHERE {me} = $1 AND u.password_hash <> '!purging'"
+        "SELECT {other}, u.display_name, u.avatar_kind, u.avatar_color, r.created_at, u.avatar_image, u.reply_preference FROM friend_requests r JOIN users u ON u.username = {other} WHERE {me} = $1 AND u.password_hash <> '!purging'"
     );
     let order = format!("ORDER BY r.created_at DESC, {other} DESC");
     match before {

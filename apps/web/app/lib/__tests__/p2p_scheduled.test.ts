@@ -35,7 +35,14 @@ interface Rig {
   store: P2pStore
   sch: DeviceSchedule
   clock: ManualClock
-  posts: { key: string; body: string; reply?: string; att?: Attachment[]; emb?: RichEmbed[] }[]
+  posts: {
+    key: string
+    body: string
+    reply?: string
+    quiet?: true
+    att?: Attachment[]
+    emb?: RichEmbed[]
+  }[]
   // What the next sends do, in order; a send past the list goes through.
   next: (() => Promise<string>)[]
   rows: () => Promise<ScheduledRecord[]>
@@ -49,11 +56,12 @@ const rig = async (over: Partial<ScheduleDeps> = {}, start = true): Promise<Rig>
   const sch = new DeviceSchedule({
     db: store.db,
     clock,
-    post: async (key, body, reply, att, emb) => {
+    post: async (key, body, reply, att, emb, quiet) => {
       posts.push({
         key,
         body,
         ...(reply ? { reply } : {}),
+        ...(quiet ? { quiet: true as const } : {}),
         ...(att ? { att } : {}),
         ...(emb ? { emb } : {}),
       })
@@ -89,6 +97,28 @@ describe('device schedule', () => {
     expect(r.posts).toEqual([{ key: 'room/ch#root', body: 'hello', reply: EVENT }])
     expect(await r.rows()).toEqual([])
     expect(r.sch.list()).toEqual([])
+  })
+
+  test('a reply scheduled without its ping goes out without it, and the switch leaves with the reply', async () => {
+    const r = await rig()
+    const at = r.clock.now() + 5 * MIN
+    await r.sch.add('room', { body: 'no ping', reply: EVENT, quiet: true, at })
+    const dropped = await r.sch.add('room', { body: 'no reply', reply: EVENT, quiet: true, at })
+    await r.sch.add('room', { body: 'nothing answered', quiet: true, at })
+    await r.sch.removeReply(dropped.id)
+    const byBody = <T extends { body: string }>(xs: T[]) =>
+      [...xs].sort((x, y) => x.body.localeCompare(y.body))
+    expect(byBody(await r.rows()).map(x => [x.body, x.reply, x.quiet])).toEqual([
+      ['no ping', EVENT, true],
+      ['no reply', undefined, undefined],
+      ['nothing answered', undefined, undefined],
+    ])
+    await r.clock.advance(5 * MIN)
+    expect(byBody(r.posts)).toEqual([
+      { key: 'room', body: 'no ping', reply: EVENT, quiet: true },
+      { key: 'room', body: 'no reply' },
+      { key: 'room', body: 'nothing answered' },
+    ])
   })
 
   test('scheduling checks the time, the text and the place', async () => {
@@ -369,7 +399,7 @@ describe('scheduled messages of sealed rooms', () => {
     const r = await rig()
     await r.store.sealing.setRoom('room', true)
     const at = r.clock.now() + 5 * MIN
-    await r.sch.add('room/ch', { body: 'quiet words', reply: EVENT, at })
+    await r.sch.add('room/ch', { body: 'quiet words', reply: EVENT, quiet: true, at })
     await r.sch.add('other', { body: 'open words', at })
     const stored = await raw(r)
     const sealed = stored.filter(isSealedScheduled)
@@ -397,7 +427,7 @@ describe('scheduled messages of sealed rooms', () => {
     expect((await raw(r)).some(row => holds(row, 'quieter words'))).toBe(false)
     await r.clock.advance(5 * MIN)
     expect(r.posts.filter(x => x.key === 'room/ch')).toEqual([
-      { key: 'room/ch', body: 'quieter words', reply: EVENT },
+      { key: 'room/ch', body: 'quieter words', reply: EVENT, quiet: true },
     ])
     expect(await raw(r)).toEqual([])
   })

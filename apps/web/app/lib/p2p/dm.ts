@@ -79,6 +79,7 @@ import {
   type MsgContent,
   type PinContent,
   type ReactContent,
+  replyPings,
 } from './content'
 import { fmtSize } from '../bytes'
 import { maskCode } from '../mentions'
@@ -136,7 +137,8 @@ export interface P2pMessage extends PeerEmbeds {
   previewChange?: string
   // The link previews its sender put into it, for the links its text shows.
   prev?: SenderPreview[]
-  reply: { id: string; sender: string | null; body: string | null } | null
+  // `quiet`: its sender turned off the ping of the author it answers.
+  reply: { id: string; sender: string | null; body: string | null; quiet?: true } | null
   mentions: string[]
   fwd: Fwd | null
   att: Attachment[]
@@ -376,6 +378,7 @@ export const deriveMessage = (
       id: c.reply,
       sender: replyTo?.sender ?? null,
       body: gone ? null : dmCards(replyTo, rc, redit, replyRelated).body,
+      ...(replyPings(c) ? {} : { quiet: true as const }),
     }
   }
   return {
@@ -1527,6 +1530,8 @@ export class Dms {
     msg: {
       body: string
       reply?: string
+      // The reply does not ping the author it answers.
+      quiet?: boolean
       fwd?: Fwd
       att?: Attachment[]
       emb?: RichEmbed[]
@@ -1551,6 +1556,7 @@ export class Dms {
     if (msg.reply) {
       this.allowFeature('replies')
       content.reply = msg.reply
+      if (msg.quiet) content.noping = true
     }
     if (msg.att?.length) content.att = msg.att
     if (msg.fwd) {

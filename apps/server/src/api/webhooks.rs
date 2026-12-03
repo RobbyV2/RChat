@@ -143,6 +143,7 @@ pub fn author_ref(id: i64, name: Option<&str>, avatar: Option<&str>) -> UserRef 
         avatar_kind,
         avatar_color,
         avatar_image,
+        reply_preference: None,
     }
 }
 

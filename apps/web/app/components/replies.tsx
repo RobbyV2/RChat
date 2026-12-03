@@ -19,11 +19,12 @@ import { IconButton, Chip } from './controls'
 import { Masked, useOwn } from './ui'
 import { WebhookBadge } from './webhooks'
 import { isWebhookAuthor } from '../lib/webhooks'
-import { Row, Surface } from './layout'
+import { Row, Stack, Surface } from './layout'
 import type { ComposerList, Replying } from '../lib/place/composer'
 import { useLive } from '../lib/place/react'
 import { useCompose } from '../lib/place/use_composer'
 import { inlineRowLook } from '../lib/controls'
+import { OVERRIDE_LINES, type ReplyPreference } from '../lib/reply_preference'
 
 // A small marker for forwarded messages where only a line of them is shown (search, quotes).
 export function ForwardedTag() {
@@ -275,13 +276,23 @@ function Answered({ to }: { to: Replying['to'] }) {
   return name && <Name of={name} withUsername look="font-semibold text-on-surface" />
 }
 
+// Shown while the answer goes against what its author asked for.
+function Overridden({ to, asked }: { to: Replying['to']; asked: ReplyPreference }) {
+  const name = useAnswered(to)
+  return (
+    <span data-reply-override={asked} role="status" className="text-xs whitespace-normal">
+      {name && <Name of={name} look="font-medium" />} {OVERRIDE_LINES[asked]}
+    </span>
+  )
+}
+
 // Above a composer while its draft answers a message, whichever place it is in: who is answered,
 // whether the answer pings them, and the way out.
 export function ReplyBar({ list }: { list: ComposerList }) {
   const compose = useCompose(list)
   const { replying } = useLive(compose.state)
   if (!replying) return null
-  const { mention } = replying
+  const { mention, against } = replying
   return (
     <ComposerBar
       onClose={compose.cancelReply}
@@ -301,7 +312,12 @@ export function ReplyBar({ list }: { list: ComposerList }) {
         )
       }
     >
-      Replying to <Answered to={replying.to} />
+      <Stack gap="none">
+        <span className="truncate">
+          Replying to <Answered to={replying.to} />
+        </span>
+        {against && <Overridden to={replying.to} asked={against} />}
+      </Stack>
     </ComposerBar>
   )
 }

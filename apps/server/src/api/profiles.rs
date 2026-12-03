@@ -105,6 +105,7 @@ impl MemberLook {
             avatar_kind,
             avatar_color,
             avatar_image,
+            reply_preference: user.reply_preference,
         }
     }
 }

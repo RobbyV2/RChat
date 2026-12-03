@@ -190,6 +190,13 @@ const ROWS: Record<SettingsSection, SettingsRow[]> = {
       keywords: ['spoiler', 'chat'],
     },
     {
+      id: 'user_replies',
+      label: 'When people reply to me',
+      line: 'Whether replies to your messages ping you.',
+      keywords: ['reply', 'mention', 'ping', 'chat'],
+      account: true,
+    },
+    {
       id: 'user_connection',
       label: 'Connection helpers',
       line: 'How calls, voice and P2P files connect.',

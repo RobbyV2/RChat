@@ -120,7 +120,9 @@ use crate::api::features::{Feature, Registration};
 use crate::api::policy::{Builtin, DmCreation, ServerCreation, ServerJoining, TempChange};
 pub use crate::api::separators::{CategoryStyle, SeparatorStyle};
 use crate::config::Roles;
-use crate::db::{AvatarKind, ChannelKind, Db, MediaKind, User, get_user, pool_key};
+use crate::db::{
+    AvatarKind, ChannelKind, Db, MediaKind, ReplyPreference, User, get_user, pool_key,
+};
 use crate::limits::http;
 use crate::server::client_ip::ClientIp;
 use crate::state::AppState;
@@ -174,6 +176,12 @@ pub struct UserRef {
     #[serde(default)]
     #[schema(example = "0123456789abcdef0123456789abcdef")]
     pub avatar_image: Option<String>,
+    /// How the user asks to be answered: `mention` to be pinged by replies to their messages,
+    /// `no_mention` to be answered without a ping. Absent without a preference. A reply still
+    /// pings or not as its sender chose (`mention_reply`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = ReplyPreference, required = false)]
+    pub reply_preference: Option<ReplyPreference>,
 }
 
 impl UserRef {
@@ -184,6 +192,7 @@ impl UserRef {
             avatar_kind: user.avatar_kind,
             avatar_color: user.avatar_color.clone(),
             avatar_image: user.avatar_image.clone(),
+            reply_preference: user.reply_preference,
         }
     }
 }
@@ -196,6 +205,7 @@ pub fn missing_user(username: &str) -> UserRef {
             avatar_kind: AvatarKind::Identicon,
             avatar_color: None,
             avatar_image: None,
+            reply_preference: None,
         };
     }
     UserRef {
@@ -204,6 +214,7 @@ pub fn missing_user(username: &str) -> UserRef {
         avatar_kind: AvatarKind::Color,
         avatar_color: Some("#9e9e9e".to_string()),
         avatar_image: None,
+        reply_preference: None,
     }
 }
 
@@ -228,6 +239,7 @@ fn row_user_ref(r: &sqlx::any::AnyRow) -> sqlx::Result<UserRef> {
         avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
         avatar_color: r.try_get(3)?,
         avatar_image: r.try_get(4)?,
+        reply_preference: ReplyPreference::of_row(r)?,
     })
 }
 
@@ -251,7 +263,7 @@ pub async fn user_refs(db: &Db, names: &[String]) -> HashMap<String, UserRef> {
     }
     for chunk in keys.chunks(500) {
         let sql = format!(
-            "SELECT username, display_name, avatar_kind, avatar_color, avatar_image FROM users WHERE username IN ({})",
+            "SELECT username, display_name, avatar_kind, avatar_color, avatar_image, reply_preference FROM users WHERE username IN ({})",
             placeholders(1, chunk.len())
         );
         let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
@@ -4131,6 +4143,7 @@ pub(crate) mod test_util {
             recovery_pub: None,
             recovery_set_at: None,
             suspended_at: None,
+            reply_preference: None,
             temp: None,
         }
     }

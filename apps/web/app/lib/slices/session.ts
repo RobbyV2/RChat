@@ -1732,6 +1732,7 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
     | 'setBio'
     | 'setDisplayName'
     | 'setAppearOffline'
+    | 'setReplyPreference'
     | 'setPresenceChoice'
     | 'refreshAccount'
     | 'expireSession'
@@ -1955,6 +1956,14 @@ export const sessionSlice = (set: SetState, get: GetState, deps: SessionDeps) =>
         await api.setAppearOffline(appearOffline)
         if (mark !== sessionMark()) return
         set(s => (s.me ? { me: { ...s.me, appear_offline: appearOffline } } : {}))
+      }),
+
+    setReplyPreference: asked =>
+      act(async () => {
+        const mark = sessionMark()
+        await api.setReplyPreference(asked)
+        if (mark !== sessionMark()) return
+        set(s => (s.me ? { me: { ...s.me, reply_preference: asked ?? undefined } } : {}))
       }),
 
     setPresenceChoice: async (server, choice) => {

@@ -23,7 +23,7 @@ Defined in `apps/web/app/lib/p2p/event_v1.ts`.
 | `depth`, `prev` | One more than the deepest head, and up to 10 room heads the sender saw.                                |
 | `ch`            | The hash of the content.                                                                               |
 
-Tags: `rchat-p2p-ev1` for the id, `rchat-p2p-sig1` for the signature. A message body holds up to 4000 characters, 20 mentions and 50 files. A `move` event, written by a new device after a device move, vouches for the events the old device made before it.
+Tags: `rchat-p2p-ev1` for the id, `rchat-p2p-sig1` for the signature. A message body holds up to 4000 characters, 20 mentions and 50 files. A reply with `noping: true` in its content does not ping the author it answers. An identity tells its mutual contacts how it asks to be answered in `rpref` (`mention` or `no_mention`), sent beside its signed profile. A `move` event, written by a new device after a device move, vouches for the events the old device made before it.
 
 ## Server events (format 2)
 
@@ -41,7 +41,7 @@ Defined in `event_v2.ts`. A P2P server is the DAG that grows from its genesis ev
 | `prev`, `cprev`  | Content parents in display order, and the device's previous content event.       |
 | `ts`, `ch`       | The time and the content hash.                                                   |
 
-Tags: `rchat-p2p-ev2` and `rchat-p2p-sig2`. Content events are `msg`, `edit`, `redact`, `react`, `pin`, `call` and `move`, posted in a channel. ACL events cover membership (`add`, `uninvite`, `join`, `leave`, `kick`, `ban`, `unban`, `timeout`), roles (`role_create`, `role_move`, `role_bits`, `role_del`, `assign`), admins (`admin`), how people join (`join_mode`), channels and their permissions (`channel`, `chperm`), invite codes (`code`, `code_revoke`), settings and profiles (`settings`, `profile`) and keys (`device_add`, `device_revoke`, `primary_rotate`, `revoke`, `upgrade`, `migrate`).
+Tags: `rchat-p2p-ev2` and `rchat-p2p-sig2`. Content events are `msg`, `edit`, `redact`, `react`, `pin`, `call` and `move`, posted in a channel. ACL events cover membership (`add`, `uninvite`, `join`, `leave`, `kick`, `ban`, `unban`, `timeout`), roles (`role_create`, `role_move`, `role_bits`, `role_del`, `assign`), admins (`admin`), how people join (`join_mode`), channels and their permissions (`channel`, `chperm`), invite codes (`code`, `code_revoke`), settings and profiles (`settings`, `profile`) and keys (`device_add`, `device_revoke`, `primary_rotate`, `revoke`, `upgrade`, `migrate`). A `msg` reply takes `noping` as in format 1, and a `profile` write carries its identity's `rpref`.
 
 Admission computes authority from the event's position in the ACL DAG: whether the author held the permission (see the [permission bits](/docs/reference/permissions/)) at the ACL heads in `ap`. A member who is timed out can still delete in a channel, and nothing else. Concurrent ACL changes resolve the same way on every device.
 

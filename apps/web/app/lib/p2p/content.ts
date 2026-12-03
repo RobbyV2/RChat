@@ -89,6 +89,8 @@ export interface MsgContent {
   poll?: unknown
   body: string
   reply?: string
+  // The reply does not ping the author of the message it answers. Read with `replyPings`.
+  noping?: unknown
   mentions?: string[]
   fwd?: Fwd
   att?: Attachment[]
@@ -113,6 +115,9 @@ export interface MsgContent {
   via?: unknown
   slot?: unknown
 }
+
+// Whether a reply pings the author of the message it answers: unless its sender turned that off.
+export const replyPings = (c: unknown) => !isRecord(c) || c.noping !== true
 
 export interface EditContent {
   target: string

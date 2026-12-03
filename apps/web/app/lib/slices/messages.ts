@@ -82,8 +82,10 @@ import {
   quoteOf,
   repliesToMe,
   replyMentionSetting,
+  replyStartsMentioning,
   sendReply,
 } from '../replies'
+import { replyPreference } from '../reply_preference'
 import { charCount } from '../rules'
 import { nameWithUsername } from '../display_name'
 import { shownActor } from '../server_profile'
@@ -305,6 +307,8 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
   const { inSession, live, sessionMark } = acct.lifetime
   let optSeq = 0
   const nextTempId = () => OPT_BASE + ++optSeq
+  const mentionsBy = (m: Message, username: string) =>
+    replyStartsMentioning(m, replyMentionSetting.read(home, username))
   // Per session: a send or reaction that answers after the session ended lands nowhere, and one
   // still queued is never sent.
   let draining = new Set<string>()
@@ -1990,9 +1994,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (refusal) throw refusal
       if (s.outbox[key]?.some(o => o.status === 'failed'))
         throw new Error('Retry the failed message in this conversation first.')
-      const reply = target
-        ? { message: target, mention: replyMentionSetting.read(home, s.me.username) }
-        : null
+      const reply = target ? { message: target, mention: mentionsBy(target, s.me.username) } : null
       const id = nextTempId()
       const delivered = sentAs(id, true)
       queueMessage(
@@ -2045,7 +2047,7 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
     startReply: (key, m) => {
       const username = get().me?.username
       if ((!username && !get().guest) || !draftSwitches(get(), key).part('replies')) return
-      const mention = !!username && replyMentionSetting.read(home, username)
+      const mention = !!username && mentionsBy(m, username)
       if (m.e2ee && m.dm_id !== null && get().e2ee.device) get().e2eeDmLock(m.dm_id, true)
       set(s => ({
         replying: { ...s.replying, [key]: { message: m, mention } },
@@ -2559,7 +2561,9 @@ export const messagesSlice = (set: SetState, get: GetState, deps: MessagesDeps) 
       if (!cur || !username) return
       const mention = !cur.mention
       set(s => ({ replying: { ...s.replying, [key]: { ...cur, mention } } }))
-      replyMentionSetting.write(home, mention, username)
+      // A choice made against what the author asked says nothing of the replier's own habit.
+      if (replyPreference(cur.message.author.reply_preference) === null)
+        replyMentionSetting.write(home, mention, username)
     },
 
     setAtBottom: (key, v) =>

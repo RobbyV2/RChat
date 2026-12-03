@@ -113,6 +113,41 @@ impl AvatarKind {
     }
 }
 
+/// How an account asks to be answered: `mention` to be pinged by replies to its messages,
+/// `no_mention` to be answered without a ping.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyPreference {
+    Mention,
+    NoMention,
+}
+
+impl ReplyPreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReplyPreference::Mention => "mention",
+            ReplyPreference::NoMention => "no_mention",
+        }
+    }
+
+    /// The stored choice; a value this build does not know reads as no preference.
+    pub fn stored(s: Option<&str>) -> Option<ReplyPreference> {
+        match s {
+            Some("mention") => Some(ReplyPreference::Mention),
+            Some("no_mention") => Some(ReplyPreference::NoMention),
+            Some(_) | None => None,
+        }
+    }
+
+    /// The choice in a row that selected `reply_preference`.
+    pub fn of_row(row: &AnyRow) -> sqlx::Result<Option<ReplyPreference>> {
+        Ok(ReplyPreference::stored(
+            row.try_get::<Option<String>, _>("reply_preference")?
+                .as_deref(),
+        ))
+    }
+}
+
 /// `text` channels hold messages; `voice` channels hold voice and video calls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -194,6 +229,8 @@ pub struct User {
     pub recovery_pub: Option<String>,
     pub recovery_set_at: Option<i64>,
     pub suspended_at: Option<i64>,
+    /// How the account asks to be answered; `None` without a preference.
+    pub reply_preference: Option<ReplyPreference>,
     /// The temporary password the account still signs in with. Read with a session
     /// (`api::token_row`) and by `temp_password`; an account read any other way has `None`.
     pub temp: Option<TempPassword>,
@@ -231,6 +268,7 @@ impl User {
             recovery_pub: None,
             recovery_set_at: None,
             suspended_at: None,
+            reply_preference: None,
             temp: None,
         }
     }
@@ -325,6 +363,10 @@ impl User {
             recovery_pub: row.try_get("recovery_pub")?,
             recovery_set_at: row.try_get("recovery_set_at")?,
             suspended_at: row.try_get("suspended_at")?,
+            reply_preference: match ReplyPreference::of_row(row) {
+                Err(sqlx::Error::ColumnNotFound(_)) => None,
+                read => read?,
+            },
             temp: TempPassword::from_row(row),
         })
     }

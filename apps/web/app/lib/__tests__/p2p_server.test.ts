@@ -683,6 +683,50 @@ describe('history and files', () => {
   }, 90_000)
 })
 
+describe('reply preference', () => {
+  test('a member who joins says how to be answered in their profile, and a reply without its ping pings nobody', async () => {
+    const clock = new ManualClock()
+    const hub = new Hub()
+    const a = await makeMember(hub, 'Alice', clock)
+    const b = await makeMember(hub, 'Bob', clock)
+    await b.node.setReplyPreference('no_mention')
+    const room = await a.servers.create('Answers')
+    const ch = general(a, room)
+    await joinWithCode(clock, a, room, b)
+    await pump(
+      clock,
+      async () => a.servers.replyPreferenceOf(room, b.node.ik) === 'no_mention',
+      'the preference reaches the room with the join'
+    )
+    expect(a.servers.replyPreferenceOf(room, a.node.ik)).toBeNull()
+    expect(b.servers.replyPreferenceOf(room, b.node.ik)).toBe('no_mention')
+    const pings: string[] = []
+    b.servers.onArrive(x => x.ping && pings.push(x.ping))
+    await b.servers.send(room, { ch, body: 'a question' })
+    const asked = (await b.servers.loadChannel(room, ch)).messages.find(
+      m => m.body === 'a question'
+    )!
+    await pump(clock, async () => (await bodies(a, room, ch)).includes('a question'), 'asked')
+    await a.servers.send(room, { ch, body: 'quietly', reply: asked.id, quiet: true })
+    await pump(clock, async () => (await bodies(b, room, ch)).includes('quietly'), 'quiet answer')
+    expect(pings).toEqual([])
+    expect(b.servers.view(room)!.chans[ch]).toMatchObject({ unread: 1, pings: 0 })
+    const quiet = (await b.servers.loadChannel(room, ch)).messages.find(m => m.body === 'quietly')!
+    expect(quiet.reply).toMatchObject({ id: asked.id, quiet: true })
+    await a.servers.send(room, { ch, body: 'loudly', reply: asked.id })
+    await pump(clock, async () => pings.length === 1, 'the override pings')
+    expect(pings).toEqual(['reply'])
+
+    await b.node.setReplyPreference(null)
+    b.servers.refreshProfiles()
+    await pump(
+      clock,
+      async () => a.servers.replyPreferenceOf(room, b.node.ik) === null,
+      'cleared in the room'
+    )
+  }, 60_000)
+})
+
 describe('pings, presence and typing', () => {
   test('mentions, @everyone from the owner and replies ping; a member’s @everyone does not', async () => {
     const clock = new ManualClock()

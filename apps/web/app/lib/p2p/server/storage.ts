@@ -2,6 +2,7 @@ import { signDeviceCert2 } from '../acl/binding'
 import { knownRules } from '../acl/rules'
 import {
   identityPic,
+  identityReplies,
   memberExtras,
   recentWrites,
   roomExtras,
@@ -395,6 +396,7 @@ export async function refreshMe(cx: ServerCtx, room: string) {
   if (
     (m.profile && m.profile.name !== want.name) ||
     !samePic(identityPic(m.profile), identityPic(want)) ||
+    identityReplies(m.profile) !== identityReplies(want) ||
     !sameExtras(memberExtras(m, cleanName), roomExtras(want, cleanName))
   )
     await writeProfile(cx, room).catch(() => {})
@@ -406,6 +408,8 @@ export function profileContent(cx: ServerCtx, room?: string) {
   const c: Record<string, unknown> = { name: cx.deps.node.name }
   const pic = cx.deps.node.pic
   if (pic) c.pic = picWire(pic)
+  const rpref = cx.deps.node.replyPreference
+  if (rpref) c.rpref = rpref
   const binding = cx.deps.node.binding
   if (binding) c.binding = binding
   if (!room) return c

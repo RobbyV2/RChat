@@ -3,7 +3,15 @@ import { LOCAL, type Local } from './limits'
 import { purgeNames, readPurge } from './purge'
 import { headerContent } from './acl/storage'
 import { shareAdd, shareKey, shareLive, withinShare, type Share } from './shares'
-import { filesOf, isEventId, LIMITS as EV, shownReaction, TARGETED, POLL_EVENTS } from './content'
+import {
+  filesOf,
+  isEventId,
+  LIMITS as EV,
+  replyPings,
+  shownReaction,
+  TARGETED,
+  POLL_EVENTS,
+} from './content'
 import {
   authorizeTarget,
   effTsOf,
@@ -489,7 +497,7 @@ export const insertInto = async (
       unread = true
       const m = c as { mentions?: string[]; fwd?: unknown } | null
       if (m && !m.fwd && m.mentions?.includes(ctx.me)) ping = 'mention'
-      else if (reply) {
+      else if (reply && replyPings(c)) {
         const r = await events.get(reply)
         if (r && r.room === rid && r.type === 'msg' && r.sender === ctx.me) ping = 'reply'
       }

@@ -1478,6 +1478,7 @@ pub(crate) mod tests {
             bio: None,
             is_site_admin: true,
             appear_offline: false,
+            reply_preference: None,
             password_kind: "text".to_string(),
             servers: Vec::new(),
             servers_more: false,

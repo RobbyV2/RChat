@@ -325,14 +325,19 @@ export async function afterState(cx: ServerCtx, room: string, before: Summary, c
       since: cur.since ?? cx.clock.now(),
     }))
   // Out by a removal (our leave, a kick, a ban): what we set for ourselves here ends with the
-  // membership. In with it kept (a new copy, back after a cascade): it is written again.
+  // membership. In with it kept (a new copy, back after a cascade): it is written again, and so
+  // is what a join does not carry of the identity (how it asks to be answered).
   const ours = cx.rooms.get(room)
   if (was === 'join' && now !== 'join' && mine?.rem && (ours?.profile || ours?.profileGone))
     await cx.updateRoom(room, cur => {
       const { profile: _, profileGone: _g, ...rest } = cur
       return rest
     })
-  if (now === 'join' && was !== 'join' && cx.rooms.get(room)?.profile)
+  if (
+    now === 'join' &&
+    was !== 'join' &&
+    (cx.rooms.get(room)?.profile || cx.deps.node.replyPreference)
+  )
     void cx.refreshMe(room).catch(() => {})
   // What a reset that counts cleared of our profile goes out of what we set for ourselves here,
   // so nothing we write later brings it back; it comes back once no reset clears it.

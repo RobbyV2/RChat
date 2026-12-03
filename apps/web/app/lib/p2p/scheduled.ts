@@ -64,6 +64,7 @@ export const readScheduled = (x: unknown): ScheduledRecord | null => {
     key: r.key,
     body: r.body,
     ...(r.reply !== undefined ? { reply: r.reply as string } : {}),
+    ...(r.reply !== undefined && r.quiet === true ? { quiet: true as const } : {}),
     ...(att.length ? { att } : {}),
     ...(emb.length ? { emb } : {}),
     at: r.at,
@@ -82,13 +83,15 @@ export class ScheduleError extends Error {}
 export interface ScheduleDeps {
   db: P2pDatabase
   clock?: Clock
-  // Sends `body` to the place of draft key `key` now: the event id, or throws why not.
+  // Sends `body` to the place of draft key `key` now (`quiet`: its reply pings nobody): the
+  // event id, or throws why not.
   post: (
     key: string,
     body: string,
     reply?: string,
     att?: Attachment[],
-    emb?: RichEmbed[]
+    emb?: RichEmbed[],
+    quiet?: boolean
   ) => Promise<string>
   // Whether our own message `body` reached `key` at or after `since`: a send a closed tab cut off.
   sentSince: (key: string, body: string, since: number, emb?: RichEmbed[]) => Promise<boolean>
@@ -148,7 +151,14 @@ export class DeviceSchedule {
 
   async add(
     key: string,
-    m: { body: string; reply?: string; at: number; att?: Attachment[]; emb?: RichEmbed[] }
+    m: {
+      body: string
+      reply?: string
+      quiet?: boolean
+      at: number
+      att?: Attachment[]
+      emb?: RichEmbed[]
+    }
   ) {
     if (!parseDraftKey(key)) throw new ScheduleError('Not available here')
     const problem = scheduleProblem(m.at, this.clock.now())
@@ -163,6 +173,7 @@ export class DeviceSchedule {
       key,
       body: m.body,
       ...(m.reply && isEventId(m.reply) ? { reply: m.reply } : {}),
+      ...(m.reply && isEventId(m.reply) && m.quiet ? { quiet: true as const } : {}),
       ...(att.length ? { att } : {}),
       ...(emb.length ? { emb } : {}),
       at: m.at,
@@ -192,7 +203,7 @@ export class DeviceSchedule {
   removeReply(id: string) {
     return this.change(id, r => {
       if (r.state === 'sending') return null
-      const { reply: _reply, ...rest } = r
+      const { reply: _reply, quiet: _quiet, ...rest } = r
       return rest
     })
   }
@@ -311,7 +322,7 @@ export class DeviceSchedule {
     if (!r || !ok) return r?.state === 'sending' ? 'It is being sent' : null
     let error: string | null = null
     try {
-      await this.deps.post(r.key, r.body, r.reply, r.att, r.emb)
+      await this.deps.post(r.key, r.body, r.reply, r.att, r.emb, r.quiet)
       await this.settle(id, claim, null)
     } catch (e) {
       error = e instanceof Error ? e.message : SEND_FAILED

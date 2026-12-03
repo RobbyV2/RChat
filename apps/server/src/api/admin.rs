@@ -1544,7 +1544,7 @@ pub(crate) async fn list_users(
     let (rows, next) = state.replica(async |db| name_page(
         db,
         &format!(
-            "SELECT username, display_name, avatar_kind, avatar_color, avatar_image FROM users WHERE (lower(username) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND password_hash <> '!purging'{marked}"
+            "SELECT username, display_name, avatar_kind, avatar_color, avatar_image, reply_preference FROM users WHERE (lower(username) LIKE $1 ESCAPE '\\' OR lower(display_name) LIKE $1 ESCAPE '\\') AND password_hash <> '!purging'{marked}"
         ),
         "username",
         &page,
@@ -1563,6 +1563,7 @@ pub(crate) async fn list_users(
             avatar_kind: AvatarKind::parse(&r.try_get::<String, _>(2)?)?,
             avatar_color: r.try_get(3)?,
             avatar_image: r.try_get("avatar_image")?,
+            reply_preference: crate::db::ReplyPreference::of_row(r)?,
         });
     }
     Ok(Paged(users, next))
@@ -5328,12 +5329,13 @@ mod tests {
                 recovery_pub: _,
                 recovery_set_at: _,
                 suspended_at: _,
+                reply_preference,
                 temp: _,
             } = u.clone();
             (
                 (username, display_name, password_hash, password_kind),
                 (avatar_kind, avatar_color, banner_color, bio, bio_sealed),
-                (is_site_admin, appear_offline, created_at),
+                (is_site_admin, appear_offline, created_at, reply_preference),
             )
         };
         assert_eq!(kept(&after), kept(&before));
