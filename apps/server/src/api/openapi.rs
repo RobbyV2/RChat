@@ -589,6 +589,7 @@ impl Modify for Bearer {
         super::instance::p2p_binding,
         super::instance::ice,
         crate::ws::handler,
+        crate::sfu::signal::sfu_socket,
         crate::peerjs::about,
         crate::peerjs::new_id,
         crate::peerjs::socket,

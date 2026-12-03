@@ -32,6 +32,7 @@ struct Held {
     db: Option<crate::db::Db>,
     bus: Option<crate::bus::Bus>,
     relay: Option<Arc<Relay>>,
+    sfu: Option<Arc<crate::sfu::Sfu>>,
     peers: Option<Peers>,
     tasks: Vec<AbortHandle>,
     /// Seconds an unused guest grant lives, for the last write of queued grant uses.
@@ -53,6 +54,7 @@ impl Held {
             db,
             bus,
             relay,
+            sfu,
             peers,
             tasks,
             grant_ttl,
@@ -65,6 +67,9 @@ impl Held {
         }
         if let Some(bus) = bus {
             bus.stop();
+        }
+        if let Some(sfu) = sfu {
+            sfu.close();
         }
         if let Some(relay) = relay {
             crate::relay::unregister(&relay);
@@ -297,7 +302,18 @@ async fn boot(config: &AppConfig, opts: RunOptions, held: &mut Held) -> anyhow::
         }
         held.hold([crate::relay::follow_revocations(&relay, &hub, &db)]);
     }
+    if let Some(settings) = config.sfu()? {
+        let sfu = Arc::new(crate::sfu::Sfu::start(&settings).await?);
+        info!("Media server: udp {}, reached on {}", sfu.local, sfu.public);
+        if config.redis_url.is_some() {
+            tracing::warn!(
+                "Media server: REDIS_URL is set, so this may be one of several processes; each call must reach the process that runs it, so run the sfu role in exactly one"
+            );
+        }
+        held.sfu = Some(sfu);
+    }
     let mut state = AppState::new(db, hub, config.s3()?, bus, instance)
+        .with_sfu(held.sfu.clone())
         .with_limits(Arc::new(config.limits.clone()))
         .with_sso(Arc::new(crate::sso::Sso::new(config.sso.clone())?))
         .with_crypt(ring);

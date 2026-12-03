@@ -104,3 +104,29 @@ Only connections signed in to your account receive `sessions_changed`. Refresh `
 | 4403 | The session signed in with a temporary password and has not changed it yet.                                                                                                                                       |
 
 An upgrade past `WS_SOCKETS_PER_IP` connections from one address answers 429. A copy that holds `WS_SOCKETS_MAX` connections answers 503 `Realtime is busy, try again in a moment` with reason `capacity` and `Retry-After: 5`.
+
+## Media server signaling
+
+`GET /api/v1/sfu/ws` is a second WebSocket, for calls through the media server. It answers 404 unless `SFU_ENABLED` is on and the process has the `sfu` role. Frames are JSON objects tagged by `type`, at most 64 KiB; unknown types and fields are ignored. Media goes over UDP to `SFU_PUBLIC_IP` on `SFU_PORT`.
+
+| Client `type` | Fields          | What it does                                                                         |
+| ------------- | --------------- | ------------------------------------------------------------------------------------ |
+| `auth`        | `token`         | The first frame, within 10 seconds.                                                  |
+| `join`        | `target`, `sdp` | Joins a call with an SDP offer. A new `join` leaves the call the socket was in.      |
+| `answer`      | `sdp`           | Answers the server's last `offer`.                                                   |
+| `offer`       | `sdp`           | Renegotiates from the client. It replaces an offer of the server that is still open. |
+| `leave`       |                 | Leaves the call.                                                                     |
+
+`target` is `{"kind": "voice", "channel_id": n}` while the account is in that voice channel, `{"kind": "dm", "dm_id": n}` while it is in the answered call of that DM, or `{"kind": "p2p", "rid": "<base64url of 32 bytes>"}` for a P2P call, which needs an account only. Anything else, guests and a site with the `sfu` switch off get `error` `Not found`.
+
+| Server `type` | Fields              | What it means                                                                                      |
+| ------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
+| `joined`      | `sid`, `sdp`        | The participant's id and the answer to its offer.                                                  |
+| `offer`       | `sdp`               | Tracks were added or removed. The client answers it.                                               |
+| `answer`      | `sdp`               | The answer to a client `offer`.                                                                    |
+| `peer`        | `sid`, `user`       | Someone else in the call. `user` is null in P2P calls. A forwarded track's stream id is its `sid`. |
+| `gone`        | `sid`               | They left.                                                                                         |
+| `error`       | `message`, `reason` | A refusal. A full call or server has `reason.kind = "capacity"`.                                   |
+| `left`        |                     | The participant is out of the call, for example after leaving voice.                               |
+
+Each frame is forwarded unchanged. Audio reaches each listener from the four loudest speakers at once. An account publishes at most `SFU_USER_KIB_PER_SEC` and is in at most 4 calls through the media server at once.

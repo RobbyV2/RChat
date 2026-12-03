@@ -1,0 +1,253 @@
+//! The optional media server (SFU): calls send their media once, and it forwards each frame,
+//! unchanged, to the others in the call.
+
+pub mod config;
+mod forward;
+mod peer;
+mod room;
+pub mod signal;
+#[cfg(test)]
+mod tests;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::http::StatusCode;
+use rchat_settings::items as st;
+use tokio::net::UdpSocket;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
+
+use crate::api::ApiError;
+use crate::api::error::Cap;
+pub use config::SfuConfig;
+pub(crate) use signal::Admitted;
+pub use signal::SfuTarget;
+
+/// A participant's id in the media server, unique in the process.
+pub type Sid = u64;
+
+/// Refusals of the media server.
+pub const FULL: &str = "The media server is full";
+pub const CALL_FULL: &str = "This call is full";
+pub const TOO_MANY: &str = "Too many calls at once";
+pub const BAD_OFFER: &str = "The call could not start";
+
+/// Why the media server refused a participant or a stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    NotFound,
+    CallFull,
+    Full,
+    TooMany,
+    BadOffer,
+}
+
+impl Refusal {
+    pub(crate) fn error(self) -> ApiError {
+        match self {
+            Refusal::NotFound => crate::api::access::not_found(),
+            Refusal::CallFull => ApiError::capacity(
+                StatusCode::SERVICE_UNAVAILABLE,
+                CALL_FULL,
+                &st::SFU_MAX_PARTICIPANTS,
+                None,
+            ),
+            Refusal::Full => ApiError::capacity(
+                StatusCode::SERVICE_UNAVAILABLE,
+                FULL,
+                &st::SFU_MAX_STREAMS,
+                None,
+            ),
+            Refusal::TooMany => {
+                ApiError::limit(StatusCode::TOO_MANY_REQUESTS, TOO_MANY, Cap::SfuCalls)
+            }
+            Refusal::BadOffer => ApiError::invalid(BAD_OFFER, "sdp"),
+        }
+    }
+}
+
+/// What the media server tells one participant.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Signal {
+    Offer(String),
+    Answer(String),
+    Peer { sid: Sid, user: Option<String> },
+    Gone { sid: Sid },
+    Error(Refusal),
+    Left,
+}
+
+/// What it counted since it started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counters {
+    pub forwarded: u64,
+    pub dropped: u64,
+    pub quiet: u64,
+    pub refused_streams: u64,
+    pub send_errors: u64,
+}
+
+type Joined = Result<(Sid, String), Refusal>;
+
+enum Cmd {
+    Join {
+        admitted: Admitted,
+        offer: String,
+        out: mpsc::Sender<Signal>,
+        reply: oneshot::Sender<Joined>,
+    },
+    Answer {
+        sid: Sid,
+        sdp: String,
+    },
+    Offer {
+        sid: Sid,
+        sdp: String,
+    },
+    Leave {
+        sid: Sid,
+    },
+    Counters {
+        reply: oneshot::Sender<Counters>,
+    },
+}
+
+/// The running media server: one UDP socket and the task that owns every call.
+pub struct Sfu {
+    tx: mpsc::Sender<Cmd>,
+    /// The address the socket is bound to.
+    pub local: SocketAddr,
+    /// The address clients reach it on.
+    pub public: SocketAddr,
+    task: AbortHandle,
+}
+
+/// Signals a participant's socket may hold before the participant is dropped.
+pub(crate) const SIGNALS: usize = 64;
+
+impl Sfu {
+    /// Binds its port and starts.
+    pub async fn start(config: &SfuConfig) -> anyhow::Result<Sfu> {
+        let socket = UdpSocket::bind(config.bind)
+            .await
+            .map_err(|e| anyhow::anyhow!("SFU_PORT {}: {e}", config.bind.port()))?;
+        let local = socket.local_addr()?;
+        let public = match config.public.port() {
+            0 => SocketAddr::new(config.public.ip(), local.port()),
+            _ => config.public,
+        };
+        let crypto = Arc::new(str0m::crypto::from_feature_flags());
+        let cert = crypto
+            .dtls_provider
+            .generate_certificate()
+            .ok_or_else(|| anyhow::anyhow!("the media server could not make its certificate"))?;
+        let socket = Arc::new(socket);
+        let core = room::Core::new(config.clone(), public, Arc::clone(&socket), crypto, cert);
+        let (tx, rx) = mpsc::channel(1024);
+        let task = tokio::spawn(run(core, socket, rx)).abort_handle();
+        Ok(Sfu {
+            tx,
+            local,
+            public,
+            task,
+        })
+    }
+
+    /// Adds a participant from its SDP offer; the answer comes back with its id.
+    pub(crate) async fn join(
+        &self,
+        admitted: Admitted,
+        offer: String,
+        out: mpsc::Sender<Signal>,
+    ) -> Joined {
+        let (reply, answer) = oneshot::channel();
+        let cmd = Cmd::Join {
+            admitted,
+            offer,
+            out,
+            reply,
+        };
+        if self.tx.send(cmd).await.is_err() {
+            return Err(Refusal::Full);
+        }
+        answer.await.unwrap_or(Err(Refusal::Full))
+    }
+
+    pub(crate) async fn answer(&self, sid: Sid, sdp: String) {
+        let _ = self.tx.send(Cmd::Answer { sid, sdp }).await;
+    }
+
+    pub(crate) async fn offer(&self, sid: Sid, sdp: String) {
+        let _ = self.tx.send(Cmd::Offer { sid, sdp }).await;
+    }
+
+    pub(crate) async fn leave(&self, sid: Sid) {
+        let _ = self.tx.send(Cmd::Leave { sid }).await;
+    }
+
+    /// What it counted so far.
+    pub async fn counters(&self) -> Counters {
+        let (reply, counters) = oneshot::channel();
+        let _ = self.tx.send(Cmd::Counters { reply }).await;
+        counters.await.unwrap_or_default()
+    }
+
+    /// Stops it, ending every call through it.
+    pub fn close(&self) {
+        self.task.abort();
+    }
+}
+
+impl Drop for Sfu {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn run(mut core: room::Core, socket: Arc<UdpSocket>, mut rx: mpsc::Receiver<Cmd>) {
+    let mut buf = vec![0u8; 2048];
+    loop {
+        core.settle();
+        let wake = core.next_wake(tokio::time::Instant::now().into_std());
+        tokio::select! {
+            biased;
+            cmd = rx.recv() => match cmd {
+                Some(cmd) => command(&mut core, cmd),
+                None => return,
+            },
+            got = socket.recv_from(&mut buf) => {
+                if let Ok((n, from)) = got {
+                    core.datagram(&buf[..n], from, tokio::time::Instant::now().into_std());
+                }
+            }
+            () = tokio::time::sleep_until(tokio::time::Instant::from_std(wake)) => {
+                core.timeouts(tokio::time::Instant::now().into_std());
+            }
+        }
+    }
+}
+
+fn command(core: &mut room::Core, cmd: Cmd) {
+    match cmd {
+        Cmd::Join {
+            admitted,
+            offer,
+            out,
+            reply,
+        } => {
+            let _ = reply.send(core.join(
+                admitted,
+                &offer,
+                out,
+                tokio::time::Instant::now().into_std(),
+            ));
+        }
+        Cmd::Answer { sid, sdp } => core.answered(sid, &sdp),
+        Cmd::Offer { sid, sdp } => core.offered(sid, &sdp),
+        Cmd::Leave { sid } => core.remove(sid, false),
+        Cmd::Counters { reply } => {
+            let _ = reply.send(core.counters);
+        }
+    }
+}

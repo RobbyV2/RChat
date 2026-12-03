@@ -28,6 +28,8 @@ pub struct AppState {
     pub clock: crate::clock::Clock,
     /// The compliance archive, on the copy that runs the compliance service.
     pub(crate) compliance: Option<Arc<crate::e2ee::compliance::Archive>>,
+    /// The media server, on the copy that runs it.
+    pub(crate) sfu: Option<Arc<crate::sfu::Sfu>>,
 }
 
 impl AppState {
@@ -59,6 +61,7 @@ impl AppState {
             automations: Arc::default(),
             clock: crate::clock::Clock::system(),
             compliance: None,
+            sfu: None,
         }
         .with_limits(limits)
     }
@@ -80,6 +83,11 @@ impl AppState {
             compliance: Some(archive),
             ..self
         }
+    }
+
+    /// The same state with the media server `sfu`.
+    pub fn with_sfu(self, sfu: Option<Arc<crate::sfu::Sfu>>) -> Self {
+        Self { sfu, ..self }
     }
 
     /// The same state on `clock`.

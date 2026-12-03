@@ -3145,6 +3145,9 @@ pub fn routes(
             get(crate::ws::handler).layer(axum::Extension(key.clone())),
         );
     }
+    if roles.sfu {
+        router = router.route("/sfu/ws", get(crate::sfu::signal::sfu_socket));
+    }
     if roles.media {
         let upload = Router::new()
             .route("/media", post(media::upload_media).layer(upload_body))

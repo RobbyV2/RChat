@@ -4301,6 +4301,24 @@
         "value": "false"
       },
       {
+        "note": "# Its one UDP port, not the public port. Calls reach it on SFU_PUBLIC_IP."
+      },
+      {
+        "env": "SFU_PORT",
+        "name": "SFU_PORT",
+        "set": false,
+        "value": "10000"
+      },
+      {
+        "note": "# The address clients reach it on. Default: RELAY_PUBLIC_IP. One of them is needed."
+      },
+      {
+        "env": "SFU_PUBLIC_IP",
+        "name": "SFU_PUBLIC_IP",
+        "set": false,
+        "value": "203.0.113.10"
+      },
+      {
         "note": "# Admin page: calls use the media server when it runs, on or off."
       },
       {
@@ -7464,6 +7482,20 @@
       "kind": "number",
       "max": 1048576,
       "min": 1,
+      "scope": "start"
+    },
+    {
+      "default": 10000,
+      "env": "SFU_PORT",
+      "kind": "number",
+      "max": 65535,
+      "min": 1,
+      "scope": "start"
+    },
+    {
+      "env": "SFU_PUBLIC_IP",
+      "kind": "value",
+      "picked": "RELAY_PUBLIC_IP",
       "scope": "start"
     },
     {

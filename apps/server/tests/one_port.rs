@@ -135,7 +135,7 @@ fn free_udp_port() -> u16 {
 }
 
 #[test]
-fn a_default_server_listens_on_one_tcp_port_and_only_the_relay_opens_more() {
+fn a_default_server_listens_on_one_tcp_port_and_only_the_relay_and_media_server_open_more() {
     let server = start("default", &[]);
     let Open { listeners, udp } = open(&server);
     assert_eq!(listeners.len(), 1, "TCP listeners: {listeners:?}");
@@ -169,4 +169,18 @@ fn a_default_server_listens_on_one_tcp_port_and_only_the_relay_opens_more() {
     let Open { listeners, udp } = open(&server);
     assert_eq!(listeners.len(), 1, "TCP listeners: {listeners:?}");
     assert_eq!(udp, [relay], "the relay's UDP port");
+    drop(server);
+
+    let sfu = free_udp_port();
+    let server = start(
+        "sfu",
+        &[
+            ("SFU_ENABLED", "true"),
+            ("SFU_PUBLIC_IP", "203.0.113.10"),
+            ("SFU_PORT", &sfu.to_string()),
+        ],
+    );
+    let Open { listeners, udp } = open(&server);
+    assert_eq!(listeners.len(), 1, "TCP listeners: {listeners:?}");
+    assert_eq!(udp, [sfu], "the media server's UDP port");
 }

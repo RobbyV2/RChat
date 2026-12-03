@@ -187,6 +187,8 @@ pub struct AppConfig {
     pub relay_max_port: u16,
     pub relay_allow_private: bool,
     pub relay_denied_peers: Option<String>,
+    pub sfu_port: u16,
+    pub sfu_public_ip: Option<String>,
     pub ice_servers: Option<String>,
     pub webhook_allowed_hosts: Option<String>,
     pub webhook_allow_http: bool,
@@ -388,6 +390,8 @@ impl AppConfig {
             relay_max_port: e.get(&st::RELAY_MAX_PORT)?,
             relay_allow_private: e.switch(&st::RELAY_ALLOW_PRIVATE)?,
             relay_denied_peers: e.value(&st::RELAY_DENIED_PEERS),
+            sfu_port: e.get(&st::SFU_PORT)?,
+            sfu_public_ip: e.value(&st::SFU_PUBLIC_IP),
             ice_servers: given(&st::ICE_SERVERS),
             webhook_allowed_hosts: e.value(&st::WEBHOOK_ALLOWED_HOSTS),
             webhook_allow_http: e.switch(&st::WEBHOOK_ALLOW_HTTP)?,
@@ -440,6 +444,7 @@ impl AppConfig {
         )?;
         config.ice()?;
         config.relay()?;
+        config.sfu()?;
         config.outbound()?;
         Ok(config)
     }
@@ -496,7 +501,7 @@ impl AppConfig {
     /// `host` or `host:port` that may be private addresses), `WEBHOOK_ALLOW_HTTP` (plain http
     /// for those hosts only), and the instance's own addresses and host names (`PUBLIC_URL`,
     /// `PUBLIC_API_URL`, `PUBLIC_WS_URL`, `PUBLIC_PEERJS_URL`, `ALLOWED_HOSTS`, `RELAY_HOST`,
-    /// `RELAY_PUBLIC_IP`) refused like private ones. Link previews refuse the same addresses.
+    /// `RELAY_PUBLIC_IP`, `SFU_PUBLIC_IP`) refused like private ones. Link previews refuse the same addresses.
     ///
     /// Prefer `host:port` entries: a bare `host` opens every port of it, and an allowlisted
     /// domain skips the address check for whatever it resolves to, so whoever controls its DNS
@@ -506,6 +511,13 @@ impl AppConfig {
         let mut own_hosts: Vec<String> = Vec::new();
         if let Some(ip) = self
             .relay_public_ip
+            .as_deref()
+            .and_then(|r| r.trim().parse::<IpAddr>().ok())
+        {
+            own.push(ip);
+        }
+        if let Some(ip) = self
+            .sfu_public_ip
             .as_deref()
             .and_then(|r| r.trim().parse::<IpAddr>().ok())
         {
@@ -679,6 +691,28 @@ impl AppConfig {
             },
             limits: RelayLimits::default(),
         }))
+    }
+
+    /// The media server to run in this process, when `SFU_ENABLED` is on and this process has
+    /// the `sfu` role.
+    pub fn sfu(&self) -> anyhow::Result<Option<crate::sfu::SfuConfig>> {
+        if !self.limits.sfu_enabled {
+            return Ok(None);
+        }
+        let config = crate::sfu::SfuConfig::parse(crate::sfu::config::SfuSettings {
+            port: self.sfu_port,
+            public_ip: self.sfu_public_ip.as_deref(),
+            relay_public_ip: self.relay_public_ip.as_deref(),
+            relay: self.relay_enabled.then_some((
+                self.relay_port,
+                self.relay_min_port,
+                self.relay_max_port,
+            )),
+            max_participants: self.limits.sfu_max_participants,
+            max_streams: self.limits.sfu_max_streams,
+            user_kib_per_sec: self.limits.sfu_user_kib_per_sec,
+        })?;
+        Ok(self.roles.sfu.then_some(config))
     }
 
     pub(crate) fn replica_urls(&self) -> anyhow::Result<Vec<url::Url>> {
@@ -1704,6 +1738,7 @@ mod tests {
             ("E2EE", "on"),
             ("E2EE_COMPLIANCE", "true"),
             ("SFU_ENABLED", "yes"),
+            ("SFU_PUBLIC_IP", "203.0.113.10"),
             ("SFU_MAX_STREAMS", "9000"),
             ("P2P_BACKUP_MAX_MIB", "0"),
             ("P2P_BACKUP_TOTAL_MIB", "0"),

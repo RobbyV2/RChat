@@ -147,6 +147,7 @@ pub enum Cap {
     FriendRequestsOut,
     Blocks,
     ConfigShares,
+    SfuCalls,
 }
 
 impl Cap {
@@ -170,6 +171,7 @@ impl Cap {
             Cap::FriendRequestsOut => "friend_requests_out",
             Cap::Blocks => "blocks",
             Cap::ConfigShares => "config_shares",
+            Cap::SfuCalls => "sfu_calls",
         }
     }
 }
@@ -657,6 +659,7 @@ mod tests {
             Cap::GuestGrants,
             Cap::BulkDeleteJobs,
             Cap::BrandImageBytes,
+            Cap::SfuCalls,
         ] {
             assert!(
                 rchat_settings::ALL

@@ -325,6 +325,8 @@ settings! {
     SFU_MAX_PARTICIPANTS: Number<u32> = number(100, 2, 10_000);
     SFU_MAX_STREAMS: Number<u32> = number(2000, 1, 1_000_000);
     SFU_USER_KIB_PER_SEC: Number<u32> = number(4096, 1, 1_048_576);
+    SFU_PORT: Number<u16> = number(10_000, 1, 65_535);
+    SFU_PUBLIC_IP: Value = value_picked("RELAY_PUBLIC_IP");
     PEERJS_BUILTIN: Switch = switch(true);
     PEERJS_PORT: OptNumber<u16> = picked(0, 65_535, "/peerjs on the public port");
     PEERJS_PEERS_PER_IP: Number<usize> = number(50, 0, 1_000_000);

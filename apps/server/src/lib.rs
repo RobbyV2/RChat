@@ -23,6 +23,7 @@ pub mod relay;
 pub mod run;
 pub mod secret;
 pub mod server;
+pub mod sfu;
 pub mod spoilers;
 pub mod sso;
 pub mod state;

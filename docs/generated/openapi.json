@@ -38329,6 +38329,44 @@
         ]
       }
     },
+    "/api/v1/sfu/ws": {
+      "get": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Signaling for calls through the media server.",
+        "description": "Off (404) unless `SFU_ENABLED` is on and this process has the `sfu` role. Frames are JSON objects tagged by `type`; unknown types and\nfields are ignored. The client sends `auth` `{token}` first, then `join`\n`{target, sdp}` with its SDP offer (`target` is `{\"kind\": \"voice\", \"channel_id\": n}`,\n`{\"kind\": \"dm\", \"dm_id\": n}` or `{\"kind\": \"p2p\", \"rid\": \"<base64url of 32 bytes>\"}`),\n`answer` `{sdp}` to each server offer, `offer` `{sdp}` to renegotiate, and `leave`. The\nserver sends `joined` `{sid, sdp}` with its answer, `offer` `{sdp}` when tracks are added\nor removed, `answer` `{sdp}`, `peer` `{sid, user}` for each other participant (`user` is\nnull in P2P calls; each forwarded track's stream id is the sender's `sid`), `gone`\n`{sid}`, `error` `{message}` and `left`. A voice channel needs the account in it, a DM\ncall needs the account in the answered call, and P2P calls need an account; anything else\nis `Not found`. Frames are at most 64 KiB.",
+        "operationId": "sfu_socket",
+        "responses": {
+          "101": {
+            "description": "WebSocket upgrade"
+          },
+          "404": {
+            "description": "The media server does not run here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`Server busy, try again in a moment`: the database did not answer in time. Retry after the seconds in the `Retry-After` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/v1/unreads": {
       "get": {
         "tags": [
